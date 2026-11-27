@@ -14,7 +14,11 @@
  *   - a seam that cannot answer (throwing, deny-stub, unregistered) is a retryable 503 `M10_SIGNER_LICENCE_UNVERIFIABLE`,
  *     nothing signed, logged with the error class only and NOT audited as a refusal;
  *   - the CW-MON-01 hook: the refusals, read back through the real review reader, raise `signature.licence_refusal_burst`
- *     at the third refusal by one user, not at the second.
+ *     at the third refusal by one user, not at the second;
+ *   - the signing day is the ORGANIZATION'S (`org_timezone`), not UTC's: in a zone east (UTC+14) and one west (UTC-11) of UTC the
+ *     last and first valid days sign and tomorrow's and yesterday's licences are refused, the audit row naming the org's day;
+ *   - the dedicated /sign rate limit (per signer, per record): an unlicensed signer's refusals and their audit rows stop at the cap,
+ *     and every request past it is a 429 that writes nothing.
  *
  *   CHARTWARDEN_TEST_DATABASE_URL=postgres://… bun run test:m10:signer-licence:live
  * For a local PG without pgvector: also set CHARTWARDEN_TEST_NO_PGVECTOR=1.
@@ -28,6 +32,7 @@ import {
   readSignalEvents,
 } from "@chartwarden/audit";
 import { createDbClient } from "@chartwarden/db";
+import { localDateInTimeZone } from "@chartwarden/shared/dates";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
 import { sql } from "drizzle-orm";
@@ -36,6 +41,7 @@ import { Client } from "pg";
 import {
   type MockInstance,
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -49,6 +55,13 @@ import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap
 import { applyErrorHandler } from "../src/bootstrap/plugins/error-handler";
 import { applyIdempotency } from "../src/bootstrap/plugins/idempotency";
 import { createDbIdempotencyStore } from "../src/bootstrap/plugins/idempotency-store-db";
+import { createInMemoryRateLimitStore } from "../src/bootstrap/plugins/rate-limit-store";
+import {
+  HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_ROUTE_RATE_LIMIT,
+  allRouteRateLimits,
+  createRouteRateLimit,
+} from "../src/bootstrap/plugins/route-rate-limit";
 import { credentialReaderDenyStub } from "../src/bootstrap/seams/providers";
 import { registerPatientSeams } from "../src/modules/05-patient/index";
 import {
@@ -63,6 +76,7 @@ import {
   type HopeWriteOutboxPort,
   M10_OUTBOX_EVENTS,
   createDbHopeBackend,
+  hopeRecordScopeOf,
 } from "../src/modules/10-hope/index";
 import {
   type CredentialStore,
@@ -126,7 +140,20 @@ type Signer =
   | "operatorB"
   | "rnB"
   | "authorA"
-  | "authorB";
+  | "authorB"
+  | "flood"
+  | ZoneSigner;
+
+/** The four licence windows judged against an organization's own day, in a zone east and a zone west of UTC. */
+type ZoneSigner =
+  `${"east" | "west"}${"" | "Shadow"}${"LastDay" | "FirstDay" | "Tomorrow" | "Yesterday"}`;
+const ZONE_SIGNERS: readonly ZoneSigner[] = (["east", "west"] as const).flatMap((side) =>
+  (["", "Shadow"] as const).flatMap((mode) =>
+    (["LastDay", "FirstDay", "Tomorrow", "Yesterday"] as const).map(
+      (window): ZoneSigner => `${side}${mode}${window}`,
+    ),
+  ),
+);
 
 describe.skipIf(!DB_URL)("CW-AC-46 HOPE signer licence at signing — LIVE Postgres", () => {
   let admin: Client;
@@ -349,7 +376,7 @@ describe.skipIf(!DB_URL)("CW-AC-46 HOPE signer licence at signing — LIVE Postg
     });
     // The row's own correlation id is server-generated: the client's hint never becomes the key rows are joined on.
     expect(event?.correlation_id).toBe(`m10-signature-licence-refused:${resourceId}`);
-    // The UTC day the licence was judged on (yesterday's, were this test to straddle 00:00 UTC).
+    // The organization's day the licence was judged on: the suite's organizations run in UTC (yesterday's, were this test to straddle 00:00 UTC).
     expect([dayFromToday(0), dayFromToday(-1)]).toContain(event?.context.licenceAsOf);
   }
 
@@ -395,8 +422,11 @@ describe.skipIf(!DB_URL)("CW-AC-46 HOPE signer licence at signing — LIVE Postg
     await dropLiveRoles(admin);
     await applyMigrations();
     await importHopeSpec({ databaseUrl: DB_URL });
+    // Both organizations run in UTC, so every UTC-dated case below (`dayFromToday`) means what it said before the signing day became
+    // the organization's own (CW-AC-46 follow-up); the zone cases below move ORG_A to a zone far from UTC for their own duration.
     await admin.query(
-      "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,'org-a','A','A'),($2,'org-b','B','B')",
+      `INSERT INTO organization (id,slug,legal_name,display_name,settings)
+       VALUES ($1,'org-a','A','A','{"org_timezone":"UTC"}'::jsonb),($2,'org-b','B','B','{"org_timezone":"UTC"}'::jsonb)`,
       [ORG_A, ORG_B],
     );
     for (const org of [ORG_A, ORG_B]) {
@@ -440,6 +470,8 @@ describe.skipIf(!DB_URL)("CW-AC-46 HOPE signer licence at signing — LIVE Postg
       "prober",
       "shadower",
       "operator",
+      "flood",
+      ...ZONE_SIGNERS,
     ] as const)
       await seedSigner(s, ORG_A);
     await seedSigner("rnB", ORG_B);
@@ -1190,6 +1222,223 @@ describe.skipIf(!DB_URL)("CW-AC-46 HOPE signer licence at signing — LIVE Postg
       expect(rest).toHaveLength(0);
       expect(denial).toMatchObject({ outcome: "denied", severity: "warn" });
       expect(denial?.context).toMatchObject({ mode: "enforce" });
+    });
+  });
+
+  // ── the signing day is the organization's own (CW-AC-46 follow-up) ─────────────────────────────────────────────────────────
+  // The licence is judged on the calendar day in the organization's `org_timezone`, not on the UTC day. The two zones are the extremes
+  // (UTC+14 and UTC-11, neither with DST): at any instant at least one of them is on another calendar day than UTC, so a regression to
+  // the UTC day fails one of the two cases whatever time of day the suite runs. The licence windows are laid around the ORGANIZATION'S
+  // today, through the real store as the app role, and the zone is read by the real `organization.settings` read under RLS. The boundary
+  // instants themselves (midnight, DST, both sides of UTC) are pinned in hope-signer-licence.test.ts.
+  describe("the signing day is the organization's own (org_timezone), not UTC's", () => {
+    const setOrgTimezone = (zone: string) =>
+      admin.query(
+        `UPDATE organization SET settings = jsonb_build_object('org_timezone', $2::text) WHERE id = $1`,
+        [ORG_A, zone],
+      );
+    const plusDays = (day: string, n: number): string =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+    const SHADOW_REASON = "Rollout window: judging the signing day in the organization's zone";
+    const putMode = (mode: "enforce" | "shadow") =>
+      svc.putSignerLicencePolicy(ORG_A, {
+        mode,
+        ...(mode === "shadow" ? { reason: SHADOW_REASON } : {}),
+        membershipId: memberOf.operator,
+        actorUserId: userOf.operator,
+        request: { actorUserId: userOf.operator, correlationId: CLIENT_TRACE },
+      });
+    afterEach(async () => {
+      await setOrgTimezone("UTC");
+      await putMode("enforce"); // every later case starts from the default
+    });
+
+    /** The four windows laid around the organization's `today`, as `${side}${prefix}${window}` signers (the real store, as the app role). */
+    async function layLicences(side: "east" | "west", prefix: "" | "Shadow", today: string) {
+      const windows = {
+        LastDay: ["2020-01-01", today],
+        FirstDay: [today, null],
+        Tomorrow: [plusDays(today, 1), null],
+        Yesterday: ["2019-01-01", plusDays(today, -1)],
+      } as const;
+      for (const [window, [effectiveAt, expiresAt]] of Object.entries(windows)) {
+        await credentials.grant(ORG_A, {
+          membershipId: memberOf[`${side}${prefix}${window}` as ZoneSigner],
+          credentialType: "rn",
+          effectiveAt,
+          expiresAt,
+          issuingBody: "Synthetic State Board of Nursing",
+          grantedByMembershipId: authorOf(ORG_A),
+        });
+      }
+    }
+
+    it.each([
+      ["east", "Pacific/Kiritimati"],
+      ["west", "Pacific/Pago_Pago"],
+    ] as const)(
+      "%s of UTC (%s): the last and first valid days sign, tomorrow's and yesterday's licences are refused",
+      async (side, zone) => {
+        // The drafts are answered under UTC (the suite's own answer dates are UTC days); only the SIGNATURE is judged in the zone.
+        const drafts = {
+          LastDay: await signable("RN"),
+          FirstDay: await signable("RN"),
+          Tomorrow: await signable("RN"),
+          Yesterday: await signable("RN"),
+        };
+        await setOrgTimezone(zone);
+        const today = localDateInTimeZone(new Date(), zone);
+        await layLicences(side, "", today);
+
+        for (const window of ["LastDay", "FirstDay"] as const) {
+          const signed = await sign(`${side}${window}`, drafts[window]);
+          expect(signed).toMatchObject({ status: "signed" });
+          expect(await auditRows(HOPE_SIGNER_LICENCE_REFUSED_EVENT, drafts[window])).toHaveLength(
+            0,
+          );
+        }
+        for (const window of ["Tomorrow", "Yesterday"] as const) {
+          const id = drafts[window];
+          const before = await row(id);
+
+          const refusal = await refusalOf(sign(`${side}${window}`, id));
+
+          expect(refusal).toMatchObject({ code: "M10_SIGNER_LICENCE_NOT_ACTIVE", statusCode: 403 });
+          expect(refusal.message).toContain(`on ${today}`);
+          await expectUntouched(id, before);
+          const [event] = await auditRows(HOPE_SIGNER_LICENCE_REFUSED_EVENT, id);
+          expect(event?.context.licenceAsOf).toBe(today); // the organization's day, and the one the message names
+        }
+      },
+    );
+
+    // The shadow switch (hope-signer-licence-policy.ts) changes what a refusal DOES, not which day is judged: one read of the licence
+    // judges the day for both modes. So in shadow the organization's day decides which signatures leave a finding.
+    it.each([
+      ["east", "Pacific/Kiritimati"],
+      ["west", "Pacific/Pago_Pago"],
+    ] as const)(
+      "%s of UTC (%s) in SHADOW mode: the same organization day decides, the licences active that day leave no finding and the others sign with one (licenceAsOf the org's day)",
+      async (side, zone) => {
+        const drafts = {
+          LastDay: await signable("RN"),
+          FirstDay: await signable("RN"),
+          Tomorrow: await signable("RN"),
+          Yesterday: await signable("RN"),
+        };
+        await setOrgTimezone(zone);
+        await putMode("shadow");
+        const today = localDateInTimeZone(new Date(), zone);
+        await layLicences(side, "Shadow", today);
+
+        for (const window of ["LastDay", "FirstDay", "Tomorrow", "Yesterday"] as const) {
+          const signed = await sign(`${side}Shadow${window}`, drafts[window]);
+          expect(signed).toMatchObject({ status: "signed" }); // shadow lets every one of them through
+        }
+        for (const window of ["LastDay", "FirstDay"] as const) {
+          expect(await auditRows(HOPE_SIGNER_LICENCE_REFUSED_EVENT, drafts[window])).toHaveLength(
+            0,
+          );
+        }
+        for (const window of ["Tomorrow", "Yesterday"] as const) {
+          const [finding, ...rest] = await auditRows(
+            HOPE_SIGNER_LICENCE_REFUSED_EVENT,
+            drafts[window],
+          );
+          expect(rest).toHaveLength(0);
+          expect(finding).toMatchObject({ outcome: "success", severity: "warn" });
+          expect(finding?.context).toMatchObject({
+            mode: "shadow",
+            errorCode: "M10_SIGNER_LICENCE_NOT_ACTIVE",
+            licenceAsOf: today, // the organization's day, in shadow too
+          });
+        }
+      },
+    );
+  });
+
+  // ── the dedicated /sign rate limit (CW-AC-46 follow-up) ────────────────────────────────────────────────────────────────────
+  // The composition root's own limiter (`allRouteRateLimits` over the real constants, the same two buckets index.ts builds; the wiring
+  // is pinned in hope-sign-rate-limit-wiring.test.ts and the route order in hope-routes.test.ts) in front of the REAL service as the
+  // app role. An unlicensed signer is refused 403 and each refusal commits an immutable audit row: without the limit, N requests
+  // leave N rows. With it, the rows stop at the cap and every request past it is a 429 that reaches nothing.
+  describe("the /sign rate limit bounds the refusals and their audit rows", () => {
+    let app: FastifyInstance;
+    const signerIdOf = (request: { headers: Record<string, unknown> }): string =>
+      String(request.headers["x-user"]);
+    beforeAll(async () => {
+      const store = createInMemoryRateLimitStore();
+      const limiter = allRouteRateLimits(
+        createRouteRateLimit({ store, limit: HOPE_SIGN_ROUTE_RATE_LIMIT, keyPrefix: "m10-sign" }),
+        createRouteRateLimit({
+          store,
+          limit: HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+          keyPrefix: "m10-sign-record",
+          scopeOf: (request) => hopeRecordScopeOf(request.params),
+        }),
+      );
+      app = Fastify();
+      app.decorateRequest("context", undefined as never);
+      app.addHook("onRequest", async (request) => {
+        (request as unknown as { context: unknown }).context = {
+          organizationId: ORG_A,
+          userId: signerIdOf(request),
+          attributes: {},
+        };
+      });
+      applyErrorHandler(app);
+      app.post("/sign/:id", { preHandler: [limiter] }, async (request) =>
+        sign("flood", (request.params as { id: string }).id),
+      );
+      await app.ready();
+    });
+    afterAll(async () => {
+      await app?.close();
+    });
+
+    const post = (id: string) =>
+      app.inject({ method: "POST", url: `/sign/${id}`, headers: { "x-user": userOf.flood } });
+    const refusalRows = async (): Promise<number> =>
+      Number(
+        (
+          await admin.query(
+            "SELECT count(*)::int AS n FROM audit_event WHERE event_type=$1 AND actor_user_id=$2",
+            [HOPE_SIGNER_LICENCE_REFUSED_EVENT, userOf.flood],
+          )
+        ).rows[0].n,
+      );
+
+    it("an unlicensed signer hammering one record leaves one audit row per allowed attempt, then 429s that write nothing; a second record spends only what the signer bucket has left", async () => {
+      const perRecord = HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT.perUser;
+      const perSigner = HOPE_SIGN_ROUTE_RATE_LIMIT.perUser;
+      const first = await signable("RN");
+      const second = await signable("RN");
+      const beforeFirst = await row(first);
+
+      const onFirst = [];
+      for (let i = 0; i < perRecord + 3; i++) onFirst.push(await post(first));
+
+      expect(onFirst.slice(0, perRecord).map((r) => r.statusCode)).toEqual(
+        Array(perRecord).fill(403),
+      );
+      const refused = onFirst.slice(perRecord);
+      expect(refused.map((r) => r.statusCode)).toEqual([429, 429, 429]);
+      expect(refused[0]?.headers["retry-after"]).toBe("60");
+      expect(refused[0]?.json().error.code).toBe("RATE_LIMITED");
+      expect(await refusalRows()).toBe(perRecord); // the 429s wrote no row
+      await expectUntouched(first, beforeFirst);
+
+      // Every request above counted against the signer: the second record only gets what is left of the signer's budget.
+      const room = perSigner - (perRecord + 3);
+      const onSecond = [];
+      for (let i = 0; i < Math.max(room, 0) + 2; i++) onSecond.push(await post(second));
+      expect(onSecond.map((r) => r.statusCode)).toEqual([
+        ...Array(Math.max(room, 0)).fill(403),
+        429,
+        429,
+      ]);
+      expect(await refusalRows()).toBe(perRecord + Math.max(room, 0));
+      expect((await row(second)).status).toBe("draft");
     });
   });
 

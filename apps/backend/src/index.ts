@@ -409,11 +409,14 @@ import {
   EMERGENCY_ROUTE_RATE_LIMIT,
   HELP_REQUEST_ROUTE_RATE_LIMIT,
   HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_ROUTE_RATE_LIMIT,
   IDG_FOLLOW_UP_LINK_ROUTE_RATE_LIMIT,
   M14_PACKET_BUILD_ROUTE_RATE_LIMIT,
   MAC_CREDENTIAL_TEST_ROUTE_RATE_LIMIT,
   MEDICAL_REVIEW_REPORT_ROUTE_RATE_LIMIT,
   TENANT_SLUG_AVAILABILITY_ROUTE_RATE_LIMIT,
+  allRouteRateLimits,
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
@@ -726,6 +729,7 @@ import {
   buildM10WorkerDeps,
   createDrizzleHopeEraseStore,
   hopeAssessmentPatientIdForOrg,
+  hopeRecordScopeOf,
   idgHopeContextForOrg,
   mountHopeRoutes,
   registerHopeAbacPredicates,
@@ -6967,6 +6971,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               limit: HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
               keyPrefix: "m10-sfv-completion",
             }),
+            // CW-AC-46 follow-up, fail-open: `POST /hope/assessments/:id/sign` is limited per signer (10/min across every record) and
+            // per record (5/min for one signer, 20/min for everyone), which bounds the refusals (and the immutable licence-refusal audit
+            // rows) a stolen or scripted session can add. The record bucket counts under the `:id` the scope guard has already resolved.
+            allRouteRateLimits(
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign",
+              }),
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign-record",
+                scopeOf: (request) => hopeRecordScopeOf(request.params),
+              }),
+            ),
           );
           // M11 — reads + the write lifecycle over Drizzle+RLS, m11.order.* transactional outbox. F-181 (#248): the
           // fourth argument is what lets a signed lab order request its outbound HL7 ORM (M5 demographics, M40

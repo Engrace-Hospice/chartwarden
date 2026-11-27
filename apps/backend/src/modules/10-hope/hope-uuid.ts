@@ -24,6 +24,17 @@ export function canonicalUuidOrNull(value: string): string | null {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/**
+ * The key a per-record limiter counts a route's `:id` under: the canonical uuid, so every spelling Postgres accepts (upper case, braces,
+ * another hyphenation) shares ONE bucket instead of one per spelling, else the text as sent (it names no record; the scope guard answers
+ * 404 before a limiter runs, so it never spends a budget). `undefined` when the route has no string `:id`.
+ */
+export function hopeRecordScopeOf(params: unknown): string | undefined {
+  const id = (params as { id?: unknown } | null | undefined)?.id;
+  if (typeof id !== "string") return undefined;
+  return canonicalUuidOrNull(id) ?? id;
+}
+
 /** True when both texts are uuids and name the same one. Two values that are not uuids are NOT "the same id". */
 export function sameUuid(a: string, b: string): boolean {
   const canonical = canonicalUuidOrNull(a);

@@ -372,6 +372,7 @@ describe.skipIf(!DB_URL)("S04 HOPE deadline override + iQIES hand-off — LIVE P
       caseloadPatientIds: async () => [],
       // The SFV route's per-actor limiter is a composition-root concern (unit-tested in hope-routes.test.ts): no-op here.
       sfvCompletionRateLimit: async () => undefined,
+      signRateLimit: async () => undefined,
     });
     await app.ready();
   });

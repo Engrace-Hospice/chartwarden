@@ -22,7 +22,8 @@ import { type HopeRouteDeps, registerHopeRoutes as _registerM10Routes } from "./
  * `legalHolds` is the M4 legal-hold read (run on the cancel's own transaction) that a package cancel's byte purge is gated on;
  * without it a cancel keeps the bytes (fail closed). `sfvCompletionRateLimit` is REQUIRED: it bounds the SFV completion route per
  * actor (the denied-probe audit rows), and a mount that forgot it would leave that route unlimited without a trace; see
- * `HopeRouteDeps`. The first three are spelt out as `undefined` by a caller that has none.
+ * `HopeRouteDeps`. `signRateLimit` is REQUIRED for the same reason on `POST /hope/assessments/:id/sign`. The first three are
+ * spelt out as `undefined` by a caller that has none.
  */
 export function mountHopeRoutes(
   app: FastifyInstance,
@@ -30,10 +31,11 @@ export function mountHopeRoutes(
   outbox: HopeWriteOutboxPort | undefined,
   legalHolds: HopeCancelHoldPort | undefined,
   sfvCompletionRateLimit: HopeRouteDeps["sfvCompletionRateLimit"],
+  signRateLimit: HopeRouteDeps["signRateLimit"],
 ): void {
   const backend = createDbHopeBackend(db, outbox, undefined, legalHolds);
   _registerM10Abac({ resolver: backend });
-  _registerM10Routes(app, { service: backend, sfvCompletionRateLimit });
+  _registerM10Routes(app, { service: backend, sfvCompletionRateLimit, signRateLimit });
 }
 
 export { type HopeWriteOutboxPort, createDbHopeBackend } from "./hope-route-service-db";
@@ -195,6 +197,7 @@ export {
   registerHopeAbacPredicates,
 } from "./abac-predicates";
 export { type HopeRouteDeps, registerHopeRoutes } from "./routes/hope-routes";
+export { hopeRecordScopeOf } from "./hope-uuid";
 export {
   type CorrectTimepointArgs,
   type HopeAssessmentView,
