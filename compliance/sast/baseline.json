@@ -744,41 +744,6 @@
     },
     {
       "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/08-encounters/hearthnote-crypto.ts",
-      "fingerprint": "22354992a1754f0c",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts",
-      "fingerprint": "5d42f53534d4b9a6",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/16-bereavement/bereavement-crypto.ts",
-      "fingerprint": "22354992a1754f0c",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/22-documents/extraction/candidate-value-cipher.ts",
-      "fingerprint": "5d42f53534d4b9a6",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/23-billing-medicare/claimmd-evidence/cipher.ts",
-      "fingerprint": "22354992a1754f0c",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
       "path": "apps/backend/src/modules/23-billing-medicare/claimmd-tenant-inbox/cipher.ts",
       "fingerprint": "583f5ac57d67511a",
       "count": 1,
@@ -814,48 +779,6 @@
     },
     {
       "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/26-cap/psr/psr-file-store.ts",
-      "fingerprint": "22354992a1754f0c",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/29-external-interfaces/inbound/inbound-crypto.ts",
-      "fingerprint": "b8a1d4a0b229b450",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/29-external-interfaces/outbound/dispatch-crypto.ts",
-      "fingerprint": "b8a1d4a0b229b450",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/30-quality/cahps/phi-cipher.ts",
-      "fingerprint": "5d42f53534d4b9a6",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/31-portal/portal-crypto.ts",
-      "fingerprint": "5d42f53534d4b9a6",
-      "count": 2,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/32-ai-platform/invocation/payload-cipher.ts",
-      "fingerprint": "d925ed6730789201",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
       "path": "apps/backend/src/modules/36-messaging/export/export-crypto.ts",
       "fingerprint": "f8d78e0f70bf1ab3",
       "count": 1,
@@ -881,13 +804,6 @@
       "fingerprint": "f8d78e0f70bf1ab3",
       "count": 1,
       "reason": "Not exploitable at this site: the envelope length is checked (or the tag is a fixed 16-byte slice of a length-checked blob) before setAuthTag, so a short tag cannot reach the decipher. The rule is syntactic; `{ authTagLength: 16 }` on createDecipheriv would be defence in depth."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "packages/shared/src/crypto/webhook-payload-cipher.ts",
-      "fingerprint": "13ae6834d2a2ad47",
-      "count": 1,
-      "reason": "Real hardening gap, not a false positive: the GCM tag is read from stored or transmitted data and its length is not enforced here, so a truncated tag would be accepted. Fix is `{ authTagLength: 16 }` on createDecipheriv; deferred out of the SAST change because it alters PHI-decrypt error behaviour and needs its own review and the module live suite. Fixing it makes this entry stale, which forces its removal."
     },
     {
       "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
