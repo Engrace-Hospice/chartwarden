@@ -1633,8 +1633,8 @@ controls:
       # and since migration 1582 no EXECUTE on the audit.archive functions either (a closed month read whole, a closed month detached): only the
       # chartwarden_audit_archiver duty role, held by the archive job's own login, has it. The live suite proves the platform login and the tenant
       # pool are refused (42501), the closed month stays intact, and the job on its own login still archives and detaches it. The limits
-      # that remain (the functions' owner is the migration superuser, the archive password sits in the environment of every service that
-      # loads .env.production, the functions write no audit row of their own, and 1566 and 1582 are contract migrations held for an operator,
+      # that remain (the functions' owner is the migration superuser, the archive password is an environment variable of the provision step
+      # and the worker, the functions write no audit row of their own, and 1566 and 1582 are contract migrations held for an operator,
       # so a database they were not applied to keeps the old grants) are stated in the CW-MON-01 gap.
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
@@ -2420,10 +2420,19 @@ controls:
       # chartwarden_audit_archiver duty role, held by the archive job's own login; the platform login and the tenant pool have no EXECUTE.
       # The live suite proves, as the platform login and the real NOBYPASSRLS chartwarden_app, that every call is refused (42501) and the
       # closed month stays intact, that the job function (runAuditArchive over archiveCatalogRunner, on the archive login's pool) still reads,
-      # verifies and detaches it (the booted worker's wiring, its pool, boot warning and compose-built URL, is not exercised by a test), and that applying 1582 over an
-      # older grant (twice) and a provisioner re-run take the old access back.
+      # verifies and detaches it (the booted worker's wiring, its pool and boot warning, is not exercised by a test; the URL it builds is
+      # unit-tested), and that applying 1582 over an older grant (twice) and a provisioner re-run take the old access back.
+      # The archive password reaches the provision step and the worker only: it lives in the optional .audit-archive.env, not in
+      # .env.production (loaded into seven services), and arch:compose-policy fails if any other service, in compose.yml or an overlay,
+      # names it or loads that file, if a consumer loads it as required, or if the .env.production example carries it. preflight.sh warns
+      # (never fails) when a live .env.production still holds it, which no offline check can see.
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
+      - script: arch:compose-policy
+      - file: scripts/check-compose-policy.ts
+      - file: deploy/production/compose.yml
+      - file: deploy/production/.audit-archive.env.example
+      - file: deploy/production/preflight.sh
       - file: packages/db/migrations/1582_m1_audit_archive_duty_role.sql
       - file: apps/backend/__tests__/m1-audit-archive-duty-role.live.test.ts
       - file: apps/backend/src/bootstrap/jobs/audit-archive.ts
@@ -2462,15 +2471,19 @@ controls:
         before and after included, of every tenant's closed monthly partitions), audit_archive_detach (takes a closed partition out of
         audit_event; kept, never dropped, no audit row of its own, a legal-hold guard that trusts a caller argument) and
         audit_archive_candidates are executable only by the chartwarden_audit_archiver duty role (NOLOGIN, NOBYPASSRLS, member of nothing),
-        held by the audit.archive job's own login chartwarden_audit_archive_login (DATABASE_AUDIT_ARCHIVE_URL, provisioned by the operator).
+        held by the audit.archive job's own login chartwarden_audit_archive_login (its URL built by the worker from
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, provisioned by the operator).
         The platform carrier and login, the tenant pool and PUBLIC hold no EXECUTE on them, the provisioner takes any back on every run and
         refuses to finish while the platform login can still execute one, and the live suite proves the refusals and that the job still
         archives and detaches on its own login. What remains: the archive functions are owned by the migration account (a superuser: a
         partition detach needs ownership of audit_event and a whole-month read needs BYPASSRLS, so a non-login owner is a larger change not
-        made here); the separation is at the database login, not the process or the container (compose loads .env.production into every
-        service that reads it, so the archive password sits in the environment of api, worker and the rest, as the platform password
-        already does: a leaked environment still reaches the functions through the archive login, only the platform-login path is gone);
-        a database superuser can call them; the functions write no audit row of their own, so the job's critical
+        made here); the separation is at the database login and at who receives its password, not at the process or the container
+        (compose loads the password, through the optional .audit-archive.env and never .env.production, into the provision step and
+        the worker alone, and arch:compose-policy fails if another service gains it: the api and the other services that load
+        .env.production no longer hold it, unlike the platform password; a leaked environment of the worker or a provision run still
+        reaches the functions through the archive login, and it is still an environment variable there, not a mounted secret file;
+        a password an operator leaves in the live .env.production puts it back in all seven services, which preflight.sh warns about
+        and no offline check or refusal covers); a database superuser can call them; the functions write no audit row of their own, so the job's critical
         platform.bypass_invoked row (a job id and a fixed reason, no partition or row count) is the only record of a run, and a direct
         call by the archive login (a leaked environment) leaves none, audit_archive_read_batch and audit_archive_candidates included;
         the archive login also holds EXECUTE on audit_writer_insert_platform_event, which writes any org-less audit row (no wider than

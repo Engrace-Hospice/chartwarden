@@ -22,6 +22,7 @@ const FALLBACK_LIVE_ENV_FILES: readonly string[] = [
   "deploy/production/.env.production",
   "deploy/production/.env.tenant",
   "deploy/production/.deploy-alert.env",
+  "deploy/production/.audit-archive.env",
 ];
 
 let LIVE_ENV_FILES: readonly string[] = FALLBACK_LIVE_ENV_FILES;

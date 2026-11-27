@@ -32,7 +32,8 @@
  *   · `chartwarden_destruction_login` → DATABASE_DESTRUCTION_URL. Plain `IN ROLE chartwarden_destruction`
  *     (0157 already enumerates its DELETE/UPDATE grants + org-pinned RLS policies). NO BYPASSRLS —
  *     destruction is org-scoped by design.
- *   · `chartwarden_audit_archive_login` → DATABASE_AUDIT_ARCHIVE_URL (CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD). Its one carrier is
+ *   · `chartwarden_audit_archive_login` → the worker's archive pool (CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, read from .audit-archive.env by
+ *     this script and the worker alone; the worker builds the login's connection URL from it). Its one carrier is
  *     `chartwarden_audit_archiver` (migration 1582): the only role with EXECUTE on the audit.archive SECURITY DEFINER functions
  *     (closed audit months read whole, and detached). The platform carrier and login hold none of it and this script takes it back on
  *     every run and refuses to finish if the platform login can still call one. NOBYPASSRLS; a rotation is a re-run.
@@ -82,7 +83,8 @@ const m25EvaluatorPassword = runtimePassword("CHARTWARDEN_M25_EVALUATOR_PASSWORD
 const revokeM25Evaluator = process.env.CHARTWARDEN_M25_EVALUATOR_REVOKE === "true";
 const m25EraSourcePassword = runtimePassword("CHARTWARDEN_M25_ERA_SOURCE_PASSWORD");
 const revokeM25EraSource = process.env.CHARTWARDEN_M25_ERA_SOURCE_REVOKE === "true";
-// CW-MON-01 follow-up 2: the only login that may run the audit.archive job's functions. An empty value (compose's `:-` default) is unset.
+// CW-MON-01 follow-up 2: the only login that may run the audit.archive job's functions. Production delivers the password through the optional
+// .audit-archive.env (provision and worker only), so an absent file and an empty value are both "unset".
 const auditArchivePassword = runtimePassword("CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD") || undefined;
 const revokeAuditArchive = process.env.CHARTWARDEN_AUDIT_ARCHIVE_REVOKE === "true";
 
@@ -119,8 +121,9 @@ for (const [name, pw] of [
     process.exit(1);
   }
 }
-// The archive password is spliced into DATABASE_AUDIT_ARCHIVE_URL by compose, unencoded: a character with a meaning in a URL
-// (/ @ : ? # %) would break the URL or misdirect the connection, and the pool is lazy, so it would only show when the job runs.
+// The archive password becomes the password of the worker's connection URL (auditArchiveDatabaseUrl), and an operator may also splice it into
+// DATABASE_AUDIT_ARCHIVE_URL by hand: a character with a meaning in a URL (/ @ : ? # %) would break the URL or misdirect the connection,
+// and the pool is lazy, so it would only show when the job runs.
 if (
   auditArchivePassword !== undefined &&
   (!/^[A-Za-z0-9._~-]+$/.test(auditArchivePassword) || auditArchivePassword.startsWith("REPLACE_"))
@@ -552,7 +555,7 @@ async function main(): Promise<void> {
         "✓ chartwarden_audit_archive_login provisioned (audit.archive duty only, NOBYPASSRLS)",
       );
       console.log(
-        "  → set DATABASE_AUDIT_ARCHIVE_URL=postgres://chartwarden_audit_archive_login:<pw>@<host>/<db> on the worker (the audit.archive job)",
+        "  → give the worker (the audit.archive job) the same password as CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD (production: .audit-archive.env, loaded by provision and worker only); it builds the login's URL itself. Elsewhere set DATABASE_AUDIT_ARCHIVE_URL=postgres://chartwarden_audit_archive_login:<pw>@<host>/<db>",
       );
     }
     if (platformPassword) {

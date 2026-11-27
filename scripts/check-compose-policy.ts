@@ -24,10 +24,15 @@
  *     postgres image, and its pgBackRest build stage must use the postgres Dockerfile's wolfi-base digest and
  *     PG_VERSION (libpq and glibc must be the ones the cluster runs). Each is a hand-copied pin, so a bump of one that
  *     forgets the other would ship a backup toolchain on a different base.
+ *  6. CW-MON-01 follow-up 2 (`checkAuditArchiveScope`, `checkAuditArchiveEnvExample`): the audit.archive login's password
+ *     (CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD) is read by `provision` and `worker` only. It lives in the optional
+ *     `.audit-archive.env`, which only those two list in `env_file` (`required: false`); no service, in compose.yml or any
+ *     overlay, names it in its own configuration, and `.env.production`'s example does not carry it, because that file
+ *     reaches seven containers.
  *
  * Run:  bun run arch:compose-policy   (in `arch:fitness`)
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
@@ -39,6 +44,20 @@ const REPLICATION_COMPOSE_PATHS = [
   "deploy/production/compose.replication.yml",
   "deploy/production/db-replication/compose.standby.yml",
 ] as const;
+/**
+ * Every other compose file under deploy/production (an overlay such as compose.backup.yml, the standby project, the replica stack),
+ * found by name, so a new one is covered without an edit here: none may hand a service the audit-archive password
+ * (checkAuditArchiveScope). Repo-relative paths, sorted.
+ */
+export function composeOverlayPaths(root = REPO_ROOT): string[] {
+  const dir = "deploy/production";
+  return readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+    .filter(
+      (rel) => /^compose[^/]*\.ya?ml$/.test(rel.split("/").pop() ?? "") && rel !== "compose.yml",
+    )
+    .map((rel) => `${dir}/${rel}`)
+    .sort();
+}
 const ENV_EXAMPLE_PATH = "deploy/production/.env.production.example";
 const BACKUP_DOCKERFILE_PATH = "deploy/production/backup/Dockerfile";
 const POSTGRES_DOCKERFILE_PATH = "deploy/production/postgres/Dockerfile";
@@ -62,6 +81,8 @@ interface ComposeService {
 }
 interface ComposeDoc {
   readonly services?: Readonly<Record<string, ComposeService>>;
+  readonly secrets?: unknown;
+  readonly configs?: unknown;
   readonly networks?: Readonly<Record<string, { readonly internal?: unknown } | null>>;
 }
 
@@ -121,6 +142,7 @@ function networksOf(svc: Svc): string[] {
 /** What `!reset` loads as, so `extends` resolution can tell "cleared" from "absent". */
 export const RESET = Object.freeze({ __composeReset: true });
 const isReset = (v: unknown): boolean => v === RESET;
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
 
 type Svc = ComposeService & {
   readonly env_file?: unknown;
@@ -146,6 +168,8 @@ export function resolveService(
   for (const [k, v] of Object.entries(svc)) {
     if (k === "extends") continue;
     if (isReset(v)) out[k] = undefined;
+    // `env_file` takes a path or a list, and compose appends the derived service's files to the base's whichever form each uses.
+    else if (k === "env_file" && base[k] !== undefined) out[k] = [...asList(base[k]), ...asList(v)];
     else if (Array.isArray(v) && Array.isArray(base[k])) out[k] = [...(base[k] as unknown[]), ...v];
     else out[k] = v;
   }
@@ -309,6 +333,96 @@ export function checkRustEnvExample(text: string): string[] {
     );
 }
 
+/** The optional env file that carries the audit.archive login's password; the live file is never committed. */
+export const AUDIT_ARCHIVE_ENV_FILE = ".audit-archive.env";
+/** The only services that may read the archive login's password: the one that creates the login and the one that runs the job. */
+export const AUDIT_ARCHIVE_CONSUMERS: ReadonlySet<string> = new Set(["provision", "worker"]);
+const AUDIT_ARCHIVE_CREDENTIAL = /CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD|DATABASE_AUDIT_ARCHIVE_URL/;
+
+/** `env_file` as compose accepts it: a path, `{ path, required }`, or a list of either. */
+function envFileEntries(svc: Svc): { path: string; required: unknown }[] {
+  return asList(svc.env_file).map((entry) =>
+    typeof entry === "string"
+      ? { path: entry, required: true }
+      : {
+          path: String((entry as { path?: unknown } | null)?.path ?? ""),
+          required: (entry as { required?: unknown } | null)?.required ?? true,
+        },
+  );
+}
+
+/**
+ * CW-MON-01 follow-up 2: the audit.archive login's password reaches `provision` and `worker` and nothing else. `.env.production` is
+ * injected into seven containers, so the password lives in the optional `.audit-archive.env`, which only those two list in
+ * `env_file`. No service may name the variable (or DATABASE_AUDIT_ARCHIVE_URL, the same credential spelled as a URL) in its own
+ * configuration either: an `environment:` interpolation would be read from `.env.production` and put the password back there, and a
+ * literal would put it in this file. The file must be `required: false`, or a host with the archive off (no file) fails every deploy.
+ * Another way to the file counts too: a service other than the two that mentions it anywhere in its resolved configuration (a bind
+ * mount, a `command`), or a top-level `secrets:` or `configs:` entry that points at it, which would hand it to whichever service lists
+ * that secret. `requireConsumers` is for compose.yml itself; an overlay is only held to the "nobody else" half.
+ */
+export function checkAuditArchiveScope(doc: ComposeDoc, requireConsumers: boolean): string[] {
+  const failures: string[] = [];
+  const raw = (doc.services ?? {}) as Readonly<Record<string, Svc>>;
+  for (const key of ["secrets", "configs"] as const) {
+    if (JSON.stringify(doc[key] ?? {}).includes(AUDIT_ARCHIVE_ENV_FILE)) {
+      failures.push(
+        `top-level ${key} point at ${AUDIT_ARCHIVE_ENV_FILE}: any service listing that entry would receive the audit-archive password`,
+      );
+    }
+  }
+  for (const name of Object.keys(raw)) {
+    const svc = resolveService(raw, name);
+    const files = envFileEntries(svc).filter(
+      (entry) => entry.path.split("/").pop() === AUDIT_ARCHIVE_ENV_FILE,
+    );
+    if (AUDIT_ARCHIVE_CREDENTIAL.test(JSON.stringify(svc))) {
+      failures.push(
+        `${name}: names the audit-archive credential in its configuration; it is delivered only through the ${AUDIT_ARCHIVE_ENV_FILE} env_file entry (an interpolation reads .env.production, a literal lands in compose.yml)`,
+      );
+    }
+    if (files.length > 0 && !AUDIT_ARCHIVE_CONSUMERS.has(name)) {
+      failures.push(
+        `${name}: loads ${AUDIT_ARCHIVE_ENV_FILE}; only ${[...AUDIT_ARCHIVE_CONSUMERS].join(" and ")} may read the audit-archive password`,
+      );
+    } else if (
+      files.length === 0 &&
+      !AUDIT_ARCHIVE_CONSUMERS.has(name) &&
+      JSON.stringify(svc).includes(AUDIT_ARCHIVE_ENV_FILE)
+    ) {
+      failures.push(
+        `${name}: mentions ${AUDIT_ARCHIVE_ENV_FILE} outside env_file (a volume or command?); only ${[...AUDIT_ARCHIVE_CONSUMERS].join(" and ")} may read the audit-archive password`,
+      );
+    }
+    if (!requireConsumers || !AUDIT_ARCHIVE_CONSUMERS.has(name)) continue;
+    if (files.length === 0) {
+      failures.push(`${name}: must load ${AUDIT_ARCHIVE_ENV_FILE} (the audit-archive password)`);
+    } else if (files.some((entry) => entry.required !== false)) {
+      failures.push(
+        `${name}: ${AUDIT_ARCHIVE_ENV_FILE} must be \`required: false\` (a host with the archive off has no such file)`,
+      );
+    }
+  }
+  return failures;
+}
+
+/** `.env.production` must not carry the archive credential (commented documentation is fine): it reaches every `env_file` service. */
+export function checkAuditArchiveEnvExample(text: string): string[] {
+  return text
+    .split("\n")
+    .map(
+      (l) =>
+        l.match(
+          /^\s*(?:export\s+)?(CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD|DATABASE_AUDIT_ARCHIVE_URL)\s*=/,
+        )?.[1],
+    )
+    .filter((k): k is string => k !== undefined)
+    .map(
+      (k) =>
+        `.env.production example: ${k} is set; the audit-archive password belongs in ${AUDIT_ARCHIVE_ENV_FILE} (provision and worker only)`,
+    );
+}
+
 /** The wolfi-base digest and PG_VERSION the postgres Dockerfile and the backup build stage each carry a copy of. */
 const BACKUP_BASE_PINS: readonly (readonly [string, RegExp])[] = [
   ["wolfi-base digest", /^FROM\s+\S*wolfi-base@(sha256:[0-9a-f]{64})/gm],
@@ -411,6 +525,11 @@ if (import.meta.main) {
   const failures = [
     ...checkCompose(compose),
     ...checkRustEnvExample(read(ENV_EXAMPLE_PATH)),
+    ...checkAuditArchiveScope(compose, true),
+    ...checkAuditArchiveEnvExample(read(ENV_EXAMPLE_PATH)),
+    ...composeOverlayPaths().flatMap((p) =>
+      checkAuditArchiveScope(loadCompose(join(REPO_ROOT, p)), false).map((f) => `${p}: ${f}`),
+    ),
     ...checkBackupImageChain(compose, read(BACKUP_DOCKERFILE_PATH), read(POSTGRES_DOCKERFILE_PATH)),
     ...checkBackupOverlayImage(loadCompose(join(REPO_ROOT, BACKUP_COMPOSE_PATH))),
     ...REPLICATION_COMPOSE_PATHS.flatMap((p) =>
@@ -423,6 +542,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   console.log(
-    "arch:compose-policy OK: every literal image is digest-pinned, every service is resource-bounded, the Rust topology holds, and the published backup image builds on the pinned Postgres.",
+    "arch:compose-policy OK: every literal image is digest-pinned, every service is resource-bounded, the Rust topology holds, the audit-archive password reaches provision and worker only, and the published backup image builds on the pinned Postgres.",
   );
 }

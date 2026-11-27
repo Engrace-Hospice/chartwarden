@@ -21,8 +21,9 @@
 // `skipped: "unconfigured"` and touches nothing — the hot tier simply keeps the partitions.
 //
 // THE CREDENTIAL. The functions above are callable only by the `chartwarden_audit_archiver` duty role (migration 1582), so the job
-// runs on its own pool (`DATABASE_AUDIT_ARCHIVE_URL`, login `chartwarden_audit_archive_login`) and never on the platform pool: the
-// platform login can neither read a closed audit month nor detach one. Bucket and object store configured but no archive credential
+// runs on its own pool (`auditArchiveDatabaseUrl`: login `chartwarden_audit_archive_login`, password delivered to the worker and the
+// provisioner alone) and never on the platform pool: the platform login can neither read a closed audit month nor detach one.
+// Bucket and object store configured but no archive credential
 // is a FAILURE (`AuditArchiveCredentialMissingError`, so the queue retries and the DLQ alert fires), not a skip: an operator who opted
 // in must not find the archive silently not running.
 import { createHash } from "node:crypto";
@@ -116,7 +117,7 @@ export interface ArchivedPartition {
 export class AuditArchiveCredentialMissingError extends Error {
   constructor() {
     super(
-      "AUDIT_ARCHIVE_CREDENTIAL_MISSING: DATABASE_AUDIT_ARCHIVE_URL is not set. The audit.archive functions are callable only by the chartwarden_audit_archive_login (migration 1582); the platform login cannot run them. Provision it (CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, db:provision-roles) and set the URL on the worker.",
+      "AUDIT_ARCHIVE_CREDENTIAL_MISSING: neither DATABASE_AUDIT_ARCHIVE_URL nor CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set. The audit.archive functions are callable only by the chartwarden_audit_archive_login (migration 1582); the platform login cannot run them. Provision it (CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, db:provision-roles) and give the worker the password (deploy/production/.audit-archive.env).",
     );
     this.name = "AuditArchiveCredentialMissingError";
   }
@@ -365,6 +366,49 @@ export function archiveCatalogRunner(deps: {
 
 export function wireAuditArchiveTenancy(): void {
   registerPlatformJob(AUDIT_ARCHIVE_JOB_ID);
+}
+
+/** The archive job's own login (migration 1582); `scripts/db/provision-runtime-roles.ts` creates it. */
+export const AUDIT_ARCHIVE_LOGIN = "chartwarden_audit_archive_login";
+
+export interface AuditArchiveCredentialEnv {
+  readonly DATABASE_AUDIT_ARCHIVE_URL?: string;
+  readonly CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD?: string;
+  readonly DATABASE_URL?: string;
+}
+
+/**
+ * The connection string of the archive login, or `undefined` when this process has no credential for it.
+ * An explicit DATABASE_AUDIT_ARCHIVE_URL wins (development, a hand-built URL). Otherwise it is the app's DATABASE_URL (same host, port and
+ * database) with the archive login and CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: production delivers that password to `provision` and the worker
+ * alone (deploy/production/.audit-archive.env), never through .env.production, which every other service loads. The password is
+ * URL-safe (the provisioner refuses anything else), so the URL setter below changes nothing in it.
+ */
+export function auditArchiveDatabaseUrl(env: AuditArchiveCredentialEnv): string | undefined {
+  const explicit = env.DATABASE_AUDIT_ARCHIVE_URL?.trim();
+  if (explicit) return explicit;
+  const password = env.CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD?.trim();
+  const appUrl = env.DATABASE_URL?.trim();
+  if (!password || !appUrl) return undefined;
+  let url: URL;
+  try {
+    url = new URL(appUrl);
+  } catch {
+    // The URL carries the app password: name the variable, never echo the value.
+    throw new Error(
+      "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set but DATABASE_URL is not a valid URL, so the archive login's URL cannot be built",
+    );
+  }
+  // A URL with no host (a unix-socket `postgresql:///db?host=/run/...`) takes no userinfo: the setters would do nothing and the pool would
+  // connect as the app login. Refuse it rather than return a URL that is not the archive login's.
+  if (!url.hostname) {
+    throw new Error(
+      "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set but DATABASE_URL has no host, so the archive login's URL cannot be built; set DATABASE_AUDIT_ARCHIVE_URL",
+    );
+  }
+  url.username = AUDIT_ARCHIVE_LOGIN;
+  url.password = password;
+  return url.toString();
 }
 
 export interface AuditArchiveEnv {
