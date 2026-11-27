@@ -63,6 +63,9 @@ const USER_TRAVEL = "00000000-0000-4000-8000-0000000004c4"; // signs in from thr
 const USER_B = "00000000-0000-4000-8000-0000000004c5";
 const ORG_C = "00000000-0000-4000-8000-0000000004d1"; // the visit-note policy controls (CW-AC-48, CW-AC-49)
 const USER_C = "00000000-0000-4000-8000-0000000004c6";
+// CW-AC-03 (#1220): its own organization, so neither the order-dependent counts of the cases above nor the policy-control case sees its rows.
+const ORG_D = "00000000-0000-4000-8000-0000000004d2";
+const USER_D = "00000000-0000-4000-8000-0000000004c7";
 
 const MINUTE = 60_000;
 const BULK_BUCKET = 15 * MINUTE;
@@ -959,5 +962,48 @@ describe.skipIf(!DB_URL)("M4 security review of the audit trail — LIVE Postgre
     const other = collect();
     await runSecurityReviewForOrg(deps(other.sink), ORG_B);
     expect(other.alerts.map((a) => a.ruleId)).not.toContain("closure.policy_changed");
+  });
+
+  it("CW-AC-03 follow-up: a break-glass cap refusal and a policy change, read back through the real reader, raise their own alerts (counts and ids only)", async () => {
+    await admin.query(
+      "INSERT INTO organization (id,slug,legal_name,display_name,status) VALUES ($1,'m4rev-d','m4rev-d','m4rev-d','active')",
+      [ORG_D],
+    );
+    await admin.query(`INSERT INTO "user" (id,email) VALUES ($1,'m4rev-d@example.test')`, [USER_D]);
+    // The rows exactly as the invoke route and the policy route write them (authz-audit.ts): counts and values, no patient id.
+    await seed({
+      organizationId: ORG_D,
+      actorUserId: USER_D,
+      eventType: "m3.breakglass.cap_reached",
+      resourceKind: "break_glass_event",
+      context: { cap: 5, used: 5, windowHours: 24 },
+      at: ago(6),
+    });
+    await seed({
+      organizationId: ORG_D,
+      actorUserId: USER_D,
+      eventType: "m3.breakglass.policy_changed",
+      resourceKind: "break_glass_policy",
+      at: ago(5),
+    });
+    const { alerts, sink } = collect();
+    ran(await runSecurityReviewForOrg(deps(sink, [ORG_D]), ORG_D));
+
+    expect(alerts.map((a) => a.ruleId).sort()).toEqual([
+      "access.break_glass_cap_reached",
+      "access.break_glass_policy_changed",
+    ]);
+    expect(alerts.every((a) => a.organizationId === ORG_D && a.lane === "org")).toBe(true);
+    expect(alerts.every((a) => a.count === 1)).toBe(true);
+    expect(alerts.find((a) => a.ruleId === "access.break_glass_cap_reached")?.severity).toBe(
+      "critical",
+    );
+    expect(alerts.find((a) => a.ruleId === "access.break_glass_policy_changed")?.severity).toBe(
+      "warn",
+    );
+    // Each alert links its runbook section, which exists for every rule (the rules suite pins that).
+    for (const alert of alerts) expect(alert.runbook).toContain(alert.ruleId);
+    // Nothing else leaves the trail: no free text, no patient, no old or new value.
+    expect(JSON.stringify(alerts)).not.toMatch(/patient|reason|dailyInvokeCap|cosignRequired/i);
   });
 });

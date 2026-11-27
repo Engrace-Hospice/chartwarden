@@ -21,4 +21,21 @@ export const M3_ORGANIZATION_SETTINGS: ModuleSettingsContribution = [
     defaultValue: false,
     required: false,
   },
+  {
+    settingsKey: "breakglass_daily_invoke_cap",
+    registeredByModule: "m3",
+    description:
+      "The most break-glass grants ONE user may open in any rolling 24 hours (CW-AC-03). The invoke " +
+      "that would exceed it is refused with 429 BREAKGLASS_DAILY_CAP_REACHED and raises the " +
+      "`access.break_glass_cap_reached` alert. Every grant counts, whatever became of it (revoked, " +
+      "expired, still pending a co-signature), so revoking does not hand the quota back. Tenant " +
+      "policy, changed only through the audited, step-up-gated PUT /api/v1/breakglass/policy.",
+    typeBoxSchema: Type.Integer({ minimum: 1, maximum: 100 }),
+    uniqueAcrossTenants: false,
+    // Default 5, deliberately conservative: a covering clinician opens a handful of charts in an
+    // emergency shift, and the person who needs a sixth is the one Compliance wants to hear about
+    // (the refusal alerts). A tenant with a larger on-call pool raises it; it can never be switched off.
+    defaultValue: 5,
+    required: false,
+  },
 ];

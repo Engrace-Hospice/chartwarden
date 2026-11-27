@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2148,
-    "coveredRoutes": 2148,
-    "directRoutesReferenced": 1943
+    "routes": 2150,
+    "coveredRoutes": 2150,
+    "directRoutesReferenced": 1945
   },
   "modules": [
     {
@@ -18,6 +18,7 @@
         "apps/backend/__tests__/authz-idor.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
+        "apps/backend/__tests__/break-glass-policy.test.ts",
         "apps/backend/__tests__/device-attestation-routes.test.ts",
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/gap-115-m2-funeral-invite.test.ts",
@@ -57,13 +58,14 @@
     },
     {
       "module": "03-authorization",
-      "routes": 17,
+      "routes": 19,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/auth.live.test.ts",
         "apps/backend/__tests__/authz-idor.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
+        "apps/backend/__tests__/break-glass-policy.test.ts",
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/hope-routes.test.ts",
         "apps/backend/__tests__/identity-routes.test.ts",
@@ -78,7 +80,7 @@
         "apps/backend/__tests__/m36-retention-governance.live.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
       ],
-      "directRoutesReferenced": 16
+      "directRoutesReferenced": 18
     },
     {
       "module": "04-audit",

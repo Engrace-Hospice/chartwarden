@@ -16,6 +16,13 @@ export {
   allPermissionMirrorRows,
   contributedPermissionMirrorRows,
 } from "./contributed";
+// CW-AC-03 (#1220) — Module 3's own break-glass policy key, in a dedicated const because M3's `PERMISSIONS` is locked
+// to the eight §3.3 keys.
+export {
+  type M3ContributedPermissionKey,
+  M3_CONTRIBUTED_PERMISSIONS,
+  m3ContributedPermissionMirrorRows,
+} from "./contributed";
 // M4-T10 — Module 4's permission keys registered into M3's catalog (§4.5 handshake), in a
 // dedicated const so each module's contribution stays attributable (§3.3 ownership model).
 export {

@@ -107,8 +107,20 @@ describe("the rule catalog", () => {
         "access.bulk_record_access",
         "export.request_burst",
         "access.break_glass_invoked",
+        "access.break_glass_cap_reached", // the per-user daily cap on invokes (CW-AC-03 follow-up, #1220)
       ]),
     );
+  });
+
+  it("raises the cap alert from the one critical row the refusal writes (counts only, one per refusal)", () => {
+    const rule = SECURITY_RULES.find((r) => r.id === "access.break_glass_cap_reached");
+    expect(rule).toMatchObject({
+      kind: "always",
+      lane: "org",
+      severity: "critical",
+      eventTypes: ["m3.breakglass.cap_reached"],
+    });
+    expect(rule?.controls).toEqual(expect.arrayContaining(["CW-MON-01", "CW-AC-03"]));
   });
 
   it("has a section in the runbook for every rule (an alert links to `#<ruleId>`), and none for a rule that is gone", () => {

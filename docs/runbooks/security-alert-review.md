@@ -152,6 +152,27 @@ the volume and the reason on `m3.breakglass.invoked` with what a covering clinic
 (`POST /api/v1/breakglass/:id/revoke`), review the user's other activity in that window, and treat it as possible snooping. The
 threshold is a starting point, tuned from production.
 
+<a id="access.break_glass_cap_reached"></a>
+### access.break_glass_cap_reached (critical)
+A user tried to open emergency access after spending their per-user daily limit (default 5 grants in any rolling 24 hours, set per
+tenant with `PUT /api/v1/breakglass/policy`), and was refused with `429 BREAKGLASS_DAILY_CAP_REACHED`. Every grant counts whatever
+became of it (revoked, expired, still waiting for a co-signature), so revoking does not hand the quota back. The row
+(`m3.breakglass.cap_reached`) carries the user reference, the cap and the count only, never a patient or the reason typed. Two readings:
+a real emergency the cap is blocking, or a walk through charts. Reach the user first: if the need is real, review their earlier grants
+in the window (`GET /api/v1/breakglass`: patient, reason, co-signature) and either raise the tenant's cap for the shift or let a second
+clinician open the chart; if the earlier grants do not fit a clinical story, treat it as possible snooping. A cap that fires often for
+ordinary on-call staff is set too low for the tenant, so raise it deliberately, with the change on record (`m3.breakglass.policy_changed`).
+
+<a id="access.break_glass_policy_changed"></a>
+### access.break_glass_policy_changed (warn)
+A tenant's break-glass policy was changed through `PUT /api/v1/breakglass/policy`: the co-sign requirement, the per-user daily cap, or
+both. One administrator holding `breakglass_policy.manage` and a fresh step-up can turn the two-person control off or raise their own
+cap, so every change raises this alert, not only a weakening. The row (`m3.breakglass.policy_changed`) carries the user reference and the
+old and new values (a boolean and a count), nothing else, and the organization's own write-audit row (`organization.update`) records the
+same change from the database. Confirm with the user that the change was intended and ticketed. A loosening (co-sign off, a higher cap)
+with no clear reason is a reason to revert it (`PUT` the previous values) and to review that user's recent grants
+(`GET /api/v1/breakglass`).
+
 <a id="access.privilege_escalation_blocked"></a>
 ### access.privilege_escalation_blocked (critical)
 Someone tried to grant a role beyond their own and was refused. Find the actor in the sample event, ask why, and review what else they

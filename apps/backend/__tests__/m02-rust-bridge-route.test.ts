@@ -69,6 +69,7 @@ function makeServer(bridge?: AuthzRouteDeps["mePermissionsBridge"]) {
     ]).resolver,
     audit: createInMemoryAuditExecutor().executor,
     cosignPolicy: async () => false,
+    patientExists: async () => true, // CW-AC-03: not what this suite tests (the patient-existence refusal has its own)
     ...(bridge
       ? { mePermissionsBridge: bridge, freshPermissions: async () => new Set(["fresh.only"]) }
       : {}),

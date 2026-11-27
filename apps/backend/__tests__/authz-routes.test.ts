@@ -122,6 +122,7 @@ function makeServer(
     // audit C2 — tenant policy, not the request body. The slice pins the registered default;
     // `cosignRequired: true` is the tenant that turned the two-person control ON.
     cosignPolicy: async () => opts.cosignRequired ?? false,
+    patientExists: async () => true, // CW-AC-03: not what this suite tests (the patient-existence refusal has its own)
   };
   registerAuthorizationRoutes(app, deps);
   return {

@@ -233,6 +233,8 @@ const STAGES: readonly Stage[] = [
 /** Every permission any stage (or the break-glass console) needs, so the org-wide control user can do all of it. */
 const ALL_STAGE_PERMS = [...new Set(STAGES.flatMap((s) => [...s.read.perms, ...s.write.perms]))];
 const BREAKGLASS_PERMS = ["breakglass.invoke", "breakglass.cosign", "breakglass.read"];
+/** The registered default of `breakglass_daily_invoke_cap` (settings-by-m3.ts): grants one user may open per rolling 24 hours. */
+const BREAKGLASS_DEFAULT_DAILY_CAP = 5;
 
 interface Staff {
   readonly userId: string;
@@ -262,7 +264,7 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
   const http = (
     server: FastifyInstance,
     cookie: string | null,
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
     payload?: Record<string, unknown>,
   ): Promise<LightMyRequestResponse> =>
@@ -280,7 +282,7 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
     });
   const call = (
     who: Staff | null,
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
     payload?: Record<string, unknown>,
   ) => http(app, who?.cookie ?? null, method, url, payload);
@@ -1304,6 +1306,221 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
           [ORG_A],
         );
       }
+    });
+
+    // ── CW-AC-03 follow-up (#1220): the per-user daily cap and the tenant policy route ──────────────
+    const GLASS_BODY = (patientId: string) => ({
+      reason: "synthetic emergency cover",
+      targetPatientId: patientId,
+    });
+
+    it("DAILY CAP: the invoke past the default cap is 429, opens nothing, and leaves one counts-only critical audit row", async () => {
+      const patientId = seeded.get("patient")?.rowA as string;
+      const nurse = await staff(ORG_A, CLINICIAN_ROLE, ["patient.read", ...BREAKGLASS_PERMS]);
+      for (let i = 0; i < BREAKGLASS_DEFAULT_DAILY_CAP; i += 1) {
+        const ok = await call(nurse, "POST", "/api/v1/breakglass", GLASS_BODY(patientId));
+        expect(ok.statusCode, ok.body).toBe(201);
+      }
+      const refused = await call(nurse, "POST", "/api/v1/breakglass", GLASS_BODY(patientId));
+      expect(refused.statusCode, refused.body).toBe(429);
+      expect(errCode(refused)).toBe("BREAKGLASS_DAILY_CAP_REACHED");
+
+      const glasses = await admin.query(
+        "SELECT count(*)::int n FROM break_glass_event WHERE actor_user_id=$1",
+        [nurse.userId],
+      );
+      expect(glasses.rows[0].n).toBe(BREAKGLASS_DEFAULT_DAILY_CAP); // the refused invoke opened nothing
+
+      const rows = (
+        await admin.query(
+          `SELECT severity, outcome, organization_id, context FROM audit_event
+            WHERE actor_user_id=$1 AND event_type='m3.breakglass.cap_reached'`,
+          [nurse.userId],
+        )
+      ).rows;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        severity: "critical",
+        outcome: "denied",
+        organization_id: ORG_A,
+        context: { cap: BREAKGLASS_DEFAULT_DAILY_CAP, used: BREAKGLASS_DEFAULT_DAILY_CAP },
+      });
+      expect(JSON.stringify(rows[0])).not.toContain(patientId); // counts only: no patient, no reason
+      expect(JSON.stringify(rows[0])).not.toContain("emergency cover");
+    });
+
+    it("DAILY CAP: a colleague in the same tenant, and a clinician of another tenant, keep their own allowance", async () => {
+      const patientId = seeded.get("patient")?.rowA as string;
+      const spent = await staff(ORG_A, CLINICIAN_ROLE, BREAKGLASS_PERMS);
+      for (let i = 0; i < BREAKGLASS_DEFAULT_DAILY_CAP; i += 1) {
+        await call(spent, "POST", "/api/v1/breakglass", GLASS_BODY(patientId));
+      }
+      expect(
+        (await call(spent, "POST", "/api/v1/breakglass", GLASS_BODY(patientId))).statusCode,
+      ).toBe(429);
+
+      const colleague = await staff(ORG_A, CLINICIAN_ROLE, BREAKGLASS_PERMS);
+      const foreign = await staff(ORG_B, CLINICIAN_ROLE, BREAKGLASS_PERMS);
+      expect(
+        (await call(colleague, "POST", "/api/v1/breakglass", GLASS_BODY(patientId))).statusCode,
+      ).toBe(201);
+      // The other tenant's clinician names that tenant's OWN patient (naming org A's patient is refused, below).
+      const foreignPatient = seeded.get("patient")?.rowB as string;
+      expect(
+        (await call(foreign, "POST", "/api/v1/breakglass", GLASS_BODY(foreignPatient))).statusCode,
+      ).toBe(201);
+    });
+
+    it("POLICY ROUTE: a tenant that turns co-sign on and the cap down through the audited PUT gets both on the next invoke, and no other tenant moves", async () => {
+      const patientId = seeded.get("patient")?.rowA as string;
+      const policyAdmin = await staff(ORG_A, "org_admin", [
+        "breakglass_policy.manage",
+        "breakglass.read",
+      ]);
+      const otherTenantAdmin = await staff(ORG_B, "org_admin", [
+        "breakglass_policy.manage",
+        "breakglass.read",
+      ]);
+      const nurse = await staff(ORG_A, CLINICIAN_ROLE, ["patient.read", ...BREAKGLASS_PERMS]);
+      try {
+        const put = await call(policyAdmin, "PUT", "/api/v1/breakglass/policy", {
+          cosignRequired: true,
+          dailyInvokeCap: 1,
+        });
+        expect(put.statusCode, put.body).toBe(200);
+        expect(put.json()).toEqual({ cosignRequired: true, dailyInvokeCap: 1 });
+
+        // The next invoke honours both: a pending glass that grants nothing, then the cap.
+        const first = await call(nurse, "POST", "/api/v1/breakglass", GLASS_BODY(patientId));
+        expect(first.statusCode, first.body).toBe(201);
+        expect(first.json().status).toBe("cosign_pending");
+        expect((await call(nurse, "GET", `/api/v1/patients/${patientId}`)).statusCode).toBe(404);
+        const second = await call(nurse, "POST", "/api/v1/breakglass", GLASS_BODY(patientId));
+        expect(second.statusCode, second.body).toBe(429);
+
+        // The change is on the record twice: the domain event (old and new) and the table's write-audit trigger.
+        const event = (
+          await admin.query(
+            `SELECT severity, actor_user_id, before, after FROM audit_event
+              WHERE organization_id=$1 AND event_type='m3.breakglass.policy_changed'`,
+            [ORG_A],
+          )
+        ).rows;
+        expect(event).toHaveLength(1);
+        expect(event[0]).toMatchObject({
+          severity: "warn",
+          actor_user_id: policyAdmin.userId,
+          before: { cosignRequired: false, dailyInvokeCap: BREAKGLASS_DEFAULT_DAILY_CAP },
+          after: { cosignRequired: true, dailyInvokeCap: 1 },
+        });
+        const trigger = (
+          await admin.query(
+            `SELECT before->'settings' AS b, after->'settings' AS a FROM audit_event
+              WHERE organization_id=$1 AND event_type='organization.update'
+                AND (after->'settings'->>'breakglass_cosign_required') = 'true'`,
+            [ORG_A],
+          )
+        ).rows;
+        expect(trigger.length).toBeGreaterThan(0);
+        expect(trigger[0].b?.breakglass_cosign_required).toBeUndefined();
+
+        // Another tenant's policy is untouched, and its own administrator reads the defaults.
+        const other = await call(otherTenantAdmin, "GET", "/api/v1/breakglass/policy");
+        expect(other.statusCode, other.body).toBe(200);
+        expect(other.json()).toEqual({
+          cosignRequired: false,
+          dailyInvokeCap: BREAKGLASS_DEFAULT_DAILY_CAP,
+        });
+      } finally {
+        await admin.query(
+          `UPDATE organization SET settings = settings - 'breakglass_cosign_required' - 'breakglass_daily_invoke_cap' WHERE id=$1`,
+          [ORG_A],
+        );
+      }
+    });
+
+    it("PATIENT EXISTS: an invoke naming an absent id, another tenant's patient or an erased patient is the same 404, opens nothing, and leaves reason-only audit rows", async () => {
+      const nurse = await staff(ORG_A, CLINICIAN_ROLE, ["patient.read", ...BREAKGLASS_PERMS]);
+      const absent = randomUUID();
+      const foreign = await seedPatient(ORG_B); // a real patient, of ANOTHER tenant
+      const erased = await seedPatient(ORG_A);
+      // The eraser's durable marker (M5, migration 1586); the superuser connection is a member of the destruction role.
+      await admin.query("UPDATE patient SET destroyed_at = now() WHERE id=$1", [erased]);
+
+      const answers: string[] = [];
+      for (const id of [absent, foreign, erased]) {
+        const res = await call(nurse, "POST", "/api/v1/breakglass", GLASS_BODY(id));
+        expect(res.statusCode, res.body).toBe(404);
+        expect(errCode(res)).toBe("NOT_FOUND");
+        answers.push(shape(res));
+      }
+      expect(new Set(answers).size).toBe(1); // byte-identical once the per-request ids are blanked
+
+      const glasses = await admin.query(
+        "SELECT count(*)::int n FROM break_glass_event WHERE actor_user_id=$1",
+        [nurse.userId],
+      );
+      expect(glasses.rows[0].n).toBe(0); // nothing opened, so nothing to count toward the daily cap
+      const rows = (
+        await admin.query(
+          `SELECT event_type, severity, outcome, context FROM audit_event
+            WHERE actor_user_id=$1 AND event_type LIKE 'm3.breakglass.%'`,
+          [nurse.userId],
+        )
+      ).rows;
+      // Only the refusals: no invoked row, no access row. Each carries the one reason and none of the three ids.
+      expect(rows.map((r) => r.event_type)).toEqual(Array(3).fill("m3.breakglass.invoke_refused"));
+      for (const row of rows) {
+        expect(row).toMatchObject({
+          severity: "warn",
+          outcome: "denied",
+          context: { reason: "patient_not_found" },
+        });
+        for (const id of [absent, foreign, erased]) expect(JSON.stringify(row)).not.toContain(id);
+      }
+    });
+
+    it("PATIENT EXISTS: the organization's own live patient opens in any letter case, and the glass is stored canonically", async () => {
+      const nurse = await staff(ORG_A, CLINICIAN_ROLE, ["patient.read", ...BREAKGLASS_PERMS]);
+      const patientId = await seedPatient(ORG_A);
+      const res = await call(
+        nurse,
+        "POST",
+        "/api/v1/breakglass",
+        GLASS_BODY(patientId.toUpperCase()), // the seam reads the id as Postgres does: a uuid is case-insensitive
+      );
+      expect(res.statusCode, res.body).toBe(201);
+      const stored = await admin.query(
+        "SELECT target_patient_id::text AS id FROM break_glass_event WHERE id=$1",
+        [res.json().breakGlassId],
+      );
+      expect(stored.rows[0].id).toBe(patientId);
+      // And it does what a glass does: the chart outside the caseload opens.
+      expect((await call(nurse, "GET", `/api/v1/patients/${patientId}`)).statusCode).toBe(200);
+    });
+
+    it("POLICY ROUTE: a clinician (invoke, cosign, read) cannot change the policy, and a session with no fresh step-up cannot either", async () => {
+      const nurse = await staff(ORG_A, CLINICIAN_ROLE, BREAKGLASS_PERMS);
+      const denied = await call(nurse, "PUT", "/api/v1/breakglass/policy", {
+        dailyInvokeCap: 100,
+      });
+      expect(denied.statusCode, denied.body).toBe(403);
+
+      const stale = await staff(ORG_A, "org_admin", ["breakglass_policy.manage"]);
+      await admin.query(
+        "UPDATE session SET last_step_up_at = NULL, last_step_up_factor = NULL WHERE user_id=$1",
+        [stale.userId],
+      );
+      const noStepUp = await call(stale, "PUT", "/api/v1/breakglass/policy", {
+        dailyInvokeCap: 100,
+      });
+      expect(noStepUp.statusCode, noStepUp.body).toBe(403);
+      expect(errCode(noStepUp)).toBe("STEP_UP_REQUIRED");
+      const stored = await admin.query(
+        `SELECT settings->>'breakglass_daily_invoke_cap' AS cap FROM organization WHERE id=$1`,
+        [ORG_A],
+      );
+      expect(stored.rows[0].cap).toBeNull(); // neither refused change reached the tenant's settings
     });
   });
 });
