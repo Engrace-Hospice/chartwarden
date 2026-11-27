@@ -494,11 +494,31 @@ controls:
       # display name; a member with neither stays null; never the email); an actor of the other tenant, of no tenant, or the system is never
       # named; another tenant's events and ids are invisible both ways (404 on a foreign id); no audit.read is 403, no org context 401; an
       # elevated platform-role read lands audit.elevated_access in the reader's org, a routine one none; the before/after images leave through
-      # the field denylist, so a patient write's dob reads [REDACTED] in the list and by id, on both sides of an update. The 403 for another
+      # the field denylist, so every identifying patient column reads [REDACTED] in the list and by id, on both sides of an update.
+      # Patient write-audit images (migration 1592, the same suite): a patient insert and update through the app role, and a delete, write
+      # an image whose legal names, name suffix, mrn, dob, sex, gender identity, sexual orientation, pronouns, marital status, race,
+      # ethnicity and deceased date are the "<changed>" marker on both sides, with none of the written values anywhere in the row (before,
+      # after, context, correlation id); the non-identifying columns (id, organization, status, an unscrubbed reference) stay readable. An
+      # update's context.changed_scrubbed_columns lists, sorted, what moved (an empty list when nothing did): the identity-integrity columns
+      # by name (the legal-name parts, mrn, dob, sex_assigned_at_birth, deceased_date) and any sensitive-category column (gender identity,
+      # sexual orientation, pronouns, marital status, race, ethnicity) as the single token sensitive_demographics, so the log never says
+      # WHICH sensitive attribute changed; no value and no hash (a hash of a dob or an MRN is reversible by enumeration). Known limits of
+      # that choice: the log shows that a patient's dob (say) changed, when and by whom, and that SOME sensitive demographic changed, never
+      # to or from what, and the prior value of any scrubbed column is recoverable only from a backup. The deploy restates the trigger
+      # under a 10 s lock_timeout (a SHARE ROW EXCLUSIVE wait on patient that fails the migration closed rather than queueing patient
+      # writes indefinitely); the lock wait is not exercised by the suite. A row written BEFORE the migration
+      # (built as the old trigger wrote it, raw demographics at rest) is untouched in the table and blanked by the read API, in the list
+      # and by id. Another tenant reads none of these images (list, by id 404, and the app role under RLS sees zero rows), and a refused
+      # cross-tenant write (an UPDATE that matches no row, an INSERT that fails the policy's WITH CHECK) leaves no patient and no image. The migration rewrites audit_phi_write_patient() and nothing else: every other audit function
+      # (body, owner, SECURITY DEFINER, search_path) and every audit trigger definition is identical before and after, the function keeps
+      # its owner, SECURITY DEFINER and search_path, and a month holding trigger-written patient rows seals and verifies as match while an
+      # out-of-band edit of one is caught. arch:audit-denylist-sync holds the M5 constant equal to the trigger's column array and requires
+      # each column to be on the read API's denylist. The 403 for another
       # org's claim comes from the per-org grant store, so the tenant proof is the isolation cases, not that status. Known limits: the user
       # table has no RLS (the membership join, under its RLS policy and an org predicate, withholds other tenants' names; the two layers are
-      # not separately proven for the audit lookup); the denylist matches exact lower-case key names, so it blanks email, phone, note or dose
-      # on any table's image and misses snake_case columns; the unfiltered census read audit is a count and the request filter, not one
+      # not separately proven for the audit lookup); the denylist matches exact lower-case key names, so it blanks the listed keys (email,
+      # phone, note or dose, and the patient columns above) on any table's image and misses a snake_case column that is not listed; rows
+      # already written, backups and archived partitions are not rewritten (the gap below); the unfiltered census read audit is a count and the request filter, not one
       # event per patient, and a census asked for a patient outside the caller's caseload (an empty result) is still accounted against
       # that patient; a routine read of the audit log is not itself audited (only an elevated read is, M4 spec 2.6); the M5 privacy-flag
       # snapshot history route reads raw images of audit()-written rows (censored at capture); emission is best-effort, only the success
@@ -507,19 +527,31 @@ controls:
       - ci: "AC-06 minimum-necessary reads"
       - file: apps/backend/__tests__/cw-ac-06-minimum-necessary-reads.live.test.ts
       - file: apps/backend/src/modules/04-audit/routes/audit-routes.ts
+      # The write-time scrub, its sync gate and the read-path denylist that covers the rows written before it.
+      - file: packages/db/migrations/1592_m5_patient_audit_image_demographics_scrub.sql
+      - file: packages/db/migrations/0021_patient_m5_rls_audit_triggers.sql
+      - file: packages/audit/src/denylist.ts
+      - file: apps/backend/__tests__/audit-routes.test.ts
+      - script: arch:audit-denylist-sync
+      - file: scripts/check-audit-denylist-sync.ts
     gap:
       reason: >-
-        The census age, the audit actorName lookup, the read audit and the Aide roster are proven live, and the audit API no longer returns a
-        patient's dob, but the audit log still holds patient identifiers at rest and the API still returns some of them. The patient
-        write-audit trigger (audit_phi_write_patient, migration 0021) scrubs only legal_first_name, legal_last_name and legal_middle_name, so
-        audit_event.before and after carry dob, mrn and the other demographic columns (sex_assigned_at_birth, gender_identity_code,
-        sexual_orientation_code, pronouns_code, marital_status_code, race_codes, ethnicity_codes, deceased_date, legal_name_suffix) for
-        every patient insert and update (dob and mrn confirmed on a private database). The API censors dob through the field denylist,
-        which matches exact lower-case key names, so mrn and those snake_case columns still return to any audit.read holder; rows already
-        written keep everything in the append-only, hash-chained log (backups, archived partitions in object storage and a database
-        administrator included). Closing it is a decision: scrub those columns in the trigger through a new expand migration plus an M5
-        entry in the audit-denylist sync gate (patient is not in it, which is why this went unnoticed), widen the response censoring, and
-        settle what happens to existing rows and archives; the suite proves only the API read of dob.
+        The census age, the audit actorName lookup, the read audit and the Aide roster are proven live, the patient write-audit trigger no
+        longer copies dob, mrn or the other demographic columns into a new audit_event image (migration 1592; before it, migration 0021
+        scrubbed only the three legal names, so every patient insert and update wrote dob, mrn, sex_assigned_at_birth,
+        gender_identity_code, sexual_orientation_code, pronouns_code, marital_status_code, race_codes, ethnicity_codes, deceased_date and
+        legal_name_suffix), and the audit API blanks every one of those columns on a row written either way. What remains is the rows
+        already written: audit_event is append-only and hash-chained (each month's rows are covered by an audit_seal), so every patient
+        insert, update (both images) and delete from migration 0021 up to the deploy of 1592 still holds those columns raw at rest, in the database, in backups
+        and in archived partitions in object storage, visible to a database administrator or a backup reader even though the API blanks
+        them. The migration does not touch them and no live suite proves otherwise (the pre-1592 row in the suite is built by hand as the
+        old trigger wrote it). Closing it is the owner's decision, not an agent's: a documented re-seal (rewrite the affected images under
+        a recorded, approved procedure and re-seal each affected month's audit_seal chain, the archived partitions included) or moving
+        the old images to a separate access-restricted vault; until then the old images remain in the log. This change covers the
+        patient table only: the M5 child tables still copy some identifiers raw into audit_event (migration 0021 scrubs nothing on caregiver
+        and patient_caregiver, leaves emergency_contact.name raw, and leaves patient_address city and postal code raw), the read API
+        denylist has no first_name, last_name, name, city or postal_code, and the sync gate checks only patient among the M5 tables; a
+        follow-up has to scrub those columns, add the child tables to the gate and widen the denylist.
       owner: platform
       review_by: 2027-01-31
 
@@ -1725,6 +1757,9 @@ controls:
       - file: apps/backend/__tests__/definer-search-path.live.test.ts
       - file: packages/db/migrations/1556_definer_search_path_pg_temp_last.sql
       - file: packages/audit/src/triggers/generate.ts
+      # The patient write-audit image (migration 1592, CW-AC-06) is a deliberate trade: it records THAT a name, mrn, dob, sex, deceased date
+      # or a sensitive demographic changed (the sensitive ones as one token), never the prior or the new value, so the audit log can no
+      # longer reconstruct what those columns held; the prior value is recoverable only from a backup.
       # ADR-0113: a closure override grant, its revoke, a refused grant or revoke and a closure policy write each leave an explicit
       # compliance-retention event beside the row trigger; the live suite asserts each lands with its actor and that the row
       # snapshot never holds the reason.
