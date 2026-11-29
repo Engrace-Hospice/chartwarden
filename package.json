@@ -586,6 +586,7 @@
     "test:m14:clinical-event-consumers:live": "vitest run apps/backend/__tests__/clinical-event-consumers.live.test.ts",
     "test:m17:visit-create-abac:live": "vitest run apps/backend/__tests__/gap-030-visit-create-abac.live.test.ts",
     "test:m17:membership-credential:live": "vitest run apps/backend/__tests__/gap-093-membership-credential-live.test.ts",
+    "test:m17:credential-grant:live": "vitest run apps/backend/__tests__/m17-credential-grant.live.test.ts",
     "test:m17:oncall-roster:live": "vitest run apps/backend/__tests__/gap-029-m17-oncall-roster.live.test.ts",
     "test:m17:oncall-rotation-entry:live": "vitest run apps/backend/__tests__/m17-oncall-rotation-entry.live.test.ts",
     "test:m17:visit-pairing-reconcile:live": "vitest run apps/backend/__tests__/m17-visit-pairing-reconcile.live.test.ts",

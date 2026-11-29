@@ -6,6 +6,16 @@ its full description there. Newest first.
 
 ---
 
+## 2026-11-29 — Professional licence roster: step-up and no self-grant (M17, CW-AC-46 follow-up)
+
+**No new route and no changed field; two existing routes refuse more.** The roster is what the visit-create credential gate trusts and the HOPE signer-licence check (CW-AC-46, #1206) reads, so recording or revoking a licence is now a guarded act.
+
+- **`POST /memberships/{membershipId}/credentials` and `DELETE /memberships/{membershipId}/credentials/{credentialId}` need a fresh step-up.** A stale session is refused `403 STEP_UP_REQUIRED` (the same code every step-up route answers; break-glass cannot satisfy it). A client that already routes `STEP_UP_REQUIRED` to the step-up screen needs no change; the web screen now does. Step-up operation key: `membership_credential.manage`.
+- **`POST` refuses a licence recorded on the caller's own membership: `403 CREDENTIAL_SELF_GRANT_REFUSED`** ("You cannot record a professional licence on your own membership. Ask another administrator to record it."). No row is written. Another member holding `membership_credential.grant` can record it; no second approver is required. The refused attempt writes an `m17.credential.self_grant_refused` audit event (ids and the discipline only), so the `403` is normally replayed under the same `Idempotency-Key`: use a new key for a different request. A membership outside the caller's organization now answers `404` (it used to be accepted with a row scoped to the caller's organization).
+- A member may still revoke their own licence.
+
+---
+
 ## 2026-11-27 — HOPE signing now verifies the signer's professional licence (M10)
 
 **Routes:** `POST /api/v1/hope/assessments/{id}/sign` and `POST /api/v1/admissions/{admissionId}/hope/sfv` (which inserts the RFA-04 already signed). **No field changed; three refusals are new.** The signer must hold an **active** licence on the signing day (UTC) in the discipline the record is attributed to: RN needs an `rn` licence, NP `np`, MD `md`, LPN and LVN `lpn`. The licence is the one recorded in Scheduling (`POST /api/v1/memberships/{membershipId}/credentials`).
