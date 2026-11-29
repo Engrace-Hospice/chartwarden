@@ -189,7 +189,7 @@ describe("CW-BR-10 — one org's pass", () => {
     expect(out).toMatchObject({ mode: "dry_run", due: 0, destroyed: 0 });
   });
 
-  it("EXECUTION IS DISABLED IN CODE: the constant is false (flip it only after the retention class and the §24.2 certificate model are implemented)", () => {
+  it("EXECUTION IS DISABLED IN CODE: the constant is false (flip it only once the owner has decided the retention class; the §24.2 certificate gate is built)", () => {
     expect(MAILING_FILE_PURGE_EXECUTE_SUPPORTED).toBe(false);
   });
 
@@ -216,7 +216,7 @@ describe("CW-BR-10 — one org's pass", () => {
     expect(resolvePurgeMode({ executionSupported: true }).mode).toBe("dry_run");
   });
 
-  it("with execute=true and a due file, a pass STILL destroys nothing while execution is disabled in code, and says so; opening the gate is the only difference", async () => {
+  it("with execute=true and a due file, a pass STILL destroys and requests nothing while execution is disabled in code, and says so; the gate open without the certificate seam refuses", async () => {
     const destroyed: string[] = [];
     const provider = {
       listOrgDocumentsForPurge: async () => ({
@@ -253,17 +253,19 @@ describe("CW-BR-10 — one org's pass", () => {
     expect(line).toContain("d1630000-0000-4000-8000-0000000000d1"); // ids and counts only
     expect(logged.filter((l) => l.includes("DISABLED IN CODE"))).toHaveLength(1);
 
-    // the same dependencies with the code gate open: the destroy path runs (proof the gate is the only difference)
-    const open = await purgeMailingFilesForOrg(
-      baseDeps({
-        db,
-        orgDocuments: () => provider,
-        mailingFilePurge: { execute: true, executionSupported: true },
-      }),
-      ORG_A,
-    );
-    expect(open).toMatchObject({ mode: "execute", due: 1, destroyed: 1 });
-    expect(destroyed).toEqual(["d1630000-0000-4000-8000-0000000000d1"]);
+    // the code gate open but M4's certificate seam unbound: an executing pass refuses to run (it cannot file or check a request) and destroys nothing
+    await expect(
+      purgeMailingFilesForOrg(
+        baseDeps({
+          db,
+          orgDocuments: () => provider,
+          mailingFilePurge: { execute: true, executionSupported: true },
+        }),
+        ORG_A,
+      ),
+    ).rejects.toThrow(/M16_WORKER_PORT_UNBOUND: certificates/);
+    expect(destroyed).toEqual([]);
+    // (with the seam bound, an executing pass files a request and destroys only under an approval: m16-mailing-file-purge-gate.test.ts)
   });
 
   it("the composition root never opens the code gate: index.ts and the deps builder do not mention executionSupported", () => {
@@ -344,5 +346,23 @@ describe("CW-BR-10 — the daily fan-out", () => {
     await expect(runMailingFilePurgeCron(baseDeps({ legalHolds: undefined }))).rejects.toThrow(
       /legalHolds/,
     );
+  });
+
+  it("an EXECUTING tick refuses to start without M4's certificate seam; a dry run does not need it", async () => {
+    const s = seam(emptyList);
+    await expect(
+      runMailingFilePurgeCron(
+        baseDeps({
+          orgDocuments: s.provider,
+          mailingFilePurge: { execute: true, executionSupported: true },
+        }),
+      ),
+    ).rejects.toThrow(/M16_WORKER_PORT_UNBOUND: certificates/);
+    // the shipped configuration (the code gate closed) is a dry run whatever the switch says, so it needs no certificate seam
+    expect(
+      await runMailingFilePurgeCron(
+        baseDeps({ orgDocuments: s.provider, mailingFilePurge: { execute: true } }),
+      ),
+    ).toMatchObject({ failedOrgs: 0 });
   });
 });

@@ -511,6 +511,7 @@ import {
   activeLegalHoldScopeInTransaction,
 } from "./modules/04-audit/legal-hold-scope";
 import { createM34DestructionWorkflow } from "./modules/04-audit/m34-destruction-workflow";
+import { createBereavementMailingFileCertificatePort } from "./modules/04-audit/mailing-file-destruction-workflow";
 import {
   activeLegalHolds,
   approvedMessageCertificates,
@@ -13516,9 +13517,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       mailingEnqueue: m16MailingEnqueue.port,
       // CW-BR-10 — the retention purge of the rendered mailing batch files (a name-and-address list each). It reads M4's active legal-hold scope through this
       // port (unbound, the purge refuses to run) and is a DRY RUN. EXECUTION IS DISABLED IN CODE (MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false): setting
-      // M16_MAILING_FILE_PURGE_EXECUTE=true destroys nothing (a boot warning and an ids-and-counts log line say so) until the retention class and the
-      // ARCHITECTURE §24.2 certificate model are decided and a follow-up implements them. `executionSupported` is a TEST-ONLY dependency: never set it here.
-      // A plan larger than the per-org cap is refused whole and alarms through the DLQ path below (`attachDlqAlertsToAll`) once execution exists.
+      // M16_MAILING_FILE_PURGE_EXECUTE=true requests and destroys nothing (a boot warning and an ids-and-counts log line say so) until the owner decides the
+      // retention class. `executionSupported` is a TEST-ONLY dependency: never set it here. Once execution exists a pass files an ARCHITECTURE §24.2 destruction
+      // request through `certificates` (M4's destruction-certificate seam; unbound, an executing pass refuses to run) and destroys only what an officer approved.
+      // A new request larger than the per-org cap is refused whole and alarms through the DLQ path below (`attachDlqAlertsToAll`).
+      certificates: createBereavementMailingFileCertificatePort(),
       legalHolds: {
         activeScopeForOrg: async (organizationId) => {
           const scope = await activeLegalHoldScopeForOrg(dbHandle.db, organizationId);
@@ -13562,7 +13565,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     if (m16PurgeMode.executeDisabledInCode) {
       app.log.warn(
         { executeSupported: MAILING_FILE_PURGE_EXECUTE_SUPPORTED },
-        "M16_MAILING_FILE_PURGE_EXECUTE=true is IGNORED: mailing-file purge execution is disabled in code until the retention class and the ARCHITECTURE §24.2 certificate model are decided and implemented (CW-BR-10); every pass stays a dry run",
+        "M16_MAILING_FILE_PURGE_EXECUTE=true is IGNORED: mailing-file purge execution is disabled in code until the owner decides the retention class (CW-BR-10); every pass stays a dry run",
       );
     }
     app.addHook("onClose", async () => {

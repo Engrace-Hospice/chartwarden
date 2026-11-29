@@ -770,6 +770,7 @@ export const MODULES: ModuleDef[] = [
       "bereavement_memorial_service",
       "bereavement_memorial_invitation",
       "bereavement_library_item",
+      "bereavement_mailing_file_purge_request",
       "tenant_bereavement_external_source_gate_override",
     ],
   },

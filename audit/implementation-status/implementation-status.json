@@ -318,8 +318,8 @@
       "tests": true,
       "adapter": null,
       "liveInfra": {
-        "tables": 24,
-        "covered": 24
+        "tables": 25,
+        "covered": 25
       }
     },
     {

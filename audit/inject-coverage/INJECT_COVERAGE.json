@@ -91,6 +91,7 @@
         "apps/backend/__tests__/gap-003-compliance-routes-mount.test.ts",
         "apps/backend/__tests__/gap-003-compliance-routes.live.test.ts",
         "apps/backend/__tests__/m10-hope-sfv-sign-binding.live.test.ts",
+        "apps/backend/__tests__/m16-mailing-file-purge.live.test.ts",
         "apps/backend/__tests__/m36-retention-governance.live.test.ts",
         "apps/backend/__tests__/m4-audit-integrity-sample.live.test.ts"
       ],
@@ -366,6 +367,7 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/bereavement-inject.test.ts",
+        "apps/backend/__tests__/m16-mailing-file-purge.live.test.ts",
         "apps/backend/__tests__/m16-mailings.live.test.ts",
         "apps/backend/__tests__/m16-program-activities.live.test.ts",
         "apps/backend/__tests__/m16-routes.live.test.ts",
@@ -448,6 +450,7 @@
         "apps/backend/__tests__/f238-prospect-summary.test.ts",
         "apps/backend/__tests__/f238-records-request-expiry.test.ts",
         "apps/backend/__tests__/f238-records-request.test.ts",
+        "apps/backend/__tests__/m16-mailing-file-purge.live.test.ts",
         "apps/backend/__tests__/m16-mailings.live.test.ts",
         "apps/backend/__tests__/m16-program-activities.live.test.ts",
         "apps/backend/__tests__/m22-doclens-sud-gate.test.ts",
