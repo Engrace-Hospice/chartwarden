@@ -89,6 +89,12 @@ services:
       - -s3.auditLogConfig=/etc/seaweedfs/audit.json
     environment:
       WEED_MASTER_VOLUME_GROWTH_COPY_1: "1"
+      # CW-AC-05 — the SSE-S3 key-encryption key (64 hex chars), held HERE and not in the data volume: SeaweedFS wraps
+      # every object's key under it, so a copy of the volume without this value is ciphertext. EMPTY until the operator
+      # completes the first cutover step (docs/runbooks/object-store-sse-cutover.md): with no value SeaweedFS 4.52 runs with
+      # SSE-S3 disabled and answers every write to an encrypted bucket with a 500 (verified), so OBJECT_STORE_REQUIRE_SSE must
+      # not be set first: it would take uploads down (preflight.sh refuses that). LOSING THIS VALUE LOSES EVERY ENCRYPTED OBJECT: escrow it offline with the other keys.
+      WEED_S3_SSE_KEK: ${SEAWEEDFS_SSE_KEK:-}
     volumes:
       - seaweedfs-data:/data
       - seaweedfs-config:/config:ro
@@ -273,6 +279,10 @@ services:
       PROVISION_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       CHARTWARDEN_PLATFORM_PASSWORD: ${CHARTWARDEN_PLATFORM_PASSWORD:?set in .env.production}
       CHARTWARDEN_DESTRUCTION_PASSWORD: ${CHARTWARDEN_DESTRUCTION_PASSWORD:?set in .env.production}
+      # CW-MON-01 follow-up 2 (migration 1582): the audit.archive job's own login. OPTIONAL: empty = this run neither creates nor rotates
+      # it (an existing login keeps working until the provisioner runs with CHARTWARDEN_AUDIT_ARCHIVE_REVOKE=true); needed only where
+      # AUDIT_ARCHIVE_BUCKET is set. URL-safe (it is spliced into the worker's URL). The platform login can no longer run the archive functions.
+      CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: ${CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -325,6 +335,9 @@ services:
       OBJECT_STORE_ACCESS_KEY: ${SEAWEEDFS_APP_ACCESS_KEY:?set in .env.production}
       OBJECT_STORE_SECRET_KEY: ${SEAWEEDFS_APP_SECRET_KEY:?set in .env.production}
       OBJECT_STORE_REGION: us-east-1
+      # CW-AC-05 — 1 once the store's key is in place (SEAWEEDFS_SSE_KEK): every write names SSE-S3 and fails if the store
+      # does not confirm it, tenant buckets get an encryption default, and an unencrypted upload is refused.
+      OBJECT_STORE_REQUIRE_SSE: ${OBJECT_STORE_REQUIRE_SSE:-0}
     restart: "no"
 
   api:
@@ -357,6 +370,9 @@ services:
       OBJECT_STORE_ACCESS_KEY: ${SEAWEEDFS_APP_ACCESS_KEY:?set in .env.production}
       OBJECT_STORE_SECRET_KEY: ${SEAWEEDFS_APP_SECRET_KEY:?set in .env.production}
       OBJECT_STORE_REGION: us-east-1
+      # CW-AC-05 — 1 once the store's key is in place (SEAWEEDFS_SSE_KEK): every write names SSE-S3 and fails if the store
+      # does not confirm it, tenant buckets get an encryption default, and an unencrypted upload is refused.
+      OBJECT_STORE_REQUIRE_SSE: ${OBJECT_STORE_REQUIRE_SSE:-0}
       # GAP-138 — DocLens parse worker (compose-network only).
       DOCLING_WORKER_URL: http://docling-worker:8000
       DOCLING_WORKER_TOKEN: ${DOCLING_WORKER_TOKEN:?set in .env.production}
@@ -410,6 +426,9 @@ services:
     command: ["bun", "run", "apps/backend/src/worker.ts"]
     environment:
       WORKER_PORT: "3001"
+      # CW-MON-01 follow-up 2 (migration 1582): the audit.archive job runs on its own login, never on the platform pool. Set only when
+      # CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is (empty otherwise): with AUDIT_ARCHIVE_BUCKET set and this empty the job fails loudly.
+      DATABASE_AUDIT_ARCHIVE_URL: ${CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD:+postgresql://chartwarden_audit_archive_login:${CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}}
       # GAP-043 / M29 §4.11.5 — the listener-health WATCHER (decides listener_down / listener_recovered from the listener's
       # heartbeat + a TCP probe + the newest frame, so a DEAD listener still pages). Read from the SAME variable as the
       # `hl7-listener` service, which stops paging when it is on: turn it on only where the listener runs. The probe host is
@@ -431,6 +450,9 @@ services:
       OBJECT_STORE_ACCESS_KEY: ${SEAWEEDFS_APP_ACCESS_KEY:?set in .env.production}
       OBJECT_STORE_SECRET_KEY: ${SEAWEEDFS_APP_SECRET_KEY:?set in .env.production}
       OBJECT_STORE_REGION: us-east-1
+      # CW-AC-05 — 1 once the store's key is in place (SEAWEEDFS_SSE_KEK): every write names SSE-S3 and fails if the store
+      # does not confirm it, tenant buckets get an encryption default, and an unencrypted upload is refused.
+      OBJECT_STORE_REQUIRE_SSE: ${OBJECT_STORE_REQUIRE_SSE:-0}
       # GAP-138 — DocLens parse worker (compose-network only).
       DOCLING_WORKER_URL: http://docling-worker:8000
       DOCLING_WORKER_TOKEN: ${DOCLING_WORKER_TOKEN:?set in .env.production}
@@ -496,6 +518,9 @@ services:
       OBJECT_STORE_ACCESS_KEY: ${SEAWEEDFS_APP_ACCESS_KEY:?set in .env.production}
       OBJECT_STORE_SECRET_KEY: ${SEAWEEDFS_APP_SECRET_KEY:?set in .env.production}
       OBJECT_STORE_REGION: us-east-1
+      # CW-AC-05 — 1 once the store's key is in place (SEAWEEDFS_SSE_KEK): every write names SSE-S3 and fails if the store
+      # does not confirm it, tenant buckets get an encryption default, and an unencrypted upload is refused.
+      OBJECT_STORE_REQUIRE_SSE: ${OBJECT_STORE_REQUIRE_SSE:-0}
     ports:
       - "${M29_MLLP_BIND_ADDRESS:-127.0.0.1}:11000-11019:11000-11019"
     depends_on:

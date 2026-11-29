@@ -566,6 +566,7 @@ exports.MODULES = [
       "hope_submission_item",
       "hope_submission_result_event",
       "hope_retention_review",
+      "hope_signer_licence_policy",
     ],
   },
   {
@@ -877,6 +878,7 @@ exports.MODULES = [
       "intake_records_request",
       "intake_records_request_fax",
       "intake_upload_batch",
+      "object_destruction_tombstone",
       "tenant_template_overlay",
     ],
   },

@@ -95,6 +95,14 @@ Incidents are classified at declaration and may be reclassified as conditions ch
 | Engage outside counsel                  | IC                                             | IC                                 | None      | None      |
 | Engage forensic firm (suspected breach) | IC + counsel                                   | IC + counsel                       | None      | None      |
 
+**"Kill switch" means the AI capability kill switch** (AI Governance §12.3; it is per capability and not a feature flag), not a
+general stop. For any other incident the containment levers that exist today are: deploy rollback (OPS runbook §4.4, which names
+the real `deploy/production/README.md` "Rolling back" path); a platform-wide user deactivation
+(`POST /api/v1/platform/users/{id}/deactivate`, §10.4.2); a tenant suspension (OPS §11.2); closing a support session
+(`POST /api/v1/platform/support-sessions/{id}/close`, OPS §18.3); and rotating a credential (OPS §8.2.4). There is no switch that
+stops PHI-bearing writes for one feature; a responder who needs one records the gap. Each lever has the approver of the row
+above that fits it (the IC at SEV-1); name the lever and the approver before using it.
+
 ---
 
 
@@ -102,7 +110,7 @@ Incidents are classified at declaration and may be reclassified as conditions ch
 >
 > **The infrastructure this document operates on does not exist yet.** There is no Proxmox VM fleet,
 > no Pangolin edge, no PgBouncer, no Proxmox Backup Server, no replicated object-store cluster, and no PagerDuty /
-> Grafana / Sentry. No streaming replica is running. Per the owner, the single-host backup of §4.8 (the `backup` sidecar with pgBackRest WAL archiving, and the off-site object mirror) runs in production; the repo holds no evidence of it.
+> Grafana / Sentry. No streaming replica is running in production: its configuration is built and proven on private containers (CW-CP-01, §5.1.1), and nothing provisions it. Per the owner, the single-host backup of §4.8 (the `backup` sidecar with pgBackRest WAL archiving, and the off-site object mirror) runs in production; the repo holds no evidence of it.
 > `ops/pgbackrest/pgbackrest.conf.template` is a placeholder whose own header states it is "NOT
 > wired to any real host/credentials".
 >
@@ -116,6 +124,12 @@ Incidents are classified at declaration and may be reclassified as conditions ch
 > is **enabled in production** (the sidecar runs and the off-site mirror is enabled; §4.8.7 are the operator steps, and the
 > repo holds no evidence of them). The production RPO is the snapshot interval of §4.8.3 plus up to two snapshot run times, which no witnessed production
 > drill has confirmed.
+>
+> **Drills and their alarm (CW-CP-01).** `.github/workflows/restore-drill.yml` runs the synthetic streaming-replication
+> drill monthly (and the coordinated drill once the runner is confirmed to run it, §8.2) and checks weekly that a witnessed
+> PRODUCTION restore is recorded under `audit/restore-drill/` within 35 days (`bun run backup:drill-overdue`; the record's
+> template is `audit/restore-drill/TEMPLATE-production-restore.{md,json}`). They prove the tooling at synthetic scale and
+> raise the alarm; neither is the witnessed production restore of §4.8.7 step 3, which is not recorded.
 >
 > Every RTO/RPO figure, failover procedure and host name below is therefore a **target**, not a
 > commitment, and the `ssh chartwarden-app-01`-style commands name hosts that do not exist. The
@@ -302,7 +316,14 @@ and every object is re-put with its SHA-256 and verified on the target. The mass
 empty or a run would delete more than max(10, 10% of the target count), so a smaller loss on the primary propagates
 on the next run. An erasure reaching the copy has three limits (a large erasure is held by the guard until an operator
 names the bucket via `ALLOW_MASS_DELETE`; a bucket dropped on the primary is never removed from the copy; `--restore`
-after an erasure brings the destroyed objects back). The copy target must be `https://`
+after an erasure brings the destroyed objects back), and one remedy (CW-DS-01): the M22 eraser records an append-only
+`object_destruction_tombstone` per object it destroys, `scripts/storage/object-tombstones.ts` exports them, and
+`--tombstones <file>` (or `OBJECT_COPY_TOMBSTONES_FILE`, re-read each run) makes the copy tool destroy those objects on the
+target outside the guard, in a bucket the source no longer lists, and in a `--restore`, and never copy them (the destruction
+is a dry run that only counts until `--apply-tombstones` or `OBJECT_COPY_TOMBSTONES_APPLY=1`, and a run destroys at most
+`--max-deletions` objects, default 100, refusing a larger plan whole). The list is
+refreshed by whoever runs the export (nothing schedules it), and covers only objects the eraser destroyed after migration
+1560 (`docs/runbooks/object-destruction-copies.md`); without the file the three limits stand. The copy target must be `https://`
 (the copy carries PHI between hosts; `OBJECT_COPY_ALLOW_PLAINTEXT_TARGET=1` overrides). A failed run posts `object_copy.failed` to `OPS_ALERT_WEBHOOK_URL`, and the
 container turns unhealthy when no run has been clean for three intervals. **Not enabled in production**: the replica
 host needs a BAA (CW-BA-01), disk encryption on both hosts (CW-AC-05) and a D12 shred that reaches the copy (CW-DS-01)
@@ -317,7 +338,9 @@ so destroying a DEK does not make them unreadable. Erased objects stay there bec
 never uses `--remove`, the backup key cannot delete under `objects/`, and the lifecycle expires only noncurrent versions
 and delete markers; the COMPLIANCE lock then blocks even the bucket owner until it expires. Nothing in the repo purges an
 erased object after the lock lapses; only a manual owner action could, and no procedure exists. Only the mirror is
-encrypted: the objects on the primary and on the second copy are plaintext (§4.6).
+encrypted by default: the objects on the primary and on the second copy are plaintext until the operator completes the
+server-side-encryption cutover (CW-AC-05, `docs/runbooks/object-store-sse-cutover.md`; the code is built and off until
+then). After it they are encrypted by the store under one key-encryption key, not the tenant's DEK (§4.6).
 
 **TARGET: store-side replication** (active-active site replication between a primary and a backup store, managed with
 `mc replicate`, with a daily replication-status check). Not available in the repo today: SeaweedFS runs as one node,
@@ -392,7 +415,7 @@ Weekly full VM backups to chartwarden-backup-01 via Proxmox Backup Server (PBS):
 All backups are encrypted at rest:
 
 - pgBackRest: AES-256-CBC with stanza-specific keys
-- Object-store replication and second copy: TLS in transit (the copy job refuses a plain `http://` target unless `OBJECT_COPY_ALLOW_PLAINTEXT_TARGET=1`). Objects at rest: TARGET server-side encryption with KMS-managed keys (or AES-256 with locally-managed keys initially). TODAY the objects on the primary and on the RustFS copy are plaintext at rest and rely on host disk encryption, which no gate checks (compliance/controls.yaml CW-AC-05, partial); only the off-site mirror is encrypted (SSE-C under one platform key, §4.8.4), and it is enabled in production per the owner (§4.8.7 are the operator steps). A host that went through the SeaweedFS cutover and has not removed the retired `<prefix>_minio-data` volume also holds a plaintext copy of every document outside the backups, with no recorded removal deadline (the owner decides; `preflight.sh` warns on every deploy; `deploy/production/README.md`, "Object store: removing the retired MinIO data")
+- Object-store replication and second copy: TLS in transit (the copy job refuses a plain `http://` target unless `OBJECT_COPY_ALLOW_PLAINTEXT_TARGET=1`). Objects at rest: SSE-S3 (AES256) with a locally-managed key-encryption key (`SEAWEEDFS_SSE_KEK`; RustFS's local KMS on the copy) is BUILT and OFF until the operator completes `docs/runbooks/object-store-sse-cutover.md`; TARGET a KMS-managed key per tenant. TODAY the objects on the primary and on the RustFS copy are plaintext at rest and rely on host disk encryption, which no gate checks (compliance/controls.yaml CW-AC-05, partial); only the off-site mirror is encrypted (SSE-C under one platform key, §4.8.4), and it is enabled in production per the owner (§4.8.7 are the operator steps). A host that went through the SeaweedFS cutover and has not removed the retired `<prefix>_minio-data` volume also holds a plaintext copy of every document outside the backups, with no recorded removal deadline (the owner decides; `preflight.sh` warns on every deploy; `deploy/production/README.md`, "Object store: removing the retired MinIO data")
 - Proxmox PBS: native encryption with site key
 - Off-site: TARGET a separate key not held on production hosts. TODAY the keys are held on the host as Docker secret files under `./secrets/`: the pgBackRest passphrases are mounted into the backup sidecar and the postgres (WAL archiving) container, and the SSE-C key into the sidecar only (§4.8.4, §4.8.5)
 
@@ -511,7 +534,10 @@ are held on the host as Docker secret files under `./secrets/` (the backup must 
 sealed copy, §4.6). Losing them loses every backup. The off-site provider never holds the two pgBackRest passphrases
 (client-side encryption); the SSE-C key is sent over TLS with every request, and an S3-compatible provider is specified to discard it (the repo
 names no vendor and cannot verify this), but its servers see it and the plaintext transiently. Restores additionally need `MESSAGING_ENCRYPTION_KEY` and `M34_TENANT_KEK` from the same
-escrow, or restored message bodies cannot be decrypted. Rotation: a new pgBackRest passphrase needs a new stanza (old
+escrow, or restored message bodies cannot be decrypted. Once the object-store encryption cutover is done (CW-AC-05,
+`docs/runbooks/object-store-sse-cutover.md`) a restored SeaweedFS also needs `SEAWEEDFS_SSE_KEK` from that escrow, or the
+objects it restores are unreadable; `restore.sh` and the coordinated drill restore into a scratch store that does not use it
+today, so a drill proves the object bytes and not the key. Rotation: a new pgBackRest passphrase needs a new stanza (old
 backups stay readable with the old passphrase until they expire); a new SSE-C key applies to new copies only, so keep
 the old key until its last object expires.
 
@@ -548,6 +574,46 @@ delete markers; it cannot destroy them. Recovery: (1) restore with `RESTORE_REPO
 (`mc ls --versions --recursive <alias>/<bucket>/pgbackrest/`) and delete each marker by its version id
 (`mc rm --version-id <marker-id> <alias>/<bucket>/<key>`); deleting a marker is allowed under COMPLIANCE because the
 marker holds no data. Rotate the backup key first. Record the action in the incident log.
+
+**Leaked-key response.** Rehearsed by scenario 2 of `docs/runbooks/incident-response-drill-scenarios.md`. A leaked
+*encryption* key (a pgBackRest passphrase or the SSE-C key) opens nothing by itself: it matters only together with the ciphertext
+(the off-site bucket, or the `pgbackrest-repo` volume on the host), so the first question is which access went with it. A leaked
+*access* key (WAL, backup or restore) gives the ciphertext to whoever also has the passphrase. A folder of escrowed restore files
+(§4.8.6) holds both, and the application keys a restore also needs (`MESSAGING_ENCRYPTION_KEY`, `M34_TENANT_KEK`) are escrowed
+alongside it, so an escrow folder may hold those too: read what it actually holds before deciding what leaked.
+
+1. **Do not copy the value anywhere**, the incident channel included. Preserve the access history of wherever it leaked
+   (share log, repository traffic) before cleaning up; declare the incident (§2.3) and decide the severity in writing.
+2. **Cut access first.** Revoke the leaked off-site S3 key at the provider, or if only an encryption key leaked, the restore, WAL
+   and backup keys as a precaution (90-day cadence, OPS §8.1), and issue the responders a replacement restore key. The COMPLIANCE
+   lock means a stolen key only ever adds delete markers (above); it cannot destroy history. **Revoking the WAL or backup key
+   stops archiving and snapshots until the replacement is in place**: a failing `archive_command` keeps WAL in `pg_wal` until the
+   disk fills. Stage the new key in the container's secret file and recreate the containers, then revoke the old one; or accept the
+   outage and watch `backup.wal_archive_failing`, `backup.pg_wal_large` and `backup.stale` (§4.8.4) until archiving resumes.
+3. **Escrow before retiring.** Put the new key material into the offline escrow and confirm it is readable **before** anything
+   old is dropped; losing the escrow loses every backup.
+4. **Rotate by class.** A new pgBackRest passphrase needs a **new stanza** (OPS §8.3.1); keep the old passphrase and stanza until
+   their last backup expires. On the single-host stack the sidecar reads the stanza from `BACKUP_PG_STANZA` (default
+   `chartwarden`), but the postgres container's `archive_command` in `deploy/production/compose.backup.yml` names the stanza
+   **literally**, so a passphrase rotation changes both and is not a variable change alone; it is not a rehearsed path. A new
+   SSE-C key applies to new copies only. `M34_TENANT_KEK` rotates per OPS §8.3.3. `MESSAGING_ENCRYPTION_KEY`,
+   `TWO_FACTOR_ENCRYPTION_KEY` and `M24_CREDENTIAL_ENCRYPTION_KEY` do **not** rotate today (OPS §8.3.3): their compromise is a
+   re-encryption project.
+5. **Rotation is not retroactive, and the window is long.** Backups written before the rotation stay encrypted under the leaked
+   keys. Read the live Object Lock and lifecycle configuration at declaration (the 120-day lifecycle is operator-set and
+   unchecked, §4.8.3) and then state the window per stream: the **pgBackRest history** (the whole database) lasts about 91 days
+   of retention plus up to 120 days as a noncurrent version, **about 7 months** from creation (§14A.1), and the local repository
+   keeps 2 full sets on the host; the **object mirror** (`objects/`, `snapshots/`) has **no expiry** (§4.2.2: nothing deletes
+   under `objects/`, and the lifecycle expires only noncurrent versions), so every mirrored document stays readable under the
+   leaked SSE-C key until someone purges it. The COMPLIANCE lock blocks even the bucket owner and the provider's root account for
+   its first 100 days or more; after that only a manual owner action (no procedure exists) removes anything. A re-copy under a new
+   SSE-C key writes a new version, and the old one stays. The control that matters for the window is access to the bucket.
+6. **Breach question.** Encryption is a safe harbor only while its key is uncompromised (§9.3). If bucket access by an
+   unauthorized person cannot be ruled out (provider access logs may be shorter than the exposure), a low probability of
+   compromise cannot be shown and the covered-entity notices are drafted per §9.3.
+7. **Prove restore with the new keys** (§4.8.6: isolated `restore.sh` plus `bun run backup:verify-restore`, never onto the running
+   stack) and record it under `audit/restore-drill/`; confirm archiving and the snapshot job are healthy (`archive_command` not failing, `pg_wal` not growing, `backup.stale` alerts after
+   45 minutes without a snapshot) at T+1 hour and T+1 day; update the secret inventory (OPS §8.1) and the incident log.
 
 **Accepted, documented risks.** The SSE-C key is on `mc`'s command line inside the backup container (`mc` has no env
 or file form for it); the WAL key's container holds the same off-site cipher passphrase as the sidecar (pgBackRest
@@ -601,7 +667,12 @@ cadence) are not recorded as done. All of them remain the procedure for a new ho
 2. Set the §4.8.4 variables, build the image, run `object-store-provision` with the overlay, recreate `seaweedfs`, `up -d postgres backup`.
 3. First witnessed restore of production data with `restore.sh` + the verifier; record it under `audit/restore-drill/`.
 4. Recurring cadence: monthly isolated restore + verify (§8.2), quarterly full off-site restore timed against the RTO
-   target, and `bun run backup:coordinated-drill` on every change to `deploy/production/backup/`.
+   target, and `bun run backup:coordinated-drill` on every change to `deploy/production/backup/`. The repository carries the
+   alarm for a missed one (CW-CP-01): `bun run backup:drill-overdue` runs weekly (`.github/workflows/restore-drill.yml`) and
+   fails, posting `backup.restore_drill_overdue`, when `audit/restore-drill/` has no witnessed production record from the last
+   35 days (§8.2). The drills themselves are still run by a person.
+5. The database standby (§5.1.1): certificates, the standby host and `.env`, the overlay enabled in a maintenance window,
+   and the first failover rehearsal (§8.3). `deploy/production/README.md`, "Database standby", is the order.
 
 ---
 
@@ -635,6 +706,55 @@ restore_command = 'pgbackrest --stanza=chartwarden archive-get %f %p'
 - Prometheus alerts: replication lag > 60 sec (SEV-3), > 5 min (SEV-2), > 30 min (SEV-1 — replication broken)
 - Replication slot age monitored — slots not consumed will fill WAL and crash primary if left unattended
 
+#### 5.1.1 Built for the single-host stack (CW-CP-01): configuration, not a running standby
+
+The block above is the multi-VM target. For the Docker Compose host the repository ships the standby as configuration;
+**nothing in it starts a standby on a real host, and none exists**. Provisioning the standby host, the certificates and the
+firewall rule is the operator order in `deploy/production/README.md` ("Database standby").
+
+| Piece | File | Role |
+| --- | --- | --- |
+| Primary overlay | `deploy/production/compose.replication.yml` | stacked after `compose.backup.yml`: TLS 1.3, `max_wal_senders=4`, `max_replication_slots=2`, `wal_keep_size=1GB`, a bounded slot (`max_slot_wal_keep_size=4GB`, below the 8 GiB `pg_wal` alert of §4.8.3), `log_replication_commands=on`, 5432 published on one named address (**which publishes the whole listener: every role's password login, not only replication; see below**). Restates the archiving flags, because an overlay `command` replaces |
+| Provisioning | `deploy/production/db-replication/provision-primary.sh` | idempotent: role `cw_replicator` (REPLICATION, no password, no other attribute, connection limit 2, converged on every run), slot `cw_standby`, and a managed block at the TOP of `pg_hba.conf` (`hostssl replication cw_replicator <the standby /32> cert`, then `reject` for plain-text or any-other-address replication and for any normal or logical login by the role); `pg_reload_conf()`, then a check that the new file parses and lists the rule (on failure the previous file is put back; an unbalanced marker is refused). The check proves the file, not that the postmaster finished reloading: the drill proves the behaviour |
+| Certificates | `deploy/production/db-replication/make-certs.sh` | CA, primary server certificate, standby client certificate (CN = the role). The CA key stays offline: it is written outside the directory whose files go to the hosts (`<out-dir>.ca/`) |
+| Standby | `deploy/production/db-replication/compose.standby.yml`, `standby-bootstrap.sh` | its own compose project: `pgbackrest --type=standby` restore of the latest base backup from the off-site repository (READ-ONLY restore key), then a hot standby on the slot, `archive_mode=off`, no published port, healthy only while its WAL receiver streams |
+| Monitor | `deploy/production/db-replication/replication-monitor.sh` | on the primary, every 60 s: `replication.standby_absent`, `replication.lag_high` (replay lag or bytes behind), `replication.slot_missing`, `replication.slot_wal_at_risk`, `replication.slot_lost`, `replication.slot_wal_retained`, `replication.monitor_blind`; severity SEV-3 from 60 s, SEV-2 from 5 min, SEV-1 from 30 min (the ladder above), repeated at most every 15 min per kind; posts to the mandatory https `OPS_ALERT_WEBHOOK_URL` |
+| Drill | `scripts/backup/replication-drill.ts` (`bun run backup:replication-drill`) | starts the overlay's and the standby's real commands on private containers (§8.2) |
+
+**The published port is the exposure.** The cert rule guards `cw_replicator` only and is pinned to the standby's address; the
+cluster's own `host all all all scram-sha-256` rule still accepts the `postgres` superuser and the application roles from any
+source that reaches the port, and before this change there was no host port at all. A host `ufw` does not filter
+Docker-published ports (they are forwarded, not input), so the control is the network: a private (VPN) address, or a provider
+firewall restricted to the standby, proven by a connection attempt from another host (README, "Database standby", step 2).
+There is no certificate revocation list: retiring a client certificate means replacing the CA.
+
+Differences from the target block: no replication password (a client certificate the CA signed for the role, over TLS, from
+the standby's address, or no connection); the slot is bounded so a stalled standby cannot fill the primary's disk before it pages; the standby never
+archives (after a promotion it would write a new timeline into the production stanza, so §6.1.2 re-enables archiving on
+purpose); no PgBouncer, so failover is a decision and a manual cutover (§6.1).
+
+Proven by the drill, on private containers at synthetic scale (`audit/restore-drill/<date>-replication-drill.md`):
+replication works only over verified TLS with a client certificate from this CA whose CN is the role (plain text, no
+certificate, another CA, a wrong CN and a normal login by the role are each refused) while password logins and the socket
+login the sidecar uses are unaffected; provisioning twice changes nothing; the standby restores, streams, receives rows
+written before the backup, between backup and standby, and while streaming; the monitor is silent when healthy, pages a
+stopped standby and the WAL it makes the primary retain (and does not repeat itself), pages an unreadable primary, and clears
+when the standby returns; the standby promotes and takes a write. **Not proven:** the bootstrap from the off-site S3
+repository (the drill restores from a local repository; `backup:coordinated-drill` proves the off-site restore with a
+different recovery type), the `restore_command` fallback (catching up from the WAL archive is configured and asserted, never
+forced), the network path and firewall between two real hosts, certificate renewal, catch-up time and lag at production
+size, the production `pg_hba.conf` (the provisioner prepends and assumes nothing, but the operator reads it first), delivery
+of the monitor's alerts to a human (the drill asserts its output; the delivery code is a copy of the backup sidecar's, and the
+optional `REPLICATION_HEARTBEAT_URL` dead-man's switch is the only thing that notices a dead monitor), and the application
+cutover (§6.1).
+
+**The standby host is a new PHI destination.** It holds a full copy of the database, the off-site cipher passphrase and the
+read-only off-site key, so before it exists its provider needs a signed BAA and its data volume must be encrypted at rest,
+both recorded (the compliance register's CW-BA-01 and CW-AC-05 name the hosts that exist today and do not name it). Reading
+it is PHI access by an operator with no application audit trail: the standby logs connections and disconnections
+(`log_connections`, `log_disconnections`) and the provisioner writes its changes to the primary's server log, and an operator
+read needs a ticket (the runbook, §5.7).
+
 ### 5.2 Object Store Replication
 
 **TARGET:** bucket-level active-active replication between the primary object store (chartwarden-storage-01) and a backup store (chartwarden-backup-01) using the store's built-in async replication:
@@ -662,6 +782,16 @@ Some state intentionally not replicated to keep complexity bounded:
 ## 6. Failover Procedures
 
 ### 6.1 PostgreSQL Primary → Replica Promotion
+
+> **TODAY (CW-CP-01).** The procedure below names the multi-VM target's hosts. On the single-host stack the standby, once an
+> operator has provisioned one (§5.1.1), is the `standby` service of `db-replication/compose.standby.yml`: step 1 is
+> `docker compose exec standby psql -U postgres -c "SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()"`, step 3 is
+> `SELECT pg_promote()` (rehearsed on private containers by `bun run backup:replication-drill`: it promotes, takes a write and
+> holds every row). Steps 5 and 6 are NOT built: api/worker reach `postgres` by service name, so a cutover means bringing the
+> application stack up against the promoted standby by hand, and nothing scripts or rehearses that. After a promotion the old
+> stanza must not be written to by the new primary until archiving is re-enabled on purpose with a new stanza (§6.1.2). A
+> promotion is a decision (RPO: whatever `replication.lag_high` last said, up to the primary's last streamed WAL), never an
+> automatic failover.
 
 **Trigger conditions** (any of):
 
@@ -810,15 +940,26 @@ up; the api `/ready` reports the object store unreachable; `GET /healthz` on `se
    (admin, app, readers) and `seaweedfs` starts as a single node on the same service name, so the applications'
    `OBJECT_STORE_ENDPOINT` (`http://seaweedfs:8333`) does not change. If the host itself is lost, this is the stack
    rebuild of §7.4.
+1a. Export the destruction tombstones from the database as it stands after its own restore (§4.1), with the operator's
+   connection (`DATABASE_ADMIN_URL`; there is no fallback): `bun run scripts/storage/object-tombstones.ts >
+   tombstones.ndjson.tmp && mv tombstones.ndjson.tmp tombstones.ndjson` (`docs/runbooks/object-destruction-copies.md`). The
+   file ends with a trailer line holding its record count; the copy tool refuses a file without a matching one, so a failed
+   or empty export stops the restore instead of letting it resurrect destroyed documents.
 2. Load the copy into the new primary with `scripts/object-store-copy.ts --restore`: `SOURCE_S3_*` = the RustFS
-   second copy, `TARGET_S3_*` = the new primary with the SeaweedFS admin key. `--restore` never deletes, and every
-   object is re-put with its SHA-256 and verified on the target (a generic `mc mirror` or `rclone` copy would leave
+   second copy, `TARGET_S3_*` = the new primary with the SeaweedFS admin key, and `--tombstones <file>` = the export from
+   step 1a (`--restore` never deletes, except the objects that list names when `--apply-tombstones` is given, and every
+   object is re-put with its SHA-256 and verified on the target; a generic `mc mirror` or `rclone` copy would leave
    uploads unverifiable, so it is not a substitute).
 3. Run the `tenant-buckets` backfill (`scripts/backfill-tenant-buckets.ts`, which `deploy.sh` also runs each deploy):
    the copy carries objects, not bucket creation, versioning or expiry rules.
 4. Verify: api `/ready` is green, one upload plus download succeeds per tenant (§7.5), and each bucket's object count
    on the new primary matches the copy's. Only then start `object-copy` again.
-5. Re-run the D12 erasures (the M22 eraser and the Phase 2 object-scope destruction of §14A.2). A restore resurrects
+5. Use the step 1a file for any hand load as well (`object-store-copy.ts --tombstones --apply-tombstones` also destroys a
+   listed object a load already put back; without `--apply-tombstones` it only counts them, and one run destroys at most
+   100 unless `--max-deletions` is raised). It names every object the M22 eraser finished destroying since migration 1560, as far as the restored
+   database knows: a database restored to a point before a destruction does not have its tombstones, so that erasure must be
+   re-run like the ones the list never covered (the Phase 2 object-scope destruction of §14A.2, and any erasure completed
+   before the table existed). Re-run the D12 erasures the list does not cover. A restore resurrects
    destroyed objects: those erased after the copy's last clean run, those whose deletion the guard held, those in a
    bucket dropped on the primary, and, when the source is the off-site mirror (hand-loaded; not a tested procedure, §4.8.6), everything erased after the snapshot being
    loaded (`restore-objects` uploads only that snapshot's manifest entries). The objects are
@@ -953,7 +1094,7 @@ no operator command for a version-level read on the primary (no production `mc` 
 
 **A delete on the primary reaches the second copy on its next run** (a sync, not an archive; §4.2.2), so once that run
 has happened the copy is not a source for the deleted object (the §4.2.2 limits apply: a guard-held erasure and a
-dropped bucket stay on the copy, and `--restore` resurrects destroyed objects). The only archive the repo builds is the
+dropped bucket stay on the copy, and `--restore` resurrects destroyed objects, unless an operator applies the tombstone list, `docs/runbooks/object-destruction-copies.md`). The only archive the repo builds is the
 off-site mirror (§4.8), enabled in production per the owner (the repo holds no evidence of it): versioned,
 COMPLIANCE-locked (at least 100 days; the operator creates the lock and `cw-backup.sh` verifies it on every snapshot;
 noncurrent versions expire at 120 days, operator-set and unchecked; not a 7-year control), SSE-C encrypted, an
@@ -1041,6 +1182,8 @@ After any recovery, before resuming customer traffic:
 | pgBackRest backup completes | Daily        | pgBackRest exit code +`info` command | SEV-3 alert; investigate same day             |
 | WAL archiving keeping up    | Continuous   | Prometheus metric of WAL backlog       | SEV-2 alert if backlog > 5 min                |
 | Object-store copy health    | Continuous   | TARGET: replication-lag metrics. TODAY (second copy enabled): `object_copy.failed` alert, `object-copy` container health | TARGET: SEV-3 alert if lag > 5 min, SEV-2 if > 30 min. TODAY: the alert posts to `OPS_ALERT_WEBHOOK_URL` |
+| Standby streaming and lag   | Every 60 s   | TODAY: `replication-monitor.sh` on the primary (§5.1.1; only once the overlay is enabled) | `replication.*` notice on `OPS_ALERT_WEBHOOK_URL`: SEV-3 from 60 s, SEV-2 from 5 min, SEV-1 from 30 min |
+| Witnessed production restore recorded | Weekly | `bun run backup:drill-overdue` (§8.2), `.github/workflows/restore-drill.yml` | `backup.restore_drill_overdue`; red scheduled run (no record in 35 days, or the newest failed) |
 | Valkey snapshot to backup   | Every 15 min | File freshness check on backup VM      | SEV-3 alert if no snapshot in 30 min          |
 | PBS VM backup completes     | Weekly       | PBS job status                         | SEV-3 alert                                   |
 
@@ -1107,7 +1250,34 @@ psql -d chartwarden -c "SELECT COUNT(*) FROM audit_event WHERE created_at > NOW(
 <scheduled date>
 ```
 
+#### TODAY: scheduled drills, the evidence record and the overdue alarm (CW-CP-01)
+
+- **Scheduled, synthetic.** `.github/workflows/restore-drill.yml` runs monthly (one job, no matrix) on a runner with
+  Docker: `bun run backup:replication-drill` always, and `bun run backup:coordinated-drill` (backup, destroy, restore, run
+  the restored-schema verifier) when the repository variable `RESTORE_DRILL_COORDINATED` is `true`. The coordinated drill
+  reaches its off-site stand-in as `host.docker.internal`, which only Docker Desktop resolves by itself; on a Linux runner it
+  needs `--add-host host.docker.internal:host-gateway` and a reachable published port, so the variable stays off until
+  that is confirmed. Evidence (md and json) goes to the job summary and an artifact kept 400 days; a failure posts
+  `backup.scheduled_drill_failed` and fails the run. These drills prove the tooling at synthetic scale (RTO/RPO of
+  seconds, on a private network): they are not the monthly restore of production data.
+- **The production record.** After a witnessed restore (the operator steps are issue #878, section 4), the operator copies
+  `audit/restore-drill/TEMPLATE-production-restore.md` and `.json` to `<date>-production-restore.{md,json}` and fills them in:
+  who ran it and who WATCHED it (a second person), the snapshot restored, restore wall time against the RTO target, the
+  restored snapshot's age against the RPO target, the verifier's exit code, and when the PHI copy was destroyed.
+- **The alarm.** `bun run backup:drill-overdue` runs weekly. It counts a record only when it is complete and passing
+  (second-person witness, verifier exit 0, PHI copy destroyed on or after the drill date, a real date not in the future) and
+  fails, posting `backup.restore_drill_overdue`, when the newest counting record is older than 35 days (the monthly drill
+  plus five days), when there is none, or when the newest record is a failure. Until the first witnessed restore is
+  committed it is RED by design. Missing the RTO or RPO target is reported as a warning on a record that otherwise passes: it
+  is a finding to act on, not a reason to hide the drill.
+- **Needs an operator, once:** the repository secret `OPS_ALERT_WEBHOOK_URL` (https) for the two alert kinds above (without it
+  the red run is the only alarm), and the first witnessed restore.
+
 ### 8.3 Quarterly Failover Drill
+
+> **TODAY (CW-CP-01).** The only failover rehearsal that exists is the promotion step of `bun run backup:replication-drill`
+> on private containers (§5.1.1, §6.1). A rehearsal on a real standby host, with the application cutover, is not recorded
+> and has no recording template beyond §8.2's; record the first one next to the first witnessed restore.
 
 **Objective:** Practice the actual failover procedure under controlled conditions.
 
@@ -1147,6 +1317,21 @@ psql -d chartwarden -c "SELECT COUNT(*) FROM audit_event WHERE created_at > NOW(
 | 2026-09-15           | Q3 failover drill       | Fabrice                         |
 | 2026-12-15           | Q4 failover drill       | Fabrice                         |
 | 2026-08-01           | Annual full DR exercise | Fabrice + contracted assistance |
+| Not yet scheduled    | Incident-response tabletop (§8.6) | Security officer             |
+
+### 8.6 Incident-Response Tabletop Drills (CW-IR-01)
+
+The restore and failover drills above test the tools. A tabletop tests the people and this document's incident procedures
+(§2, §9, §10.4): who declares, who may approve what, what is contained first, what is drafted and to whom. The kit is in
+`docs/runbooks/incident-response-drill.md` (ground rules, roles, facilitator script, clock fields, scoring), with three
+scenarios (suspected PHI exposure, leaked backup key, compromised operator account) in
+`docs/runbooks/incident-response-drill-scenarios.md`, and the record to file is
+`audit/incident-drill/TEMPLATE-drill-record.md`.
+
+**Status: the kit is prepared and no drill has been run.** Running it with the real responders and filing a signed record under
+`audit/incident-drill/` is the open part of compliance register row CW-IR-01. A tabletop sends nothing outside the room and
+touches no production system. Provisional cadence (the owner decides): all three scenarios before the first real patient data,
+then each at least annually, plus one within 30 days after any SEV-1.
 
 ---
 
@@ -1161,6 +1346,18 @@ psql -d chartwarden -c "SELECT COUNT(*) FROM audit_event WHERE created_at > NOW(
 | Status page (status.wardenx.app)                | Customer-facing public log | SEV-1 and SEV-2                     |
 | Email distribution list (incidents@wardenx.app) | Compliance & legal CC      | SEV-1, suspected breach             |
 | Incident retrospective doc                      | Permanent record           | All SEV-1 and SEV-2 post-incident   |
+
+**When an operator account or workstation may be compromised (§10.4.2), assume the channels above are observed.** The status
+page, the incident mailbox, Slack and the shared timeline are all reachable from that identity. Open a separate coordination
+channel the suspected identity is not enrolled in (a new Signal group of the responders' own devices, or a phone bridge) and
+keep containment steps, key values and draft notices out of the compromised channels until the account is contained. The page
+that wakes the responders still goes out normally; the *discussion* moves. Record in the timeline which channel carried what. Whatever the channel: identifiers only, no PHI or key material, no
+disappearing messages, and decisions copied to the timeline so the evidence is kept.
+
+**A drill record holds no contacts.** Pager numbers, personal addresses, and counsel, insurer and forensic-firm contacts stay in
+the responders' own tooling and wherever the owner keeps the contact list (OPS Appendix A.3 plans a SOPS-encrypted contacts file and §9.4
+plans a vendor escalation list; neither has been created, and this kit needs neither). A drill records roles and whether a page was
+reached (`docs/runbooks/incident-response-drill.md` §3).
 
 ### 9.2 Customer Communication
 
@@ -1260,28 +1457,62 @@ A detailed post-incident review will be published within 7 days at <link>.
 
 ### 9.3 Regulatory Notification — HIPAA Breach Rule
 
-HIPAA Privacy Rule §164.404 requires notification when there is "unauthorized acquisition, access, use, or disclosure" of PHI.
+The HIPAA **Breach Notification Rule** (45 CFR §§164.400 to 164.414) requires notification of a breach of **unsecured** PHI: an
+acquisition, access, use or disclosure of PHI not permitted by the Privacy Rule that compromises its security or privacy. Such an
+event is **presumed** to be a breach unless a risk assessment shows a low probability that the PHI was compromised (§164.402).
+This section is engineering's reading for responders. **Counsel has not reviewed it** (a sign-off row is pending in §14.4); the
+first drill is the place to have counsel confirm it (`docs/runbooks/incident-response-drill.md` §9).
+
+**Who owes what.** ChartWarden is a Business Associate. Its own duty is the notice to each affected **covered entity** (§164.410).
+The covered entity owns notice to individuals (§164.404), HHS (§164.408) and, above the threshold, the media (§164.406), unless
+the BAA delegates it. A covered entity's clock can start when its business associate discovers the breach if the associate acts
+as its agent, which is why the notice to the covered entity is measured in days.
+
+**Discovery.** A breach is treated as discovered on the **first day it is known** to ChartWarden (to any employee, officer or other agent
+other than the person who committed it) **or would have been known with reasonable diligence** (§164.410(a)(2)). The 60-day limit runs
+from that day, not from the end of the investigation. Fix and record the discovery time at declaration.
 
 **Breach assessment process** (kicked off by IC + Compliance Officer for any SEV-1 with potential PHI exposure):
 
-1. Determine: did PHI access/disclosure occur outside the minimum-necessary, properly-authorized scope?
-2. If yes, conduct 4-factor risk assessment:
-   - Nature and extent of PHI involved
+1. Determine: was PHI acquired, accessed, used or disclosed outside the minimum-necessary, properly-authorized scope?
+2. Check the three exclusions (§164.402): an unintentional good-faith acquisition, access or use by a workforce member or person
+   acting under ChartWarden's or the covered entity's authority, within the scope of that authority, with no further
+   impermissible use; an inadvertent disclosure between two authorized persons at the same covered entity or business associate
+   (or organized health care arrangement), with no further impermissible use; or a good-faith belief that the recipient could
+   not reasonably have retained the information.
+3. Check whether the PHI was **unsecured**. PHI that was encrypted to HHS-guidance standards and whose key was not compromised is
+   not unsecured, so no notice is owed for it. The safe harbor **ends with the key**: a leaked key voids it for every backup or
+   record that key opens (§4.8.5, "Leaked-key response").
+4. If no exclusion applies and the PHI was unsecured, conduct the 4-factor risk assessment (at least these factors):
+   - Nature and extent of PHI involved (including the types of identifiers and the likelihood of re-identification)
    - Unauthorized person who used/received PHI
    - Whether PHI was actually acquired or viewed
    - Extent of risk mitigation
-3. Document assessment in writing
-4. If conclusion is "low probability of compromise" — internal documentation only
-5. If conclusion is "more than low" — breach notification required
+5. Document the assessment in writing, with the name of the role that owns the conclusion
+6. If the conclusion is "low probability of compromise": internal documentation only
+7. If it is "more than low", or if low probability cannot be shown (for example, the access logs are shorter than the exposure):
+   breach notification to the covered entity is required
 
 **Notification timeline:**
 
-- **To affected individuals:** within 60 calendar days of breach discovery
-- **To HHS Secretary:** within 60 days if affecting >500 individuals; in annual log if <500
-- **To media:** within 60 days if breach affects >500 individuals in a state/jurisdiction
-- **To affected covered entity (since ChartWarden is a business associate):** "without unreasonable delay" and no later than 60 days — actual reporting practice is much faster, typically within days of confirmed breach
+- **ChartWarden to each affected covered entity (§164.410):** "without unreasonable delay" and no later than 60 calendar days
+  after discovery. The notice identifies each affected individual as far as it can and gives the covered entity what it needs for
+  its own notice (§164.404(c)): what happened and when, the types of PHI, what is being done, and a contact. The **BAA may set a
+  shorter deadline, and that deadline governs**; the executed BAA is not in this repository, so the Compliance Officer reads it
+  at declaration. Actual practice is days, not weeks.
+- **Covered entity to affected individuals:** without unreasonable delay, no later than 60 calendar days after its discovery
+- **Covered entity to HHS Secretary:** at the same time as individuals if the breach affects **500 or more** individuals; if
+  fewer, in a log submitted within 60 days after the end of the calendar year of discovery
+- **Covered entity to media:** within 60 days if the breach affects **more than 500 residents of a State or jurisdiction**
+- **Law-enforcement delay (§164.412):** a law-enforcement official may ask in writing (or orally, for at most 30 days) for a delay;
+  counsel handles it and the request is recorded
+- **State law** may add recipients (for example a state attorney general) or shorter times; counsel decides, at declaration
+- A **security incident that is not a breach** (no unsecured PHI accessed) is still reported to the covered entity where the BAA
+  requires it (45 CFR 164.314(a)(2)(i)(C))
 
-**Documentation requirements:** All breach assessments, decisions, notifications, and supporting evidence retained 6+ years.
+**Documentation requirements:** All breach assessments, decisions, notifications, and supporting evidence retained 6+ years
+(§164.414(b) puts the burden of proof on the entity; §164.316(b)(2)(i) fixes 6 years for the Security Rule documentation of a
+business associate, and the BAA may add to it).
 
 **Note:** ChartWarden is a HIPAA Business Associate to customer hospice agencies. Customers (Covered Entities) hold primary breach notification responsibility to patients; ChartWarden assists them with required information.
 
@@ -1391,7 +1622,7 @@ The off-site DR target is flagged in Architecture v0.9 as ADR-002. Options under
 1. **Immediate isolation:** disconnect affected hosts from network (don't shut down — preserves forensic state)
 2. Declare SEV-1; engage cybersecurity counsel within 1 hour
 3. Determine scope: which VMs affected? Backups intact?
-4. **Do NOT pay ransom** — Anthropic / company policy + likely sanctions exposure + no guarantee of decryption
+4. **Do NOT pay ransom** — company policy, likely sanctions exposure, no guarantee of decryption; counsel confirms before any contact with the actor
 5. **Restore from known-clean backup point** (before infection) — likely 24-48 hour data loss depending on detection lag
 6. Forensic preservation: backup the encrypted state for investigation
 7. Notify customers — likely a breach under HIPAA (assume PHI exposure unless proven otherwise)
@@ -1417,15 +1648,43 @@ The off-site DR target is flagged in Architecture v0.9 as ADR-002. Options under
 - Unexpected role changes
 - Data exports outside normal pattern
 
-**Response:**
+**Response** (rehearsed by scenario 3 of `docs/runbooks/incident-response-drill-scenarios.md`; it covers a compromised operator
+account as well as a malicious insider):
 
-1. **Account suspension:** disable suspected account; invalidate sessions
-2. Forensic preservation: snapshot audit logs, session records, application logs
-3. Engage cybersecurity counsel; this is potentially criminal
-4. Document scope of unauthorized access
-5. HIPAA breach assessment per §9.3
-6. Customer notification per breach rules
-7. Internal review: how did the actor obtain access? What controls failed?
+1. **Account suspension:** disable the suspected account and invalidate its sessions. For a user in any tenant:
+   `POST /api/v1/platform/users/{id}/deactivate` (platform operator role plus a fresh `user.deactivate_platform` step-up; it
+   revokes every membership in every tenant, reaps all the user's sessions and audits `m2.user.deactivated`; the org-bounded
+   `POST /api/v1/users/{id}/deactivate` serves a tenant admin). **The route needs a platform-role session with a fresh
+   passkey step-up; the code has no self-target guard, so the legitimate operator can deactivate their own account from a trusted
+   device if their passkey is not also compromised, and that is the first option. It is not available when the only operator
+   cannot be trusted or reached (today there is one operator, §2.1), so decide the fallbacks in advance:** remove the platform role
+   with the ticketed, audited CLI (`bun run db:platform-role revoke`, OPS §16.5; needs the owner connection), the break-glass
+   database credential (OPS §8.5: sealed envelope; log time and reason; rotate after use; compliance review within 24 hours; no
+   hand-written SQL on the auth tables), or rotating `BETTER_AUTH_SECRET` and deploying (OPS §8.2.1: it invalidates **every**
+   session of every tenant, so it is a customer-visible decision for the IC). **Deactivation deletes the user's session rows**
+   (including their address and user agent), so export the account's `session` rows and audit trail first, in one query, then
+   contain. Close the account's open support sessions (`POST /api/v1/platform/support-sessions/{id}/close`) and ask
+   the tenant's compliance officer to revoke the consent grants they ran under (a revoke cascades and closes the sessions, OPS
+   §18.3). Contain promptly; preserve the session and audit evidence in the same hour and **before** the step that deletes it
+2. Forensic preservation: snapshot audit logs, session records, application logs. The audit trail is **org-scoped**
+   (`GET /api/v1/audit/events` with `actorUserId`, `from`, `to`; `GET /api/v1/audit/patients/{patientId}/access`), so sweep one
+   tenant at a time; a cross-tenant read leaves an `audit.elevated_access` meta-event. Add the bypass, support-session and
+   break-glass queries of §14A.3. Image a suspected workstation before reimaging it
+3. **Persistence hunt:** users, roles and memberships created or changed by the account; support sessions and consent grants;
+   API tokens; the alert webhook URL; CI and deploy secrets; SSH keys; SOPS and age access. An unrecognised platform role is
+   deactivated through the same route
+4. **Treat every secret the account could read as exposed** (the OPS §8.1 inventory, the SOPS age key of OPS §8.4) and rotate by
+   priority per OPS §8.2.4: access to data or to other secrets first, vendor keys next; the keys that do not rotate today (OPS
+   §8.3.3) are a recorded finding, not a skipped step
+5. Engage cybersecurity counsel; this is potentially criminal. A forensic firm goes through the IC with counsel (§2.4)
+6. Document scope of unauthorized access **per tenant**
+7. HIPAA breach assessment per §9.3, per tenant: PHI accessed by an unauthorized person is a presumptive breach; a tenant with no
+   PHI accessed is not a breach but is still a security incident the BAA may require ChartWarden to report
+8. Customer notification per breach rules, through each tenant's breach-notification contact recorded at provisioning (OPS §18.1)
+9. Internal review: how did the actor obtain access? What controls failed? Coordinate through a channel the suspected identity
+   cannot read (§9.1)
+10. Restore the operator's access only after the workstation is rebuilt, on a new device and a new passkey; name a second
+    platform operator as an action
 
 #### 10.4.3 Anthropic API Extended Outage
 
@@ -1567,7 +1826,7 @@ Additionally referenced HIPAA controls:
 
 - §164.310(d)(2)(i) Disposal of media — addressed by data retention destruction certification (Architecture §24.2)
 - §164.312(b) Audit controls — preserved across DR scenarios; audit log integrity has highest priority in recovery sequencing
-- §164.404 Breach notification — addressed by §9.3 of this document
+- §164.404 / §164.410 Breach notification (covered entity's notice to individuals; business associate's notice to the covered entity) — addressed by §9.3 of this document
 
 ---
 
@@ -1619,6 +1878,7 @@ Specific events that trigger immediate document updates:
 | Version | Date       | Reviewer | Notes                                                    |
 | ------- | ---------- | -------- | -------------------------------------------------------- |
 | v0.1    | 2026-06-08 | Fabrice  | Initial document; spans Phase 1 operational requirements |
+| (pending) | 2026-11-26 | pending owner and counsel sign-off | CW-IR-01 drill kit changes to §2.4, §4.8.5, §8.5/§8.6, §9.1, §9.3, §10.4.1/§10.4.2 and §12: material (a rewritten breach rule and new incident procedures); the version bump and "Last reviewed" date wait for the sign-off |
 
 ---
 

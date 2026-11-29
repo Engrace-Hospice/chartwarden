@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2164,
-    "enriched": 2164,
+    "routes": 2166,
+    "enriched": 2166,
     "deficit": 0,
-    "mutating": 1242,
+    "mutating": 1243,
     "mutatingNoBody": 1,
-    "gets": 868,
+    "gets": 869,
     "getsNoResponse": 10
   },
   "modules": [
@@ -91,12 +91,12 @@
     },
     {
       "module": "10-hope",
-      "routes": 31,
-      "enriched": 31,
+      "routes": 33,
+      "enriched": 33,
       "deficit": 0,
-      "mutating": 16,
+      "mutating": 17,
       "mutatingNoBody": 0,
-      "gets": 15,
+      "gets": 16,
       "getsNoResponse": 1
     },
     {

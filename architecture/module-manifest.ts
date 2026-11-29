@@ -614,6 +614,7 @@ export const MODULES: ModuleDef[] = [
       "hope_submission_item",
       "hope_submission_result_event",
       "hope_retention_review",
+      "hope_signer_licence_policy",
     ],
   },
   {
@@ -940,6 +941,7 @@ export const MODULES: ModuleDef[] = [
       "intake_records_request",
       "intake_records_request_fax",
       "intake_upload_batch",
+      "object_destruction_tombstone",
       "tenant_template_overlay",
     ],
   },

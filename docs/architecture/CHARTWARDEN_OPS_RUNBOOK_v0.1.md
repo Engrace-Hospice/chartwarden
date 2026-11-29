@@ -146,6 +146,7 @@ Maintenance windows announced to customers ≥ 7 days in advance via status page
 | August | Policy review — every ChartWarden policy reviewed for currency | Compliance |
 | October | Encryption key rotation (production data keys) | Engineering |
 | December | Year-end audit log retention compliance verification | Compliance |
+| Floating | Incident-response tabletop drill (DR_BCP §8.6; kit: `docs/runbooks/incident-response-drill.md`) — not yet run | Security officer |
 | Floating | SOC 2 audit (when sought — Phase 3) | External auditor |
 | Floating | HITRUST audit (when sought — future) | External auditor |
 
@@ -307,6 +308,18 @@ Triggers for immediate rollback:
 - p99 latency > 2× baseline sustained for > 5 minutes
 - New SEV-1 or SEV-2 incident traced to deploy
 - Critical regression discovered by customer
+
+> **Today's rollback (single-host stack).** The commands below are the multi-VM target: `chartwarden-edge-01`, `lb-cli` and
+> blue/green containers do not exist. Production rolls back by running **Release and deploy** manually from the commit to
+> restore, or by running `deploy/production/deploy.sh` with the previous immutable `sha-` image tags (never `:latest`); see
+> `deploy/production/README.md`, "Rolling back". Migrations are forward-only: `deploy.sh` restores the previous release
+> automatically after a failed deploy only over `-- compat: expand` migrations and otherwise holds (exit 75) for an operator, so
+> a rollback after a contract migration is an operator decision (README, "Rollback and migrations"). **That hold covers only the
+> migrations the image being deployed still has pending: a manual redeploy of the previous image onto a schema a newer release
+> already advanced holds nothing.** Before a manual rollback read the ledger (`_chartwarden_migration`) and the `-- compat:`
+> headers of the migrations the bad release applied. During an incident,
+> preserve the evidence first (container logs, image digests, the rows or documents involved): a rollback recreates the
+> api, worker and web containers. The 5-minute target below is the target topology's and has not been measured here.
 
 ```bash
 # 1. Re-weight to previous version
@@ -613,6 +626,11 @@ A partition is never detached, exported or dropped by hand. The built path is th
 - With `AUDIT_ARCHIVE_BUCKET` unset it reports `skipped: "unconfigured"` and touches nothing, so the hot tier keeps every
   partition. TODAY the repo sets no `AUDIT_ARCHIVE_BUCKET`; whether the production env file sets one is unevidenced. The
   bucket must already exist, and the app key reaches only `tenant-*` and `chartwarden-*` buckets.
+- It runs on its own database login, `chartwarden_audit_archive_login` (`DATABASE_AUDIT_ARCHIVE_URL` on the worker; provisioned with
+  `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD`), which holds the `chartwarden_audit_archiver` duty role (migration 1582): the only role that may call
+  `audit_archive_candidates`, `audit_archive_read_batch` and `audit_archive_detach`. The platform login cannot read or detach a closed month. With a
+  bucket set and no `DATABASE_AUDIT_ARCHIVE_URL` the job fails (the queue retries and the DLQ alert fires) rather than skipping. Applying
+  and rotating it: `docs/runbooks/security-alert-review.md` section 7.
 - It never drops a partition. Destruction is M4's certificate-driven act (an approved destruction certificate, M4 spec
   §2.4.2): never `DROP TABLE` a partition by hand, which bypasses the certificate, the legal-hold overlay and the 42 CFR
   Part 2 refusal.
@@ -801,6 +819,8 @@ deploy directory with the overlay: `docker compose --env-file .env.production -f
 | Monthly (first Saturday) | isolated restore + verify (DR/BCP §4.8.6): `backup/restore.sh latest`, `backup:verify-restore`, record under `audit/restore-drill/<date>-production-restore.md`, `restore.sh destroy` | verifier exit 0; restore wall time inside the 1 h RTO target |
 | Quarterly | the monthly drill restoring from the OFF-SITE copy only, on a host other than production, with the escrowed keys (not the host's `./secrets/` files or its environment file) | as monthly, and the keys open the backup |
 | Every change to `deploy/production/backup/` | `bun run backup:coordinated-drill` on a workstation (private containers) | the new `audit/restore-drill/<date>-coordinated-backup-drill.md` reads PASS |
+| Monthly (3rd, automated) | `.github/workflows/restore-drill.yml` job `drill`: `bun run backup:replication-drill` (and `backup:coordinated-drill` when the repository variable `RESTORE_DRILL_COORDINATED` is `true`) on private containers | job green; the evidence artifact (md + json) is attached; a failure posts `backup.scheduled_drill_failed` |
+| Weekly (Monday, automated) | the same workflow's job `overdue`: `bun run backup:drill-overdue` | green; red or `backup.restore_drill_overdue` means no witnessed production restore is recorded in `audit/restore-drill/` for 35 days (or the newest one failed): do the monthly restore above and commit the record from `TEMPLATE-production-restore.{md,json}`. Red until the first one is committed |
 
 **Alerts** (mandatory https `OPS_ALERT_WEBHOOK_URL`; the sidecar will not start without it).
 `backup.wal_archive_failing` / `backup.pg_wal_large` mean WAL is piling up in `pg_wal`: fix the off-site path or the WAL
@@ -808,7 +828,38 @@ key before the database disk fills (the database keeps running meanwhile). `back
 read `dc logs --since 1h backup`. `wal-archive-check` failing means WAL is not reaching a repository; Postgres keeps
 the segments in `pg_wal` meanwhile, so watch disk. `backup.stale` with no `snapshot_failed` before it means the loop
 hangs or died: `dc restart backup`. The common cause after maintenance is `postgres` recreated WITHOUT the overlay
-(archiving off): recreate it with `dc up -d postgres`.
+(archiving off): recreate it with `dc up -d postgres` (with the standby overlay enabled, with all three files: `dcr up -d postgres`,
+below, or it comes back without TLS, the published port and the slot bound).
+
+**Database standby alerts** (only once an operator has enabled `compose.replication.yml` and provisioned a standby host:
+`deploy/production/README.md`, "Database standby"; DR/BCP §5.1.1; no standby exists today). The `replication-monitor`
+service posts to the same `OPS_ALERT_WEBHOOK_URL`; each kind repeats at most every 15 minutes and names a severity (SEV-3 from
+60 s, SEV-2 from 5 min, SEV-1 from 30 min). `dcr` = `docker compose --env-file .env.production -f compose.yml -f compose.backup.yml -f compose.replication.yml`.
+- `replication.standby_absent`: no WAL sender streams from the slot. On the standby host `docker compose ps` and
+  `docker compose logs --since 30m standby`; a rejected connection is in the primary's log (`dcr logs --since 30m postgres`, look for
+  `certificate authentication failed` or `pg_hba.conf rejects`), an expired client certificate included. Past 30 minutes treat the
+  standby as down (SEV-1): the primary keeps running, but it has no failover copy.
+- `replication.lag_high`: the standby streams but replays late (seconds, or bytes behind). A busy bulk write is normal for a
+  minute; a lag that grows means the standby's disk or CPU, or a paused replay: `docker compose exec standby psql -U postgres -c "SELECT pg_is_wal_replay_paused()"`.
+- `replication.slot_wal_retained`: the slot is holding more WAL than the limit on the primary. It is bounded by
+  `max_slot_wal_keep_size` (4 GB) and stays below the `backup.pg_wal_large` alert (8 GiB); fix the standby before the bound is hit.
+- `replication.slot_wal_at_risk` / `replication.slot_lost`: the bound was reached (the slot is `unreserved`, then `lost`): the
+  standby can no longer catch up from the primary. Rebuild it: stop `standby`, remove its data volume, drop and re-create the
+  slot (`SELECT pg_drop_replication_slot('cw_standby')`, then `dcr run --rm replication-provision`), `docker compose up -d`
+  on the standby host (DR/BCP §6.1.2).
+- `replication.slot_missing`: `replication-provision` has not run (or the slot was dropped): run it. `replication.monitor_blind`:
+  the monitor cannot query the primary; check `dcr ps postgres` first.
+
+**Reading the standby is PHI access.** `docker compose exec standby psql -U postgres` on the standby host reads a full copy
+of the patient database with no application audit trail. Do it only for a recorded reason (a ticket naming who and why); the
+standby logs each connection and disconnection (`log_connections`, `log_disconnections`) and nothing else. The monitor itself
+is watched only by its container healthcheck and, if `REPLICATION_HEARTBEAT_URL` is set, an external dead-man's switch: a monitor
+that is down sends nothing.
+
+**Restore-drill alarm.** `backup.restore_drill_overdue` and a red `overdue` job (`.github/workflows/restore-drill.yml`) mean
+the monthly witnessed production restore is missing from `audit/restore-drill/`, or the newest record failed. It is not a
+flake: perform the restore (issue #878, section 4, is the operator checklist), commit
+`<date>-production-restore.{md,json}` from the templates, and the next Monday run turns green.
 
 **Keys and lock.** The off-site bucket MUST use Object Lock in COMPLIANCE mode with versioning, and three keys
 with the policies in `deploy/production/backup/offsite-policies/` (WAL-only for the `postgres` container, backup for
@@ -892,11 +943,11 @@ docker compose --env-file .env.production -f compose.yml -f compose.object-copy.
 
 - Expected: a clean JSON summary per run and a `healthy` container. A failed run posts `object_copy.failed` to `OPS_ALERT_WEBHOOK_URL` (counts and bucket/key ids, never content); the container turns unhealthy when no run has been clean for three intervals.
 - Exposure: the data-loss window of the copy equals the copy interval (hourly by default). In production the object RPO is the off-site mirror's snapshot interval (default 15 minutes, plus up to two snapshot run times), because the mirror runs inside every sidecar snapshot.
-- It is a sync, not an archive: an erasure on the primary reaches the copy on the next run, with three limits: a large erasure is held by the mass-delete guard until an operator names the bucket, a bucket dropped on the primary is never removed from the copy, and `--restore` after an erasure resurrects the destroyed objects. A D12 shred or DEK destruction does not reach the off-site mirror (enabled in production per the owner): its objects are SSE-C encrypted under one platform backup key, not the tenant's DEK, so destroying a DEK does not make them unreadable; erased objects stay there because nothing deletes them (no `--remove`, the backup key cannot delete under `objects/`, the lifecycle expires only noncurrent versions and delete markers); and the COMPLIANCE lock blocks even the bucket owner until it expires.
+- It is a sync, not an archive: an erasure on the primary reaches the copy on the next run, with three limits: a large erasure is held by the mass-delete guard until an operator names the bucket, a bucket dropped on the primary is never removed from the copy, and `--restore` after an erasure resurrects the destroyed objects (all three unless an operator applies the tombstone list, `docs/runbooks/object-destruction-copies.md`; nothing schedules that export). A D12 shred or DEK destruction does not reach the off-site mirror (enabled in production per the owner): its objects are SSE-C encrypted under one platform backup key, not the tenant's DEK, so destroying a DEK does not make them unreadable; erased objects stay there because nothing deletes them (no `--remove`, the backup key cannot delete under `objects/`, the lifecycle expires only noncurrent versions and delete markers); and the COMPLIANCE lock blocks even the bucket owner until it expires.
 - The guard is narrow: it refuses a bucket's deletions only when the source bucket is empty or a run would delete more than max(10, 10% of the target count) (refused and paged; `ALLOW_MASS_DELETE` names a bucket to let one through). A loss under that threshold, such as a primary missing a few percent of its objects, propagates to the copy on the next run.
 - Per-bucket lag or pending counts: **not available in the repo today.**
 
-Recovery from the copy has no promote-the-copy procedure in the repo. The documented path is: provision a new SeaweedFS, run `scripts/object-store-copy.ts --restore` (`SOURCE_S3_*` = the replica, `TARGET_S3_*` = the new primary's admin; it never deletes), then run the `tenant-buckets` backfill (the copy carries objects, not bucket versioning or expiry rules). Stop `object-copy` first (`restart: unless-stopped`, it syncs hourly and deletes from the target) and keep it stopped until `--restore` and the per-bucket object-count checks finish; after the restore, re-run the D12 erasures, because a restore resurrects destroyed objects (DR/BCP §6.3). The only archive the repo builds is the off-site Object-Lock mirror (§5.7), enabled in production per the owner; loading it into a new SeaweedFS is not a tested procedure (DR/BCP §4.8.6). The second copy described here is not enabled in production, so today's live recovery source is that mirror.
+Recovery from the copy has no promote-the-copy procedure in the repo. The documented path is: provision a new SeaweedFS, run `scripts/object-store-copy.ts --restore` (`SOURCE_S3_*` = the replica, `TARGET_S3_*` = the new primary's admin; it never deletes, except, with `--apply-tombstones` and at most 100 per run, the objects named by `--tombstones <file>`, the export of the destruction tombstones from `scripts/storage/object-tombstones.ts`, `docs/runbooks/object-destruction-copies.md`), then run the `tenant-buckets` backfill (the copy carries objects, not bucket versioning or expiry rules). Stop `object-copy` first (`restart: unless-stopped`, it syncs hourly and deletes from the target) and keep it stopped until `--restore` and the per-bucket object-count checks finish; after the restore, re-run the D12 erasures, because a restore resurrects destroyed objects (DR/BCP §6.3). The only archive the repo builds is the off-site Object-Lock mirror (§5.7), enabled in production per the owner; loading it into a new SeaweedFS is not a tested procedure (DR/BCP §4.8.6). The second copy described here is not enabled in production, so today's live recovery source is that mirror.
 
 ### 6.5 Capacity Management
 
@@ -1136,18 +1187,35 @@ Triggers:
 - Secret accidentally committed to public repo
 - Vendor reports key exposure
 - Suspicious activity attributable to a specific credential
+- A folder or workstation holding secrets (a restore-secrets folder, an operator laptop that can decrypt the environment file)
+  was shared or may be compromised; then **every secret it could read** is a trigger, not one
+- A key sat where more than the intended people could read it, and you cannot show nobody did
+
+Declare the incident first (DR_BCP §2.3). A secret value is never pasted into a channel, ticket or comparison.
 
 ```bash
-# 1. Immediately revoke the compromised credential at source
+# 1. Preserve the access history of where it leaked (share log, repo traffic, provider log) BEFORE cleaning up
+# 2. Immediately revoke the compromised credential at source
 # (For external services: revoke in vendor console)
 # (For internal: revoke in DB / SOPS)
-
-# 2. Generate replacement
-# 3. Roll out replacement urgently (not via maintenance window)
-# 4. Investigate scope of compromise
-# 5. HIPAA breach assessment if PHI access possible
-# 6. Document in incident retrospective
+# 3. Generate replacement  — only if the secret rotates (see the table below)
+# 4. Update the offline escrow with the replacement BEFORE retiring anything it replaces
+# 5. Roll out replacement urgently (not via maintenance window)
+# 6. Investigate scope of compromise
+# 7. HIPAA breach assessment if PHI access possible (DR_BCP §9.3)
+# 8. Document in incident retrospective
 ```
+
+Which procedure, by what leaked (order secrets by what they open: data and other secrets first, vendor keys next):
+
+| Leaked | Follow | Note |
+|---|---|---|
+| Off-site backup keys (S3 access keys, pgBackRest passphrases, SSE-C key) | DR_BCP §4.8.5, "Leaked-key response" | Rotation is not retroactive: pgBackRest history stays readable to a holder of the leaked key and bucket access for about 7 months, and the object mirror has no expiry (read the bucket's live lock and lifecycle first) |
+| `M34_TENANT_KEK` | §8.3.3 | Rotatable: active key, retired list, re-wrap, prune last |
+| `MESSAGING_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY`, `M24_CREDENTIAL_ENCRYPTION_KEY` | §8.3.3 | **No rotation exists**: step 3 cannot be done. Escalate to the breach assessment and the re-encryption project; record it as a blocking finding |
+| `BETTER_AUTH_SECRET` | §8.2.1 | Every session of every tenant is invalidated; a customer-visible decision for the IC |
+| Operator account or workstation | DR_BCP §10.4.2 | Containment before rotation; evidence in the same hour |
+| `SOPS_AGE_KEY` | §8.4 | Rotating it re-encrypts every SOPS file; treat everything it opened as exposed |
 
 #### 8.2.x Clearinghouse credential rejected at runtime (Stedi key or MAC submitter credential)
 
@@ -1161,21 +1229,30 @@ Different from credentials. Encryption keys must be rotated with backward-compat
 
 #### 8.3.1 pgBackRest Cipher Rotation
 
+> **Single-host stack (today).** pgBackRest runs inside the `backup` sidecar and the `postgres` container
+> (DR_BCP §4.8), not as `sudo -u postgres` on a VM; the passphrases are the `BACKUP_PG_LOCAL_CIPHER_PASS` and
+> `BACKUP_PG_OFFSITE_CIPHER_PASS` secret files (DR_BCP §4.8.4). The sidecar reads the stanza from `BACKUP_PG_STANZA`, but the
+> postgres container's `archive_command` in `deploy/production/compose.backup.yml` names the stanza literally, so both change
+> together; this path has not been rehearsed. Update the offline escrow before retiring anything. After a leak read DR_BCP §4.8.5,
+> "Leaked-key response", first.
+
 ```bash
-# 1. Generate new cipher
+# 1. Generate new cipher, and put it in the offline escrow NOW (a lost shell would orphan every backup written under it)
 NEW_PASS=$(openssl rand -base64 48)
 
 # 2. pgBackRest does not natively support cipher rotation
 # Approach: create new stanza with new cipher; cut over
 
-# 3. Configure new stanza
-sudo -u postgres pgbackrest --stanza=chartwarden-v2 --repo1-cipher-pass=$NEW_PASS stanza-create
+# 3. Configure new stanza. pgBackRest refuses a secure option (the cipher passphrase) on the command line, which would also
+#    expose it in the process list: pass it in the environment (not as `env VAR=value cmd`, which shows it in `ps`) or the config file
+export PGBACKREST_REPO1_CIPHER_PASS="$NEW_PASS"
+sudo --preserve-env=PGBACKREST_REPO1_CIPHER_PASS -u postgres pgbackrest --stanza=chartwarden-v2 stanza-create
 
 # 4. Take fresh full backup under new stanza
-sudo -u postgres pgbackrest --stanza=chartwarden-v2 --type=full backup
+sudo --preserve-env=PGBACKREST_REPO1_CIPHER_PASS -u postgres pgbackrest --stanza=chartwarden-v2 --type=full backup
 
-# 5. Verify backup is good
-sudo -u postgres pgbackrest --stanza=chartwarden-v2 --type=full verify
+# 5. Verify backup is good (`verify` takes no --type)
+sudo --preserve-env=PGBACKREST_REPO1_CIPHER_PASS -u postgres pgbackrest --stanza=chartwarden-v2 verify
 
 # 6. Update postgresql.conf to use new stanza for archive-push
 # 7. Cut over backup scheduling to chartwarden-v2
@@ -1493,6 +1570,66 @@ and acknowledgment evidence; never manually mark it accepted or move the deadlin
   destruction role, and both reference the organization row with `ON DELETE RESTRICT`); the credential is sealed under the platform
   KEK, not the tenant's DEK, so destroying the tenant's DEK does not make it unreadable either. They stay, and the held fingerprints
   keep reserving those credentials, until a database-level procedure removes them.
+
+### 8.7 Claims-Billing Gate: Enforcement Default, Log-Only and the Production Flip (CW-AC-24, ADR-0110 D6)
+
+The gate refuses a tenant's NEW claims and eligibility work (402 `CLAIMS_BILLING_ADDON_REQUIRED`, the reason as the detail code) and
+holds its queued new-work jobs while its clearinghouse is not live or its subscription is suspended, paused or canceled. Reads, voids,
+NOE / NOTR / transfer notices and in-flight work are not gated by it. The worker hold of §8.6 is a separate transport fact and applies
+in every mode.
+
+- **Mode.** `CLAIMS_BILLING_ENFORCEMENT` unset means `enforce`. `shadow` is log-only (the would-deny is logged and recorded, the work
+  goes ahead); `off` evaluates nothing. In production either needs `CLAIMS_BILLING_LOG_ONLY_REASON` (20 to 200 characters: the
+  decision, who owns the flip, by when; never patient data), or the API refuses to boot. Every boot of every process writes one
+  platform audit row, `m23.claims_billing_gate.mode_bound`, with the mode and the reason, so the trail shows when a deployment ran
+  log-only, why, and the boot that flipped it to `enforce`. A production boot below `enforce` also logs a warning, and it is never
+  unaudited: if that row cannot be written the process refuses to boot (any other boot logs the failure and goes on).
+- **What log-only would have blocked.** While `shadow`, each refusal `enforce` would have made (a would-deny, or a failed entitlement
+  read that `enforce` answers with 503 or a hold) is a platform-scoped audit row, `m23.claims_billing_gate.would_block`, once per
+  process, organization, route or queue, and reason per hour. A void claim an exemption lets through leaves no row, and neither does
+  an organization `enforce` would let through. Read them as a platform role (a tenant session sees none):
+
+  ```sql
+  SELECT context->>'organizationId'                    AS organization_id,
+         context->>'outcome'                            AS outcome,   -- would_deny | would_fail_closed
+         context->>'reason'                             AS reason,
+         coalesce(context->>'route', context->>'queue') AS site,
+         count(*)                                       AS hourly_rows,
+         min(created_at) AS first_seen, max(created_at) AS last_seen
+    FROM audit_event
+   WHERE event_type = 'm23.claims_billing_gate.would_block'
+     AND created_at >= now() - interval '30 days'
+   GROUP BY 1, 2, 3, 4
+   ORDER BY last_seen DESC;
+  ```
+
+**Rollout checklist (the production flip can hold claims. Merging this change is itself the flip for any production environment that
+does not pin a mode, so step 0 is done before the merge).**
+
+0. **Before this change merges:** the code default is now `enforce`, and `main` auto-deploys. A production environment file with no
+   `CLAIMS_BILLING_ENFORCEMENT` enforces at the next deploy. If production is to stay log-only until the review below, put
+   `CLAIMS_BILLING_ENFORCEMENT=shadow` and a `CLAIMS_BILLING_LOG_ONLY_REASON` in `.env.production` first and check the boot log
+   (`Claims-billing add-on enforcement: shadow`) and the `mode_bound` row. A file that already sets `shadow` or `off` needs the
+   reason too: without it the deploy's environment validation fails before any migration or service is touched, and the previous
+   release keeps running.
+1. Finish the §8.6 cutover (`CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS`): an unlisted tenant with no clearinghouse of its own is already held
+   in every mode, and `enforce` adds the 402 on top.
+2. Run log-only for a window the owner chooses (at least one full billing cycle), then run the query above. For each organization:
+   expected (it has no live clearinghouse, or it bills `outside`: the tenant must choose and activate one) or a fault (a live tenant
+   that sends today and would be refused: fix its configuration, or list it in the fallback list, before the flip).
+   An empty result is evidence only if every process ran `shadow` for the whole window and every finding was written: check that the
+   `m23.claims_billing_gate.mode_bound` rows in the window all say `shadow` (an `off` boot evaluates nothing and records nothing), and
+   search the logs for `claims-billing finding not recorded` (a failed audit write leaves a gap there, not in the table).
+3. Any `would_fail_closed` row means the entitlement read failed while the work was allowed. `enforce` answers that with 503 and a
+   hold, so find the cause (database health, the M23 and M35 readers) before the flip.
+4. Confirm no CMS-deadline work depends on a gated path (NOE, NOTR and transfer notices, voids and in-flight claims are exempt).
+   The Claim.MD webhook sweep also asks the gate: under `enforce`, the inbound receipts of a refused organization wait as
+   `awaiting_entitlement` (kept and re-checked, not published) until it is entitled again, so a tenant whose Claim.MD configuration
+   is `not_active` stops receiving responses too.
+5. Flip: remove `CLAIMS_BILLING_ENFORCEMENT` and `CLAIMS_BILLING_LOG_ONLY_REASON` (or set `enforce`) and deploy. Confirm the boot
+   log says `enforce` and the new `mode_bound` row has `mode: enforce`.
+6. Watch for a day: 402 `CLAIMS_BILLING_ADDON_REQUIRED`, 503 `BILLING_ENTITLEMENT_UNAVAILABLE`, held new-work jobs. To roll back, set
+   `shadow` with a reason and deploy; held jobs run on their next 15-minute check.
 
 ---
 
@@ -2310,13 +2447,18 @@ DATABASE_ADMIN_URL=<owner connection> bun run db:platform-role revoke \
 
 - **Allowed keys** are exactly the platform keys a predicate reads (`PLATFORM_GRANTABLE_ROLE_KEYS` in
   `packages/auth/src/roles/platform-reserved.ts`): `platform_owner`, `platform_admin`,
-  `platform_billing_admin`, `platform_support_t2`, `platform_sales`, `platform_ops`,
-  `platform_security_owner`, `ai_safety_owner`, `superadmin` ([ADR-0112](../adr/ADR-0112-superadmin-platform-role.md):
+  `platform_billing_admin`, `platform_support_t2`, `platform_sales`, `platform_ops`, the three onboarding duty roles
+  `platform_baa_steward`, `platform_go_live_approver` and `platform_pricing_operator` (CW-AC-22, split off `platform_ops`: see
+  [the rollout checklist](../runbooks/m34-platform-console-hardening.md)), `platform_security_owner`, `ai_safety_owner`, `superadmin` ([ADR-0112](../adr/ADR-0112-superadmin-platform-role.md):
   one role that reads as `administrator`, `org_admin` and every platform role; grant it to at most two named
   people, only in the ChartWarden platform org, and only while the second-factor matrix is enforced (the code default; not relaxed by `CHARTWARDEN_MFA_ENFORCEMENT=false`); the CLI and a
   `membership_role` trigger (which also fires in a `replica` session) both refuse an organization that has a
   `tenant_account`, and a second trigger refuses giving the platform org one while it holds the binding). Any
   other key is refused before the database is touched.
+- **Separation of duties (CW-AC-22).** `platform_go_live_approver` is the second party of the two-party go-live, so the CLI refuses to bind it to
+  any account that holds `platform_ops`, `platform_baa_steward` or `platform_pricing_operator` on ANY of its memberships (and refuses those
+  roles on an approver's account): `PLATFORM_ROLE_CONFLICTS` in `packages/auth/src/roles/templates.ts`. `superadmin` is outside the rule by
+  design, and two accounts held by one person are not detectable, so the go-live guards also compare accounts.
 - **A grant needs an ACTIVE membership** in the named org. A platform role is bound to a membership; the CLI
   never creates users or memberships. A **revoke** also reaches a suspended membership, so an offboarded holder's
   binding cannot lie dormant and return on reactivation.

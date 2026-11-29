@@ -24390,7 +24390,7 @@
         "tags": [
           "10-hope"
         ],
-        "summary": "Record an SFV completion (RFA-04, inserted signed; RN/NP/LPN/LVN author) — the SFV must belong to the path admission (409 M10_SFV_NO_TRIGGER otherwise); `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); `targetDate` must be a real calendar date-time with an explicit offset (422); J2053 symptom-follow-up content required and every value CMS-allowed (422 M10_SFV_COMPLETION_INCOMPLETE); the triggering assessment's target date has no HOPE spec to judge the values against (422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key)); 422 M10_ADMISSION_PROJECTION_GAP (no admission projection is available from the M6 seam; the idempotency layer replays the 422 for 24 h on the same key, so after an operator repairs the admission use a NEW Idempotency-Key); admission read failing after the caseload check passed, retry (503 DEGRADED; a failure inside the caseload check answers 404); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); at most 10 requests a minute per user and 100 per organization (429 RATE_LIMITED beyond, Retry-After 60); 409 M10_RECORD_BUSY (\"The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again.\" The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one)",
+        "summary": "Record an SFV completion (RFA-04, inserted signed; RN/NP/LPN/LVN author) — the SFV must belong to the path admission (409 M10_SFV_NO_TRIGGER otherwise); `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); `targetDate` must be a real calendar date-time with an explicit offset (422); J2053 symptom-follow-up content required and every value CMS-allowed (422 M10_SFV_COMPLETION_INCOMPLETE); the triggering assessment's target date has no HOPE spec to judge the values against (422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key)); 422 M10_ADMISSION_PROJECTION_GAP (no admission projection is available from the M6 seam; the idempotency layer replays the 422 for 24 h on the same key, so after an operator repairs the admission use a NEW Idempotency-Key); admission read failing after the caseload check passed, retry (503 DEGRADED; a failure inside the caseload check answers 404); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); at most 10 requests a minute per user and 100 per organization (429 RATE_LIMITED beyond, Retry-After 60); the signer must hold an active professional licence on the signing day in the body's author discipline (403 M10_SIGNER_LICENCE_NOT_ACTIVE or M10_SIGNER_LICENCE_WRONG_DISCIPLINE, audited, no override; 503 M10_SIGNER_LICENCE_UNVERIFIABLE when the licence roster cannot be read: retry); 409 M10_RECORD_BUSY (\"The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again.\" The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one)",
         "parameters": [
           {
             "name": "admissionId",
@@ -105949,6 +105949,10 @@
                                   "type": "string"
                                 },
                                 {
+                                  "const": "clearinghouse_baa_expired",
+                                  "type": "string"
+                                },
+                                {
                                   "const": "never_purchased",
                                   "type": "string"
                                 },
@@ -171644,6 +171648,177 @@
         }
       }
     },
+    "/api/v1/hope/admin/signer-licence-policy": {
+      "get": {
+        "operationId": "getApiV1HopeAdminSignerlicencepolicy",
+        "tags": [
+          "10-hope"
+        ],
+        "summary": "Platform operator: the organization's enforcement mode for the signer-licence check at HOPE signing (CW-AC-46): enforce (the default for an organization that never set one: configuredAt is null) or shadow, with the reason it runs below enforce; organization-level configuration, no patient data",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "mode",
+                    "reason",
+                    "configuredAt"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "const": "enforce",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shadow",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "configuredAt": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putApiV1HopeAdminSignerlicencepolicy",
+        "tags": [
+          "10-hope"
+        ],
+        "summary": "Platform operator (permission hope.admin.signer_licence_policy, never a tenant default): set the organization's enforcement mode for the signer-licence check (CW-AC-46). enforce refuses a signer with no active licence in the record's discipline; shadow lets the signature through and records the would-be refusal as an m10.signature.licence_refused audit finding (mode shadow) that the CW-MON-01 burst rule still counts. shadow REQUIRES a plain-text reason of 20-200 characters, screened for SSN- and MBI-shaped values (422); enforce takes none (422). No tenant role holds the permission by default. Fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); the change is audited (m10.signature.licence_policy_changed, the previous and new mode and the reason); idempotent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "mode",
+                    "reason",
+                    "configuredAt"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "const": "enforce",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shadow",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "configuredAt": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "enforce",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shadow",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "maxLength": 1000,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hope/assessments/{id}": {
       "get": {
         "operationId": "getApiV1HopeAssessmentsById",
@@ -174054,7 +174229,7 @@
         "tags": [
           "10-hope"
         ],
-        "summary": "Final-validate and sign a draft HOPE assessment — `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); 422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key) for a legacy draft whose spec cannot be frozen; 409 M10_RECORD_BUSY (\"The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again.\" The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one)",
+        "summary": "Final-validate and sign a draft HOPE assessment — `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); the signer must hold an active professional licence on the signing day in the draft's author discipline (403 M10_SIGNER_LICENCE_NOT_ACTIVE or M10_SIGNER_LICENCE_WRONG_DISCIPLINE, audited, no override; 503 M10_SIGNER_LICENCE_UNVERIFIABLE when the licence roster cannot be read: retry); 422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key) for a legacy draft whose spec cannot be frozen; 409 M10_RECORD_BUSY (\"The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again.\" The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one)",
         "parameters": [
           {
             "name": "id",
@@ -303178,7 +303353,7 @@
         "tags": [
           "34-saas-tenant-platform"
         ],
-        "summary": "Upload the signed business associate agreement for a tenant that is onboarding (wizard step 3) or live (a renewal), through the documents module's own pipeline: size (10 MiB), type allowlist, magic bytes, the malware scan where one is bound, the tenant's bucket. The document is filed on the TENANT's RLS scope under the one kind this route files (tenant_baa); the body names no kind, patient or title, and nothing is read back or listed. The response carries the document id (what the BAA register row's `documentId` links) and the server-computed type, size and SHA-256. 409 TENANT_NOT_ONBOARDING unless the tenant is provisioning, onboarding, active, at risk or suspended (never once it is offboarding or later); 413 BAA_UPLOAD_TOO_LARGE past the size cap; 415 for a type or content mismatch, 422 for a size, bad base64 or a scanner verdict, 503 when no object store is configured. tenant_baa_document.upload_platform (its own key, not documents.upload) + the platform_ops role + a fresh step-up; Idempotency-Key and a `reason` (8-500 characters, recorded on the audit row beside the operator, the tenant and the document id and digest) are required; an AI actor is refused. A successful upload voids a pending go-live attestation like any other onboarding data write",
+        "summary": "Upload the signed business associate agreement for a tenant that is onboarding (wizard step 3) or live (a renewal), through the documents module's own pipeline: size (10 MiB), type allowlist, magic bytes, the malware scan where one is bound, the tenant's bucket. The document is filed on the TENANT's RLS scope under the one kind this route files (tenant_baa); the body names no kind, patient or title, and nothing is read back or listed. The response carries the document id (what the BAA register row's `documentId` links) and the server-computed type, size and SHA-256. 409 TENANT_NOT_ONBOARDING unless the tenant is provisioning, onboarding, active, at risk or suspended (never once it is offboarding or later); 413 BAA_UPLOAD_TOO_LARGE past the size cap; 415 for a type or content mismatch, 422 for a size, bad base64 or a scanner verdict, 503 when no object store is configured. tenant_baa_document.upload_platform (its own key, not documents.upload) + the platform_baa_steward role + a fresh step-up; Idempotency-Key and a `reason` (8-500 characters, recorded on the audit row beside the operator, the tenant and the document id and digest) are required; an AI actor is refused. A successful upload voids a pending go-live attestation like any other onboarding data write",
         "parameters": [
           {
             "name": "orgSlug",
@@ -303538,6 +303713,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -303553,6 +303731,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile).",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null.",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -303958,6 +304164,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -303973,6 +304182,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile).",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null.",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -304454,6 +304691,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -304469,6 +304709,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile).",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null.",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -304914,6 +305182,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -304929,6 +305200,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile).",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null.",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -305360,6 +305659,9 @@
                               "required": [
                                 "heldBy",
                                 "effectiveDate",
+                                "expiresOn",
+                                "expired",
+                                "expiresInDays",
                                 "documentRef",
                                 "recordedAt",
                                 "verified",
@@ -305375,6 +305677,34 @@
                                 "effectiveDate": {
                                   "format": "date",
                                   "type": "string"
+                                },
+                                "expiresOn": {
+                                  "anyOf": [
+                                    {
+                                      "format": "date",
+                                      "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "expired": {
+                                  "description": "True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile).",
+                                  "type": "boolean"
+                                },
+                                "expiresInDays": {
+                                  "anyOf": [
+                                    {
+                                      "minimum": 0,
+                                      "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null.",
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "documentRef": {
                                   "type": "string"
@@ -305799,6 +306129,9 @@
                               "required": [
                                 "heldBy",
                                 "effectiveDate",
+                                "expiresOn",
+                                "expired",
+                                "expiresInDays",
                                 "documentRef",
                                 "recordedAt",
                                 "verified",
@@ -305814,6 +306147,34 @@
                                 "effectiveDate": {
                                   "format": "date",
                                   "type": "string"
+                                },
+                                "expiresOn": {
+                                  "anyOf": [
+                                    {
+                                      "format": "date",
+                                      "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "expired": {
+                                  "description": "True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile).",
+                                  "type": "boolean"
+                                },
+                                "expiresInDays": {
+                                  "anyOf": [
+                                    {
+                                      "minimum": 0,
+                                      "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null.",
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "documentRef": {
                                   "type": "string"
@@ -385417,6 +385778,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -385432,6 +385796,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it.",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day.",
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -385795,6 +386187,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -385810,6 +386205,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it.",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day.",
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -386216,6 +386639,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -386231,6 +386657,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it.",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day.",
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -386596,6 +387050,9 @@
                           "required": [
                             "heldBy",
                             "effectiveDate",
+                            "expiresOn",
+                            "expired",
+                            "expiresInDays",
                             "documentRef",
                             "recordedAt",
                             "verified",
@@ -386611,6 +387068,34 @@
                             "effectiveDate": {
                               "format": "date",
                               "type": "string"
+                            },
+                            "expiresOn": {
+                              "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expired": {
+                              "description": "True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it.",
+                              "type": "boolean"
+                            },
+                            "expiresInDays": {
+                              "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day.",
+                              "anyOf": [
+                                {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "documentRef": {
                               "type": "string"
@@ -386749,6 +387234,18 @@
                     "format": "date",
                     "description": "The BAA's effective date (YYYY-MM-DD), not in the future.",
                     "type": "string"
+                  },
+                  "expiresOn": {
+                    "description": "The last day the BAA is in force (YYYY-MM-DD), after the effective date and not already past; leave out (or null) when the BAA states no end date. After this day the clearinghouse is out of service until the renewed BAA is recorded and a platform operator verifies it (CW-AC-17). A changed end date is a changed record: it voids the operator's verification.",
+                    "anyOf": [
+                      {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "documentRef": {
                     "minLength": 3,
@@ -387017,6 +387514,9 @@
                               "required": [
                                 "heldBy",
                                 "effectiveDate",
+                                "expiresOn",
+                                "expired",
+                                "expiresInDays",
                                 "documentRef",
                                 "recordedAt",
                                 "verified",
@@ -387032,6 +387532,34 @@
                                 "effectiveDate": {
                                   "format": "date",
                                   "type": "string"
+                                },
+                                "expiresOn": {
+                                  "description": "The last day the recorded BAA is in force, or null when it states no end date.",
+                                  "anyOf": [
+                                    {
+                                      "format": "date",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "expired": {
+                                  "description": "True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it.",
+                                  "type": "boolean"
+                                },
+                                "expiresInDays": {
+                                  "description": "Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day.",
+                                  "anyOf": [
+                                    {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "documentRef": {
                                   "type": "string"

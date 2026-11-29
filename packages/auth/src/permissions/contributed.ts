@@ -1598,6 +1598,14 @@ export const M10_CONTRIBUTED_PERMISSIONS = {
     category: "platform",
     abac: "none",
   },
+  // CW-AC-46: sets an organization's enforcement mode for the signer-licence check (enforce | shadow, a reason required below
+  // enforce). Platform operator authority, like the keys above: never a tenant default, so a tenant cannot lower its own control.
+  "hope.admin.signer_licence_policy": {
+    resource: "hope_admin",
+    action: "signer_licence_policy",
+    category: "platform",
+    abac: "none",
+  },
 } as const satisfies Record<string, PermissionDef>;
 
 /** Union of the M10 contributed permission keys. */
@@ -2768,7 +2776,7 @@ export const M34_CONTRIBUTED_PERMISSIONS = {
     resource: "onboarding_task",
     action: "read_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_onboarding_staff",
   },
   "onboarding.read_own": {
     resource: "onboarding_task",
@@ -2974,7 +2982,7 @@ export const M34_CONTRIBUTED_PERMISSIONS = {
     resource: "platform_tenant_baa_record",
     action: "read_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_onboarding_staff",
   },
   "platform_tenant_baa.read_own": {
     resource: "platform_tenant_baa_record",
@@ -3025,13 +3033,13 @@ export const M34_CONTRIBUTED_PERMISSIONS = {
     resource: "tenant_go_live_attestation",
     action: "approve_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_go_live_approver",
   },
   "platform_tenant_baa.write_platform": {
     resource: "platform_tenant_baa_record",
     action: "write_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_baa_steward",
   },
   // --- tenant onboarding data entered on the tenant's behalf (provider entities, locations, MAC credentials) ---
   // Writes are platform-ops only, step-up, reason-recorded and refused unless the tenant is still provisioning /
@@ -3054,7 +3062,7 @@ export const M34_CONTRIBUTED_PERMISSIONS = {
     resource: "tenant_clearinghouse",
     action: "read_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_onboarding_staff",
   },
   "tenant_clearinghouse.write_platform": {
     resource: "tenant_clearinghouse",
@@ -3097,7 +3105,7 @@ export const M34_CONTRIBUTED_PERMISSIONS = {
     resource: "tenant_baa_document",
     action: "upload_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_baa_steward",
   },
   // --- the tenant's DoseSpot clinic registration (tenant onboarding slice 4, ADR-0111): environment, clinic, sealed key ---
   // platform-ops only, step-up, reason-recorded, accepted only while the tenant is provisioning / onboarding (a deactivation
@@ -6713,7 +6721,7 @@ export const M35_CONTRIBUTED_PERMISSIONS = {
     resource: "subscription",
     action: "onboard_platform",
     category: "platform",
-    abac: "tenant_lifecycle_platform_ops",
+    abac: "tenant_platform_pricing_operator",
   },
   // The read-only pricing surface: offered plans, the price preview, a tenant's contract and statements.
   "subscription.pricing_read_platform": {

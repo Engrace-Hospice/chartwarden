@@ -87,6 +87,8 @@ export const GATES = [
   "arch:pdf-templates",
   // #855/#856 - production compose images are digest-pinned and every service is resource-bounded.
   "arch:compose-policy",
+  // CW-TX-01 - the edge TLS policy snippet equals the documented policy, every committed TLS server includes it, redirects are https 308, HSTS is at least a year.
+  "arch:tls-policy",
   "arch:context-attributes",
   "arch:route-reachability",
   "arch:live-suites",
@@ -98,6 +100,9 @@ export const GATES = [
   "arch:org-indexes",
   "arch:audit-denylist-sync",
   "arch:audit-exceptions",
+  // CW-VM-01 - offline half of the SAST ratchet: pins, a reason on every baselined finding, and a sast.yml that is cheap and
+  // unreachable from release/deploy. The scan itself (`sast:scan`, docker + network) runs in sast.yml, not here.
+  "arch:sast",
   "docs:ui",
   "openapi:check",
   "arch:openapi-provenance",
