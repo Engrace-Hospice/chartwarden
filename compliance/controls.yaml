@@ -1020,6 +1020,10 @@ controls:
       - script: test:m23:draft-claim-delete:live
       - file: apps/backend/__tests__/m23-draft-claim-delete.live.test.ts
       - file: apps/backend/__tests__/m23-visit-lines-assembly.live.test.ts
+      - file: packages/billing/src/claim-lines/visit-lines.ts
+      - file: packages/billing/src/rules/visit-lines-reportable.ts
+      - file: packages/billing/__tests__/claim-lines.test.ts
+      - file: packages/billing/__tests__/visit-lines-reportable.test.ts
       - file: apps/backend/__tests__/m8-encounters-write.live.test.ts
       - file: apps/backend/src/modules/08-encounters/encounters-route-service-db.ts
       - file: packages/billing/src/rules/sia-calculation.ts
@@ -1042,8 +1046,11 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/services/claim-assembly-facts.ts
       - file: apps/backend/__tests__/m23-rate-table.live.test.ts
       # Known limits: this control proves the inputs and the claim lines are consistent, not that Medicare pays; the tie-break,
-      # the visit dating and the wage basis are documented defaults pending compliance sign-off; a video visit still emits an
-      # in-person RN line; the unit counted for a visit comes from documented time only, so a visit with none counts nothing.
+      # the visit dating and the wage basis are documented defaults pending compliance sign-off; video visits have no qualified
+      # line representation in the current map, so M23 withholds the in-person code and persists an explicit billing-review
+      # warning; the unit counted for a visit comes from documented time only, so a visit with none counts nothing. The live
+      # assembly regression proves video RN/MSW lines are absent, the qualified social-work phone line remains, and the SIA
+      # snapshot counts zero video units.
       # The overlap rule compares one author's own in-person / video brackets at sign, for TYPED times only; it does not compare
       # different authors (an RN and a social worker may legitimately visit together, and whether both count is a compliance
       # question), and an EVV bracket that overlaps a typed one signed earlier is not detected (EVV is never a sign gate, and claim
@@ -1055,13 +1062,19 @@ controls:
       # (ALTER TABLE ... DISABLE TRIGGER, session_replication_role = replica), so the control holds against the application's
       # own write paths, not against a database administrator. It does not hold against arbitrary SQL as the application role
       # either: nothing in the database guards status or signed_at, so such a session could un-sign an encounter (an audited
-      # write), edit its delivery columns and sign it again. The live suites cited above run only when CI is
+      # write), edit its delivery columns and sign it again. A status guard must preserve tenant-destruction, which terminally
+      # marks signed encounters voided while scrubbing them; an authorization-safe correction needs a restricted write boundary
+      # and is outside this claim-line change. The live suites cited above run only when CI is
       # dispatched on the branch (gh workflow run ci.yml --ref <branch>; a pull request into main does not trigger it), and
       # while verify is waived on main (CW-CM-01) a deploy is gated by typecheck and lint only, so they gate nothing there.
       # The test:rls:live:m23 isolation suite is not cited: this change adds no table and its assertions do not cover the
       # revisions; it must still pass in a dispatched CI run before this merges.
+      # #1149 targeted evidence (2026-11-29): 202/202 tests passed across the five directly affected billing suites;
+      # 211/211 passed across the SIA-rule, billable-encounter adapter and M23 assembly suites; private PostgreSQL M23 assembly
+      # passed 9/9 as chartwarden_app. Scoped billing-source and changed-test TypeScript checks, Biome, compliance, PHI scan,
+      # Gitleaks 8.30.1 and git diff --check passed. Full repository qualification and real-MAC reconciliation remain deferred.
     gap:
-      reason: Documented defaults pending compliance sign-off (the 7.5-minute tie-break, visit dating by service date and the CHC labor-share wage basis, and rounding the wage-adjusted hourly rate to whole cents before the units are multiplied); they are pinned against independent oracles and the published rule text but no real MAC remittance has been reconciled, so whether a MAC pays the same amount to the cent is unknown (the reconciliation checklist is docs/runbooks/m23-sia-remittance-reconciliation.md, not yet run, and needs a de-identified real remittance and the billing owner's confirmation); a video visit still emits an in-person RN line (the claim rule fails that claim until the line is dropped); nothing alerts billing when a legacy visit is confirmed after its claim was billed; cross-author overlap and an EVV bracket that overlaps an earlier typed one are not detected; a stored EVV state is not re-asked at sign; and the database guards stop a single application write, not arbitrary SQL as the application role (nothing guards status or signed_at). Each is described with its reason in the comments above.
+      reason: Documented defaults pending compliance sign-off (the 7.5-minute tie-break, visit dating by service date and the CHC labor-share wage basis, and rounding the wage-adjusted hourly rate to whole cents before the units are multiplied); they are pinned against independent oracles and the published rule text but no real MAC remittance has been reconciled, so whether a MAC pays the same amount to the cent is unknown (the reconciliation checklist is docs/runbooks/m23-sia-remittance-reconciliation.md, not yet run, and needs representative real remittance evidence through the privacy-reviewed process and the billing owner's confirmation). The reproduced video mismatch is corrected. M23 withholds the in-person code, records VISIT_VIDEO_REPORTING_UNQUALIFIED and the live assembly test proves zero SIA units while retaining the qualified 0569 social-work phone line. Remaining limits include no billing alert when a legacy visit is confirmed after its claim was billed; undetected cross-author overlap and an EVV bracket overlapping an earlier typed one; a stored EVV state not being re-asked at sign; and database guards that stop a single application write but not arbitrary SQL as the application role (nothing guards status or signed_at). A safe status guard must preserve signed-encounter tenant destruction and needs an authorization-safe write boundary. Each limit and its reason is described in the evidence comments above.
       owner: engineering
       review_by: 2027-02-28
 

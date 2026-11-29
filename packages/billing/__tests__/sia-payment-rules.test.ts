@@ -338,11 +338,7 @@ describe("the rate year is the fiscal year of the date priced (effective dates)"
   });
 });
 
-describe("a video visit: the documented limit, and what stops it", () => {
-  // KNOWN LIMIT (register row CW-PI-05): the claim-line builder still emits an in-person RN line for a video visit. The
-  // add-on engine does not count it (video is not payable by default), so the lines and the engine disagree, and the
-  // claim rule `sia_calculation_correct` fails that claim (lines > counted) until the line is dropped or a policy admits
-  // video. This pins both halves so neither moves silently.
+describe("video visit claim reporting and the current SIA policy", () => {
   const encounter = (modality: "in_person" | "video") => ({
     encounterId: "e1",
     serviceDate: "2027-03-10",
@@ -352,8 +348,8 @@ describe("a video visit: the documented limit, and what stops it", () => {
     durationMinutes: 60,
     modality,
   });
-  const lineUnits = (modality: "in_person" | "video") => {
-    const lines = buildVisitLines({
+  const lineResult = (modality: "in_person" | "video") =>
+    buildVisitLines({
       encounters: [encounter(modality)],
       levelOfCarePeriods: [
         {
@@ -364,7 +360,9 @@ describe("a video visit: the documented limit, and what stops it", () => {
         },
       ],
       inpatientHospiceFacility: false,
-    }).lines.map((l) => ({
+    });
+  const lineUnits = (modality: "in_person" | "video") => {
+    const lines = lineResult(modality).lines.map((l) => ({
       serviceDate: l.serviceDate,
       revenueCode: l.revenueCode,
       hcpcs: l.hcpcsCode,
@@ -386,11 +384,18 @@ describe("a video visit: the documented limit, and what stops it", () => {
     expect([lineUnits("in_person"), engineUnits("in_person")]).toEqual([4, 4]);
   });
 
-  it("the video visit disagrees: 4 units on the line, 0 counted, which is what the claim rule fails on", () => {
-    expect([lineUnits("video"), engineUnits("video")]).toEqual([4, 0]);
+  it("withholds an unqualified video line and records the reporting gap; the SIA engine also counts zero", () => {
+    expect([lineUnits("video"), engineUnits("video")]).toEqual([0, 0]);
+    expect(lineResult("video").unresolved).toEqual([
+      { encounterId: "e1", reason: "video_reporting_unqualified" },
+    ]);
   });
 
-  it("agrees again only if a policy admits video", () => {
+  it("does not enable claim reporting merely because the SIA engine policy admits video", () => {
     expect(engineUnits("video", true)).toBe(4);
+    expect(lineUnits("video")).toBe(0);
+    expect(lineResult("video").unresolved).toEqual([
+      { encounterId: "e1", reason: "video_reporting_unqualified" },
+    ]);
   });
 });

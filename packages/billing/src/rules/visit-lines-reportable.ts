@@ -23,6 +23,11 @@ const DEFECT_BY_REASON: Readonly<Record<Unresolved["reason"], { code: string; me
       message:
         "No level-of-care period covers the visit date, so the visit cannot be placed on the claim.",
     },
+    video_reporting_unqualified: {
+      code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+      message:
+        "No approved claim-line representation is configured for this video-delivered visit; no in-person visit line was emitted.",
+    },
   };
 
 const defectOf = (u: Unresolved): RuleDefect => ({
@@ -60,10 +65,13 @@ export const visitLinesReportable: Rule = {
       "warn",
       `${unresolved.length} billable visit(s) could not be reported on the claim.`,
       {
-        summary:
-          "Document the visit start/end times (or the level of care covering the visit date) in the clinical record, then re-validate; the claim is missing these visit lines until then.",
+        summary: unresolved.some((u) => u.reason === "video_reporting_unqualified")
+          ? "Resolve the approved claim-reporting treatment for each video visit with the billing owner before submission; no in-person visit line was emitted. Document any missing times or level-of-care coverage, then re-validate."
+          : "Document the visit start/end times (or the level of care covering the visit date) in the clinical record, then re-validate; the claim is missing these visit lines until then.",
         blameTarget: "encounter",
-        fixAction: "document_visit_in_m8",
+        fixAction: unresolved.some((u) => u.reason === "video_reporting_unqualified")
+          ? "review_visit_reporting_policy"
+          : "document_visit_in_m8",
       },
       { unreportedVisitCount: unresolved.length },
     );

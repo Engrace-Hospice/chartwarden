@@ -499,7 +499,7 @@ export interface SeamAvailabilityFlags {
 export interface VisitReportingSnapshot {
   readonly unresolved: readonly {
     readonly encounterId: string;
-    readonly reason: "duration_missing" | "no_level_of_care_period";
+    readonly reason: "duration_missing" | "no_level_of_care_period" | "video_reporting_unqualified";
   }[];
   /** Visits whose reporting rule is not implemented (inpatient hospice facility weekly summaries). */
   readonly deferredCount: number;
