@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2163,
-    "enriched": 2163,
+    "routes": 2166,
+    "enriched": 2166,
     "deficit": 0,
-    "mutating": 1241,
+    "mutating": 1243,
     "mutatingNoBody": 1,
-    "gets": 868,
+    "gets": 869,
     "getsNoResponse": 10
   },
   "modules": [
@@ -71,12 +71,12 @@
     },
     {
       "module": "08-encounters",
-      "routes": 67,
-      "enriched": 67,
+      "routes": 70,
+      "enriched": 70,
       "deficit": 0,
-      "mutating": 37,
+      "mutating": 39,
       "mutatingNoBody": 0,
-      "gets": 29,
+      "gets": 30,
       "getsNoResponse": 0
     },
     {
