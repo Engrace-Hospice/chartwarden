@@ -228,6 +228,9 @@ export const patientReaderDenyStub: PatientReader = {
   findById() {
     throw new NotImplementedError("PatientReader");
   },
+  existenceById() {
+    throw new NotImplementedError("PatientReader");
+  },
 };
 
 export const patientHopeAdmissionPrefillReaderDenyStub: PatientHopeAdmissionPrefillReader = {

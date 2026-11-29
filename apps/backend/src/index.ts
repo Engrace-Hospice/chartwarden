@@ -1826,6 +1826,7 @@ import {
   m34ProvisionGatewayConfigFromEnv,
   m34ResolverExtension,
   mountTenantPlatformRoutes,
+  patientBelongsToOrganizationOver,
   registerLiveM34Seams,
   registerM34BaaExpiryWorker,
   registerM34BundleExpiryWorker,
@@ -7546,8 +7547,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               emit: (orgId, input) => (getSeam("AlertEmitter") as AlertEmitter).emit(orgId, input),
             },
             now: () => new Date(),
-            patientBelongsToOrganization: async (organizationId, patientId) =>
-              (await getSeam("PatientReader").findById({ organizationId, id: patientId })) !== null,
+            // M5's id-only read (#1205): the organisation's own patient, and not one the eraser has tombstoned. A merged id still belongs.
+            patientBelongsToOrganization: patientBelongsToOrganizationOver(() =>
+              getSeam("PatientReader"),
+            ),
             warn: (message, context) => app.log.warn(context, message),
           });
           const m34SupportOps = createSupportGrantOperationsOver(m34SupportSessionPorts);
