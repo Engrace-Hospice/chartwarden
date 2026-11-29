@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ACTION_CATALOG } from "../src/actions";
 import {
   ACCOUNT_HASH_REF_CHARS,
+  AUDIT_ARCHIVE_SLOT_UTC,
   type AlwaysRule,
   type BulkAccessRule,
   type BurstRule,
@@ -83,9 +84,11 @@ describe("the rule catalog", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("puts only org-less authentication events in the platform lane (an org-bound event type there could never fire)", () => {
+  it("puts only org-less events in the platform lane (an org-bound event type there could never fire)", () => {
     for (const rule of rulesForLane(signalRules, "platform")) {
-      expect(rule.eventTypes.every((t) => t.startsWith("m2.auth."))).toBe(true);
+      expect(
+        rule.eventTypes.every((t) => t.startsWith("m2.auth.") || t.startsWith("m1.audit_archive.")),
+      ).toBe(true);
     }
   });
 
@@ -153,6 +156,43 @@ describe.each(alwaysRules)("always rule $id", (rule) => {
 
   it("ignores an event of another type", () => {
     expect(evaluate(rule, [event("patient.viewed", 0)])).toEqual([]);
+  });
+});
+
+describe("a rule with an expected slot (the audit.archive job's monthly call)", () => {
+  const rule = alwaysRules.find((r) => r.id === "archive.closed_month_access_off_schedule") as AlwaysRule;
+  const type = rule.eventTypes[0] as string;
+  const atIso = (iso: string): ReviewEvent => event(type, 0, { createdAt: iso });
+
+  it("is a critical platform-lane rule whose slot is the job's cron (the 2nd, 03:30 UTC onwards)", () => {
+    expect(rule).toMatchObject({ lane: "platform", severity: "critical" });
+    expect(rule.expectedSlotUtc).toEqual(AUDIT_ARCHIVE_SLOT_UTC);
+    expect(AUDIT_ARCHIVE_SLOT_UTC).toEqual({ dayOfMonth: 2, fromMinute: 210, toMinute: 1440 });
+  });
+
+  it("stays quiet for an event inside the slot, at both of its edges", () => {
+    for (const iso of ["2026-12-02T03:30:00.000Z", "2026-12-02T09:15:00.000Z", "2026-12-02T23:59:59.999Z"]) {
+      expect(evaluate(rule, [atIso(iso)]), iso).toEqual([]);
+    }
+  });
+
+  it("fires for an event one millisecond outside the slot, on another day, or with no valid time", () => {
+    for (const iso of [
+      "2026-12-02T03:29:59.999Z", // before the job's 03:30 start
+      "2026-12-03T00:00:00.000Z", // after the day of the 2nd
+      "2026-12-01T10:00:00.000Z",
+      "2026-12-15T03:30:00.000Z", // the right time on the wrong day
+      "not-a-time",
+    ]) {
+      expect(evaluate(rule, [atIso(iso)]), iso).toHaveLength(1);
+    }
+  });
+
+  it("raises one finding per off-schedule event, each its own, and only for the off-schedule ones", () => {
+    const events = [atIso("2026-12-02T04:00:00.000Z"), atIso("2026-12-09T04:00:00.000Z"), atIso("2026-12-10T04:00:00.000Z")];
+    const findings = evaluate(rule, events);
+    expect(findings.map((f) => f.subject.ref)).toEqual([events[1]?.id, events[2]?.id]);
+    expect(new Set(findings.map((f) => f.fingerprint)).size).toBe(2);
   });
 });
 

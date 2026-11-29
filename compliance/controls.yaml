@@ -1790,11 +1790,16 @@ controls:
       # chartwarden_audit_archiver duty role, held by the archive job's own login, has it. The live suite proves the platform login and the tenant
       # pool are refused (42501), the closed month stays intact, and the job on its own login still archives and detaches it. The limits
       # that remain (the functions' owner is the migration superuser, the archive password sits in the environment of every service that
-      # loads .env.production, the functions write no audit row of their own, and 1566 and 1582 are contract migrations held for an operator,
-      # so a database they were not applied to keeps the old grants) are stated in the CW-MON-01 gap.
+      # loads .env.production, and 1566 and 1582 are contract migrations held for an operator, so a database they were not applied to
+      # keeps the old grants) are stated in the CW-MON-01 gap. Since migration 1584 each of the three functions also writes an org-less
+      # audit row of its own, per call (m1.audit_archive.*: the caller's login, the partition and its month, a row count; never a row), so
+      # a direct call through the archive login that commits is attributable (a caller that rolls back its own transaction leaves no row:
+      # the CW-MON-01 gap says so); the same live suite proves one row per call, none for a refused call or a rolled-back transaction,
+      # and that a call whose row cannot be written fails closed.
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
       - file: packages/db/migrations/1582_m1_audit_archive_duty_role.sql
+      - file: packages/db/migrations/1584_m1_audit_archive_self_audit.sql
       - file: apps/backend/__tests__/m1-audit-archive-duty-role.live.test.ts
       - script: test:m4:audit-integrity:live
       - script: test:m4:read-audit:live
@@ -2699,6 +2704,19 @@ controls:
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
       - file: packages/db/migrations/1582_m1_audit_archive_duty_role.sql
+      # Migration 1584 (an expand migration): each of the three archive functions writes an org-less audit row of its own, per call, through the
+      # platform audit writer and in the call's own transaction: m1.audit_archive.candidates_listed, .partition_read (one page) and
+      # .partition_detached, with the caller's login (session_user), the partition and its month and a row count (a detach also the
+      # legal-hold row count and the caller's attestation of a verified manifest), never a row, an organization or a user id. The live suite
+      # proves exactly one row per call (the empty last page included), none for a call refused before it runs (42501) or inside it, none
+      # when the caller rolls back its own transaction (pinned there as a stated limit, not a guarantee), that a call whose row cannot be
+      # written returns nothing and detaches nothing, and that the job still archives and detaches. The review's
+      # platform lane reads the two page and detach events through its bounded reader (widened by 1584) and the rule
+      # archive.closed_month_access_off_schedule alerts (critical) on one outside the job's monthly slot (the 2nd, from 03:30 UTC to the end
+      # of that UTC day; a unit test keeps the slot equal to the job's cron, and the in-slot quiet path is proven there); the live review
+      # suite proves the alert end to end on every day but the 2nd after 03:30 UTC, when both seeded instants are in the slot and it skips visibly.
+      - file: packages/db/migrations/1584_m1_audit_archive_self_audit.sql
+      - file: packages/audit/src/actions/m1.ts
       - file: apps/backend/__tests__/m1-audit-archive-duty-role.live.test.ts
       - file: apps/backend/src/bootstrap/jobs/audit-archive.ts
       # The deploy preflight refuses (exit 67, nothing changed) AUDIT_ARCHIVE_BUCKET set with CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD missing,
@@ -2731,7 +2749,8 @@ controls:
         organizations are reviewed, so the tenant-offboarding shred event (data.destruction_certified) is not. Delivery is at least once
         (it happens inside the run's transaction, so a failure after a send re-sends it). Host, edge and Postgres (pgaudit) logs are not
         reviewed (docs/compliance/AISOC_INTEGRATION.md). The platform login (BYPASSRLS) holds no SELECT on audit_event: the org-less
-        lane reads through three SECURITY DEFINER readers (migration 1566): the signals reader returns org-less sign-in rows only, as ids,
+        lane reads through three SECURITY DEFINER readers (migration 1566): the signals reader returns org-less sign-in rows and, since
+        migration 1584, the org-less m1.audit_archive.partition_read and .partition_detached rows (null for the three sign-in keys), as ids,
         an instant and three context keys, within a 25 hour window, 48 hours back and a row cap; the cursor and alert-memory readers
         return keys of the review's own org-less records. They are owned by a NOLOGIN role that row security confines to org-less rows,
         so no tenant row or free text can reach the review through them. What remains: the org-less authentication rows themselves (an
@@ -2739,7 +2758,7 @@ controls:
         m2.auth.login_failed is not verified, so "no PHI" is claimed for workforce sign-ins only), and EXECUTE on the readers for the
         platform carrier. The platform login has no path to a closed month either (migration 1582): audit_archive_read_batch (whole rows,
         before and after included, of every tenant's closed monthly partitions), audit_archive_detach (takes a closed partition out of
-        audit_event; kept, never dropped, no audit row of its own, a legal-hold guard that trusts a caller argument) and
+        audit_event; kept, never dropped, a legal-hold guard that trusts a caller argument) and
         audit_archive_candidates are executable only by the chartwarden_audit_archiver duty role (NOLOGIN, NOBYPASSRLS, member of nothing),
         held by the audit.archive job's own login chartwarden_audit_archive_login (DATABASE_AUDIT_ARCHIVE_URL, provisioned by the operator).
         The platform carrier and login, the tenant pool and PUBLIC hold no EXECUTE on them, the provisioner takes any back on every run and
@@ -2749,9 +2768,24 @@ controls:
         made here); the separation is at the database login, not the process or the container (compose loads .env.production into every
         service that reads it, so the archive password sits in the environment of api, worker and the rest, as the platform password
         already does: a leaked environment still reaches the functions through the archive login, only the platform-login path is gone);
-        a database superuser can call them; the functions write no audit row of their own, so the job's critical
-        platform.bypass_invoked row (a job id and a fixed reason, no partition or row count) is the only record of a run, and a direct
-        call by the archive login (a leaked environment) leaves none, audit_archive_read_batch and audit_archive_candidates included;
+        a database superuser can call them, and since migration 1584 that call is recorded: each function writes an
+        org-less audit row of its own, per call (m1.audit_archive.candidates_listed, .partition_read, .partition_detached: the caller's
+        login, the partition and its month, a row count, never a row), and the review alerts on a read or detach outside the job's
+        monthly slot (archive.closed_month_access_off_schedule, critical). What remains, and it is the main limit: the row is part of the
+        caller's own transaction, so a caller that controls it can read a closed month (BEGIN; SELECT ... audit_archive_read_batch ...;
+        ROLLBACK, or a connection dropped before COMMIT) and leave no row at all; a holder of the archive credential who wants no trace is
+        not stopped by this, only the careless or the unaware leaves one (the job commits, so its calls are recorded; a live test pins the
+        rollback), and the compensating records, the database statement log and pgaudit, are not reviewed (below). A call that raises (a
+        partition that is not closed, a row-count mismatch, a legal-hold refusal) writes no row either, so the caller's error is its only
+        trace, and a call refused before it runs (42501) writes none. The slot is a time, not an identity (a read through a leaked archive
+        credential on the 2nd between 03:30 UTC and midnight raises no alert, though a committed call's rows name the caller), the time is
+        the transaction's START (created_at defaults to now(), and the archive login has no transaction-age bound, so a read can run for
+        hours from a transaction begun inside the slot, and a transaction held open longer than the review's 60-minute look-back before it
+        commits is stamped too far back to be read), and it assumes the worker's cron runs in UTC; the rows are org-less audit rows that a writer of the trail can forge and a
+        database superuser who replaces the functions can stop; the alert is one per event, so an off-schedule whole-month read raises
+        10 alerts and one review.alert_flood; the job's critical platform.bypass_invoked row still names no partition, the legal-hold
+        guard of audit_archive_detach still trusts the caller's manifest attestation (the row now records what was claimed), and the
+        listing is recorded but has no rule;
         the archive login also holds EXECUTE on audit_writer_insert_platform_event, which writes any org-less audit row (no wider than
         the platform login or the tenant pool already hold); a deploy with the archive on and no usable archive password is refused by
         the preflight, but that check reads the shape of the value in .env.production only (length and character set, the provisioner's rule: not strength or reuse; it does not prove the login exists or that the

@@ -2541,7 +2541,8 @@ Module 1 creates and consumes:
 > others and the pass rejects so BullMQ retries (purge is reentrant, §4.8.1). **`audit.archive` is implemented**
 > (`apps/backend/src/bootstrap/jobs/audit-archive.ts`, migration 0432): monthly, on its own database login
 > (`chartwarden_audit_archive_login`, `DATABASE_AUDIT_ARCHIVE_URL`; the `chartwarden_audit_archiver` duty role of migration 1582
-> is the only role that may call the archive functions, the platform login cannot), it
+> is the only role that may call the archive functions, the platform login cannot, and each call writes its own org-less audit row naming the
+> caller and the partition, migration 1584), it
 > copies each CLOSED `audit_event` partition older than `AUDIT_ARCHIVE_HOT_MONTHS` (default 13) to the
 > `AUDIT_ARCHIVE_BUCKET` as gzip'd NDJSON parts plus a checksummed `manifest.json`, **verifying every object back
 > from the store** (server-enforced SHA-256 + `inspectObject`) before it counts. It **never drops** a partition —

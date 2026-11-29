@@ -10,12 +10,13 @@
 // NO PHI: a finding holds a rule id, counts, a window, event ids and a subject REFERENCE (a user id, a /24 prefix, the first
 // 12 characters of a credential hash). Nothing else leaves this file.
 import { createHash } from "node:crypto";
-import type {
-  BulkAccessRule,
-  SecurityReviewLane,
-  SecuritySeverity,
-  SignalRule,
-  SubjectKind,
+import {
+  type BulkAccessRule,
+  type SecurityReviewLane,
+  type SecuritySeverity,
+  type SignalRule,
+  type SubjectKind,
+  inMonthlySlotUtc,
 } from "./rules";
 
 /** The columns the reader extracts from one audit row — all the evaluator ever sees of an event. */
@@ -193,7 +194,9 @@ export function evaluateSignalRules(
   for (const rule of rules) {
     const matching = events.filter((e) => rule.eventTypes.includes(e.eventType)).sort(byTimeThenId);
     if (rule.kind === "always") {
+      const slot = rule.expectedSlotUtc;
       for (const e of matching) {
+        if (slot && inMonthlySlotUtc(slot, ms(e.createdAt))) continue; // the scheduled job's own, expected call
         findings.push(
           findingFrom(rule, scope, {
             subject: { kind: "event", ref: e.id },

@@ -47,7 +47,7 @@ Nothing here is applied by the code change; an operator sets it.
 |---|---|
 | `OPS_ALERT_WEBHOOK_URL` | The destination, **the same variable the DLQ and platform-ops notices use**. It must be **https** (plain http only to the loopback): anything else is a loud *failed* delivery that sends nothing. Each alert is one `POST` of `{ kind: "security_alert", summary, details, correlationId, occurredAt }`. A `2xx` is *delivered*; any other status (a redirect included: redirects are refused), or a 5 s timeout, is *failed* and retried by the next run. |
 | *(unset)* | The alert is still logged (`🔒 security alert [...]`) and recorded with `delivery: no_destination`, the run is `ok`, and the boot log warns once. **That is not monitoring**: no human is told, and those alerts are never re-sent once a webhook is set. Production must set the webhook. |
-| `DATABASE_PLATFORM_URL` | Required (see above). The platform login holds **no SELECT on `audit_event`** (migration 1566 removed the column grant of 1561; migration 1582 took the audit.archive functions, which return closed months in full and can detach one, off the platform login too: section 7): the org-less lane reads the sign-in events through three SECURITY DEFINER readers, `m4_review_platform_signals`, `m4_review_platform_cursor` and `m4_review_platform_raised_alerts`, and the platform carrier needs EXECUTE on them (the migration grants it where the carrier exists, and `bun run db:provision-roles` grants it on every run). Check: `SELECT has_function_privilege('chartwarden_platform', 'public.m4_review_platform_cursor()', 'EXECUTE');` is true and `SELECT has_any_column_privilege('chartwarden_platform', 'audit_event', 'SELECT');` is false. **What the readers return:** the org-less `m2.auth.login_failed`, `.account_locked` and `.login_succeeded` rows as an id, an instant, the event type, an actor id and three context keys (`userId`, `ipPrefix`, `emailHash`), plus the cursor and five alert keys of the review's own org-less records: never a tenant's row, never free text. **Bounds:** a window of at most 25 hours, no older than 48 hours and at most 20 001 rows (the alert memory: 48 hours, 10 000 rows); a call outside them is refused with SQLSTATE 22023, so the platform lane fails loudly rather than reading less than it thinks. The readers' owner, `chartwarden_audit_reviewer`, is NOLOGIN and row security admits it org-less rows only. **If the platform lane fails with 42501** either the EXECUTE grant is missing (run `bun run db:provision-roles`) or an older release is running against a database that already has migration 1566 (it still selects `audit_event` directly: roll the release forward). **With 22023** one of the bounds above was exceeded: a review constant (`MAX_CATCH_UP_MS`, `MAX_SIGNAL_ROWS`) or a platform rule's window was raised past it (the alert memory reaches back `MAX_CATCH_UP_MS` + the widest rule window + the one-hour alert cooldown, which must stay within 48 hours), a platform rule was added on an event type other than the three sign-in events, or the app host's clock is more than ten minutes ahead of the database's. Raise the bound in a new migration, or fix the clock; the unit test `security-review-reader.test.ts` fails first when the constants and the migration drift. |
+| `DATABASE_PLATFORM_URL` | Required (see above). The platform login holds **no SELECT on `audit_event`** (migration 1566 removed the column grant of 1561; migration 1582 took the audit.archive functions, which return closed months in full and can detach one, off the platform login too: section 7): the org-less lane reads the sign-in events through three SECURITY DEFINER readers, `m4_review_platform_signals`, `m4_review_platform_cursor` and `m4_review_platform_raised_alerts`, and the platform carrier needs EXECUTE on them (the migration grants it where the carrier exists, and `bun run db:provision-roles` grants it on every run). Check: `SELECT has_function_privilege('chartwarden_platform', 'public.m4_review_platform_cursor()', 'EXECUTE');` is true and `SELECT has_any_column_privilege('chartwarden_platform', 'audit_event', 'SELECT');` is false. **What the readers return:** the org-less `m2.auth.login_failed`, `.account_locked` and `.login_succeeded` rows and, since migration 1584, the org-less `m1.audit_archive.partition_read` and `.partition_detached` rows (null for the three sign-in keys), as an id, an instant, the event type, an actor id and three context keys (`userId`, `ipPrefix`, `emailHash`), plus the cursor and five alert keys of the review's own org-less records: never a tenant's row, never free text. **Bounds:** a window of at most 25 hours, no older than 48 hours and at most 20 001 rows (the alert memory: 48 hours, 10 000 rows); a call outside them is refused with SQLSTATE 22023, so the platform lane fails loudly rather than reading less than it thinks. The readers' owner, `chartwarden_audit_reviewer`, is NOLOGIN and row security admits it org-less rows only. **If the platform lane fails with 42501** either the EXECUTE grant is missing (run `bun run db:provision-roles`) or an older release is running against a database that already has migration 1566 (it still selects `audit_event` directly: roll the release forward). **With 22023** one of the bounds above was exceeded: a review constant (`MAX_CATCH_UP_MS`, `MAX_SIGNAL_ROWS`) or a platform rule's window was raised past it (the alert memory reaches back `MAX_CATCH_UP_MS` + the widest rule window + the one-hour alert cooldown, which must stay within 48 hours), a platform rule was added on an event type other than the three sign-in events, or the app host's clock is more than ten minutes ahead of the database's. Raise the bound in a new migration, or fix the clock; the unit test `security-review-reader.test.ts` fails first when the constants and the migration drift. |
 
 `details` is the alert and nothing else: rule id, severity, counts, ISO window, event ids, a subject *reference* (a user id, a /24
 network prefix, or the first 12 characters of a credential hash), the organization id, and the runbook anchor. No name, note, patient or
@@ -132,6 +132,31 @@ reset and a second-factor check, review its recent sign-ins (`auth.rapid_origin_
 One user signed in from 3 or more networks within an hour. **This is a proxy for impossible travel, not a distance check**: the trail
 holds /24 prefixes, not places, so a phone moving between Wi-Fi and mobile data can fire it. Ask the user; if they cannot account for
 it, revoke their sessions and reset the credential.
+
+<a id="archive.closed_month_access_off_schedule"></a>
+### archive.closed_month_access_off_schedule (critical)
+A closed audit month was read or detached **outside the audit.archive job's monthly slot**: the 2nd of the month, UTC, from 03:30 to the end of that
+day (the job's cron is `30 3 2 * *`, on a server in UTC; the queue's retries run minutes later, a long month hours later). The event is
+`m1.audit_archive.partition_read` (one page of a closed partition: whole rows of every tenant, `before` and `after` included) or
+`m1.audit_archive.partition_detached` (the partition taken out of `audit_event`; the table is kept, never dropped). The archive functions write these rows
+themselves (migration 1584), so one exists whoever made the call (the job, the archive login used by hand, a database superuser) **once the caller's transaction commits**:
+a caller that rolls back leaves none (section 6), so the absence of an alert is not proof that nothing was read.
+
+Open the `sampleEventIds` in the audit log. `context` holds `caller` (the login that connected), `partition`, `month` (`YYYY-MM`) and `rowCount`; a detach adds
+`legalHoldRows` and `manifestVerified` (the caller's own attestation of a verified archive manifest, the one input the legal-hold guard cannot check). Never rows,
+never an id of a tenant or a user. Then:
+
+1. **Was it the job, late?** `caller` is `chartwarden_audit_archive_login`, the worker log shows the `audit.archive` run, and the time is just past midnight UTC after a
+   long month or a queue delay: record the disposition. If an operator ran the archive by hand, ask them to say so and record it.
+2. **Anything else is a security incident (CW-IR-01).** A `caller` that is not the archive login (the migration superuser, an unknown login), a read while no run is
+   configured (`AUDIT_ARCHIVE_BUCKET` unset), or a detach nobody asked for means someone holds the archive credential or the migration login and read every tenant's
+   closed audit month. Disable the login (`CHARTWARDEN_AUDIT_ARCHIVE_REVOKE=true`, section 7 step 5) and rotate its password; list everything read from the
+   `partition_read` rows of that `caller` and `partition`; preserve the database.
+3. **A detach off schedule** removed a month from every `audit_event` scan. It is reversible by a DBA (`ALTER TABLE audit_event ATTACH PARTITION <partition> FOR VALUES …`
+   with the month's own bounds); the job never does it, and the rows were never deleted.
+
+This rule raises one alert per event, and a whole-month read is one event per page (2,000 rows), so an off-schedule read raises 10 alerts and one `review.alert_flood`
+whose `count` is the rest. A listing (`m1.audit_archive.candidates_listed`: caller, hot window, partition count) is recorded but not alerted on.
 
 <a id="access.break_glass_invoked"></a>
 ### access.break_glass_invoked (critical)
@@ -404,7 +429,9 @@ window in the audit log by hand for what the rule would have caught.
 A control that needs "alert when this audit event happens" adds **one entry** to `SECURITY_RULES`
 (`packages/audit/src/review/rules.ts`) and one section above; no job, queue, sink or wiring change:
 
-- **`always`**: any event of these types is an alert (a policy changed, a certificate approved).
+- **`always`**: any event of these types is an alert (a policy changed, a certificate approved). For an event a scheduled job raises on purpose, add
+  `expectedSlotUtc` (a day of the month and a UTC minute range): an event inside the slot is expected and is not an alert, one outside it is
+  (`archive.closed_month_access_off_schedule`). A rule in the `platform` lane may only name event types the reader `m4_review_platform_signals` accepts (migration 1584 lists them); a test checks it.
 - **`burst`**: N events for one subject (actor, network, account) within a window (chained overrides, repeated grants).
 - **`distinct`**: N distinct values for one subject within a window.
 - Set `lane: "org"` for tenant events. List the register control in `controls`.
@@ -441,6 +468,16 @@ add one only on purpose.
   so a flood of one event type can crowd out another within a run. The caps are recorded and raised (`review.incomplete_scan`), not silent.
 - Suspended organizations are reviewed; closed ones, and the tenant-offboarding shred event, are not.
 - Dispositions and the weekly review are human records outside the code (section 2, decision 4).
+- **The archive rows (`m1.audit_archive.*`) and what they cannot show.** **The row is part of the caller's own transaction**, so a caller that controls it can read a closed
+  month (`BEGIN; SELECT … audit_archive_read_batch(…); ROLLBACK`, or a connection dropped before `COMMIT`) and leave **no row at all**: a holder of the archive credential who
+  wants no trace is not stopped by this, only a careless or unaware one leaves one. The job commits, so its calls are recorded. The compensating records are the database's
+  statement log and pgaudit, which this review does not read. The slot is a time, not an identity: a committed read by the archive login inside the slot is expected whoever makes
+  it, so a leaked archive credential used on the 2nd between 03:30 and midnight UTC raises no alert (the rows still record `caller`, `partition` and `rowCount`, for the weekly
+  review). The time is the transaction's **start** (`created_at` defaults to `now()`), and the archive login has no transaction-age bound: a read can run for hours from a
+  transaction begun inside the slot, and one held open longer than the review's 60-minute look-back before it commits is stamped too far back to be read. The slot assumes the
+  worker's cron runs in UTC. A call that raises (a partition that is not closed, a row-count mismatch, a legal-hold refusal) writes no row, because its transaction rolls back with
+  it; the caller's error is the only trace. A refusal before the function runs (EXECUTE refused, 42501) writes none, because nothing ran. The rows are org-less audit rows like the review's own: a writer of the trail can forge or add them, and a
+  database superuser who disables the functions' audit call leaves nothing. A `candidates_listed` row is not alerted on.
 
 ## 7. Applying the held contract migrations (1566 and 1582)
 
@@ -495,9 +532,13 @@ hl7-listener, migrate, provision, tenant-buckets, seed-runner), so a password pu
 removed is the path through the platform login and the platform pool, not the path through a leaked environment. Delivering the password only to `provision` and the worker
 (a secret file read through `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD_FILE` and a matching `_FILE` for the URL) would narrow that and is not built. A database superuser, or whoever
 holds the migration credential, can still call the functions.
-The job still detaches only with `AUDIT_ARCHIVE_DETACH=true`. None of the functions writes an audit row of its own (`audit_archive_detach`, `audit_archive_read_batch`,
-`audit_archive_candidates`): the job's `platform.bypass_invoked` row (critical, org-less, a job id and a fixed reason, no partition or row count) is the only record of a run,
-and a call made straight through the archive login leaves none. "Fails loudly" means the queue retries and the DLQ alert fires; that alert reaches a person only where
+The job still detaches only with `AUDIT_ARCHIVE_DETACH=true`. Since migration 1584 (an `expand` migration that needs nothing from the operator, but waits behind 1566 and 1582: while either is pending the hold refuses the whole pending set, so it goes in with the
+migrate run that applies this batch, or with the next normal deploy once they are applied) each function writes
+an org-less audit row of its own, per call (`audit_archive_candidates` → `m1.audit_archive.candidates_listed`, `audit_archive_read_batch` → `m1.audit_archive.partition_read`,
+`audit_archive_detach` → `m1.audit_archive.partition_detached`): the caller's login (`session_user`), the partition and its month, and a row count, never a row. A call made straight through the
+archive login, or by a superuser, is therefore recorded once its transaction commits (a caller that rolls back leaves none: section 6); the job's `platform.bypass_invoked` row (critical, a job id and a fixed reason) still names no partition, and its legal-hold
+guard still trusts the caller's `manifestVerified` (the row now records what was claimed). The review alerts on a read or detach outside the job's monthly slot
+(`archive.closed_month_access_off_schedule`, section 4). "Fails loudly" means the queue retries and the DLQ alert fires; that alert reaches a person only where
 `OPS_ALERT_WEBHOOK_URL` is set (section 2). The preflight (step 0) checks the shape of the archive password in `.env.production` only: it does not prove the login exists or that
 the password matches the database (the provision step creates it), it reads a quoted value with a space just inside the closing quote trimmed (the provisioner keeps the space and
 refuses it), and it does not see a worker started outside the deploy path, where the first signal of a missing
