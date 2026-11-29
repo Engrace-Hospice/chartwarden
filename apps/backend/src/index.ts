@@ -4422,6 +4422,36 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           },
         })
       : undefined;
+  // Shared by activity-triggered resolution and the scheduled idle-account scan; the existing notifier correlation/dedup rules
+  // therefore apply to both paths.
+  const m23BaaExpiryNotifier = createBaaExpiryNotifier({
+    opsNotice: buildPlatformOpsNoticeSink({
+      webhookUrl: process.env.OPS_ALERT_WEBHOOK_URL,
+      log: (m) => app.log.warn(m),
+    }),
+    alerts: {
+      dispatch: async ({ alertCode, severity, organizationId, payload }) => {
+        const emitter = getSeam("AlertEmitter") as {
+          emit(
+            orgId: string,
+            input: {
+              eventType: string;
+              payload: Record<string, unknown>;
+              severity: string;
+              correlationId: string;
+            },
+          ): Promise<unknown>;
+        };
+        await emitter.emit(organizationId, {
+          eventType: alertCode,
+          payload,
+          severity,
+          correlationId: cronAlertCorrelationId("m23-baa-expiry", alertCode, payload),
+        });
+      },
+    },
+    log: (e) => app.log.warn({ ...e }, "tenant clearinghouse BAA expiry notice"),
+  });
   const tenantClearinghouse = dbHandle
     ? createTenantClearinghouseRuntime({
         db: dbHandle.db,
@@ -4441,37 +4471,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         // rollout switch is not evidence. Boot cannot see which organizations are live on Claim.MD (the config table has no
         // platform-carrier grant), so say it once per org, the first time its account is bound in this process.
         onTenantAccountBound: warnOnceWhenNoticesCannotSend,
-        // CW-AC-17: a tenant-held BAA's end date. Warned ahead of it (the M36 alert to the tenant plus a platform-ops notice through
-        // the ops sink: a log line and OPS_ALERT_WEBHOOK_URL), held after it (the resolver answers UNBOUND_BAA_EXPIRED). Ids, a
-        // date and a day count only. The emitter seam is read per call: it is bound later in boot.
-        onBaaEnding: createBaaExpiryNotifier({
-          opsNotice: buildPlatformOpsNoticeSink({
-            webhookUrl: process.env.OPS_ALERT_WEBHOOK_URL,
-            log: (m) => app.log.warn(m),
-          }),
-          alerts: {
-            dispatch: async ({ alertCode, severity, organizationId, payload }) => {
-              const emitter = getSeam("AlertEmitter") as {
-                emit(
-                  orgId: string,
-                  input: {
-                    eventType: string;
-                    payload: Record<string, unknown>;
-                    severity: string;
-                    correlationId: string;
-                  },
-                ): Promise<unknown>;
-              };
-              await emitter.emit(organizationId, {
-                eventType: alertCode,
-                payload,
-                severity,
-                correlationId: cronAlertCorrelationId("m23-baa-expiry", alertCode, payload),
-              });
-            },
-          },
-          log: (e) => app.log.warn({ ...e }, "tenant clearinghouse BAA expiry notice"),
-        }),
+        // CW-AC-17: activity resolution and the scheduled idle-account scan share this notifier.
+        onBaaEnding: m23BaaExpiryNotifier,
       })
     : null;
   const clearinghouseBinding = tenantClearinghouse?.binding ?? platformClearinghouseBinding;
@@ -7861,6 +7862,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 clearinghouse: buildTenantClearinghouseOnboardingPort({
                   db: dbHandle.db,
                   service: tenantClearinghouseService,
+                  baaHistory: buildClearinghouseAuditPort(dbHandle.db),
                   // a BAA revoke publishes `m23.tenant_clearinghouse.baa_revoked` in its own transaction (the tenant is told)
                   outbox: m23OutboxPublisher as unknown as ClearinghouseOutboxPort,
                 }),
@@ -11900,6 +11902,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // F-161 (#248) — the §4.9 window-watch/portal-health alert routing, over the live M36 AlertEmitter
       // seam (the M27 `WX-PR-013` pattern).
       alerts: m23AlertPort,
+      onBaaEnding: m23BaaExpiryNotifier,
       noticeIssueSync: {
         synchronize: (organizationId, observations) =>
           m23WorkerOperationalIssues.synchronize(organizationId, observations),

@@ -214,6 +214,7 @@ export {
   registerM23PortalHealthWorker,
   registerM23LaunchWorkers,
   registerM23WatchCronWorkers,
+  runBaaExpiryWatch,
   scheduleM23Jobs,
   scheduleM23LaunchJobs,
   scheduleM23WatchJobs,

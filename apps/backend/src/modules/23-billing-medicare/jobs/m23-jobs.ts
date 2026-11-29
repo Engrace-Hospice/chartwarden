@@ -57,7 +57,7 @@ import {
   scopeKey,
 } from "@chartwarden/x12-837-client";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   type HoldableJob,
   holdUnlessClaimsBillingEntitled,
@@ -71,7 +71,8 @@ import type { MedicareNoticeDispatchStateMachine } from "../services/medicare-no
 import type { MedicareNoticeIssueObservation } from "../services/medicare-notice-operational-issues";
 import { noticeDeadlineIssueObservation } from "../services/medicare-notice-operational-issues";
 import type { MedicareNoticeRenderer } from "../services/medicare-notice-renderer";
-import { baaEnded } from "../tenant-clearinghouse/baa";
+import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "../tenant-clearinghouse/baa";
+import type { BaaEnding } from "../tenant-clearinghouse/baa-expiry-notice";
 import { reportRevokedResponsesPending } from "../tenant-clearinghouse/revoked-responses-alert";
 import { isVoidM23Claim } from "../void-claim";
 import { CLAIMMD_M23_PAYER_ROUTES_ENV, CLEARINGHOUSE_PAYER_ID_ENV } from "./clearinghouse-context";
@@ -607,6 +608,8 @@ export interface M23WorkerDeps {
   readonly revalidationTargets?: RevalidationTargetResolverPort;
   readonly enqueue?: JobEnqueuePort;
   readonly activeOrgs?: ActiveOrgListPort;
+  /** Tenant and platform-ops notice for an active tenant-held clearinghouse BAA near or past its recorded end date. */
+  readonly onBaaEnding?: (ending: BaaEnding) => void;
   readonly jurisdictions?: MacJurisdictionListPort;
   /** ADR-0052 — files a DDE work item for each at-risk NOE/NOTR the window-watch crons walk (absent ⇒ no item). */
   readonly ddeWatchdog?: DdeWatchdogPort;
@@ -787,7 +790,7 @@ function enqueueOf(deps: M23WorkerDeps): JobEnqueuePort {
   );
 }
 
-function activeOrgsOf(deps: M23WorkerDeps): ActiveOrgListPort {
+function activeOrgsOf(deps: Pick<M23WorkerDeps, "activeOrgs">): ActiveOrgListPort {
   return (
     deps.activeOrgs ?? {
       listActiveOrgs: () =>
@@ -3310,6 +3313,42 @@ export async function runEligibilityStaleWatch(deps: M23WorkerDeps): Promise<voi
   }
 }
 
+/**
+ * `tenant-clearinghouse.baa-expiry-watch` (every 15 minutes): inspect only active tenant-owned configuration end-date metadata under
+ * each active organization's ordinary RLS context. It does not open credentials or contact the vendor. The resolver remains the
+ * independent enforcement gate; this scan only ensures idle accounts still receive their existing warning/expired notices.
+ */
+export async function runBaaExpiryWatch(
+  deps: Pick<M23WorkerDeps, "db" | "activeOrgs" | "onBaaEnding" | "now">,
+): Promise<void> {
+  const today = medicareReceiptDay((deps.now ?? (() => new Date()))());
+  const orgs = await activeOrgsOf(deps).listActiveOrgs();
+  const C = schema.tenantClearinghouseConfig;
+
+  for (const { organizationId } of orgs) {
+    await withOrgContext(deps.db, { organizationId, userId: CONSUMER_USER_ID }, async (txAny) => {
+      const tx = txAny as unknown as BillingDb;
+      const rows = await tx
+        .select({ expiresOn: C.baaExpiresOn })
+        .from(C)
+        .where(
+          and(
+            eq(C.status, "active"),
+            inArray(C.vendor, ["stedi", "claimmd"]),
+            isNotNull(C.baaExpiresOn),
+          ),
+        );
+      for (const row of rows) {
+        const expiresOn = row.expiresOn;
+        if (expiresOn === null) continue;
+        const daysLeft = baaDaysLeft(expiresOn, today);
+        if (daysLeft === null || daysLeft > BAA_EXPIRY_WARN_DAYS) continue;
+        deps.onBaaEnding?.({ organizationId, expiresOn, daysLeft });
+      }
+    });
+  }
+}
+
 /** Per-jurisdiction breaker state (§4.8 mac-portal.health): `lastUpAt` is refreshed on EVERY up tick (not
  *  only at a transition), so the `lastSeenUpAt` fact the `.unavailable` payload carries is the actual last
  *  observed-up instant, not merely "since the current streak began." `downedAt` is the instant the CURRENT
@@ -3709,6 +3748,9 @@ export function registerM23WatchCronWorkers(deps: M23WorkerDeps): Worker[] {
       M23_QUEUE_PARAMS.eligibilityStaleWatch.concurrency,
       () => runEligibilityStaleWatch(deps),
     ),
+    cron(M23_CRON_QUEUES.baaExpiryWatch, M23_QUEUE_PARAMS.baaExpiryWatch.concurrency, () =>
+      runBaaExpiryWatch(deps),
+    ),
   ];
 }
 
@@ -3965,6 +4007,11 @@ export async function scheduleM23Jobs(connection: ConnectionOptions): Promise<Qu
       M23_QUEUE_PARAMS.eligibilityStaleWatch,
     ],
     [
+      M23_CRON_QUEUES.baaExpiryWatch,
+      M23_JOB_SCHEDULES.baaExpiryWatch,
+      M23_QUEUE_PARAMS.baaExpiryWatch,
+    ],
+    [
       M23_CRON_QUEUES.macPortalHealth,
       M23_JOB_SCHEDULES.macPortalHealth,
       M23_QUEUE_PARAMS.macPortalHealth,
@@ -3989,7 +4036,7 @@ export async function scheduleM23Jobs(connection: ConnectionOptions): Promise<Qu
   return queues;
 }
 
-/** Schedule only the three watchdog crons (window-watch x2, eligibility stale-watch). */
+/** Schedule the watchdog crons (window-watch x2, eligibility stale-watch and tenant BAA expiry-watch). */
 export async function scheduleM23WatchJobs(connection: ConnectionOptions): Promise<Queue[]> {
   const schedules: readonly [
     M23CronQueueName,
@@ -4010,6 +4057,11 @@ export async function scheduleM23WatchJobs(connection: ConnectionOptions): Promi
       M23_CRON_QUEUES.eligibilityStaleWatch,
       M23_JOB_SCHEDULES.eligibilityStaleWatch,
       M23_QUEUE_PARAMS.eligibilityStaleWatch,
+    ],
+    [
+      M23_CRON_QUEUES.baaExpiryWatch,
+      M23_JOB_SCHEDULES.baaExpiryWatch,
+      M23_QUEUE_PARAMS.baaExpiryWatch,
     ],
   ];
   return Promise.all(
@@ -4108,6 +4160,7 @@ export function buildM23WorkerDeps(deps: {
   revalidationTargets?: RevalidationTargetResolverPort;
   enqueue?: JobEnqueuePort;
   activeOrgs?: ActiveOrgListPort;
+  onBaaEnding?: M23WorkerDeps["onBaaEnding"];
   jurisdictions?: MacJurisdictionListPort;
   ddeWatchdog?: DdeWatchdogPort;
   noticeIssueSync?: M23WorkerDeps["noticeIssueSync"];
@@ -4135,6 +4188,7 @@ export function buildM23WorkerDeps(deps: {
     revalidationTargets: deps.revalidationTargets,
     enqueue: deps.enqueue,
     activeOrgs: deps.activeOrgs,
+    onBaaEnding: deps.onBaaEnding,
     jurisdictions: deps.jurisdictions,
     ddeWatchdog: deps.ddeWatchdog,
     noticeIssueSync: deps.noticeIssueSync,

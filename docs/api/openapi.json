@@ -303224,6 +303224,29 @@
                                   "type": "boolean"
                                 }
                               }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
+                                  "type": "boolean"
+                                }
+                              }
                             }
                           }
                         },
@@ -303672,6 +303695,29 @@
                                 },
                                 "sameDocument": {
                                   "description": "True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation.",
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
                                   "type": "boolean"
                                 }
                               }
@@ -304202,6 +304248,29 @@
                                   "type": "boolean"
                                 }
                               }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
+                                  "type": "boolean"
+                                }
+                              }
                             }
                           }
                         },
@@ -304693,6 +304762,29 @@
                                   "type": "boolean"
                                 }
                               }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
+                                  "type": "boolean"
+                                }
+                              }
                             }
                           }
                         },
@@ -305170,6 +305262,29 @@
                                       "type": "boolean"
                                     }
                                   }
+                                },
+                                "previousLapse": {
+                                  "type": "object",
+                                  "required": [
+                                    "expiresOn",
+                                    "reRecordedAt",
+                                    "sameDocument"
+                                  ],
+                                  "properties": {
+                                    "expiresOn": {
+                                      "format": "date",
+                                      "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                      "type": "string"
+                                    },
+                                    "reRecordedAt": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    },
+                                    "sameDocument": {
+                                      "const": true,
+                                      "type": "boolean"
+                                    }
+                                  }
                                 }
                               }
                             },
@@ -305637,6 +305752,29 @@
                                     },
                                     "sameDocument": {
                                       "description": "True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation.",
+                                      "type": "boolean"
+                                    }
+                                  }
+                                },
+                                "previousLapse": {
+                                  "type": "object",
+                                  "required": [
+                                    "expiresOn",
+                                    "reRecordedAt",
+                                    "sameDocument"
+                                  ],
+                                  "properties": {
+                                    "expiresOn": {
+                                      "format": "date",
+                                      "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                      "type": "string"
+                                    },
+                                    "reRecordedAt": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    },
+                                    "sameDocument": {
+                                      "const": true,
                                       "type": "boolean"
                                     }
                                   }
