@@ -103,6 +103,13 @@ jobs:
       - name: Dependency vulnerability audit (audit:deps)
         run: bun run audit:deps
 
+      # #1238: vitest runs on Node, but production is Bun (pinned above to the Dockerfile's version), and Bun 1.3.5's own `fetch` re-sends
+      # a POST when a reused keep-alive connection closes before any answer (one claim upload or submission reached the vendor twice from
+      # one attempt). This drives the claims senders against a real loopback socket under THAT runtime; it fails if a sender stops
+      # opening a fresh connection per request. No job, no trigger, about 2 s.
+      - name: Outbound senders on a real socket under production's Bun (test:outbound-wire:bun)
+        run: bun run test:outbound-wire:bun
+
       # #849: initial-bundle budgets (web/admin/portal) were enforced by nothing, so web and admin drifted to
       # ~550 kB against 350 kB unnoticed. Production-build each SPA and fail when its entry is over budget.
       # No new job or trigger: it rides build-and-verify (the metered runner is already up).
