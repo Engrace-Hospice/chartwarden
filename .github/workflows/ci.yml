@@ -107,7 +107,8 @@ jobs:
       # a POST when a reused keep-alive connection closes before any answer (one claim upload or submission reached the vendor twice from
       # one attempt). This drives the claims senders (Claim.MD, Stedi) and the messaging senders (Twilio, Postmark, Web Push, FCM) against
       # a real loopback socket under THAT runtime; it fails if a sender stops opening a fresh connection per request. No job, no
-      # trigger, about 3 s. A sender added to another family (Sandata, the gateways) adds its own suite file to the script.
+      # trigger, about 3 s. The script selects every apps/backend/__tests__/outbound-* file by prefix, so a sender in another family
+      # (Sandata, the gateways) adds an outbound-*-wire.test.ts file and no script edit.
       - name: Outbound senders on a real socket under production's Bun (test:outbound-wire:bun)
         run: bun run test:outbound-wire:bun
 
