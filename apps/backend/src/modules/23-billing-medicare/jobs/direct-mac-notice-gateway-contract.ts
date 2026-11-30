@@ -764,6 +764,9 @@ const safeFetch: DirectMacNoticeGatewayHttpPort = {
     const response = await fetch(new URL(input.path, `${input.baseUrl.replace(/\/$/, "")}/`), {
       method: input.method,
       redirect: "error",
+      // #1238: Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the gateway before any
+      // answer, so a Medicare notice could arrive twice from one attempt. A fresh connection per request has no stale one to re-send on.
+      keepalive: false,
       headers: {
         authorization: `Bearer ${input.bearerToken}`,
         accept: "application/json",
