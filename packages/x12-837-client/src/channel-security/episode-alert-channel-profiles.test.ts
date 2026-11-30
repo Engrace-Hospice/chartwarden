@@ -40,6 +40,22 @@ describe("the Episode Alert channels are unqualified: every vendor fact is unkno
   // The profile only DECLARES security facts; the adapters' send paths do not yet run through createGuardedChannel (their wire is
   // unknown). So a profile qualified without that adoption would let an adapter send on plain fetch with no TLS declaration,
   // no allowlist and no audit row. This fails the moment that happens; today it passes because both profiles are unqualified.
+  // The source check is a HEURISTIC, not a data-flow proof: it strips comments, then requires a createGuardedChannel call and
+  // no direct fetch member left in the adapter.
+  function sendsThroughGuard(source: string): boolean {
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    return /createGuardedChannel\(/.test(code) && !/\b(?:fetchImpl|doFetch|fetch\()/.test(code);
+  }
+
+  it("the adoption check can fail: a comment, an import or a leftover direct fetch does not count", () => {
+    expect(sendsThroughGuard("// createGuardedChannel(\nconst x = 1;")).toBe(false);
+    expect(sendsThroughGuard('import { createGuardedChannel } from "x";\nthis.fetchImpl(u);')).toBe(
+      false,
+    );
+    expect(sendsThroughGuard("createGuardedChannel(deps); await fetch(u);")).toBe(false);
+    expect(sendsThroughGuard("const c = createGuardedChannel(deps); await c.send(r);")).toBe(true);
+  });
+
   it.each([
     {
       channel: EPISODE_ALERT_ELIGIBILITY_CHANNEL,
@@ -51,7 +67,7 @@ describe("the Episode Alert channels are unqualified: every vendor fact is unkno
     ({ channel, adapterPath }) => {
       if (assessProfile(channel).length > 0) return; // unqualified: nothing can bind or send
       const source = readFileSync(new URL(adapterPath, import.meta.url), "utf8");
-      expect(source).toContain("createGuardedChannel");
+      expect(sendsThroughGuard(source)).toBe(true);
     },
   );
 
@@ -79,6 +95,8 @@ describe("the Episode Alert channels are unqualified: every vendor fact is unkno
     for (const channel of CHANNELS) {
       expect(Object.isFrozen(channel)).toBe(true);
       expect(Object.isFrozen(channel.payloadFieldAllowlist)).toBe(true);
+      expect(Object.isFrozen(channel.nonPhiFields)).toBe(true);
+      expect(Object.isFrozen(channel.allowedOperations)).toBe(true);
     }
   });
 

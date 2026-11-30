@@ -2061,8 +2061,9 @@ controls:
         only) before the call so no row means no send, never follows a redirect or retries, and reads only a byte-bounded 2xx body.
         Both Episode Alert channel profiles (eligibility, DDE) are unqualified, every vendor fact null, and both adapter factories and
         direct paths refuse on them. A tripwire test fails if a profile is qualified (it does not read this register: that is a review
-        step, and /packages/x12-837-client/src/channel-security/ is now in CODEOWNERS); a second fails if a profile is qualified while
-        its adapter's send path is not on createGuardedChannel. Any allowlisted field is PHI unless affirmatively cleared, and a channel
+        step, and /packages/x12-837-client/src/channel-security/ is now in CODEOWNERS, which binds only once the main ruleset is applied);
+        a second fails if a profile is qualified while its adapter source still sends through its own fetch member or never calls
+        createGuardedChannel (a source heuristic, not a data-flow proof). Any allowlisted field is PHI unless affirmatively cleared, and a channel
         with an uncleared field needs the episode-alert row in the vendor-agreement register (pending); that tie is a profile field plus a
         test that reads the register, not a runtime check.
         LIMITS OF WHAT IS ENFORCED: the allowlist bounds the payload's field NAMES only (the path, headers and serialized body come from the

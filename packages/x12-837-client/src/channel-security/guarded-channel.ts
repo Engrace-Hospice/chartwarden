@@ -29,7 +29,8 @@ const MAX_RESPONSE_BYTES = 1_000_000;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9:_.-]{8,128}$/;
 // A key is audited and sent to the vendor, so it must not BE a beneficiary identifier (an MBI- or SSN-shaped whole value).
 // A shape screen only: a key must never be derived from one, and the guard cannot see how the caller built it.
-const PHI_SHAPED_KEY = /^(?:[A-Za-z0-9]{4}-?[A-Za-z0-9]{3}-?[A-Za-z0-9]{4}|\d{3}-?\d{2}-?\d{4})$/;
+const PHI_SHAPED_KEY =
+  /^(?:[A-Za-z0-9]{4}[-._]?[A-Za-z0-9]{3}[-._]?[A-Za-z0-9]{4}|\d{3}[-._]?\d{2}[-._]?\d{4})$/;
 // A tab or newline is stripped by URL parsing and could smuggle a `..` past the traversal check.
 function hasControlCharacter(value: string): boolean {
   return [...value].some((char) => {

@@ -293,6 +293,12 @@ describe("nothing is sent by default and every missing prerequisite refuses befo
       ChannelRefusal.INVALID_REQUEST,
     ],
     [
+      "an idempotency key that is an SSN-shaped value with dot separators",
+      () => ({}),
+      { idempotencyKey: "900.12.3456" },
+      ChannelRefusal.INVALID_REQUEST,
+    ],
+    [
       "a payload field outside the allowlist",
       () => ({}),
       { fields: { subjectId: SYNTHETIC_PHI_VALUE, extra: "x" } },
