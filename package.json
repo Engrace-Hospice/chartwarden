@@ -279,6 +279,7 @@
     "test:m12:sync-triggers:live": "vitest run apps/backend/__tests__/m12-sync-triggers.live.test.ts",
     "test:m12:vendor-boundary:live": "vitest run apps/backend/__tests__/m12-vendor-boundary.live.test.ts",
     "test:m12:crons-transmit:live": "vitest run apps/backend/__tests__/m12-crons-transmit.live.test.ts",
+    "test:m12:fail-closed:live": "vitest run apps/backend/__tests__/m12-dosespot-fail-closed.live.test.ts",
     "test:m12:crons-housekeeping:live": "vitest run apps/backend/__tests__/m12-crons-housekeeping.live.test.ts",
     "test:m12:episode-store:live": "vitest run apps/backend/__tests__/m12-episode-store.live.test.ts",
     "test:m12:tenant-dosespot:live": "vitest run apps/backend/__tests__/m12-tenant-dosespot.live.test.ts",
