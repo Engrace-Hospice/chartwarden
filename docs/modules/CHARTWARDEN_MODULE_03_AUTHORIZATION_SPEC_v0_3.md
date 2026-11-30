@@ -763,6 +763,8 @@ for `opKey`). M2 and M3 re-lock together with the M2-owner counter-sign M2 alrea
 | POST | `/api/v1/breakglass/:id/cosign` | `breakglass.cosign` | Compliance co-sign (if required) |
 | POST | `/api/v1/breakglass/:id/revoke` | `breakglass.cosign` | end early |
 | GET | `/api/v1/breakglass` | `breakglass.read` | active/historical events (Compliance) |
+| GET | `/api/v1/breakglass/policy` | `breakglass.read` | the tenant's break-glass policy: co-sign required, per-user daily cap (CW-AC-03, #1220) |
+| PUT | `/api/v1/breakglass/policy` | `breakglass_policy.manage` + fresh step-up (`breakglass.policy.configure`) | change that policy; only the named fields change; audited with old and new values (`m3.breakglass.policy_changed`) and raises `access.break_glass_policy_changed`. The permission is not one of the locked §3.3 keys: it is M3's contributed key (`M3_CONTRIBUTED_PERMISSIONS`, migration 1595), held by the full-catalog admin roles |
 | POST | `/api/v1/engagements` | `engagement.manage` | create auditor engagement (scope, window) |
 | PATCH | `/api/v1/engagements/:id` | `engagement.manage` | edit / cancel |
 | POST | `/api/v1/engagements/:id/auditors` | `engagement.manage` | enroll auditor → calls Module 2 to mint magic-link |
@@ -962,6 +964,9 @@ Delivered in `apps/web` / `apps/admin`. Authorization is mostly *invisible plumb
 | `m3.breakglass.invoked` | critical | `{ id, actor, targetPatientId, reason, expiresAt, cosignRequired }` |
 | `m3.breakglass.access` | critical | `{ id, resourceType, resourceId }` (per resource viewed under glass) |
 | `m3.breakglass.cosigned`/`m3.breakglass.revoked`/`m3.breakglass.expired` | warn | `{ id, by }` |
+| `m3.breakglass.cap_reached` | critical | `{ cap, used, windowHours }` (an invoke refused 429: the user spent the tenant's per-user daily cap; counts only) |
+| `m3.breakglass.invoke_refused` | warn | `{ reason: 'patient_not_found' }` (an invoke refused 404: no live patient of the organization; no patient id) |
+| `m3.breakglass.policy_changed` | warn | `before` and `after`: `{ cosignRequired, dailyInvokeCap }` |
 | `m3.engagement.created`/`closed`/`cancelled` | warn | `{ id, type, scope, window }` |
 | `m3.engagement.auditor_enrolled` | warn | `{ id, auditor }` |
 | `m3.authz.escalation_blocked` | warn | `{ actor, attemptedPermission }` |

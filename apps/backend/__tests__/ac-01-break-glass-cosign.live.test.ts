@@ -26,11 +26,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
-import { runWithRequestContext } from "@chartwarden/tenancy";
+import { runWithRequestContext, withOrgContext } from "@chartwarden/tenancy";
+import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { BreakGlassStore } from "../src/modules/03-authorization/index";
-import { createDbBreakGlassStore } from "../src/modules/03-authorization/index";
+import type { BreakGlassPolicyStore, BreakGlassStore } from "../src/modules/03-authorization/index";
+import {
+  createDbBreakGlassPolicyStore,
+  createDbBreakGlassStore,
+} from "../src/modules/03-authorization/index";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -38,14 +42,17 @@ const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
 const ROLES = LIVE_DROP_ROLES;
 
 const ORG_A = "11111111-1111-4111-8111-111111ac0101";
+const ORG_B = "11111111-1111-4111-8111-111111ac0102";
 const USER_INVOKER = "22222222-2222-4222-8222-222222ac0101";
 const USER_COSIGNER = "22222222-2222-4222-8222-222222ac0102";
+const USER_OTHER_TENANT = "22222222-2222-4222-8222-222222ac0103";
 const TARGET_PATIENT = "33333333-3333-4333-8333-333333ac0101";
 
 describe.skipIf(!DB_URL)("AC-01 break-glass two-person co-signature — LIVE Postgres", () => {
   let admin: Client;
   let handle: ReturnType<typeof createDbClient>;
   let store: BreakGlassStore;
+  let policy: BreakGlassPolicyStore;
 
   /** The store's by-id methods read the org/user off the request context (RLS `app.org_id`). */
   const asUser = <T>(userId: string, fn: () => T): T =>
@@ -60,6 +67,7 @@ describe.skipIf(!DB_URL)("AC-01 break-glass two-person co-signature — LIVE Pos
       reason: "covering nurse, chest pain emergency",
       cosignRequired: true,
       ttlSeconds: 4 * 3600,
+      dailyInvokeCap: 100, // not what these cases are about: keep the cap out of the way
     });
 
   const statusOf = async (eventId: string): Promise<string> =>
@@ -96,13 +104,18 @@ describe.skipIf(!DB_URL)("AC-01 break-glass two-person co-signature — LIVE Pos
       [ORG_A],
     );
     await admin.query(
-      `INSERT INTO "user" (id,email) VALUES ($1,'inv@ac01.test'),($2,'co@ac01.test')`,
-      [USER_INVOKER, USER_COSIGNER],
+      "INSERT INTO organization (id,slug,legal_name,display_name,status) VALUES ($1,'ac01-b','B','B','active')",
+      [ORG_B],
+    );
+    await admin.query(
+      `INSERT INTO "user" (id,email) VALUES ($1,'inv@ac01.test'),($2,'co@ac01.test'),($3,'other@ac01.test')`,
+      [USER_INVOKER, USER_COSIGNER, USER_OTHER_TENANT],
     );
 
     await admin.query(`ALTER ROLE chartwarden_app LOGIN PASSWORD '${LIVE_APP_ROLE_PASSWORD}'`);
     handle = createDbClient({ connectionString: appRoleUrl(DB_URL as string) });
     store = createDbBreakGlassStore(handle.db);
+    policy = createDbBreakGlassPolicyStore(handle.db);
   }, 180_000);
 
   afterAll(async () => {
@@ -112,6 +125,10 @@ describe.skipIf(!DB_URL)("AC-01 break-glass two-person co-signature — LIVE Pos
 
   beforeEach(async () => {
     await admin.query("DELETE FROM break_glass_event");
+    await admin.query("UPDATE organization SET settings = '{}'::jsonb WHERE id IN ($1,$2)", [
+      ORG_A,
+      ORG_B,
+    ]);
   });
 
   it("refuses the invoker as their own co-signer, and the grant stays shut", async () => {
@@ -199,5 +216,149 @@ describe.skipIf(!DB_URL)("AC-01 break-glass two-person co-signature — LIVE Pos
     ]);
     await admin.query("UPDATE break_glass_event SET cosigned_by=NULL WHERE id=$1", [event.eventId]);
     expect(await statusOf(event.eventId)).toBe("cosign_pending");
+  });
+
+  // ── CW-AC-03 follow-up (#1220): the per-user daily cap, counted and enforced in the database ──────────
+  const open = (actor: string, cap: number, organizationId = ORG_A) =>
+    Promise.resolve(
+      store.invoke({
+        organizationId,
+        actorUserId: actor,
+        targetPatientId: TARGET_PATIENT,
+        reason: "covering nurse, chest pain emergency",
+        cosignRequired: false,
+        ttlSeconds: 3600,
+        dailyInvokeCap: cap,
+      }),
+    );
+  const glassCount = async (actor: string): Promise<number> =>
+    Number(
+      (
+        await admin.query("SELECT count(*)::int n FROM break_glass_event WHERE actor_user_id=$1", [
+          actor,
+        ])
+      ).rows[0].n,
+    );
+
+  it("refuses the invoke at the cap and counts EVERY status: a revoked grant does not hand the quota back", async () => {
+    const first = await open(USER_INVOKER, 2);
+    await open(USER_INVOKER, 2);
+    await asUser(USER_COSIGNER, () => Promise.resolve(store.revoke(first.eventId)));
+    await expect(open(USER_INVOKER, 2)).rejects.toMatchObject({
+      name: "BreakGlassCapReachedError",
+      cap: 2,
+      used: 2,
+    });
+    expect(await glassCount(USER_INVOKER)).toBe(2); // the refused invoke inserted nothing
+  });
+
+  it("concurrent invokes cannot all take the last slot (the count and the insert are one serialized step)", async () => {
+    const attempts = await Promise.allSettled(
+      Array.from({ length: 8 }, () => open(USER_INVOKER, 1)),
+    );
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    const refused = attempts.filter((a) => a.status === "rejected") as PromiseRejectedResult[];
+    expect(refused).toHaveLength(7);
+    for (const r of refused) expect(r.reason).toMatchObject({ name: "BreakGlassCapReachedError" });
+    expect(await glassCount(USER_INVOKER)).toBe(1);
+  });
+
+  it("counts a rolling 24 hours on the database clock: 23 hours old still counts, 25 hours old does not", async () => {
+    const [event] = [await open(USER_INVOKER, 1)];
+    await admin.query("UPDATE break_glass_event SET started_at = now() - interval '23 hours'");
+    await expect(open(USER_INVOKER, 1)).rejects.toMatchObject({
+      name: "BreakGlassCapReachedError",
+    });
+    await admin.query(
+      "UPDATE break_glass_event SET started_at = now() - interval '25 hours' WHERE id=$1",
+      [event.eventId],
+    );
+    await expect(open(USER_INVOKER, 1)).resolves.toMatchObject({ status: "active" });
+  });
+
+  it("each user, and each tenant, counts on their own: one spent allowance does not touch another", async () => {
+    await open(USER_INVOKER, 1);
+    await expect(open(USER_INVOKER, 1)).rejects.toMatchObject({
+      name: "BreakGlassCapReachedError",
+    });
+    await expect(open(USER_COSIGNER, 1)).resolves.toMatchObject({ status: "active" });
+    // The SAME user id, spent in org A, still has its whole allowance in org B: the count is per tenant, so a missing
+    // organization scope on the count would refuse this invoke.
+    await expect(open(USER_INVOKER, 1, ORG_B)).resolves.toMatchObject({ status: "active" });
+    await expect(open(USER_INVOKER, 1, ORG_B)).rejects.toMatchObject({
+      name: "BreakGlassCapReachedError",
+    });
+  });
+
+  describe("the tenant policy store, as chartwarden_app", () => {
+    const settingsOf = async (org: string): Promise<Record<string, unknown>> =>
+      (await admin.query("SELECT settings FROM organization WHERE id=$1", [org])).rows[0].settings;
+
+    it("reads the registered defaults for a tenant that never set a policy", async () => {
+      expect(await policy.get(ORG_A)).toEqual({ cosignRequired: false, dailyInvokeCap: 5 });
+    });
+
+    it("writes only the named keys, beside another module's key, and reports the old and new policy", async () => {
+      await admin.query(
+        `UPDATE organization SET settings = '{"org_timezone":"America/Chicago"}'::jsonb WHERE id=$1`,
+        [ORG_A],
+      );
+      const first = await policy.update(ORG_A, USER_INVOKER, { cosignRequired: true });
+      expect(first.before).toEqual({ cosignRequired: false, dailyInvokeCap: 5 });
+      expect(first.after).toEqual({ cosignRequired: true, dailyInvokeCap: 5 });
+      const second = await policy.update(ORG_A, USER_INVOKER, { dailyInvokeCap: 3 });
+      expect(second.before).toEqual({ cosignRequired: true, dailyInvokeCap: 5 });
+      expect(second.after).toEqual({ cosignRequired: true, dailyInvokeCap: 3 });
+      expect(await settingsOf(ORG_A)).toEqual({
+        org_timezone: "America/Chicago", // another module's key is never clobbered
+        breakglass_cosign_required: true,
+        breakglass_daily_invoke_cap: 3,
+      });
+      expect(await policy.get(ORG_A)).toEqual({ cosignRequired: true, dailyInvokeCap: 3 });
+    });
+
+    it("leaves the old and the new row in the organization write-audit trail", async () => {
+      await policy.update(ORG_A, USER_INVOKER, { cosignRequired: true, dailyInvokeCap: 2 });
+      const rows = (
+        await admin.query(
+          `SELECT before->'settings' AS b, after->'settings' AS a FROM audit_event
+            WHERE organization_id=$1 AND event_type='organization.update'
+              AND after->'settings'->>'breakglass_daily_invoke_cap' = '2'`,
+          [ORG_A],
+        )
+      ).rows;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].b?.breakglass_daily_invoke_cap).toBeUndefined();
+      expect(rows[0].a).toMatchObject({
+        breakglass_cosign_required: true,
+        breakglass_daily_invoke_cap: 2,
+      });
+    });
+
+    it("never reaches another tenant: a change under org B leaves org A's row alone, and RLS refuses a direct write across", async () => {
+      await policy.update(ORG_A, USER_INVOKER, { dailyInvokeCap: 9 });
+      await policy.update(ORG_B, USER_OTHER_TENANT, { cosignRequired: true });
+      expect(await policy.get(ORG_A)).toEqual({ cosignRequired: false, dailyInvokeCap: 9 });
+      expect(await policy.get(ORG_B)).toEqual({ cosignRequired: true, dailyInvokeCap: 5 });
+
+      const crossed = await withOrgContext(
+        handle.db,
+        { organizationId: ORG_B, userId: USER_OTHER_TENANT },
+        async (tx) =>
+          tx.execute(
+            sql`UPDATE organization SET settings = '{}'::jsonb WHERE id = ${ORG_A} RETURNING id`,
+          ),
+      );
+      expect(crossed.rowCount).toBe(0); // RLS hides the other tenant's row: the UPDATE matched nothing
+      expect(await policy.get(ORG_A)).toEqual({ cosignRequired: false, dailyInvokeCap: 9 });
+    });
+
+    it("reads a malformed stored value as that key's registered default: a bad cap is 5 (never 'no cap'), a bad co-sign is off", async () => {
+      await admin.query(
+        `UPDATE organization SET settings = '{"breakglass_daily_invoke_cap":0,"breakglass_cosign_required":"yes"}'::jsonb WHERE id=$1`,
+        [ORG_A],
+      );
+      expect(await policy.get(ORG_A)).toEqual({ cosignRequired: false, dailyInvokeCap: 5 });
+    });
   });
 });

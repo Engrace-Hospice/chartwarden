@@ -8311,6 +8311,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/breakglass/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's break-glass policy: co-sign required, per-user daily cap (CW-AC-03) */
+        get: operations["getApiV1BreakglassPolicy"];
+        /** Change the tenant's break-glass policy (breakglass_policy.manage + fresh step-up; audited with old and new) */
+        put: operations["putApiV1BreakglassPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cap/accruals/inpatient/{periodId}": {
         parameters: {
             query?: never;
@@ -58354,6 +58372,63 @@ export interface operations {
                     "application/json": {
                         breakGlassId: string;
                         status: "active" | "cosign_pending" | "revoked" | "expired";
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BreakglassPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cosignRequired: boolean;
+                        dailyInvokeCap: number;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    putApiV1BreakglassPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cosignRequired?: boolean;
+                    dailyInvokeCap?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cosignRequired: boolean;
+                        dailyInvokeCap: number;
                     };
                 };
             };

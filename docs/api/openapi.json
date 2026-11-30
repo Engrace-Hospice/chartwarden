@@ -112155,6 +112155,110 @@
         }
       }
     },
+    "/api/v1/breakglass/policy": {
+      "get": {
+        "operationId": "getApiV1BreakglassPolicy",
+        "tags": [
+          "03-authorization"
+        ],
+        "summary": "The tenant's break-glass policy: co-sign required, per-user daily cap (CW-AC-03)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "cosignRequired",
+                    "dailyInvokeCap"
+                  ],
+                  "properties": {
+                    "cosignRequired": {
+                      "type": "boolean"
+                    },
+                    "dailyInvokeCap": {
+                      "minimum": 1,
+                      "maximum": 100,
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putApiV1BreakglassPolicy",
+        "tags": [
+          "03-authorization"
+        ],
+        "summary": "Change the tenant's break-glass policy (breakglass_policy.manage + fresh step-up; audited with old and new)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "cosignRequired",
+                    "dailyInvokeCap"
+                  ],
+                  "properties": {
+                    "cosignRequired": {
+                      "type": "boolean"
+                    },
+                    "dailyInvokeCap": {
+                      "minimum": 1,
+                      "maximum": 100,
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "cosignRequired": {
+                    "type": "boolean"
+                  },
+                  "dailyInvokeCap": {
+                    "minimum": 1,
+                    "maximum": 100,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cap/accruals/inpatient/{periodId}": {
       "get": {
         "operationId": "getApiV1CapAccrualsInpatientByPeriodId",

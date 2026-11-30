@@ -1127,6 +1127,7 @@ import {
   AuditorEnrolledResponseSchema as M3AuditorEnrolledResponseSchema,
   BreakGlassInvokedResponseSchema as M3BreakGlassInvokedResponseSchema,
   BreakGlassListResponseSchema as M3BreakGlassListResponseSchema,
+  BreakGlassPolicyResponseSchema as M3BreakGlassPolicyResponseSchema,
   BreakGlassStatusResponseSchema as M3BreakGlassStatusResponseSchema,
   CreateEngagementBody as M3CreateEngagementBody,
   CreateRoleBody as M3CreateRoleBody,
@@ -1138,6 +1139,7 @@ import {
   MembershipRoleListResponseSchema as M3MembershipRoleListResponseSchema,
   MembershipRoleResponseSchema as M3MembershipRoleResponseSchema,
   PermissionsResponseSchema as M3PermissionsResponseSchema,
+  PutBreakGlassPolicyBody as M3PutBreakGlassPolicyBody,
   RoleDeletedResponseSchema as M3RoleDeletedResponseSchema,
   RoleGrantRevokedResponseSchema as M3RoleGrantRevokedResponseSchema,
   RoleListResponseSchema as M3RoleListResponseSchema,
@@ -8232,6 +8234,16 @@ Object.assign(ROUTE_ENRICHMENTS, {
   "GET /api/v1/breakglass": {
     summary: "List break-glass events for the org (§7.4)",
     response: M3BreakGlassListResponseSchema,
+  },
+  "GET /api/v1/breakglass/policy": {
+    summary: "The tenant's break-glass policy: co-sign required, per-user daily cap (CW-AC-03)",
+    response: M3BreakGlassPolicyResponseSchema,
+  },
+  "PUT /api/v1/breakglass/policy": {
+    summary:
+      "Change the tenant's break-glass policy (breakglass_policy.manage + fresh step-up; audited with old and new)",
+    body: M3PutBreakGlassPolicyBody,
+    response: M3BreakGlassPolicyResponseSchema,
   },
 
   // §7.5 auditor engagements

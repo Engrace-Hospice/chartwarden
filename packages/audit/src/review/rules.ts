@@ -20,7 +20,7 @@
 // NO PHI. A finding carries rule ids, counts, windows, event ids and a subject REFERENCE (a user id, a /24 network prefix,
 // a truncated credential hash) — never a name, a note, a patient or a free-text reason.
 
-export const SECURITY_REVIEW_RULES_VERSION = "2026-11-29.1";
+export const SECURITY_REVIEW_RULES_VERSION = "2026-11-29.2";
 
 export type SecurityReviewLane = "org" | "platform";
 export type SecuritySeverity = "info" | "warn" | "critical";
@@ -167,6 +167,32 @@ export const SECURITY_RULES: readonly SecurityRule[] = [
     subject: "actor",
     threshold: 150,
     windowMs: 15 * MINUTE_MS,
+  },
+  {
+    // The per-user daily cap on break-glass invokes (CW-AC-03) refused someone. Every refusal writes one critical
+    // `m3.breakglass.cap_reached` row (user, cap, count in the window: never a patient or a typed reason), so the
+    // rule is `always`: a user asking for emergency PHI access past their cap is either a real emergency the cap is
+    // blocking or a walk through charts, and Compliance decides which.
+    id: "access.break_glass_cap_reached",
+    title: "A user was refused emergency (break-glass) access: their daily limit is spent",
+    kind: "always",
+    lane: "org",
+    severity: "critical",
+    controls: ["CW-MON-01", "CW-AC-03"],
+    eventTypes: ["m3.breakglass.cap_reached"],
+  },
+  {
+    // A tenant changed its break-glass policy (the co-sign requirement or the per-user daily cap, CW-AC-03). One administrator
+    // holding `breakglass_policy.manage` and a fresh step-up can switch the two-person control off or raise their own cap, so
+    // every change is a finding, not only a weakening: it is rare, and Compliance should hear about it either way. Each change
+    // writes one `m3.breakglass.policy_changed` row with the old and the new values (a boolean and a count, nothing else).
+    id: "access.break_glass_policy_changed",
+    title: "A tenant's break-glass policy (co-sign requirement or per-user daily cap) was changed",
+    kind: "always",
+    lane: "org",
+    severity: "warn",
+    controls: ["CW-MON-01", "CW-AC-03"],
+    eventTypes: ["m3.breakglass.policy_changed"],
   },
   {
     id: "access.privilege_escalation_blocked",

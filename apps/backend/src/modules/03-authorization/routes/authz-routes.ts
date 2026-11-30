@@ -9,6 +9,7 @@ import {
   platformPermissionKeysIn,
   requirePermission,
   requireSession,
+  requireStepUp,
   validateRoleGrant,
 } from "@chartwarden/auth";
 // apps/backend/src/modules/03-authorization/routes/authz-routes.ts — M3-T08 the Module 3
@@ -43,9 +44,12 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   auditAuditorEnrolled,
+  auditBreakGlassCapReached,
   auditBreakGlassCosignRefused,
   auditBreakGlassCosigned,
+  auditBreakGlassInvokeRefused,
   auditBreakGlassInvoked,
+  auditBreakGlassPolicyChanged,
   auditBreakGlassRevoked,
   auditEngagementCreated,
   auditEngagementUpdated,
@@ -58,11 +62,13 @@ import {
 } from "../audit/authz-audit";
 import {
   type AuthzRouteDeps,
+  BreakGlassCapReachedError,
   BreakGlassCosignError,
   BreakGlassRevokeError,
   type BreakGlassView,
   RoleLockedError,
 } from "../authz-ports";
+import { BREAK_GLASS_INVOKE_WINDOW_MS, readBreakGlassPolicy } from "../break-glass-policy";
 import {
   AssignRoleBody,
   BreakGlassIdParams,
@@ -73,6 +79,7 @@ import {
   InvokeBreakGlassBody,
   MembershipIdParams,
   MembershipRoleParams,
+  PutBreakGlassPolicyBody,
   RoleIdParams,
   UpdateEngagementBody,
   UpdateRoleBody,
@@ -80,6 +87,9 @@ import {
 } from "./authz-typebox";
 
 const DEFAULT_BREAK_GLASS_TTL_SEC = 4 * 3600; // §3.5 D1 — default +4h time-box.
+const MS_PER_HOUR = 3_600_000;
+/** The step-up operation key the policy PUT demands (free-form key; a tenant may tighten it with an override row). */
+const BREAK_GLASS_POLICY_STEP_UP_KEY = "breakglass.policy.configure";
 
 /** Build the audit context for an M3 event from the request + scope. */
 function auditContextFor(request: FastifyRequest): AuditContext {
@@ -113,6 +123,27 @@ function cosignRefusedToHttp(err: BreakGlassCosignError): ChartWardenError {
     err.message,
     409,
   );
+}
+
+/** CW-AC-03 — an invoke over the user's per-day cap: 429 in the standard envelope, counts only in the message. */
+function capReachedToHttp(err: BreakGlassCapReachedError): ChartWardenError {
+  return new ChartWardenError("BREAKGLASS_DAILY_CAP_REACHED", err.message, 429);
+}
+
+/**
+ * The tenant's per-user daily cap. With no policy store bound, or a policy read that fails, the REGISTERED DEFAULT
+ * applies, never "no cap". That can be looser than the tenant's own stricter setting for that one call (a tenant that set
+ * 1 gets 5), so it is a fallback for an outage, not a guarantee: the invoke's own transaction would very likely fail on
+ * the same outage. The co-sign read fails the other way on purpose (see `cosignPolicy`: `cosign_pending` grants no access).
+ */
+async function dailyInvokeCapOf(deps: AuthzRouteDeps, organizationId: string): Promise<number> {
+  const fallback = readBreakGlassPolicy(null).dailyInvokeCap;
+  if (!deps.policy) return fallback;
+  try {
+    return (await deps.policy.get(organizationId)).dailyInvokeCap;
+  } catch {
+    return fallback;
+  }
 }
 
 /** GAP-117 — a revoke of a break-glass event that is already settled (revoked / expired / denied). */
@@ -498,6 +529,16 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
       // ABAC target in the org. See InvokeBreakGlassBody for why that was the same defect class as
       // the caller-supplied `cosignRequired` the audit C2 fix removed.
       const targetPatientId = body.targetPatientId;
+      // CW-AC-03 (#1220) — the patient must be a live patient of THIS organization (M5's id-only existence read, org-scoped behind
+      // RLS). An absent id, another tenant's patient and an erased patient all answer the one 404, so the refusal cannot be used to
+      // probe which ids exist elsewhere. It runs before the cap and before any write: a refused invoke opens nothing and costs no
+      // quota. A seam failure is a 500, never "exists". The audit row carries the reason only, never the id.
+      if (!(await deps.patientExists(organizationId, targetPatientId))) {
+        await auditBreakGlassInvokeRefused(deps.audit, auditContextFor(request), {
+          reason: "patient_not_found",
+        });
+        throw notFound("patient");
+      }
       // audit C2 — TENANT POLICY decides whether this grant opens `cosign_pending`, never the
       // caller. Reading it from the body let one permission (`breakglass.invoke`) self-issue an
       // un-cosigned, scope-level grant that satisfies every ABAC predicate AND every step-up
@@ -505,15 +546,32 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
       // entry: `cosign_pending` grants no access, so a true default would withhold emergency
       // chart access). Any `cosignRequired` in the body is ignored — the schema no longer accepts it.
       const cosignRequired = await deps.cosignPolicy(organizationId);
+      // CW-AC-03 — the per-user cap is tenant policy too, and the store enforces it atomically with the insert.
+      const dailyInvokeCap = await dailyInvokeCapOf(deps, organizationId);
 
-      const event = await deps.breakGlass.invoke({
-        organizationId,
-        actorUserId: userId,
-        targetPatientId,
-        reason,
-        cosignRequired,
-        ttlSeconds: breakGlassTtlSec,
-      });
+      let event: BreakGlassView;
+      try {
+        event = await deps.breakGlass.invoke({
+          organizationId,
+          actorUserId: userId,
+          targetPatientId,
+          reason,
+          cosignRequired,
+          ttlSeconds: breakGlassTtlSec,
+          dailyInvokeCap,
+        });
+      } catch (err) {
+        if (!(err instanceof BreakGlassCapReachedError)) throw err;
+        // The refusal is a signal, not just an error: a user asking for emergency PHI access past their cap is what the
+        // `access.break_glass_cap_reached` alert (CW-MON-01) reads. Audited BEFORE the throw so the row survives the 429;
+        // counts only, never the patient or the reason typed.
+        await auditBreakGlassCapReached(deps.audit, auditContextFor(request), {
+          cap: err.cap,
+          used: err.used,
+          windowHours: BREAK_GLASS_INVOKE_WINDOW_MS / MS_PER_HOUR,
+        });
+        throw capReachedToHttp(err);
+      }
       await auditBreakGlassInvoked(deps.audit, auditContextFor(request), {
         eventId: event.eventId,
         targetPatientId,
@@ -592,6 +650,42 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
       return { events: await deps.breakGlass.listForOrg(organizationId) };
     },
   );
+
+  // --- CW-AC-03 the tenant's break-glass policy: co-sign required, per-user daily cap ---------
+  // Registered only when a policy store is bound. Reading it is the compliance view (`breakglass.read`); changing it is a
+  // security-control change, so it needs its own permission AND a fresh step-up, and it is audited with old and new.
+  if (deps.policy) {
+    const policy = deps.policy;
+    app.get(
+      "/api/v1/breakglass/policy",
+      {
+        preHandler: [requirePermission("breakglass.read") as PreHandler],
+        config: {
+          auditRead: {
+            none: "tenant break-glass policy (a boolean and a count): no patient data",
+          },
+        },
+      },
+      async (request) => policy.get(actorOf(request.context).organizationId),
+    );
+
+    app.put(
+      "/api/v1/breakglass/policy",
+      {
+        preHandler: [
+          requirePermission("breakglass_policy.manage") as PreHandler,
+          requireStepUp(BREAK_GLASS_POLICY_STEP_UP_KEY) as PreHandler,
+        ],
+      },
+      async (request, reply) => {
+        const { organizationId, userId } = actorOf(request.context);
+        const patch = parse(PutBreakGlassPolicyBody, request.body);
+        const { before, after } = await policy.update(organizationId, userId, patch);
+        await auditBreakGlassPolicyChanged(deps.audit, auditContextFor(request), { before, after });
+        return reply.code(200).send(after);
+      },
+    );
+  }
 
   // --- §7.5 auditor engagement, least privilege + accountability --------------------------
   app.post(
