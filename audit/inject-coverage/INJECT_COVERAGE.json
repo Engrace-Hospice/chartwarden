@@ -69,6 +69,7 @@
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/hope-routes.test.ts",
         "apps/backend/__tests__/identity-routes.test.ts",
+        "apps/backend/__tests__/m02-rust-bridge-on.live.test.ts",
         "apps/backend/__tests__/m02-rust-bridge-route.test.ts",
         "apps/backend/__tests__/m15-aide-supervision-roster.live.test.ts",
         "apps/backend/__tests__/m2-auditor-enrolment.live.test.ts",
@@ -135,7 +136,8 @@
         "apps/backend/__tests__/m8-visit-note-drafting-lpn-aide.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-md-np-idg.live.test.ts",
         "apps/backend/__tests__/patient-routes.test.ts",
-        "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
+        "apps/backend/__tests__/s11-adversarial-stages.live.test.ts",
+        "apps/backend/__tests__/wounds.live.test.ts"
       ],
       "directRoutesReferenced": 49
     },

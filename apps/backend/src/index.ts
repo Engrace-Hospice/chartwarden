@@ -175,6 +175,7 @@ import {
   AuditArchiveCredentialMissingError,
   archiveCatalogRunner,
   auditArchiveConfigFromEnv,
+  auditArchiveDatabaseUrl,
   runAuditArchive,
   wireAuditArchiveTenancy,
 } from "./bootstrap/jobs/audit-archive";
@@ -4114,8 +4115,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // call the audit.archive SECURITY DEFINER functions (read a closed audit month whole, detach it). The platform pool above holds no EXECUTE
   // on them, so the monthly job runs here and nowhere else. Absent, the job is a skip when the archive is not configured and a loud failure
   // when it is (see the worker below); the pool is never replaced by the platform or tenant pool.
-  const auditArchiveDbHandle = process.env.DATABASE_AUDIT_ARCHIVE_URL
-    ? createDbClient({ connectionString: process.env.DATABASE_AUDIT_ARCHIVE_URL })
+  // The URL is built here from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, which production gives to the worker and the provisioner alone
+  // (deploy/production/.audit-archive.env): the api and every other service that loads .env.production never see it.
+  const auditArchiveUrl = auditArchiveDatabaseUrl(process.env);
+  const auditArchiveDbHandle = auditArchiveUrl
+    ? createDbClient({ connectionString: auditArchiveUrl })
     : undefined;
   // Said at boot, in the roles that run the job, not first at 03:30 on the 2nd: the archive is switched on (a bucket is set) but has no
   // credential, so its next run will fail loudly.
@@ -4125,7 +4129,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     auditArchiveConfigFromEnv(process.env) !== null
   ) {
     console.warn(
-      "⚠️  AUDIT_ARCHIVE_BUCKET is set but DATABASE_AUDIT_ARCHIVE_URL is not: the monthly audit.archive job will fail (it does not fall back to the platform login, which cannot run the archive functions). Provision chartwarden_audit_archive_login and set the URL (docs/runbooks/security-alert-review.md section 7).",
+      "⚠️  AUDIT_ARCHIVE_BUCKET is set but this process has neither DATABASE_AUDIT_ARCHIVE_URL nor CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: the monthly audit.archive job will fail (it does not fall back to the platform login, which cannot run the archive functions). Provision chartwarden_audit_archive_login and give the worker its password (docs/runbooks/security-alert-review.md section 7).",
     );
   }
   // WP 5.6 (ADR-0086): the message destruction executor exists only with BOTH the destruction credential and the platform pool (the weekly
@@ -11465,7 +11469,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     // (no AUDIT_ARCHIVE_BUCKET, or no OBJECT_STORE_* credentials) it is a logged skip: the hot tier keeps everything.
     // Its OWN credential, NOT the platform pool: reading every tenant's audit rows and detaching a partition are definer-rights
     // functions (migration 0432, 1053) that only the `chartwarden_audit_archiver` duty role may execute (migration 1582), reached as
-    // `chartwarden_audit_archive_login` through DATABASE_AUDIT_ARCHIVE_URL. `chartwarden_platform` holds no EXECUTE on them.
+    // `chartwarden_audit_archive_login` (auditArchiveDatabaseUrl above). `chartwarden_platform` holds no EXECUTE on them.
     const auditArchiveSetup = auditArchiveConfigFromEnv(process.env);
     const auditArchiveWorker = new Worker(
       AUDIT_ARCHIVE_QUEUE,

@@ -22,6 +22,7 @@ const EXAMPLES = [
   `deploy/production/${DOT_ENV}.production.example`,
   `deploy/production/${DOT_ENV}.tenant.example`,
   `deploy/production/.deploy-alert${DOT_ENV}.example`,
+  `deploy/production/.audit-archive${DOT_ENV}.example`,
 ];
 
 /** Every variable name the repo's example env files declare (commented examples included). */

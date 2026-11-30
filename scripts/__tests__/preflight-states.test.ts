@@ -289,6 +289,33 @@ describe("preflight.sh across the infra-rename windows", () => {
     });
   });
 
+  describe("CW-MON-01 follow-up 2 audit-archive password", () => {
+    const PASSWORD = "0123456789abcdef0123456789abcdef";
+
+    it("warns, without failing or printing it, when it is still in .env.production (seven containers load that file)", () => {
+      const r = run({ env: [`CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=${PASSWORD}`] });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set in \.env\.production/);
+      expect(r.out).not.toContain(PASSWORD);
+    });
+
+    it("warns about a stale DATABASE_AUDIT_ARCHIVE_URL too (the worker prefers it to the rotated password), without printing it", () => {
+      const url = `postgresql://chartwarden_audit_archive_login:${PASSWORD}@postgres:5432/chartwarden`;
+      const r = run({ env: [`DATABASE_AUDIT_ARCHIVE_URL=${url}`] });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toMatch(/DATABASE_AUDIT_ARCHIVE_URL is set in \.env\.production/);
+      expect(r.out).not.toContain(PASSWORD);
+    });
+
+    it("is silent when it is absent, empty or only a comment", () => {
+      for (const env of [
+        [],
+        ["CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD="],
+        [`# CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=${PASSWORD}`],
+      ]) {
+        const r = run({ env });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).not.toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD/);
   // CW-MON-01 follow-up (#1211): the audit.archive job runs on its own login, built from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD. With the
   // bucket set and no usable password the worker only warns at boot and the monthly job fails, so the deploy refuses first. Same rule
   // as the provisioner (scripts/db/provision-runtime-roles.ts); every value below is synthetic.

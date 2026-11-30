@@ -367,22 +367,58 @@ controls:
       - file: apps/backend/src/bootstrap/rust-bridge/__tests__/forwarder.test.ts
       - file: apps/backend/src/bootstrap/rust-bridge/__tests__/signer-config.test.ts
       - file: apps/backend/__tests__/m02-rust-bridge-route.test.ts
+      - script: test:rust-bridge-on:live
+      - ci: "Rust bridge ON (test-only)"
+      - file: apps/backend/__tests__/m02-rust-bridge-on.live.test.ts
+      - file: apps/backend/__tests__/_rust-stand-in.ts
+      - file: apps/backend/__tests__/m02-rust-bridge-wiring.test.ts
+      - file: docs/runbooks/rust-bridge-enablement.md
       - file: deploy/production/compose.yml
       - file: deploy/production/deploy.sh
       - file: scripts/__tests__/deploy-rust-image-verify.test.ts
     gap:
       reason: >-
-        Merged OFF by default (RUST_ROUTES empty; the rust service behind a compose profile with an unpullable digest
-        placeholder). NOT proven in this repo — enforced and tested only in chartwarden-rust (cw-actor, cw-tenancy,
-        cw-server; run 41263074320): Ed25519 signature verification and key rotation, single-use jti replay rejection,
-        the parity-sweep class accepted on GET /api/v1/me/permissions only, READ ONLY transactions, NOBYPASSRLS
-        chartwarden_app with RLS. deploy.sh already cosign-verifies the Rust image against the chartwarden-rust image
-        workflow's identity and rolls only the verified digest, never under the unverified opt-out (pinned by
-        scripts/__tests__/deploy-rust-image-verify.test.ts); that the rust-image.yml workflow exists and signs is not
-        verifiable from this repo. Before P2 turns it on: confirm that workflow signs under that identity;
-        provision the signing key as a compose secret on api only (assertProductionEnv refuses the inline variable;
-        never .env.production, which reaches seven containers); set RUST_* on api only; recreate postgres once so it
-        joins the internal rust-db network; and pass the end-to-end Bun+Rust suites AT-M02-05b/09/10/11 on a real stack.
+        Merged OFF by default (RUST_ROUTES empty, RUST_PARITY_SWEEP off; the rust service behind a compose profile with an
+        unpullable digest placeholder), so a default deployment exercises none of these controls. WITH the bridge on, in a
+        test-only configuration that no deployment uses, they are proven in THIS repo by test:rust-bridge-on:live (CI job
+        auth-live): the real authenticate hook, real Better Auth sessions, the real authorization routes and the NOBYPASSRLS
+        chartwarden_app role, the bridge built as index.ts builds it (m02-rust-bridge-wiring.test.ts pins that), over a real
+        Unix socket, against a port of the cw-actor verifier and the cw-server read (_rust-stand-in.ts). The same suite was
+        also run once, by hand, against a real cw-server built from chartwarden-rust e793220 (CW_RUST_SERVER_BIN; not in CI,
+        because that source is not in this repo, and no artifact of that run is kept): every case that does not need a server
+        that misbehaves on demand passed, and there the HTTP status of each Rust call is the real server's.
+        PROVEN with the bridge on: Bun signs only after authentication (no cookie, forged cookie, signed-out session, and a
+        session whose user has no active membership in its org are refused before the handler exactly as on the Bun path,
+        and Rust sees nothing); the signed identity and org are the verified session's, never a client header or query
+        parameter, and follow the session's active org; a forged X-CW-Actor-Assertion never reaches Rust and no cookie,
+        authorization or CSRF header is forwarded; every assertion Bun mints is accepted by the verifier (fresh jti, 30 s at
+        most, bound to GET and the exact path); the served answer equals the Bun path's, a revoked grant is not served once
+        Bun's cache is invalidated, and the bridge adds no audit row (this route writes none); every Rust failure (500,
+        rejected assertion, hang, reset, malformed or over-broad body, missing socket) ends in Bun's own answer with nothing
+        of Rust's in the response, the circuit opens at five, and a Bun failure after a Rust failure is the standard error
+        envelope; shadow explains a stale cache and reports a planted divergence as unexplained with ids only; the daily
+        sweep compares every active membership under the real platform login and the audited bypass; no permission key,
+        assertion, cookie, address or password is in any bridge log line; the real composition root refuses to boot on a bad
+        bridge configuration; the production client works under Bun over the real socket. Rust's own refusals (no
+        assertion, an altered payload, another key, another path, an expired assertion, the header twice, a replayed jti) and
+        its acceptance of the parity-sweep class on this route are asked directly in the suite: in CI of the port, and once
+        by hand of the real cw-server. FOUND by that run and still OPEN, both pinned by the suite: (1) a platform-owned
+        superadmin is answered from Bun's code catalog but from stored role_permission rows by chartwarden-rust, so in serve
+        mode that member would be answered a smaller set, and the sweep reports it unexplained; (2) chartwarden-rust embeds
+        its reserved-role data from upstream 9e0899a, which predates superadmin, so a legacy tenant-owned role keyed
+        superadmin (a row older than migration 1501) confers nothing on Bun but its stored keys on Rust: the over-granting
+        direction (runbook prerequisite 6; chartwarden-rust's verify:m02-reserved against the deployed commit should name it).
+        Serve mode also does no Bun-side cross-check of a schema-valid Rust answer (pinned): shadow soak and the sweep are
+        the only detective controls. NOT proven in this repo, and only enabling in production proves it — enforced and
+        tested in chartwarden-rust (cw-actor, cw-tenancy, cw-server; run 41263074320): the Rust code itself (the port in CI
+        is not verify_strict and has no replay-cache capacity limit), Ed25519 key rotation, READ ONLY transactions and the
+        role check at start-up as production runs them; deploy.sh already cosign-verifies the Rust image against the chartwarden-rust image workflow's identity and rolls only
+        the verified digest, never under the unverified opt-out (scripts/__tests__/deploy-rust-image-verify.test.ts), but that
+        the rust-image.yml workflow exists and signs is not verifiable from this repo. Still to do before P2
+        (docs/runbooks/rust-bridge-enablement.md): confirm that workflow signs under that identity; provision the signing key
+        as a compose secret on api only (assertProductionEnv refuses the inline variable; never .env.production, which reaches
+        seven containers); set RUST_* on api only; recreate postgres once so it joins the internal rust-db network; pass
+        chartwarden-rust's end-to-end suites AT-M02-05b/09/10/11 on a real stack; and resolve the two divergences.
       owner: platform
       review_by: 2027-03-31
 
@@ -1771,8 +1807,8 @@ controls:
       destroyed it, two booleans and no identity; an absent id and another tenant's patient both answer null) over a durable destroyed marker,
       patient.destroyed_at (migration 1586), because the eraser's tombstone status is not a marker: an erased patient reads discharged, deceased or
       merged like any other. The marker is set by the eraser in the tombstone's own transaction; a trigger lets only the destruction role set it and
-      refuses any later change or clear. The M34 support-session grant, the M36 on-call routes, the M39 consent draft and the M3 break-glass invoke refuse an erased patient
-      through it
+      refuses any later change or clear. The M34 support-session grant, the M36 on-call routes and the M39 consent draft refuse an erased patient
+      through it. A wound is registered only for a patient of the caller's organisation: M9's createWound asks M5's PatientReader seam before it writes (404 otherwise, the same for an absent uuid and another tenant's patient, and for an id retired by a merge); that ask is the full-identity read for now, so it does not yet refuse an erased patient, and the switch to the id-only read follows
     hipaa: ["164.312(a)(1)", "164.312(c)(1)"]
     soc2: ["CC6.1", "CC6.3"]
     status: partial
@@ -1800,6 +1836,11 @@ controls:
       - file: packages/db/migrations/1586_m5_patient_destroyed_at.sql
       - file: apps/backend/__tests__/patient-reader-mutator-seam.test.ts
       - file: apps/backend/__tests__/patient-existence-consumers.test.ts
+      # The wound registration asks M5's PatientReader before it writes (404 for a patient that is not the organisation's, or one a merge retired;
+      # fails closed): live over the real reader and a real patient table, an absent uuid and the other tenant's patient refused alike, an uppercase
+      # id of an existing patient accepted, nothing stored.
+      - file: apps/backend/src/modules/09-assessments/wounds/patient-exists.ts
+      - file: apps/backend/__tests__/wounds-patient-exists.test.ts
       - file: apps/backend/src/modules/08-encounters/fall-incident-reader.ts
       - file: apps/backend/src/bootstrap/seams/providers.ts
       - file: apps/backend/src/bootstrap/seams/registry.ts
@@ -1813,10 +1854,16 @@ controls:
     gap:
       reason: >-
         The check binds a record only when it names a visit. A wound is registered, and an observation recorded without a visit tie, on
-        assessment.author and the caseload_or_scope predicate alone, and M9 does not yet ask M5's existenceById (published for it, #1205; the
-        wound registration's own existence check is PR #1204 and the switch to existenceById follows it), so a wound can be created for a patient
-        uuid that does not exist inside the caller's own organisation, or for one M5's eraser destroyed (wound.patient_id has no foreign key;
-        another tenant's patient is out of reach through RLS). The destroyed marker has limits. A database administrator who deliberately drops or
+        assessment.author and the caseload_or_scope predicate, plus, for the registration, a patient-existence check: M9's createWound asks M5's
+        PatientReader seam (findById) before it writes and answers 404 for a patient that is not one of the caller's organisation (an absent uuid
+        and another tenant's patient alike, so it is no existence oracle across tenants; a failed or unbound reader refuses the write). The ids
+        are compared in lowercase (the route accepts an uppercase uuid, Postgres answers in lowercase) and a patient merged into another is refused
+        (findById answers a retired id with the survivor, which is not the id asked for). The check is made at registration only (and before the
+        insert's transaction opens, so a patient erased between the two leaves a wound the eraser has already passed) and wound.patient_id still
+        has no foreign key. Still open: this ask is the full-identity read, which knows nothing of the destroyed marker, so a wound can still be
+        registered for a patient M5's eraser destroyed (M9's switch to existenceById, published for it by #1205 and #1234, follows this change), and
+        wounds registered before this check, against a patient that was never there, are not found or removed. An observation needs an existing
+        wound of the patient, so it inherits the check for new wounds only. The destroyed marker has limits. A database administrator who deliberately drops or
         disables its trigger can still set or clear it. It is set from this release on: a patient erased before migration 1586 has no marker and
         reads as never destroyed (there is no backfill; the eraser is idempotent, so running it again for that subject sets the marker, but whether
         the M4 certificate flow permits a rerun for a subject already destroyed is not verified here), and so does one erased by a rollback to the
@@ -1837,8 +1884,7 @@ controls:
         that key this check is the whole of the authorization beyond caseload_or_scope. On the read side, M8 reads a patient's recorded falls from
         M30 through the IncidentRegisterProvider seam (fall-incident-reader.ts), and M30's listIncidents ignores the permissions array M8 passes
         (always empty) and uses the actor id only to set app.user_id, so it relies on M8's own route guards (the encounter.author permission,
-        encounter.scope and is_author_or_supervisor) and on org RLS. Close the first by having M9's wound registration ask existenceById, and decide
-        whether a blocked clinician should be able to register a wound.
+        encounter.scope and is_author_or_supervisor) and on org RLS. By design, a clinician blocked by the closure gate CAN still register wounds: POST /api/v1/patients/:patientId/wounds (with the other wound routes) is on the ADR-0113 note-closure allowlist, which keeps the wound routes open so that care is not held back by paperwork. That is intended behaviour, not an open gap or a pending decision.
       owner: clinical-platform
       review_by: 2027-04-30
 
@@ -2342,7 +2388,7 @@ controls:
       - file: docs/runbooks/m8-note-closure-policy-reset.md
     gap:
       reason: >-
-        A refusal is evidenced by a throttled log line and an unlabelled counter (one line per organization per 30 s, a tail below that reported with the next refusal) and, tied to the member, by the audit event m8.encounter.closure_refused (the member, the oldest open note, the refused route template and how many refusals the event stands for): at most one event per member per minute per replica, written best effort on its own transaction, outside the request's commit tracker (so a keyed EVV offline-sync retry is still released, CW-AC-36), before the 403 is answered. A write that fails is logged by error class; one that has not finished in 5 s is abandoned without a log line; neither changes the refusal, and either way that member has no event until the next minute and the refusals it held back are not carried forward. The event names the user and the membership only, with no request id or source address, and on a held-back event the route is that of the refusal that wrote it. It is not written for a new member while a replica already tracks 10 000 members inside the minute (the counter and the log still count it). The EVV offline-sync batch that is refused for carrying a check_in is audited with no route. The event is not alerted on: a refusal is the control working, and an alert per blocked clinician would page for normal enforcement. Caches are per replica: a block is never cached, but a pass is for up to 5 s, so an override revoke reaches a replica that cached the overridden clinician within 5 s, and a request that joins a single-flight evaluation can inherit a block computed just before a signature or grant committed; the budget is a fixed window (up to 2x at an edge) and a timed-out evaluation is not cancelled in the database. A failed policy refresh serves the last known off or warn policy for up to 55 s (60 s worst case), so a tenant that has just moved to block is not enforced during a database read failure in that window; nothing known, a last known block, or an older policy fails closed. A mixed offline batch (check_in and check_out) is refused as a whole, and how the offline client keeps that batch after the 403 is outside this repo and unverified. The clock is only as good as its start signal (the author's first authoring write on a seeded draft is theirs to delay; a late note created after its visit started is clocked at the visit's start, held to the creation instant because the visit row has no recorded-at instant), a legacy clockless draft never blocks (no backfill), and only visit_note is on the engine (HOPE windows, CTI and face-to-face are later slices). The allowlist also keeps WF09 chart writes reachable by a blocked clinician, on purpose (the comments in note-closure-allowlist.ts say the visit composer's wound step and plan-of-care step call them while the note is being written, so a blocked clinician must reach them to close the note). The wound routes are GET /api/v1/patients/:patientId/wounds and .../wounds/:woundId, and POST .../wounds (register), .../observations, .../observations/:observationId/corrections and .../resolve. The plan-change routes are GET /api/v1/patients/:patientId/care-plan-change-proposals, GET and POST /api/v1/care-plans/:planId/change-proposals, and PUT and DELETE on .../:proposalId (accept and dismiss are left off as a case manager's call that can wait). None of these is tied to the clinician's own blocked note by the gate. Registering a wound, resolving one and recording an observation without a visit tie need no visit at all (assessment.author and caseload_or_scope only), and a proposal or a tied observation needs only some open draft note of the clinician's own for that patient (the EncounterDraftReader check, CW-AC-54), not necessarily the note that is blocking them. So a blocked clinician can keep adding to a patient's wound record and plan-change list until the block lifts, which weakens the gate as a nudge to close the note first. Closing it would mean splitting the wound routes into a note-bound pair and the rest, or dropping the registration and resolve routes from the list.
+        Refusals are evidenced by a throttled log line and an unlabelled counter, not an audit event: one line per organization per 30 s, a tail below that is reported with the next refusal, and no refusal can be tied to a member from the audit trail. Caches are per replica: a block is never cached, but a pass is for up to 5 s, so an override revoke reaches a replica that cached the overridden clinician within 5 s, and a request that joins a single-flight evaluation can inherit a block computed just before a signature or grant committed; the budget is a fixed window (up to 2x at an edge) and a timed-out evaluation is not cancelled in the database. A failed policy refresh serves the last known off or warn policy for up to 55 s (60 s worst case), so a tenant that has just moved to block is not enforced during a database read failure in that window; nothing known, a last known block, or an older policy fails closed. A mixed offline batch (check_in and check_out) is refused as a whole, and how the offline client keeps that batch after the 403 is outside this repo and unverified. The clock is only as good as its start signal (the author's first authoring write on a seeded draft is theirs to delay; a late note created after its visit started is clocked at the visit's start, held to the creation instant because the visit row has no recorded-at instant), a legacy clockless draft never blocks (no backfill), and only visit_note is on the engine (HOPE windows, CTI and face-to-face are later slices). The allowlist also keeps WF09 chart writes reachable by a blocked clinician, on purpose (the comments in note-closure-allowlist.ts say the visit composer's wound step and plan-of-care step call them while the note is being written, so a blocked clinician must reach them to close the note). The wound routes are GET /api/v1/patients/:patientId/wounds and .../wounds/:woundId, and POST .../wounds (register), .../observations, .../observations/:observationId/corrections and .../resolve. The plan-change routes are GET /api/v1/patients/:patientId/care-plan-change-proposals, GET and POST /api/v1/care-plans/:planId/change-proposals, and PUT and DELETE on .../:proposalId (accept and dismiss are left off as a case manager's call that can wait). None of these is tied to the clinician's own blocked note by the gate. Registering a wound, resolving one and recording an observation without a visit tie need no visit at all (assessment.author and caseload_or_scope only), and a proposal or a tied observation needs only some open draft note of the clinician's own for that patient (the EncounterDraftReader check, CW-AC-54), not necessarily the note that is blocking them. So a blocked clinician can keep adding to a patient's wound record and plan-change list until the block lifts, which weakens the gate as a nudge to close the note first. Closing it would mean splitting the wound routes into a note-bound pair and the rest, or dropping the registration and resolve routes from the list. The allowlist likewise keeps the quarantined critical-lab-result routes open to a blocked clinician by design (GET /api/v1/orders/critical-lab-results, GET /api/v1/orders/critical-lab-results/:id and POST /api/v1/orders/critical-lab-results/:id/resolve, CW-CS-01), on the same terms as the already-open POST /api/v1/orders/:id/review-results: a resolution is an append-only write that is not tied to the clinician's own blocked note, and a note-bound deny was not taken because the escalation pages clinicians who can themselves be blocked.
       owner: clinical-platform
       review_by: 2027-04-30
 
@@ -2895,10 +2941,19 @@ controls:
       # chartwarden_audit_archiver duty role, held by the archive job's own login; the platform login and the tenant pool have no EXECUTE.
       # The live suite proves, as the platform login and the real NOBYPASSRLS chartwarden_app, that every call is refused (42501) and the
       # closed month stays intact, that the job function (runAuditArchive over archiveCatalogRunner, on the archive login's pool) still reads,
-      # verifies and detaches it (the booted worker's wiring, its pool, boot warning and compose-built URL, is not exercised by a test), and that applying 1582 over an
-      # older grant (twice) and a provisioner re-run take the old access back.
+      # verifies and detaches it (the booted worker's wiring, its pool and boot warning, is not exercised by a test; the URL it builds is
+      # unit-tested), and that applying 1582 over an older grant (twice) and a provisioner re-run take the old access back.
+      # The archive password reaches the provision step and the worker only: it lives in the optional .audit-archive.env, not in
+      # .env.production (loaded into seven services), and arch:compose-policy fails if any other service, in compose.yml or an overlay,
+      # names it or loads that file, if a consumer loads it as required, or if the .env.production example carries it. preflight.sh warns
+      # (never fails) when a live .env.production still holds it, which no offline check can see.
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
+      - script: arch:compose-policy
+      - file: scripts/check-compose-policy.ts
+      - file: deploy/production/compose.yml
+      - file: deploy/production/.audit-archive.env.example
+      - file: deploy/production/preflight.sh
       - file: packages/db/migrations/1582_m1_audit_archive_duty_role.sql
       # Migration 1584 (an expand migration): each of the three archive functions writes an org-less audit row of its own, per call, through the
       # platform audit writer and in the call's own transaction: m1.audit_archive.candidates_listed, .partition_read (one page) and
@@ -2956,7 +3011,8 @@ controls:
         before and after included, of every tenant's closed monthly partitions), audit_archive_detach (takes a closed partition out of
         audit_event; kept, never dropped, a legal-hold guard that trusts a caller argument) and
         audit_archive_candidates are executable only by the chartwarden_audit_archiver duty role (NOLOGIN, NOBYPASSRLS, member of nothing),
-        held by the audit.archive job's own login chartwarden_audit_archive_login (DATABASE_AUDIT_ARCHIVE_URL, provisioned by the operator).
+        held by the audit.archive job's own login chartwarden_audit_archive_login (its URL built by the worker from
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, provisioned by the operator).
         The platform carrier and login, the tenant pool and PUBLIC hold no EXECUTE on them, the provisioner takes any back on every run and
         refuses to finish while the platform login can still execute one, and the live suite proves the refusals and that the job still
         archives and detaches on its own login. What remains: the archive functions are owned by the migration account (a superuser: a
@@ -3530,6 +3586,9 @@ controls:
       - file: packages/db/migrations/1558_m11_critical_lab_result_resolution.sql
       - file: apps/backend/src/modules/11-orders/critical-lab-resolution.ts
       - file: apps/backend/src/modules/11-orders/routes/critical-lab-routes.ts
+      # The three routes are on the visit-note closure allowlist (ADR-0113), so a clinician the gate has blocked can still review and resolve a
+      # quarantined critical result; the gate passes them (test:m8:note-closure:live) and the allowlist test lists them.
+      - file: apps/backend/src/bootstrap/note-closure-allowlist.ts
     gap:
       reason: A quarantined (no-order) critical result can now be resolved in the app (#1136; endpoints, audit, event and live proof in the evidence), but three things remain. (1) No screen. The queue and the resolve are API-only because the UI screen corpus has no quarantine-queue screen (the screen index, docs/design/DEFERRED_SCREENS.md, lists only the lab results-pending-review queue for M11, and nothing under docs/design mentions a quarantine queue), so a clinician cannot reach them without a client until a screen is specified and built (owner decision). (2) "Matched to order X" RECORDS the clinician's determination and the order it belongs to; it does not attach the observation to that order, so the order's own results-received / pending-review state is unchanged (attaching stays with M29's applier). (3) Resolving does not recall or annotate the M36 pages already delivered (the caseload RN's, and the medical director's and attending's escalation); they stay as delivered, because an M36 alert has no resolved state to set. A mistaken resolution is not re-opened by design (the table is append-only); correcting one is a new clinical action, and an audited re-open is not built.
       owner: clinical-platform

@@ -402,7 +402,7 @@ The backend is a Bun/TypeScript service (`apps/backend`). A Rust API (`cw-server
 
 - `planned` — named in the Rust spec; no bridge code (the only status that may name a route absent from `RUST_BRIDGE_ROUTES`).
 - `implemented` — the route is in `RUST_BRIDGE_ROUTES` and the forwarder handles it.
-- `tested` — implemented, with unit tests (`m02-rust-bridge-route.test.ts`, the forwarder and parity-sweep suites) and the live DB-cancel suite (`test:rust-bridge-db-cancel:live`).
+- `tested` — implemented, with unit tests (`m02-rust-bridge-route.test.ts`, the forwarder and parity-sweep suites), the live DB-cancel suite (`test:rust-bridge-db-cancel:live`) and the test-only bridge-ON live suite (`test:rust-bridge-on:live`, CW-AC-07: real session auth, real routes, the NOBYPASSRLS role, shadow/serve/sweep and fail-closed fault injection against a stand-in Rust end, or a real `cw-server` with `CW_RUST_SERVER_BIN`; it never enables the bridge in any deployment).
 - `production-active` — named in `RUST_ROUTES` in the production compose file, in `shadow` or `serve` mode.
 
 **Production mode** is `off` (not in `RUST_ROUTES`, the shipped state: `RUST_ROUTES: ""` and `RUST_PARITY_SWEEP: "off"` on `api`), `shadow` or `serve`. In `shadow`, Bun answers exactly as before and the same request is sent to Rust in the background (bounded in flight, aborted at 300 ms); a difference is re-resolved on Bun without cache and counted as `explained:stale-cache` or `unexplained`. In `serve`, Rust answers only when it returns a valid 200; any other outcome is answered by Bun and counted as a fallback, and a run of consecutive failures opens a circuit so Bun answers meanwhile. A Rust error never reaches a client.
