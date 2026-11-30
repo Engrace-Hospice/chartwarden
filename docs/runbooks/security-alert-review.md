@@ -487,18 +487,21 @@ untouched). They apply together, in one run, in filename order:
 - **1566** removes the platform login's `audit_event` column grant and adds the three bounded readers (the platform lane of the review, section 2).
 - **1582** gives the audit.archive functions (`audit_archive_candidates`, `audit_archive_read_batch`, `audit_archive_detach`: a closed audit month read whole,
   and detached) a duty role of their own, `chartwarden_audit_archiver`, and removes EXECUTE on them from every other role (the platform carrier and login, the
-  tenant pool, PUBLIC). The monthly job runs on its own login, `chartwarden_audit_archive_login`, through `DATABASE_AUDIT_ARCHIVE_URL` on the worker.
+  tenant pool, PUBLIC). The monthly job runs on its own login, `chartwarden_audit_archive_login`; the worker builds that login's connection URL from
+  `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD`, which only the `provision` step and the worker receive (step 0).
 
 Nothing needs draining; the order matters:
 
-0. **Only where the archive is on** (`AUDIT_ARCHIVE_BUCKET` is set in `.env.production`): add `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD` (a secret, at least 16 characters, URL-safe:
-   letters, digits and `. _ ~ -`, the provisioner refuses anything else; `openssl rand -hex 24` does) to `.env.production` before the deploy that follows the merge (step 1; the preflight below refuses that deploy without it). The compose file hands it to the `provision` step, which creates the login, and builds the worker's
-   `DATABASE_AUDIT_ARCHIVE_URL` from it. Where the archive is off, leave it unset: nothing is provisioned and the job stays a skip. Set the bucket without it and the
+0. **Only where the archive is on** (`AUDIT_ARCHIVE_BUCKET` is set in `.env.production`): create `<deploy dir>/.audit-archive.env`, mode 0600, owned by the deploy user
+   (template `deploy/production/.audit-archive.env.example`), holding one line, `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=<secret>` (at least 16 characters, URL-safe: letters, digits and
+   `. _ ~ -`, the provisioner refuses anything else; `openssl rand -hex 24` does), before the re-run in step 2. **Not in `.env.production`**: compose loads that file into seven
+   services, and this password is for two. `compose.yml` loads `.audit-archive.env` (optional, `required: false`) into `provision`, which creates the login, and into the
+   worker, which builds its own connection URL from it and `DATABASE_URL`'s host and database; no other service, and no `environment:` line, names it (`arch:compose-policy`
+   fails if one does). Where the archive is off, create no file: nothing is provisioned and the job stays a skip. Set the bucket without it and the
    job **fails** (`AUDIT_ARCHIVE_CREDENTIAL_MISSING`: the queue retries and the DLQ alert fires); it never skips quietly and never borrows the platform pool.
-   The deploy preflight (`deploy/production/preflight.sh`, which the deploy and reseed workflows pipe over SSH before uploading anything and `deploy.sh` runs again) refuses
-   first, with exit 67 and nothing changed: `AUDIT_ARCHIVE_BUCKET` set and `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD` missing, shorter than 16 characters, not URL-safe or still the
-   `REPLACE_` example placeholder. The message names the variable and never prints the value. A password that is present is checked the same way with the bucket unset, because
-   the provision step refuses it on every deploy; absent, it stays optional.
+   If the password is already in `.env.production` (it was asked for there before this change), move the line: `preflight.sh` warns while it is still there, and the other
+   six services keep it in their environment until it is gone and they are recreated. A hand-set `DATABASE_AUDIT_ARCHIVE_URL` in `.env.production` is the same credential and
+   the worker prefers it to the password, so a rotation in `.audit-archive.env` would not reach the worker while it stands: remove it too (`preflight.sh` warns about it as well).
 1. Merge and let the deploy run: it stops at the hold and the previous release keeps serving, its platform lane and archive job still working (the grants are still there).
    With the archive on and no usable password it stops earlier, at the preflight (exit 67), and never prints the hold message that carries the apply command: add the password
    (step 0) and run the deploy again.
@@ -516,30 +519,26 @@ Nothing needs draining; the order matters:
 4. Do not roll back to the previous release after the migrations (its platform lane reads `audit_event` directly and its archive job runs on the platform pool; both would
    fail): roll forward. If the re-run fails after the migrations were applied by hand, `deploy.sh` may restore the previous release itself (the schema change it can see is
    empty, so it counts as safe to restore); that release's platform lane and archive job then fail until a re-run succeeds, so re-run until it does.
-5. To rotate the archive credential, re-run the provisioner with a new `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD` and update the worker's env (compose does both from the one
-   variable). To disable the login, run it with `CHARTWARDEN_AUDIT_ARCHIVE_REVOKE=true`: removing the password from `.env.production` only stops this deploy creating or rotating it, an
-   already provisioned login keeps working with its old password. With the archive on, the preflight refuses a deploy with no usable password (step 0); for a worker started
-   some other way, it warns at boot when the URL is missing, and the job fails at its next run.
+5. To rotate the archive credential, put the new password in `.audit-archive.env`, re-run the provisioner (`docker compose --env-file .env.production -f compose.yml run --rm --no-deps provision`),
+   then recreate the worker (`up -d --no-deps --force-recreate worker`; a deploy does both): the one file feeds both. To disable the login, run the provisioner with
+   `CHARTWARDEN_AUDIT_ARCHIVE_REVOKE=true`: removing the file only stops this deploy creating or rotating it, an already provisioned login keeps working with its old password.
+   With the archive on, the worker warns at boot when it has no credential, and the job fails at its next run.
 
-**If the archive job fails:** `AUDIT_ARCHIVE_CREDENTIAL_MISSING` means the worker has no `DATABASE_AUDIT_ARCHIVE_URL` (step 0). 42501 from the archive login means the login is
+**If the archive job fails:** `AUDIT_ARCHIVE_CREDENTIAL_MISSING` means the worker has neither `DATABASE_AUDIT_ARCHIVE_URL` nor `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD` (step 0: is
+`.audit-archive.env` in the deploy dir, readable by the deploy user, with the line uncommented, and was the worker recreated after it was written?). 42501 from the archive login means the login is
 not a member of `chartwarden_audit_archiver` (re-run the provisioner with the password) or an older release is running against a migrated database (roll forward).
 
 **Stated limits.** The archive functions are still owned by the account that ran the migrations (the `postgres` superuser in production): detaching a partition needs
 ownership of `audit_event`, and reading every tenant's closed month needs BYPASSRLS, so a non-login owner would first have to own the audit trail; that is not done here.
-The separation is at the database login, not the process or the container: `.env.production` is loaded (`env_file`) into every service that reads it (api, worker,
-hl7-listener, migrate, provision, tenant-buckets, seed-runner), so a password put there is in the environment of each of them, the tenant-facing `api` included, exactly as
-`CHARTWARDEN_PLATFORM_PASSWORD` already is. Code that can read the environment of one of those containers can build the archive login's URL and call the functions; what is
-removed is the path through the platform login and the platform pool, not the path through a leaked environment. Delivering the password only to `provision` and the worker
-(a secret file read through `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD_FILE` and a matching `_FILE` for the URL) would narrow that and is not built. A database superuser, or whoever
-holds the migration credential, can still call the functions.
-The job still detaches only with `AUDIT_ARCHIVE_DETACH=true`. Since migration 1584 (an `expand` migration that needs nothing from the operator, but waits behind 1566 and 1582: while either is pending the hold refuses the whole pending set, so it goes in with the
-migrate run that applies this batch, or with the next normal deploy once they are applied) each function writes
-an org-less audit row of its own, per call (`audit_archive_candidates` → `m1.audit_archive.candidates_listed`, `audit_archive_read_batch` → `m1.audit_archive.partition_read`,
-`audit_archive_detach` → `m1.audit_archive.partition_detached`): the caller's login (`session_user`), the partition and its month, and a row count, never a row. A call made straight through the
-archive login, or by a superuser, is therefore recorded once its transaction commits (a caller that rolls back leaves none: section 6); the job's `platform.bypass_invoked` row (critical, a job id and a fixed reason) still names no partition, and its legal-hold
-guard still trusts the caller's `manifestVerified` (the row now records what was claimed). The review alerts on a read or detach outside the job's monthly slot
-(`archive.closed_month_access_off_schedule`, section 4). "Fails loudly" means the queue retries and the DLQ alert fires; that alert reaches a person only where
-`OPS_ALERT_WEBHOOK_URL` is set (section 2). The preflight (step 0) checks the shape of the archive password in `.env.production` only: it does not prove the login exists or that
-the password matches the database (the provision step creates it), it reads a quoted value with a space just inside the closing quote trimmed (the provisioner keeps the space and
-refuses it), and it does not see a worker started outside the deploy path, where the first signal of a missing
-credential is the boot warning, then the run on the 2nd of the month.
+The separation is at the database login and at who receives its password, not at the process or the container. `.env.production` is loaded (`env_file`) into seven services (api,
+worker, hl7-listener, migrate, provision, tenant-buckets, seed-runner), so the archive password is kept out of it: it sits in `.audit-archive.env`, which compose loads into
+`provision` and the worker alone (`arch:compose-policy` fails if another service, in `compose.yml` or an overlay, gains it, or if the committed `.env.production` example carries
+it). The tenant-facing `api` and the other five services never hold it, unlike `CHARTWARDEN_PLATFORM_PASSWORD`. Code that can read the environment of the worker (the process that
+runs the job) or of a `provision` run can still build the archive login's URL and call the functions: what is removed is the path through the platform login and the platform pool, and
+the path through any other service's environment. Two things nothing refuses: a password an operator leaves in the live `.env.production` puts it back in all seven (`preflight.sh`
+warns, offline checks cannot see the live file), and the password is still an environment variable in those two services, not a mounted secret file (a `_FILE` form would
+narrow that and is not built). A database superuser, or whoever holds the migration credential, can still call the functions.
+The job still detaches only with `AUDIT_ARCHIVE_DETACH=true`. None of the functions writes an audit row of its own (`audit_archive_detach`, `audit_archive_read_batch`,
+`audit_archive_candidates`): the job's `platform.bypass_invoked` row (critical, org-less, a job id and a fixed reason, no partition or row count) is the only record of a run,
+and a call made straight through the archive login leaves none. "Fails loudly" means the queue retries and the DLQ alert fires; that alert reaches a person only where
+`OPS_ALERT_WEBHOOK_URL` is set (section 2), and the first signal of a missing credential is the boot warning, then the run on the 2nd of the month.

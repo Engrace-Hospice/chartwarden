@@ -170,4 +170,14 @@ if [ -r /proc/meminfo ]; then
   fi
 fi
 
+# 7. Advisory only (CW-MON-01 follow-up 2): the audit-archive password belongs in .audit-archive.env, which only provision and worker
+#    load. Left in .env.production it still works, but it reaches seven containers (the api included), which is what the split removes.
+#    DATABASE_AUDIT_ARCHIVE_URL is the same credential as a URL, and the worker prefers it to the password, so a stale one there would
+#    keep the old password after a rotation in .audit-archive.env. Never fails and never prints a value.
+for archive_var in CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD DATABASE_AUDIT_ARCHIVE_URL; do
+  if [ -n "$(env_get "$archive_var")" ]; then
+    echo "preflight WARNING: $archive_var is set in .env.production, which compose loads into seven containers; remove it and keep CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD in .audit-archive.env (provision and worker only; docs/runbooks/security-alert-review.md section 7)" >&2
+  fi
+done
+
 echo "preflight ok (dir=$deploy_dir project=$project volume=$pg_volume db=$db_name existing_stack=$existing_stack)"

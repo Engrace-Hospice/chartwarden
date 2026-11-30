@@ -2723,10 +2723,19 @@ controls:
       # chartwarden_audit_archiver duty role, held by the archive job's own login; the platform login and the tenant pool have no EXECUTE.
       # The live suite proves, as the platform login and the real NOBYPASSRLS chartwarden_app, that every call is refused (42501) and the
       # closed month stays intact, that the job function (runAuditArchive over archiveCatalogRunner, on the archive login's pool) still reads,
-      # verifies and detaches it (the booted worker's wiring, its pool, boot warning and compose-built URL, is not exercised by a test), and that applying 1582 over an
-      # older grant (twice) and a provisioner re-run take the old access back.
+      # verifies and detaches it (the booted worker's wiring, its pool and boot warning, is not exercised by a test; the URL it builds is
+      # unit-tested), and that applying 1582 over an older grant (twice) and a provisioner re-run take the old access back.
+      # The archive password reaches the provision step and the worker only: it lives in the optional .audit-archive.env, not in
+      # .env.production (loaded into seven services), and arch:compose-policy fails if any other service, in compose.yml or an overlay,
+      # names it or loads that file, if a consumer loads it as required, or if the .env.production example carries it. preflight.sh warns
+      # (never fails) when a live .env.production still holds it, which no offline check can see.
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
+      - script: arch:compose-policy
+      - file: scripts/check-compose-policy.ts
+      - file: deploy/production/compose.yml
+      - file: deploy/production/.audit-archive.env.example
+      - file: deploy/production/preflight.sh
       - file: packages/db/migrations/1582_m1_audit_archive_duty_role.sql
       # Migration 1584 (an expand migration): each of the three archive functions writes an org-less audit row of its own, per call, through the
       # platform audit writer and in the call's own transaction: m1.audit_archive.candidates_listed, .partition_read (one page) and
@@ -2784,7 +2793,8 @@ controls:
         before and after included, of every tenant's closed monthly partitions), audit_archive_detach (takes a closed partition out of
         audit_event; kept, never dropped, a legal-hold guard that trusts a caller argument) and
         audit_archive_candidates are executable only by the chartwarden_audit_archiver duty role (NOLOGIN, NOBYPASSRLS, member of nothing),
-        held by the audit.archive job's own login chartwarden_audit_archive_login (DATABASE_AUDIT_ARCHIVE_URL, provisioned by the operator).
+        held by the audit.archive job's own login chartwarden_audit_archive_login (its URL built by the worker from
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, provisioned by the operator).
         The platform carrier and login, the tenant pool and PUBLIC hold no EXECUTE on them, the provisioner takes any back on every run and
         refuses to finish while the platform login can still execute one, and the live suite proves the refusals and that the job still
         archives and detaches on its own login. What remains: the archive functions are owned by the migration account (a superuser: a

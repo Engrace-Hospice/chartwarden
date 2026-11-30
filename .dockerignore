@@ -18,6 +18,8 @@ dist/
 .env
 .env.*
 !.env.example
+# CW-MON-01: the deploy dir's per-service secret file; its name does not start with `.env`, so the globs above miss it.
+**/.audit-archive.env
 
 # Editor/AI-tool local state — never needed at runtime, and not something a build context should
 # ever bundle into an image layer.

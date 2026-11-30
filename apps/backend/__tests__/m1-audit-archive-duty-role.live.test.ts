@@ -655,7 +655,7 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
   });
 
   it("the provisioner refuses an archive password that cannot sit in a URL, before it touches the database", () => {
-    // compose splices the password into DATABASE_AUDIT_ARCHIVE_URL unencoded.
+    // The password becomes the password of the worker's connection URL (and may be spliced into DATABASE_AUDIT_ARCHIVE_URL by hand), unencoded.
     for (const password of [
       "archive/live@password:1",
       "archive-live-password#duty",
