@@ -2583,6 +2583,11 @@ controls:
       - file: packages/db/migrations/1582_m1_audit_archive_duty_role.sql
       - file: apps/backend/__tests__/m1-audit-archive-duty-role.live.test.ts
       - file: apps/backend/src/bootstrap/jobs/audit-archive.ts
+      # The deploy preflight refuses (exit 67, nothing changed) AUDIT_ARCHIVE_BUCKET set with CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD missing,
+      # shorter than 16 characters, not URL-safe or the REPLACE_ placeholder (the provisioner's own rule), and a present password that is
+      # unusable even with the bucket unset. Proved offline against the script with a stubbed docker; it never prints the value.
+      - file: deploy/production/preflight.sh
+      - file: scripts/__tests__/preflight-states.test.ts
       # check:boot:platform asserts, with a queue connection, that the backend logs the review worker among the constructed M4 audit
       # workers (a bound worker is not a computing one).
       - script: check:boot:platform
@@ -2630,7 +2635,10 @@ controls:
         platform.bypass_invoked row (a job id and a fixed reason, no partition or row count) is the only record of a run, and a direct
         call by the archive login (a leaked environment) leaves none, audit_archive_read_batch and audit_archive_candidates included;
         the archive login also holds EXECUTE on audit_writer_insert_platform_event, which writes any org-less audit row (no wider than
-        the platform login or the tenant pool already hold); and the job's detach step is opt-in
+        the platform login or the tenant pool already hold); a deploy with the archive on and no usable archive password is refused by
+        the preflight, but that check reads the shape of the value in .env.production only (length and character set, the provisioner's rule: not strength or reuse; it does not prove the login exists or that the
+        password matches the database, and it does not see a worker started outside the deploy path, where the boot warning and the failed
+        run on the 2nd of the month are the signals); and the job's detach step is opt-in
         (AUDIT_ARCHIVE_DETACH). Migrations 1566 and 1582 are contract migrations that deploy.sh holds for an operator
         (security-alert-review.md section 7), so a database they have not been applied to still carries the column grant of 1561 (six
         audit_event columns, context included, across tenants) and the platform carrier's EXECUTE on the archive functions.
