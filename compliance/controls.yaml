@@ -2027,7 +2027,7 @@ controls:
       - file: scripts/db/provision-runtime-roles.ts
 
   - id: CW-TX-04
-    title: Episode Alert adapters remain fail-closed until the vendor wire and approved destination are verified; local test requests use inert fixtures, response reads are byte-bounded, and XML parsing rejects structurally unsafe input
+    title: Episode Alert adapters remain fail-closed until the vendor wire and approved destination are verified, and no Episode Alert channel can bind or send until it meets a vendor-neutral transmission-security contract (reviewed qualification evidence, one exact approved https origin equal to the configured destination, a TLS 1.3 floor and certificate verification declared by the transport, a decided pin stance, a required authentication method, a sealed credential, a minimum-necessary payload field allowlist tied to a BAA row, and an audit row written before every send), which both channel profiles fail today; local test requests use inert fixtures, response reads are byte-bounded, and XML parsing rejects structurally unsafe input
     hipaa: ["164.312(e)(1)", "164.312(c)(1)"]
     soc2: ["CC6.7", "CC7.2"]
     status: partial
@@ -2039,8 +2039,41 @@ controls:
       - file: packages/x12-837-client/src/testing/local-fake-http-client.ts
       - file: packages/x12-837-client/src/clearinghouse/episode-alert.test.ts
       - file: packages/x12-837-client/src/dde/episode-alert-dde-hardening.test.ts
+      # CW-TX-04 contract (vendor-neutral, channel-level only: it knows no Episode Alert endpoint, field or protocol). Tested against
+      # invented fakes (a reserved .invalid origin, invented field names, a placeholder credential), never a vendor.
+      - file: packages/x12-837-client/src/channel-security/contract.ts
+      - file: packages/x12-837-client/src/channel-security/guarded-channel.ts
+      - file: packages/x12-837-client/src/channel-security/episode-alert-channel-profiles.ts
+      - file: packages/x12-837-client/src/channel-security/contract.test.ts
+      - file: packages/x12-837-client/src/channel-security/guarded-channel.test.ts
+      - file: packages/x12-837-client/src/channel-security/episode-alert-channel-profiles.test.ts
+      - file: packages/x12-837-client/src/channel-security/episode-alert-channel-register.test.ts
+      - file: packages/x12-837-client/src/testing/synthetic-channel.ts
+      - file: compliance/vendor-agreements.yaml
+      - file: docs/runbooks/episode-alert-transmission-security-assessment.md
     gap:
-      reason: Episode Alert has not supplied a verified API wire, approved destination or confirmed isolated test environment. Code-owned gates keep both environment factories unavailable, the adapter is not bound into backend runtime paths, and no vendor or MAC qualification has run; future activation requires reviewed vendor documentation and a separate qualification decision.
+      reason: >-
+        Episode Alert has not supplied its interface documentation, so nothing about its channel is verified and this row stays partial.
+        DONE WITHOUT THE VENDOR (channel-level only, tested against fakes): a transmission-security contract
+        (channel-security/contract.ts) that a channel must meet before it can bind or send, and a guarded-send port
+        (guarded-channel.ts) that re-checks it on every call, requires the transport to DECLARE the TLS floor and certificate verification
+        it enforces, unseals the credential per send, refuses a payload field outside the allowlist, writes an audit row (field names
+        only) before the call so no row means no send, never follows a redirect or retries, and reads only a byte-bounded 2xx body.
+        Both Episode Alert channel profiles (eligibility, DDE) are unqualified, every vendor fact null, and both adapter factories and
+        direct paths refuse on them; a tripwire test fails if one is qualified without this row being updated; the PHI-bearing channel is
+        tied to an episode-alert row in the vendor-agreement register, pending.
+        NEEDS THE VENDOR DOCS (none of it is guessed): the exact API origin and any test origin; the TLS versions and certificate served
+        and whether pinning is possible; the authentication scheme, credential lifecycle and account model; request or response signing and
+        idempotency or replay behaviour; whether results are pushed; the exact request and response fields (so the PHI minimum can be set);
+        retention and logging; the executed BAA; a vendor-confirmed isolated test environment. The questions and the gate each answer feeds
+        are in docs/runbooks/episode-alert-transmission-security-assessment.md (not sent).
+        NOT BUILT, and not provable before the origin is known: a production transport that enforces the TLS floor, verifies the certificate
+        and pins it (the guard trusts a declaration and cannot prove it; a live handshake suite like test:tls-edge:live is needed); the
+        adapters' own send paths do not yet run through the guarded channel (they are rewired in the change that qualifies a profile); the
+        audit sink and the sealed credential source have no backend implementation or action-catalog entry; an egress firewall allowlist to
+        the vendor is an operator step with no repo evidence; a pushed-result (webhook) channel has no ingress gate (CW-TX-02 is the pattern);
+        the DDE-versus-eligibility account model (ADR-0103 D2) is undecided. The adapter is not bound into backend runtime paths and no vendor
+        or MAC qualification has run; activation needs reviewed vendor documentation and a separate qualification decision.
       owner: engineering
       review_by: 2027-01-31
 
