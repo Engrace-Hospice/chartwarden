@@ -1523,7 +1523,13 @@ controls:
       (422 WOUND_NOT_IN_NOTE). The seam fails closed. Its registry entry is a deny stub that throws until the real reader is registered (the
       composition root registers it only when a database is wired), and a reader error refuses the write. A visit that closes between the check and
       the commit is reconciled after the commit (a proposal is released or withdrawn with its visit, an observation is taken out of the closed note
-      by a wrong_visit correction) instead of staying bound to it
+      by a wrong_visit correction) instead of staying bound to it. A writer that must also know the patient is there asks M5's PatientReader seam
+      through its id-only existence read (existenceById: whether the row is there, whether it was retired by a merge and whether M5's eraser
+      destroyed it, two booleans and no identity; an absent id and another tenant's patient both answer null) over a durable destroyed marker,
+      patient.destroyed_at (migration 1586), because the eraser's tombstone status is not a marker: an erased patient reads discharged, deceased or
+      merged like any other. The marker is set by the eraser in the tombstone's own transaction; a trigger lets only the destruction role set it and
+      refuses any later change or clear. The M34 support-session grant, the M36 on-call routes and the M39 consent draft refuse an erased patient
+      through it
     hipaa: ["164.312(a)(1)", "164.312(c)(1)"]
     soc2: ["CC6.1", "CC6.3"]
     status: partial
@@ -1538,6 +1544,19 @@ controls:
       - file: apps/backend/src/modules/08-encounters/encounter-draft-reader.ts
       - file: apps/backend/src/modules/07-care-plan/change-proposals-visit.ts
       - file: apps/backend/src/modules/09-assessments/wounds/source-visit.ts
+      # The destroyed marker and the id-only existence read (#1205): live as chartwarden_app and as a real chartwarden_destruction login on a real
+      # patient table: the eraser stamps destroyed_at (the first instant kept on a rerun, the stamp on the row's audit image, an erased-while-deceased
+      # patient keeping that status so only the marker says erased); existenceById answers live, erased, merged (the row of the id asked, not its
+      # survivor), absent and the other tenant's patient (null alike), and an uppercase uuid reads like the lowercase one; it still works with the
+      # identifier table closed to the app role (no identity is read); and destroyed_at cannot be set by the app role, nor changed or cleared by
+      # the app role, the destruction login or a superuser. The three callers are unit-proven against a faked reader (an erased patient refused).
+      - script: test:m5:patient-wristband:live
+      - file: apps/backend/src/modules/05-patient/seams/patient-reader.ts
+      - file: apps/backend/src/modules/05-patient/seams/drizzle-stores.ts
+      - file: apps/backend/src/modules/05-patient/erasers/patient-eraser.ts
+      - file: packages/db/migrations/1586_m5_patient_destroyed_at.sql
+      - file: apps/backend/__tests__/patient-reader-mutator-seam.test.ts
+      - file: apps/backend/__tests__/patient-existence-consumers.test.ts
       - file: apps/backend/src/modules/08-encounters/fall-incident-reader.ts
       - file: apps/backend/src/bootstrap/seams/providers.ts
       - file: apps/backend/src/bootstrap/seams/registry.ts
@@ -1551,9 +1570,23 @@ controls:
     gap:
       reason: >-
         The check binds a record only when it names a visit. A wound is registered, and an observation recorded without a visit tie, on
-        assessment.author and the caseload_or_scope predicate alone, and M9 has no patient-existence seam, so a wound can be created for a patient
-        uuid that does not exist inside the caller's own organisation (wound.patient_id has no foreign key; another tenant's patient is out of reach
-        through RLS). The note-closure allowlist (apps/backend/src/bootstrap/note-closure-allowlist.ts, ADR-0113; CW-AC-47 carries the same limit
+        assessment.author and the caseload_or_scope predicate alone, and M9 does not yet ask M5's existenceById (published for it, #1205; the
+        wound registration's own existence check is PR #1204 and the switch to existenceById follows it), so a wound can be created for a patient
+        uuid that does not exist inside the caller's own organisation, or for one M5's eraser destroyed (wound.patient_id has no foreign key;
+        another tenant's patient is out of reach through RLS). The destroyed marker has limits. A database administrator who deliberately drops or
+        disables its trigger can still set or clear it. It is set from this release on: a patient erased before migration 1586 has no marker and
+        reads as never destroyed (there is no backfill; the eraser is idempotent, so running it again for that subject sets the marker, but whether
+        the M4 certificate flow permits a rerun for a subject already destroyed is not verified here), and so does one erased by a rollback to the
+        previous release (an expand migration allows the rollback). The eraser's two steps (the subtree, then the tombstone) are separate
+        transactions, so a patient is unmarked between them. The eraser can only mark a row on the destruction connection: the composition
+        root's fallback to the application connection (eraseDb = destructionDb ?? db) would fail at the first delete and, past it, at the trigger.
+        The M36 care-team channel opener (resolvePatientId in messaging-route-service-db.ts) still resolves the patient through findById, which
+        returns the merge survivor's id and so cannot just ask existenceById, so it still accepts an erased patient; M29, M31, M19, M22 and the
+        other findById callers need the identity or the survivor and are unchanged. The marker covers the id asked and nothing around it, and
+        four M5 paths that predate it still do not look at it: the merge path (mergePatientsInTx accepts an erased tombstone as source or target,
+        and a retired id whose survivor is erased later reads merged, not destroyed, so the M34, M36 and M39 callers accept it), the findBy* lookups
+        (the tombstone keeps its name, date of birth and MRN and is still found), the PatientMutator (an inbound ADT match can still write
+        demographics onto it) and PATCH /api/v1/patients/:id. None of them is changed here. The note-closure allowlist (apps/backend/src/bootstrap/note-closure-allowlist.ts, ADR-0113; CW-AC-47 carries the same limit
         from the gate's side) deliberately keeps the wound routes,
         the proposal list, create, replace and withdraw routes and the ADL, nutrition and weight routes open to a clinician the note-closure clock has
         blocked, so that clinician can still register wounds and propose plan changes until the block lifts (a proposal still needs that clinician's own
@@ -1561,7 +1594,7 @@ controls:
         that key this check is the whole of the authorization beyond caseload_or_scope. On the read side, M8 reads a patient's recorded falls from
         M30 through the IncidentRegisterProvider seam (fall-incident-reader.ts), and M30's listIncidents ignores the permissions array M8 passes
         (always empty) and uses the actor id only to set app.user_id, so it relies on M8's own route guards (the encounter.author permission,
-        encounter.scope and is_author_or_supervisor) and on org RLS. Close the first with a patient-existence seam in M9, and decide
+        encounter.scope and is_author_or_supervisor) and on org RLS. Close the first by having M9's wound registration ask existenceById, and decide
         whether a blocked clinician should be able to register a wound.
       owner: clinical-platform
       review_by: 2027-04-30
@@ -2923,6 +2956,13 @@ controls:
       - script: test:m8:findings:live
       - script: test:wounds:live
       - script: test:m7:change-proposals:live
+      # #1205: M5's clinical_record eraser, which keeps the patient row as a tombstone, now also stamps patient.destroyed_at (migration 1586) in the
+      # tombstone's own transaction, so a consumer can tell an erased patient from a discharged one (PatientReader.existenceById; CW-AC-54 has the
+      # consumers and the limits). A trigger lets only the destruction role set the marker and refuses any later change or clear. Proven live with
+      # the eraser run as a real chartwarden_destruction login.
+      - script: test:m5:patient-wristband:live
+      - file: apps/backend/src/modules/05-patient/erasers/patient-eraser.ts
+      - file: packages/db/migrations/1586_m5_patient_destroyed_at.sql
       - file: apps/backend/src/modules/08-encounters/erasers/encounter-eraser.ts
       - file: apps/backend/src/modules/09-assessments/wounds/erase.ts
       - file: apps/backend/src/modules/09-assessments/erasers/assessment-eraser.ts

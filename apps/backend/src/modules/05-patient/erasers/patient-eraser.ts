@@ -113,7 +113,10 @@ export function createInMemoryPatientEraseStore(seed: Partial<PatientEraseCounts
  *     demographics (SOGI/marital/race/ethnicity/pronoun codes, middle name/suffix, NPP doc ref) are
  *     cleared. The NOT-NULL identity minimum (legal name, dob, mrn, sex assigned at birth) stays:
  *     the tombstone must remain identifiable for the M4 destruction certificate and the §164.528
- *     accounting of disclosures ("whose records were destroyed").
+ *     accounting of disclosures ("whose records were destroyed"). Because that status flip says
+ *     nothing about erasure, the same UPDATE sets `patient.destroyed_at` (write-once by trigger,
+ *     migration 1586): the marker `PatientReader.existenceById` reads so a consumer can refuse an
+ *     erased patient (#1205).
  *
  * A statement that cannot write THROWS (Drizzle surfaces the SQL error); nothing is swallowed.
  */
@@ -241,6 +244,9 @@ export function createDrizzlePatientEraseStore(db: DbClient): PatientEraseStore 
             raceCodes: null,
             ethnicityCodes: null,
             nppAcknowledgmentDocRef: null,
+            // The marker the reader's `existenceById` reads (the status flip below is not one: an erased patient reads `discharged`,
+            // `deceased` or `merged` like any other). COALESCE keeps the first instant on a second pass; the row's trigger makes it write-once.
+            destroyedAt: sql`COALESCE(${P.destroyedAt}, now())`,
             updatedAt: new Date(),
           })
           .where(eq(P.id, patientId));
