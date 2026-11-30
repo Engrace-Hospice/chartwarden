@@ -352,6 +352,26 @@ export function createUserProvisioningService(deps: {
           "password change is not required",
           409,
         );
+      // A required password change happens before organization selection, so its session normally
+      // carries no organizationId. Passing that null scope to the org-scoped audit executor makes it
+      // open an RLS transaction with an empty app.org_id; PostgreSQL then fails the policy's UUID cast
+      // after the password and credential state have already changed. Resolve every non-revoked
+      // membership first so the global credential rotation is visible to each affected tenant.
+      const auditContexts = input.auditContext.organizationId
+        ? [input.auditContext]
+        : [
+            ...new Set(
+              (await deps.memberships.listForUser(input.userId))
+                .filter((membership) => membership.status !== "revoked")
+                .map((membership) => membership.organizationId),
+            ),
+          ].map((organizationId) => ({ ...input.auditContext, organizationId }));
+      if (auditContexts.length === 0)
+        throw new ChartWardenError(
+          "CREDENTIAL_SCOPE_UNAVAILABLE",
+          "no organization is available for the password change audit",
+          409,
+        );
       try {
         await deps.credentials.changeOwnPassword({
           currentPassword: input.currentPassword,
@@ -371,14 +391,16 @@ export function createUserProvisioningService(deps: {
           "credential state changed concurrently; sign in and retry",
           409,
         );
-      await audit(deps.audit, input.auditContext, {
-        eventType: "m2.user.password_change_completed",
-        resourceKind: "user",
-        resourceId: input.userId,
-        outcome: "success",
-        retentionClass: "compliance",
-        after: { credentialVersion: current.version },
-      });
+      for (const auditContext of auditContexts) {
+        await audit(deps.audit, auditContext, {
+          eventType: "m2.user.password_change_completed",
+          resourceKind: "user",
+          resourceId: input.userId,
+          outcome: "success",
+          retentionClass: "compliance",
+          after: { credentialVersion: current.version },
+        });
+      }
       return { signInRequired: true };
     },
   };
