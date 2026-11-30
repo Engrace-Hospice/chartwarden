@@ -14,8 +14,7 @@ import type {
   DispatchableOutboxEvent,
   OutboxConsumerBinding,
 } from "../../../bootstrap/outbox-dispatcher";
-import type { WorkerAlertPort } from "../jobs/m23-jobs";
-import type { NoticeOpsSink } from "./notice-filed-externally-late";
+import type { NoticeOpsSink, WorkerAlertPort } from "../services/alert-ports";
 
 export const M23_BAA_REVOKED_EVENT = "m23.tenant_clearinghouse.baa_revoked";
 

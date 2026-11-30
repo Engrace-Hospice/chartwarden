@@ -106,6 +106,8 @@ function encounter(overrides: Partial<VisitEncounterInput> = {}): VisitEncounter
     discipline: "rn",
     encounterType: "routine_visit",
     durationMinutes: 45,
+    modality: "in_person",
+    modalityConfirmed: true,
     ...overrides,
   };
 }
@@ -227,6 +229,22 @@ describe("buildVisitLines", () => {
     expect(r.unresolved).toEqual([
       { encounterId: "video-msw", reason: "video_reporting_unqualified" },
       { encounterId: "video-rn", reason: "video_reporting_unqualified" },
+    ]);
+  });
+
+  it("withholds a line when delivery is missing or not confirmed", () => {
+    const r = buildVisitLines({
+      encounters: [
+        encounter({ encounterId: "missing", modality: null, modalityConfirmed: false }),
+        encounter({ encounterId: "unconfirmed", modality: "in_person", modalityConfirmed: false }),
+      ],
+      levelOfCarePeriods: [rhcPeriod],
+      inpatientHospiceFacility: false,
+    });
+    expect(r.lines).toEqual([]);
+    expect(r.unresolved).toEqual([
+      { encounterId: "missing", reason: "modality_unconfirmed" },
+      { encounterId: "unconfirmed", reason: "modality_unconfirmed" },
     ]);
   });
 

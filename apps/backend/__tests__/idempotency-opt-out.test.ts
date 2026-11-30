@@ -37,6 +37,14 @@ describe("applyIdempotency -- config.noIdempotencyCapture", () => {
       runs += 1;
       return reply.code(201).send({ payload: SECRET, run: runs });
     });
+    app.post(
+      "/secret-fenced",
+      { config: { idempotencyReplayMode: "conflict" } },
+      async (_request, reply) => {
+        runs += 1;
+        return reply.code(201).send({ payload: SECRET, run: runs });
+      },
+    );
     app.post("/plain", async (_request, reply) => {
       runs += 1;
       return reply.code(201).send({ run: runs });
@@ -62,6 +70,23 @@ describe("applyIdempotency -- config.noIdempotencyCapture", () => {
     const again = await post("/secret", "key-secret");
     expect(again.statusCode).toBe(201);
     expect(runs()).toBe(2);
+  });
+
+  it("keeps the claim fence for one-time responses without storing or replaying the secret", async () => {
+    const { store, runs } = await build();
+    const first = await post("/secret-fenced", "key-secret-fenced");
+    expect(first.statusCode).toBe(201);
+    expect(first.json().payload).toBe(SECRET);
+
+    const replay = await post("/secret-fenced", "key-secret-fenced");
+    expect(replay.statusCode).toBe(409);
+    expect(replay.json().error.code).toBe("CONFLICT");
+    expect(replay.json()).not.toHaveProperty("payload");
+    expect(runs()).toBe(1);
+    expect(await store.load(ORG, "key-secret-fenced")).toMatchObject({
+      state: "complete",
+      response: { status: "409", body: null },
+    });
   });
 
   it("leaves every other route's idempotency untouched", async () => {

@@ -747,11 +747,12 @@ controls:
       - file: apps/backend/src/modules/34-saas-tenant-platform/__tests__/activation-guards.test.ts
       # #1144: the M34 live suite now covers term validity through the actual wizard approval path.
       - file: apps/backend/__tests__/m34-onboarding-wizard.live.test.ts
+      - script: check:boot:platform
     gap:
       reason: >-
         The document link is verified as a filed row, not as document content. BAA_DOCUMENT_REQUIRED only checks that documentId is non-null; the register links an executed record only to a tenant_baa document for that same organization that is not a destroyed tombstone. The file content is not machine-checked, so no automated check confirms that it is an executed agreement, names this tenant, matches an expected hash or contains the recorded terms.
         The dates executed_on, effective_on and expires_on are operator-entered and are not compared with the document. Rows predating migration 1332 can have NULL filer/last-writer identity, which limits the go-live check that approver and filer differ; uploader separation applies only where the document creator membership is recorded. These remain human verification requirements.
-        The new M34 onboarding wizard live assertions pass through the actual application approval path with a synthetic, properly linked document: a future effective date and an expired executed record are each refused. The overall M34 live suite run was not green: three MAC-prerequisite assertions failed and a separate fixture setup reported a duplicate synthetic provider NPI. The existing 90-day go-live safety window is separately exercised; it is not the term-validity predicate. Other live cases cover document ownership/link and separation of duties. Synthetic proof does not establish the authenticity, contractual scope or dates of a real agreement.
+        The M34 onboarding wizard live suite passes 116/116 on private PostgreSQL with the actual tenant and platform roles. Through the application approval path, a synthetic, properly linked document with a future effective date and an expired executed record are each refused. The earlier failures were fixture defects: the MAC fact reader consumes provider-routing rows, not credential rows; the setup repeated a globally unique synthetic provider NPI; and the tenant lifecycle case used a status absent from the enum, which also left an attestation that contaminated the next test. Those fixtures now use canonical routing, one provider identity and the real offboarding status, and the following auth-context case completes its cleanup. `check:boot:platform` also passes against the same kind of private migrated database with synthetic application and platform login credentials; the backend reaches /health and starts the outbox relay. The existing 90-day go-live safety window is separately exercised; it is not the term-validity predicate. Other live cases cover document ownership/link and separation of duties. Synthetic proof does not establish the authenticity, contractual scope or dates of a real agreement.
         CW-AC-14 therefore remains partial until an authorized human verifies actual agreement content and dates. No real agreement or document has been changed by this work.
       owner: engineering
       review_by: 2027-01-31
@@ -1246,11 +1247,13 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/services/claim-assembly-facts.ts
       - file: apps/backend/__tests__/m23-rate-table.live.test.ts
       # Known limits: this control proves the inputs and the claim lines are consistent, not that Medicare pays; the tie-break,
-      # the visit dating and the wage basis are documented defaults pending compliance sign-off; video visits have no qualified
-      # line representation in the current map, so M23 withholds the in-person code and persists an explicit billing-review
-      # warning; the unit counted for a visit comes from documented time only, so a visit with none counts nothing. The live
-      # assembly regression proves video RN/MSW lines are absent, the qualified social-work phone line remains, and the SIA
-      # snapshot counts zero video units.
+      # the visit dating and the wage basis are documented defaults pending compliance sign-off. Video visits still have no
+      # qualified claim-line representation, so M23 withholds the in-person code and persists a non-overridable blocking error;
+      # the submit write service refuses the claim before creating a submission or submit-request event. Missing or unconfirmed
+      # modality is also blocking and never falls through to an in-person code. The live assembly regression proves video RN/MSW
+      # lines are absent, unconfirmed modality is refused, the qualified social-work phone line remains, the SIA snapshot counts
+      # zero video units, and the application-role submit is refused without a submission or outbox event. The unit counted for
+      # a visit comes from documented time only, so a visit with none counts nothing.
       # The overlap rule compares one author's own in-person / video brackets at sign, for TYPED times only; it does not compare
       # different authors (an RN and a social worker may legitimately visit together, and whether both count is a compliance
       # question), and an EVV bracket that overlaps a typed one signed earlier is not detected (EVV is never a sign gate, and claim
@@ -1274,7 +1277,8 @@ controls:
       # passed 9/9 as chartwarden_app. Scoped billing-source and changed-test TypeScript checks, Biome, compliance, PHI scan,
       # Gitleaks 8.30.1 and git diff --check passed. Full repository qualification and real-MAC reconciliation remain deferred.
     gap:
-      reason: Documented defaults pending compliance sign-off (the 7.5-minute tie-break, visit dating by service date and the CHC labor-share wage basis, and rounding the wage-adjusted hourly rate to whole cents before the units are multiplied); they are pinned against independent oracles and the published rule text but no real MAC remittance has been reconciled, so whether a MAC pays the same amount to the cent is unknown (the reconciliation checklist is docs/runbooks/m23-sia-remittance-reconciliation.md, not yet run, and needs representative real remittance evidence through the privacy-reviewed process and the billing owner's confirmation). The reproduced video mismatch is corrected. M23 withholds the in-person code, records VISIT_VIDEO_REPORTING_UNQUALIFIED and the live assembly test proves zero SIA units while retaining the qualified 0569 social-work phone line. Remaining limits include no billing alert when a legacy visit is confirmed after its claim was billed; undetected cross-author overlap and an EVV bracket overlapping an earlier typed one; a stored EVV state not being re-asked at sign; and database guards that stop a single application write but not arbitrary SQL as the application role (nothing guards status or signed_at). A safe status guard must preserve signed-encounter tenant destruction and needs an authorization-safe write boundary. Each limit and its reason is described in the evidence comments above.
+      reason: >-
+        Documented defaults pending compliance sign-off (the 7.5-minute tie-break, visit dating by service date and the CHC labor-share wage basis, and rounding the wage-adjusted hourly rate to whole cents before the units are multiplied); they are pinned against independent oracles and the published rule text but no real MAC remittance has been reconciled, so whether a MAC pays the same amount to the cent is unknown (the reconciliation checklist is docs/runbooks/m23-sia-remittance-reconciliation.md, not yet run, and needs representative real remittance evidence through the privacy-reviewed process and the billing owner's confirmation). The reproduced video mismatch is corrected: M23 withholds the in-person code and now records VISIT_VIDEO_REPORTING_UNQUALIFIED as a non-overridable blocking error, so an unqualified claim cannot be submitted while that visit remains unresolved. The actual application-role assembly regression also proves unconfirmed modality is blocking, the submit guard refuses without creating a claim submission or submit-request event, SIA units remain zero for video, and the qualified 0569 social-work phone line is retained. Remaining limits include no billing alert when a legacy visit is confirmed after its claim was billed; undetected cross-author overlap and an EVV bracket overlapping an earlier typed one; a stored EVV state not being re-asked at sign; and database guards that stop a single application write but not arbitrary SQL as the application role (nothing guards status or signed_at). A safe status guard must preserve signed-encounter tenant destruction and needs an authorization-safe write boundary. Each limit and its reason is described in the evidence comments above.
       owner: engineering
       review_by: 2027-02-28
 
@@ -2699,6 +2703,19 @@ controls:
       - ci: "Unit + integration suite (bun run test)"
       - file: packages/db/src/commit-tracker.ts
       - file: apps/backend/src/bootstrap/plugins/idempotency.ts
+      - file: apps/backend/src/bootstrap/__tests__/claims-billing-gate.test.ts
+      - file: apps/backend/__tests__/idempotency-claim.test.ts
+      - file: apps/backend/src/modules/14-idg/routes/idg-routes.ts
+      - file: apps/backend/__tests__/idg-inject.test.ts
+      - file: apps/backend/__tests__/m14-chart-promotion.test.ts
+      - file: apps/backend/src/modules/22-documents/routes/documents-routes.ts
+      - file: apps/backend/__tests__/document-routes.test.ts
+      - file: apps/backend/src/modules/30-quality/routes/incidents.routes.ts
+      - file: apps/backend/src/modules/30-quality/routes/infection.routes.ts
+      - file: apps/backend/__tests__/gap-091-m30-phi-scope.test.ts
+      - file: apps/backend/src/modules/31-portal/routes/telehealth.routes.ts
+      - file: apps/backend/__tests__/gap-094-m31-portal-telehealth-authz.live.test.ts
+      - file: apps/backend/__tests__/idempotency-opt-out.test.ts
       - file: apps/backend/src/bootstrap/plugins/idempotency-store-db.ts
       - file: apps/backend/src/bootstrap/jobs/idempotency-cleanup.ts
       - file: apps/backend/src/bootstrap/jobs/__tests__/idempotency-cleanup-safety.test.ts
@@ -2755,9 +2772,33 @@ controls:
         trade replay safety for a current-state rerun; both receive fresh keys. During the server deployment window the
         client also recognizes the legacy exact in-flight message. A new route that answers early or hijacks its reply, and
         a new client write whose body is not bounded JSON or whose action is classified fresh-per-run, must be reviewed
-        against this row. A cached 2xx is replayed before the route's guards run, so a same-user, same-key retry within 24
-        hours gets the earlier response even after a permission or caseload revocation (the fingerprint binds organization,
-        user and actor kind; the plugin documents it and it is unchanged).
+        against this row. A cached success is now returned only after the current global and route preHandlers pass; the shared
+        plugin wraps the route handler and returns the cached response there without invoking the mutation handler. Body-derived caseload checks
+        that had lived inside handlers were moved into preHandlers for M14 agenda, decision, action-item and discipline-note
+        creation; M22 document upload and linking; and M30 incident and infection creation. M14 promotion acceptance opts out
+        of response capture because its response carries patient display while the owner seam exposes only pending proposals;
+        the owner service still checks scope and uniqueness for every attempt. Mounted M14 agenda and promotion regressions
+        withhold patient data after caseload revocation and prove the restored-scope agenda replay does not create a second
+        item. An M22 mounted-route regression proves a linked document response is withheld after caseload revocation and
+        replay avoids a second link call. An M30 route regression verifies the infection response is withheld after scope
+        revocation and replay avoids a second write-service invocation. M31 patient and clinician telehealth join routes return
+        short-lived bearer credentials and join URLs. They now retain the shared atomic claim and write fence but store no response
+        body: concurrent same-key retries receive IDEMPOTENCY_IN_FLIGHT, and a completed same-key retry runs current preHandlers
+        then receives a conflict without re-running the join or returning a token. A prior live completed body for the same
+        organization/key/fingerprint is scrubbed before that conflict; a private-PostgreSQL regression under chartwarden_app holds
+        the first token mint at a barrier, observes one token mint and one catalog-validated visit_started outbox event, seeds a
+        synthetic legacy token/link body, then proves the replay is refused and response_body is NULL. Starting a new join under
+        a new key still requires the caller to refresh current state. If token mint succeeds but room opening subsequently fails,
+        a clean database tracker cannot establish whether the vendor-side effect happened; the route therefore retains its claim
+        for retryable responses after handler entry, while preHandler refusals can still release it. The private-PostgreSQL
+        regression forces that failure and proves one vendor token mint, no lifecycle write, a bodyless completed claim and a
+        same-key conflict. No vendor-supported token revocation/idempotency mechanism has been established. Historical completed
+        cache rows that are never retried are not individually identifiable by route after the fact and remain subject to their
+        existing 24-hour expiry and hourly cleanup; production contents were not inspected.
+        The fingerprint still binds organization, user and actor kind.
+        Any new route that authorizes within its handler rather than a preHandler must move that read-only authorization check
+        before the shared replay gate or explicitly opt out of replay capture; no mutation handler may be re-executed to
+        authorize a cached response.
       owner: engineering
       review_by: 2027-03-31
 

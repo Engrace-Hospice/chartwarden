@@ -11,8 +11,8 @@
  * over the real Drizzle `PortalStore`, the real `portal_access_grant` resolver and the real M39
  * `ConsentEvaluator` over seeded `consent_record` rows — all as the NOBYPASSRLS `chartwarden_app` role; fixtures
  * are seeded as the superuser. Only the video-vendor adapter (an external system) is a fixture. The
- * telehealth join/leave handlers emit no outbox event (they persist the lifecycle row only), so there is no
- * publisher to bind here; M31's consumer-side live suites cover the catalog-validated outbox path.
+ * The lifecycle writes use M31's catalog-validating transactional publisher, and this suite injects the real
+ * PostgreSQL idempotency store so concurrent same-key joins prove both one business event and no bearer replay.
  *
  * Why this harness can fail (not vacuous): the first test proves the connection is RLS-enforced, and the
  * cross-patient case asserts the visit row is byte-for-byte unchanged in Postgres afterwards — the pre-fix
@@ -39,11 +39,15 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer, registerSeam } from "../src/bootstrap/index";
+import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
+import { createDbIdempotencyStore } from "../src/bootstrap/plugins/idempotency-store-db";
 import {
   type PortalAbacPorts,
   buildPortalAbacPredicates,
 } from "../src/modules/31-portal/abac-predicates";
+import { type M31OutboxPublisher, createM31EventEmitter } from "../src/modules/31-portal/events";
 import {
+  M31_OUTBOX_EVENTS,
   M31_PERMISSION_KEY_LIST,
   type TelehealthAdapterPort,
   buildPortalAbacResolverFromStore,
@@ -84,6 +88,11 @@ function headerAuth(request: FastifyRequest): void {
 const VENDOR: TelehealthAdapterPort = {
   vendor: "daily_co",
   async mintParticipantToken() {
+    tokenMintCount += 1;
+    if (tokenMintBarrier) {
+      tokenMintEntered?.();
+      await tokenMintBarrier;
+    }
     return { token: "tok-094", expiresAt: new Date(Date.now() + 60_000).toISOString() };
   },
   async endRoom() {},
@@ -97,6 +106,9 @@ const VENDOR: TelehealthAdapterPort = {
     return true;
   },
 };
+let tokenMintCount = 0;
+let tokenMintBarrier: Promise<void> | null = null;
+let tokenMintEntered: (() => void) | null = null;
 
 interface PortalFixture {
   readonly userId: string;
@@ -120,11 +132,13 @@ const ROOM_CIPHER = {
     return `sealed:${column}:${plaintext}`;
   },
   async decrypt(_org: string, column: string, envelope: string) {
+    if (roomDecryptFails) throw new Error("synthetic room decrypt failure");
     const prefix = `sealed:${column}:`;
     if (!envelope.startsWith(prefix)) throw new Error("foreign envelope");
     return envelope.slice(prefix.length);
   },
 };
+let roomDecryptFails = false;
 
 describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres", () => {
   let admin: Client;
@@ -267,6 +281,16 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
 
   const visitRow = async (id: string) =>
     (await admin.query("SELECT * FROM telehealth_visit WHERE id=$1", [id])).rows[0];
+  const startedEventCount = async (id: string) =>
+    Number(
+      (
+        await admin.query(
+          `SELECT count(*)::int AS n FROM outbox_event
+           WHERE organization_id=$1 AND event_type='m31.telehealth.visit_started' AND aggregate_id=$2`,
+          [ORG_A, id],
+        )
+      ).rows[0].n,
+    );
 
   const portalHeaders = (f: PortalFixture, over: Record<string, string> = {}) => ({
     "x-test-user": f.userId,
@@ -286,6 +310,7 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
 
   // Fixtures, one per scenario so no test depends on another's mutations.
   let own: PortalFixture;
+  let sameKeyJoin: PortalFixture;
   let cross: PortalFixture; // a second patient in the SAME org — its visit is the cross-patient target
   let attacker: PortalFixture; // the session that tries to reach `cross`'s visit
   let revokedGrant: PortalFixture;
@@ -319,6 +344,7 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
     staffUserId = await seedUser("staff");
 
     own = await seedPortalPatient("own");
+    sameKeyJoin = await seedPortalPatient("same-key-join");
     cross = await seedPortalPatient("cross");
     attacker = await seedPortalPatient("attacker");
     revokedGrant = await seedPortalPatient("revoked", { grantRevoked: true });
@@ -331,7 +357,14 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
 
     await admin.query(`ALTER ROLE chartwarden_app LOGIN PASSWORD '${LIVE_APP_ROLE_PASSWORD}'`);
     handle = createDbClient({ connectionString: appRoleUrl(DB_URL as string) });
-    const store = buildDrizzlePortalStore(handle.db);
+    const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M31_OUTBOX_EVENTS]));
+    const events = createM31EventEmitter({
+      db: handle.db,
+      publisher: {
+        publish: (tx, input) => publisher.publish(tx, { ...input, callerModule: "m31" }),
+      } satisfies M31OutboxPublisher,
+    });
+    const store = buildDrizzlePortalStore(handle.db, events);
     const consent = createDbConsentEvaluator(handle.db);
 
     resetAuthorizationContract();
@@ -339,6 +372,7 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
     resetAbacRegistry();
     const portalUsers = [
       own,
+      sameKeyJoin,
       cross,
       attacker,
       revokedGrant,
@@ -409,7 +443,11 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
         return [...(staffCaseload.get(q.userId) ?? [])];
       },
     });
-    app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
+    app = buildServer({
+      authenticate: headerAuth,
+      idempotencyStore: createDbIdempotencyStore(handle.db),
+      security: { rateLimitEnabled: false },
+    });
     registerTelehealthRoutes(app, { store, telehealth: VENDOR, roomCipher: ROOM_CIPHER });
     await app.ready();
   }, 180_000);
@@ -437,6 +475,113 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
     const row = await visitRow(own.visitId);
     expect(row.lifecycle_state).toBe("patient_joined");
     expect(row.first_participant_joined_at).not.toBeNull();
+  });
+
+  it("same-key concurrent patient join is fenced in PostgreSQL without storing or replaying its bearer token", async () => {
+    const headers = portalHeaders(sameKeyJoin);
+    const idempotencyKey = headers["idempotency-key"] as string;
+    // The other participant is already in the room: this join is the transition that emits
+    // `m31.telehealth.visit_started`, the business event the duplicate must not repeat.
+    await admin.query(
+      "UPDATE telehealth_visit SET lifecycle_state='clinician_joined' WHERE id=$1",
+      [sameKeyJoin.visitId],
+    );
+    const before = tokenMintCount;
+    const eventsBefore = await startedEventCount(sameKeyJoin.visitId);
+    let releaseMint!: () => void;
+    let signalMintEntered!: () => void;
+    const mintEntered = new Promise<void>((resolve) => {
+      signalMintEntered = resolve;
+    });
+    tokenMintBarrier = new Promise<void>((resolve) => {
+      releaseMint = resolve;
+    });
+    tokenMintEntered = signalMintEntered;
+    let firstPromise: ReturnType<typeof post> | null = null;
+    try {
+      firstPromise = post(portalUrl(sameKeyJoin.visitId, "join"), headers);
+      await mintEntered;
+
+      const concurrent = await post(portalUrl(sameKeyJoin.visitId, "join"), headers);
+      expect(concurrent.statusCode).toBe(409);
+      expect(concurrent.json().error.code).toBe("IDEMPOTENCY_IN_FLIGHT");
+
+      releaseMint();
+      const first = await firstPromise;
+      expect(first.statusCode).toBe(200);
+      expect(first.json().vendorParticipantToken).toBe("tok-094");
+
+      // Simulate a response body retained by an older deployment. The current route must refuse
+      // it and scrub it, without returning either the token or the room link.
+      await admin.query(
+        "UPDATE idempotency_key SET response_body=$3::jsonb WHERE organization_id=$1 AND key=$2",
+        [
+          ORG_A,
+          idempotencyKey,
+          JSON.stringify({
+            vendorParticipantToken: "synthetic-legacy-token",
+            vendorJoinUrl: "https://rooms.invalid/synthetic-legacy",
+          }),
+        ],
+      );
+
+      const replay = await post(portalUrl(sameKeyJoin.visitId, "join"), headers);
+      expect(replay.statusCode).toBe(409);
+      expect(replay.json().error.code).toBe("CONFLICT");
+      expect(replay.json()).not.toHaveProperty("vendorParticipantToken");
+      expect(tokenMintCount - before).toBe(1);
+      expect((await startedEventCount(sameKeyJoin.visitId)) - eventsBefore).toBe(1);
+
+      const storedClaim = (
+        await admin.query(
+          "SELECT state, response_body FROM idempotency_key WHERE organization_id=$1 AND key=$2",
+          [ORG_A, idempotencyKey],
+        )
+      ).rows[0];
+      expect(storedClaim.state).toBe("complete");
+      expect(storedClaim.response_body).toBeNull();
+    } finally {
+      releaseMint();
+      tokenMintBarrier = null;
+      tokenMintEntered = null;
+      if (firstPromise) await firstPromise.catch(() => undefined);
+    }
+  });
+
+  it("does not repeat a vendor token mint when room opening fails after handler entry", async () => {
+    const headers = portalHeaders(own);
+    const idempotencyKey = headers["idempotency-key"] as string;
+    const beforeRow = await visitRow(own.visitId);
+    const beforeMints = tokenMintCount;
+    roomDecryptFails = true;
+    try {
+      const first = await post(portalUrl(own.visitId, "join"), headers);
+      expect(first.statusCode).toBe(503);
+      expect(tokenMintCount - beforeMints).toBe(1);
+      expect((await visitRow(own.visitId)).version).toBe(beforeRow.version);
+
+      // The external token mint has an uncertain outcome even though no DB write committed.
+      // The route keeps this key after handler entry, so retrying cannot mint a second token.
+      const retry = await post(portalUrl(own.visitId, "join"), headers);
+      expect(retry.statusCode).toBe(409);
+      expect(retry.json().error.code).toBe("CONFLICT");
+      expect(tokenMintCount - beforeMints).toBe(1);
+      expect((await visitRow(own.visitId)).version).toBe(beforeRow.version);
+
+      const storedClaim = (
+        await admin.query(
+          "SELECT state, response_status, response_body FROM idempotency_key WHERE organization_id=$1 AND key=$2",
+          [ORG_A, idempotencyKey],
+        )
+      ).rows[0];
+      expect(storedClaim).toEqual({
+        state: "complete",
+        response_status: "409",
+        response_body: null,
+      });
+    } finally {
+      roomDecryptFails = false;
+    }
   });
 
   it("own patient: leave is 200 and leaves the visit lifecycle where it was", async () => {

@@ -72,24 +72,51 @@ import {
   claimIdempotencyKey,
   computeIdempotencyHash,
 } from "@chartwarden/shared";
+import { ConflictError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { reservedPlaceholderProblem } from "../env";
 
 declare module "fastify" {
   interface FastifyContextConfig {
     /**
-     * Opt this route out of `Idempotency-Key` capture. For a response that carries a one-time secret
-     * (GAP-020: the wristband token): it must never reach `idempotency_key.response_body`.
+     * Opt this route out of shared claim/response capture. Use only when the route's own operation
+     * semantics prevent duplicate writes. For one-time response secrets on a write operation, use
+     * `idempotencyReplayMode: "conflict"` so the shared claim still fences concurrent requests.
      */
     noIdempotencyCapture?: boolean;
+    /**
+     * Keep the shared claim and write fence, but refuse to replay any completed response body.
+     * Use for operations whose first response contains a one-time bearer credential.
+     */
+    idempotencyReplayMode?: "conflict";
+    /**
+     * For an operation with an external side effect, keep retryable outcomes after its handler
+     * starts. A preHandler refusal can still release the claim; once the handler ran, its outcome
+     * may be unknown even when the database commit tracker is clean.
+     */
+    idempotencyRetainAfterHandlerStart?: boolean;
   }
 }
 
 /** Per-request marker: a `pending` lock this request opened and must `complete` (or `release`) on send. */
 const pendingCaptures = new WeakMap<
   FastifyRequest,
-  { orgId: string; key: string; claimId: string; requestHash: string }
+  {
+    orgId: string;
+    key: string;
+    claimId: string;
+    requestHash: string;
+    suppressResponseReplay: boolean;
+  }
 >();
+/** Cached responses wait until route-level authorization and scope preHandlers have succeeded. */
+const pendingReplays = new WeakMap<
+  FastifyRequest,
+  | { readonly kind: "response"; readonly response: IdempotentResponse }
+  | { readonly kind: "conflict" }
+>();
+/** Routes with non-database side effects can retain a retryable outcome after handler entry. */
+const idempotencyHandlersStarted = new WeakSet<FastifyRequest>();
 
 /**
  * The error codes of the retryable 409s: the deadlock/serialization 409 (error-handler.ts), M10's lock-wait timeout
@@ -114,8 +141,8 @@ const commitTrackers = new WeakMap<FastifyRequest, CommitTracker>();
  * A 401/403 is here because the claim is made BEFORE the route's own guards run, so a refusal (a 403 STEP_UP_REQUIRED, a
  * permission not yet granted) would otherwise be replayed to a same-key retry made after the caller completed the step-up
  * or was granted the permission: the refusal is a fact about the caller at that moment, not about the request. Only
- * refusals are released. A 2xx is still replayed before the guards run (the fingerprint binds org, user and actor kind, and
- * the replayed body is what that same user was already given); re-running scope on a replay was not added here.
+ * refusals are released. Successful cached responses are sent only after the current route preHandlers have run, so current
+ * permission, ABAC, and route-level scope decisions remain authoritative without re-executing the mutation.
  */
 function isRetryableOutcome(statusCode: number, body: unknown): boolean {
   if (statusCode >= 500 || statusCode === 401 || statusCode === 403) return true;
@@ -202,11 +229,35 @@ export function applyIdempotency(
     commitTrackers.set(request, tracker);
     runWithCommitTracker(tracker, () => done());
   });
-  app.addHook("preHandler", async (request, reply) => {
+
+  // A cached success must not bypass current permission, ABAC, caseload, or entitlement checks.
+  // Wrap the route handler so replay happens only after Fastify has completed every global and
+  // route-level preHandler. The original mutation handler is not invoked for a replay.
+  app.addHook("onRoute", (routeOptions) => {
+    const originalHandler = routeOptions.handler;
+    routeOptions.handler = async function (this: FastifyInstance, request, reply) {
+      const replay = pendingReplays.get(request);
+      if (replay) {
+        pendingReplays.delete(request);
+        if (replay.kind === "conflict") {
+          throw new ConflictError(
+            "A prior attempt may have completed. Refresh the current state before continuing.",
+          );
+        }
+        return reply.code(Number(replay.response.status) || 200).send(replay.response.body);
+      }
+      if (request.routeOptions?.config?.idempotencyRetainAfterHandlerStart === true) {
+        idempotencyHandlersStarted.add(request);
+      }
+      return originalHandler.call(this, request, reply);
+    };
+  });
+
+  app.addHook("preHandler", async (request, _reply) => {
     if (request.method === "GET" || request.method === "HEAD") return;
-    // A route that returns a ONE-TIME SECRET (GAP-020: the wristband token) opts out: its response must never be
-    // copied into `idempotency_key.response_body`, even though the shared web client sends a key on every mutation.
-    // It has no pending claim, so `onSend` below captures nothing. Its double-submit safety is its own precondition.
+    // An explicitly opted-out route delegates both deduplication and response handling to its own
+    // operation semantics. Routes with a sensitive one-time response should keep the shared claim and
+    // set `idempotencyReplayMode: "conflict"` instead.
     if (request.routeOptions?.config?.noIdempotencyCapture === true) return;
     const key = request.headers["idempotency-key"];
     if (typeof key !== "string" || key.length === 0) return;
@@ -219,8 +270,7 @@ export function applyIdempotency(
     // resource id / method / route, or with another query string (it selects what a handler does), or retried with another
     // version, is a conflict (409), never a replay of the first request's cached response (which for e.g. a billing override
     // echoes the typed rationale, and for a 428 would keep answering "version missing" to a retry that now sends it). It is
-    // answered before any route-level permission guard runs, so the actor kind must be in the fingerprint: a guard that
-    // refuses an AI principal never gets to run on a replay. JSON-encoded, so no field can bleed into its neighbour.
+    // Actor kind remains bound as a separate defense-in-depth dimension. JSON-encoded, so no field can bleed into its neighbour.
     const actorKind = request.context?.attributes?.actorKind;
     const scope = JSON.stringify([
       orgId,
@@ -239,10 +289,29 @@ export function applyIdempotency(
     // 409 IDEMPOTENCY_KEY_STUCK. Only the keyed `h1:` fingerprint matches: a record the pre-HMAC middleware wrote (plain SHA-256,
     // no prefix) is never replayed and never re-run, it answers 409 IDEMPOTENCY_CONFLICT until its 24 h TTL ends (CW-SEC-02).
     const claim = await claimIdempotencyKey(store, orgId, key, requestHash);
-    if (claim.kind === "replay")
-      return reply
-        .code(Number(claim.response.status) || 200)
-        .send(claim.response.body);
+    if (claim.kind === "replay") {
+      const replayMode = request.routeOptions?.config?.idempotencyReplayMode;
+      if (replayMode === "conflict") {
+        // A prior deployment may have captured a one-time response before this route switched to
+        // conflict-only replay. Scrub that completed body by the same request fingerprint when the
+        // store supports it; the route still refuses the replay if scrubbing is unavailable.
+        try {
+          await store.redactCompletedResponse?.(orgId, key, requestHash);
+        } catch {
+          request.log.error(
+            { idempotencyKey: key },
+            "idempotency: could not scrub a prior non-replayable response body",
+          );
+        }
+      }
+      pendingReplays.set(
+        request,
+        replayMode === "conflict"
+          ? { kind: "conflict" }
+          : { kind: "response", response: claim.response },
+      );
+      return;
+    }
     // Only what commits AFTER the claim is the write the key guards (authentication may touch a session row before it).
     const tracker = commitTrackers.get(request);
     if (tracker) {
@@ -259,7 +328,13 @@ export function applyIdempotency(
         );
       }
     }
-    pendingCaptures.set(request, { orgId, key, claimId: claim.claimId, requestHash });
+    pendingCaptures.set(request, {
+      orgId,
+      key,
+      claimId: claim.claimId,
+      requestHash,
+      suppressResponseReplay: request.routeOptions?.config?.idempotencyReplayMode === "conflict",
+    });
   });
 
   app.addHook("onSend", async (request, reply, payload) => {
@@ -278,9 +353,7 @@ export function applyIdempotency(
         ? (response.body as { error?: unknown }).error
         : undefined;
     const errorCode =
-      typeof error === "object" && error !== null
-        ? (error as { code?: unknown }).code
-        : undefined;
+      typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
     if (reply.statusCode === 409 && errorCode === "IDEMPOTENCY_KEY_STUCK") {
       request.log.warn(
         "idempotency: an operation has an unknown outcome; its claim stays pending until reconciliation",
@@ -293,6 +366,11 @@ export function applyIdempotency(
     // same while a write of this request is still open or unanswered (one half of a Promise.all that has not committed YET, a
     // transaction still running behind a 503 deadline): its COMMIT would land under a freed key.
     const retryable = isRetryableOutcome(reply.statusCode, response.body);
+    const retainForExternalOutcome =
+      retryable &&
+      request.routeOptions?.config?.idempotencyRetainAfterHandlerStart === true &&
+      idempotencyHandlersStarted.has(request);
+    idempotencyHandlersStarted.delete(request);
     const ownsContext = tracker !== undefined && currentCommitTracker() === tracker;
     if (retryable && tracker !== undefined && !ownsContext) {
       request.log.warn(
@@ -308,6 +386,7 @@ export function applyIdempotency(
     const log = request.log;
     const mayRelease =
       retryable &&
+      !retainForExternalOutcome &&
       tracker !== undefined &&
       ownsContext &&
       fenceIfUncommitted(tracker, () =>
@@ -345,7 +424,12 @@ export function applyIdempotency(
     // under the SAME key then answers 409 rather than re-running, so duplicate prevention still
     // fails safe. Reporting the truth about the write is the property worth keeping here.
     try {
-      await store.complete(marker.orgId, marker.key, marker.claimId, response);
+      await store.complete(
+        marker.orgId,
+        marker.key,
+        marker.claimId,
+        marker.suppressResponseReplay ? { status: "409", body: null } : response,
+      );
     } catch (error) {
       request.log.error(
         { err: error, idempotencyKey: marker.key },
@@ -390,10 +474,7 @@ export function createInMemoryIdempotencyStore(
     },
     async putPending(orgId, key, requestHash) {
       const existing = entries.get(k(orgId, key));
-      if (
-        existing &&
-        (existing.record.state === "pending" || existing.expiresAt > now())
-      )
+      if (existing && (existing.record.state === "pending" || existing.expiresAt > now()))
         return null;
       const claimId = randomUUID();
       entries.set(k(orgId, key), {
@@ -413,6 +494,23 @@ export function createInMemoryIdempotencyStore(
         expiresAt: now() + ttlMs,
         claimedAt: existing.claimedAt,
         claimId,
+      });
+    },
+    async redactCompletedResponse(orgId, key, requestHash) {
+      const existing = entries.get(k(orgId, key));
+      if (
+        existing?.record.state !== "complete" ||
+        existing.record.requestHash !== requestHash ||
+        existing.expiresAt <= now()
+      ) {
+        return;
+      }
+      entries.set(k(orgId, key), {
+        ...existing,
+        record: {
+          ...existing.record,
+          response: { status: "409", body: null },
+        },
       });
     },
     async release(orgId, key, claimId, requestHash) {

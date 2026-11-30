@@ -64,9 +64,15 @@ describe("in-memory IdempotencyStore claim semantics", () => {
     const store = createInMemoryIdempotencyStore({ now: () => now });
     expect(await store.putPending(ORG, "k", "same-request")).toBeTruthy();
     now += DAY_MS + 1;
-    expect(await store.load(ORG, "k")).toMatchObject({ state: "pending", requestHash: "same-request" });
+    expect(await store.load(ORG, "k")).toMatchObject({
+      state: "pending",
+      requestHash: "same-request",
+    });
     expect(await store.putPending(ORG, "k", "same-request")).toBeNull();
-    expect(await store.load(ORG, "k")).toMatchObject({ state: "pending", requestHash: "same-request" });
+    expect(await store.load(ORG, "k")).toMatchObject({
+      state: "pending",
+      requestHash: "same-request",
+    });
   });
 
   it("a stale generation cannot complete or release a newer claim with the same request fingerprint", async () => {
@@ -94,10 +100,12 @@ describe("applyIdempotency middleware — claim-aware", () => {
   let now: number;
   let handlerRuns: number;
   let release: () => void;
+  let patientInScope: boolean;
 
   async function build(): Promise<void> {
     now = 1_000_000;
     handlerRuns = 0;
+    patientInScope = true;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -117,6 +125,30 @@ describe("applyIdempotency middleware — claim-aware", () => {
       handlerRuns += 1;
       return reply.code(201).send({ run: handlerRuns });
     });
+    app.post(
+      "/patient-write",
+      {
+        preHandler: async (_request, reply) => {
+          if (!patientInScope) return reply.code(404).send({ error: { code: "NOT_FOUND" } });
+        },
+      },
+      async (request, reply) => {
+        handlerRuns += 1;
+        return reply.code(201).send({
+          eventId: "synthetic-event",
+          patientId: (request.body as { patientId: string }).patientId,
+          pathogen: "synthetic-pathogen",
+        });
+      },
+    );
+    app.post(
+      "/one-time-secret",
+      { config: { noIdempotencyCapture: true } },
+      async (_request, reply) => {
+        handlerRuns += 1;
+        return reply.send({ token: `synthetic-token-${handlerRuns}` });
+      },
+    );
     await app.ready();
   }
 
@@ -162,6 +194,36 @@ describe("applyIdempotency middleware — claim-aware", () => {
     expect(replay.statusCode).toBe(201);
     expect(replay.json()).toEqual(first.json());
     expect(handlerRuns).toBe(1);
+  });
+
+  it("rechecks current route scope before replaying a cached patient response without rerunning the mutation", async () => {
+    await build();
+    const payload = { patientId: "synthetic-patient" };
+    const first = await post("/patient-write", "patient-key", payload);
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ patientId: payload.patientId });
+    expect(handlerRuns).toBe(1);
+
+    patientInScope = false;
+    const denied = await post("/patient-write", "patient-key", payload);
+    expect(denied.statusCode).toBe(404);
+    expect(denied.json()).not.toHaveProperty("patientId");
+    expect(handlerRuns).toBe(1);
+
+    patientInScope = true;
+    const replay = await post("/patient-write", "patient-key", payload);
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual(first.json());
+    expect(handlerRuns).toBe(1);
+  });
+
+  it("does not persist or replay one-time bearer responses", async () => {
+    await build();
+    const first = await post("/one-time-secret", "secret-key");
+    const second = await post("/one-time-secret", "secret-key");
+    expect(first.json().token).toBe("synthetic-token-1");
+    expect(second.json().token).toBe("synthetic-token-2");
+    expect(handlerRuns).toBe(2);
   });
 
   it("an expired key claims fresh (handler runs again once) and then replays", async () => {

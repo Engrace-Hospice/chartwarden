@@ -64,6 +64,7 @@ import {
 } from "../../../bootstrap/claims-billing-gate";
 import { isPlatformClaimMdAccount, shouldRunLegacyClaimMdAckPoll } from "../claimmd-capture/config";
 import { claimMdEvidenceAccountMatches, claimMdEvidenceFor } from "../claimmd-evidence/store";
+import type { WorkerAlertPort } from "../services/alert-ports";
 import { type Claim837iSubmitDeps, renderClaimForTransport } from "../services/claim-837i-submit";
 import { reviewedClaimSourceIsStale } from "../services/claim-preview-integrity";
 import type { DdeWatchdogPort } from "../services/dde-watchdog";
@@ -236,15 +237,7 @@ export interface WorkerOutboxPort {
   publish(tx: BillingDb, input: WorkerOutboxInput): Promise<void>;
 }
 
-/** The §4.9 M36 typed-alert dispatcher (the alert rules in `@chartwarden/billing` alerts fire through M36). */
-export interface WorkerAlertPort {
-  dispatch(input: {
-    readonly alertCode: string;
-    readonly severity: string;
-    readonly organizationId: string;
-    readonly payload: Record<string, unknown>;
-  }): Promise<void>;
-}
+export type { WorkerAlertPort } from "../services/alert-ports";
 
 /** The x12-837-client sidecar (`generate-837i`/`generate-noe`/`generate-notr`/`eligibility-270`/`parse-*`). */
 export interface X12ClientPort {
