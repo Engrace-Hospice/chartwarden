@@ -15,11 +15,9 @@
 import { isIP } from "node:net";
 
 export type TlsVersion = "TLSv1.2" | "TLSv1.3";
-export type ChannelAuthMethod =
-  | "mutual_tls"
-  | "request_signature"
-  | "bearer_token"
-  | "api_key_header";
+// `mutual_tls` is deliberately absent: the guard and TransportEnforcement cannot yet declare or prove that a transport presents
+// a client certificate, so a vendor that needs it needs a contract extension first (a declared client-certificate field).
+export type ChannelAuthMethod = "request_signature" | "bearer_token" | "api_key_header";
 export type CredentialStorage = "sealed_envelope" | "secret_manager";
 /** `vendor_idempotency_key`: the vendor dedupes on our key (needs a written vendor answer). `single_attempt`: we never retry. */
 export type ReplayProtection = "vendor_idempotency_key" | "single_attempt";
@@ -49,10 +47,18 @@ export interface TransmissionSecurityProfile {
   readonly authMethod: ChannelAuthMethod | null;
   readonly credentialStorage: CredentialStorage | null;
   readonly replayProtection: ReplayProtection | null;
-  /** Minimum necessary: the exact payload field NAMES the channel may send. Empty = nothing may be sent. */
+  /**
+   * Minimum necessary: the exact payload field NAMES the channel may send. Empty = nothing may be sent. This bounds the `fields`
+   * map only: the path, headers and serialized body come from the vendor wire and are trusted to carry no PHI beyond it.
+   */
   readonly payloadFieldAllowlist: readonly string[];
-  /** The subset of the allowlist that is PHI. Non-empty needs a BAA row in compliance/vendor-agreements.yaml. */
-  readonly phiFields: readonly string[];
+  /**
+   * The allowlisted fields affirmatively cleared as NOT PHI. Every other allowlisted field is PHI, so a channel with any
+   * uncleared field needs a BAA row (`baaRegisterId`) in compliance/vendor-agreements.yaml: PHI is the default, not a claim.
+   */
+  readonly nonPhiFields: readonly string[];
+  /** The fixed operation codes (e.g. `eligibility.check`) the channel may perform; nothing else is accepted or audited. */
+  readonly allowedOperations: readonly string[];
   readonly baaRegisterId: string | null;
   readonly qualification: ChannelQualification | null;
 }
@@ -78,6 +84,7 @@ export const ChannelRefusal = {
   REPLAY_PROTECTION: "CHANNEL_REPLAY_PROTECTION",
   PAYLOAD_ALLOWLIST: "CHANNEL_PAYLOAD_ALLOWLIST",
   FIELD_NOT_ALLOWED: "CHANNEL_FIELD_NOT_ALLOWED",
+  OPERATION_NOT_ALLOWED: "CHANNEL_OPERATION_NOT_ALLOWED",
   BAA_REQUIRED: "CHANNEL_BAA_REQUIRED",
   AUDIT_UNAVAILABLE: "CHANNEL_AUDIT_UNAVAILABLE",
   INVALID_REQUEST: "CHANNEL_INVALID_REQUEST",
@@ -86,7 +93,6 @@ export type ChannelRefusalCode = (typeof ChannelRefusal)[keyof typeof ChannelRef
 
 const TLS_RANK: Readonly<Record<TlsVersion, number>> = { "TLSv1.2": 12, "TLSv1.3": 13 };
 const AUTH_METHODS: ReadonlySet<string> = new Set<ChannelAuthMethod>([
-  "mutual_tls",
   "request_signature",
   "bearer_token",
   "api_key_header",
@@ -108,6 +114,8 @@ const METADATA_HOSTS: ReadonlySet<string> = new Set([
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+/** A fixed operation code: lower-case, never a value from a record. */
+export const OPERATION_CODE = /^[a-z][a-z0-9_.-]{0,63}$/;
 
 /** An origin a vendor channel may be approved for: exactly `https://<dns name>`, nothing else. */
 export function isApprovableOrigin(origin: string | null): origin is string {
@@ -127,7 +135,20 @@ export function isApprovableOrigin(origin: string | null): origin is string {
     DNS_NAME.test(host) &&
     host !== "localhost" &&
     !host.endsWith(".localhost") &&
+    !host.endsWith(".internal") &&
+    !host.endsWith(".local") &&
     !METADATA_HOSTS.has(host)
+  );
+}
+
+/** A real calendar date (no 2026-02-31 roll-over) that is not in the future. */
+function isPastOrTodayDate(iso: string, now: Date): boolean {
+  if (!ISO_DATE.test(iso)) return false;
+  const parsed = new Date(`${iso}T00:00:00Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === iso &&
+    iso <= now.toISOString().slice(0, 10)
   );
 }
 
@@ -136,8 +157,7 @@ function isQualified(q: ChannelQualification | null): boolean {
     q !== null &&
     q.evidenceRef.trim() !== "" &&
     q.reviewedBy.trim() !== "" &&
-    ISO_DATE.test(q.reviewedOn) &&
-    !Number.isNaN(Date.parse(`${q.reviewedOn}T00:00:00Z`))
+    isPastOrTodayDate(q.reviewedOn, new Date())
   );
 }
 
@@ -155,12 +175,22 @@ function pinDecided(pin: CertificatePin | null): boolean {
 
 function allowlistValid(p: TransmissionSecurityProfile): boolean {
   const names = new Set(p.payloadFieldAllowlist);
+  const operations = new Set(p.allowedOperations);
   return (
     names.size > 0 &&
     names.size === p.payloadFieldAllowlist.length &&
     p.payloadFieldAllowlist.every((n) => FIELD_NAME.test(n)) &&
-    p.phiFields.every((n) => names.has(n))
+    p.nonPhiFields.every((n) => names.has(n)) &&
+    operations.size > 0 &&
+    operations.size === p.allowedOperations.length &&
+    p.allowedOperations.every((o) => OPERATION_CODE.test(o))
   );
+}
+
+/** The allowlisted fields that are PHI: every one not affirmatively cleared in `nonPhiFields`. */
+export function phiFieldsOf(p: TransmissionSecurityProfile): readonly string[] {
+  const cleared = new Set(p.nonPhiFields);
+  return p.payloadFieldAllowlist.filter((n) => !cleared.has(n));
 }
 
 /** The static requirements: everything the profile alone must declare. An empty list means qualified on paper. */
@@ -179,7 +209,7 @@ export function assessProfile(p: TransmissionSecurityProfile): readonly ChannelR
     out.push(ChannelRefusal.REPLAY_PROTECTION);
   }
   if (!allowlistValid(p)) out.push(ChannelRefusal.PAYLOAD_ALLOWLIST);
-  if (p.phiFields.length > 0 && (p.baaRegisterId ?? "").trim() === "") {
+  if (phiFieldsOf(p).length > 0 && (p.baaRegisterId ?? "").trim() === "") {
     out.push(ChannelRefusal.BAA_REQUIRED);
   }
   return out;
@@ -211,9 +241,11 @@ export function assessTransport(
   const out = [...assessBinding(p, configuredBaseUrl)];
   const floor = p.tlsMinVersion === null ? Number.POSITIVE_INFINITY : TLS_RANK[p.tlsMinVersion];
   const declared = enforcement?.tlsMinVersion ?? null;
+  // An undeclared, unrecognised (e.g. "TLSv1.1") or too-low version is refused: an unknown value must not compare as "fine".
   if (
     enforcement === null ||
     declared === null ||
+    !Object.hasOwn(TLS_RANK, declared) ||
     TLS_RANK[declared] < floor ||
     enforcement.verifyServerCertificate !== true
   ) {

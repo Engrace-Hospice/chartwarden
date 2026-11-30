@@ -17,6 +17,7 @@ import { resolveSafeRelativePath } from "../http/url-safety";
 import {
   ChannelRefusal,
   type ChannelRefusalCode,
+  OPERATION_CODE,
   type TransmissionSecurityProfile,
   type TransportEnforcement,
   assessTransport,
@@ -25,8 +26,17 @@ import {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 60_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
-const OPERATION = /^[a-z][a-z0-9_.-]{0,63}$/;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9:_.-]{8,128}$/;
+// A key is audited and sent to the vendor, so it must not BE a beneficiary identifier (an MBI- or SSN-shaped whole value).
+// A shape screen only: a key must never be derived from one, and the guard cannot see how the caller built it.
+const PHI_SHAPED_KEY = /^(?:[A-Za-z0-9]{4}-?[A-Za-z0-9]{3}-?[A-Za-z0-9]{4}|\d{3}-?\d{2}-?\d{4})$/;
+// A tab or newline is stripped by URL parsing and could smuggle a `..` past the traversal check.
+function hasControlCharacter(value: string): boolean {
+  return [...value].some((char) => {
+    const code = char.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+}
 
 type OutcomeResult =
   | "http_status"
@@ -34,6 +44,7 @@ type OutcomeResult =
   | "response_unreadable"
   | "response_too_large";
 type FailureCode =
+  | "CHANNEL_HTTP_STATUS"
   | "CHANNEL_TRANSPORT_ERROR"
   | "CHANNEL_RESPONSE_UNREADABLE"
   | "CHANNEL_RESPONSE_TOO_LARGE";
@@ -77,12 +88,22 @@ export interface ChannelSendRequest {
   /** A fixed operation code (`eligibility.check`), never a value from a record. */
   readonly operation: string;
   readonly organizationId: string;
-  /** Unique per logical send; recorded in the audit rows and handed to the wire for the vendor's own dedupe. */
+  /**
+   * Unique per logical send; recorded in the audit rows and handed to the wire for the vendor's own dedupe. It must NEVER be
+   * derived from a beneficiary identifier (it is audited and sent in clear to the vendor).
+   */
   readonly idempotencyKey: string;
   readonly method: "GET" | "POST";
-  /** Relative to the configured base URL (which must sit on the approved origin); no query, fragment, traversal or absolute form. */
+  /**
+   * Relative to the configured base URL (which must sit on the approved origin); no query, fragment, traversal, control
+   * character or absolute form. The path is a FIXED value from the vendor wire: the guard checks its shape, not its content,
+   * so a wire must never build it from a record (the allowlist bounds `fields` only).
+   */
   readonly path: string;
-  /** The payload by field name. Every name must be in the profile's allowlist. Values may be PHI and are never logged. */
+  /**
+   * The payload by field name (POST only: a GET carries none). Every name must be in the profile's allowlist. Values may be PHI
+   * and are never logged. `serialize` is trusted to emit exactly these fields and no others.
+   */
   readonly fields: Readonly<Record<string, string>>;
   /** The vendor wire's serialization of exactly `fields`. UNKNOWN until the vendor documents it. */
   readonly serialize: (fields: Readonly<Record<string, string>>) => string;
@@ -95,10 +116,10 @@ export interface ChannelSendRequest {
 
 export type GuardedSendResult =
   | {
-      /** An HTTP answer arrived. `bodyText` is read only for a 2xx. */
+      /** A 2xx answer arrived and its byte-bounded body was read. Any other status is `ok: false` (CHANNEL_HTTP_STATUS). */
       readonly ok: true;
       readonly status: number;
-      readonly bodyText: string | null;
+      readonly bodyText: string;
       readonly outcomeAuditWritten: boolean;
     }
   | {
@@ -107,6 +128,8 @@ export type GuardedSendResult =
       /** False for every refusal before the call: nothing left. True once the call began (it may have reached the vendor). */
       readonly mayHaveBeenSent: boolean;
       readonly refusals: readonly ChannelRefusalCode[];
+      /** The HTTP status when an answer arrived (CHANNEL_HTTP_STATUS and the body failures); its body is never read or kept. */
+      readonly httpStatus: number | null;
       readonly outcomeAuditWritten: boolean | null;
     };
 
@@ -131,7 +154,14 @@ function refuse(
   code: ChannelRefusalCode,
   refusals: readonly ChannelRefusalCode[] = [code],
 ): GuardedSendResult {
-  return { ok: false, code, mayHaveBeenSent: false, refusals, outcomeAuditWritten: null };
+  return {
+    ok: false,
+    code,
+    mayHaveBeenSent: false,
+    refusals,
+    httpStatus: null,
+    outcomeAuditWritten: null,
+  };
 }
 
 /** Builds the channel. Building it sends nothing; the contract is re-assessed on every `send`. */
@@ -142,9 +172,12 @@ export function createGuardedChannel(deps: GuardedChannelDeps): GuardedChannel {
   function malformed(req: ChannelSendRequest, url: URL | null): boolean {
     return (
       url === null ||
-      !OPERATION.test(req.operation) ||
+      hasControlCharacter(req.path) ||
+      !OPERATION_CODE.test(req.operation) ||
       !IDEMPOTENCY_KEY.test(req.idempotencyKey) ||
-      req.organizationId.trim() === ""
+      PHI_SHAPED_KEY.test(req.idempotencyKey) ||
+      req.organizationId.trim() === "" ||
+      (req.method === "GET" && Object.keys(req.fields).length > 0)
     );
   }
 
@@ -156,9 +189,13 @@ export function createGuardedChannel(deps: GuardedChannelDeps): GuardedChannel {
     // The contract passed, so the configured base URL is https on exactly the approved origin; the path resolves under it.
     const url = resolveSafeRelativePath(new URL(deps.configuredBaseUrl), req.path);
     if (malformed(req, url) || url === null) return refuse(ChannelRefusal.INVALID_REQUEST);
+    if (!profile.allowedOperations.includes(req.operation)) {
+      return refuse(ChannelRefusal.OPERATION_NOT_ALLOWED);
+    }
     const fieldNames = Object.keys(req.fields);
     const allowed = new Set(profile.payloadFieldAllowlist);
-    if (fieldNames.length === 0 || fieldNames.some((name) => !allowed.has(name))) {
+    const noFieldsOk = req.method === "GET"; // a GET carries none (malformed() refused any)
+    if ((fieldNames.length === 0 && !noFieldsOk) || fieldNames.some((name) => !allowed.has(name))) {
       return refuse(ChannelRefusal.FIELD_NOT_ALLOWED);
     }
     if (credentials === null) return refuse(ChannelRefusal.CREDENTIAL_UNAVAILABLE);
@@ -170,7 +207,10 @@ export function createGuardedChannel(deps: GuardedChannelDeps): GuardedChannel {
     } catch {
       return refuse(ChannelRefusal.CREDENTIAL_UNAVAILABLE);
     }
-    if (credential === "") return refuse(ChannelRefusal.CREDENTIAL_UNAVAILABLE);
+    // Trust the value, not the type: a JS caller or a loose source can return undefined, which would go out as "Bearer undefined".
+    if (typeof credential !== "string" || credential === "") {
+      return refuse(ChannelRefusal.CREDENTIAL_UNAVAILABLE);
+    }
 
     const base = {
       channelId: profile.channelId,
@@ -203,13 +243,14 @@ export function createGuardedChannel(deps: GuardedChannelDeps): GuardedChannel {
     };
     const failed = async (
       code: FailureCode,
-      result: Exclude<OutcomeResult, "http_status">,
+      result: OutcomeResult,
       httpStatus: number | null,
     ): Promise<GuardedSendResult> => ({
       ok: false,
       code,
       mayHaveBeenSent: true,
       refusals: [],
+      httpStatus,
       outcomeAuditWritten: await recordOutcome(result, httpStatus),
     });
 
@@ -229,12 +270,7 @@ export function createGuardedChannel(deps: GuardedChannelDeps): GuardedChannel {
     const { status } = response;
     if (status < 200 || status > 299) {
       await response.body?.cancel().catch(() => undefined);
-      return {
-        ok: true,
-        status,
-        bodyText: null,
-        outcomeAuditWritten: await recordOutcome("http_status", status),
-      };
+      return failed("CHANNEL_HTTP_STATUS", "http_status", status);
     }
     const body = await readBoundedResponseText(response, MAX_RESPONSE_BYTES);
     if (!body.ok) {

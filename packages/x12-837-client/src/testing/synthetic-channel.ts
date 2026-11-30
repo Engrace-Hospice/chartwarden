@@ -30,7 +30,8 @@ export function syntheticQualifiedProfile(
     credentialStorage: "sealed_envelope",
     replayProtection: "vendor_idempotency_key",
     payloadFieldAllowlist: ["subjectId", "serviceDate"],
-    phiFields: ["subjectId"],
+    nonPhiFields: ["serviceDate"],
+    allowedOperations: ["synthetic.check"],
     baaRegisterId: "synthetic-vendor",
     qualification: {
       evidenceRef: "synthetic-evidence-record",

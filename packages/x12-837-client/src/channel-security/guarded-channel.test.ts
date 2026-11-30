@@ -120,12 +120,35 @@ describe("a send that meets the contract", () => {
     expect(r.client.requests).toHaveLength(1);
   });
 
-  it("does not read the body of a failure and still audits the status", async () => {
-    const r = rig([{ status: 500, body: `echo ${SYNTHETIC_PHI_VALUE}` }]);
-    const result = await createGuardedChannel(r.deps).send(syntheticRequest());
+  it.each([401, 403, 409, 500])(
+    "a %i answer is a failure (never ok), its body is never read, and the status is audited",
+    async (status) => {
+      const r = rig([{ status, body: `echo ${SYNTHETIC_PHI_VALUE}` }]);
+      const result = await createGuardedChannel(r.deps).send(syntheticRequest());
 
-    expect(result).toEqual({ ok: true, status: 500, bodyText: null, outcomeAuditWritten: true });
-    expect(r.events[1]).toMatchObject({ phase: "outcome", httpStatus: 500 });
+      expect(result).toEqual({
+        ok: false,
+        code: "CHANNEL_HTTP_STATUS",
+        mayHaveBeenSent: true,
+        refusals: [],
+        httpStatus: status,
+        outcomeAuditWritten: true,
+      });
+      expect(JSON.stringify([result, r.events])).not.toContain(SYNTHETIC_PHI_VALUE);
+      expect(r.events[1]).toMatchObject({ phase: "outcome", httpStatus: status });
+    },
+  );
+
+  it("a GET carries no body and no fields", async () => {
+    const r = rig([{ status: 200, body: "ok" }]);
+    const result = await createGuardedChannel(r.deps).send(
+      syntheticRequest({ method: "GET", fields: {}, path: "v1/status" }),
+    );
+
+    expect(result).toMatchObject({ ok: true, status: 200 });
+    expect(r.client.requests[0]?.method).toBe("GET");
+    expect(r.client.requests[0]?.body).toBeUndefined();
+    expect(r.events[0]).toMatchObject({ phase: "intent", fieldNames: [] });
   });
 });
 
@@ -219,7 +242,56 @@ describe("nothing is sent by default and every missing prerequisite refuses befo
       {},
       ChannelRefusal.CREDENTIAL_UNAVAILABLE,
     ],
+    [
+      "a credential source that returns a non-string",
+      () => ({ credentials: credentialsOf(() => Promise.resolve(undefined as unknown as string)) }),
+      {},
+      ChannelRefusal.CREDENTIAL_UNAVAILABLE,
+    ],
+    [
+      "a transport that declares an unrecognised TLS version",
+      (r) => ({
+        transport: {
+          ...r.deps.transport,
+          enforcement: conformingEnforcement({
+            tlsMinVersion: "TLSv1.1" as unknown as TransmissionSecurityProfile["tlsMinVersion"],
+          }),
+        },
+      }),
+      {},
+      ChannelRefusal.TLS_NOT_ENFORCED,
+    ],
     ["no audit sink", () => ({ audit: null }), {}, ChannelRefusal.AUDIT_UNAVAILABLE],
+    [
+      "an operation the profile does not declare",
+      () => ({}),
+      { operation: "other.operation" },
+      ChannelRefusal.OPERATION_NOT_ALLOWED,
+    ],
+    [
+      "a GET that carries fields (they would be audited but never sent)",
+      () => ({}),
+      { method: "GET" },
+      ChannelRefusal.INVALID_REQUEST,
+    ],
+    [
+      "a path with a tab that hides a traversal from the URL parser",
+      () => ({}),
+      { path: "v1/\t../admin" },
+      ChannelRefusal.INVALID_REQUEST,
+    ],
+    [
+      "an idempotency key that is an MBI-shaped value",
+      () => ({}),
+      { idempotencyKey: SYNTHETIC_PHI_VALUE },
+      ChannelRefusal.INVALID_REQUEST,
+    ],
+    [
+      "an idempotency key that is an SSN-shaped value",
+      () => ({}),
+      { idempotencyKey: "900-12-3456" },
+      ChannelRefusal.INVALID_REQUEST,
+    ],
     [
       "a payload field outside the allowlist",
       () => ({}),
@@ -322,6 +394,7 @@ describe("failures after the call began", () => {
       code: "CHANNEL_TRANSPORT_ERROR",
       mayHaveBeenSent: true,
       refusals: [],
+      httpStatus: null,
       outcomeAuditWritten: true,
     });
     expect(JSON.stringify([result, r.events])).not.toContain(SYNTHETIC_PHI_VALUE);

@@ -12,6 +12,7 @@ import {
   assessProfile,
   assessTransport,
   isApprovableOrigin,
+  phiFieldsOf,
 } from "./contract";
 
 const profile = (o: Partial<TransmissionSecurityProfile> = {}) => syntheticQualifiedProfile(o);
@@ -28,7 +29,8 @@ describe("a channel with nothing declared is refused for every requirement", () 
       credentialStorage: null,
       replayProtection: null,
       payloadFieldAllowlist: [],
-      phiFields: [],
+      nonPhiFields: [],
+      allowedOperations: [],
       baaRegisterId: null,
       qualification: null,
     };
@@ -63,6 +65,32 @@ describe("each requirement refuses on its own", () => {
       "a qualification with a malformed date",
       { qualification: { evidenceRef: "e", reviewedOn: "01/02/2026", reviewedBy: "role" } },
       ChannelRefusal.NOT_QUALIFIED,
+    ],
+    [
+      "a qualification dated on a day that does not exist",
+      { qualification: { evidenceRef: "e", reviewedOn: "2026-02-31", reviewedBy: "role" } },
+      ChannelRefusal.NOT_QUALIFIED,
+    ],
+    [
+      "a qualification dated in the future",
+      { qualification: { evidenceRef: "e", reviewedOn: "2099-01-01", reviewedBy: "role" } },
+      ChannelRefusal.NOT_QUALIFIED,
+    ],
+    [
+      "mutual TLS (not yet representable: the transport cannot declare a client certificate)",
+      { authMethod: "mutual_tls" as unknown as TransmissionSecurityProfile["authMethod"] },
+      ChannelRefusal.AUTH_METHOD,
+    ],
+    ["no declared operations", { allowedOperations: [] }, ChannelRefusal.PAYLOAD_ALLOWLIST],
+    [
+      "an operation that is not a fixed code",
+      { allowedOperations: ["Check Eligibility"] },
+      ChannelRefusal.PAYLOAD_ALLOWLIST,
+    ],
+    [
+      "a duplicate operation",
+      { allowedOperations: ["synthetic.check", "synthetic.check"] },
+      ChannelRefusal.PAYLOAD_ALLOWLIST,
     ],
     ["no approved origin", { approvedOrigin: null }, ChannelRefusal.ORIGIN_NOT_APPROVED],
     ["TLS floor unknown", { tlsMinVersion: null }, ChannelRefusal.TLS_FLOOR],
@@ -110,19 +138,27 @@ describe("each requirement refuses on its own", () => {
       ChannelRefusal.PAYLOAD_ALLOWLIST,
     ],
     [
-      "a PHI field outside the allowlist",
-      { phiFields: ["somethingElse"] },
+      "a cleared non-PHI field that is not in the allowlist",
+      { nonPhiFields: ["somethingElse"] },
       ChannelRefusal.PAYLOAD_ALLOWLIST,
     ],
     ["PHI without a BAA row", { baaRegisterId: null }, ChannelRefusal.BAA_REQUIRED],
+    [
+      "an uncleared field (PHI is the default) without a BAA row",
+      { nonPhiFields: [], baaRegisterId: null },
+      ChannelRefusal.BAA_REQUIRED,
+    ],
   ];
 
   it.each(cases)("%s", (_name, override, code) => {
     expect(assessProfile(profile(override))).toContain(code);
   });
 
-  it("does not demand a BAA row when no field is PHI", () => {
-    expect(assessProfile(profile({ phiFields: [], baaRegisterId: null }))).toEqual([]);
+  it("does not demand a BAA row only when EVERY allowlisted field is affirmatively cleared as non-PHI", () => {
+    const cleared = profile({ nonPhiFields: ["subjectId", "serviceDate"], baaRegisterId: null });
+    expect(phiFieldsOf(cleared)).toEqual([]);
+    expect(assessProfile(cleared)).toEqual([]);
+    expect(phiFieldsOf(profile())).toEqual(["subjectId"]);
   });
 
   it("accepts TLS 1.2 only with a recorded exception", () => {
@@ -144,6 +180,11 @@ describe("the approved origin is exact, https and a DNS name", () => {
     "https://localhost",
     "https://api.localhost",
     "https://metadata.google.internal",
+    "https://vendor.internal",
+    "https://vendor.local",
+    "https://fake-vendor.invalid.",
+    "https://FAKE-VENDOR.invalid",
+    "https://fake-vendor.invalid:443",
     "https://singlelabel",
     "ftp://fake-vendor.invalid",
     "not a url",
@@ -191,6 +232,12 @@ describe("the transport must declare the TLS floor and certificate verification 
   it.each([
     ["TLS 1.2 against a 1.3 floor", conformingEnforcement({ tlsMinVersion: "TLSv1.2" })],
     ["no declared floor", conformingEnforcement({ tlsMinVersion: null })],
+    [
+      "an unrecognised declared version (must not compare as fine)",
+      conformingEnforcement({
+        tlsMinVersion: "TLSv1.1" as unknown as TransmissionSecurityProfile["tlsMinVersion"],
+      }),
+    ],
     ["certificate verification off", conformingEnforcement({ verifyServerCertificate: false })],
   ])("refuses %s", (_name, enforcement) => {
     expect(assessTransport(profile(), SYNTHETIC_ORIGIN, enforcement)).toEqual([

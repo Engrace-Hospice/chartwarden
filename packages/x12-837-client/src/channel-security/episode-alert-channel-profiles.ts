@@ -4,7 +4,7 @@
 // knows no endpoint, no origin, no authentication scheme, no payload field and no protocol, and nothing here is the vendor's
 // interface. `null` means "the vendor's answer has not been received"; the contract (./contract) refuses every `null`, so
 // both channels are unqualified and the adapters cannot bind or send (the only values that are not `null` are our own
-// register id and the empty allowlist). The facts to ask for, and the profile field each answer fills, are in
+// register id and the empty lists). The facts to ask for, and the profile field each answer fills, are in
 // docs/runbooks/episode-alert-transmission-security-assessment.md.
 //
 // To qualify a channel (one change, reviewed by a person; an agent never sets `qualification`):
@@ -29,7 +29,8 @@ function unqualifiedChannel(channelId: string): TransmissionSecurityProfile {
     credentialStorage: null,
     replayProtection: null,
     payloadFieldAllowlist: Object.freeze([]),
-    phiFields: Object.freeze([]),
+    nonPhiFields: Object.freeze([]),
+    allowedOperations: Object.freeze([]),
     baaRegisterId: EPISODE_ALERT_BAA_REGISTER_ID,
     qualification: null,
   });

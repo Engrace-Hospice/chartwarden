@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { assessProfile } from "./contract";
+import { syntheticQualifiedProfile } from "../testing/synthetic-channel";
+import { type TransmissionSecurityProfile, assessProfile, phiFieldsOf } from "./contract";
 import {
   EPISODE_ALERT_DDE_CHANNEL,
   EPISODE_ALERT_ELIGIBILITY_CHANNEL,
@@ -18,7 +19,23 @@ function agreementStatus(rowId: string): string | null {
   return block?.match(/agreement: \{ kind: baa, status: ([a-z-]+)/)?.[1] ?? null;
 }
 
-describe("a channel profile that sends PHI is tied to a BAA row in the vendor-agreement register", () => {
+/** A channel may be qualified only if every field not cleared as non-PHI has an executed BAA behind its register row. */
+function baaSatisfied(channel: TransmissionSecurityProfile, status: string | null): boolean {
+  return phiFieldsOf(channel).length === 0 || status === "signed";
+}
+
+describe("a channel profile that may send PHI is tied to a BAA row in the vendor-agreement register", () => {
+  it("the rule can fail: a qualified synthetic profile with a pending row is refused", () => {
+    const synthetic = syntheticQualifiedProfile();
+    expect(assessProfile(synthetic)).toEqual([]);
+    expect(baaSatisfied(synthetic, "pending")).toBe(false);
+    expect(baaSatisfied(synthetic, null)).toBe(false);
+    expect(baaSatisfied(synthetic, "signed")).toBe(true);
+    expect(
+      baaSatisfied(syntheticQualifiedProfile({ nonPhiFields: ["subjectId", "serviceDate"] }), null),
+    ).toBe(true);
+  });
+
   it.each([EPISODE_ALERT_ELIGIBILITY_CHANNEL, EPISODE_ALERT_DDE_CHANNEL])(
     "$channelId names a register row that exists",
     (channel) => {
@@ -31,9 +48,9 @@ describe("a channel profile that sends PHI is tied to a BAA row in the vendor-ag
     "$channelId is qualified only if its BAA row reads signed (a person confirms that)",
     (channel) => {
       const qualified = assessProfile(channel).length === 0;
-      const status = agreementStatus(channel.baaRegisterId ?? "");
-      if (qualified && channel.phiFields.length > 0) expect(status).toBe("signed");
-      expect(qualified).toBe(false); // tripwire: see episode-alert-channel-profiles.test.ts
+      expect(
+        !qualified || baaSatisfied(channel, agreementStatus(channel.baaRegisterId ?? "")),
+      ).toBe(true);
     },
   );
 

@@ -32,9 +32,28 @@ describe("the Episode Alert channels are unqualified: every vendor fact is unkno
     expect(channel.credentialStorage).toBeNull();
     expect(channel.replayProtection).toBeNull();
     expect(channel.payloadFieldAllowlist).toEqual([]);
-    expect(channel.phiFields).toEqual([]);
+    expect(channel.nonPhiFields).toEqual([]);
+    expect(channel.allowedOperations).toEqual([]);
     expect(channel.qualification).toBeNull();
   });
+
+  // The profile only DECLARES security facts; the adapters' send paths do not yet run through createGuardedChannel (their wire is
+  // unknown). So a profile qualified without that adoption would let an adapter send on plain fetch with no TLS declaration,
+  // no allowlist and no audit row. This fails the moment that happens; today it passes because both profiles are unqualified.
+  it.each([
+    {
+      channel: EPISODE_ALERT_ELIGIBILITY_CHANNEL,
+      adapterPath: "../clearinghouse/episode-alert-transport.ts",
+    },
+    { channel: EPISODE_ALERT_DDE_CHANNEL, adapterPath: "../dde/episode-alert-dde-provider.ts" },
+  ])(
+    "$channel.channelId: a qualified profile requires its adapter to send through createGuardedChannel",
+    ({ channel, adapterPath }) => {
+      if (assessProfile(channel).length > 0) return; // unqualified: nothing can bind or send
+      const source = readFileSync(new URL(adapterPath, import.meta.url), "utf8");
+      expect(source).toContain("createGuardedChannel");
+    },
+  );
 
   it.each(CHANNELS)(
     "$channelId is refused by the contract and cannot be bound anywhere",
