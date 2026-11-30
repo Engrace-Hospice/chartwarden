@@ -23,6 +23,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { createDbAuditChainReader } from "@chartwarden/audit";
 import {
   createInMemoryEffectivePermissionStore,
   registerAbacRegistry,
@@ -33,12 +34,17 @@ import {
 } from "@chartwarden/auth";
 import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
+import { M5_AUDIT_DENYLIST } from "@chartwarden/types";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { mountAuditRoutes } from "../src/modules/04-audit/index";
+import {
+  runIntegritySampleForOrg,
+  runSealPartitionsForOrg,
+} from "../src/modules/04-audit/jobs/audit-integrity-job";
 import { registerPatientSeams } from "../src/modules/05-patient/index";
 import {
   patientAdmissionIdentitiesInTx,
@@ -75,6 +81,34 @@ const PROBE_EVENT = "ac06.probe.touched";
 const CENSUS_EVENT = "admission.list_viewed";
 const ELEVATED_EVENT = "audit.elevated_access";
 
+/** The migration that rewrites `audit_phi_write_patient()` (CW-AC-06 follow-up), and the marker `audit_scrub` writes. */
+const PATIENT_SCRUB_MIGRATION = "1592_m5_patient_audit_image_demographics_scrub.sql";
+const PATIENT_FUNCTION = "audit_phi_write_patient";
+const SCRUB_MARKER = "<changed>";
+
+type AuditCatalog = {
+  functions: Array<{ name: string; def: string; owner: string; definer: boolean; config: string }>;
+  triggers: Array<{ table: string; name: string; def: string }>;
+};
+
+/** Every audit function (body hash, owner, SECURITY DEFINER, search_path) and every audit trigger definition. */
+async function auditCatalog(client: Client): Promise<AuditCatalog> {
+  const functions = await client.query(
+    `SELECT p.proname AS name, md5(pg_get_functiondef(p.oid)) AS def, pg_get_userbyid(p.proowner) AS owner,
+            p.prosecdef AS definer, coalesce(p.proconfig::text, '') AS config
+       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.prokind = 'f' AND p.proname LIKE '%audit%'
+      ORDER BY p.proname`,
+  );
+  const triggers = await client.query(
+    `SELECT c.relname AS "table", t.tgname AS name, pg_get_triggerdef(t.oid) AS def
+       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE NOT t.tgisinternal AND t.tgname LIKE '%audit%'
+      ORDER BY c.relname, t.tgname`,
+  );
+  return { functions: functions.rows, triggers: triggers.rows };
+}
+
 /** The whole-year ages the seeded dates of birth encode. */
 const AGE_A1 = 83; // the birthday passed 100 days ago
 const AGE_A2 = 71; // the 72nd birthday is a week away: still 71, never rounded up
@@ -96,6 +130,8 @@ describe.skipIf(!DB_URL)(
     let admin: Client;
     let handle: ReturnType<typeof createDbClient>;
     let app: FastifyInstance;
+    let catalogBefore: AuditCatalog | undefined;
+    let catalogAfter: AuditCatalog | undefined;
     const patientOf: Record<string, string> = {};
     const dobOf: Record<string, string> = {};
     const eventOf: Record<string, string> = {};
@@ -212,8 +248,12 @@ describe.skipIf(!DB_URL)(
       await dropLiveRoles(admin);
       for (const f of readdirSync(MIGRATIONS_DIR)
         .filter((x) => x.endsWith(".sql"))
-        .sort())
+        .sort()) {
+        // The patient scrub migration is the one under test: snapshot every audit function and trigger around it.
+        if (f === PATIENT_SCRUB_MIGRATION) catalogBefore = await auditCatalog(admin);
         await admin.query(readFileSync(join(MIGRATIONS_DIR, f), "utf8"));
+        if (f === PATIENT_SCRUB_MIGRATION) catalogAfter = await auditCatalog(admin);
+      }
 
       await admin.query(
         "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,'ac06-a','A','A'),($2,'ac06-b','B','B')",
@@ -596,55 +636,6 @@ describe.skipIf(!DB_URL)(
           expect(res.body).not.toContain(leaked);
       });
 
-      it("MINIMUM-NECESSARY: a patient write's before/after image never returns the date of birth, in the list or by id", async () => {
-        // The patient write-audit trigger's raw image holds the date of birth at rest: it is there to be hidden.
-        const raw = await admin.query(
-          `SELECT id::text AS id, after->>'dob' AS dob, after->>'mrn' AS mrn FROM audit_event
-            WHERE organization_id = $1 AND resource_kind = 'patient' AND event_type = 'patient.insert' AND resource_id = $2`,
-          [ORG_A, patientOf.A1],
-        );
-        expect(raw.rows).toHaveLength(1);
-        expect(raw.rows[0].dob).toBe(dobOf.A1);
-        // The gap on the register row: the MRN is in the image at rest too, and the denylist does not censor it.
-        expect(raw.rows[0].mrn).toBe("MRN-AC06-A1");
-
-        const list = await get(
-          "/api/v1/audit/events?resourceKind=patient&eventType=patient.insert",
-          U_ORG_WIDE_A,
-        );
-        expect(list.statusCode).toBe(200);
-        const items = list.json().items as Array<{
-          id: string;
-          after: Record<string, unknown> | null;
-        }>;
-        expect(items.map((i) => i.id)).toContain(raw.rows[0].id);
-        for (const key of ["A1", "A2"]) expect(list.body).not.toContain(dobOf[key] as string);
-        expect(items.find((i) => i.id === raw.rows[0].id)?.after?.dob).toBe("[REDACTED]");
-
-        const detail = await get(`/api/v1/audit/events/${raw.rows[0].id}`, U_ORG_WIDE_A);
-        expect(detail.statusCode).toBe(200);
-        expect(detail.body).not.toContain(dobOf.A1 as string);
-        expect(detail.json().after.dob).toBe("[REDACTED]");
-
-        // An update carries the image on BOTH sides (the trigger writes the old and the new row).
-        await admin.query("UPDATE patient SET updated_at = now() WHERE id = $1", [patientOf.A1]);
-        const updates = await get(
-          "/api/v1/audit/events?resourceKind=patient&eventType=patient.update",
-          U_ORG_WIDE_A,
-        );
-        expect(updates.statusCode).toBe(200);
-        const changed = (
-          updates.json().items as Array<{
-            resourceId: string;
-            before: Record<string, unknown> | null;
-            after: Record<string, unknown> | null;
-          }>
-        ).find((i) => i.resourceId === patientOf.A1);
-        expect(changed?.before?.dob).toBe("[REDACTED]");
-        expect(changed?.after?.dob).toBe("[REDACTED]");
-        expect(updates.body).not.toContain(dobOf.A1 as string);
-      });
-
       it("ISOLATION: the other tenant's log names its own members and withholds A-only actors, in both directions", async () => {
         const res = await auditSearch(U_ORG_WIDE_B, { org: ORG_B });
         expect(res.statusCode).toBe(200);
@@ -703,6 +694,453 @@ describe.skipIf(!DB_URL)(
         expect(rows[0]?.context.query).toBe("GET /api/v1/audit/events");
         // The meta-event is in the reader's tenant only.
         expect(await auditRows(ORG_B, ELEVATED_EVENT)).toHaveLength(0);
+      });
+    });
+
+    describe("patient write-audit image — identifying columns scrubbed at write time (migration 1592)", () => {
+      // Synthetic values, each distinctive enough to be searched for as text anywhere in an audit row.
+      const NEW = {
+        mrn: "MRN-AC06-SCRUB1",
+        first: "Scrubfirst",
+        middle: "Scrubmid",
+        last: "Scrublast",
+        suffix: "SCRUBSFX",
+        dob: "1944-03-05",
+        gender: "GI-SCRUB-1",
+        orientation: "SO-SCRUB-1",
+        pronouns: "PR-SCRUB-1",
+        marital: "MS-SCRUB-1",
+        race: "RACE-SCRUB-1",
+        ethnicity: "ETH-SCRUB-1",
+      } as const;
+      const UPDATED_DOB = "1944-03-06";
+      const UPDATED_MARITAL = "MS-SCRUB-2";
+      const DECEASED_ON = "2026-11-20";
+      const SENSITIVE_UPDATE = { gender: "GI-SCRUB-2", race: "RACE-SCRUB-2" } as const;
+      const LEGACY = { mrn: "MRN-AC06-LEGACY1", dob: "1931-07-08", race: "RACE-LEGACY-1" } as const;
+      /** Every value written for the new patient, as text: none may appear in any audit row. */
+      const RAW_VALUES = [
+        ...Object.values(NEW),
+        ...Object.values(SENSITIVE_UPDATE),
+        UPDATED_DOB,
+        UPDATED_MARITAL,
+        DECEASED_ON,
+      ] as string[];
+      const SCRUBBED_COLUMNS: readonly string[] = M5_AUDIT_DENYLIST.patient;
+      /** The sensitive-category columns: a change to one is reported as the single token, never by column name. */
+      const SENSITIVE_COLUMNS = [
+        "gender_identity_code",
+        "sexual_orientation_code",
+        "pronouns_code",
+        "marital_status_code",
+        "race_codes",
+        "ethnicity_codes",
+      ] as const;
+      const SENSITIVE_TOKEN = "sensitive_demographics";
+
+      let patientId: string;
+      let throwawayId: string;
+      let legacyPatientId: string;
+      let legacyEventId: string;
+      let nonScrubbedUpdateRef: string;
+
+      type ImageRow = {
+        id: string;
+        org: string;
+        actor: string | null;
+        event_type: string;
+        before: Record<string, unknown> | null;
+        after: Record<string, unknown> | null;
+        context: Record<string, unknown>;
+      };
+      const imageRows = async (id: string): Promise<ImageRow[]> =>
+        (
+          await admin.query(
+            `SELECT id::text AS id, organization_id::text AS org, actor_user_id::text AS actor, event_type,
+                    before, after, context
+               FROM audit_event WHERE resource_kind = 'patient' AND resource_id = $1 ORDER BY created_at, id`,
+            [id],
+          )
+        ).rows;
+      const textOf = (row: ImageRow) => JSON.stringify([row.before, row.after, row.context]);
+      type AppTx = Parameters<Parameters<typeof handle.db.transaction>[0]>[0];
+      const asApp = <T>(org: string, userId: string, fn: (tx: AppTx) => Promise<T>): Promise<T> =>
+        withOrgContext(handle.db, { organizationId: org, userId }, fn);
+
+      beforeAll(async () => {
+        // A patient written through the real app role in tenant A: insert, then an update that moves two named scrubbed
+        // columns and one sensitive-category column, then one that moves only sensitive-category columns, then one that
+        // moves only a column that is not scrubbed.
+        const inserted = await asApp(ORG_A, U_ORG_WIDE_A, async (tx) => {
+          const res = (await tx.execute(
+            sql`INSERT INTO patient (organization_id, mrn, legal_first_name, legal_middle_name, legal_last_name,
+                  legal_name_suffix, dob, sex_assigned_at_birth, gender_identity_code, sexual_orientation_code,
+                  pronouns_code, marital_status_code, race_codes, ethnicity_codes, status)
+                VALUES (${ORG_A}::uuid, ${NEW.mrn}, ${NEW.first}, ${NEW.middle}, ${NEW.last}, ${NEW.suffix},
+                  ${NEW.dob}::date, 'F', ${NEW.gender}, ${NEW.orientation}, ${NEW.pronouns}, ${NEW.marital},
+                  ARRAY[${NEW.race}]::text[], ARRAY[${NEW.ethnicity}]::text[], 'active') RETURNING id`,
+          )) as unknown as { rows: Array<{ id: string }> };
+          return res.rows[0]?.id as string;
+        });
+        patientId = inserted;
+        await asApp(ORG_A, U_ORG_WIDE_A, (tx) =>
+          tx.execute(
+            sql`UPDATE patient SET dob = ${UPDATED_DOB}::date, marital_status_code = ${UPDATED_MARITAL},
+                  deceased_date = ${DECEASED_ON}::date WHERE id = ${patientId}::uuid`,
+          ),
+        );
+        await asApp(ORG_A, U_ORG_WIDE_A, (tx) =>
+          tx.execute(
+            sql`UPDATE patient SET gender_identity_code = ${SENSITIVE_UPDATE.gender},
+                  race_codes = ARRAY[${SENSITIVE_UPDATE.race}]::text[] WHERE id = ${patientId}::uuid`,
+          ),
+        );
+        nonScrubbedUpdateRef = "c0000000-0000-4000-8000-0000000ac0cc";
+        await asApp(ORG_A, U_ORG_WIDE_A, (tx) =>
+          tx.execute(
+            sql`UPDATE patient SET npp_acknowledgment_doc_ref = ${nonScrubbedUpdateRef}::uuid
+                 WHERE id = ${patientId}::uuid`,
+          ),
+        );
+
+        // A throwaway patient inserted and deleted (the app role has no DELETE; the trigger covers every role).
+        throwawayId = (
+          await admin.query(
+            `INSERT INTO patient (organization_id, mrn, legal_first_name, legal_last_name, dob, sex_assigned_at_birth)
+             VALUES ($1,'MRN-AC06-GONE1','Gonefirst','Gonelast','1950-05-05','M') RETURNING id::text AS id`,
+            [ORG_A],
+          )
+        ).rows[0].id;
+        await admin.query("DELETE FROM patient WHERE id = $1", [throwawayId]);
+
+        // A pre-1592 row: what the OLD trigger wrote for a patient update (the three legal names scrubbed, every other
+        // column raw). It is written as the superuser, because the app role cannot touch audit_event by design.
+        legacyPatientId = (
+          await admin.query(
+            `INSERT INTO patient (organization_id, mrn, legal_first_name, legal_last_name, dob, sex_assigned_at_birth,
+                                  race_codes, legal_name_suffix, status)
+             VALUES ($1,$2,'Legacyfirst','Legacylast',$3,'F',ARRAY[$4]::text[],'LEGSFX','active') RETURNING id::text AS id`,
+            [ORG_A, LEGACY.mrn, LEGACY.dob, LEGACY.race],
+          )
+        ).rows[0].id;
+        const oldImage = (
+          await admin.query(
+            `SELECT audit_scrub(to_jsonb(p), ARRAY['legal_first_name','legal_middle_name','legal_last_name'])::text AS img
+               FROM patient p WHERE p.id = $1`,
+            [legacyPatientId],
+          )
+        ).rows[0].img as string;
+        legacyEventId = (
+          await admin.query(
+            `INSERT INTO audit_event (organization_id, actor_user_id, actor_kind, event_type, resource_kind,
+               resource_id, outcome, severity, before, after, context, correlation_id, retention_class)
+             VALUES ($1,NULL,'system','patient.update','patient',$2,'success','info',$3::jsonb,$3::jsonb,
+               '{}'::jsonb,'corr-ac06-legacy','compliance') RETURNING id::text AS id`,
+            [ORG_A, legacyPatientId, oldImage],
+          )
+        ).rows[0].id;
+      }, 120_000);
+
+      it("AT REST: an insert through the app role writes an image with no identifying value, and every scrubbed column is the marker", async () => {
+        const [insert] = (await imageRows(patientId)).filter(
+          (r) => r.event_type === "patient.insert",
+        );
+        expect(insert).toBeDefined();
+        expect(insert?.org).toBe(ORG_A);
+        expect(insert?.actor).toBe(U_ORG_WIDE_A);
+        expect(insert?.before).toBeNull();
+        for (const column of SCRUBBED_COLUMNS)
+          expect(insert?.after?.[column], `after.${column}`).toBe(SCRUB_MARKER);
+        // Non-identifying columns stay readable: the image still says which patient, which tenant, what state.
+        expect(insert?.after).toMatchObject({
+          id: patientId,
+          organization_id: ORG_A,
+          status: "active",
+        });
+        const text = textOf(insert as ImageRow);
+        for (const value of RAW_VALUES) expect(text).not.toContain(value);
+        // An insert has no old row to compare: no changed-column list.
+        expect(insert?.context.changed_scrubbed_columns).toBeUndefined();
+      });
+
+      it("AT REST: an update scrubs both images and records, by name only, which scrubbed columns changed", async () => {
+        const updates = (await imageRows(patientId)).filter(
+          (r) => r.event_type === "patient.update",
+        );
+        expect(updates).toHaveLength(3);
+        const [identifying, sensitiveOnly, plain] = updates as [ImageRow, ImageRow, ImageRow];
+        for (const row of updates)
+          for (const column of SCRUBBED_COLUMNS) {
+            expect(row.before?.[column], `before.${column}`).toBe(SCRUB_MARKER);
+            expect(row.after?.[column], `after.${column}`).toBe(SCRUB_MARKER);
+          }
+        // What moved, sorted, never a value and never a hash: the identity-integrity columns by name; a change to any
+        // sensitive-category column (marital status here) is the single token, whichever columns they were.
+        expect(identifying.context.changed_scrubbed_columns).toEqual([
+          "deceased_date",
+          "dob",
+          SENSITIVE_TOKEN,
+        ]);
+        expect(sensitiveOnly.context.changed_scrubbed_columns).toEqual([SENSITIVE_TOKEN]);
+        expect(plain.context.changed_scrubbed_columns).toEqual([]);
+        // The log never tells an audit reader WHICH sensitive attribute changed: no such column name is in any context.
+        for (const row of updates)
+          for (const column of SENSITIVE_COLUMNS)
+            expect(JSON.stringify(row.context), column).not.toContain(column);
+        // The columns that are not scrubbed keep their diff: the last update moved only the document reference.
+        expect(plain.before?.npp_acknowledgment_doc_ref).toBeNull();
+        expect(plain.after?.npp_acknowledgment_doc_ref).toBe(nonScrubbedUpdateRef);
+        // The existing context keys are intact.
+        expect(identifying.context).toHaveProperty("provider_entity_id");
+        expect(identifying.context).toHaveProperty("location_id");
+        for (const row of updates) {
+          expect(row.org).toBe(ORG_A);
+          expect(row.actor).toBe(U_ORG_WIDE_A);
+          for (const value of RAW_VALUES) expect(textOf(row)).not.toContain(value);
+        }
+      });
+
+      it("AT REST: a delete writes the old image scrubbed and no new one", async () => {
+        const rows = await imageRows(throwawayId);
+        expect(rows.map((r) => r.event_type)).toEqual(["patient.insert", "patient.delete"]);
+        const [, removed] = rows as [ImageRow, ImageRow];
+        expect(removed.after).toBeNull();
+        for (const column of SCRUBBED_COLUMNS)
+          expect(removed.before?.[column], `before.${column}`).toBe(SCRUB_MARKER);
+        expect(removed.before).toMatchObject({ id: throwawayId, organization_id: ORG_A });
+        for (const row of rows)
+          for (const value of ["MRN-AC06-GONE1", "Gonefirst", "Gonelast", "1950-05-05"])
+            expect(textOf(row)).not.toContain(value);
+        expect(removed.context.changed_scrubbed_columns).toBeUndefined();
+      });
+
+      it("AT REST: no audit row of a patient written after the migration holds a raw identifying value, in its before, after, context or correlation id", async () => {
+        const probe = (value: string) =>
+          admin.query(
+            `SELECT count(*)::int AS n FROM audit_event WHERE resource_kind = 'patient' AND resource_id = $1
+               AND (before::text LIKE '%' || $2 || '%' OR after::text LIKE '%' || $2 || '%'
+                    OR context::text LIKE '%' || $2 || '%' OR correlation_id LIKE '%' || $2 || '%')`,
+            [patientId, value],
+          );
+        for (const value of RAW_VALUES) expect((await probe(value)).rows[0].n).toBe(0);
+        // The probe finds a value where one is: the pre-1592 row below holds its MRN raw (the control for the zero counts).
+        const control = await admin.query(
+          "SELECT after->>'mrn' AS mrn, after->>'dob' AS dob FROM audit_event WHERE id = $1",
+          [legacyEventId],
+        );
+        expect(control.rows[0]).toEqual({ mrn: LEGACY.mrn, dob: LEGACY.dob });
+      });
+
+      it("READ API: the new rows return no identifying value, the scrubbed columns read blank, and the changed-column names reach the reader", async () => {
+        const list = await get(`/api/v1/audit/events?patientId=${patientId}`, U_ORG_WIDE_A);
+        expect(list.statusCode).toBe(200);
+        const items = list.json().items as Array<{
+          id: string;
+          eventType: string;
+          before: Record<string, unknown> | null;
+          after: Record<string, unknown> | null;
+          context: Record<string, unknown>;
+        }>;
+        expect(items.map((i) => i.eventType).sort()).toEqual([
+          "patient.insert",
+          "patient.update",
+          "patient.update",
+          "patient.update",
+        ]);
+        for (const value of RAW_VALUES) expect(list.body).not.toContain(value);
+        // The context a reader gets back names no sensitive attribute: only the identity-integrity names and the one token.
+        expect(JSON.stringify(items.map((i) => i.context))).not.toMatch(
+          /gender_identity|sexual_orientation|pronouns|marital_status|race_codes|ethnicity_codes/,
+        );
+        for (const item of items)
+          for (const column of SCRUBBED_COLUMNS) {
+            if (item.before) expect(item.before[column], `before.${column}`).toBe("[REDACTED]");
+            expect(item.after?.[column], `after.${column}`).toBe("[REDACTED]");
+          }
+        const moved = items
+          .filter((i) => i.eventType === "patient.update")
+          .map((i) => i.context.changed_scrubbed_columns);
+        expect(moved).toContainEqual(["deceased_date", "dob", SENSITIVE_TOKEN]);
+        expect(moved).toContainEqual([SENSITIVE_TOKEN]);
+        expect(moved).toContainEqual([]);
+
+        const [first] = items;
+        const detail = await get(`/api/v1/audit/events/${first?.id}`, U_ORG_WIDE_A);
+        expect(detail.statusCode).toBe(200);
+        for (const value of RAW_VALUES) expect(detail.body).not.toContain(value);
+      });
+
+      it("READ API: a row written BEFORE the migration still holds its values at rest, and the read API blanks every one, in the list and by id", async () => {
+        // At rest the old row is untouched (the log is append-only; the migration does not rewrite it).
+        const rest = await admin.query(
+          "SELECT before->>'mrn' AS mrn, after->>'dob' AS dob, after->'race_codes' AS race, after->>'legal_name_suffix' AS sfx FROM audit_event WHERE id = $1",
+          [legacyEventId],
+        );
+        expect(rest.rows[0]).toEqual({
+          mrn: LEGACY.mrn,
+          dob: LEGACY.dob,
+          race: [LEGACY.race],
+          sfx: "LEGSFX",
+        });
+
+        const list = await get(`/api/v1/audit/events?patientId=${legacyPatientId}`, U_ORG_WIDE_A);
+        expect(list.statusCode).toBe(200);
+        const [item] = (list.json().items as Array<{ id: string }>).filter(
+          (i) => i.id === legacyEventId,
+        );
+        expect(item).toBeDefined();
+        const detail = await get(`/api/v1/audit/events/${legacyEventId}`, U_ORG_WIDE_A);
+        expect(detail.statusCode).toBe(200);
+        for (const body of [list.body, detail.body]) {
+          for (const value of [LEGACY.mrn, LEGACY.dob, LEGACY.race, "LEGSFX"])
+            expect(body).not.toContain(value);
+        }
+        const image = detail.json() as {
+          before: Record<string, unknown>;
+          after: Record<string, unknown>;
+        };
+        for (const side of [image.before, image.after]) {
+          for (const column of SCRUBBED_COLUMNS) expect(side[column], column).toBe("[REDACTED]");
+          // Not identifying, so still readable.
+          expect(side).toMatchObject({
+            id: legacyPatientId,
+            organization_id: ORG_A,
+            status: "active",
+          });
+        }
+      });
+
+      it("ISOLATION: another tenant reads none of this patient's images through the API, and its own audit read sees no row of them", async () => {
+        const list = await get("/api/v1/audit/events?resourceKind=patient", U_ORG_WIDE_B, {
+          org: ORG_B,
+        });
+        expect(list.statusCode).toBe(200);
+        const items = list.json().items as Array<{ organizationId: string; resourceId: string }>;
+        expect(items.length).toBeGreaterThan(0); // B has its own patient's images: the control for "sees nothing of A's"
+        expect(items.every((i) => i.organizationId === ORG_B)).toBe(true);
+        for (const id of [patientId, legacyPatientId, throwawayId])
+          expect(list.body).not.toContain(id);
+        for (const value of [...RAW_VALUES, LEGACY.mrn, LEGACY.dob])
+          expect(list.body).not.toContain(value);
+
+        const own = (await imageRows(patientId))[0] as ImageRow;
+        const cross = await get(`/api/v1/audit/events/${own.id}`, U_ORG_WIDE_B, { org: ORG_B });
+        expect(cross.statusCode).toBe(404);
+        const crossLegacy = await get(`/api/v1/audit/events/${legacyEventId}`, U_ORG_WIDE_B, {
+          org: ORG_B,
+        });
+        expect(crossLegacy.statusCode).toBe(404);
+
+        // RLS alone (the app role, the table, no route): the image rows exist for tenant A and not for tenant B.
+        const countFor = (org: string) =>
+          asApp(org, "", async (tx) => {
+            const res = (await tx.execute(
+              sql`SELECT count(*)::int AS n FROM audit_event WHERE resource_id = ${patientId}::uuid`,
+            )) as unknown as { rows: Array<{ n: number }> };
+            return res.rows[0]?.n as number;
+          });
+        expect(await countFor(ORG_A)).toBe(4); // the insert and the three updates
+        expect(await countFor(ORG_B)).toBe(0);
+      });
+
+      it("ISOLATION: another tenant's session cannot write the patient, and a refused write leaves no image", async () => {
+        const before = (await imageRows(patientId)).length;
+        const patientAudits = async () =>
+          (
+            await admin.query(
+              "SELECT count(*)::int AS n FROM audit_event WHERE resource_kind = 'patient' AND event_type LIKE 'patient.%'",
+            )
+          ).rows[0].n as number;
+        const auditsBefore = await patientAudits();
+        // An UPDATE under the other tenant's context matches no row (the policy hides it), so the row trigger never fires.
+        const touched = await asApp(ORG_B, U_ORG_WIDE_B, async (tx) => {
+          const res = (await tx.execute(
+            sql`UPDATE patient SET dob = '1900-01-01'::date WHERE id = ${patientId}::uuid RETURNING id`,
+          )) as unknown as { rows: unknown[] };
+          return res.rows.length;
+        });
+        expect(touched).toBe(0);
+        expect((await imageRows(patientId)).length).toBe(before);
+        // An INSERT naming tenant A from tenant B's context fails the policy's WITH CHECK, and its transaction (the audit
+        // row the trigger would write included) rolls back: the patient does not exist and no image of it does.
+        await expect(
+          asApp(ORG_B, U_ORG_WIDE_B, (tx) =>
+            tx.execute(
+              sql`INSERT INTO patient (organization_id, mrn, legal_first_name, legal_last_name, dob, sex_assigned_at_birth)
+                  VALUES (${ORG_A}::uuid, 'MRN-AC06-XTENANT', 'Crossfirst', 'Crosslast', '1960-06-06'::date, 'F')`,
+            ),
+          ),
+        ).rejects.toThrow();
+        const stray = await admin.query(
+          "SELECT count(*)::int AS n FROM patient WHERE mrn = 'MRN-AC06-XTENANT'",
+        );
+        expect(stray.rows[0].n).toBe(0);
+        expect(await patientAudits()).toBe(auditsBefore);
+        // Every image of the patient is in its own tenant's log and no other.
+        const strays = await admin.query(
+          "SELECT count(*)::int AS n FROM audit_event WHERE resource_id = ANY($1) AND organization_id <> $2",
+          [[patientId, legacyPatientId, throwawayId], ORG_A],
+        );
+        expect(strays.rows[0].n).toBe(0);
+      });
+
+      it("SCOPE: migration 1592 rewrites audit_phi_write_patient() and nothing else; the hardened settings, owner and every other audit function and trigger are identical", () => {
+        expect(catalogBefore, "catalog snapshot before 1592").toBeDefined();
+        expect(catalogAfter, "catalog snapshot after 1592").toBeDefined();
+        const before = catalogBefore as AuditCatalog;
+        const after = catalogAfter as AuditCatalog;
+        expect(after.functions.map((f) => f.name)).toEqual(before.functions.map((f) => f.name));
+
+        const others = (c: AuditCatalog) => c.functions.filter((f) => f.name !== PATIENT_FUNCTION);
+        expect(others(after)).toEqual(others(before));
+        // Every audit trigger, the patient one included, is the definition it was (the binding is restated, not changed).
+        expect(after.triggers).toEqual(before.triggers);
+        expect(before.triggers.some((t) => t.name === "trg_audit_patient")).toBe(true);
+
+        const oldFn = before.functions.find((f) => f.name === PATIENT_FUNCTION);
+        const newFn = after.functions.find((f) => f.name === PATIENT_FUNCTION);
+        expect(oldFn).toBeDefined();
+        expect(newFn?.def).not.toBe(oldFn?.def);
+        expect(newFn?.owner).toBe(oldFn?.owner);
+        expect(newFn?.definer).toBe(true);
+        expect(newFn?.config).toBe(oldFn?.config);
+        expect(newFn?.config).toContain("search_path=pg_catalog, public, pg_temp");
+      });
+
+      it("HASH CHAIN: rows written by the new trigger are sealed and verify as `match`, and an out-of-band edit of one is detected", async () => {
+        // The sealing job writes its own audit events in the current month, so the rows to seal are moved (as the
+        // superuser, content untouched) to a closed month two back: what is sealed is the trigger's own output.
+        const moved = await admin.query(
+          `UPDATE audit_event
+              SET created_at = (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '2 months'
+                                + interval '10 days 10 hours') AT TIME ZONE 'UTC'
+            WHERE organization_id = $1 AND resource_id = ANY($2)
+        RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS month`,
+          [ORG_A, [patientId, throwawayId]],
+        );
+        expect(moved.rowCount).toBe(6); // N1: insert + 3 updates; the throwaway: insert + delete
+        const month = moved.rows[0].month as string;
+        const deps = {
+          db: handle.db,
+          listOrgs: async () => [{ organizationId: ORG_A }],
+          reader: createDbAuditChainReader(handle.db),
+          alerts: { emit: async () => undefined },
+          isHashChainEnabled: () => true,
+          sampleSize: 10,
+        };
+        const { sealed } = await runSealPartitionsForOrg(deps, ORG_A);
+        expect(sealed).toEqual([month]);
+        const clean = await runIntegritySampleForOrg(deps, ORG_A);
+        expect(clean.result).toBe("match");
+        expect(clean.eventsHashed).toBe(6);
+
+        // The control: the seal really covers the trigger's rows. Re-introduce one raw value out of band and it is caught.
+        const victim = (await imageRows(patientId))[0] as ImageRow;
+        await admin.query(
+          "UPDATE audit_event SET after = after || jsonb_build_object('mrn', $2::text) WHERE id = $1",
+          [victim.id, NEW.mrn],
+        );
+        await expect(runIntegritySampleForOrg(deps, ORG_A)).rejects.toThrow(/chain_hash_mismatch/);
       });
     });
   },

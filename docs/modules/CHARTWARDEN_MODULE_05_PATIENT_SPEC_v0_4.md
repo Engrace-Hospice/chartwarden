@@ -1019,8 +1019,11 @@ REVOKE UPDATE ON patient_merge FROM chartwarden_app;
 GRANT UPDATE (unmerged_at, unmerged_by) ON patient_merge TO chartwarden_app;
 
 -- 8. Audit triggers — installed via Module 4's generator.
+-- CW-AC-06 (migration 1592): the patient denylist is every column that identifies a person, not only the legal names.
 SELECT install_audit_phi_write_trigger('patient', resource_kind => 'patient',
-  denylist => ARRAY['legal_first_name','legal_last_name','legal_middle_name'], retention_class => 'compliance');
+  denylist => ARRAY['legal_first_name','legal_middle_name','legal_last_name','legal_name_suffix','mrn','dob',
+    'sex_assigned_at_birth','gender_identity_code','sexual_orientation_code','pronouns_code','marital_status_code',
+    'race_codes','ethnicity_codes','deceased_date'], retention_class => 'compliance');
 SELECT install_audit_phi_write_trigger('patient_address', resource_kind => 'patient_address',
   denylist => ARRAY['line1','line2','geocode_lat','geocode_lng'], retention_class => 'compliance');
 SELECT install_audit_phi_write_trigger('patient_identifier', resource_kind => 'patient_identifier',
