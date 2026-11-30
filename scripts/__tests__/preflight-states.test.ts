@@ -316,6 +316,10 @@ describe("preflight.sh across the infra-rename windows", () => {
         const r = run({ env });
         expect(r.code, r.out).toBe(0);
         expect(r.out).not.toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD/);
+      }
+    });
+  });
+
   // CW-MON-01 follow-up (#1211): the audit.archive job runs on its own login, built from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD. With the
   // bucket set and no usable password the worker only warns at boot and the monthly job fails, so the deploy refuses first. Same rule
   // as the provisioner (scripts/db/provision-runtime-roles.ts); every value below is synthetic.
