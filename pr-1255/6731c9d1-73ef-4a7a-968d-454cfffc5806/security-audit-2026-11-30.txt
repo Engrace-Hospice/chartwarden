@@ -1,0 +1,26 @@
+Security audit 2026-11-30 (chartwarden, main @ 664877823)
+
+$ bun audit --prod
+bun audit v1.4.4
+No vulnerabilities found (checked 195 packages)
+
+$ gitleaks detect --redact --log-opts="-n 300"
+249 commits scanned (~8.6 MB). no leaks found
+
+Source sweeps (non-test code under apps/, packages/, services/):
+- shell execution (child_process, execSync, spawn, Bun.spawn, shell:true): no hits
+- eval / new Function / innerHTML / document.write: only redis.eval (fixed Lua scripts) and two dangerouslySetInnerHTML uses fed by bwip-js barcode SVG generated from the server-issued payload
+- sql.raw: only constants, enum lists, function names from a fixed list, or DB-generated uuids
+- token / signature comparison: timingSafeEqual everywhere checked
+- CORS: exact-origin allowlist; cookies Secure + SameSite=Lax, CSRF double-submit
+- CI workflows: no pull_request_target; only numeric PR numbers and SHAs interpolated into run steps
+- containers: app image runs as 1000:1000; published ports bound to 127.0.0.1
+
+Finding fixed in this PR:
+- apps/backend/src/modules/28-fhir/routes/token-mint.ts:137 JWKS fetch followed redirects (now redirect: "error")
+Finding filed as issue: #1254 (no destination policy on the JWKS host)
+
+Test run:
+$ bunx vitest run apps/backend/src/modules/28-fhir apps/backend/__tests__/fhir-inject.test.ts
+Test Files  7 passed (7)   Tests  118 passed (118)
+New test fails without the fix (1 of 3 failing: "asks fetch to refuse a redirect"), passes with it.
