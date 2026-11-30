@@ -95,6 +95,13 @@ jobs:
       - name: Unit + integration suite (bun run test)
         run: bun run test
 
+      # vitest runs on Node, but production is Bun (pinned above to the Dockerfile's version), and Bun 1.3.5's own `fetch` re-sends a POST
+      # when a reused connection closes before any answer (a prescription SEND reached the vendor twice from one attempt). This runs the
+      # DoseSpot adapter against a real loopback socket under THAT runtime; the step fails if the adapter stops opening a fresh
+      # connection per request, or if the runtime's error shapes stop matching what the adapter reads. No job, no trigger: ~2 s.
+      - name: DoseSpot adapter on a real socket under production's Bun (test:m12:wire:bun)
+        run: bun run test:m12:wire:bun
+
       # GAP-087: `bun audit` was cited twice as a control and invoked by nothing — not here, not in
       # deploy.yml, not in the pre-push hook, not anywhere in the `arch:fitness` chain. It is a real
       # step now, and BLOCKING at high/critical: a dependency does not have to change to become
