@@ -941,7 +941,22 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
   });
 
   // ── the two-party go-live ───────────────────────────────────────────────────────────────────────────────
+  const readyGoLivePrerequisites = async () => {
+    // Isolate approval-time BAA assertions from the earlier suite's independent MAC fixture; the route still loads and judges every
+    // prerequisite from the real database and roles.
+    await admin.query(
+      `UPDATE onboarding_task SET status='done'
+        WHERE tenant_account_id=$1 AND template_key NOT IN ('go_live_checklist_complete', 'sample_data_loaded')`,
+      [T_A],
+    );
+    await admin.query("UPDATE tenant_account SET compliance_officer_membership_id=$2 WHERE id=$1", [
+      T_A,
+      officerA.membershipId,
+    ]);
+  };
+
   it("approve with no attestation is refused, the manual status path is closed, and the sweep never activates", async () => {
+    await readyGoLivePrerequisites();
     expect((await wizard(false).getPlatform("wiz-a")).goLive.state).toBe("awaiting_attestation");
     expect(
       (await refusal(wizard().approveGoLive("wiz-a", OPS, "reviewed the evidence and the BAA")))
@@ -959,6 +974,7 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
   });
 
   it("only the compliance officer attests; then approval re-checks the guards at approval time and lists what failed", async () => {
+    await readyGoLivePrerequisites();
     expect((await refusal(wizard().attestGoLive(adminA, ORG_A, undefined))).code).toBe(
       "GO_LIVE_NOT_COMPLIANCE_OFFICER",
     );
@@ -968,6 +984,34 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
       attestation: { status: "pending", attestedByMembershipId: officerA.membershipId },
     });
     expect(await statusOf(T_A, "go_live_checklist_complete")).toBe("in_progress");
+
+    // Term validity is distinct from the later 90-day go-live safety window. The actual wizard approval path refuses both a future
+    // effective date and a term that ended yesterday, even though the synthetic executed record and its tenant-owned document link exist.
+    await admin.query(
+      "UPDATE platform_tenant_baa_record SET effective_on=(now() + interval '1 day')::date WHERE tenant_account_id=$1",
+      [T_A],
+    );
+    const futureEffective = await refusal(
+      wizard().approveGoLive("wiz-a", OPS, "reviewed the evidence and the BAA"),
+    );
+    expect(futureEffective.details?.map((d) => d.code)).toEqual([
+      "baaExecuted",
+      "baaExpiryClearsNinetyDays",
+    ]);
+
+    await admin.query(
+      "UPDATE platform_tenant_baa_record SET effective_on=(now() - interval '30 days')::date, expires_on=(now() - interval '1 day')::date WHERE tenant_account_id=$1",
+      [T_A],
+    );
+    const ended = await refusal(
+      wizard().approveGoLive("wiz-a", OPS, "reviewed the evidence and the BAA"),
+    );
+    expect(ended.details?.map((d) => d.code)).toEqual(["baaExecuted", "baaExpiryClearsNinetyDays"]);
+
+    await admin.query(
+      "UPDATE platform_tenant_baa_record SET effective_on=(now() - interval '30 days')::date, expires_on=(now() + interval '2 years')::date WHERE tenant_account_id=$1",
+      [T_A],
+    );
     // The BAA now expires inside 90 days: the guard fails at APPROVAL time, so the tenant stays in onboarding.
     await admin.query(
       "UPDATE platform_tenant_baa_record SET expires_on=(now() + interval '30 days')::date WHERE tenant_account_id=$1",

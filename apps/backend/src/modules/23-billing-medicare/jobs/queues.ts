@@ -74,6 +74,8 @@ export const M23_CRON_QUEUES = {
   notrWindowWatch: "notr.window-watch",
   /** Mark eligibility_check rows past staleAt; emit m23.eligibility.expired per patient (daily 06:00). */
   eligibilityStaleWatch: "eligibility.stale-watch",
+  /** Scan active tenant-owned clearinghouse configs and warn on their recorded BAA end dates. */
+  baaExpiryWatch: "tenant-clearinghouse.baa-expiry-watch",
   /** Probe MAC portal availability; emit unavailable on down-transition, recovered on up (every 5 min). */
   macPortalHealth: "mac-portal.health",
 } as const;
@@ -87,6 +89,7 @@ export const M23_JOB_SCHEDULES = {
   noeWindowWatch: "*/30 * * * *", // every 30 minutes
   notrWindowWatch: "*/30 * * * *", // every 30 minutes
   eligibilityStaleWatch: "0 6 * * *", // daily 06:00 (org-TZ resolved in the processor)
+  baaExpiryWatch: "*/15 * * * *", // scan idle accounts and retry failed alerts through the existing notifier
   macPortalHealth: "*/5 * * * *", // every 5 minutes
 } as const;
 
@@ -135,6 +138,8 @@ export const M23_QUEUE_PARAMS = {
   notrWindowWatch: { concurrency: 1, attempts: 2, backoff: EXPONENTIAL() },
   // 1 per org (cron) | daily 06:00
   eligibilityStaleWatch: { concurrency: 1, attempts: 2, backoff: EXPONENTIAL() },
+  // One active scan per deployment queue; reads expiry metadata only, under each tenant's RLS context.
+  baaExpiryWatch: { concurrency: 1, attempts: 2, backoff: EXPONENTIAL() },
   // 1 per MAC jurisdiction (cron) | every 5 min
   macPortalHealth: { concurrency: 1, attempts: 2, backoff: EXPONENTIAL() },
 } as const satisfies Record<string, M23QueueParam>;
