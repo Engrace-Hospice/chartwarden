@@ -476,11 +476,13 @@ describe("the cooldown on a sustained pattern", () => {
 });
 
 describe("the lanes", () => {
-  it("reviews only org-less authentication rules in the platform lane, and never reads bulk access there", async () => {
+  it("reviews only org-less rules (sign-in and audit.archive events) in the platform lane, and never reads bulk access there", async () => {
     await ran(delivered, null);
     const eventTypes = signal.mock.calls.flatMap((c) => c[2].eventTypes);
     expect(eventTypes.length).toBeGreaterThan(0);
-    expect(eventTypes.every((t) => t.startsWith("m2.auth."))).toBe(true);
+    expect(
+      eventTypes.every((t) => t.startsWith("m2.auth.") || t.startsWith("m1.audit_archive.")),
+    ).toBe(true);
     expect(bulk).not.toHaveBeenCalled();
     expect(recordedRun.mock.calls[0]?.[1]).toEqual({ organizationId: null });
     expect(recordedRun.mock.calls[0]?.[3]).toMatchObject({ lane: "platform" });

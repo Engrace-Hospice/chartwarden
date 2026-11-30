@@ -20,7 +20,9 @@
 // NO PHI. A finding carries rule ids, counts, windows, event ids and a subject REFERENCE (a user id, a /24 network prefix,
 // a truncated credential hash) — never a name, a note, a patient or a free-text reason.
 
-export const SECURITY_REVIEW_RULES_VERSION = "2026-11-29.2";
+import { AUDIT_ARCHIVE_ACTIONS } from "../actions/m1";
+
+export const SECURITY_REVIEW_RULES_VERSION = "2026-11-29.3";
 
 export type SecurityReviewLane = "org" | "platform";
 export type SecuritySeverity = "info" | "warn" | "critical";
@@ -40,11 +42,40 @@ interface RuleBase {
   readonly controls: readonly string[];
 }
 
+/** A recurring monthly slot in UTC: one day of the month and the minutes of that day, `[fromMinute, toMinute)`. */
+export interface MonthlySlotUtc {
+  readonly dayOfMonth: number;
+  readonly fromMinute: number;
+  readonly toMinute: number;
+}
+
+/** True when `instantMs` falls inside `slot`. An instant that is not a valid time is outside it (fail closed). */
+export function inMonthlySlotUtc(slot: MonthlySlotUtc, instantMs: number): boolean {
+  const at = new Date(instantMs);
+  const minute = at.getUTCHours() * 60 + at.getUTCMinutes();
+  return at.getUTCDate() === slot.dayOfMonth && minute >= slot.fromMinute && minute < slot.toMinute;
+}
+
 /** Any matching event is a finding (rare, high-signal events: break-glass, a destruction certificate, …). */
 export interface AlwaysRule extends RuleBase {
   readonly kind: "always";
   readonly eventTypes: readonly string[];
+  /**
+   * For an event a scheduled job raises on purpose: an event inside this slot is the expected path and is not a finding; one
+   * outside it is. Absent = every matching event is a finding.
+   */
+  readonly expectedSlotUtc?: MonthlySlotUtc;
 }
+
+/**
+ * The audit.archive job's slot: its cron is `30 3 2 * *` (apps/backend AUDIT_ARCHIVE_CRON, a server on UTC), so the 2nd of the month
+ * from 03:30 to the end of that UTC day (a long month or the queue's retries run past 03:30). A unit test keeps this equal to the cron.
+ */
+export const AUDIT_ARCHIVE_SLOT_UTC: MonthlySlotUtc = {
+  dayOfMonth: 2,
+  fromMinute: 3 * 60 + 30,
+  toMinute: 24 * 60,
+};
 
 /** At least `threshold` matching events for one subject within `windowMs`. */
 export interface BurstRule extends RuleBase {
@@ -140,6 +171,20 @@ export const SECURITY_RULES: readonly SecurityRule[] = [
     distinctOf: "ip_prefix",
     threshold: 3,
     windowMs: 60 * MINUTE_MS,
+  },
+  {
+    // The audit.archive functions write these rows themselves (migration 1584), so a read or detach of a closed month is seen
+    // whoever calls it. The job's legitimate calls land in its monthly slot; anything else is the archive login (or a database
+    // superuser) reading every tenant's closed audit month, or taking one out of audit_event, off schedule. One alert per
+    // event, so a whole-month read off schedule raises MAX_ALERTS_PER_RULE_PER_RUN alerts and one review.alert_flood notice.
+    id: "archive.closed_month_access_off_schedule",
+    title: "A closed audit month was read or detached outside the audit.archive job's monthly slot",
+    kind: "always",
+    lane: "platform",
+    severity: "critical",
+    controls: ["CW-MON-01", "CW-AU-01"],
+    eventTypes: [AUDIT_ARCHIVE_ACTIONS.partitionRead, AUDIT_ARCHIVE_ACTIONS.partitionDetached],
+    expectedSlotUtc: AUDIT_ARCHIVE_SLOT_UTC,
   },
   // ── org lane: tenant-scoped events ───────────────────────────────────────────────────────────────────────────────
   {

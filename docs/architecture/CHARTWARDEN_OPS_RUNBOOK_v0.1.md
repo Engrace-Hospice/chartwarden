@@ -628,7 +628,9 @@ A partition is never detached, exported or dropped by hand. The built path is th
   bucket must already exist, and the app key reaches only `tenant-*` and `chartwarden-*` buckets.
 - It runs on its own database login, `chartwarden_audit_archive_login` (`DATABASE_AUDIT_ARCHIVE_URL` on the worker; provisioned with
   `CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD`), which holds the `chartwarden_audit_archiver` duty role (migration 1582): the only role that may call
-  `audit_archive_candidates`, `audit_archive_read_batch` and `audit_archive_detach`. The platform login cannot read or detach a closed month. With a
+  `audit_archive_candidates`, `audit_archive_read_batch` and `audit_archive_detach`. The platform login cannot read or detach a closed month. Each
+  call writes its own org-less audit row (`m1.audit_archive.*`: the caller's login, the partition and its month, a row count; migration 1584), and
+  the security review alerts on a read or detach outside the job's monthly slot (`archive.closed_month_access_off_schedule`). With a
   bucket set and no `DATABASE_AUDIT_ARCHIVE_URL` the job fails (the queue retries and the DLQ alert fires) rather than skipping. Applying
   and rotating it: `docs/runbooks/security-alert-review.md` section 7.
 - It never drops a partition. Destruction is M4's certificate-driven act (an approved destruction certificate, M4 spec
