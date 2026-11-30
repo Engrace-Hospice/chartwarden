@@ -57,6 +57,9 @@ const fetchHttp: GatewayHttpPort = {
       },
       ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
       signal: AbortSignal.timeout(input.timeoutMs),
+      // #1238: Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the gateway before any
+      // answer, so a Medicaid claim could arrive twice from one attempt. A fresh connection per request has no stale one to re-send on.
+      keepalive: false,
     });
     let body: unknown = null;
     try {
