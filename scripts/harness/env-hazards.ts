@@ -74,6 +74,9 @@ const LOADER_REASON =
 const AGENT_REASON =
   "A coding agent started with PATH, SHELL, BASH_ENV, ENV, ZDOTDIR, LD_LIBRARY_PATH or DYLD_* set runs its hooks on a binary or startup file of the caller's choosing, which can silence the guard. A human decides.";
 
+const SHELL_STARTUP_REASON =
+  "BASH_ENV (or ZDOTDIR beside zsh) names a file a shell sources before it runs anything, so code the guard cannot read runs first: before a script, a git hook (`.githooks/pre-commit` is a bash script, so it would run before the secret and PHI scan) or a `bash -c`. BASH_ENV has no everyday use, so any value but /dev/null asks wherever it is assigned. A human decides.";
+
 /** Does the value of an option variable name an option that loads or runs code? */
 const loadsCode = (name: string, value: string): boolean =>
   OPTION_VARIABLE.get(name)?.test(value) === true;
@@ -90,6 +93,14 @@ export function loaderEnvReason(
   if (assigned.some((a) => LOADER_VARIABLE.test(a.name) || loadsCode(a.name, a.value))) {
     return LOADER_REASON;
   }
+  const startsZsh = commands.some((c) =>
+    [c.prog, ...c.args.slice(0, 6)].some((w) => /(?:^|\/)zsh$/.test(w)),
+  );
+  const sourcedFirst = assigned.some(
+    (a) =>
+      a.value !== "/dev/null" && (a.name === "BASH_ENV" || (a.name === "ZDOTDIR" && startsZsh)),
+  );
+  if (sourcedFirst) return SHELL_STARTUP_REASON;
   const startsAgent = commands.some((c) => isAgentSpawn(c.prog, c.args));
   return startsAgent &&
     (hookVariableInWholeCommand || assigned.some((a) => AGENT_HOOK_VARIABLE.test(a.name)))
