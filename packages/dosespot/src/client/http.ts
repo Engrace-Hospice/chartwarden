@@ -87,6 +87,13 @@ export type DoseSpotFetch = (
      * 307/308 would re-send both to wherever it points (the standard strips only `Authorization` across origins).
      */
     readonly redirect?: "error";
+    /**
+     * Always `false`: on Bun every request opens its own connection (Node's fetch ignores the option and may reuse one, which is harmless there: undici never re-sends a POST). Bun 1.3.5's `fetch` (production's runtime) re-sends a POST ITSELF when a
+     * REUSED keep-alive connection closes before any answer: the vendor then receives the request twice from one attempt, below every
+     * guard in this file (the prescription SEND included: one attempt per call, a lost answer is held, never re-sent). A fresh
+     * connection per request has no stale connection to retry on, at the cost of one TCP and TLS handshake per request (three per transmit). Pinned on a real socket by `m12-dosespot-wire.test.ts` under Bun.
+     */
+    readonly keepalive?: false;
   },
 ) => Promise<{
   readonly status: number;
@@ -265,6 +272,7 @@ export function createHttpDoseSpotClient(deps: HttpDoseSpotClientDeps): DoseSpot
         ...(body !== undefined ? { body } : {}),
         signal: controller.signal,
         redirect: "error",
+        keepalive: false, // see DoseSpotFetch: a reused connection lets Bun 1.3.5 re-send a POST beneath this file's one-attempt guards
       });
       return { status: res.status, text: await res.text() };
     } catch (err) {

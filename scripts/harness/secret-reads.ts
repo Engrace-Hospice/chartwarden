@@ -8,6 +8,7 @@
 import { EXTRA_SECRET_WORDS, GUARDED_WORDS } from "./env-shapes";
 import { globMatches, globTokens } from "./glob";
 import { fold } from "./path-alias";
+import { CREDENTIAL_STORE_REASON, storedCredentialReason } from "./stored-credentials";
 
 /**
  * Where live environment files sit when the caller cannot list the tree (a unit test that injects only `exists`): the
@@ -141,6 +142,8 @@ function inspectVerdict(args: readonly string[]): SecretVerdict | null {
  * `printenv NAME` for a secret name, `docker inspect`. Null for any other command.
  */
 export function storedSecretVerdict(prog: string, args: readonly string[]): SecretVerdict | null {
+  const store = storedCredentialReason(prog, args);
+  if (store !== null) return { decision: "deny", reason: CREDENTIAL_STORE_REASON(store) };
   if (
     prog === "security" &&
     /^(?:find-(?:generic|internet)-password|dump-keychain|export|find-key)$/.test(args[0] ?? "")

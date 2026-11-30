@@ -94,6 +94,80 @@ describe("M5-T08 — PatientReader + PatientMutator close the boot-gate (§4.8, 
     expect(found?.mrn).toBe("MRN-S");
   });
 
+  // CW-AC-54 follow-up (#1205): the id-only read a consumer uses to learn "is there such a patient, and is it still one?".
+  describe("existenceById — the id-only existence read", () => {
+    const ERASED = "erased-1";
+    const erased: PatientIdentity = { ...survivor, id: ERASED, mrn: "MRN-E", ssnLast4: undefined };
+    const seeded = () => {
+      registerPatientSeams({
+        readerStore: createInMemoryPatientReaderStore([survivor, merged, erased], {
+          destroyedIds: [ERASED],
+        }).store,
+      });
+      validateSeams();
+      return getPatientReader();
+    };
+
+    it("says a live patient is there, not merged and not destroyed", async () => {
+      await expect(seeded().existenceById({ organizationId: ORG, id: SURVIVOR })).resolves.toEqual({
+        merged: false,
+        destroyed: false,
+      });
+    });
+
+    it("says an erased patient is still a row but destroyed", async () => {
+      await expect(seeded().existenceById({ organizationId: ORG, id: ERASED })).resolves.toEqual({
+        merged: false,
+        destroyed: true,
+      });
+    });
+
+    it("answers about the row of the id asked: a retired id says merged and is not redirected to its survivor", async () => {
+      await expect(seeded().existenceById({ organizationId: ORG, id: MERGED })).resolves.toEqual({
+        merged: true,
+        destroyed: false,
+      });
+    });
+
+    it("answers null alike for an absent id and for another organisation's patient", async () => {
+      const reader = seeded();
+      await expect(
+        reader.existenceById({ organizationId: ORG, id: "no-such-patient" }),
+      ).resolves.toBeNull();
+      await expect(
+        reader.existenceById({ organizationId: "org_b", id: SURVIVOR }),
+      ).resolves.toBeNull();
+    });
+
+    it("reads the id case-insensitively, as Postgres reads a uuid: an uppercase id finds the lowercase row, and a retired id is still merged", async () => {
+      const reader = seeded();
+      await expect(
+        reader.existenceById({ organizationId: ORG, id: SURVIVOR.toUpperCase() }),
+      ).resolves.toEqual({ merged: false, destroyed: false });
+      await expect(
+        reader.existenceById({ organizationId: ORG, id: ERASED.toUpperCase() }),
+      ).resolves.toEqual({ merged: false, destroyed: true });
+      await expect(
+        reader.existenceById({ organizationId: ORG, id: MERGED.toUpperCase() }),
+      ).resolves.toEqual({ merged: true, destroyed: false });
+    });
+
+    it("returns two booleans and nothing that identifies the patient", async () => {
+      const answer = await seeded().existenceById({ organizationId: ORG, id: SURVIVOR });
+      expect(Object.keys(answer ?? {}).sort()).toEqual(["destroyed", "merged"]);
+      expect(JSON.stringify(answer)).not.toMatch(/Lovelace|MRN-S|1990|6789|org_a|surv-1/);
+    });
+
+    it("fails closed without registration: the deny-stub throws, it never answers 'exists'", () => {
+      const stub = REQUIRED_SEAMS.find((r) => r.key === "PatientReader")?.denyStub as {
+        existenceById: (input: { organizationId: string; id: string }) => unknown;
+      };
+      expect(() => stub.existenceById({ organizationId: ORG, id: SURVIVOR })).toThrow(
+        NotImplementedError,
+      );
+    });
+  });
+
   it("findBySsnLast4AndDob resolves + dedupes by survivor id", async () => {
     registerPatientSeams({ readerStore: seededReader() });
     validateSeams();

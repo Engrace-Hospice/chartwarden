@@ -228,6 +228,9 @@ export const patientReaderDenyStub: PatientReader = {
   findById() {
     throw new NotImplementedError("PatientReader");
   },
+  existenceById() {
+    throw new NotImplementedError("PatientReader");
+  },
 };
 
 export const patientHopeAdmissionPrefillReaderDenyStub: PatientHopeAdmissionPrefillReader = {
@@ -468,6 +471,12 @@ export const orgDocumentAccessProviderDenyStub: OrgDocumentAccessProvider = {
     throw new NotImplementedError("OrgDocumentAccessProvider");
   },
   mintPortalLibraryUrl() {
+    throw new NotImplementedError("OrgDocumentAccessProvider");
+  },
+  listOrgDocumentsForPurge() {
+    throw new NotImplementedError("OrgDocumentAccessProvider");
+  },
+  destroyOrgDocument() {
     throw new NotImplementedError("OrgDocumentAccessProvider");
   },
 };

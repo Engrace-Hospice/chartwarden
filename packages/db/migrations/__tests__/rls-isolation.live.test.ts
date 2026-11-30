@@ -771,7 +771,11 @@ describe.skipIf(!DB_URL)("RLS cross-tenant isolation — LIVE Postgres (§7.2/§
       );
       expect(r.rows).toHaveLength(1);
       expect(r.rows[0].after.legal_first_name).toBe("<changed>"); // §3.7 name denylist scrub
-      expect(r.rows[0].after.mrn).toBe("MRN-A"); // non-sensitive column passes through
+      // CW-AC-06 (migration 1592): the identifying demographics are scrubbed too, never copied into the log.
+      expect(r.rows[0].after.mrn).toBe("<changed>");
+      expect(r.rows[0].after.dob).toBe("<changed>");
+      // A non-identifying column passes through.
+      expect(r.rows[0].after.organization_id).toBe(ORG_A);
     });
   });
 

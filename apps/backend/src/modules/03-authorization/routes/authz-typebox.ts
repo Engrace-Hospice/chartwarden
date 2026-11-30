@@ -197,6 +197,19 @@ export const InvokeBreakGlassBody = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * PUT /api/v1/breakglass/policy — change the tenant's break-glass policy (CW-AC-03). Only the fields named change; an
+ * empty body is a 422, not a silent no-op that still writes an audit row. The cap has a floor of 1 on purpose: a tenant
+ * can tune it, never switch it off.
+ */
+export const PutBreakGlassPolicyBody = Type.Object(
+  {
+    cosignRequired: Type.Optional(Type.Boolean()),
+    dailyInvokeCap: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  },
+  { additionalProperties: false, minProperties: 1 },
+);
+
 /** POST /api/v1/engagements — §7.5 open an auditor engagement over a defined slice + window. */
 export const CreateEngagementBody = Type.Object(
   {
@@ -325,6 +338,11 @@ export const BreakGlassInvokedResponseSchema = Type.Object({
 export const BreakGlassStatusResponseSchema = Type.Object({
   breakGlassId: Type.String(),
   status: lit(BREAK_GLASS_STATUS),
+});
+/** GET|PUT /api/v1/breakglass/policy — the tenant's effective policy (mirrors `BreakGlassPolicy`). */
+export const BreakGlassPolicyResponseSchema = Type.Object({
+  cosignRequired: Type.Boolean(),
+  dailyInvokeCap: Type.Integer({ minimum: 1, maximum: 100 }),
 });
 
 /** One auditor engagement — mirrors `EngagementView`. */

@@ -95,6 +95,13 @@ jobs:
       - name: Unit + integration suite (bun run test)
         run: bun run test
 
+      # vitest runs on Node, but production is Bun (pinned above to the Dockerfile's version), and Bun 1.3.5's own `fetch` re-sends a POST
+      # when a reused connection closes before any answer (a prescription SEND reached the vendor twice from one attempt). This runs the
+      # DoseSpot adapter against a real loopback socket under THAT runtime; the step fails if the adapter stops opening a fresh
+      # connection per request, or if the runtime's error shapes stop matching what the adapter reads. No job, no trigger: ~2 s.
+      - name: DoseSpot adapter on a real socket under production's Bun (test:m12:wire:bun)
+        run: bun run test:m12:wire:bun
+
       # GAP-087: `bun audit` was cited twice as a control and invoked by nothing — not here, not in
       # deploy.yml, not in the pre-push hook, not anywhere in the `arch:fitness` chain. It is a real
       # step now, and BLOCKING at high/critical: a dependency does not have to change to become
@@ -102,6 +109,15 @@ jobs:
       # `arch:fitness` — that chain is hermetic, and this one calls the advisory registry.
       - name: Dependency vulnerability audit (audit:deps)
         run: bun run audit:deps
+
+      # #1238: vitest runs on Node, but production is Bun (pinned above to the Dockerfile's version), and Bun 1.3.5's own `fetch` re-sends
+      # a POST when a reused keep-alive connection closes before any answer (one claim upload or submission reached the vendor twice from
+      # one attempt). This drives the claims senders (Claim.MD, Stedi) and the messaging senders (Twilio, Postmark, Web Push, FCM) against
+      # a real loopback socket under THAT runtime; it fails if a sender stops opening a fresh connection per request. No job, no
+      # trigger, about 3 s. The script selects every apps/backend/__tests__/outbound-* file by prefix, so a sender in another family
+      # (Sandata, the gateways) adds an outbound-*-wire.test.ts file and no script edit.
+      - name: Outbound senders on a real socket under production's Bun (test:outbound-wire:bun)
+        run: bun run test:outbound-wire:bun
 
       # #849: initial-bundle budgets (web/admin/portal) were enforced by nothing, so web and admin drifted to
       # ~550 kB against 350 kB unnoticed. Production-build each SPA and fail when its entry is over budget.
@@ -325,6 +341,9 @@ jobs:
           - { name: "M10 HOPE S04 override", scripts: "test:m10:s04-override:live" }
           # R-01 + R-05 (HOPE audit) — SFV completion bound to the URL admission; the HOPE signature ceremony (attestation, step-up, AI block, audit).
           - { name: "M10 HOPE SFV/sign binding", scripts: "test:m10:sfv-sign-binding:live" }
+          # CW-AC-46 — the signer's licence (missing / expired / wrong discipline refused and audited, a valid one signs) read through the M17
+          # CredentialReader seam over the real roster as chartwarden_app; amendments, the SFV completion, tenant isolation, the CW-MON-01 rule.
+          - { name: "M10 HOPE signer licence", scripts: "test:m10:signer-licence:live" }
           # HOPE lock hardening (review round g3) — canonical advisory keys, re-judged spec-freeze UPDATE, one-shot submission retry, partition-move retry.
           - { name: "M10 HOPE lock hardening", scripts: "test:m10:g3:live" }
           - { name: "M11 Orders", scripts: "test:m11:read:live test:m11:write:live" }
@@ -373,7 +392,9 @@ jobs:
           # draft -> registered -> verified -> active lifecycle through the tenant lane and the platform-operator lane (onboarding-only,
           # deactivate excepted, audited with a reason), the layered resolver on the real adapter (a row is never served from the env map),
           # the sign gate (live registration AND a linked prescriber), a prescriber's vendor enrolment, and wizard step 10 settling.
-          - { name: "M12 tenant DoseSpot", scripts: "test:m12:tenant-dosespot:live" }
+          # CW-AC-21 fail-closed: the real worker + resolver + client over loopback sockets (a double, NOT DoseSpot) - nothing is sent in any
+          # state that is not live, a row is served alone, two tenants' keys never cross, and a vendor that echoes the secrets it was sent leaves none in any table or warning line.
+          - { name: "M12 tenant DoseSpot", scripts: "test:m12:tenant-dosespot:live test:m12:fail-closed:live" }
           - {
               name: "M13 eMAR",
               scripts: "test:m13:read:live test:m13:write:live test:m13:rn-case-manager:live",
@@ -455,8 +476,13 @@ jobs:
                 "test:m17:read:live test:m17:write:live test:m17:visit-create-abac:live
                 test:m17:membership-credential:live test:m17:oncall-roster:live",
             }
+          # CW-AC-46 follow-up (#1207) — the licence roster's grant and revoke as chartwarden_app: a fresh step-up, no self-grant (403 + audit row +
+          # the CW-MON-01 rule through the real review reader), another member's grant, cross-tenant isolation.
+          - { name: "M17 credential grant guards", scripts: "test:m17:credential-grant:live" }
           # CW-QA-0016 (#860) — oncall_rotation_entry: RLS, overlap, effective roster, concurrency, history.
           - { name: "M17 on-call rotation entry", scripts: "test:m17:oncall-rotation-entry:live" }
+          # CW-PI-04 — older visits with an illegal discipline pairing: dry-run, cap refusal, restamp, audit, RLS isolation.
+          - { name: "M17 visit pairing reconcile", scripts: "test:m17:visit-pairing-reconcile:live" }
           # F-152 (#248) — the D14 EVV-authoritative visit advances + the §7.5 SOS-resolution cancellation.
           - { name: "M17 EVV/SOS outbox consumers", scripts: "test:m17:evv-sos-consumers:live" }
           # F-196 (#248) — the §4.10 missing-EVV resolution stamp.
@@ -826,6 +852,9 @@ jobs:
           # NOBYPASSRLS chartwarden_app (org lane) and the BYPASSRLS platform login (org-less sign-in events); a failed delivery
           # is recorded and retried, bulk access is aggregated in SQL, and a tenant's events never reach another tenant's review.
           - { name: "M4 security review of the audit trail", scripts: "test:m4:security-review:live" }
+          # CW-MON-01 follow-up 2: the audit.archive functions (a closed month read whole, a closed month detached) belong to a duty role
+          # of their own. The platform login and the tenant pool cannot call them; the archive job on its own login still can.
+          - { name: "M1 audit.archive duty role", scripts: "test:m1:audit-archive-duty:live" }
           - { name: "M3 proposed-role attach (F-097)", scripts: "test:m3:role-attach:live" }
           # AC-03: the §4.3.2/D9 step-up tighten-only invariant. `trg_tenant_step_up_tighten_only`
           # was asserted by name in a code comment and existed in no migration, and nothing had ever
@@ -1395,6 +1424,11 @@ jobs:
           - { name: "M15 crons", scripts: "test:m15:crons:live" }
           # The Aide POC supervisory-visit staff pickers (plan-scoped aides + RN supervisors) as the NOBYPASSRLS app role.
           - { name: "M15 aide-supervision roster", scripts: "test:m15:aide-roster:live" }
+          # CW-AC-06 — the census age (never a date of birth) and the audit actorName org-scoped lookup, plus the read-audit rows, as the NOBYPASSRLS app role.
+          - {
+              name: "AC-06 minimum-necessary reads",
+              scripts: "test:ac-06:minimum-necessary-reads:live",
+            }
           # GAP-101 — M36 out-of-band delivery workers (send_push/sms/voice/email) + vendor-webhook reconcile.
           - { name: "M36 out-of-band delivery", scripts: "test:m36:delivery:live" }
           - { name: "M14 action-item auto-close", scripts: "test:m14:autoclose:live" }
@@ -1429,6 +1463,8 @@ jobs:
           - { name: "M16 encounter-signed", scripts: "test:m16:encounter-signed:live" }
           - { name: "M16 document-rendered", scripts: "test:m16:document-rendered:live" }
           - { name: "M16 mailings", scripts: "test:m16:mailings:live" }
+          # CW-BR-10 — the retention purge of the rendered mailing batch files (rule, M22 + M4 holds, tenancy, record, cap, resume).
+          - { name: "M16 mailing file purge", scripts: "test:m16:mailing-file-purge:live" }
           - { name: "M16 program activities", scripts: "test:m16:program-activities:live" }
           # Readmission workflow — re-election into the next benefit period, the period-3 F2F gate, and the
           # readmission NOE held until the prior election's NOTR / final claim is filed.

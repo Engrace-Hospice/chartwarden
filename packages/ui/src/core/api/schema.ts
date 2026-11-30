@@ -2312,7 +2312,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record an SFV completion (RFA-04, inserted signed; RN/NP/LPN/LVN author) — the SFV must belong to the path admission (409 M10_SFV_NO_TRIGGER otherwise); `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); `targetDate` must be a real calendar date-time with an explicit offset (422); J2053 symptom-follow-up content required and every value CMS-allowed (422 M10_SFV_COMPLETION_INCOMPLETE); the triggering assessment's target date has no HOPE spec to judge the values against (422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key)); 422 M10_ADMISSION_PROJECTION_GAP (no admission projection is available from the M6 seam; the idempotency layer replays the 422 for 24 h on the same key, so after an operator repairs the admission use a NEW Idempotency-Key); admission read failing after the caseload check passed, retry (503 DEGRADED; a failure inside the caseload check answers 404); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); at most 10 requests a minute per user and 100 per organization (429 RATE_LIMITED beyond, Retry-After 60); 409 M10_RECORD_BUSY ("The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again." The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one) */
+        /** Record an SFV completion (RFA-04, inserted signed; RN/NP/LPN/LVN author) — the SFV must belong to the path admission (409 M10_SFV_NO_TRIGGER otherwise); `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); `targetDate` must be a real calendar date-time with an explicit offset (422); J2053 symptom-follow-up content required and every value CMS-allowed (422 M10_SFV_COMPLETION_INCOMPLETE); the triggering assessment's target date has no HOPE spec to judge the values against (422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key)); 422 M10_ADMISSION_PROJECTION_GAP (no admission projection is available from the M6 seam; the idempotency layer replays the 422 for 24 h on the same key, so after an operator repairs the admission use a NEW Idempotency-Key); admission read failing after the caseload check passed, retry (503 DEGRADED; a failure inside the caseload check answers 404); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); at most 10 requests a minute per user and 100 per organization (429 RATE_LIMITED beyond, Retry-After 60); the signer must hold an active professional licence on the signing day in the body's author discipline (403 M10_SIGNER_LICENCE_NOT_ACTIVE or M10_SIGNER_LICENCE_WRONG_DISCIPLINE, audited, no override; 503 M10_SIGNER_LICENCE_UNVERIFIABLE when the licence roster cannot be read: retry); 409 M10_RECORD_BUSY ("The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again." The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one) */
         post: operations["postApiV1AdmissionsByAdmissionIdHopeSfv"];
         delete?: never;
         options?: never;
@@ -8311,6 +8311,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/breakglass/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's break-glass policy: co-sign required, per-user daily cap (CW-AC-03) */
+        get: operations["getApiV1BreakglassPolicy"];
+        /** Change the tenant's break-glass policy (breakglass_policy.manage + fresh step-up; audited with old and new) */
+        put: operations["putApiV1BreakglassPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cap/accruals/inpatient/{periodId}": {
         parameters: {
             query?: never;
@@ -13535,6 +13553,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hope/admin/signer-licence-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Platform operator: the organization's enforcement mode for the signer-licence check at HOPE signing (CW-AC-46): enforce (the default for an organization that never set one: configuredAt is null) or shadow, with the reason it runs below enforce; organization-level configuration, no patient data */
+        get: operations["getApiV1HopeAdminSignerlicencepolicy"];
+        /** Platform operator (permission hope.admin.signer_licence_policy, never a tenant default): set the organization's enforcement mode for the signer-licence check (CW-AC-46). enforce refuses a signer with no active licence in the record's discipline; shadow lets the signature through and records the would-be refusal as an m10.signature.licence_refused audit finding (mode shadow) that the CW-MON-01 burst rule still counts. shadow REQUIRES a plain-text reason of 20-200 characters, screened for SSN- and MBI-shaped values (422); enforce takes none (422). No tenant role holds the permission by default. Fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); the change is audited (m10.signature.licence_policy_changed, the previous and new mode and the reason); idempotent */
+        put: operations["putApiV1HopeAdminSignerlicencepolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hope/assessments/{id}": {
         parameters: {
             query?: never;
@@ -13647,7 +13683,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Final-validate and sign a draft HOPE assessment — `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); 422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key) for a legacy draft whose spec cannot be frozen; 409 M10_RECORD_BUSY ("The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again." The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one) */
+        /** Final-validate and sign a draft HOPE assessment — `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); at most 10 requests a minute per user across records (5 a minute per user and 20 in all on one record) and 100 per organization (429 RATE_LIMITED beyond, Retry-After 60, nothing written); the signer must hold an active professional licence on the signing day (the organization's local day) in the draft's author discipline (403 M10_SIGNER_LICENCE_NOT_ACTIVE or M10_SIGNER_LICENCE_WRONG_DISCIPLINE, audited, no override; 503 M10_SIGNER_LICENCE_UNVERIFIABLE when the licence roster cannot be read: retry); 422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key) for a legacy draft whose spec cannot be frozen; 409 M10_RECORD_BUSY ("The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again." The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one) */
         post: operations["postApiV1HopeAssessmentsByIdSign"];
         delete?: never;
         options?: never;
@@ -17236,7 +17272,7 @@ export interface paths {
         /** GAP-093: a membership's clinical-license/certification roster */
         get: operations["getApiV1MembershipsByMembershipIdCredentials"];
         put?: never;
-        /** GAP-093: grant a clinical-license/certification credential (201); Idempotency-Key required */
+        /** GAP-093: grant a clinical-license/certification credential (201); Idempotency-Key required. Needs a fresh step-up (403 STEP_UP_REQUIRED otherwise; break-glass cannot satisfy it). The credential cannot be recorded on the caller's own membership: that is refused 403 CREDENTIAL_SELF_GRANT_REFUSED (message: You cannot record a professional licence on your own membership. Ask another administrator to record it.) and writes no row; another member holding membership_credential.grant can record it. The refused attempt commits a best-effort m17.credential.self_grant_refused audit event (ids and the discipline only) that the security review alerts on, so the 403 is normally replayed under the same Idempotency-Key: send a new key for a different request. A membership outside the caller's organization answers 404 */
         post: operations["postApiV1MembershipsByMembershipIdCredentials"];
         delete?: never;
         options?: never;
@@ -17254,7 +17290,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** GAP-093: revoke a credential (204); Idempotency-Key required */
+        /** GAP-093: revoke a credential (204); Idempotency-Key required. Needs a fresh step-up (403 STEP_UP_REQUIRED otherwise). A member may revoke their own credential: it only removes a fact */
         delete: operations["deleteApiV1MembershipsByMembershipIdCredentialsByCredentialId"];
         options?: never;
         head?: never;
@@ -56973,7 +57009,7 @@ export interface operations {
                         claimsBilling?: {
                             entitled: boolean;
                             status: "none" | "trialing" | "active" | "canceled";
-                            reason: ("clearinghouse_not_chosen" | "clearinghouse_outside" | "clearinghouse_not_active" | "clearinghouse_baa_revoked" | "never_purchased" | "lapsed" | "subscription_suspended" | "subscription_canceled" | "subscription_paused") | null;
+                            reason: ("clearinghouse_not_chosen" | "clearinghouse_outside" | "clearinghouse_not_active" | "clearinghouse_baa_revoked" | "clearinghouse_baa_expired" | "never_purchased" | "lapsed" | "subscription_suspended" | "subscription_canceled" | "subscription_paused") | null;
                             trialEndsAt: string | null;
                             activePatientCount: number | null;
                             enforced: boolean;
@@ -58336,6 +58372,63 @@ export interface operations {
                     "application/json": {
                         breakGlassId: string;
                         status: "active" | "cosign_pending" | "revoked" | "expired";
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BreakglassPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cosignRequired: boolean;
+                        dailyInvokeCap: number;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    putApiV1BreakglassPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cosignRequired?: boolean;
+                    dailyInvokeCap?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cosignRequired: boolean;
+                        dailyInvokeCap: number;
                     };
                 };
             };
@@ -73001,6 +73094,65 @@ export interface operations {
                     "application/json": {
                         admissionId: string;
                         scheduleCount: number;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1HopeAdminSignerlicencepolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        mode: "enforce" | "shadow";
+                        reason: string | null;
+                        configuredAt: string | null;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    putApiV1HopeAdminSignerlicencepolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    mode: "enforce" | "shadow";
+                    reason?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        mode: "enforce" | "shadow";
+                        reason: string | null;
+                        configuredAt: string | null;
                     };
                 };
             };
@@ -104713,6 +104865,10 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile). */
+                            expired: boolean;
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -104806,6 +104962,10 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile). */
+                            expired: boolean;
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -104897,6 +105057,10 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile). */
+                            expired: boolean;
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -104984,6 +105148,10 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile). */
+                            expired: boolean;
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -105070,6 +105238,10 @@ export interface operations {
                                 heldBy: "tenant";
                                 /** Format: date */
                                 effectiveDate: string;
+                                expiresOn: string | null;
+                                /** @description True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile). */
+                                expired: boolean;
+                                expiresInDays: number | null;
                                 documentRef: string;
                                 /** Format: date-time */
                                 recordedAt: string;
@@ -105159,6 +105331,10 @@ export interface operations {
                                 heldBy: "tenant";
                                 /** Format: date */
                                 effectiveDate: string;
+                                expiresOn: string | null;
+                                /** @description True once the end date has passed: the clearinghouse is out of service until the tenant records the renewed BAA and a platform operator verifies it (verification and activation are refused 409 CLEARINGHOUSE_BAA_EXPIRED meanwhile). */
+                                expired: boolean;
+                                expiresInDays: number | null;
                                 documentRef: string;
                                 /** Format: date-time */
                                 recordedAt: string;
@@ -124612,6 +124788,12 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            /** @description The last day the recorded BAA is in force, or null when it states no end date. */
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it. */
+                            expired: boolean;
+                            /** @description Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day. */
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -124688,6 +124870,12 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            /** @description The last day the recorded BAA is in force, or null when it states no end date. */
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it. */
+                            expired: boolean;
+                            /** @description Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day. */
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -124753,6 +124941,12 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            /** @description The last day the recorded BAA is in force, or null when it states no end date. */
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it. */
+                            expired: boolean;
+                            /** @description Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day. */
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -124800,6 +124994,8 @@ export interface operations {
                      * @description The BAA's effective date (YYYY-MM-DD), not in the future.
                      */
                     effectiveDate: string;
+                    /** @description The last day the BAA is in force (YYYY-MM-DD), after the effective date and not already past; leave out (or null) when the BAA states no end date. After this day the clearinghouse is out of service until the renewed BAA is recorded and a platform operator verifies it (CW-AC-17). A changed end date is a changed record: it voids the operator's verification. */
+                    expiresOn?: string | null;
                     /** @description Where the signed BAA is kept (3-200 characters after whitespace is collapsed): a title, contract folder or document id. Never patient information. */
                     documentRef: string;
                 };
@@ -124837,6 +125033,12 @@ export interface operations {
                             heldBy: "tenant";
                             /** Format: date */
                             effectiveDate: string;
+                            /** @description The last day the recorded BAA is in force, or null when it states no end date. */
+                            expiresOn: string | null;
+                            /** @description True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it. */
+                            expired: boolean;
+                            /** @description Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day. */
+                            expiresInDays: number | null;
                             documentRef: string;
                             /** Format: date-time */
                             recordedAt: string;
@@ -124914,6 +125116,12 @@ export interface operations {
                                 heldBy: "tenant";
                                 /** Format: date */
                                 effectiveDate: string;
+                                /** @description The last day the recorded BAA is in force, or null when it states no end date. */
+                                expiresOn: string | null;
+                                /** @description True once the end date has passed: the clearinghouse is out of service (claims, NOE, NOTR and transfer notices are held) until the tenant records the renewed BAA and a platform operator verifies it. */
+                                expired: boolean;
+                                /** @description Whole days left while an end date is stated and not past (0 = the last day is today), else null. Within 90 days the tenant and platform operations are warned once a day. */
+                                expiresInDays: number | null;
                                 documentRef: string;
                                 /** Format: date-time */
                                 recordedAt: string;

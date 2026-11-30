@@ -53,6 +53,13 @@ export const STEDI_API_KEY_ENV = "STEDI_API_KEY";
 const BASE_URL =
   "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/institutionalclaims/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
+/*
+ * NO_REUSED_CONNECTION (#1238): every POST here goes out with `keepalive: false`, so it opens its own connection. Bun 1.3.5's `fetch`
+ * (production's runtime) re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the peer before any answer, so Stedi
+ * would receive a submission twice from one attempt, beneath the attempt store and the ambiguous-send handling below. The wire
+ * Idempotency-Key makes a replay inside Stedi's window safe only if Stedi honours it (unverified against a sandbox 2xx), so the
+ * duplicate is prevented here, not left to the vendor. Pinned on a real socket by apps/backend/__tests__/outbound-claims-wire.test.ts.
+ */
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,24}$/;
 const MAX_REPORTED_CODES = 5;
 
@@ -560,6 +567,7 @@ export class StediTransport implements ClearinghouseTransport {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         // A 30x must never silently turn the POST into a GET or follow to another origin.
         redirect: "error",
+        keepalive: false, // see NO_REUSED_CONNECTION
       });
     } catch {
       return {
@@ -634,6 +642,7 @@ export class StediTransport implements ClearinghouseTransport {
         body: JSON.stringify(built.data),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         redirect: "error",
+        keepalive: false, // see NO_REUSED_CONNECTION
       });
     } catch {
       return degraded(CH.UNAVAILABLE, "Stedi could not be reached");

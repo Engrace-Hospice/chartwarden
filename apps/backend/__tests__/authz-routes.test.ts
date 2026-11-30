@@ -122,6 +122,7 @@ function makeServer(
     // audit C2 — tenant policy, not the request body. The slice pins the registered default;
     // `cosignRequired: true` is the tenant that turned the two-person control ON.
     cosignPolicy: async () => opts.cosignRequired ?? false,
+    patientExists: async () => true, // CW-AC-03: not what this suite tests (the patient-existence refusal has its own)
   };
   registerAuthorizationRoutes(app, deps);
   return {
@@ -634,6 +635,7 @@ describe("M3-T08 authorization route inventory", () => {
       // so the §2.2 break-glass branch is consulted. The covered target passes under glass.
       const guard = requireAbac("patient.read", "caseload_membership");
       const probe = (patientId: string) => ({
+        method: "GET", // break-glass opens a read only (CW-AC-03)
         context: {
           correlationId: "c",
           userId: "rn_1",

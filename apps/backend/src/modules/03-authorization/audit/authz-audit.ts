@@ -28,6 +28,9 @@ export const AUTHZ_AUDIT_EVENTS = {
   breakGlassCosigned: "m3.breakglass.cosigned",
   breakGlassCosignRefused: "m3.breakglass.cosign_refused",
   breakGlassRevoked: "m3.breakglass.revoked",
+  breakGlassCapReached: "m3.breakglass.cap_reached",
+  breakGlassInvokeRefused: "m3.breakglass.invoke_refused",
+  breakGlassPolicyChanged: "m3.breakglass.policy_changed",
   engagementCreated: "m3.engagement.created",
   engagementUpdated: "m3.engagement.updated",
   engagementCancelled: "m3.engagement.cancelled",
@@ -272,6 +275,71 @@ export async function auditBreakGlassRevoked(
     outcome: "success",
     severity: "warn",
     retentionClass: "compliance",
+  });
+}
+
+/**
+ * Record an invoke REFUSED because the user spent their per-user daily cap (CW-AC-03). `critical`, like the invoke it
+ * stands in for: someone asked for emergency PHI access a sixth time in a day, and Compliance must be able to find that
+ * (the `access.break_glass_cap_reached` alert reads this row). Counts only: no patient, no reason, nothing typed.
+ */
+export async function auditBreakGlassCapReached(
+  tx: AuditExecutor,
+  ctx: AuditContext,
+  input: { cap: number; used: number; windowHours: number },
+): Promise<void> {
+  await audit(tx, ctx, {
+    eventType: AUTHZ_AUDIT_EVENTS.breakGlassCapReached,
+    resourceKind: "break_glass_event",
+    outcome: "denied",
+    severity: "critical",
+    retentionClass: "compliance",
+    context: { cap: input.cap, used: input.used, windowHours: input.windowHours },
+  });
+}
+
+/**
+ * Record an invoke REFUSED because the patient it names is not a live patient of the organization (CW-AC-03, #1220): an absent id,
+ * another tenant's patient and an erased patient all land here with the one reason, exactly as they all answer the one 404, so
+ * the trail cannot be used to tell them apart either. The row carries NO patient id: an id that names another tenant's patient
+ * must not be written into this tenant's trail, and the caller's own typo is not worth the cross-tenant reference. `warn`: it opened
+ * nothing and disclosed nothing, but an attempt to open emergency access for an id that is no patient is worth finding.
+ */
+export async function auditBreakGlassInvokeRefused(
+  tx: AuditExecutor,
+  ctx: AuditContext,
+  input: { reason: "patient_not_found" },
+): Promise<void> {
+  await audit(tx, ctx, {
+    eventType: AUTHZ_AUDIT_EVENTS.breakGlassInvokeRefused,
+    resourceKind: "break_glass_event",
+    outcome: "denied",
+    severity: "warn",
+    retentionClass: "compliance",
+    context: { reason: input.reason },
+  });
+}
+
+/**
+ * Record a tenant's break-glass policy being changed (CW-AC-03): the co-sign requirement and the per-user daily cap are
+ * security controls, so the old and new values are kept. `warn`, like the other M3 lifecycle changes.
+ */
+export async function auditBreakGlassPolicyChanged(
+  tx: AuditExecutor,
+  ctx: AuditContext,
+  input: {
+    before: { cosignRequired: boolean; dailyInvokeCap: number };
+    after: { cosignRequired: boolean; dailyInvokeCap: number };
+  },
+): Promise<void> {
+  await audit(tx, ctx, {
+    eventType: AUTHZ_AUDIT_EVENTS.breakGlassPolicyChanged,
+    resourceKind: "break_glass_policy",
+    outcome: "success",
+    severity: "warn",
+    retentionClass: "compliance",
+    before: input.before,
+    after: input.after,
   });
 }
 

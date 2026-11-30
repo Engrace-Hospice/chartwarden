@@ -26,7 +26,7 @@ export const SECRET_WORDS = String.raw`[A-Za-z0-9_]*(?:DATABASE_URL|SECRET|TOKEN
  * Printing one is an ask, not a deny (wave 10, B9; round-7 R7-ADV-14): the documented seed workflow passes M34_TENANT_KEK from
  * the api container, so a human approves a deliberate one. The names `SECRET_WORDS` matches before keep their deny.
  */
-export const GUARDED_WORDS = String.raw`[A-Za-z0-9_]*(?:_KEK(?:_RETIRED)?|DATABASE_(?:ADMIN|PLATFORM|DESTRUCTION)_URL|REDIS_URL|WEBHOOK_URL|KEYRING|TENANT_CONFIGS|KEY_P8|SERVICE_ACCOUNT_JSON|SUBSCRIPTION_KEY(?:_PRODUCTION|_SANDBOX)?)`;
+export const GUARDED_WORDS = String.raw`[A-Za-z0-9_]*(?:_KEK(?:_RETIRED)?|DATABASE_(?:ADMIN|PLATFORM|DESTRUCTION|AUDIT_ARCHIVE)_URL|REDIS_URL|WEBHOOK_URL|KEYRING|TENANT_CONFIGS|KEY_P8|SERVICE_ACCOUNT_JSON|SUBSCRIPTION_KEY(?:_PRODUCTION|_SANDBOX)?)`;
 
 /** What prints or serializes its argument, with the open parenthesis (or the space of a `puts X`). */
 const SINK = String.raw`\b(?:print|pprint|repr|str|json\.dumps?|console\.(?:log|info|warn|error|dir|table)|JSON\.stringify|Object\.(?:keys|values|entries|fromEntries)|puts|pp|p|say|echo|write)\b\s*\(?\s*`;
@@ -45,6 +45,10 @@ const DUMPS: readonly RegExp[] = [
   /\b(?:puts|p|pp|print)\s+ENV(?:\.(?:to_h|to_a|inspect|to_s|each\w*|map|select|reject))?(?![\w\[.])|\bENV\.(?:to_h|to_a|inspect|each\w*)\b/,
   // awk: a loop over ENVIRON
   /\bfor\s*\(\s*\w+\s+in\s+ENVIRON\s*\)/,
+  // php: a print of `getenv()` with no name, of `$_ENV` or `$_SERVER` whole; `phpinfo()` and `get_defined_vars()` print them too
+  /\b(?:print_r|var_dump|var_export|json_encode|serialize|echo|print)\b\s*\(?\s*(?:(?!count|isset|empty|array_key_exists)[A-Za-z_]\w*\s*\(\s*)?(?:getenv\s*\(\s*\)|\$_(?:ENV|SERVER)(?![\w\[]))/,
+  /\bforeach\s*\(\s*(?:getenv\s*\(\s*\)|\$_(?:ENV|SERVER)(?![\w\[]))/,
+  /\bphpinfo\s*\(|\bget_defined_vars\s*\(/,
 ];
 
 const ACCESSORS = String.raw`(?:(?<![\w.])environ(?:\.get)?\s*[\[(]\s*['"]|os\.environ(?:\.get)?\s*[\[(]\s*['"]|os\.getenv\s*\(\s*['"]|(?<![\w.])getenv\s*\(\s*['"]|\$_(?:ENV|SERVER)\[\s*['"]|(?:process|Bun)\.env\.|(?:process|Bun)\.env\[\s*['"]|Deno\.env\.get\(\s*['"]|ENV\[\s*['"]|ENV\.fetch\(\s*['"]|\$ENV\{\s*['"]?|ENVIRON\s*\[\s*['"])`;

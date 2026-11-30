@@ -731,6 +731,7 @@ describe("§4.4 — the M17 / M18 / M5 reads", () => {
         administrativeSex: "M",
         ssnLast4: "1234",
       }),
+      existenceById: async () => null,
     });
     expect(await readPatientFirstName(ORG, PATIENT)).toBe("William");
 

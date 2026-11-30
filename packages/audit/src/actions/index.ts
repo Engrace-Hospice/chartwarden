@@ -3,14 +3,16 @@
 // namespace/uniqueness validation (§4.6.7) and the `audit_action_catalog` UPSERT projection.
 export type { ActionCatalogEntry, ModuleActionCatalog } from "./types";
 export { SYSTEM_ACTION_CATALOG } from "./system";
-export { M1_ACTION_CATALOG } from "./m1";
+export { AUDIT_ARCHIVE_ACTIONS, M1_ACTION_CATALOG } from "./m1";
 export { M2_ACTION_CATALOG } from "./m2";
 export { M3_ACTION_CATALOG } from "./m3";
 export { M4_ACTION_CATALOG } from "./m4";
 export { M6_ACTION_CATALOG } from "./m6";
 export { M7_ACTION_CATALOG } from "./m7";
 export { M8_ACTION_CATALOG } from "./m8";
+export { M10_ACTION_CATALOG } from "./m10";
 export { M15_ACTION_CATALOG } from "./m15";
+export { M17_ACTION_CATALOG } from "./m17";
 export { M35_ACTION_CATALOG } from "./m35";
 export { M36_ACTION_CATALOG } from "./m36";
 export { M38_ACTION_CATALOG } from "./m38";
