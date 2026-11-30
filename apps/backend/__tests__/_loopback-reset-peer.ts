@@ -20,6 +20,11 @@ import type { AddressInfo, Socket } from "node:net";
 
 export const LOOPBACK_HOST = "127.0.0.1";
 const WARM_PATH = "/__warm";
+/**
+ * The runtime's own `fetch`, captured when this module loads (before any test patches the global). A sender that calls the GLOBAL
+ * `fetch` is driven by assigning `loopbackFetch(...).fetch` to `globalThis.fetch`; this keeps the double's own requests off that patch.
+ */
+const realFetch: typeof fetch = globalThis.fetch;
 
 export interface PeerRequest {
   readonly method: string;
@@ -118,7 +123,7 @@ export async function startResetPeer(
     warmConnection: () => warmConnection,
     to: (fragment) => requests.filter((r) => r.path.includes(fragment)),
     warm: async () => {
-      const res = await fetch(`http://${LOOPBACK_HOST}:${port}${WARM_PATH}`);
+      const res = await realFetch(`http://${LOOPBACK_HOST}:${port}${WARM_PATH}`);
       await res.text();
     },
     stop: () =>
@@ -163,7 +168,7 @@ export function loopbackFetch(ports: Readonly<Record<string, number>>): Loopback
       unrouted.push(url.host);
       throw new Error("loopback fetch: host not registered, nothing was sent");
     }
-    return fetch(`http://${LOOPBACK_HOST}:${port}${url.pathname}${url.search}`, init);
+    return realFetch(`http://${LOOPBACK_HOST}:${port}${url.pathname}${url.search}`, init);
   }) as typeof fetch;
   return { fetch: routed, sent, unrouted };
 }

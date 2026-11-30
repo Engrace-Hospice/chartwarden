@@ -68,6 +68,7 @@ export * from "./messaging-ack";
 export * from "./messaging-snooze";
 export * from "./messaging-devices";
 export * from "./messaging-retention";
+export * from "./mailing-file-destruction";
 export * from "./messaging-ack-broadcast";
 export * from "./messaging-emergency";
 export * from "./messaging-group-tags";

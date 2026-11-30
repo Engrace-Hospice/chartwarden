@@ -234,6 +234,7 @@ export {
   resolvePurgeMode,
   runMailingFilePurgeCron,
 } from "./jobs/mailing-file-purge";
+export type { MailingFileCertificatePort } from "./jobs/mailing-file-purge-requests";
 export { MAILING_FILE_PURGE_EXECUTE_SUPPORTED } from "./jobs/index";
 export {
   DEFAULT_MAILING_FILE_RETENTION,

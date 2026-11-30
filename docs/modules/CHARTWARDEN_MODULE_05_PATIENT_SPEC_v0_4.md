@@ -1019,8 +1019,11 @@ REVOKE UPDATE ON patient_merge FROM chartwarden_app;
 GRANT UPDATE (unmerged_at, unmerged_by) ON patient_merge TO chartwarden_app;
 
 -- 8. Audit triggers — installed via Module 4's generator.
+-- CW-AC-06 (migration 1592): the patient denylist is every column that identifies a person, not only the legal names.
 SELECT install_audit_phi_write_trigger('patient', resource_kind => 'patient',
-  denylist => ARRAY['legal_first_name','legal_last_name','legal_middle_name'], retention_class => 'compliance');
+  denylist => ARRAY['legal_first_name','legal_middle_name','legal_last_name','legal_name_suffix','mrn','dob',
+    'sex_assigned_at_birth','gender_identity_code','sexual_orientation_code','pronouns_code','marital_status_code',
+    'race_codes','ethnicity_codes','deceased_date'], retention_class => 'compliance');
 SELECT install_audit_phi_write_trigger('patient_address', resource_kind => 'patient_address',
   denylist => ARRAY['line1','line2','geocode_lat','geocode_lng'], retention_class => 'compliance');
 SELECT install_audit_phi_write_trigger('patient_identifier', resource_kind => 'patient_identifier',
@@ -1613,7 +1616,7 @@ export interface PatientExistence {
 }
 ```
 
-`existenceById` is the id-only read for a consumer that must know whether a patient is there, and still a patient, before it writes a record naming the id (M34 support-session grants, M36 on-call routes and M39 consent drafts use it; M9 wound registration is to follow, #1205), without loading any identity (minimum necessary). It is an org-scoped read behind RLS with an explicit `organization_id` predicate: an absent id and another tenant's patient both answer `null`. It reads the row of the id asked: no merge redirect (a retired id answers `merged: true`, never its survivor's flags) and no `patient_identifier` read. `destroyed` is the durable marker `patient.destroyed_at` (migration 1586), set by the `clinical_record` eraser in the tombstone's own transaction; a trigger lets only the destruction role set it and refuses any later change or clear; the tombstone's `status` is not a marker (an erased patient reads `discharged`, `deceased` or `merged` like any other). The deny-stub throws, so an unbound seam is a refusal, never "exists".
+`existenceById` is the id-only read for a consumer that must know whether a patient is there, and still a patient, before it writes a record naming the id (the M3 break-glass invoke, M34 support-session grants, M36 on-call routes and M39 consent drafts use it; M9 wound registration is to follow, #1205), without loading any identity (minimum necessary). It is an org-scoped read behind RLS with an explicit `organization_id` predicate: an absent id and another tenant's patient both answer `null`. It reads the row of the id asked: no merge redirect (a retired id answers `merged: true`, never its survivor's flags) and no `patient_identifier` read. `destroyed` is the durable marker `patient.destroyed_at` (migration 1586), set by the `clinical_record` eraser in the tombstone's own transaction; a trigger lets only the destruction role set it and refuses any later change or clear; the tombstone's `status` is not a marker (an erased patient reads `discharged`, `deceased` or `merged` like any other). The deny-stub throws, so an unbound seam is a refusal, never "exists".
 
 #### 4.8.2 Implementation
 

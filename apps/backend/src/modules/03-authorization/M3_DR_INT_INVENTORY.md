@@ -49,6 +49,7 @@ integration) and three internal BullMQ queues — `authz.reap_breakglass`, `auth
 |---|---|---|---|
 | Compliance notification on break-glass invoke | `m3.breakglass.invoked` → alert within seconds (§7.4 / D1) | **M36** (Secure Messaging & Alerts) | outbox event → M36 notification seam; **no** `dependsOn` edge, no vendor import in M3 |
 | Auditor session minting | `AuditorSessionMinter` boot-validated seam (D2; M2 §4.7) | **M2** (Identity) | M3 `dependsOn: [2]`; resolved via the seam registry |
+| Break-glass invoke names a live patient (CW-AC-03, #1220) | `PatientReader.existenceById` seam (#1205): id-only, org-scoped behind RLS, `{ merged, destroyed }` or `null`; an absent id, another tenant's patient and an erased patient all refuse with the one 404, no identity read, no patient id in the refusal's audit row | **M5** (Patient) | seam registry, resolved per call, **no** `dependsOn` edge; an unbound deny-stub throws, which is a 500, never "exists" |
 | Caseload / on-call / bereavement ABAC predicates | `caseload_membership`, `oncall_shift_active`, … resolved by name | **M5 / M17 / M18 / M6 / M39** | boot-registered provider seams with deny-stub defaults (M03-F03); M3 never reads those modules' tables |
 
 The "no PHI in payload" rule (architecture §36) means the break-glass alert carries only a generic

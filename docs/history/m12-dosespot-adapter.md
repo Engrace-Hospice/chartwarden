@@ -130,6 +130,23 @@ transmit cron sends under; the sign path queues an order only for a prescriber l
   has since been removed: a pre-HMAC record now answers 409 `IDEMPOTENCY_CONFLICT`, never a replay and never a re-run.
 - Open, not fixed here: `verify` lets a tenant administrator probe candidate clinic keys against the vendor (ADR-0111 open items).
 
+## The runtime re-sent the SEND (found 2026-11-29 on a loopback socket; no DoseSpot call was made)
+
+The first real-socket suite (`apps/backend/__tests__/m12-dosespot-wire.test.ts` over `_loopback-dosespot-vendor.ts`) failed only under
+Bun 1.3.5, production's runtime: a send whose connection the server closed after reading it reached the server TWICE from one attempt.
+The cause is below the adapter: Bun 1.3.5's `fetch` re-sends a POST by itself when a REUSED keep-alive connection closes before any
+answer. Measured, all on loopback: a reused connection, server reads the request then closes it -> 2 requests (a fresh connection -> 1);
+`keepalive: false` or `Connection: close` -> 1; Bun 1.4.4 and Node -> 1; a server that closes an IDLE connection before the next request
+arrives -> 1 (Bun sees the dead socket before writing, so a normal request after an idle period is not the trigger). The trigger is a
+peer that takes the request and then drops the connection without answering (a vendor or proxy restart, a reset mid-request).
+The token, create and send hit one host back to back, so the send does ride a reused connection. The adapter's guards (one attempt for a
+send, a lost answer is held, a held order is never re-sent) all sit above the runtime and could not see it; the Idempotency-Key header is
+the same on both requests, and whether DoseSpot dedupes on it is unverified. Fix: `keepalive: false` on every request in `exchange` (effective on Bun; Node ignores it, and undici never re-sends a POST).
+The wire suite runs in CI under Bun 1.3.5 (`bun run test:m12:wire:bun`) and fails without the fix.
+
+Not fixed here: the same exposure exists in every other outbound POST that takes the default (Claim.MD, Stedi, Sandata, the messaging
+senders, the platform and launch gateways); Claim.MD's `postUpload` was measured reaching a loopback vendor twice under 1.3.5.
+
 ## Operational notes
 
 - Deploy note: a local or CI database that applied an EARLIER copy of migration 1430 (before the confirmer CHECK and the actor trigger) or of

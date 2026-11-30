@@ -139,6 +139,36 @@ export const HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT: RouteRateLimit = {
 };
 
 /**
+ * M10 `POST /hope/assessments/:id/sign`, the per-USER bucket (CW-AC-46 follow-up): 10/min/user across every record and 100/min/org. A refused
+ * signature (a licence refusal writes an immutable compliance-retention `m10.signature.licence_refused` row; a refusal of any kind costs a
+ * licence read, a row lock and a readiness evaluation) and fresh Idempotency-Keys defeat the replay cache, so a stolen or scripted session could
+ * add one per request. This caps it at 10 a minute (600 an hour) per signer wherever they aim it, where a clinician signs a handful of
+ * records an hour (a retry after a not-ready 422 or a stale-version 409 still counts and is nowhere near 10 a minute). 100/min/org leaves
+ * room for every clinician of a large agency signing together at the end of a shift. The per-RECORD bucket is
+ * {@link HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT}. Fail-OPEN, like the SFV completion route: an availability control; a signature must not be refused
+ * because the limiter's store is down.
+ */
+export const HOPE_SIGN_ROUTE_RATE_LIMIT: RouteRateLimit = {
+  perUser: 10,
+  perOrg: 100,
+  windowMs: 60_000,
+  failMode: "open",
+};
+
+/**
+ * M10 `POST /hope/assessments/:id/sign`, the per-RECORD buckets (the same route as {@link HOPE_SIGN_ROUTE_RATE_LIMIT}, counted under the
+ * record id through `scopeOf`): `perUser` is one signer on one record (5/min: a retry or two after a refusal, not a loop) and `perOrg` is
+ * everyone on that record (20/min: a record has one signer; a second clinician or an assistant retrying it is the exception). Together with
+ * the per-user bucket this bounds both a session sweeping many records and many sessions on one. Fail-OPEN for the same reason.
+ */
+export const HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT: RouteRateLimit = {
+  perUser: 5,
+  perOrg: 20,
+  windowMs: 60_000,
+  failMode: "open",
+};
+
+/**
  * M8 `POST /encounters/closure-overrides` and `POST /encounters/closure-overrides/:overrideId/revoke` (ADR-0113 D7), ONE bucket for both:
  * 10/min/user and 100/min/org. A refused grant (the grantor's own block) or refused revoke (outside the revoker's scope) writes an immutable
  * compliance-retention `m8.encounter.closure_override_denied` audit row per request, and fresh Idempotency-Keys defeat the replay cache,
@@ -297,6 +327,19 @@ export function createRouteRateLimit(
       if (limit.failMode === "open") return;
       throw new DegradedError("rate-limit", "temporarily unavailable");
     }
+  };
+}
+
+/**
+ * Several route limiters as ONE preHandler, run in the order given: the first to refuse ends the chain, so a request one bucket
+ * refused never spends a later bucket (the same rule `createRouteRateLimit` applies between its user and org counts). A route that
+ * is limited along two axes (per signer, per record) names this once instead of listing each limiter in its `preHandler`.
+ */
+export function allRouteRateLimits(
+  ...limiters: ReadonlyArray<(request: FastifyRequest, reply: FastifyReply) => Promise<void>>
+): (request: FastifyRequest, reply: FastifyReply) => Promise<void> {
+  return async (request, reply) => {
+    for (const limiter of limiters) await limiter(request, reply);
   };
 }
 

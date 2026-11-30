@@ -22,12 +22,15 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  AUDIT_ARCHIVE_SLOT_UTC,
   MAX_CATCH_UP_MS,
   MAX_SIGNAL_ROWS,
   type SecurityAlert,
   type SecurityAlertSink,
   type SecurityReviewResult,
+  audit,
   auditPlatformEvent,
+  inMonthlySlotUtc,
 } from "@chartwarden/audit";
 import { createDbClient } from "@chartwarden/db";
 import {
@@ -60,6 +63,11 @@ const USER_BULK = "00000000-0000-4000-8000-0000000004c2"; // 120 distinct record
 const USER_BELOW = "00000000-0000-4000-8000-0000000004c3"; // 99 distinct records
 const USER_TRAVEL = "00000000-0000-4000-8000-0000000004c4"; // signs in from three networks
 const USER_B = "00000000-0000-4000-8000-0000000004c5";
+const ORG_C = "00000000-0000-4000-8000-0000000004d1"; // the visit-note policy controls (CW-AC-48, CW-AC-49)
+const USER_C = "00000000-0000-4000-8000-0000000004c6";
+// CW-AC-03 (#1220): its own organization, so neither the order-dependent counts of the cases above nor the policy-control case sees its rows.
+const ORG_D = "00000000-0000-4000-8000-0000000004d2";
+const USER_D = "00000000-0000-4000-8000-0000000004c7";
 
 const MINUTE = 60_000;
 const BULK_BUCKET = 15 * MINUTE;
@@ -478,6 +486,71 @@ describe.skipIf(!DB_URL)("M4 security review of the audit trail — LIVE Postgre
     expect(bypass.rows[0].n).toBeGreaterThanOrEqual(1);
   });
 
+  it("platform lane: a closed audit month read or detached outside the audit.archive job's monthly slot alerts (migration 1584)", async ({
+    skip,
+  }) => {
+    // The REAL clock (see `ago`): the slot is the 2nd of the month from 03:30 UTC, so which of the two seeded events is outside it
+    // depends on the day the suite runs, and the assertion follows the same predicate the rule uses. On the 2nd after 03:30 UTC both
+    // are inside it and nothing would alert: the test then SKIPS (visibly) rather than pass without proving an alert fires; the
+    // in-slot quiet path is proven by the unit tests of the rule.
+    const readAt = Date.now() - 2 * MINUTE;
+    const detachAt = Date.now() - MINUTE;
+    const offSchedule = [readAt, detachAt].filter(
+      (at) => !inMonthlySlotUtc(AUDIT_ARCHIVE_SLOT_UTC, at),
+    );
+    if (offSchedule.length === 0) skip("both seeded instants fall inside the job's slot today");
+    const archiveContext = {
+      caller: "chartwarden_audit_archive_login",
+      partition: "audit_event_2025_01",
+      month: "2025-01",
+      rowCount: 2000,
+    };
+    await seed({
+      organizationId: null,
+      eventType: "m1.audit_archive.partition_read",
+      at: new Date(readAt).toISOString(),
+      context: { action: "read", ...archiveContext },
+      resourceKind: "audit_partition",
+    });
+    await seed({
+      organizationId: null,
+      eventType: "m1.audit_archive.partition_detached",
+      at: new Date(detachAt).toISOString(),
+      context: { action: "detach", ...archiveContext, legalHoldRows: 0, manifestVerified: true },
+      resourceKind: "audit_partition",
+    });
+    // a listing is recorded but has no rule
+    await seed({
+      organizationId: null,
+      eventType: "m1.audit_archive.candidates_listed",
+      at: new Date(readAt).toISOString(),
+      context: {
+        action: "candidates",
+        caller: archiveContext.caller,
+        hotMonths: 13,
+        partitionCount: 1,
+      },
+      resourceKind: "audit_partition",
+    });
+
+    const { alerts, sink } = collect();
+    ran(await runSecurityReviewForPlatform(deps(sink)));
+    const raised = alerts.filter((a) => a.ruleId === "archive.closed_month_access_off_schedule");
+    expect(raised).toHaveLength(offSchedule.length);
+    for (const alert of raised) {
+      expect(alert).toMatchObject({
+        lane: "platform",
+        organizationId: null,
+        severity: "critical",
+        subject: { kind: "event" },
+        count: 1,
+      });
+      // ids and codes only: the partition and the caller are in the audit row the alert points at, not in the alert
+      expect(JSON.stringify(alert)).not.toContain(archiveContext.partition);
+      expect(JSON.stringify(alert)).not.toContain(archiveContext.caller);
+    }
+  });
+
   it("why a platform lane exists, and how narrow it is: the platform login has no SELECT on audit_event or any of its partitions", async () => {
     // a tenant context cannot see org-less rows at all (so the tenant pool could never review sign-in failures) …
     const visibleToTenant = await withOrgContext(app.db, systemOrgContext(ORG_A), (tx) =>
@@ -547,6 +620,11 @@ describe.skipIf(!DB_URL)("M4 security review of the audit trail — LIVE Postgre
         `application ${application}`,
       ).toBe("ok");
     }
+    // 1584 follows 1566 in production and widens the signals reader's event types; applying 1566 alone over a migrated database
+    // would leave the tests below on 1566's list (CREATE OR REPLACE), which the review's platform lane no longer fits.
+    await admin.query(
+      readFileSync(join(MIGRATIONS_DIR, "1584_m1_audit_archive_self_audit.sql"), "utf8"),
+    );
   });
 
   it("the readers: a NOLOGIN owner, EXECUTE for the platform carrier only, a fixed search_path — and the tenant pool cannot call them", async () => {
@@ -883,5 +961,121 @@ describe.skipIf(!DB_URL)("M4 security review of the audit trail — LIVE Postgre
       `${ORG_B}:access.break_glass_invoked`,
     ]);
     expect((await reviewRows(ORG_B, COMPLETED)).at(-1)?.context.status).toBe("ok");
+  });
+
+  it("the visit-note policy controls alert (CW-AC-48, CW-AC-49): each event shaped like the M8 emitters' (written through the real audit() helper as chartwarden_app; the emitters themselves are proven in their own live suites) is one alert with ids and enums only, and the plain grant is not one", async () => {
+    await admin.query(
+      "INSERT INTO organization (id,slug,legal_name,display_name,status) VALUES ($1,'m4rev-c','m4rev-c','m4rev-c','active')",
+      [ORG_C],
+    );
+    await admin.query(`INSERT INTO "user" (id,email) VALUES ($1,'m4revc@example.test')`, [USER_C]);
+    const emit = (eventType: string, after: Record<string, unknown>, resourceKind: string) =>
+      withOrgContext(app.db, systemOrgContext(ORG_C), (tx) =>
+        audit(
+          tx,
+          { organizationId: ORG_C, userId: USER_C, correlationId: `m8-policy-live-${eventType}` },
+          {
+            eventType,
+            resourceKind,
+            outcome: "success",
+            severity: "warn",
+            retentionClass: "compliance",
+            after,
+          },
+        ),
+      );
+    await emit(
+      "m8.encounter.closure_policy_changed",
+      { obligationKind: "visit_note", previousMode: "block", mode: "off" },
+      "documentation_obligation_policy",
+    );
+    await emit(
+      "m8.encounter.closure_override_chained",
+      { obligationKind: "visit_note", grantsInWindow: 3, windowDays: 7 },
+      "documentation_obligation_override",
+    );
+    await emit(
+      "m8.encounter.draft_policy_changed",
+      { previousEnabled: true, enabled: false },
+      "visit_note_draft_policy",
+    );
+    // the control: an ordinary grant (and a revoke) is not a finding
+    await emit(
+      "m8.encounter.closure_override_granted",
+      { obligationKind: "visit_note", hours: 4 },
+      "documentation_obligation_override",
+    );
+
+    const { alerts, sink } = collect();
+    const { run } = ran(await runSecurityReviewForOrg(deps(sink, [ORG_C]), ORG_C));
+
+    expect(alerts.map((a) => a.ruleId).sort()).toEqual([
+      "closure.override_chained",
+      "closure.policy_changed",
+      "draft.policy_changed",
+    ]);
+    expect(run).toMatchObject({ status: "ok", findings: 3, newAlerts: 3, delivered: 3 });
+    for (const alert of alerts) {
+      expect(alert).toMatchObject({ organizationId: ORG_C, lane: "org", severity: "warn" });
+      expect(alert.runbook).toMatch(new RegExp(`#${alert.ruleId.replace(".", "\\.")}$`));
+      expect(alert.subject.kind).toBe("event"); // an `always` rule: the event itself, whose actor is on the event
+      expect(alert.sampleEventIds).toContain(alert.subject.ref);
+    }
+    const controls = Object.fromEntries(alerts.map((a) => [a.ruleId, a.controls]));
+    expect(controls).toEqual({
+      "closure.policy_changed": ["CW-AC-48"],
+      "closure.override_chained": ["CW-AC-48"],
+      "draft.policy_changed": ["CW-AC-49"],
+    });
+    // a second run raises nothing again, and another tenant's review never sees these events
+    expect(ran(await runSecurityReviewForOrg(deps(collect().sink, [ORG_C]), ORG_C)).raised).toEqual(
+      [],
+    );
+    const other = collect();
+    await runSecurityReviewForOrg(deps(other.sink), ORG_B);
+    expect(other.alerts.map((a) => a.ruleId)).not.toContain("closure.policy_changed");
+  });
+
+  it("CW-AC-03 follow-up: a break-glass cap refusal and a policy change, read back through the real reader, raise their own alerts (counts and ids only)", async () => {
+    await admin.query(
+      "INSERT INTO organization (id,slug,legal_name,display_name,status) VALUES ($1,'m4rev-d','m4rev-d','m4rev-d','active')",
+      [ORG_D],
+    );
+    await admin.query(`INSERT INTO "user" (id,email) VALUES ($1,'m4rev-d@example.test')`, [USER_D]);
+    // The rows exactly as the invoke route and the policy route write them (authz-audit.ts): counts and values, no patient id.
+    await seed({
+      organizationId: ORG_D,
+      actorUserId: USER_D,
+      eventType: "m3.breakglass.cap_reached",
+      resourceKind: "break_glass_event",
+      context: { cap: 5, used: 5, windowHours: 24 },
+      at: ago(6),
+    });
+    await seed({
+      organizationId: ORG_D,
+      actorUserId: USER_D,
+      eventType: "m3.breakglass.policy_changed",
+      resourceKind: "break_glass_policy",
+      at: ago(5),
+    });
+    const { alerts, sink } = collect();
+    ran(await runSecurityReviewForOrg(deps(sink, [ORG_D]), ORG_D));
+
+    expect(alerts.map((a) => a.ruleId).sort()).toEqual([
+      "access.break_glass_cap_reached",
+      "access.break_glass_policy_changed",
+    ]);
+    expect(alerts.every((a) => a.organizationId === ORG_D && a.lane === "org")).toBe(true);
+    expect(alerts.every((a) => a.count === 1)).toBe(true);
+    expect(alerts.find((a) => a.ruleId === "access.break_glass_cap_reached")?.severity).toBe(
+      "critical",
+    );
+    expect(alerts.find((a) => a.ruleId === "access.break_glass_policy_changed")?.severity).toBe(
+      "warn",
+    );
+    // Each alert links its runbook section, which exists for every rule (the rules suite pins that).
+    for (const alert of alerts) expect(alert.runbook).toContain(alert.ruleId);
+    // Nothing else leaves the trail: no free text, no patient, no old or new value.
+    expect(JSON.stringify(alerts)).not.toMatch(/patient|reason|dailyInvokeCap|cosignRequired/i);
   });
 });

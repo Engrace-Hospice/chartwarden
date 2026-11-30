@@ -111,6 +111,8 @@ export interface M16WorkerDeps {
   readonly orgDocuments?: MailingFilePurgeDeps["orgDocuments"];
   /** CW-BR-10 — the purge's switch and bounds: a DRY RUN unless `execute` is true; the per-org cap; lengthened retention. */
   readonly mailingFilePurge?: MailingFilePurgeDeps["mailingFilePurge"];
+  /** CW-BR-10 follow-up (#1226) — M4's destruction-certificate seam (ARCHITECTURE §24.2). Unbound, an EXECUTING purge refuses to run. */
+  readonly certificates?: MailingFilePurgeDeps["certificates"];
   now?: () => Date;
 }
 
@@ -140,6 +142,7 @@ export function buildM16WorkerDeps(deps: {
   legalHolds?: MailingFilePurgeDeps["legalHolds"];
   orgDocuments?: MailingFilePurgeDeps["orgDocuments"];
   mailingFilePurge?: MailingFilePurgeDeps["mailingFilePurge"];
+  certificates?: MailingFilePurgeDeps["certificates"];
 }): M16WorkerDeps {
   return {
     connection: deps.connection,
@@ -153,6 +156,7 @@ export function buildM16WorkerDeps(deps: {
     ...(deps.legalHolds ? { legalHolds: deps.legalHolds } : {}),
     ...(deps.orgDocuments ? { orgDocuments: deps.orgDocuments } : {}),
     ...(deps.mailingFilePurge ? { mailingFilePurge: deps.mailingFilePurge } : {}),
+    ...(deps.certificates ? { certificates: deps.certificates } : {}),
     now: () => new Date(),
   };
 }

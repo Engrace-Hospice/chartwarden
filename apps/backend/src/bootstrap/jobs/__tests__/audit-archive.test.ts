@@ -2,10 +2,12 @@
 // object is verified and only when opted in; a failure leaves the partition attached; unconfigured is a skip.
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { AUDIT_ARCHIVE_SLOT_UTC } from "@chartwarden/audit";
 import type { DbClient } from "@chartwarden/db";
 import { resetPlatformJobRegistry } from "@chartwarden/tenancy";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AUDIT_ARCHIVE_CRON,
   type ArchiveCandidate,
   type ArchiveCatalogPort,
   type ArchiveConfig,
@@ -304,5 +306,17 @@ describe("AuditArchiveCredentialMissingError", () => {
     expect(message).toContain("AUDIT_ARCHIVE_CREDENTIAL_MISSING");
     expect(message).toContain("DATABASE_AUDIT_ARCHIVE_URL");
     expect(message).toContain("chartwarden_audit_archive_login");
+  });
+});
+
+describe("the review's slot for the job (archive.closed_month_access_off_schedule)", () => {
+  it("is the job's own cron: the 2nd of the month from 03:30 UTC to the end of that day", () => {
+    const [minute, hour, dayOfMonth, month, weekday] = AUDIT_ARCHIVE_CRON.split(" ");
+    expect([month, weekday]).toEqual(["*", "*"]);
+    expect(AUDIT_ARCHIVE_SLOT_UTC).toEqual({
+      dayOfMonth: Number(dayOfMonth),
+      fromMinute: Number(hour) * 60 + Number(minute),
+      toMinute: 24 * 60,
+    });
   });
 });
