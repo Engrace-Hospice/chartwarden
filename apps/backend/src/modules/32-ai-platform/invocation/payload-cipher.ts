@@ -49,7 +49,7 @@ export function createAiPayloadCipher(keys: AiPayloadKeyProvider): AiPayloadCiph
       const tag = envelope.subarray(14 + vLen, 30 + vLen);
       const ct = envelope.subarray(30 + vLen);
       const { key } = await keys.dekForOrgVersion(organizationId, version);
-      const d = createDecipheriv("aes-256-gcm", key, nonce);
+      const d = createDecipheriv("aes-256-gcm", key, nonce, { authTagLength: 16 });
       d.setAAD(aad(organizationId));
       d.setAuthTag(tag);
       return Buffer.concat([d.update(ct), d.final()]).toString("utf8");

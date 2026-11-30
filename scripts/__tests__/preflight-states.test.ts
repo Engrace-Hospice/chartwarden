@@ -42,6 +42,8 @@ interface State {
   readonly runningPg?: boolean;
   readonly databases?: readonly string[];
   readonly dockerDown?: boolean;
+  /** Variables exported to the script itself (they win over `.env.production`, as for compose). */
+  readonly exported?: Readonly<Record<string, string>>;
 }
 
 function run(state: State): { code: number; out: string } {
@@ -57,6 +59,7 @@ function run(state: State): { code: number; out: string } {
       STUB_PG_ID: state.runningPg ? "abc123" : "",
       STUB_DATABASES: (state.databases ?? []).join("\n"),
       STUB_INFO_FAIL: state.dockerDown ? "1" : "",
+      ...state.exported,
     },
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
@@ -249,11 +252,15 @@ describe("preflight.sh across the infra-rename windows", () => {
       expect(r.out).toMatch(/SEAWEEDFS_SSE_KEK is missing or not hex/);
     });
     it("refuses a key that is not 64 hex characters, and never prints the key", () => {
-      const short = run({ env: ["OBJECT_STORE_REQUIRE_SSE=1", `SEAWEEDFS_SSE_KEK=${KEK.slice(2)}`] });
+      const short = run({
+        env: ["OBJECT_STORE_REQUIRE_SSE=1", `SEAWEEDFS_SSE_KEK=${KEK.slice(2)}`],
+      });
       expect(short.code, short.out).toBe(67);
       expect(short.out).toMatch(/exactly 64 hex characters/);
       expect(short.out).not.toContain(KEK.slice(2));
-      const notHex = run({ env: ["OBJECT_STORE_REQUIRE_SSE=1", `SEAWEEDFS_SSE_KEK=${"zz".repeat(32)}`] });
+      const notHex = run({
+        env: ["OBJECT_STORE_REQUIRE_SSE=1", `SEAWEEDFS_SSE_KEK=${"zz".repeat(32)}`],
+      });
       expect(notHex.code, notHex.out).toBe(67);
     });
     it("accepts the flag with a well-formed key, silently", () => {
@@ -276,7 +283,128 @@ describe("preflight.sh across the infra-rename windows", () => {
     it("deploys without the flag, with a WARNING that documents are stored in the clear", () => {
       const r = run({ env: [] });
       expect(r.code, r.out).toBe(0);
-      expect(r.out).toMatch(/OBJECT_STORE_REQUIRE_SSE is not set: documents are stored in the clear/);
+      expect(r.out).toMatch(
+        /OBJECT_STORE_REQUIRE_SSE is not set: documents are stored in the clear/,
+      );
+    });
+  });
+
+  describe("CW-MON-01 follow-up 2 audit-archive password", () => {
+    const PASSWORD = "0123456789abcdef0123456789abcdef";
+
+    it("warns, without failing or printing it, when it is still in .env.production (seven containers load that file)", () => {
+      const r = run({ env: [`CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=${PASSWORD}`] });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set in \.env\.production/);
+      expect(r.out).not.toContain(PASSWORD);
+    });
+
+    it("warns about a stale DATABASE_AUDIT_ARCHIVE_URL too (the worker prefers it to the rotated password), without printing it", () => {
+      const url = `postgresql://chartwarden_audit_archive_login:${PASSWORD}@postgres:5432/chartwarden`;
+      const r = run({ env: [`DATABASE_AUDIT_ARCHIVE_URL=${url}`] });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toMatch(/DATABASE_AUDIT_ARCHIVE_URL is set in \.env\.production/);
+      expect(r.out).not.toContain(PASSWORD);
+    });
+
+    it("is silent when it is absent, empty or only a comment", () => {
+      for (const env of [
+        [],
+        ["CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD="],
+        [`# CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=${PASSWORD}`],
+      ]) {
+        const r = run({ env });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).not.toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD/);
+  // CW-MON-01 follow-up (#1211): the audit.archive job runs on its own login, built from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD. With the
+  // bucket set and no usable password the worker only warns at boot and the monthly job fails, so the deploy refuses first. Same rule
+  // as the provisioner (scripts/db/provision-runtime-roles.ts); every value below is synthetic.
+  describe("CW-MON-01 audit archive password", () => {
+    const BUCKET = "AUDIT_ARCHIVE_BUCKET=audit-archive-test";
+    const NAME = "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD";
+    const GOOD = "0123456789abcdef0123456789abcdef0123456789abcdef"; // 48 hex, what `openssl rand -hex 24` makes
+    const refused = (env: readonly string[], value?: string) => {
+      const r = run({ env });
+      expect(r.code, r.out).toBe(67);
+      expect(r.out).toContain(NAME);
+      if (value) expect(r.out).not.toContain(value);
+      return r;
+    };
+
+    it("leaves the password optional while the bucket is unset", () => {
+      const r = run({ env: [] });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).not.toContain(NAME);
+    });
+
+    // The job trims the bucket (audit-archive.ts), so a blank one is "unset". A blank line in .env.production is already empty
+    // after the file reader strips it; an EXPORTED blank variable is what the script's own trim is for.
+    it("treats a blank bucket as unset, in the file and as an exported variable", () => {
+      expect(run({ env: ["AUDIT_ARCHIVE_BUCKET=   "] }).code).toBe(0);
+      const r = run({ env: [], exported: { AUDIT_ARCHIVE_BUCKET: "  " } });
+      expect(r.code, r.out).toBe(0);
+    });
+
+    it("lets an exported password win over the file, as compose does", () => {
+      const r = run({ env: [BUCKET, `${NAME}=${GOOD}`], exported: { [NAME]: "short" } });
+      expect(r.code, r.out).toBe(67);
+      expect(r.out).toContain("at least 16 characters");
+    });
+
+    it("accepts a valid password with the bucket unset, and with it set, without printing it", () => {
+      for (const env of [
+        [`${NAME}=${GOOD}`],
+        [BUCKET, `${NAME}=${GOOD}`],
+        [BUCKET, `${NAME}="${GOOD}"`],
+      ]) {
+        const r = run({ env });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).not.toContain(GOOD);
+      }
+    });
+
+    it("accepts the shortest allowed password (16 characters)", () => {
+      const r = run({ env: [BUCKET, `${NAME}=${GOOD.slice(0, 16)}`] });
+      expect(r.code, r.out).toBe(0);
+    });
+
+    it("refuses the bucket set with no password, or an empty one", () => {
+      for (const env of [[BUCKET], [BUCKET, `${NAME}=`]]) {
+        const r = refused(env);
+        expect(r.out).toContain("AUDIT_ARCHIVE_BUCKET");
+        expect(r.out).toContain("is not");
+      }
+    });
+
+    it("refuses a password shorter than 16 characters, naming only the length", () => {
+      const short = GOOD.slice(0, 15);
+      const r = refused([BUCKET, `${NAME}=${short}`], short);
+      expect(r.out).toContain("at least 16 characters");
+    });
+
+    it.each(["/", "@", ":", "?", "#", "%", "+", "!", "$", "&", "=", " "])(
+      "refuses a password with %j in it (compose splices it into a URL unencoded)",
+      (c) => {
+        const bad = `${GOOD.slice(0, 10)}${c}${GOOD.slice(10, 24)}`;
+        const r = refused([BUCKET, `${NAME}=${bad}`], bad);
+        expect(r.out).toContain("not URL-safe");
+      },
+    );
+
+    it("refuses the example placeholder", () => {
+      const placeholder = "REPLACE_WITH_AT_LEAST_32_CHARACTERS";
+      const r = refused([BUCKET, `${NAME}=${placeholder}`], placeholder);
+      expect(r.out).toContain("example placeholder");
+    });
+
+    it("refuses a present password that is unusable even with the bucket unset (the provisioner would refuse it mid-deploy)", () => {
+      for (const bad of [
+        GOOD.slice(0, 8),
+        `${GOOD.slice(0, 20)}/${GOOD.slice(20)}`,
+        "REPLACE_WITH_AT_LEAST_32_CHARACTERS",
+      ]) {
+        refused([`${NAME}=${bad}`], bad);
+      }
     });
   });
 

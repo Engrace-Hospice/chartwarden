@@ -52,7 +52,9 @@ export function createWebhookBodyCipher(keys: DoseSpotWebhookKeyProvider): Webho
       const { key } = keys.dekForOrgVersion
         ? await keys.dekForOrgVersion(organizationId, dekRef)
         : await keys.dekForOrg(organizationId);
-      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"));
+      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+        authTagLength: 16,
+      });
       d.setAAD(aad(organizationId));
       d.setAuthTag(Buffer.from(tag, "base64url"));
       return Buffer.concat([d.update(Buffer.from(ct, "base64url")), d.final()]).toString("utf8");

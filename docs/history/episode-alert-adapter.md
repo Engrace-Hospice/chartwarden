@@ -17,6 +17,22 @@ for reviewed sources, issue reconciliation, architecture options and blockers. P
 [`EPISODE_ALERT_FOLLOWUP_QUESTIONS_20261118.md`](../audits/clearinghouse-integration/EPISODE_ALERT_FOLLOWUP_QUESTIONS_20261118.md)
 and have not been sent.
 
+## Transmission-security contract — 2026-11-29 (CW-TX-04, #1166)
+
+Without any vendor documentation: `packages/x12-837-client/src/channel-security/` defines a vendor-neutral contract every outbound
+vendor channel must meet before it can bind or send (`contract.ts`), and the guarded-send port that enforces it on every call
+(`guarded-channel.ts`: contract re-assessed, transport must declare its TLS floor and certificate verification, credential unsealed
+per send, payload field names allowlisted, audit row before the call, `redirect: "error"`, no retry, bounded read). The two Episode
+Alert channels (eligibility, DDE) have profiles in `episode-alert-channel-profiles.ts` with **every vendor fact `null`**, which the
+contract refuses; the local `APPROVED_API_ORIGIN = null` constants in the two adapters are replaced by those profiles, so there is
+one origin gate per surface. The payload-mapping gates (`ELIGIBILITY_WIRE_VERIFIED`, `EA_DDE_WIRE.verified`) are separate and
+stay false: the channel's security and the vendor's payload mapping are two independent unknowns, and both must be resolved.
+A tripwire test (`episode-alert-channel-profiles.test.ts`) fails if a profile is qualified without the reviewed change described in
+the profile file. The adapters' own send paths are **not** yet on the guarded channel (their wire is unknown, so they move in the
+change that qualifies a profile). The questions to send, and the gate each answer feeds, are in
+[`docs/runbooks/episode-alert-transmission-security-assessment.md`](../runbooks/episode-alert-transmission-security-assessment.md) (not sent).
+An `episode-alert` row (pending) now exists in `compliance/vendor-agreements.yaml`.
+
 ## Historical implementation snapshot — 2026-10-25
 
 Statements below reflect the original implementation point. In particular, references to `allowTestUsage`, lack of an

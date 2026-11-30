@@ -101,7 +101,8 @@ function orgSignalRows(db: ReviewSqlExecutor, organizationId: string, query: Sig
 }
 
 /**
- * The platform scope: the org-less sign-in events through the bounded SECURITY DEFINER reader (migration 1566), which raises 22023
+ * The platform scope: the org-less sign-in and audit.archive events through the bounded SECURITY DEFINER reader (migration 1566,
+ * its event types widened by 1584), which raises 22023
  * for an event type, window or row limit outside its bounds. The outer ORDER BY states the order the caller relies on.
  */
 function platformSignalRows(db: ReviewSqlExecutor, query: SignalQuery) {

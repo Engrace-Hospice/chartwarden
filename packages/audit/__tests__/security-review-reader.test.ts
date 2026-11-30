@@ -141,8 +141,16 @@ describe("the platform lane stays inside the readers' bounds (migration 1566)", 
     join(__dirname, "../../db/migrations/1566_m4_security_review_platform_audit_reader.sql"),
     "utf8",
   );
+  // The signals reader's current definition is migration 1584's (it widened the allowed event types with the archive events);
+  // the other two readers are still 1566's.
+  const signalsMigration = readFileSync(
+    join(__dirname, "../../db/migrations/1584_m1_audit_archive_self_audit.sql"),
+    "utf8",
+  );
   const section = (fn: string): string =>
-    migration.split("CREATE OR REPLACE FUNCTION ").find((s) => s.startsWith(`${fn}(`)) ?? "";
+    (fn === "m4_review_platform_signals" ? signalsMigration : migration)
+      .split("CREATE OR REPLACE FUNCTION ")
+      .find((s) => s.startsWith(`${fn}(`)) ?? "";
   const hours = (s: string, name: string): number =>
     Number(new RegExp(`${name} constant interval := interval '(\\d+) hours'`).exec(s)?.[1]);
   const count = (s: string, name: string): number =>

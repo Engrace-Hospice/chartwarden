@@ -18,9 +18,12 @@ export {
   auditAuditorEnrolled,
   auditAuthzDenied,
   auditBreakGlassAccess,
+  auditBreakGlassCapReached,
   auditBreakGlassCosignRefused,
   auditBreakGlassCosigned,
+  auditBreakGlassInvokeRefused,
   auditBreakGlassInvoked,
+  auditBreakGlassPolicyChanged,
   auditBreakGlassRevoked,
   auditEngagementCreated,
   auditEngagementUpdated,
@@ -36,6 +39,7 @@ export {
   type AuditorLinkDeliveryPort,
   type AuditorSessionMinterPort,
   type AuthzRouteDeps,
+  BreakGlassCapReachedError,
   BreakGlassCosignError,
   type BreakGlassGrantRef,
   type BreakGlassStatus,
@@ -95,6 +99,21 @@ export {
   createProposedRoleGuard,
 } from "./proposed-role-ceiling";
 export { createDbBreakGlassStore } from "./break-glass-store";
+// CW-AC-03 — the per-tenant break-glass policy (co-sign required, per-user daily cap).
+export {
+  BREAK_GLASS_INVOKE_WINDOW_MS,
+  type BreakGlassPolicy,
+  type BreakGlassPolicyPatch,
+  type BreakGlassPolicyStore,
+  createInMemoryBreakGlassPolicyStore,
+  readBreakGlassPolicy,
+} from "./break-glass-policy";
+export { createDbBreakGlassPolicyStore } from "./break-glass-policy-store";
+// CW-AC-03 (#1220) — the invoke names a live patient of the organization (M5's id-only existence read).
+export {
+  type BreakGlassPatientExists,
+  breakGlassPatientExistsOver,
+} from "./break-glass-patient";
 // GAP-117 — the reap_breakglass cron (expires lapsed grants).
 export {
   M3_PLATFORM_JOB_ID,
@@ -114,10 +133,8 @@ import {
   createDbEffectivePermissionStore,
   resolveEffectivePermissions,
 } from "@chartwarden/auth";
-import { organizationSettingsReader, schema } from "@chartwarden/db";
 import type { DbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { getSeam } from "../../bootstrap/index";
 import {
@@ -128,6 +145,8 @@ import {
   createFixedPermissionResolver as _fixedPerms,
   createInMemoryComplianceNotifier as _notifier,
 } from "./authz-ports";
+import { breakGlassPatientExistsOver } from "./break-glass-patient";
+import { createDbBreakGlassPolicyStore } from "./break-glass-policy-store";
 import { createDbBreakGlassStore as _dbBreakGlass } from "./break-glass-store";
 import { registerBreakGlassContract as _registerBreakGlass } from "./contract";
 import { createDbEngagementStore as _dbEngagements } from "./engagement-store";
@@ -222,6 +241,7 @@ export function mountAuthorizationRoutes(
   mePermissionsBridge?: AuthzRouteDeps["mePermissionsBridge"],
 ): void {
   const breakGlass = _dbBreakGlass(db, outbox);
+  const policy = createDbBreakGlassPolicyStore(db);
   // §2.2 / §7.4 — wire the break-glass branch over the durable store; the per-access critical row is
   // written under withOrgContext (db) so RLS scopes it. Idempotent (sets the contract's seams).
   _registerBreakGlass({ store: breakGlass, db });
@@ -262,21 +282,16 @@ export function mountAuthorizationRoutes(
     // access, so a read failure must not silently withhold emergency chart access.
     cosignPolicy: async (organizationId) => {
       try {
-        const rows = await withOrgContext(db, { organizationId, userId: "" }, async (tx) =>
-          tx
-            .select({ settings: schema.organizations.settings })
-            .from(schema.organizations)
-            .where(eq(schema.organizations.id, organizationId))
-            .limit(1),
-        );
-        const settings = rows[0]?.settings as Record<string, unknown> | undefined;
-        return (
-          organizationSettingsReader.get<boolean>(settings, "breakglass_cosign_required") === true
-        );
+        return (await policy.get(organizationId)).cosignRequired;
       } catch {
         return false;
       }
     },
+    // CW-AC-03 (#1220) — an invoke must name a live patient of the organization: M5's id-only `existenceById` through the seam
+    // registry (resolved per call; an unbound deny-stub throws, which is a 500, never "exists").
+    patientExists: breakGlassPatientExistsOver(() => getSeam("PatientReader")),
+    // CW-AC-03 — the same durable policy store serves the per-user daily cap and GET|PUT /api/v1/breakglass/policy.
+    policy,
   };
   if (mePermissionsBridge) {
     // An UNCACHED resolver over the same store and fold, used only to explain a shadow difference (spec v0.3).

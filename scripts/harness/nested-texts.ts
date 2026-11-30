@@ -10,7 +10,12 @@ import { words } from "./command-words";
  */
 import { containerCommand, hiddenEnvFileReason } from "./container-run";
 import { expandVariables } from "./db-variables";
-import { DOWNLOAD_SCRIPT_REASON, downloadsScript } from "./download-script";
+import {
+  DECODE_SCRIPT_REASON,
+  DOWNLOAD_SCRIPT_REASON,
+  decodesScript,
+  downloadsScript,
+} from "./download-script";
 import { printedText } from "./inline-code";
 import { COMMAND_SHELLS, shellCommandStrings } from "./shell-command-string";
 import { UNVERIFIED_SHELLS, shellFamily } from "./shell-grammars";
@@ -43,11 +48,33 @@ const LONE_EXPANSION = /^\$(?:\{[^{}]+\}|[A-Za-z_]\w*|[0-9@*#?!$-])$/;
 /** A string that is one command substitution: `$(echo CMD)`, a backtick pair. */
 const LONE_SUBSTITUTION = /^(?:\$\(([^()]*)\)|`([^`]*)`)$/;
 
-/** What `echo` or `printf` inside a substitution prints, when that is plain text (no expansion of its own). */
-function printedBySubstitution(inner: string): string | null {
-  const [prog, ...rest] = words(inner.trim());
+/** The index of the first `|`, `;`, `&`, `<` or `>` outside quotes, or -1. */
+function firstOperator(text: string): number {
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i] ?? "";
+    if (quote !== "") {
+      if (ch === quote) quote = "";
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if (/[|;&<>]/.test(ch)) return i;
+  }
+  return -1;
+}
+
+/** The reason a print that a pipeline then changes asks: what runs is not what is typed. */
+const PIPED_PRINT_REASON =
+  "A command substitution prints text and a pipeline then changes it (`$(echo CMD | …)`), so what runs is not what is typed. The printed text is judged; the guard cannot read the rest. A human decides.";
+
+/**
+ * What `echo` or `printf` inside a substitution prints, when that is plain text (no expansion of its own): the text of its FIRST stage. `piped` says
+ * an operator follows (`echo CMD | base64 -d`, `| cat`), so the printed text is no longer what runs: it is still judged (`eval "$(echo DENIED | cat)"`
+ * stays a deny), and the caller asks.
+ */
+function printedBySubstitution(inner: string): { text: string | null; piped: boolean } {
+  const cut = firstOperator(inner);
+  const [prog, ...rest] = words((cut < 0 ? inner : inner.slice(0, cut)).trim());
   const printed = prog === undefined ? null : printedText(prog, rest);
-  return printed !== null && !/[$`]/.test(printed) ? printed : null;
+  return { text: printed !== null && !/[$`]/.test(printed) ? printed : null, piped: cut >= 0 };
 }
 
 /**
@@ -66,8 +93,8 @@ function shellStringReadings(
   }
   const substitution = LONE_SUBSTITUTION.exec(text);
   if (substitution === null) return { texts: [text], question: false };
-  const printed = printedBySubstitution(substitution[1] ?? substitution[2] ?? "");
-  return { texts: printed === null ? [] : [printed], question: printed === null };
+  const { text: printed, piped } = printedBySubstitution(substitution[1] ?? substitution[2] ?? "");
+  return { texts: printed === null ? [] : [printed], question: printed === null || piped };
 }
 
 /** `eval -- CMD`: the arguments are the command line; a leading `--` ends eval's options. */
@@ -97,11 +124,27 @@ export function nestedTexts(
     // `eval "$(echo CMD)"` runs CMD; `eval "$(curl …)"` runs a download (asks); any other substitution is an everyday setup line (`eval "$(ssh-agent -s)"`).
     const line = evalLine(args);
     const inner = LONE_SUBSTITUTION.exec(line);
-    const printed = inner === null ? null : printedBySubstitution(inner[1] ?? inner[2] ?? "");
-    if (printed !== null) add(printed);
-    else if (inner !== null && downloadsScript(inner[1] ?? inner[2] ?? ""))
+    const innerText = inner?.[1] ?? inner?.[2] ?? "";
+    const printed = inner === null ? null : printedBySubstitution(innerText);
+    if (printed?.text != null) {
+      add(printed.text);
+      // `echo CMD | base64 -d`: CMD is judged, and what the pipeline makes of it is not read.
+      if (printed.piped) {
+        out.push({
+          text: "",
+          question: decodesScript(innerText) ? DECODE_SCRIPT_REASON : PIPED_PRINT_REASON,
+        });
+      }
+    } else if (inner !== null && downloadsScript(inner[1] ?? inner[2] ?? ""))
       out.push({ text: "", question: DOWNLOAD_SCRIPT_REASON });
-    else add(line);
+    else if (inner !== null && decodesScript(inner[1] ?? inner[2] ?? ""))
+      out.push({ text: "", question: DECODE_SCRIPT_REASON });
+    else if (LONE_EXPANSION.test(line)) {
+      // `eval "$PAYLOAD"`: read like `bash -c "$PAYLOAD"`: each value a statement gives it, and a question when no statement places it.
+      const read = shellStringReadings(line, variables);
+      for (const reading of read.texts) add(reading);
+      if (read.question) out.push({ text: "", question: SHELL_STRING_QUESTION });
+    } else add(line);
   } else if (COMMAND_SHELLS.test(prog)) {
     const strings = shellCommandStrings(prog, args);
     if (strings.length > 0 && UNVERIFIED_SHELLS.includes(shellFamily(prog))) {

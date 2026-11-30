@@ -629,6 +629,15 @@ failing step, the exit code and the applied migration filenames. Delivery is bes
 timeout; a failure is logged and never changes the deploy's exit status); the URL is never printed. Unset means no
 alert, and the failed `deploy` workflow run is then the only signal.
 
+**Audit-archive password (CW-MON-01 follow-up 2).** Where `AUDIT_ARCHIVE_BUCKET` is set, put
+`CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=<openssl rand -hex 24>` in `<deploy dir>/.audit-archive.env`, mode 0600 (template:
+`.audit-archive.env.example`; nothing creates it for you), **not** in `.env.production`. `compose.yml` loads that optional file
+(`required: false`, so a host with the archive off has none) into the `provision` step, which creates the archive login, and into
+the `worker`, which builds the login's URL from it; no other service receives it, and `bun run arch:compose-policy` fails if one
+could. A password still in `.env.production` works but reaches seven containers, so `preflight.sh` warns. It needs Compose 2.24 or
+newer for the optional `env_file` entry, as the `!reset` tags already in `compose.yml` do. Rotation, disabling and failure modes:
+`docs/runbooks/security-alert-review.md` section 7.
+
 ## Postgres image (`postgres/`)
 
 `postgres/Dockerfile` is ChartWarden's Postgres: PostgreSQL 18 + pgvector on Wolfi, with the base digest and every

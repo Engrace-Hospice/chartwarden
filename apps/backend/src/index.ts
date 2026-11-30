@@ -175,6 +175,7 @@ import {
   AuditArchiveCredentialMissingError,
   archiveCatalogRunner,
   auditArchiveConfigFromEnv,
+  auditArchiveDatabaseUrl,
   runAuditArchive,
   wireAuditArchiveTenancy,
 } from "./bootstrap/jobs/audit-archive";
@@ -409,11 +410,14 @@ import {
   EMERGENCY_ROUTE_RATE_LIMIT,
   HELP_REQUEST_ROUTE_RATE_LIMIT,
   HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_ROUTE_RATE_LIMIT,
   IDG_FOLLOW_UP_LINK_ROUTE_RATE_LIMIT,
   M14_PACKET_BUILD_ROUTE_RATE_LIMIT,
   MAC_CREDENTIAL_TEST_ROUTE_RATE_LIMIT,
   MEDICAL_REVIEW_REPORT_ROUTE_RATE_LIMIT,
   TENANT_SLUG_AVAILABILITY_ROUTE_RATE_LIMIT,
+  allRouteRateLimits,
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
@@ -511,6 +515,7 @@ import {
   activeLegalHoldScopeInTransaction,
 } from "./modules/04-audit/legal-hold-scope";
 import { createM34DestructionWorkflow } from "./modules/04-audit/m34-destruction-workflow";
+import { createBereavementMailingFileCertificatePort } from "./modules/04-audit/mailing-file-destruction-workflow";
 import {
   activeLegalHolds,
   approvedMessageCertificates,
@@ -688,6 +693,7 @@ import {
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
   mountEncounterRoutes,
+  recordClosureRefusal,
   registerClosureAlertCatalog,
   registerEncounterAbacPredicates,
   registerEncounterDraftReader,
@@ -725,6 +731,7 @@ import {
   buildM10WorkerDeps,
   createDrizzleHopeEraseStore,
   hopeAssessmentPatientIdForOrg,
+  hopeRecordScopeOf,
   idgHopeContextForOrg,
   mountHopeRoutes,
   registerHopeAbacPredicates,
@@ -1262,6 +1269,7 @@ import {
   buildDrizzleMedicareNoticeRoutePort,
   buildDrizzleMedicareProviderRoutingService,
   buildDrizzleNpiVerificationService,
+  buildDrizzleOrgMacCredentialReader,
   buildDrizzleOrgMacJurisdictionReader,
   buildDrizzlePlatformAdminService,
   buildDrizzleRateTableService,
@@ -3271,7 +3279,7 @@ function buildM34OnboardingFacts(db: DbClient) {
   return {
     orgSeed: buildOrgSeedFactsReader(db),
     orgAdminCount: buildOrgAdminCountReader(db),
-    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacJurisdictionReader(db)),
+    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacCredentialReader(db)),
     // Wizard step 7: the org's clearinghouse choice is settled (`outside`, or a vendor in `active` status). M23 owns it; the
     // seam resolves lazily so registration order never matters.
     clearinghouseSettled: async (orgId: string) => {
@@ -4106,8 +4114,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // call the audit.archive SECURITY DEFINER functions (read a closed audit month whole, detach it). The platform pool above holds no EXECUTE
   // on them, so the monthly job runs here and nowhere else. Absent, the job is a skip when the archive is not configured and a loud failure
   // when it is (see the worker below); the pool is never replaced by the platform or tenant pool.
-  const auditArchiveDbHandle = process.env.DATABASE_AUDIT_ARCHIVE_URL
-    ? createDbClient({ connectionString: process.env.DATABASE_AUDIT_ARCHIVE_URL })
+  // The URL is built here from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, which production gives to the worker and the provisioner alone
+  // (deploy/production/.audit-archive.env): the api and every other service that loads .env.production never see it.
+  const auditArchiveUrl = auditArchiveDatabaseUrl(process.env);
+  const auditArchiveDbHandle = auditArchiveUrl
+    ? createDbClient({ connectionString: auditArchiveUrl })
     : undefined;
   // Said at boot, in the roles that run the job, not first at 03:30 on the 2nd: the archive is switched on (a bucket is set) but has no
   // credential, so its next run will fail loudly.
@@ -4117,7 +4128,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     auditArchiveConfigFromEnv(process.env) !== null
   ) {
     console.warn(
-      "⚠️  AUDIT_ARCHIVE_BUCKET is set but DATABASE_AUDIT_ARCHIVE_URL is not: the monthly audit.archive job will fail (it does not fall back to the platform login, which cannot run the archive functions). Provision chartwarden_audit_archive_login and set the URL (docs/runbooks/security-alert-review.md section 7).",
+      "⚠️  AUDIT_ARCHIVE_BUCKET is set but this process has neither DATABASE_AUDIT_ARCHIVE_URL nor CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: the monthly audit.archive job will fail (it does not fall back to the platform login, which cannot run the archive functions). Provision chartwarden_audit_archive_login and give the worker its password (docs/runbooks/security-alert-review.md section 7).",
     );
   }
   // WP 5.6 (ADR-0086): the message destruction executor exists only with BOTH the destruction credential and the platform pool (the weekly
@@ -4442,6 +4453,18 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             app.log.info({ organizationId, refused }, "note-closure gate refused requests");
             recordNoteClosureRefusals(refused);
           },
+          // CW-AC-47: who was refused, in the audit trail. At most one event per member per minute (the gate throttles it); best effort, the
+          // error class only is logged, and a failure never changes the 403.
+          onMemberRefusal: (refusal) =>
+            recordClosureRefusal(dbHandle.db, refusal, (error) =>
+              app.log.error(
+                {
+                  organizationId: refusal.organizationId,
+                  errorClass: error instanceof Error ? error.constructor.name : typeof error,
+                },
+                "note-closure refusal audit event could not be written",
+              ),
+            ),
         })
       : undefined;
   const tenantClearinghouse = dbHandle
@@ -6954,6 +6977,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               limit: HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
               keyPrefix: "m10-sfv-completion",
             }),
+            // CW-AC-46 follow-up, fail-open: `POST /hope/assessments/:id/sign` is limited per signer (10/min across every record) and
+            // per record (5/min for one signer, 20/min for everyone), which bounds the refusals (and the immutable licence-refusal audit
+            // rows) a stolen or scripted session can add. The record bucket counts under the `:id` the scope guard has already resolved.
+            allRouteRateLimits(
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign",
+              }),
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign-record",
+                scopeOf: (request) => hopeRecordScopeOf(request.params),
+              }),
+            ),
           );
           // M11 — reads + the write lifecycle over Drizzle+RLS, m11.order.* transactional outbox. F-181 (#248): the
           // fourth argument is what lets a signed lab order request its outbound HL7 ORM (M5 demographics, M40
@@ -11401,7 +11440,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     // (no AUDIT_ARCHIVE_BUCKET, or no OBJECT_STORE_* credentials) it is a logged skip: the hot tier keeps everything.
     // Its OWN credential, NOT the platform pool: reading every tenant's audit rows and detaching a partition are definer-rights
     // functions (migration 0432, 1053) that only the `chartwarden_audit_archiver` duty role may execute (migration 1582), reached as
-    // `chartwarden_audit_archive_login` through DATABASE_AUDIT_ARCHIVE_URL. `chartwarden_platform` holds no EXECUTE on them.
+    // `chartwarden_audit_archive_login` (auditArchiveDatabaseUrl above). `chartwarden_platform` holds no EXECUTE on them.
     const auditArchiveSetup = auditArchiveConfigFromEnv(process.env);
     const auditArchiveWorker = new Worker(
       AUDIT_ARCHIVE_QUEUE,
@@ -13516,9 +13555,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       mailingEnqueue: m16MailingEnqueue.port,
       // CW-BR-10 — the retention purge of the rendered mailing batch files (a name-and-address list each). It reads M4's active legal-hold scope through this
       // port (unbound, the purge refuses to run) and is a DRY RUN. EXECUTION IS DISABLED IN CODE (MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false): setting
-      // M16_MAILING_FILE_PURGE_EXECUTE=true destroys nothing (a boot warning and an ids-and-counts log line say so) until the retention class and the
-      // ARCHITECTURE §24.2 certificate model are decided and a follow-up implements them. `executionSupported` is a TEST-ONLY dependency: never set it here.
-      // A plan larger than the per-org cap is refused whole and alarms through the DLQ path below (`attachDlqAlertsToAll`) once execution exists.
+      // M16_MAILING_FILE_PURGE_EXECUTE=true requests and destroys nothing (a boot warning and an ids-and-counts log line say so) until the owner decides the
+      // retention class. `executionSupported` is a TEST-ONLY dependency: never set it here. Once execution exists a pass files an ARCHITECTURE §24.2 destruction
+      // request through `certificates` (M4's destruction-certificate seam; unbound, an executing pass refuses to run) and destroys only what an officer approved.
+      // A new request larger than the per-org cap is refused whole and alarms through the DLQ path below (`attachDlqAlertsToAll`).
+      certificates: createBereavementMailingFileCertificatePort(),
       legalHolds: {
         activeScopeForOrg: async (organizationId) => {
           const scope = await activeLegalHoldScopeForOrg(dbHandle.db, organizationId);
@@ -13562,7 +13603,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     if (m16PurgeMode.executeDisabledInCode) {
       app.log.warn(
         { executeSupported: MAILING_FILE_PURGE_EXECUTE_SUPPORTED },
-        "M16_MAILING_FILE_PURGE_EXECUTE=true is IGNORED: mailing-file purge execution is disabled in code until the retention class and the ARCHITECTURE §24.2 certificate model are decided and implemented (CW-BR-10); every pass stays a dry run",
+        "M16_MAILING_FILE_PURGE_EXECUTE=true is IGNORED: mailing-file purge execution is disabled in code until the owner decides the retention class (CW-BR-10); every pass stays a dry run",
       );
     }
     app.addHook("onClose", async () => {

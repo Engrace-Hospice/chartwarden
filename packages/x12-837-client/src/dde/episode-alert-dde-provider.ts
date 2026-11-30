@@ -1,3 +1,5 @@
+import { assessBinding, assessProfile } from "../channel-security/contract";
+import { EPISODE_ALERT_DDE_CHANNEL } from "../channel-security/episode-alert-channel-profiles";
 import type { Page } from "../clearinghouse/types";
 import { readBoundedResponseText } from "../http/read-bounded-response-text";
 import { parseSafeHttpsBaseUrl, resolveSafeRelativePath } from "../http/url-safety";
@@ -34,8 +36,9 @@ const MAX_BODY_BYTES = 1_000_000;
 const NOT_PROVISIONED_STATUSES: ReadonlySet<number> = new Set([401, 402, 403]);
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 404, 422]);
 const CONFLICT_STATUS = 409;
-// No Episode Alert API origin or wire contract has been verified. Do not make this environment-configurable.
-const APPROVED_API_ORIGIN: string | null = null;
+// No Episode Alert wire contract has been verified (`EA_DDE_WIRE.verified`: the PAYLOAD MAPPING, unknown). The CHANNEL's
+// security (approved origin, TLS floor, auth method, credential sealing, allowlist, audit) is a separate, also code-owned
+// gate: EPISODE_ALERT_DDE_CHANNEL in ../channel-security, unqualified today. Neither is environment-configurable.
 
 type EnvMap = Readonly<Record<string, string | undefined>>;
 
@@ -102,7 +105,9 @@ export class EpisodeAlertDdeProvider implements DdeAccessProvider {
     // source-reviewed exact origin may use global fetch; local tests use a response-only fake client.
     if (
       this.localTestClient === null &&
-      (!this.wire.verified || APPROVED_API_ORIGIN === null || url.origin !== APPROVED_API_ORIGIN)
+      (!this.wire.verified ||
+        assessBinding(EPISODE_ALERT_DDE_CHANNEL, this.options.baseUrl).length > 0 ||
+        url.origin !== EPISODE_ALERT_DDE_CHANNEL.approvedOrigin)
     ) {
       return degraded(
         DDE.NOT_WIRED,
@@ -205,9 +210,10 @@ export function assertSafeBaseUrl(raw: string): void {
  * in `DDE_PROVIDER` refuses to boot instead of silently behaving as manual.
  */
 export function createEpisodeAlertDdeProviderFromEnv(env: EnvMap): EpisodeAlertDdeProvider {
-  if (!EA_DDE_WIRE.verified || APPROVED_API_ORIGIN === null) {
+  const channelRefusals = assessProfile(EPISODE_ALERT_DDE_CHANNEL);
+  if (!EA_DDE_WIRE.verified || channelRefusals.length > 0) {
     throw new Error(
-      "Episode Alert DDE cannot be bound: its wire format and approved API destination are unverified (see issue #759 and ADR-0103 D7)",
+      `Episode Alert DDE cannot be bound: its wire format and approved API destination are unverified (see issue #759 and ADR-0103 D7); payload mapping verified: ${EA_DDE_WIRE.verified}; transmission-security refusals: ${channelRefusals.join(", ") || "none"}`,
     );
   }
   const apiKey = env[EPISODE_ALERT_DDE_API_KEY_ENV]?.trim();
@@ -217,8 +223,8 @@ export function createEpisodeAlertDdeProviderFromEnv(env: EnvMap): EpisodeAlertD
   if (!baseUrl)
     throw new Error(`${EPISODE_ALERT_DDE_BASE_URL_ENV} is required for Episode Alert DDE`);
   assertSafeBaseUrl(baseUrl);
-  const base = parseSafeHttpsBaseUrl(baseUrl, EPISODE_ALERT_DDE_BASE_URL_ENV);
-  if (base.origin !== APPROVED_API_ORIGIN) {
+  parseSafeHttpsBaseUrl(baseUrl, EPISODE_ALERT_DDE_BASE_URL_ENV);
+  if (assessBinding(EPISODE_ALERT_DDE_CHANNEL, baseUrl).length > 0) {
     throw new Error(
       `${EPISODE_ALERT_DDE_BASE_URL_ENV} is not an approved Episode Alert API origin`,
     );

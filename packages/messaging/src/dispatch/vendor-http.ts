@@ -70,6 +70,10 @@ export async function postToVendor(input: {
       headers: input.headers,
       body: input.body as unknown as RequestInit["body"],
       signal: controller.signal,
+      // #1238: Bun 1.3.5's `fetch` (production's runtime) re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the
+      // peer before any answer, so a text, call, email or push could arrive twice from one attempt, beneath the sweep's retry rules
+      // (this layer never retries). A fresh connection per request has no stale one to re-send on.
+      keepalive: false,
     });
   } catch (err) {
     const aborted = err instanceof Error && err.name === "AbortError";

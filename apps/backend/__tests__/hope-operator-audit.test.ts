@@ -567,8 +567,9 @@ describe("the unbound SFV completion refusal", () => {
     registerSeam("AdmissionStatusReader", {
       getAdmissionSummary: async () => ({ organizationId: ORG, patientId: "p-1" }),
     } as never);
-    // The locked SFV lookup answers no row (an absent SFV), the refusal rolls back, then the audit insert runs.
-    const fake = capturing([[], []]);
+    // The organization's zone read (no settings: the default zone), then the locked SFV lookup answers no row (an absent SFV),
+    // the refusal rolls back, then the audit insert runs.
+    const fake = capturing([[], [], []]);
     const recordSfv = createSfvCompletionRecorder({
       db: fake.db,
       clock: () => new Date("2026-06-01T00:00:00.000Z"),
@@ -599,7 +600,7 @@ describe("the unbound SFV completion refusal", () => {
     registerSeam("AdmissionStatusReader", {
       getAdmissionSummary: async () => ({ organizationId: ORG, patientId: "p-1" }),
     } as never);
-    const fake = capturing([[], new Error("audit down")]);
+    const fake = capturing([[], [], new Error("audit down")]); // zone read, locked SFV lookup, the failing audit insert
     const recordSfv = createSfvCompletionRecorder({
       db: fake.db,
       clock: () => new Date("2026-06-01T00:00:00.000Z"),

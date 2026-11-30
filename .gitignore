@@ -55,6 +55,9 @@ dist/
 .env
 .env.*
 !.env.example
+# Per-service secret file of the deploy dir (CW-MON-01): its name does not start with `.env`, so the glob above misses it.
+# The committed template is `.audit-archive.env.example`.
+deploy/production/.audit-archive.env
 # The production template is the contract for bootstrap-vps.sh / DR rebuilds (GAP-176); a real
 # .env.production never has the `.example` suffix and stays ignored by the glob above.
 !deploy/production/.env.production.example

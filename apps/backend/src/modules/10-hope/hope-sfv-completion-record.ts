@@ -363,7 +363,7 @@ export function createSfvCompletionRecorder(deps: SfvCompletionDeps) {
     // it can be so the window before the verdict is only the transaction's start. They concern the caller only, so judging
     // them before the SFV lookup tells a probe nothing about any SFV.
     // The day is the SERVER's now, not `deps.clock()`: that clock is read AFTER the SFV lock wait (a test pins it), this one is not.
-    const licence = await readSignerLicence(organizationId, userId, new Date());
+    const licence = await readSignerLicence(deps.db, organizationId, userId, new Date());
     const licenceCaller = { organizationId, membershipId: userId, request: args.request };
     const licenceResource = { kind: "admission", id: admissionId } as const;
     try {

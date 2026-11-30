@@ -45,6 +45,10 @@ const DUMPS: readonly RegExp[] = [
   /\b(?:puts|p|pp|print)\s+ENV(?:\.(?:to_h|to_a|inspect|to_s|each\w*|map|select|reject))?(?![\w\[.])|\bENV\.(?:to_h|to_a|inspect|each\w*)\b/,
   // awk: a loop over ENVIRON
   /\bfor\s*\(\s*\w+\s+in\s+ENVIRON\s*\)/,
+  // php: a print of `getenv()` with no name, of `$_ENV` or `$_SERVER` whole; `phpinfo()` and `get_defined_vars()` print them too
+  /\b(?:print_r|var_dump|var_export|json_encode|serialize|echo|print)\b\s*\(?\s*(?:(?!count|isset|empty|array_key_exists)[A-Za-z_]\w*\s*\(\s*)?(?:getenv\s*\(\s*\)|\$_(?:ENV|SERVER)(?![\w\[]))/,
+  /\bforeach\s*\(\s*(?:getenv\s*\(\s*\)|\$_(?:ENV|SERVER)(?![\w\[]))/,
+  /\bphpinfo\s*\(|\bget_defined_vars\s*\(/,
 ];
 
 const ACCESSORS = String.raw`(?:(?<![\w.])environ(?:\.get)?\s*[\[(]\s*['"]|os\.environ(?:\.get)?\s*[\[(]\s*['"]|os\.getenv\s*\(\s*['"]|(?<![\w.])getenv\s*\(\s*['"]|\$_(?:ENV|SERVER)\[\s*['"]|(?:process|Bun)\.env\.|(?:process|Bun)\.env\[\s*['"]|Deno\.env\.get\(\s*['"]|ENV\[\s*['"]|ENV\.fetch\(\s*['"]|\$ENV\{\s*['"]?|ENVIRON\s*\[\s*['"])`;

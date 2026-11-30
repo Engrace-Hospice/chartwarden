@@ -100,6 +100,35 @@ export const PATIENT_IDENTIFIER_RULES: {
 /** The CMS MBI alphabet (§2.2): digits + A–Z minus the visually-ambiguous S/L/O/I/B/Z. */
 export const MBI_ALLOWED_LETTERS = "ACDEFGHJKMNPQRTUVWXY";
 
+// ── §3.7 write-audit denylist (CW-AC-06) ────────────────────────────────────────────────────────
+
+/**
+ * The `patient` columns the write-audit trigger (`audit_phi_write_patient()`, migration 1592) replaces with the change
+ * marker in both images: the legal name and every demographic that identifies a person. The audit row records THAT the
+ * patient changed (and, on an update, which of these moved: `context.changed_scrubbed_columns`), never the value.
+ * `scripts/check-audit-denylist-sync.ts` holds this list equal to the trigger's column array, and requires every entry
+ * to be on the audit read API's field denylist too (rows written before 1592 still hold the raw values at rest).
+ * Only `patient` is listed: the child tables keep their own scrub lists in their migrations.
+ */
+export const M5_AUDIT_DENYLIST = {
+  patient: [
+    "legal_first_name",
+    "legal_middle_name",
+    "legal_last_name",
+    "legal_name_suffix",
+    "mrn",
+    "dob",
+    "sex_assigned_at_birth",
+    "gender_identity_code",
+    "sexual_orientation_code",
+    "pronouns_code",
+    "marital_status_code",
+    "race_codes",
+    "ethnicity_codes",
+    "deceased_date",
+  ],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+
 // ── §4.6 outbox event names (the `m5.*` namespace the dispatcher validates) ─────────────────────
 
 /** The 16 §4.6 patient outbox topics, in the `m5.patient.*` subscriber-facing form. */

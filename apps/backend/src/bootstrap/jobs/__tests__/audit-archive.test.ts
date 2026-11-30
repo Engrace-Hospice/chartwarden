@@ -2,10 +2,13 @@
 // object is verified and only when opted in; a failure leaves the partition attached; unconfigured is a skip.
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { AUDIT_ARCHIVE_SLOT_UTC } from "@chartwarden/audit";
 import type { DbClient } from "@chartwarden/db";
 import { resetPlatformJobRegistry } from "@chartwarden/tenancy";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AUDIT_ARCHIVE_LOGIN,
+  AUDIT_ARCHIVE_CRON,
   type ArchiveCandidate,
   type ArchiveCatalogPort,
   type ArchiveConfig,
@@ -15,6 +18,7 @@ import {
   archiveCatalogRunner,
   archivePartition,
   auditArchiveConfigFromEnv,
+  auditArchiveDatabaseUrl,
   encodePart,
   manifestKey,
   partKey,
@@ -297,6 +301,84 @@ describe("archiveCatalogRunner", () => {
   });
 });
 
+describe("auditArchiveDatabaseUrl", () => {
+  const appUrl = "postgresql://chartwarden_app:app-secret@postgres:5432/chartwarden";
+  const password = "0123456789abcdef0123456789abcdef0123456789abcdef";
+
+  it("is undefined when the process holds neither the URL nor the password (api and every other service)", () => {
+    expect(auditArchiveDatabaseUrl({ DATABASE_URL: appUrl })).toBeUndefined();
+  });
+
+  it("builds the archive login's URL from the app URL's host, port and database and the password", () => {
+    const url = new URL(
+      auditArchiveDatabaseUrl({
+        DATABASE_URL: appUrl,
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: password,
+      }) as string,
+    );
+
+    expect(url.username).toBe(AUDIT_ARCHIVE_LOGIN);
+    expect(url.password).toBe(password);
+    expect(url.host).toBe("postgres:5432");
+    expect(url.pathname).toBe("/chartwarden");
+  });
+
+  it("never carries the app login's password into the archive URL", () => {
+    const built = auditArchiveDatabaseUrl({
+      DATABASE_URL: appUrl,
+      CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: password,
+    }) as string;
+
+    expect(built).not.toContain("chartwarden_app");
+    expect(built).not.toContain("app-secret");
+  });
+
+  it("an explicit DATABASE_AUDIT_ARCHIVE_URL wins over the password (development, a hand-built URL)", () => {
+    const explicit = "postgres://chartwarden_audit_archive_login:dev-pw@localhost:5432/dev";
+
+    expect(
+      auditArchiveDatabaseUrl({
+        DATABASE_AUDIT_ARCHIVE_URL: explicit,
+        DATABASE_URL: appUrl,
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: password,
+      }),
+    ).toBe(explicit);
+  });
+
+  it("refuses an app URL with no host (a unix-socket URL takes no userinfo, so the pool would connect as the app login)", () => {
+    expect(() =>
+      auditArchiveDatabaseUrl({
+        DATABASE_URL: "postgresql:///chartwarden?host=/var/run/postgresql",
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: password,
+      }),
+    ).toThrow(/DATABASE_URL has no host/);
+  });
+
+  it("is undefined for a password without an app URL, and for an empty password", () => {
+    expect(
+      auditArchiveDatabaseUrl({ CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: password }),
+    ).toBeUndefined();
+    expect(
+      auditArchiveDatabaseUrl({ DATABASE_URL: appUrl, CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: "" }),
+    ).toBeUndefined();
+  });
+
+  it("refuses an unparseable app URL without echoing it", () => {
+    let message = "";
+    try {
+      auditArchiveDatabaseUrl({
+        DATABASE_URL: "not a url with app-secret",
+        CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: password,
+      });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set but DATABASE_URL/);
+    expect(message).not.toContain("app-secret");
+  });
+});
+
 describe("AuditArchiveCredentialMissingError", () => {
   it("names the variable and the login, so the DLQ alert tells an operator what to do", () => {
     const message = new AuditArchiveCredentialMissingError().message;
@@ -304,5 +386,17 @@ describe("AuditArchiveCredentialMissingError", () => {
     expect(message).toContain("AUDIT_ARCHIVE_CREDENTIAL_MISSING");
     expect(message).toContain("DATABASE_AUDIT_ARCHIVE_URL");
     expect(message).toContain("chartwarden_audit_archive_login");
+  });
+});
+
+describe("the review's slot for the job (archive.closed_month_access_off_schedule)", () => {
+  it("is the job's own cron: the 2nd of the month from 03:30 UTC to the end of that day", () => {
+    const [minute, hour, dayOfMonth, month, weekday] = AUDIT_ARCHIVE_CRON.split(" ");
+    expect([month, weekday]).toEqual(["*", "*"]);
+    expect(AUDIT_ARCHIVE_SLOT_UTC).toEqual({
+      dayOfMonth: Number(dayOfMonth),
+      fromMinute: Number(hour) * 60 + Number(minute),
+      toMinute: 24 * 60,
+    });
   });
 });
