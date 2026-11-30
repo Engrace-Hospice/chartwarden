@@ -88,7 +88,9 @@ export function createOutboundPayloadCipher(
       ];
       const { key } = await keys.dekForOrgVersion(organizationId, version);
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
-      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonceB64, "base64url"));
+      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonceB64, "base64url"), {
+        authTagLength: 16,
+      });
       decipher.setAAD(aad(column, organizationId));
       decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
       const plaintext = Buffer.concat([
