@@ -32,9 +32,14 @@ export const DECODE_SCRIPT_REASON =
  * `DECODER` backtracks quadratically on adversarial text: a run of `basenc ` or `openssl enc ` words, a `-ddd…` option cluster, and a chain of
  * `base64 -a|base64 -a|…` each cost seconds at 64 KB (CW-VM-01 run #2, `harness-redos-bounds.test.ts`). The `eval`/`source` substitution a person
  * types is a few hundred characters, so past this length the guard does not run the pattern: it answers "a decoder", which asks (a human decides).
+ * A caller that passes a whole pipeline stage (patterns.ts) means an inline script over this size piped to a shell also asks, with the decoder reason:
+ * the price of a bound that fails closed.
  */
 export const MAX_DECODER_INPUT = 4096;
 
+/** Is this text past the cap, so that `decodesScript` counts it as a decoder without reading it? A caller that would then skip judging the text must judge it. */
+export const pastDecoderCap = (inner: string): boolean => inner.length > MAX_DECODER_INPUT;
+
 /** Does this command line (the inside of a `$( … )` or a `<( … )`) run a decoder? Text longer than MAX_DECODER_INPUT is not read and counts as one. */
 export const decodesScript = (inner: string): boolean =>
-  inner.length > MAX_DECODER_INPUT || DECODER.test(inner.trim());
+  pastDecoderCap(inner) || DECODER.test(inner.trim());

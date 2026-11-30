@@ -363,7 +363,7 @@ describe("isObjectKeyShape on adversarial keys", () => {
       `documents/${"a/".repeat(100_000)}`,
       `documents/${"a-".repeat(100_000)}!`,
       `documents/${"a".repeat(MAX_OBJECT_KEY_LENGTH - 20)}/${"-".repeat(8)}!`,
-      `documents/${"a.".repeat((MAX_OBJECT_KEY_LENGTH - 10) / 2)}!`,
+      `documents/${"a.".repeat(Math.floor((MAX_OBJECT_KEY_LENGTH - 11) / 2))}!`,
     ]) {
       const start = performance.now();
       expect(isObjectKeyShape(key)).toBe(false);

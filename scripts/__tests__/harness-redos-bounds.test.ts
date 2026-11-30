@@ -13,10 +13,11 @@ import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { MAX_DECODER_INPUT, decodesScript } from "../harness/download-script";
 import { MAX_REPOSITORY_OPERAND, gitRemoteRuleVerdict } from "../harness/git-remote-rules";
+import { decide } from "./helpers/guard-table";
 
 const BUDGET_MS = 750;
-/** Over the cap by a wide margin: 256 KB. */
-const OVER = 256 * 1024;
+/** Over the cap by a wide margin (16x the decoder cap): 64 KB, where the unbounded patterns cost seconds, not minutes. */
+const OVER = 64 * 1024;
 
 /** `unit` repeated to exactly `length` characters. */
 const exactly = (unit: string, length: number): string =>
@@ -127,5 +128,32 @@ describe("the git push repository operand is bounded on adversarial input", () =
     ])
       expect(gitRemoteRuleVerdict("push", [operand, "HEAD"])?.decision, operand).toBe("ask");
     expect(gitRemoteRuleVerdict("push", ["upstream", "HEAD"])?.decision).toBe("ask");
+  });
+});
+
+// Security review of this change: text past the decoder cap counts as a decoder, and the `eval` branch used to answer that with a question
+// ALONE, so `eval '$(git push --force origin main<4 KB of spaces>)'` (a form the outer lexer does not judge) went from a deny to an ask.
+describe("the decoder cap cannot turn a deny into an ask", () => {
+  const PAD = " ".repeat(MAX_DECODER_INPUT + 4);
+  const FORCE_PUSH_OF_MAIN = "git push --force origin main";
+  const FORMS: ReadonlyArray<readonly [string, (body: string) => string]> = [
+    ["single quotes", (body) => `eval '$(${body})'`],
+    ["an escaped dollar", (body) => `eval "\\$(${body})"`],
+    ["ANSI-C quotes", (body) => `eval $'$(${body})'`],
+    ["double quotes", (body) => `eval "$(${body})"`],
+    ["a process substitution", (body) => `source <(${body})`],
+  ];
+
+  it.each(FORMS)(
+    "%s: a force-push of main is denied with and without the padding",
+    (_name, wrap) => {
+      expect(decide(wrap(FORCE_PUSH_OF_MAIN))).toBe("deny");
+      expect(decide(wrap(`${FORCE_PUSH_OF_MAIN}${PAD}`))).toBe("deny");
+    },
+  );
+
+  it("still asks about an over-long substitution that holds nothing to deny", () => {
+    expect(decide(`eval '$(ssh-agent -s${PAD})'`)).toBe("ask");
+    expect(decide("eval '$(ssh-agent -s)'")).toBe("allow");
   });
 });

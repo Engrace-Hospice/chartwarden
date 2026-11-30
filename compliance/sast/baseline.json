@@ -395,9 +395,9 @@
     {
       "rule": "rules.javascript.lang.security.audit.detect-redos",
       "path": "scripts/harness/download-script.ts",
-      "fingerprint": "be1178bc0daceef9",
+      "fingerprint": "0f7434e014b3089f",
       "count": 1,
-      "reason": "Real and bounded: DECODER backtracks quadratically (about 5 s at 64 KB on `basenc ` runs, a `-ddd` option cluster or a `base64 -a|base64 -a|` chain), so decodesScript answers true (the guard asks) for text over MAX_DECODER_INPUT (4096) without running the pattern, which then sees at most 4 KB (tens of ms worst case); harness-redos-bounds.test.ts times every shape at and above the cap, and the rule still flags the pattern itself."
+      "reason": "Real and bounded: DECODER backtracks quadratically (about 5 s at 64 KB on `basenc ` runs, a `-ddd` option cluster or a `base64 -a|base64 -a|` chain), so decodesScript answers true (the guard asks) for text over MAX_DECODER_INPUT (4096) without running the pattern, which then sees at most 4 KB (tens of ms worst case), and the eval caller still judges the over-cap line so padding cannot turn a deny into that ask; harness-redos-bounds.test.ts times every shape at and above the cap and pins the deny, and the rule still flags the pattern itself."
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-redos",
