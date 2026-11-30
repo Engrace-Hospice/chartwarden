@@ -37,6 +37,9 @@ chmodSync(join(binDir, "docker"), 0o755);
 
 interface State {
   readonly env: readonly string[];
+  /** Lines of the optional `.audit-archive.env` (CW-MON-01); omitted = no such file. Written mode 0600 unless `archiveEnvMode` says otherwise. */
+  readonly archiveEnv?: readonly string[];
+  readonly archiveEnvMode?: number;
   readonly volumes?: readonly string[];
   readonly pgProjects?: readonly string[];
   readonly runningPg?: boolean;
@@ -49,6 +52,11 @@ interface State {
 function run(state: State): { code: number; out: string } {
   const dir = mkdtempSync(join(scratch, "deploy-"));
   writeFileSync(join(dir, ".env.production"), `${state.env.join("\n")}\n`);
+  if (state.archiveEnv) {
+    const archiveFile = join(dir, ".audit-archive.env");
+    writeFileSync(archiveFile, `${state.archiveEnv.join("\n")}\n`);
+    chmodSync(archiveFile, state.archiveEnvMode ?? 0o600);
+  }
   const r = spawnSync("sh", [PREFLIGHT], {
     cwd: dir,
     encoding: "utf8",
@@ -409,6 +417,128 @@ describe("preflight.sh across the infra-rename windows", () => {
       ]) {
         refused([`${NAME}=${bad}`], bad);
       }
+    });
+
+    // #1235 moved the password into the optional <deploy dir>/.audit-archive.env (mode 0600), which compose lists AFTER .env.production for
+    // `provision` and `worker` only; #1232's check kept reading .env.production alone, so a host that followed #1235 was refused (#1261).
+    // Every password below is a SYNTHETIC fixture, never a real secret. #1235 ships no mode check (0600 is documented, and a 0644 file is
+    // read like any other), so none is pinned here: a world-readable refusal would be a new control, not part of this fix.
+    describe("read from .audit-archive.env, with .env.production as the legacy location (#1261)", () => {
+      const FILE = ".audit-archive.env";
+      const LEGACY_WARNING = /CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set in \.env\.production/;
+      const OTHER_GOOD = "fedcba9876543210fedcba9876543210fedcba9876543210"; // synthetic, valid, different from GOOD
+      const SHORT = "synthetic-short"; // 15 characters
+      const UNSAFE = `${GOOD.slice(0, 20)}/${GOOD.slice(20)}`;
+      const PLACEHOLDER = "REPLACE_WITH_AT_LEAST_32_CHARACTERS";
+      const refusedFrom = (state: State, needle: RegExp | string, ...secrets: string[]) => {
+        const r = run(state);
+        expect(r.code, r.out).toBe(67);
+        expect(r.out).toContain(NAME);
+        expect(r.out).toMatch(needle);
+        for (const secret of secrets) expect(r.out).not.toContain(secret);
+        return r;
+      };
+
+      it("accepts the password in .audit-archive.env alone, with the bucket set or unset, and says nothing about it", () => {
+        for (const env of [[BUCKET], []]) {
+          for (const line of [
+            `${NAME}=${GOOD}`,
+            `${NAME}="${GOOD}"`,
+            `${NAME}=${GOOD} # synthetic`,
+          ]) {
+            const r = run({ env, archiveEnv: [line] });
+            expect(r.code, r.out).toBe(0);
+            expect(r.out).toContain("preflight ok");
+            expect(r.out).not.toContain(GOOD);
+            expect(r.out).not.toMatch(LEGACY_WARNING); // nothing is left in .env.production
+          }
+        }
+      });
+
+      it("accepts the shortest allowed password (16 characters) in the file", () => {
+        const r = run({ env: [BUCKET], archiveEnv: [`${NAME}=${GOOD.slice(0, 16)}`] });
+        expect(r.code, r.out).toBe(0);
+      });
+
+      it("refuses the bucket set with the password absent from both files, naming the file to create and never a value", () => {
+        for (const archiveEnv of [
+          undefined, // no file at all
+          [], // empty file
+          [`# ${NAME}=${PLACEHOLDER}`], // the template's shape: the line is commented out
+          [`${NAME}=`], // present but empty
+          ["SOMETHING_ELSE=1"],
+        ] as const) {
+          const r = refusedFrom({ env: [BUCKET], archiveEnv }, FILE, PLACEHOLDER);
+          expect(r.out).toContain("AUDIT_ARCHIVE_BUCKET");
+          expect(r.out).toContain("is not");
+          expect(r.out).toContain("nothing was changed");
+        }
+      });
+
+      it("leaves the password optional (no file, no key) while the bucket is unset", () => {
+        for (const archiveEnv of [undefined, [], [`# ${NAME}=${PLACEHOLDER}`]] as const) {
+          const r = run({ env: [], archiveEnv });
+          expect(r.code, r.out).toBe(0);
+          expect(r.out).not.toContain(NAME);
+        }
+      });
+
+      it("still accepts the legacy .env.production location, with the warning and without printing the value", () => {
+        const r = run({ env: [BUCKET, `${NAME}=${GOOD}`] });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).toMatch(LEGACY_WARNING);
+        expect(r.out).not.toContain(GOOD);
+      });
+
+      it.each([
+        ["shorter than 16 characters", SHORT, /at least 16 characters/],
+        ["not URL-safe", UNSAFE, /not URL-safe/],
+        ["the example placeholder", PLACEHOLDER, /example placeholder/],
+      ])(
+        "refuses a password in .audit-archive.env that is %s, with the bucket set or unset, naming the file only",
+        (_why, bad, needle) => {
+          for (const env of [[BUCKET], []]) {
+            const r = refusedFrom({ env, archiveEnv: [`${NAME}=${bad}`] }, needle, bad);
+            expect(r.out).toContain(`from ${FILE}`);
+          }
+        },
+      );
+
+      it("takes the value from the file that supplies it: .audit-archive.env wins, as the later env_file does in compose", () => {
+        // A bad value in the winning file is refused even though the legacy one is fine.
+        refusedFrom(
+          { env: [BUCKET, `${NAME}=${OTHER_GOOD}`], archiveEnv: [`${NAME}=${SHORT}`] },
+          /at least 16 characters/,
+          SHORT,
+          OTHER_GOOD,
+        );
+        // A bad legacy value is never read once the archive file holds the key (the legacy line still draws the warning).
+        const r = run({ env: [BUCKET, `${NAME}=${SHORT}`], archiveEnv: [`${NAME}=${GOOD}`] });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).toMatch(LEGACY_WARNING);
+        for (const secret of [GOOD, SHORT]) expect(r.out).not.toContain(secret);
+        // An empty line in the archive file wins too: compose hands the containers an empty password, so the legacy value does not rescue it.
+        refusedFrom(
+          { env: [BUCKET, `${NAME}=${OTHER_GOOD}`], archiveEnv: [`${NAME}=`] },
+          FILE,
+          OTHER_GOOD,
+        );
+      });
+
+      // A file the deploy user cannot read must not be taken for "absent" (the script would then pass a host whose provisioner cannot read it).
+      // root reads anything, so the check cannot be shown as that user.
+      it.skipIf(process.getuid?.() === 0)(
+        "refuses an .audit-archive.env that exists but cannot be read, never reading it as absent",
+        () => {
+          for (const env of [[BUCKET], []]) {
+            refusedFrom(
+              { env, archiveEnv: [`${NAME}=${GOOD}`], archiveEnvMode: 0o000 },
+              /cannot read it/,
+              GOOD,
+            );
+          }
+        },
+      );
     });
   });
 
