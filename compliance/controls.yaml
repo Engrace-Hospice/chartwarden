@@ -361,22 +361,50 @@ controls:
       - file: apps/backend/src/bootstrap/rust-bridge/__tests__/forwarder.test.ts
       - file: apps/backend/src/bootstrap/rust-bridge/__tests__/signer-config.test.ts
       - file: apps/backend/__tests__/m02-rust-bridge-route.test.ts
+      - script: test:rust-bridge-on:live
+      - ci: "Rust bridge ON (test-only)"
+      - file: apps/backend/__tests__/m02-rust-bridge-on.live.test.ts
+      - file: apps/backend/__tests__/_rust-stand-in.ts
+      - file: apps/backend/__tests__/m02-rust-bridge-wiring.test.ts
+      - file: docs/runbooks/rust-bridge-enablement.md
       - file: deploy/production/compose.yml
       - file: deploy/production/deploy.sh
       - file: scripts/__tests__/deploy-rust-image-verify.test.ts
     gap:
       reason: >-
-        Merged OFF by default (RUST_ROUTES empty; the rust service behind a compose profile with an unpullable digest
-        placeholder). NOT proven in this repo — enforced and tested only in chartwarden-rust (cw-actor, cw-tenancy,
-        cw-server; run 41263074320): Ed25519 signature verification and key rotation, single-use jti replay rejection,
-        the parity-sweep class accepted on GET /api/v1/me/permissions only, READ ONLY transactions, NOBYPASSRLS
-        chartwarden_app with RLS. deploy.sh already cosign-verifies the Rust image against the chartwarden-rust image
-        workflow's identity and rolls only the verified digest, never under the unverified opt-out (pinned by
-        scripts/__tests__/deploy-rust-image-verify.test.ts); that the rust-image.yml workflow exists and signs is not
-        verifiable from this repo. Before P2 turns it on: confirm that workflow signs under that identity;
-        provision the signing key as a compose secret on api only (assertProductionEnv refuses the inline variable;
-        never .env.production, which reaches seven containers); set RUST_* on api only; recreate postgres once so it
-        joins the internal rust-db network; and pass the end-to-end Bun+Rust suites AT-M02-05b/09/10/11 on a real stack.
+        Merged OFF by default (RUST_ROUTES empty, RUST_PARITY_SWEEP off; the rust service behind a compose profile with an
+        unpullable digest placeholder), so a default deployment exercises none of these controls. WITH the bridge on, in a
+        test-only configuration that no deployment uses, they are proven in THIS repo by test:rust-bridge-on:live (CI job
+        auth-live): the real authenticate hook, real Better Auth sessions, the real authorization routes and the NOBYPASSRLS
+        chartwarden_app role, the bridge built as index.ts builds it (m02-rust-bridge-wiring.test.ts pins that), over a real
+        Unix socket, against a port of the cw-actor verifier and the cw-server read (_rust-stand-in.ts). The same suite was
+        also run once, by hand, against a real cw-server built from chartwarden-rust e793220 (CW_RUST_SERVER_BIN; not in CI,
+        because that source is not in this repo): every case that does not need a server that misbehaves on demand passed.
+        PROVEN with the bridge on: Bun signs only after authentication (no cookie, forged cookie, signed-out session and a
+        session with no active membership are refused as on the Bun path, and Rust sees nothing); the signed identity and
+        org are the verified session's, never a client header or query parameter, and follow the session's active org; a
+        forged X-CW-Actor-Assertion never reaches Rust and no cookie, authorization or CSRF header is forwarded; every
+        assertion passes a strict verifier (fresh jti, 30 s at most, bound to GET and the exact path); the served answer
+        equals the Bun path's, revocation is not delayed and the audit trail is unchanged; every Rust failure (500, rejected
+        assertion, hang, reset, malformed or over-broad body, missing socket) ends in Bun's own answer with nothing of Rust's
+        in the response, the circuit opens at five, and a Bun failure after a Rust failure is the standard error envelope;
+        shadow explains a stale cache and reports a planted divergence as unexplained with ids only; the daily sweep compares
+        every active membership under the real platform login and the audited bypass; no permission key, assertion, cookie,
+        address or password is in any bridge log line; the real composition root refuses to boot on a bad bridge
+        configuration; the production client works under Bun over the real socket. FOUND by that run and still OPEN: a
+        platform-owned superadmin is answered from Bun's code catalog but from stored role_permission rows by
+        chartwarden-rust, so in serve mode that member would be answered a smaller set and the sweep reports it unexplained
+        (the suite pins it; runbook prerequisite 6). Serve mode also does no Bun-side cross-check of a schema-valid Rust
+        answer (pinned): shadow soak and the sweep are the only detective controls. NOT proven in this repo, and only
+        enabling in production proves it — enforced and tested in chartwarden-rust (cw-actor, cw-tenancy, cw-server; run
+        41263074320): Ed25519 key rotation, READ ONLY transactions and the role check at start-up as production runs them;
+        deploy.sh already cosign-verifies the Rust image against the chartwarden-rust image workflow's identity and rolls only
+        the verified digest, never under the unverified opt-out (scripts/__tests__/deploy-rust-image-verify.test.ts), but that
+        the rust-image.yml workflow exists and signs is not verifiable from this repo. Still to do before P2
+        (docs/runbooks/rust-bridge-enablement.md): confirm that workflow signs under that identity; provision the signing key
+        as a compose secret on api only (assertProductionEnv refuses the inline variable; never .env.production, which reaches
+        seven containers); set RUST_* on api only; recreate postgres once so it joins the internal rust-db network; pass
+        chartwarden-rust's end-to-end suites AT-M02-05b/09/10/11 on a real stack; and resolve the superadmin divergence.
       owner: platform
       review_by: 2027-03-31
 

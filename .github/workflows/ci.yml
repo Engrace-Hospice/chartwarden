@@ -1737,6 +1737,11 @@ jobs:
         run: bun run test:audit-actor-default:live
       - name: Rust bridge sweep/recheck — abandoned database work is cancelled server-side (CW-RUST-M02 P2 prereq 6)
         run: bun run test:rust-bridge-db-cancel:live
+      # CW-AC-07: the bridge turned ON in a test-only configuration (never in a deployment): real session auth, real routes, the
+      # NOBYPASSRLS role, a strict assertion verifier on a Unix socket, shadow/serve/sweep, fail-closed fault injection. The Rust end is
+      # the in-suite stand-in (the Rust source is in chartwarden-rust, not buildable here); CW_RUST_SERVER_BIN runs it against a real cw-server.
+      - name: Rust bridge ON (test-only) — authn, tenancy, audit, redaction, fail-closed, sweep (CW-AC-07)
+        run: bun run test:rust-bridge-on:live
 
       - name: Cleanup auth Postgres
         if: always()

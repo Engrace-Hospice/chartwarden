@@ -66,6 +66,7 @@
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/hope-routes.test.ts",
         "apps/backend/__tests__/identity-routes.test.ts",
+        "apps/backend/__tests__/m02-rust-bridge-on.live.test.ts",
         "apps/backend/__tests__/m02-rust-bridge-route.test.ts",
         "apps/backend/__tests__/m15-aide-supervision-roster.live.test.ts",
         "apps/backend/__tests__/m2-auditor-enrolment.live.test.ts",
