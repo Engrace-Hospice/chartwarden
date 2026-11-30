@@ -11,6 +11,7 @@
     "./rhc": "./src/rhc/carry-chain.ts",
     "./phone": "./src/phone/e164.ts",
     "./geo": "./src/geo/point-in-rings.ts",
+    "./net": "./src/net/destination-policy.ts",
     "./route-kit": "./src/route-kit/index.ts"
   },
   "types": "./src/index.ts",
