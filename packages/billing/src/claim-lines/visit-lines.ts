@@ -47,7 +47,7 @@ export interface VisitLineSpec {
 
 export interface UnresolvedVisit {
   readonly encounterId: string;
-  readonly reason: "duration_missing" | "no_level_of_care_period";
+  readonly reason: "duration_missing" | "no_level_of_care_period" | "video_reporting_unqualified";
 }
 
 export interface DeferredVisit {
@@ -84,6 +84,17 @@ export function buildVisitLines(input: BuildVisitLinesInput): VisitLinesResult {
 
   const candidates = input.encounters.filter((e) => e.billability === "billable");
   for (const encounter of [...candidates].sort(byDateThenId)) {
+    if (
+      encounter.modality === "video" &&
+      visitCodeFor({ discipline: encounter.discipline, encounterType: encounter.encounterType }) !==
+        null
+    ) {
+      unresolved.push({
+        encounterId: encounter.encounterId,
+        reason: "video_reporting_unqualified",
+      });
+      continue;
+    }
     const code = visitCodeFor({
       discipline: encounter.discipline,
       encounterType: encounter.encounterType,

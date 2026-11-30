@@ -428,6 +428,100 @@ describe.skipIf(!DB_URL)(
       });
     });
 
+    it("omits video RN/social-work lines, retains the qualified social-work phone line, and persists a review warning", async () => {
+      const videoRnId = randomUUID();
+      const videoMswId = randomUUID();
+      const phoneMswId = randomUUID();
+      const res = await buildClaimAssemblyService(
+        handle.db as never,
+        seams({
+          admission: {
+            resolveForRange: async () => ({
+              admissionId: randomUUID(),
+              hospiceAdmissionDate: "2025-11-01",
+              dischargeDate: "2025-11-07",
+              dischargeReason: "death",
+              deceasedDate: "2025-11-07",
+              placeOfDeath: "home",
+              transferOut: null,
+            }),
+          },
+          billableEncounters: {
+            forRange: async () => [
+              {
+                encounterId: videoRnId,
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "rn",
+                encounterType: "routine_visit",
+                durationMinutes: 60,
+                modality: "video",
+                modalityConfirmed: true,
+              },
+              {
+                encounterId: videoMswId,
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "msw",
+                encounterType: "msw_followup",
+                durationMinutes: 60,
+                modality: "video",
+                modalityConfirmed: true,
+              },
+              {
+                encounterId: phoneMswId,
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "msw",
+                encounterType: "telephonic",
+                durationMinutes: 30,
+                modality: "telephonic",
+                modalityConfirmed: true,
+              },
+            ],
+          },
+        }),
+      ).assemble(actor, request());
+
+      expect(res.initialValidationOutcome).toBe("all_pass"); // the explicit reporting warning remains non-blocking
+      expect((await linesOf(res.claimId)).map((line) => line.revenue_code)).toEqual([
+        "0651",
+        "0569",
+      ]);
+      const { rows } = await admin.query(
+        `SELECT r.outcome, r.severity, r.remediation FROM validation_result r
+         JOIN validation_run v ON v.id = r.validation_run_id
+        WHERE v.claim_id = $1 AND r.rule_key = 'visit_lines_reportable'`,
+        [res.claimId],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ outcome: "warn", severity: "warn" });
+      expect(rows[0].remediation).toMatchObject({ fixAction: "review_visit_reporting_policy" });
+      expect(rows[0].remediation.defects).toHaveLength(2);
+      expect(rows[0].remediation.defects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+            refs: { encounterId: videoMswId },
+          }),
+          expect.objectContaining({
+            code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+            refs: { encounterId: videoRnId },
+          }),
+        ]),
+      );
+      const sia = (
+        await admin.query("SELECT paid_units FROM sia_calculation WHERE claim_id = $1", [
+          res.claimId,
+        ])
+      ).rows[0];
+      expect(sia.paid_units).toBe(0);
+      expect(
+        (await linesOf(res.claimId)).find((line) => line.revenue_code === "0569")
+          ?.backing_encounter_ids,
+      ).toEqual([phoneMswId]);
+    });
+
     it("persists a fractional EVV bracket (seconds) without aborting: exact per-visit minutes, a whole-minute total, units from the exact span", async () => {
       const encounterId = randomUUID();
       const minutes = 37 + 1 / 60; // an EVV bracket of 10:00:00 -> 10:37:01

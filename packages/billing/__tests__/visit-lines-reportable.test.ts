@@ -71,4 +71,22 @@ describe("visit_lines_reportable", () => {
     });
     expect(JSON.stringify(r)).not.toMatch(/patient|name|mbi/i);
   });
+
+  it("directs an unqualified video visit to billing policy review and states that no in-person line was emitted", () => {
+    const r = run({
+      unresolved: [{ encounterId: "enc-video", reason: "video_reporting_unqualified" }],
+      deferredCount: 0,
+    });
+    expect(r.annotations?.defects).toEqual([
+      expect.objectContaining({
+        code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+        message: expect.stringContaining("no in-person visit line was emitted"),
+        refs: { encounterId: "enc-video" },
+      }),
+    ]);
+    expect(r.annotations?.remediation).toMatchObject({
+      fixAction: "review_visit_reporting_policy",
+    });
+    expect(r.annotations?.remediation?.summary).toContain("before submission");
+  });
 });
