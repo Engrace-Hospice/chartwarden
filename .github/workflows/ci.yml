@@ -392,7 +392,9 @@ jobs:
           # draft -> registered -> verified -> active lifecycle through the tenant lane and the platform-operator lane (onboarding-only,
           # deactivate excepted, audited with a reason), the layered resolver on the real adapter (a row is never served from the env map),
           # the sign gate (live registration AND a linked prescriber), a prescriber's vendor enrolment, and wizard step 10 settling.
-          - { name: "M12 tenant DoseSpot", scripts: "test:m12:tenant-dosespot:live" }
+          # CW-AC-21 fail-closed: the real worker + resolver + client over loopback sockets (a double, NOT DoseSpot) - nothing is sent in any
+          # state that is not live, a row is served alone, two tenants' keys never cross, and a vendor that echoes the secrets it was sent leaves none in any table or warning line.
+          - { name: "M12 tenant DoseSpot", scripts: "test:m12:tenant-dosespot:live test:m12:fail-closed:live" }
           - {
               name: "M13 eMAR",
               scripts: "test:m13:read:live test:m13:write:live test:m13:rn-case-manager:live",
