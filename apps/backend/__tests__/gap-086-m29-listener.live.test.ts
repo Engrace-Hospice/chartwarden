@@ -90,6 +90,10 @@ function fakePatientReader(state: { throwing: boolean }): PatientReader {
       guard();
       return [];
     },
+    async existenceById() {
+      guard();
+      return null;
+    },
     async findById({ organizationId, id }) {
       guard();
       return id === PATIENT ? identity(organizationId) : null;

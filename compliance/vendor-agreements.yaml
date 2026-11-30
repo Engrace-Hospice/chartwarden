@@ -91,6 +91,25 @@ vendors:
     agreement: { kind: baa, status: pending }
     note: No Stedi BAA is recorded for the platform account (INTEGRATIONS section 5).
 
+  - id: episode-alert
+    name: Episode Alert
+    phi: receives
+    inventory: []
+    scope: >-
+      Planned CMS Network Service Vendor channels (eligibility, and hosted DDE under ADR-0103), neither bound
+      nor in the section 2 inventory. If activated they would receive a beneficiary identifier and keyed notice
+      or claim data. Nothing is sent: both channel profiles are unqualified until the vendor's written interface
+      and security answers are in (CW-TX-04).
+    evidence:
+      - packages/x12-837-client/src/channel-security/episode-alert-channel-profiles.ts
+      - docs/runbooks/episode-alert-transmission-security-assessment.md
+    agreement: { kind: baa, status: pending }
+    note: >-
+      The vendor publishes a BAA template, but no executed agreement is recorded and none has been requested
+      (issue 762). Whether a trial or test account is covered is a question in the assessment runbook (T15).
+      A person confirms an executed BAA before this row reads signed; until then a channel profile that sends a
+      PHI field cannot be qualified.
+
   - id: tenant-clearinghouse
     name: Tenant-held clearinghouse accounts (Stedi or Claim.MD)
     phi: receives

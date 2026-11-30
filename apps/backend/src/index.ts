@@ -410,11 +410,14 @@ import {
   EMERGENCY_ROUTE_RATE_LIMIT,
   HELP_REQUEST_ROUTE_RATE_LIMIT,
   HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_ROUTE_RATE_LIMIT,
   IDG_FOLLOW_UP_LINK_ROUTE_RATE_LIMIT,
   M14_PACKET_BUILD_ROUTE_RATE_LIMIT,
   MAC_CREDENTIAL_TEST_ROUTE_RATE_LIMIT,
   MEDICAL_REVIEW_REPORT_ROUTE_RATE_LIMIT,
   TENANT_SLUG_AVAILABILITY_ROUTE_RATE_LIMIT,
+  allRouteRateLimits,
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
@@ -512,6 +515,7 @@ import {
   activeLegalHoldScopeInTransaction,
 } from "./modules/04-audit/legal-hold-scope";
 import { createM34DestructionWorkflow } from "./modules/04-audit/m34-destruction-workflow";
+import { createBereavementMailingFileCertificatePort } from "./modules/04-audit/mailing-file-destruction-workflow";
 import {
   activeLegalHolds,
   approvedMessageCertificates,
@@ -689,6 +693,7 @@ import {
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
   mountEncounterRoutes,
+  recordClosureRefusal,
   registerClosureAlertCatalog,
   registerEncounterAbacPredicates,
   registerEncounterDraftReader,
@@ -726,6 +731,7 @@ import {
   buildM10WorkerDeps,
   createDrizzleHopeEraseStore,
   hopeAssessmentPatientIdForOrg,
+  hopeRecordScopeOf,
   idgHopeContextForOrg,
   mountHopeRoutes,
   registerHopeAbacPredicates,
@@ -942,12 +948,14 @@ import {
   createBereavementCipher,
   createDrizzleBereavementEraseStore,
   createDrizzleBereavementSeamStore,
+  MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
   createM16AlertPort,
   denyStubBereavementAbacResolver,
   mountM16Routes,
   registerBereavementAbacPredicates,
   registerBereavementErasers,
   registerBereavementSeams,
+  resolvePurgeMode,
   registerM16CronWorkers,
   scheduleM16Jobs,
   wireM16Tenancy,
@@ -1261,6 +1269,7 @@ import {
   buildDrizzleMedicareNoticeRoutePort,
   buildDrizzleMedicareProviderRoutingService,
   buildDrizzleNpiVerificationService,
+  buildDrizzleOrgMacCredentialReader,
   buildDrizzleOrgMacJurisdictionReader,
   buildDrizzlePlatformAdminService,
   buildDrizzleRateTableService,
@@ -1827,6 +1836,7 @@ import {
   m34ProvisionGatewayConfigFromEnv,
   m34ResolverExtension,
   mountTenantPlatformRoutes,
+  patientBelongsToOrganizationOver,
   registerLiveM34Seams,
   registerM34BaaExpiryWorker,
   registerM34BundleExpiryWorker,
@@ -3269,7 +3279,7 @@ function buildM34OnboardingFacts(db: DbClient) {
   return {
     orgSeed: buildOrgSeedFactsReader(db),
     orgAdminCount: buildOrgAdminCountReader(db),
-    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacJurisdictionReader(db)),
+    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacCredentialReader(db)),
     // Wizard step 7: the org's clearinghouse choice is settled (`outside`, or a vendor in `active` status). M23 owns it; the
     // seam resolves lazily so registration order never matters.
     clearinghouseSettled: async (orgId: string) => {
@@ -4443,6 +4453,18 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             app.log.info({ organizationId, refused }, "note-closure gate refused requests");
             recordNoteClosureRefusals(refused);
           },
+          // CW-AC-47: who was refused, in the audit trail. At most one event per member per minute (the gate throttles it); best effort, the
+          // error class only is logged, and a failure never changes the 403.
+          onMemberRefusal: (refusal) =>
+            recordClosureRefusal(dbHandle.db, refusal, (error) =>
+              app.log.error(
+                {
+                  organizationId: refusal.organizationId,
+                  errorClass: error instanceof Error ? error.constructor.name : typeof error,
+                },
+                "note-closure refusal audit event could not be written",
+              ),
+            ),
         })
       : undefined;
   const tenantClearinghouse = dbHandle
@@ -6955,6 +6977,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               limit: HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
               keyPrefix: "m10-sfv-completion",
             }),
+            // CW-AC-46 follow-up, fail-open: `POST /hope/assessments/:id/sign` is limited per signer (10/min across every record) and
+            // per record (5/min for one signer, 20/min for everyone), which bounds the refusals (and the immutable licence-refusal audit
+            // rows) a stolen or scripted session can add. The record bucket counts under the `:id` the scope guard has already resolved.
+            allRouteRateLimits(
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign",
+              }),
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign-record",
+                scopeOf: (request) => hopeRecordScopeOf(request.params),
+              }),
+            ),
           );
           // M11 — reads + the write lifecycle over Drizzle+RLS, m11.order.* transactional outbox. F-181 (#248): the
           // fourth argument is what lets a signed lab order request its outbound HL7 ORM (M5 demographics, M40
@@ -7550,8 +7588,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               emit: (orgId, input) => (getSeam("AlertEmitter") as AlertEmitter).emit(orgId, input),
             },
             now: () => new Date(),
-            patientBelongsToOrganization: async (organizationId, patientId) =>
-              (await getSeam("PatientReader").findById({ organizationId, id: patientId })) !== null,
+            // M5's id-only read (#1205): the organisation's own patient, and not one the eraser has tombstoned. A merged id still belongs.
+            patientBelongsToOrganization: patientBelongsToOrganizationOver(() =>
+              getSeam("PatientReader"),
+            ),
             warn: (message, context) => app.log.warn(context, message),
           });
           const m34SupportOps = createSupportGrantOperationsOver(m34SupportSessionPorts);
@@ -13513,9 +13553,59 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           getTenantKeyProvider().dekForOrgVersion(orgId, version),
       }),
       mailingEnqueue: m16MailingEnqueue.port,
+      // CW-BR-10 — the retention purge of the rendered mailing batch files (a name-and-address list each). It reads M4's active legal-hold scope through this
+      // port (unbound, the purge refuses to run) and is a DRY RUN. EXECUTION IS DISABLED IN CODE (MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false): setting
+      // M16_MAILING_FILE_PURGE_EXECUTE=true requests and destroys nothing (a boot warning and an ids-and-counts log line say so) until the owner decides the
+      // retention class. `executionSupported` is a TEST-ONLY dependency: never set it here. Once execution exists a pass files an ARCHITECTURE §24.2 destruction
+      // request through `certificates` (M4's destruction-certificate seam; unbound, an executing pass refuses to run) and destroys only what an officer approved.
+      // A new request larger than the per-org cap is refused whole and alarms through the DLQ path below (`attachDlqAlertsToAll`).
+      certificates: createBereavementMailingFileCertificatePort(),
+      legalHolds: {
+        activeScopeForOrg: async (organizationId) => {
+          const scope = await activeLegalHoldScopeForOrg(dbHandle.db, organizationId);
+          return { orgWide: scope.orgWide, patientIds: scope.patientIds };
+        },
+      },
+      mailingFilePurge: {
+        execute: process.env.M16_MAILING_FILE_PURGE_EXECUTE === "true",
+        ...(Number.parseInt(process.env.M16_MAILING_FILE_PURGE_MAX_PER_RUN ?? "", 10) > 0
+          ? {
+              maxFilesPerOrgRun: Number.parseInt(
+                process.env.M16_MAILING_FILE_PURGE_MAX_PER_RUN as string,
+                10,
+              ),
+            }
+          : {}),
+        // Lengthen how long a MAILED (or abandoned `ready`) batch file is kept; the planner clamps it up to the class floor (396 days), never below.
+        ...(Number.parseInt(process.env.M16_MAILING_FILE_RETENTION_DAYS ?? "", 10) > 0
+          ? {
+              retention: {
+                mailedDays: Number.parseInt(
+                  process.env.M16_MAILING_FILE_RETENTION_DAYS as string,
+                  10,
+                ),
+                abandonedReadyDays: Number.parseInt(
+                  process.env.M16_MAILING_FILE_RETENTION_DAYS as string,
+                  10,
+                ),
+              },
+            }
+          : {}),
+      },
     });
     const m16Workers = registerM16CronWorkers(m16WorkerDeps);
     attachDlqAlertsToAll(m16Workers, "m16");
+    const m16PurgeMode = resolvePurgeMode(m16WorkerDeps.mailingFilePurge);
+    app.log.info(
+      { mode: m16PurgeMode.mode },
+      "M16 mailing-file purge (m16-mailing-file-purge, daily 04:30 UTC) constructed",
+    );
+    if (m16PurgeMode.executeDisabledInCode) {
+      app.log.warn(
+        { executeSupported: MAILING_FILE_PURGE_EXECUTE_SUPPORTED },
+        "M16_MAILING_FILE_PURGE_EXECUTE=true is IGNORED: mailing-file purge execution is disabled in code until the owner decides the retention class (CW-BR-10); every pass stays a dry run",
+      );
+    }
     app.addHook("onClose", async () => {
       await Promise.all(m16Workers.map((w) => w.close()));
     });

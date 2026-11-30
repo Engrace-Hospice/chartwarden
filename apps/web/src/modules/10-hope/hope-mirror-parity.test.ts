@@ -35,6 +35,8 @@ const HOPE = join(__dirname, "../../../../backend/src/modules/10-hope");
 const ROUTES = join(HOPE, "routes");
 const read = (dir: string, file: string): string => readFileSync(join(dir, file), "utf8");
 const GUARDS = read(ROUTES, "hope-route-guards.ts");
+/** The two character rules a reason is judged by: shared by the override justification and the signer-licence shadow reason (CW-AC-46). */
+const PLAIN_TEXT = read(HOPE, "hope-plain-text.ts");
 const TYPEBOX = read(ROUTES, "hope-typebox.ts");
 const SCREEN = read(ROUTES, "hope-reference-screen.ts");
 const ROUTES_TS = read(ROUTES, "hope-routes.ts");
@@ -92,19 +94,17 @@ const bound = (source: string, file: string, token: string): number =>
 const withoutComments = (text: string): string =>
   text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
-describe("the override justification's mirrors of hope-route-guards.ts", () => {
+describe("the override justification's mirrors of hope-route-guards.ts and hope-plain-text.ts", () => {
   it("forbids the same characters (the control and format rule)", () => {
-    const server = regexLiteral(
-      GUARDS,
-      "hope-route-guards.ts",
-      "FORBIDDEN_JUSTIFICATION_CHARACTER",
-    );
+    const server = regexLiteral(PLAIN_TEXT, "hope-plain-text.ts", "FORBIDDEN_REASON_CHARACTER");
 
     expect(mirror(FORBIDDEN_JUSTIFICATION_CHARACTER)).toEqual(server);
+    // The guard still judges the justification with that rule (it moved out of the guards file; a guard that stopped using it would pass above).
+    expect(GUARDS).toMatch(/\bFORBIDDEN_REASON_CHARACTER\.test\(\s*text\s*\)/);
   });
 
   it("collapses the same white-space runs before it measures the minimum", () => {
-    const server = regexLiteral(GUARDS, "hope-route-guards.ts", "WHITE_SPACE_RUN");
+    const server = regexLiteral(PLAIN_TEXT, "hope-plain-text.ts", "WHITE_SPACE_RUN");
 
     expect(mirror(WHITE_SPACE_RUN)).toEqual(server);
     // The server still collapses with that constant, to one space (replace or replaceAll, spaced as it likes).

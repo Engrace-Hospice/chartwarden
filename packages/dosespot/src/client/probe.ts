@@ -44,6 +44,7 @@ export function createHttpDoseSpotConnectionProbe(
           body: request.body,
           signal: controller.signal,
           redirect: "error", // never re-send the clinic key and Subscription-Key to wherever a 307/308 points
+          keepalive: false, // like every request of the adapter (see DoseSpotFetch): no reused connection for the runtime to re-send on
         });
         if (classifyRetryableStatus(res.status)) return "unreachable";
         if (res.status < 200 || res.status >= 300) return "credential_rejected";

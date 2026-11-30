@@ -63,7 +63,9 @@ export function createPsrFileStore(deps: {
         throw new Error("unrecognised PS&R file envelope");
       const version = Buffer.from(versionB64, "base64url").toString("utf8");
       const { key } = await deps.keys.dekForOrgVersion(organizationId, version);
-      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"));
+      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+        authTagLength: 16,
+      });
       decipher.setAAD(aad(organizationId));
       decipher.setAuthTag(Buffer.from(tag, "base64url"));
       return Buffer.concat([decipher.update(Buffer.from(ct, "base64url")), decipher.final()]);

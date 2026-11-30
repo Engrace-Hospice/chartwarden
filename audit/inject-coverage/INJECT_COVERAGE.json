@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2148,
-    "coveredRoutes": 2148,
-    "directRoutesReferenced": 1943
+    "routes": 2150,
+    "coveredRoutes": 2150,
+    "directRoutesReferenced": 1945
   },
   "modules": [
     {
@@ -18,6 +18,7 @@
         "apps/backend/__tests__/authz-idor.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
+        "apps/backend/__tests__/break-glass-policy.test.ts",
         "apps/backend/__tests__/device-attestation-routes.test.ts",
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/gap-115-m2-funeral-invite.test.ts",
@@ -42,6 +43,7 @@
         "apps/backend/__tests__/m31-portal-signin.live.test.ts",
         "apps/backend/__tests__/m34-onboarding-data.live.test.ts",
         "apps/backend/__tests__/m34-platform-alert-audience-no-authority.test.ts",
+        "apps/backend/__tests__/m34-platform-console.live.test.ts",
         "apps/backend/__tests__/m36-death-notifications.live.test.ts",
         "apps/backend/__tests__/m36-retention-governance.live.test.ts",
         "apps/backend/__tests__/m36-transactional-email.live.test.ts",
@@ -56,13 +58,14 @@
     },
     {
       "module": "03-authorization",
-      "routes": 17,
+      "routes": 19,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/auth.live.test.ts",
         "apps/backend/__tests__/authz-idor.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
+        "apps/backend/__tests__/break-glass-policy.test.ts",
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/hope-routes.test.ts",
         "apps/backend/__tests__/identity-routes.test.ts",
@@ -77,7 +80,7 @@
         "apps/backend/__tests__/m36-retention-governance.live.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
       ],
-      "directRoutesReferenced": 16
+      "directRoutesReferenced": 18
     },
     {
       "module": "04-audit",
@@ -87,9 +90,11 @@
         "apps/backend/__tests__/audit-accounting.test.ts",
         "apps/backend/__tests__/audit-routes-mount.test.ts",
         "apps/backend/__tests__/audit-routes.test.ts",
+        "apps/backend/__tests__/cw-ac-06-minimum-necessary-reads.live.test.ts",
         "apps/backend/__tests__/gap-003-compliance-routes-mount.test.ts",
         "apps/backend/__tests__/gap-003-compliance-routes.live.test.ts",
         "apps/backend/__tests__/m10-hope-sfv-sign-binding.live.test.ts",
+        "apps/backend/__tests__/m16-mailing-file-purge.live.test.ts",
         "apps/backend/__tests__/m36-retention-governance.live.test.ts",
         "apps/backend/__tests__/m4-audit-integrity-sample.live.test.ts"
       ],
@@ -101,6 +106,7 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/auth.live.test.ts",
+        "apps/backend/__tests__/cw-ac-06-minimum-necessary-reads.live.test.ts",
         "apps/backend/__tests__/f238-doclens-clinical-writeback.live.test.ts",
         "apps/backend/__tests__/gap-030-visit-create-abac.live.test.ts",
         "apps/backend/__tests__/gap-093-membership-credential-live.test.ts",
@@ -129,7 +135,8 @@
         "apps/backend/__tests__/m8-visit-note-drafting-lpn-aide.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-md-np-idg.live.test.ts",
         "apps/backend/__tests__/patient-routes.test.ts",
-        "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
+        "apps/backend/__tests__/s11-adversarial-stages.live.test.ts",
+        "apps/backend/__tests__/wounds.live.test.ts"
       ],
       "directRoutesReferenced": 49
     },
@@ -146,6 +153,7 @@
         "apps/backend/__tests__/admission-malformed-id.test.ts",
         "apps/backend/__tests__/admission-routes.test.ts",
         "apps/backend/__tests__/admission-seams.test.ts",
+        "apps/backend/__tests__/cw-ac-06-minimum-necessary-reads.live.test.ts",
         "apps/backend/__tests__/discharge-details-routes.test.ts",
         "apps/backend/__tests__/discharge-worklist-routes.test.ts",
         "apps/backend/__tests__/election-addendum-upload-routes.test.ts",
@@ -363,6 +371,7 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/bereavement-inject.test.ts",
+        "apps/backend/__tests__/m16-mailing-file-purge.live.test.ts",
         "apps/backend/__tests__/m16-mailings.live.test.ts",
         "apps/backend/__tests__/m16-program-activities.live.test.ts",
         "apps/backend/__tests__/m16-routes.live.test.ts",
@@ -380,6 +389,8 @@
         "apps/backend/__tests__/gap-050-visit-start-self-attest.test.ts",
         "apps/backend/__tests__/gap-093-membership-credential-live.test.ts",
         "apps/backend/__tests__/m10-hope-signer-licence.live.test.ts",
+        "apps/backend/__tests__/m17-credential-grant-routes.test.ts",
+        "apps/backend/__tests__/m17-credential-grant.live.test.ts",
         "apps/backend/__tests__/m8-note-closure.live.test.ts",
         "apps/backend/__tests__/scheduling-caseload-scope.test.ts",
         "apps/backend/__tests__/scheduling-inject.test.ts",
@@ -443,6 +454,7 @@
         "apps/backend/__tests__/f238-prospect-summary.test.ts",
         "apps/backend/__tests__/f238-records-request-expiry.test.ts",
         "apps/backend/__tests__/f238-records-request.test.ts",
+        "apps/backend/__tests__/m16-mailing-file-purge.live.test.ts",
         "apps/backend/__tests__/m16-mailings.live.test.ts",
         "apps/backend/__tests__/m16-program-activities.live.test.ts",
         "apps/backend/__tests__/m22-doclens-sud-gate.test.ts",
@@ -635,6 +647,7 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/gap-097-m33-schedule-authz.test.ts",
+        "apps/backend/__tests__/m34-platform-console.live.test.ts",
         "apps/backend/__tests__/m36-response-analytics.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/reporting-inject.test.ts"

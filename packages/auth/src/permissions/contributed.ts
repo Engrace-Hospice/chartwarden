@@ -88,6 +88,25 @@ export const CONTRIBUTED_PERMISSIONS = {
 export type ContributedPermissionKey = keyof typeof CONTRIBUTED_PERMISSIONS;
 
 /**
+ * Module 3's own break-glass POLICY key (CW-AC-03, #1220). M3's cross-cutting `PERMISSIONS` const is locked to the eight
+ * §3.3 keys (a unit test pins it), so a key M3 adds after the spec lives in its own contributed const, like every other
+ * module's. `breakglass_policy.manage` changes the tenant's break-glass policy (the co-sign requirement and the per-user
+ * daily cap) through `PUT /api/v1/breakglass/policy`, which also demands a fresh step-up (`breakglass.policy.configure`).
+ * Migration 1595 mirrors it and grants it to the full-catalog admin roles only; a tenant names anyone else itself.
+ */
+export const M3_CONTRIBUTED_PERMISSIONS = {
+  "breakglass_policy.manage": {
+    resource: "breakglass_policy",
+    action: "manage",
+    category: "admin",
+    abac: "none",
+  },
+} as const satisfies Record<string, PermissionDef>;
+
+/** Union of the M3-contributed permission keys. */
+export type M3ContributedPermissionKey = keyof typeof M3_CONTRIBUTED_PERMISSIONS;
+
+/**
  * The permission keys Module 4 (Audit & Compliance Log) registers into Module 3's catalog —
  * the §4.5 binding cross-module handshake (M4-T10; M4 spec §4.5). M3 must include these before
  * M4's routes can be authorized; the audit/legal-hold/destruction routes (M4-T06/T08) gate on
@@ -5311,6 +5330,11 @@ function mirrorRowsFor(map: Record<string, PermissionDef>): PermissionMirrorRow[
   }));
 }
 
+/** Project the M3-contributed (break-glass policy) key into a `permission`-table mirror row. */
+export function m3ContributedPermissionMirrorRows(): PermissionMirrorRow[] {
+  return mirrorRowsFor(M3_CONTRIBUTED_PERMISSIONS);
+}
+
 /** Project the M1/M2 contributed keys into `permission`-table mirror rows. */
 export function contributedPermissionMirrorRows(): PermissionMirrorRow[] {
   return mirrorRowsFor(CONTRIBUTED_PERMISSIONS);
@@ -7156,6 +7180,7 @@ export function allPermissionMirrorRows(): PermissionMirrorRow[] {
   return [
     ...permissionMirrorRows(),
     ...contributedPermissionMirrorRows(),
+    ...m3ContributedPermissionMirrorRows(),
     ...m4ContributedPermissionMirrorRows(),
     ...m38ContributedPermissionMirrorRows(),
     ...m36ContributedPermissionMirrorRows(),

@@ -6,9 +6,28 @@ its full description there. Newest first.
 
 ---
 
+## 2026-11-29 — Professional licence roster: step-up and no self-grant (M17, CW-AC-46 follow-up)
+
+**No new route and no changed field; two existing routes refuse more.** The roster is what the visit-create credential gate trusts and the HOPE signer-licence check (CW-AC-46, #1206) reads, so recording or revoking a licence is now a guarded act.
+
+- **`POST /memberships/{membershipId}/credentials` and `DELETE /memberships/{membershipId}/credentials/{credentialId}` need a fresh step-up.** A stale session is refused `403 STEP_UP_REQUIRED` (the same code every step-up route answers; break-glass cannot satisfy it). A client that already routes `STEP_UP_REQUIRED` to the step-up screen needs no change; the web screen now does. Step-up operation key: `membership_credential.manage`.
+- **`POST` refuses a licence recorded on the caller's own membership: `403 CREDENTIAL_SELF_GRANT_REFUSED`** ("You cannot record a professional licence on your own membership. Ask another administrator to record it."). No row is written. Another member holding `membership_credential.grant` can record it; no second approver is required. The refused attempt writes an `m17.credential.self_grant_refused` audit event (ids and the discipline only), so the `403` is normally replayed under the same `Idempotency-Key`: use a new key for a different request. A membership outside the caller's organization now answers `404` (it used to be accepted with a row scoped to the caller's organization).
+- A member may still revoke their own licence.
+
+---
+
+## 2026-11-29 — HOPE `/sign` is rate limited, and the licence is judged on the organization's day (M10)
+
+**Route:** `POST /api/v1/hope/assessments/{id}/sign`. **No field changed.**
+
+- **Rate limit.** At most 10 requests a minute per user (across every record) and 100 a minute per organization, and at most 5 a minute per user and 20 in all on any one record; `429 RATE_LIMITED` with `Retry-After: 60` beyond that. A clinician signs a handful of records an hour, so a normal retry after a `409`/`422` stays well inside it. A `429` is answered before the step-up and before the service, so it writes no signature and no audit event, and it is not a verdict on the licence or the draft; wait, then send the request again with a **new** `Idempotency-Key` (a 429 is replayed on the same key for 24 hours, like any other refusal the idempotency layer does not release). A record is counted under its canonical id, so a different spelling of it (upper case, braces, no hyphens) shares the same per-record budget. A refused signature otherwise leaves a permanent audit event, so the limit bounds what one session can add to the trail. The answers within the limit are unchanged.
+- **The signing day is the organization's calendar day** (its `org_timezone`, the same day every other date-effective check uses; `America/New_York` when the organization never set one), not the UTC day. A licence whose last valid day is today still signs in the evening, when UTC is already tomorrow, and one that starts tomorrow does not sign yet; for an organization east of UTC the same holds at the other end of the day. The audit event and the refusal message name that day. This applies to `POST /api/v1/admissions/{admissionId}/hope/sfv` too, and to an organization in shadow mode (the finding it records names the organization's day). If the organization's timezone cannot be read, the request answers `503 M10_SIGNER_LICENCE_UNVERIFIABLE` (retry).
+
+---
+
 ## 2026-11-27 — HOPE signing now verifies the signer's professional licence (M10)
 
-**Routes:** `POST /api/v1/hope/assessments/{id}/sign` and `POST /api/v1/admissions/{admissionId}/hope/sfv` (which inserts the RFA-04 already signed). **No field changed; three refusals are new.** The signer must hold an **active** licence on the signing day (UTC) in the discipline the record is attributed to: RN needs an `rn` licence, NP `np`, MD `md`, LPN and LVN `lpn`. The licence is the one recorded in Scheduling (`POST /api/v1/memberships/{membershipId}/credentials`).
+**Routes:** `POST /api/v1/hope/assessments/{id}/sign` and `POST /api/v1/admissions/{admissionId}/hope/sfv` (which inserts the RFA-04 already signed). **No field changed; three refusals are new.** The signer must hold an **active** licence on the signing day (the organization's local day, see the entry above) in the discipline the record is attributed to: RN needs an `rn` licence, NP `np`, MD `md`, LPN and LVN `lpn`. The licence is the one recorded in Scheduling (`POST /api/v1/memberships/{membershipId}/credentials`).
 
 - `403 M10_SIGNER_LICENCE_NOT_ACTIVE`: no active licence in that discipline. A licence that was never recorded, has expired, is suspended or revoked, or is not yet effective is this one answer.
 - `403 M10_SIGNER_LICENCE_WRONG_DISCIPLINE`: an active licence, but in another discipline only.

@@ -76,7 +76,11 @@ function makeServer() {
   registry.register("step_up_recent", async (context) => context.attributes.stepUpRecent === true);
   registerAbacRegistry(registry);
   const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
-  registerHopeRoutes(app, { service: backend, sfvCompletionRateLimit: async () => undefined });
+  registerHopeRoutes(app, {
+    service: backend,
+    sfvCompletionRateLimit: async () => undefined,
+    signRateLimit: async () => undefined,
+  });
   return { app, backend };
 }
 

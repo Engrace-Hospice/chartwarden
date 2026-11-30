@@ -13,6 +13,10 @@
  *   3. the LEGITIMATE path is unchanged: the archive job's own code (`runAuditArchive` over `archiveCatalogRunner`) on the archive
  *      login's pool reads the closed month whole, verifies it back from the store, detaches it, and leaves its critical
  *      `platform.bypass_invoked` row; the duty login itself holds no table privilege;
+ *   3b. PER-CALL AUDIT (migration 1584, CW-MON-01 follow-up 3): each of the three functions writes exactly one org-less row naming the
+ *      caller (`session_user`), the partition and its month and a row count, never a row of the month, in the same transaction;
+ *      a call refused before it runs (42501) or inside it (not a closed partition, a wrong count) writes none; and a call whose row
+ *      cannot be written fails closed (a read returns nothing, a detach detaches nothing); the review's platform reader returns them;
  *   4. upgrade and drift: re-applying 1582 over a database an older provisioner had granted revokes the platform, tenant and PUBLIC
  *      grants and the membership (twice, idempotent); a provisioner re-run takes a hand-granted EXECUTE back, and REFUSES to finish
  *      while a PUBLIC grant leaves the platform login a path; the archive login can be disabled and re-enabled by the provisioner.
@@ -42,6 +46,7 @@ const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const REPO_ROOT = join(__dirname, "../../..");
 const MIGRATIONS_DIR = join(REPO_ROOT, "packages/db/migrations");
 const DUTY_MIGRATION = "1582_m1_audit_archive_duty_role.sql";
+const SELF_AUDIT_MIGRATION = "1584_m1_audit_archive_self_audit.sql";
 const PLATFORM_PASSWORD = "platform-live-password-archive";
 const ARCHIVE_PASSWORD = "archive-live-password-duty-role";
 
@@ -133,6 +138,30 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
     expect(await attachedCount()).toBe(1);
     const rows = await admin.query(`SELECT count(*)::int AS n FROM ${CLOSED_PARTITION}`);
     expect(rows.rows[0].n).toBe(seededRows);
+  };
+  interface ArchiveAuditRow {
+    id: string;
+    event_type: string;
+    severity: string;
+    organization_id: string | null;
+    retention_class: string;
+    resource_kind: string;
+    outcome: string;
+    context: Record<string, unknown>;
+  }
+  const archiveAuditRows = async (): Promise<ArchiveAuditRow[]> =>
+    (
+      await admin.query<ArchiveAuditRow>(
+        `SELECT id::text, event_type, severity::text, organization_id::text, retention_class::text,
+                resource_kind, outcome::text, context
+           FROM audit_event WHERE event_type LIKE 'm1.audit_archive.%' ORDER BY created_at, id`,
+      )
+    ).rows;
+  /** The archive audit rows a unit of work added: those whose id was not there before it ran. */
+  const newArchiveRows = async (work: () => Promise<void>): Promise<ArchiveAuditRow[]> => {
+    const before = new Set((await archiveAuditRows()).map((r) => r.id));
+    await work();
+    return (await archiveAuditRows()).filter((r) => !before.has(r.id));
   };
   const holders = async (signature: string): Promise<string[]> =>
     (
@@ -268,11 +297,16 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
   it("the functions stay SECURITY DEFINER with a fixed search_path ending in pg_temp; only the owner and the duty role may execute", async () => {
     for (const signature of ALL_FOUR) {
       const fn = await admin.query(
-        `SELECT p.prosecdef, p.proconfig, r.rolname AS owner FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+        `SELECT p.prosecdef, p.provolatile, p.proconfig, r.rolname AS owner FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
           WHERE p.oid = to_regprocedure($1)`,
         [`public.${signature}`],
       );
       expect(fn.rows[0].prosecdef, signature).toBe(true);
+      // Migration 1584: the three that write their own audit row are VOLATILE (a STABLE function cannot write); the listing of
+      // closed partitions, which writes nothing, stays STABLE.
+      expect(fn.rows[0].provolatile, signature).toBe(
+        signature === "audit_archive_closed_partitions()" ? "s" : "v",
+      );
       const searchPath = (fn.rows[0].proconfig as string[]).find((c) =>
         c.startsWith("search_path="),
       );
@@ -382,6 +416,173 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
     await closedMonthIntact();
   });
 
+  it("each call writes exactly one org-less audit row naming the caller and the partition, and never a row of the month (migration 1584)", async () => {
+    const LOGIN = "chartwarden_audit_archive_login";
+    const listed = await newArchiveRows(async () => {
+      await archive.query("SELECT * FROM audit_archive_candidates(1)");
+    });
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      event_type: "m1.audit_archive.candidates_listed",
+      severity: "info",
+      organization_id: null,
+      retention_class: "compliance",
+      resource_kind: "audit_partition",
+      outcome: "success",
+      context: { action: "candidates", caller: LOGIN, hotMonths: 1, partitionCount: 1 },
+    });
+    expect(Object.keys(listed[0]?.context ?? {}).sort()).toEqual([
+      "action",
+      "caller",
+      "hotMonths",
+      "partitionCount",
+    ]);
+
+    // Three pages of the closed month, 3 + 2 + 0 rows: one row each, the empty last page included.
+    const readPage = async (afterId: string | null, limit: number) => {
+      let ids: string[] = [];
+      const rows = await newArchiveRows(async () => {
+        const page = await archive.query(
+          "SELECT r FROM audit_archive_read_batch($1, $2::uuid, $3) AS r",
+          [CLOSED_PARTITION, afterId, limit],
+        );
+        ids = page.rows.map((x) => x.r.id as string);
+      });
+      return { ids, rows };
+    };
+    const first = await readPage(null, 3);
+    const second = await readPage(first.ids.at(-1) ?? null, 3);
+    const last = await readPage(second.ids.at(-1) ?? null, 3);
+    const pages = [first, second, last];
+    expect(pages.map((p) => p.ids.length)).toEqual([3, 2, 0]);
+    expect(pages.map((p) => p.rows.length)).toEqual([1, 1, 1]);
+    expect(pages.map((p) => p.rows[0]?.context.rowCount)).toEqual([3, 2, 0]);
+    for (const page of pages) {
+      expect(page.rows[0]).toMatchObject({
+        event_type: "m1.audit_archive.partition_read",
+        severity: "info",
+        organization_id: null,
+        retention_class: "compliance",
+        resource_kind: "audit_partition",
+        outcome: "success",
+        context: { action: "read", caller: LOGIN, partition: CLOSED_PARTITION, month: "2025-01" },
+      });
+      expect(Object.keys(page.rows[0]?.context ?? {}).sort()).toEqual([
+        "action",
+        "caller",
+        "month",
+        "partition",
+        "rowCount",
+      ]);
+    }
+    // Ids, a name, a month and counts only: nothing of the rows that were read, no organization, no before-image.
+    const written = JSON.stringify([...listed, ...pages.flatMap((p) => p.rows)]);
+    for (const secret of [SECRET_MARKER, ORG_A, ORG_B, "before"]) {
+      expect(written, secret).not.toContain(secret);
+    }
+    await closedMonthIntact();
+  });
+
+  it("a refused call writes no row: 42501 for the platform login and the tenant pool, and a refusal inside a function rolls its row back", async () => {
+    const written = await newArchiveRows(async () => {
+      for (const who of [platform, app]) {
+        expect(await sqlState(who, "SELECT * FROM audit_archive_candidates(1)")).toBe("42501");
+        expect(
+          await sqlState(who, "SELECT * FROM audit_archive_read_batch($1, NULL::uuid, 10)", [
+            CLOSED_PARTITION,
+          ]),
+        ).toBe("42501");
+        expect(
+          await sqlState(who, "SELECT audit_archive_detach($1, $2::bigint, true)", [
+            CLOSED_PARTITION,
+            seededRows,
+          ]),
+        ).toBe("42501");
+      }
+      // The archive login is let in, and the function itself refuses: not a closed partition (a name that is not one, and an
+      // identifier that tries to be SQL), a wrong row count, an out-of-range hot window. None of them leaves a row.
+      for (const partition of [
+        "audit_event_2999_01",
+        `${CLOSED_PARTITION}"; DROP TABLE audit_event; --`,
+      ]) {
+        expect(
+          await sqlState(archive, "SELECT * FROM audit_archive_read_batch($1, NULL::uuid, 10)", [
+            partition,
+          ]),
+        ).toBe("P0001");
+        expect(
+          await sqlState(archive, "SELECT audit_archive_detach($1, $2::bigint, true)", [
+            partition,
+            0,
+          ]),
+        ).toBe("P0001");
+      }
+      expect(
+        await sqlState(archive, "SELECT audit_archive_detach($1, $2::bigint, true)", [
+          CLOSED_PARTITION,
+          seededRows + 1,
+        ]),
+      ).toBe("P0001");
+      expect(await sqlState(archive, "SELECT * FROM audit_archive_candidates(0)")).toBe("P0001");
+    });
+    expect(written).toEqual([]);
+    await closedMonthIntact();
+  });
+
+  it("LIMIT, pinned: a caller that rolls back its own transaction reads the whole month and leaves no row (the row is part of the caller's transaction)", async () => {
+    const written = await newArchiveRows(async () => {
+      await archive.query("BEGIN");
+      try {
+        const page = await archive.query(
+          "SELECT r FROM audit_archive_read_batch($1, NULL::uuid, 100) AS r",
+          [CLOSED_PARTITION],
+        );
+        expect(page.rows).toHaveLength(seededRows); // the whole month was read …
+        expect(JSON.stringify(page.rows)).toContain(SECRET_MARKER);
+      } finally {
+        await archive.query("ROLLBACK");
+      }
+    });
+    // … and the row went with the rollback. This is the design's stated limit (migration 1584, the CW-MON-01 gap and runbook section 6),
+    // asserted so that nobody reads the per-call row as proof that no one read the month: if a later change closes it, this fails and the
+    // register must change with it.
+    expect(written).toEqual([]);
+    await closedMonthIntact();
+  });
+
+  it("fails closed: when its audit row cannot be written, a read returns nothing and a detach detaches nothing", async () => {
+    await admin.query(
+      `CREATE FUNCTION zz_block_archive_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'archive audit blocked' USING ERRCODE = 'P0001'; END $$`,
+    );
+    await admin.query(
+      `CREATE TRIGGER zz_block_archive_audit BEFORE INSERT ON audit_event FOR EACH ROW
+         WHEN (NEW.event_type LIKE 'm1.audit_archive.%') EXECUTE FUNCTION zz_block_archive_audit()`,
+    );
+    try {
+      const written = await newArchiveRows(async () => {
+        expect(
+          await sqlState(archive, "SELECT * FROM audit_archive_read_batch($1, NULL::uuid, 10)", [
+            CLOSED_PARTITION,
+          ]),
+        ).toBe("P0001");
+        expect(
+          await sqlState(archive, "SELECT audit_archive_detach($1, $2::bigint, true)", [
+            CLOSED_PARTITION,
+            seededRows,
+          ]),
+        ).toBe("P0001");
+        expect(await sqlState(archive, "SELECT * FROM audit_archive_candidates(1)")).toBe("P0001");
+      });
+      expect(written).toEqual([]);
+      // The detach rolled back whole: the month is still attached, and holds every row.
+      await closedMonthIntact();
+    } finally {
+      await admin.query("DROP TRIGGER zz_block_archive_audit ON audit_event");
+      await admin.query("DROP FUNCTION zz_block_archive_audit()");
+    }
+  });
+
   it("drift: a hand-granted EXECUTE is taken back by the provisioner, and a PUBLIC grant makes it refuse to finish", async () => {
     await admin.query(
       "GRANT EXECUTE ON FUNCTION audit_archive_read_batch(text, uuid, integer) TO chartwarden_platform",
@@ -429,6 +630,10 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
     const migration = readFileSync(join(MIGRATIONS_DIR, DUTY_MIGRATION), "utf8");
     await admin.query(migration);
     await admin.query(migration);
+    // 1584 replaces bodies only: applying it (twice, it is idempotent) over the re-applied 1582 keeps every grant.
+    const selfAudit = readFileSync(join(MIGRATIONS_DIR, SELF_AUDIT_MIGRATION), "utf8");
+    await admin.query(selfAudit);
+    await admin.query(selfAudit);
 
     for (const signature of ARCHIVE_FUNCTIONS) {
       expect(await holders(signature), signature).toEqual([
@@ -477,12 +682,16 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
     const store = memoryStore();
     // The job's own pool, opened after the last provisioner run (which cuts the login's sessions).
     archiveDb = createDbClient({ connectionString: archiveUrl() });
-    const run = await runAuditArchive({
-      withCatalog: archiveCatalogRunner({ archiveDb: archiveDb.db, auditBypass }),
-      store,
-      config: { bucket: "archive-test", prefix: "audit-archive", rowsPerPart: 100, detach: true },
-      hotMonths: 1,
+    let run: Awaited<ReturnType<typeof runAuditArchive>> | undefined;
+    const jobRows = await newArchiveRows(async () => {
+      run = await runAuditArchive({
+        withCatalog: archiveCatalogRunner({ archiveDb: archiveDb.db, auditBypass }),
+        store,
+        config: { bucket: "archive-test", prefix: "audit-archive", rowsPerPart: 100, detach: true },
+        hotMonths: 1,
+      });
     });
+    if (!run) throw new Error("the archive job did not run");
 
     expect(run.failed).toEqual([]);
     expect(run.archived).toHaveLength(1);
@@ -513,5 +722,63 @@ describe.skipIf(!DB_URL)("audit.archive duty role — LIVE Postgres", () => {
     expect(bypass.rows.every((r) => r.severity === "critical" && r.organization_id === null)).toBe(
       true,
     );
+    // Migration 1584: and each function call of the run left its own row naming the partition and the caller: one listing, two
+    // pages (5 rows, then the empty page that ends the read) and one detach (the rows share a transaction, so compare as a set).
+    expect(jobRows.map((r) => r.event_type).sort()).toEqual([
+      "m1.audit_archive.candidates_listed",
+      "m1.audit_archive.partition_detached",
+      "m1.audit_archive.partition_read",
+      "m1.audit_archive.partition_read",
+    ]);
+    const reads = jobRows.filter((r) => r.event_type === "m1.audit_archive.partition_read");
+    expect(reads.map((r) => r.context.rowCount).sort()).toEqual([0, seededRows]);
+    const detach = jobRows.find((r) => r.event_type === "m1.audit_archive.partition_detached");
+    expect(detach).toMatchObject({
+      severity: "warn",
+      organization_id: null,
+      retention_class: "compliance",
+      context: {
+        action: "detach",
+        caller: "chartwarden_audit_archive_login",
+        partition: CLOSED_PARTITION,
+        month: "2025-01",
+        rowCount: seededRows,
+        legalHoldRows: 0,
+        manifestVerified: true,
+      },
+    });
+    expect(jobRows.every((r) => r.context.caller === "chartwarden_audit_archive_login")).toBe(true);
   }, 120_000);
+
+  it("the review's platform lane reads the archive rows through its bounded reader: ids and instants, nothing else, and not the listing", async () => {
+    const readerTypes = (types: string) =>
+      platform.query(
+        `SELECT event_id::text, event_kind, actor_id, context_user_id, ip_prefix, account_hash
+           FROM public.m4_review_platform_signals(${types}::text[], now() - interval '1 hour',
+                                                  now() + interval '1 minute', 1000, false)`,
+      );
+    const seen = await readerTypes(
+      "ARRAY['m1.audit_archive.partition_read', 'm1.audit_archive.partition_detached']",
+    );
+    expect(new Set(seen.rows.map((r) => r.event_kind))).toEqual(
+      new Set(["m1.audit_archive.partition_read", "m1.audit_archive.partition_detached"]),
+    );
+    for (const row of seen.rows) {
+      expect(row).toMatchObject({
+        actor_id: null,
+        context_user_id: null,
+        ip_prefix: null,
+        account_hash: null,
+      });
+    }
+    // The reader still refuses a type outside its list (22023): the listing has no rule, so it is not on it; and the platform login
+    // still cannot read audit_event directly.
+    expect(
+      await sqlState(
+        platform,
+        "SELECT * FROM m4_review_platform_signals(ARRAY['m1.audit_archive.candidates_listed']::text[], now() - interval '1 hour', now(), 10, false)",
+      ),
+    ).toBe("22023");
+    expect(await sqlState(platform, "SELECT context FROM audit_event")).toBe("42501");
+  });
 });

@@ -70,7 +70,9 @@ export function createClaimMdEvidenceCipher(keys: ClaimMdEvidenceKeys) {
       const version = Buffer.from(versionEncoded, "base64url").toString("utf8");
       const { key } = await keys.dekForOrgVersion(input.organizationId, version);
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
-      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"));
+      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+        authTagLength: 16,
+      });
       decipher.setAAD(aad(input));
       decipher.setAuthTag(Buffer.from(tag, "base64url"));
       return Buffer.concat([

@@ -1,5 +1,6 @@
 import {
   type AbacTarget,
+  BREAK_GLASS_ATTRIBUTE,
   requireAbac,
   requirePermission,
   requireStepUp,
@@ -108,6 +109,15 @@ export interface HopeRouteDeps {
    * REQUIRED, so a future mount cannot leave the route unlimited by omission (a test that wants none passes a no-op).
    */
   sfvCompletionRateLimit: PreHandler;
+  /**
+   * A limiter for `POST /hope/assessments/:id/sign` (CW-AC-46 follow-up), bound at the composition root as a per-signer bucket and a
+   * per-record bucket (`allRouteRateLimits`). A refused signature costs a licence read, a row lock and, for a licence refusal, an
+   * immutable audit row, and fresh Idempotency-Keys defeat the replay cache, so without it a stolen or scripted session adds one per
+   * request. It runs after the permission, scope and discipline guards (a caller those refuse never spends the budget) and before the
+   * step-up (which stays the last guard); a 429 never reaches the service, so it writes no signature and no audit row.
+   * REQUIRED, for the same reason as `sfvCompletionRateLimit` (a test that wants none passes a no-op).
+   */
+  signRateLimit: PreHandler;
 }
 
 // Static permission guards (§4.6).
@@ -129,6 +139,9 @@ const ADMIN_LATE_OVERRIDE = P("hope.admin.late_deadline_override");
  * is shown the stored state.
  */
 async function callerMayWrite(request: FastifyRequest): Promise<boolean> {
+  // CW-AC-03: a read a break-glass grant opened is a read only. These GETs refresh and version-bump a draft for a writer,
+  // so an off-caseload clinician under an emergency glass is shown the stored state, never a write.
+  if (typeof request.context.attributes[BREAK_GLASS_ATTRIBUTE] === "string") return false;
   const granted = await resolveActorPermissions(request.context);
   return granted.has("hope.timepoint.write");
 }
@@ -369,10 +382,20 @@ export function registerHopeRoutes(app: FastifyInstance, deps: HopeRouteDeps): v
   );
 
   // 7 — sign a draft (→ signed; runs the D4 J2051 trigger; snapshots PPS/ESAS-r); RN/NP/MD-only. R-05: the
-  // body must carry `attestationConfirmed: true` (the `parse` below), and a fresh step-up is the last guard.
+  // body must carry `attestationConfirmed: true` (the `parse` below), and a fresh step-up is the last guard. The limiter sits
+  // between the scope/discipline guards and the step-up (CW-AC-46 follow-up): only a caller who may sign THIS record spends it.
   app.post(
     "/api/v1/hope/assessments/:id/sign",
-    { preHandler: [SIGN, REJECT_AI, SCOPE("hope.timepoint.sign"), ABAC_SIGN, STEP_UP_SIGN] },
+    {
+      preHandler: [
+        SIGN,
+        REJECT_AI,
+        SCOPE("hope.timepoint.sign"),
+        ABAC_SIGN,
+        deps.signRateLimit,
+        STEP_UP_SIGN,
+      ],
+    },
     async (request) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { id } = parse(AssessmentParamsSchema, request.params);

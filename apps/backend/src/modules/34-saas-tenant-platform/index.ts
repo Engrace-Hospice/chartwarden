@@ -177,6 +177,7 @@ export {
   type SupportSessionPorts,
   createSupportGrantOperationsOver,
   createSupportSessionPorts,
+  patientBelongsToOrganizationOver,
 } from "./jobs/support-session-ports";
 
 export {

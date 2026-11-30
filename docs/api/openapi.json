@@ -112155,6 +112155,110 @@
         }
       }
     },
+    "/api/v1/breakglass/policy": {
+      "get": {
+        "operationId": "getApiV1BreakglassPolicy",
+        "tags": [
+          "03-authorization"
+        ],
+        "summary": "The tenant's break-glass policy: co-sign required, per-user daily cap (CW-AC-03)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "cosignRequired",
+                    "dailyInvokeCap"
+                  ],
+                  "properties": {
+                    "cosignRequired": {
+                      "type": "boolean"
+                    },
+                    "dailyInvokeCap": {
+                      "minimum": 1,
+                      "maximum": 100,
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putApiV1BreakglassPolicy",
+        "tags": [
+          "03-authorization"
+        ],
+        "summary": "Change the tenant's break-glass policy (breakglass_policy.manage + fresh step-up; audited with old and new)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "cosignRequired",
+                    "dailyInvokeCap"
+                  ],
+                  "properties": {
+                    "cosignRequired": {
+                      "type": "boolean"
+                    },
+                    "dailyInvokeCap": {
+                      "minimum": 1,
+                      "maximum": 100,
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "cosignRequired": {
+                    "type": "boolean"
+                  },
+                  "dailyInvokeCap": {
+                    "minimum": 1,
+                    "maximum": 100,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cap/accruals/inpatient/{periodId}": {
       "get": {
         "operationId": "getApiV1CapAccrualsInpatientByPeriodId",
@@ -173837,7 +173941,7 @@
         "tags": [
           "10-hope"
         ],
-        "summary": "Final-validate and sign a draft HOPE assessment — `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); the signer must hold an active professional licence on the signing day in the draft's author discipline (403 M10_SIGNER_LICENCE_NOT_ACTIVE or M10_SIGNER_LICENCE_WRONG_DISCIPLINE, audited, no override; 503 M10_SIGNER_LICENCE_UNVERIFIABLE when the licence roster cannot be read: retry); 422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key) for a legacy draft whose spec cannot be frozen; 409 M10_RECORD_BUSY (\"The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again.\" The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one)",
+        "summary": "Final-validate and sign a draft HOPE assessment — `attestationConfirmed: true` required (422 M10_ATTESTATION_REQUIRED); optional `attestationVersion` must be the current attestation wording (409 M10_ATTESTATION_STALE otherwise: reload and review the new wording); fresh step-up required (403 STEP_UP_REQUIRED); AI principals refused (403); at most 10 requests a minute per user across records (5 a minute per user and 20 in all on one record) and 100 per organization (429 RATE_LIMITED beyond, Retry-After 60, nothing written); the signer must hold an active professional licence on the signing day (the organization's local day) in the draft's author discipline (403 M10_SIGNER_LICENCE_NOT_ACTIVE or M10_SIGNER_LICENCE_WRONG_DISCIPLINE, audited, no override; 503 M10_SIGNER_LICENCE_UNVERIFIABLE when the licence roster cannot be read: retry); 422 M10_SPEC_NOT_IN_FORCE (no HOPE spec is in force for that target date, and the message names no date; the idempotency layer replays the 422 for 24 h on the same key, so after an operator loads the spec use a NEW Idempotency-Key) for a legacy draft whose spec cannot be frozen; 409 M10_RECORD_BUSY (\"The record is busy. This step was not applied (an earlier step of the same request may have been); check the current state, then send the request again.\" The same Idempotency-Key may be reused because the key is released; if an earlier step of the request had already committed, the 409 is replayed on the same key, so use a new one)",
         "parameters": [
           {
             "name": "id",
@@ -218626,7 +218730,7 @@
         "tags": [
           "17-scheduling"
         ],
-        "summary": "GAP-093: grant a clinical-license/certification credential (201); Idempotency-Key required",
+        "summary": "GAP-093: grant a clinical-license/certification credential (201); Idempotency-Key required. Needs a fresh step-up (403 STEP_UP_REQUIRED otherwise; break-glass cannot satisfy it). The credential cannot be recorded on the caller's own membership: that is refused 403 CREDENTIAL_SELF_GRANT_REFUSED (message: You cannot record a professional licence on your own membership. Ask another administrator to record it.) and writes no row; another member holding membership_credential.grant can record it. The refused attempt commits a best-effort m17.credential.self_grant_refused audit event (ids and the discipline only) that the security review alerts on, so the 403 is normally replayed under the same Idempotency-Key: send a new key for a different request. A membership outside the caller's organization answers 404",
         "parameters": [
           {
             "name": "membershipId",
@@ -218871,7 +218975,7 @@
         "tags": [
           "17-scheduling"
         ],
-        "summary": "GAP-093: revoke a credential (204); Idempotency-Key required",
+        "summary": "GAP-093: revoke a credential (204); Idempotency-Key required. Needs a fresh step-up (403 STEP_UP_REQUIRED otherwise). A member may revoke their own credential: it only removes a fact",
         "parameters": [
           {
             "name": "membershipId",

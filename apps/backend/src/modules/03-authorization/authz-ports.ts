@@ -33,6 +33,8 @@ import {
   floorViolations,
   isSystemLocked,
 } from "@chartwarden/auth";
+import type { BreakGlassPatientExists } from "./break-glass-patient";
+import { BREAK_GLASS_INVOKE_WINDOW_MS, type BreakGlassPolicyStore } from "./break-glass-policy";
 
 /** The role scope-level union (re-exported from @chartwarden/auth for the route body cast). */
 export type ScopeLevelInput = ScopeLevel;
@@ -200,8 +202,29 @@ export class BreakGlassRevokeError extends Error {
   }
 }
 
+/**
+ * CW-AC-03 — an invoke refused because the user has already opened `cap` grants in the rolling 24 hours. Thrown by
+ * `BreakGlassStore.invoke`, mapped to 429 by the route. Carries counts only (never a patient or a reason).
+ */
+export class BreakGlassCapReachedError extends Error {
+  constructor(
+    readonly cap: number,
+    readonly used: number,
+  ) {
+    super(`break-glass daily limit reached (${used} of ${cap} in the last 24 hours)`);
+    this.name = "BreakGlassCapReachedError";
+  }
+}
+
 /** Invoke / co-sign / revoke / read break-glass events + the active-grant lookup. */
 export interface BreakGlassStore {
+  /**
+   * Opens a grant. `dailyInvokeCap` is the tenant's per-user cap on grants in any rolling 24 hours; the store counts
+   * the actor's grants in that window (every status: a revoked or expired grant does not hand the quota back) and the
+   * insert in ONE transaction, so two concurrent invokes cannot both take the last slot. Throws
+   * {@link BreakGlassCapReachedError} when the cap is already spent. Required, never defaulted: an invoke that forgot
+   * the cap would be uncapped.
+   */
   invoke(input: {
     organizationId: string;
     actorUserId: string;
@@ -209,6 +232,7 @@ export interface BreakGlassStore {
     reason: string;
     cosignRequired: boolean;
     ttlSeconds: number;
+    dailyInvokeCap: number;
   }): Promise<BreakGlassView> | BreakGlassView;
   get(eventId: string): Promise<BreakGlassView | null> | BreakGlassView | null;
   /**
@@ -383,6 +407,19 @@ export interface AuthzRouteDeps {
    * reader; the slice/tests bind a constant.
    */
   cosignPolicy: (organizationId: string) => Promise<boolean>;
+  /**
+   * CW-AC-03 — does the patient an invoke names exist in the caller's organization (and not erased)? Required, not optional, for
+   * the same reason as `cosignPolicy`: an unwired port that defaulted to "no check" would let any uuid mint a glass, the defect this
+   * closes. The composition root binds M5's id-only `PatientReader.existenceById`; the slice and tests bind a stub.
+   */
+  patientExists: BreakGlassPatientExists;
+  /**
+   * CW-AC-03 — the tenant's break-glass policy (co-sign required, per-user daily cap): read at invoke for the cap and
+   * served by `GET|PUT /api/v1/breakglass/policy`. Optional so a wiring without it still mounts: the policy routes are
+   * then not registered and the invoke applies the registered default cap (never "no cap"). The composition root binds
+   * the durable store; the slice and tests bind the in-memory one.
+   */
+  policy?: BreakGlassPolicyStore;
   /**
    * CW-RUST-M02 P1 — the Bun→Rust bridge for GET /api/v1/me/permissions (structural; built by the composition
    * root from `bootstrap/rust-bridge`). Absent ⇒ the route is exactly as before. Present but not enabled for this
@@ -572,6 +609,16 @@ export function createInMemoryBreakGlassStore(): {
   const store: BreakGlassStore = {
     invoke(input) {
       const startedAt = new Date();
+      // Mirrors the Drizzle store: every grant this actor opened in the window counts, whatever became of it.
+      const windowStart = startedAt.getTime() - BREAK_GLASS_INVOKE_WINDOW_MS;
+      const used = [...events.values()].filter(
+        (e) =>
+          e.organizationId === input.organizationId &&
+          e.actorUserId === input.actorUserId &&
+          Date.parse(e.startedAt) > windowStart,
+      ).length;
+      if (used >= input.dailyInvokeCap)
+        throw new BreakGlassCapReachedError(input.dailyInvokeCap, used);
       const expiresAt = new Date(startedAt.getTime() + input.ttlSeconds * 1000);
       const event: BreakGlassView = {
         eventId: crypto.randomUUID(),
