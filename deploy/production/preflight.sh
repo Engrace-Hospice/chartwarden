@@ -133,13 +133,15 @@ if [ -e "$archive_env_file" ] && [ ! -r "$archive_env_file" ]; then
 fi
 if [ -f "$archive_env_file" ] && grep -q '^CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=' "$archive_env_file"; then
   audit_archive_source=$archive_env_file
+  audit_archive_where="its line in $archive_env_file is empty, and that line overrides .env.production"
   audit_archive_password=$(env_get CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD "$archive_env_file")
 else
   audit_archive_source=".env.production (legacy location)"
+  audit_archive_where="in $archive_env_file or .env.production"
   audit_archive_password=$(resolve CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD)
 fi
 if [ -n "$audit_archive_bucket" ] && [ -z "$audit_archive_password" ]; then
-  fail "AUDIT_ARCHIVE_BUCKET is set but CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is not (in $archive_env_file or .env.production): the audit.archive job has no login and would fail at its next run. Put the password in $deploy_dir/$archive_env_file, mode 0600 (openssl rand -hex 24) before deploying (docs/runbooks/security-alert-review.md, section 7)"
+  fail "AUDIT_ARCHIVE_BUCKET is set but CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is not ($audit_archive_where): the audit.archive job has no login and would fail at its next run. Put the password in $deploy_dir/$archive_env_file, mode 0600 (openssl rand -hex 24) before deploying (docs/runbooks/security-alert-review.md, section 7)"
 fi
 if [ -n "$audit_archive_password" ]; then
   # An explicit character list, not ranges: a range follows the locale's collation order in some shells.

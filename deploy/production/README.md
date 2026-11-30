@@ -635,7 +635,8 @@ alert, and the failed `deploy` workflow run is then the only signal.
 (`required: false`, so a host with the archive off has none) into the `provision` step, which creates the archive login, and into
 the `worker`, which builds the login's URL from it; no other service receives it, and `bun run arch:compose-policy` fails if one
 could. `preflight.sh` reads the password from `.audit-archive.env` first and refuses (exit 67, nothing changed, value never printed) when
-`AUDIT_ARCHIVE_BUCKET` is set and it is absent, under 16 characters, not URL-safe or a `REPLACE_` placeholder in the file that supplies it. A password still in
+`AUDIT_ARCHIVE_BUCKET` is set and it is absent, and, bucket or not, when it is under 16 characters, not URL-safe or a `REPLACE_` placeholder in
+the file that supplies it, or when `.audit-archive.env` exists but the deploy user cannot read it. A password still in
 `.env.production` is read as the legacy location and works, but reaches seven containers, so `preflight.sh` warns. It needs Compose 2.24 or
 newer for the optional `env_file` entry, as the `!reset` tags already in `compose.yml` do. Rotation, disabling and failure modes:
 `docs/runbooks/security-alert-review.md` section 7.

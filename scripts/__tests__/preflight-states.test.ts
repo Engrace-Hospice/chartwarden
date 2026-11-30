@@ -520,7 +520,7 @@ describe("preflight.sh across the infra-rename windows", () => {
         // An empty line in the archive file wins too: compose hands the containers an empty password, so the legacy value does not rescue it.
         refusedFrom(
           { env: [BUCKET, `${NAME}=${OTHER_GOOD}`], archiveEnv: [`${NAME}=`] },
-          FILE,
+          /overrides \.env\.production/,
           OTHER_GOOD,
         );
       });
