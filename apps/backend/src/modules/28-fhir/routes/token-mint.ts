@@ -137,6 +137,9 @@ export function createHttpFhirJwksFetcher(opts: { cacheTtlMs?: number } = {}): F
         const response = await fetch(jwksUri, {
           headers: { accept: "application/json" },
           signal: AbortSignal.timeout(5000),
+          // The https check above covers only the registered uri. A default `fetch` follows a 30x, so a partner host could
+          // re-aim this call at plaintext or an internal address; refuse it.
+          redirect: "error",
         });
         if (!response.ok) return null;
         const body = (await response.json()) as { keys?: unknown };
