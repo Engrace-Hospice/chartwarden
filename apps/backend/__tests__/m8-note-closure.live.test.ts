@@ -420,7 +420,11 @@ describe.skipIf(!DB_URL)("M8 visit-note closure clock (ADR-0113) — LIVE Postgr
     gate: NoteClosureGate,
     orgId: string,
     member: Member,
-    route: typeof NON_ALLOWLISTED | typeof ALLOWLISTED = NON_ALLOWLISTED,
+    route: {
+      readonly method: string;
+      readonly routeTemplate: string;
+      readonly rawUrl: string;
+    } = NON_ALLOWLISTED,
   ): Promise<string> {
     try {
       await gate.assertMayCall({
@@ -1440,6 +1444,25 @@ describe.skipIf(!DB_URL)("M8 visit-note closure clock (ADR-0113) — LIVE Postgr
       });
     }
 
+    it("the quarantined critical-lab-result queue, one result and its resolution stay open to a blocked clinician (a patient-safety duty must not wait for a note); a route off the allowlist is still refused", async () => {
+      await setPolicy(ORG_A, "block", { thresholdHours: 24, enforceFrom: null });
+      const clock = { now: at(CLOCK0, 30) }; // past the block instant: the same clinician the matrix above blocks
+      const { gate } = buildGate(clock);
+      expect(await gateOutcome(gate, ORG_A, clinician)).toBe("NOTE_CLOSURE_REQUIRED"); // control: this clinician IS blocked
+      for (const [method, routeTemplate] of [
+        ["GET", "/api/v1/orders/critical-lab-results"],
+        ["GET", "/api/v1/orders/critical-lab-results/:id"],
+        ["POST", "/api/v1/orders/critical-lab-results/:id/resolve"],
+      ] as const) {
+        expect(
+          await gateOutcome(gate, ORG_A, clinician, {
+            method,
+            routeTemplate,
+            rawUrl: routeTemplate,
+          }),
+          `${method} ${routeTemplate}`,
+        ).toBe("pass");
+      }
     it("CW-AC-47: a refusal is tied to its member in the audit trail: one m8.encounter.closure_refused a minute, counting the rest, written as chartwarden_app and invisible to another tenant; an allowlisted call and a clear member write none", async () => {
       const refused = await seedMember(orgs.A, "refusal-clinician");
       const oldest = await seedEncounter({
