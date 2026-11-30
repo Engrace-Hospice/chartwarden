@@ -333,7 +333,9 @@ describe("seam failures the service answers around are logged, not swallowed", (
     registerLicencedHopeSigners(); // CW-AC-46: signing reads the signer's licences first
     registerSeam("LatestAssessmentProvider", { latestBatch: down("M9DownError") } as never);
     registerSeam("AdmissionStatusReader", { getAdmissionSummary: down("M6DownError") } as never);
-    const { svc } = backend([[specFrozenDraft]]); // the write transaction's lock read is past the script
+    // The spec-freeze read, then the organization's zone read (`[]`: no settings, so the default zone), then the write
+    // transaction's lock read, which is past the script.
+    const { svc } = backend([[specFrozenDraft], []]);
 
     const failure = await outcome(
       svc.signTimepoint(ORG, MEMBERSHIP, specFrozenDraft.id, { attestationConfirmed: true }),

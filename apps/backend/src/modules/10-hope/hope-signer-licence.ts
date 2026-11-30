@@ -10,8 +10,9 @@
 //
 // TWO STEPS, because the seam opens its own tenant context (a second pool connection while the sign transaction holds
 // one is the self-starvation `signTimepoint` already avoids for the D8 snapshot):
-//   1. `readSignerLicence` — BEFORE the write transaction: the signer's active licence kinds as of today. A seam that
-//      cannot answer is a retryable 503 (`M10_SIGNER_LICENCE_UNVERIFIABLE`): fail closed, logged with ids and the error
+//   1. `readSignerLicence` — BEFORE the write transaction: the signer's active licence kinds as of today in the ORGANIZATION'S
+//      timezone (`org_timezone`: a licence's start and end are calendar days, and a clinician's day is the organization's, not
+//      UTC's). A seam (or the timezone read) that cannot answer is a retryable 503 (`M10_SIGNER_LICENCE_UNVERIFIABLE`): fail closed, logged with ids and the error
 //      class only, and NOT audited as a refusal (it is not a licence verdict, and an audit row would make the idempotency
 //      layer cache the 503 for 24 h instead of releasing the key; the key is released only when nothing committed earlier in
 //      the request, which a legacy spec-less draft's spec freeze does).
@@ -32,7 +33,7 @@
 // set by a deliberate grant of a platform key, with a reason, behind a step-up, audited, and fail-safe (any mode that is not exactly
 // `shadow` enforces). The licence is the signer's, not the author's: an amendment
 // (`/correct` inserts a DRAFT and signs nothing) is checked when the correction is SIGNED, against the signer who signs it.
-import type { DbClient, schema } from "@chartwarden/db";
+import { type DbClient, type schema, serviceDateForOrganization } from "@chartwarden/db";
 import { HopeStateError } from "@chartwarden/hope";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { getSeam } from "../../bootstrap/index";
@@ -67,7 +68,7 @@ export type SignerLicenceOperation = SignerLicenceRefusalDetail["operation"];
 /** The signer's active licence kinds as the seam reported them for one signing day (ids and enums only). */
 export interface SignerLicence {
   readonly membershipId: string;
-  /** The calendar day (UTC, the form M17 and M22 use) the licences were judged on. */
+  /** The calendar day (`YYYY-MM-DD`, in the organization's `org_timezone`) the licences were judged on. */
   readonly asOf: string;
   readonly heldKinds: readonly string[];
 }
@@ -89,14 +90,24 @@ export class HopeSignerLicenceRefusal extends HopeStateError {
 const RETRY_NOTE =
   "Once the licence is recorded, send the request again with a NEW Idempotency-Key (the refusal is replayed for 24 h on the same key).";
 
-/** The signer's ACTIVE licence kinds as of `at`'s day, through M17's `CredentialReader` seam. Call it OUTSIDE any transaction. */
+/**
+ * The signer's ACTIVE licence kinds as of the day `at` falls on in the ORGANIZATION'S timezone (`org_timezone`, the same
+ * operating day every other date-effective check reads through `serviceDateForOrganization`), through M17's `CredentialReader`
+ * seam. A licence is a legal fact about a calendar day, not about a UTC instant: one that expires on June 30 still signs at
+ * 9 pm Pacific on June 30 (already July 1 in UTC), and one that starts on July 1 does not sign at 9 pm Pacific on June 30.
+ * The zone is read on its own short tenant transaction that ENDS before the seam opens its context (never two pool
+ * connections at once), so call this OUTSIDE any transaction. A failure of either read is the same fail-closed 503.
+ */
 export async function readSignerLicence(
+  db: DbClient,
   organizationId: string,
   membershipId: string,
   at: Date,
 ): Promise<SignerLicence> {
-  const asOf = at.toISOString().slice(0, 10);
   try {
+    const asOf = await withOrgContext(db, { organizationId, userId: "" }, (tx) =>
+      serviceDateForOrganization(tx as unknown as DbClient, organizationId, at.toISOString()),
+    );
     const grants = await getSeam("CredentialReader").activeCredentialsAsOf({
       organizationId,
       membershipId,
@@ -108,7 +119,7 @@ export async function readSignerLicence(
     return { membershipId, asOf, heldKinds: heldKinds.sort() };
   } catch (error) {
     console.warn(
-      `m10: signature refused: the credential seam threw ${errorClassForLog(error)} reading the licences of membership ${idForLog(membershipId)} (org ${idForLog(organizationId)}).`,
+      `m10: signature refused: reading the signing day or the licences threw ${errorClassForLog(error)} for membership ${idForLog(membershipId)} (org ${idForLog(organizationId)}).`,
     );
     throw new HopeStateError(
       "M10_SIGNER_LICENCE_UNVERIFIABLE",

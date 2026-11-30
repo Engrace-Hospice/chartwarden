@@ -1888,7 +1888,7 @@ export function createDbHopeBackend(
       // context, like the seams above): read as late as it can be, outside the transaction, so the window before the
       // verdict is only the lock wait. Judged INSIDE the transaction against the locked draft's frozen discipline
       // (hope-signer-licence.ts). A seam that cannot answer is a retryable 503, nothing signed.
-      const licence = await readSignerLicence(organizationId, userId, new Date());
+      const licence = await readSignerLicence(db, organizationId, userId, new Date());
       // An ENFORCED licence refusal rolls this transaction back; its `denied` audit event is written on a new one (see the
       // header of hope-signer-licence.ts), so the transaction is passed in as the promise `auditLicenceRefusals` awaits. In
       // the organization's SHADOW mode the same finding is written inside this transaction and the signature goes through.

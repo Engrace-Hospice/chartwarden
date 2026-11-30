@@ -249,7 +249,11 @@ own board record, then tell the clinician to sign again with a **new** Idempoten
 key). If the licence really has lapsed, the clinician may not sign: reassign the record to a licensed clinician. A user who keeps
 trying without a licence is a conduct matter for the compliance officer, not a data fix. There is no override: the check reads only the
 signer's membership and the record's frozen discipline. (A seam outage is not this alert: it answers 503
-`M10_SIGNER_LICENCE_UNVERIFIABLE` and leaves only a log line.)
+`M10_SIGNER_LICENCE_UNVERIFIABLE` and leaves only a log line.) "The signing day" is the organization's own calendar day
+(`organization.settings.org_timezone`, `America/New_York` when unset), so a licence that ends today still signs this evening and one
+that starts tomorrow does not sign yet; check the organization's timezone before reading a refusal near midnight as a lapse. The
+`/sign` route is rate limited (10 a minute per user, 5 a minute per user on one record): a user who keeps trying adds at most 10 refusals a minute (about 600 an hour)
+to this trail, and the `429 RATE_LIMITED` answers past it leave no audit row, so a count here is a floor on what was attempted.
 
 **Rolling the licence check out to an organization (operator procedure).** Read this first, because the order matters:
 
@@ -306,8 +310,12 @@ written fails (nothing is signed): shadow records, it does not skip the audit.
 The step-2 query:
 
 ```sql
+WITH org_day AS (  -- the organization's own calendar day, the one the signing check judges (not the session's)
+  SELECT (now() AT TIME ZONE coalesce(o.settings->>'org_timezone', 'America/New_York'))::date AS today
+    FROM organization o
+   WHERE o.id = :org)
 SELECT DISTINCT a.signed_by_membership_id
-  FROM hope_assessment a
+  FROM hope_assessment a, org_day
  WHERE a.organization_id = :org
    AND a.signed_at > now() - interval '90 days'
    AND NOT EXISTS (
@@ -315,8 +323,8 @@ SELECT DISTINCT a.signed_by_membership_id
           WHERE c.organization_id = a.organization_id
             AND c.membership_id = a.signed_by_membership_id
             AND c.status = 'active' AND c.revoked_at IS NULL
-            AND c.effective_at <= current_date
-            AND (c.expires_at IS NULL OR c.expires_at >= current_date));
+            AND c.effective_at <= org_day.today
+            AND (c.expires_at IS NULL OR c.expires_at >= org_day.today));
 ```
 
 It finds nobody who holds a licence in the WRONG discipline (an RN licence on a record attributed to an NP): compare each signer's

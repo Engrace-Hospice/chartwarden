@@ -33,7 +33,7 @@ export interface SignerLicenceRefusalDetail {
   /** The record's frozen author discipline; null for a legacy row that carries none (nothing to match a licence to). */
   readonly requiredDiscipline: string | null;
   readonly heldKinds: readonly string[];
-  /** The calendar day (UTC) the licences were judged on. */
+  /** The calendar day (`YYYY-MM-DD`, in the organization's `org_timezone`) the licences were judged on. */
   readonly asOf: string;
 }
 
