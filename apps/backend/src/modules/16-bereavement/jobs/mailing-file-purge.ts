@@ -13,12 +13,20 @@
 // WORKERS ARE NOT REQUESTS. Every tenant read opens `withOrgContext` with the org named explicitly, and each seam call runs inside
 // `runWithRequestContext` for the same org (the seam reads the ambient context); one tenant's failure never starves the rest of the fan-out.
 //
+// THE GATE (ARCHITECTURE §24.2, CW-BR-10 follow-up #1226). Retention-expired PHI is destroyed only under an approved M4 destruction certificate, so an executing
+// pass never destroys a file on its own say-so: it FILES A REQUEST (a pending M4 certificate of class `bereavement_mailing_file` plus M16's pre-destruction report
+// of the exact files it names, `./mailing-file-purge-requests.ts`), waits for a compliance officer to approve it through M4's own routes, and destroys ONLY the
+// files an approved, fresh request names (each still due, still unheld and the certificate still approved, re-read right before its destroy). A pending request
+// is not an error (the next tick looks again); a request the officer held (rejected) is recorded on its certificate and the files stay; when the named files are
+// done the certificate is closed (executed, or partial_refused when a hold or a changed state kept some) and `data.destruction_certified` is filed with it.
+//
 // BOUNDED, DRY-RUN CAPABLE, IDEMPOTENT, RESUMABLE.
-//   · DRY RUN is the default: the plan is computed and logged (ids and counts only) and nothing is touched. EXECUTION IS DISABLED IN CODE
-//     (`MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false`, jobs/index.ts): the `execute` env switch alone destroys nothing until both owner decisions (retention
-//     class, ARCHITECTURE §24.2 certificate model) are implemented and that constant is flipped. Tests enable the destroy path through `executionSupported`.
-//   · A per-org CAP: a plan with more due files than the cap is REFUSED WHOLE (nothing is deleted) and the pass throws, so the queue's retries run out and the
-//     platform's DLQ promotion alert (CW-MON-01 path, `attachDlqAlertsToAll`) fires. So does a list too long to evaluate.
+//   · DRY RUN is the default: the plan is computed and logged (ids and counts only) and nothing is touched, requested or approved. EXECUTION IS DISABLED IN CODE
+//     (`MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false`, jobs/index.ts): the `execute` env switch alone destroys (and requests) nothing until the owner has decided
+//     the retention class and that constant is flipped; both must be true, and then a certificate must still be approved. Tests enable the path through
+//     `executionSupported`.
+//   · A per-org CAP: a NEW request that would name more files than the cap is REFUSED WHOLE (nothing is requested, nothing destroyed for it) and the pass throws, so
+//     the queue's retries run out and the platform's DLQ promotion alert (CW-MON-01 path, `attachDlqAlertsToAll`) fires. So does a list too long to evaluate.
 //   · Each file is independent, destroyed objects-before-rows, and picked from STATE (a destroyed document is no longer listed), so a re-run after any
 //     interruption continues where it stopped and a second run over a finished org is a no-op.
 //   · The M4 hold scope is read again right before each destroy, under M4's per-org hold advisory lock held SHARED (the M36 protocol; see `purgeOneFile`),
@@ -52,6 +60,15 @@ import {
   M16_MAILING_FILE_PURGE_LIST_LIMIT,
   MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
 } from "./index";
+import {
+  type MailingFileCertificatePort,
+  PURGE_REQUESTS_EXECUTED_PER_RUN,
+  type PurgeRequest,
+  documentsInFlight,
+  fileMailingFilePurgeRequest,
+  loadPurgeRequests,
+  requestNotBefore,
+} from "./mailing-file-purge-requests";
 
 const RUN = schema.bereavementMailingRun;
 const ITEM = schema.bereavementMailingItem;
@@ -81,15 +98,20 @@ export interface MailingFilePurgeDeps {
   readonly legalHolds?: { activeScopeForOrg(organizationId: string): Promise<ActiveLegalHolds> };
   /** M22's org-document seam; defaults to the registry's `OrgDocumentAccessProvider`. */
   readonly orgDocuments?: () => OrgDocumentAccessProvider;
+  /**
+   * M4's destruction-certificate seam (ARCHITECTURE §24.2), bound at the composition root. An EXECUTING pass without it refuses to run (a purge that cannot
+   * file or check a certificate must not destroy); a dry run never needs it.
+   */
+  readonly certificates?: MailingFileCertificatePort;
   readonly mailingFilePurge?: {
     /** The operator's request to destroy (the env switch). It destroys ONLY when the code also allows it (see `executionSupported`); anything else is a DRY RUN. */
     readonly execute?: boolean;
     /**
-     * Whether the code allows a destroy. Defaults to `MAILING_FILE_PURGE_EXECUTE_SUPPORTED` (false: execution is disabled in code until the retention class and
-     * the §24.2 certificate model are decided and implemented). Set by tests to prove the destroy path; the composition root NEVER sets it.
+     * Whether the code allows a destroy. Defaults to `MAILING_FILE_PURGE_EXECUTE_SUPPORTED` (false: execution is disabled in code until the owner decides the
+     * retention class). Set by tests to prove the destroy path; the composition root NEVER sets it. Even when true, a file goes only under an approved certificate.
      */
     readonly executionSupported?: boolean;
-    /** The most files one org's pass may destroy; a bigger plan is refused whole. */
+    /** The most files one NEW request may name; a bigger one is refused whole. */
     readonly maxFilesPerOrgRun?: number;
     /** Lengthen the retention periods; each is clamped up to its floor. */
     readonly retention?: Partial<MailingFileRetention>;
@@ -109,13 +131,20 @@ export interface MailingFilePurgeOutcome {
   readonly held: number;
   /** Files no rule makes due yet. */
   readonly retained: number;
+  /** Files destroyed in this pass, all under an approved certificate. */
   readonly destroyed: number;
-  /** Due files left alone at the last moment (a hold arrived, the run moved on, M22 refused). */
+  /** Named files left alone at the last moment (a hold arrived, no longer due, the approval was lost, the run moved on, M22 refused). */
   readonly refused: number;
-  /** Due files whose destroy threw; the next run retries them. */
+  /** Named files whose destroy threw; the next run retries them. */
   readonly failed: number;
   /** `ready` runs moved to `cancelled` because their file is abandoned. */
   readonly runsCancelled: number;
+  /** Files named by a NEW request this pass filed for approval (0 when none was due or all are already in a request). */
+  readonly requested: number;
+  /** Files named by requests still waiting for a compliance officer (pending or held): not an error. */
+  readonly awaitingApproval: number;
+  /** Certificates this pass closed (executed or partial_refused). */
+  readonly certificatesClosed: number;
 }
 
 /** A plan the job will not act on. The message carries counts only. */
@@ -217,7 +246,9 @@ async function runsNaming(
   });
 }
 
-type FileResult = "destroyed" | "refused" | "run_moved_on" | "held_after_destroy";
+type FileResult = "destroyed" | "refused" | "run_moved_on" | "held_after_destroy" | "approval_lost";
+/** Is the request's certificate still approved and fresh? Re-read for every file, so an officer's hold after the approval stops the next destroy. */
+type ApprovalGuard = (lockTx: DbClient) => Promise<boolean>;
 type FileOutcome = { result: FileResult };
 /** Run-cancel count shared with the caller: a cancel that was committed counts even when the destroy after it throws. */
 type Tally = { runsCancelled: number };
@@ -234,16 +265,26 @@ async function purgeOneFile(
   organizationId: string,
   item: PlannedPurge,
   tally: Tally,
+  approval: ApprovalGuard,
 ): Promise<FileOutcome> {
   return inOrg(deps, organizationId, async (lockTx) => {
     await lockTx.execute(
       sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${messagingHoldLockName(organizationId)}, 0))`,
     );
-    return purgeOneFileUnderLock(deps, docs, legalHolds, organizationId, item, tally);
+    return purgeOneFileUnderLock(
+      deps,
+      docs,
+      legalHolds,
+      organizationId,
+      item,
+      tally,
+      approval,
+      lockTx,
+    );
   });
 }
 
-/** Re-check M4 holds, cancel an abandoned `ready` run, destroy through the M22 seam. */
+/** Re-check the approval and M4 holds, cancel an abandoned `ready` run, destroy through the M22 seam. */
 async function purgeOneFileUnderLock(
   deps: MailingFilePurgeDeps,
   docs: OrgDocumentAccessProvider,
@@ -251,7 +292,12 @@ async function purgeOneFileUnderLock(
   organizationId: string,
   item: PlannedPurge,
   tally: Tally,
+  approval: ApprovalGuard,
+  lockTx: DbClient,
 ): Promise<FileOutcome> {
+  // First: nothing below (the run cancel included) may happen unless the approval still stands. The read is on THIS transaction, which stays open across the
+  // destroy and locks the certificate row FOR SHARE, so an officer's hold waits for this file instead of racing it.
+  if (!(await approval(lockTx))) return { result: "approval_lost" };
   const holds = await legalHolds.activeScopeForOrg(organizationId);
   if (holds.orgWide) return { result: "refused" };
   if (holds.patientIds.size > 0) {
@@ -299,6 +345,8 @@ async function purgeOneFileUnderLock(
     }),
   );
   if ("destroyed" in outcome) return { result: "destroyed" };
+  // A second destroy of a file another pass already finished is the idempotent resume, not a refusal.
+  if (outcome.reason === "already_destroyed") return { result: "destroyed" };
   return { result: outcome.reason === "held_after_destroy" ? "held_after_destroy" : "refused" };
 }
 
@@ -407,7 +455,7 @@ export async function purgeMailingFilesForOrg(
   if (!execute) {
     log(
       executeDisabledInCode
-        ? "m16.mailing-file-purge: EXECUTE REQUESTED BUT DISABLED IN CODE (CW-BR-10 owner decisions pending): DRY RUN, nothing destroyed"
+        ? "m16.mailing-file-purge: EXECUTE REQUESTED BUT DISABLED IN CODE (CW-BR-10: the retention class is not decided): DRY RUN, nothing requested or destroyed"
         : "m16.mailing-file-purge: DRY RUN (nothing destroyed)",
       {
         ...base,
@@ -417,29 +465,190 @@ export async function purgeMailingFilesForOrg(
         documentIdsByBasis: idsByBasis(plan.due),
       },
     );
-    return { ...base, destroyed: 0, refused: 0, failed: 0, runsCancelled: 0 };
+    return {
+      ...base,
+      destroyed: 0,
+      refused: 0,
+      failed: 0,
+      runsCancelled: 0,
+      requested: 0,
+      awaitingApproval: 0,
+      certificatesClosed: 0,
+    };
   }
 
-  if (plan.due.length > cap) {
-    log("m16.mailing-file-purge: plan refused whole (nothing destroyed)", { ...base, cap });
+  const certificates = deps.certificates;
+  if (certificates === undefined) throw new Error(UNBOUND_CERTIFICATES);
+  const run: GatedRun = {
+    deps,
+    docs,
+    certificates,
+    legalHolds,
+    organizationId,
+    now,
+    notBefore: requestNotBefore(now),
+    dueById: new Map(plan.due.map((d) => [d.documentId, d])),
+    listedIds: new Set(files.map((f) => f.documentId)),
+    tally: { runsCancelled: 0, destroyed: 0, refused: 0, failed: 0, certificatesClosed: 0 },
+  };
+  const requests = await inOrg(deps, organizationId, (tx) =>
+    loadPurgeRequests(tx, certificates, organizationId, now),
+  );
+
+  // 1. Destroy under what an officer has approved (oldest request first, bounded; the rest resume next tick).
+  const approved = requests.filter((r) => r.phase === "approved").reverse();
+  for (const request of approved.slice(0, PURGE_REQUESTS_EXECUTED_PER_RUN)) {
+    await executeApprovedRequest(run, request);
+  }
+  // An approval that EXPIRED while some of its files were already destroyed (the others kept failing) is never acted on again, but those destroyed files must
+  // still be certified: close it (once; a closed certificate is no longer `approved`) and file data.destruction_certified for what is gone.
+  const staleApproved = requests.filter(
+    (r) => r.phase === "expired" && r.certificateStatus === "approved",
+  );
+  for (const request of staleApproved.slice(0, PURGE_REQUESTS_EXECUTED_PER_RUN)) {
+    await certifyStaleApproval(run, request);
+  }
+
+  // 2. File a request for what is due and not already in one. A pending or held request is not an error; the next tick looks again.
+  const inFlight = documentsInFlight(requests);
+  const unrequested = plan.due.filter((d) => !inFlight.has(d.documentId));
+  const awaitingApproval = requests
+    .filter((r) => r.phase === "pending" || r.phase === "held")
+    .reduce((n, r) => n + r.documentIds.length, 0);
+  if (unrequested.length > cap) {
+    log("m16.mailing-file-purge: new request refused whole (nothing requested)", {
+      ...base,
+      cap,
+      unrequested: unrequested.length,
+    });
     throw new MailingFilePurgeRefusedError(
       "PLAN_TOO_LARGE",
-      `m16-mailing-file-purge: PLAN_TOO_LARGE org=${organizationId} due=${plan.due.length} cap=${cap}; nothing was deleted`,
+      `m16-mailing-file-purge: PLAN_TOO_LARGE org=${organizationId} due=${unrequested.length} cap=${cap}; nothing was requested or deleted for it`,
     );
   }
+  let requested = 0;
+  if (unrequested.length > 0) {
+    const createdAtByDocument = new Map(files.map((f) => [f.documentId, f.createdAt]));
+    // Filing is serialised per organisation and re-checks what is in flight INSIDE the same transaction, so two overlapping passes (a stalled queue job
+    // re-run) cannot file two requests naming the same files.
+    const filed = await inOrg(deps, organizationId, async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`m16-mailing-file-purge-request:${organizationId}`}, 0))`,
+      );
+      const current = documentsInFlight(
+        await loadPurgeRequests(tx, certificates, organizationId, now),
+      );
+      const toFile = unrequested.filter((d) => !current.has(d.documentId));
+      if (toFile.length === 0) return null;
+      const report = await fileMailingFilePurgeRequest(tx, certificates, {
+        organizationId,
+        files: toFile,
+        createdAtByDocument,
+        retention,
+      });
+      return { ...report, files: toFile };
+    });
+    if (filed !== null) {
+      requested = filed.files.length;
+      log("m16.mailing-file-purge: destruction request filed, awaiting approval", {
+        organizationId,
+        certificateId: filed.certificateId,
+        files: requested,
+        basisCounts: filed.basisCounts,
+        documentIds: filed.files.map((d) => d.documentId),
+      });
+    }
+  }
 
-  let destroyed = 0;
+  const { tally } = run;
+  const outcome = {
+    ...base,
+    destroyed: tally.destroyed,
+    refused: tally.refused,
+    failed: tally.failed,
+    runsCancelled: tally.runsCancelled,
+    requested,
+    awaitingApproval,
+    certificatesClosed: tally.certificatesClosed,
+  };
+  log("m16.mailing-file-purge: org pass done", outcome);
+  return outcome;
+}
+
+/** The unbound-certificates refusal: an executing pass that cannot file or check a destruction certificate must not destroy. */
+const UNBOUND_CERTIFICATES =
+  "M16_WORKER_PORT_UNBOUND: certificates — bind M4's destruction-certificate seam (createBereavementMailingFileCertificatePort); a purge that cannot file or check a certificate must not destroy";
+
+/** Everything one executing pass shares while it acts on approved requests. */
+interface GatedRun {
+  readonly deps: MailingFilePurgeDeps;
+  readonly docs: OrgDocumentAccessProvider;
+  readonly certificates: MailingFileCertificatePort;
+  readonly legalHolds: NonNullable<MailingFilePurgeDeps["legalHolds"]>;
+  readonly organizationId: string;
+  readonly now: Date;
+  readonly notBefore: Date;
+  /** Today's plan: a named file goes only while it is still in here (due and unheld). */
+  readonly dueById: ReadonlyMap<string, PlannedPurge>;
+  /** Not-yet-destroyed files the seam listed: a named file in neither map is already gone. */
+  readonly listedIds: ReadonlySet<string>;
+  readonly tally: Tally & {
+    destroyed: number;
+    refused: number;
+    failed: number;
+    certificatesClosed: number;
+  };
+}
+
+/**
+ * Act on ONE approved, fresh request: destroy exactly the files it names (each one still due and unheld, the approval re-read right before), then close its
+ * certificate. A named file that is already gone counts as destroyed (an earlier tick did it); one that is listed but no longer due (a hold arrived, its run
+ * moved on) stays and makes the certificate `partial_refused`. A file whose destroy threw leaves the certificate approved for the next tick.
+ */
+async function executeApprovedRequest(run: GatedRun, request: PurgeRequest): Promise<void> {
+  const { deps, organizationId, certificates, tally } = run;
+  // read on the file's own lock transaction (see purgeOneFileUnderLock): the certificate row stays locked FOR SHARE until the file's destroy is done
+  const approval: ApprovalGuard = (lockTx) =>
+    certificates.isLive(lockTx, {
+      organizationId,
+      certificateId: request.certificateId,
+      notBefore: run.notBefore,
+    });
+  let gone = 0;
+  let destroyedNow = 0;
   let refused = 0;
   let failed = 0;
-  const tally: Tally = { runsCancelled: 0 };
-  for (const item of plan.due) {
+  for (const documentId of request.documentIds) {
+    const item = run.dueById.get(documentId);
+    if (item === undefined) {
+      if (run.listedIds.has(documentId)) {
+        refused += 1;
+        log("m16.mailing-file-purge: named file left alone (a hold or a changed state)", {
+          organizationId,
+          certificateId: request.certificateId,
+          documentId,
+        });
+      } else {
+        gone += 1;
+      }
+      continue;
+    }
     try {
-      const one = await purgeOneFile(deps, docs, legalHolds, organizationId, item, tally);
+      const one = await purgeOneFile(
+        deps,
+        run.docs,
+        run.legalHolds,
+        organizationId,
+        item,
+        tally,
+        approval,
+      );
       if (one.result === "destroyed") {
-        destroyed += 1;
+        destroyedNow += 1;
         // the record of the purge: ids and the rule only (the audit triggers on `document` / `document_version` hold the durable copy)
         log("m16.mailing-file-purge: file destroyed", {
           organizationId,
+          certificateId: request.certificateId,
           documentId: item.documentId,
           basis: item.basis,
           runId: item.runId,
@@ -451,6 +660,7 @@ export async function purgeMailingFilesForOrg(
           "m16.mailing-file-purge: ALARM objects destroyed but the document is held (needs a human)",
           {
             organizationId,
+            certificateId: request.certificateId,
             documentId: item.documentId,
             basis: item.basis,
             runId: item.runId,
@@ -460,6 +670,7 @@ export async function purgeMailingFilesForOrg(
         refused += 1;
         log("m16.mailing-file-purge: file left alone at the last check", {
           organizationId,
+          certificateId: request.certificateId,
           documentId: item.documentId,
           basis: item.basis,
           why: one.result,
@@ -470,15 +681,78 @@ export async function purgeMailingFilesForOrg(
       // NEVER the message: a store error can echo a key. The class and the ids find it.
       log("m16.mailing-file-purge: file destroy failed (retried next run)", {
         organizationId,
+        certificateId: request.certificateId,
         documentId: item.documentId,
         basis: item.basis,
         error: error instanceof Error ? error.name : "unknown",
       });
     }
   }
-  const outcome = { ...base, destroyed, refused, failed, runsCancelled: tally.runsCancelled };
-  log("m16.mailing-file-purge: org pass done", outcome);
-  return outcome;
+  tally.destroyed += destroyedNow;
+  tally.refused += refused;
+  tally.failed += failed;
+  // Something threw or alarmed: leave the certificate approved; the next tick resumes from the files' own state and closes it.
+  if (failed > 0) return;
+  const closed = await inOrg(deps, organizationId, (tx) =>
+    certificates.close(
+      tx,
+      { organizationId, userId: null, actorKind: "system", correlationId: request.certificateId },
+      {
+        organizationId,
+        certificateId: request.certificateId,
+        executedAt: run.now,
+        status: refused === 0 ? "executed" : "partial_refused",
+        destroyed: gone + destroyedNow,
+        refused,
+      },
+    ),
+  );
+  if (closed) tally.certificatesClosed += 1;
+  log(
+    closed
+      ? "m16.mailing-file-purge: certificate closed"
+      : "m16.mailing-file-purge: certificate not closed (it is no longer approved)",
+    {
+      organizationId,
+      certificateId: request.certificateId,
+      destroyed: gone + destroyedNow,
+      refused,
+    },
+  );
+}
+
+/**
+ * Certify what an EXPIRED approval already destroyed. Such a request is never acted on again, but a file destroyed under it while it was fresh is gone either
+ * way, so its certificate is closed here (executed, or partial_refused when named files are still listed) and `data.destruction_certified` is filed for them.
+ * A request with nothing gone is left alone (nothing was destroyed under it). Closing makes the certificate non-`approved`, so this runs once per request.
+ */
+async function certifyStaleApproval(run: GatedRun, request: PurgeRequest): Promise<void> {
+  const { deps, organizationId, certificates, tally } = run;
+  const gone = request.documentIds.filter((id) => !run.listedIds.has(id)).length;
+  if (gone === 0) return;
+  const refused = request.documentIds.length - gone;
+  const closed = await inOrg(deps, organizationId, (tx) =>
+    certificates.close(
+      tx,
+      { organizationId, userId: null, actorKind: "system", correlationId: request.certificateId },
+      {
+        organizationId,
+        certificateId: request.certificateId,
+        executedAt: run.now,
+        status: refused === 0 ? "executed" : "partial_refused",
+        destroyed: gone,
+        refused,
+      },
+    ),
+  );
+  if (closed) tally.certificatesClosed += 1;
+  log("m16.mailing-file-purge: expired approval certified for the files already destroyed", {
+    organizationId,
+    certificateId: request.certificateId,
+    destroyed: gone,
+    refused,
+    closed,
+  });
 }
 
 /** The daily fan-out: every active org, isolated. Throws (so the queue retries, then the DLQ alert fires) when any org was refused or any file failed. */
@@ -497,6 +771,9 @@ export async function runMailingFilePurgeCron(deps: MailingFilePurgeDeps): Promi
     );
   }
   if (deps.legalHolds === undefined) throw new Error(UNBOUND_LEGAL_HOLDS);
+  if (resolvePurgeMode(deps.mailingFilePurge).mode === "execute" && !deps.certificates) {
+    throw new Error(UNBOUND_CERTIFICATES);
+  }
   const totals = { orgs: 0, destroyed: 0, due: 0, held: 0, failedOrgs: 0, failedFiles: 0 };
   for (const { organizationId } of await orgs.listActiveOrgs()) {
     totals.orgs += 1;
