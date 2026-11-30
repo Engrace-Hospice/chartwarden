@@ -14,12 +14,17 @@
 //
 // WHAT IT IS NOT. It does not prove the Rust code: that is enforced in `chartwarden-rust` (cw-actor, cw-tenancy,
 // cw-server suites). It proves the Bun half and the wire contract. Set CW_RUST_SERVER_BIN to run the SAME suite against a
-// real `cw-server` binary instead: this file then fronts it as a recording proxy and the verdicts are the real server's.
+// real `cw-server` binary instead: this file then fronts it as a recording proxy. In that mode the HTTP status recorded for each
+// request is the real server's; `verdict` (the parsed claims and this port's opinion) is still this file's, so use `accepted()`
+// to ask whether the server took an assertion.
+//
+// KNOWN LIMITS of the port (none can make Bun's signer fail it today): Node's Ed25519 `verify` is not `verify_strict`
+// (small-order and non-canonical R), the replay cache has no capacity limit, and the refusal reasons for a few malformed
+// shapes are the ones cw-actor gives, not asserted by any test.
 import { type KeyObject, createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer, request } from "node:http";
 import type { Server, Socket } from "node:net";
 import { Readable } from "node:stream";
-import { roleConfersKey } from "@chartwarden/auth";
 import { Pool } from "pg";
 
 export const ASSERTION_HEADER_NAME = "x-cw-actor-assertion";
@@ -89,6 +94,31 @@ export type Verdict =
 
 const reject = (reason: string): Verdict => ({ ok: false, reason });
 
+/** `URL_SAFE_NO_PAD`: no padding, no `+` or `/`, no stray characters, canonical trailing bits (it must round-trip). */
+function decodeStrict(s: string): Buffer | null {
+  const b = Buffer.from(s, "base64url");
+  return b.toString("base64url") === s ? b : null;
+}
+
+/**
+ * `cw-authz` `role_confers_key` with the data `chartwarden-rust` embeds (`reserved_platform_roles.json`, generated from upstream
+ * 9e0899a). That file predates the platform-owned `superadmin` role, so its reserved keys are `ai_safety_owner` alone: a
+ * tenant-owned role keyed `superadmin` confers its stored keys here, and nothing on Bun (RESERVED_PLATFORM_ROLE_KEYS).
+ */
+const RUST_RESERVED = {
+  prefix: "platform_",
+  keys: ["ai_safety_owner"],
+  category: "platform_staff",
+};
+function rustRoleConfersKey(organizationId: string | null, key: string, category: string): boolean {
+  if (organizationId === null) return true;
+  const reserved =
+    key.startsWith(RUST_RESERVED.prefix) ||
+    RUST_RESERVED.keys.includes(key) ||
+    category === RUST_RESERVED.category;
+  return !reserved;
+}
+
 /** `cw-actor` `Verifier`, check for check. Holds the single-use `jti` cache. */
 export function createStrictVerifier(keys: ReadonlyMap<string, KeyObject>) {
   const seen = new Map<string, number>();
@@ -98,11 +128,13 @@ export function createStrictVerifier(keys: ReadonlyMap<string, KeyObject>) {
     const parts = token.split(".");
     if (parts.length !== 3) return reject("malformed");
     const [h64, p64, s64] = parts as [string, string, string];
+    const headerRaw = decodeStrict(h64);
+    if (headerRaw === null) return reject("malformed");
     let header: Record<string, unknown>;
     try {
-      header = JSON.parse(Buffer.from(h64, "base64url").toString("utf8"));
+      header = JSON.parse(headerRaw.toString("utf8"));
     } catch {
-      return reject("malformed");
+      return reject("unsupported_header");
     }
     if (
       typeof header !== "object" ||
@@ -118,13 +150,15 @@ export function createStrictVerifier(keys: ReadonlyMap<string, KeyObject>) {
     }
     const key = keys.get(header.kid);
     if (!key) return reject("unknown_key");
-    const sig = Buffer.from(s64, "base64url");
-    if (sig.length !== 64) return reject("malformed");
+    const sig = decodeStrict(s64);
+    if (sig === null || sig.length !== 64) return reject("malformed");
     if (!verify(null, Buffer.from(`${h64}.${p64}`), key, sig)) return reject("bad_signature");
 
+    const payloadRaw = decodeStrict(p64);
+    if (payloadRaw === null) return reject("malformed");
     let c: Record<string, unknown>;
     try {
-      c = JSON.parse(Buffer.from(p64, "base64url").toString("utf8"));
+      c = JSON.parse(payloadRaw.toString("utf8"));
     } catch {
       return reject("bad_claims");
     }
@@ -147,7 +181,7 @@ export function createStrictVerifier(keys: ReadonlyMap<string, KeyObject>) {
     if (claims.cls === SWEEP_CLASS && !(method === "GET" && path === PERMISSIONS_PATH))
       return reject("sweep_not_allowed");
     if (!claims.sid || !claims.cls || !claims.rid) return reject("bad_identity");
-    if (claims.jti.length !== 22 || Buffer.from(claims.jti, "base64url").length !== 16)
+    if (claims.jti.length !== 22 || decodeStrict(claims.jti)?.length !== 16)
       return reject("bad_nonce");
     if (claims.exp <= claims.iat || claims.exp - claims.iat > MAX_LIFETIME_SECS)
       return reject("bad_lifetime");
@@ -171,6 +205,9 @@ export interface RecordedRequest {
   /** What Rust answered (in proxy mode, what the real server answered). */
   status: number | null;
 }
+
+/** True when the server took the assertion: in proxy mode that is the REAL server's 200, in stand-in mode the port's verdict AND a 200. */
+export const accepted = (r: RecordedRequest): boolean => r.verdict.ok && r.status === 200;
 
 export type StandInBehaviour =
   | "normal"
@@ -226,11 +263,7 @@ async function resolveAsRust(pool: Pool, org: string, user: string): Promise<str
       [user, org],
     );
     const grants = raw.rows.filter((g) =>
-      roleConfersKey({
-        organizationId: g.role_organization_id,
-        key: g.role_key,
-        category: g.role_category,
-      }),
+      rustRoleConfersKey(g.role_organization_id, g.role_key, g.role_category),
     );
     const byRole = new Map<string, string[]>();
     if (grants.length > 0) {

@@ -32,7 +32,8 @@ this repository. Run it against the real binary with `CW_RUST_SERVER_BIN` (below
 | Identity and org are the session's, never the client's | `x-org-id` / `x-user-id` / query parameters change nothing; a two-org user is answered for the session's org |
 | A client cannot supply an assertion; no credential reaches Rust | forged `X-CW-Actor-Assertion` on authenticated and anonymous requests; no cookie, authorization, CSRF or origin header forwarded |
 | Assertions are strict and single-use | 12 requests, 12 distinct `jti`, none refused; ≤ 30 s; bound to `GET` and the exact path |
-| Same answer, same trail | served set equals the Bun path's; a revoked grant is not served once Bun's cache is invalidated; the audit-row delta is identical |
+| Rust refuses what it must | asked directly with Bun's own signer: no assertion, an altered payload, another key, another path, an expired assertion, the header twice, a replay are all 401; the parity-sweep class is accepted on this route (CI: the port; by hand: the real `cw-server`) |
+| Same answer, same trail | served set equals the Bun path's; a revoked grant is not served once Bun's cache is invalidated (Rust has no cache); the bridge adds no audit row (this route writes none) |
 | A Rust failure fails closed | 500, rejected assertion, hang, reset, garbage, wrong content type, extra field, duplicate keys, oversized body, missing socket: Bun answers, nothing of Rust's reaches the client, the circuit opens at five; a Bun failure after a Rust failure is the standard error envelope |
 | Shadow is a detective control | a stale cache is `explained:stale-cache`; a planted divergence is `unexplained`, ids and counts only |
 | The sweep | compares every active membership under the real platform login and the audited bypass (`platform.bypass_invoked`) |
@@ -40,14 +41,22 @@ this repository. Run it against the real binary with `CW_RUST_SERVER_BIN` (below
 | Boot fails closed | the real composition root refuses to start on an unknown route, a missing key, an unreadable key file |
 | The production client | under Bun, `createRustClient` over the real socket: 200 with a body, `connect` on a missing socket, `timeout` on a hang |
 
-## Blocker found by that suite: platform-owned `superadmin`
+## Two divergences found by that suite
 
-Bun answers a platform-owned `superadmin` from its code catalog (`answersFromCatalog`, `packages/auth/src/rbac`); `chartwarden-rust`
-reads stored `role_permission` rows only, and the CLI creates that role with none. Run against the real `cw-server`, the suite
-shows Bun answering the whole catalog and Rust answering fewer keys for such a member, and the sweep reports one `unexplained`
-pair. In **serve** mode that member's UI would be gated on the smaller set. Before serve: fix it in `chartwarden-rust` (port the
-catalog path) or decide to keep that role on Bun; in shadow it is only a known, expected `unexplained` entry. The suite pins
-the divergence (`known parity gap`), so the day Rust closes it that case fails and CW-AC-07 is updated.
+Both come from one cause: the Rust port predates the platform-owned `superadmin` role (ADR-0112). Both are pinned in the suite's
+`known parity gap` block, so the day `chartwarden-rust` closes one, that case fails and CW-AC-07 is updated.
+
+1. **A platform-owned `superadmin`.** Bun answers it from its code catalog (`answersFromCatalog`, `packages/auth/src/rbac`);
+   `chartwarden-rust` reads stored `role_permission` rows only, and the CLI creates that role with none. Run against the real
+   `cw-server`, Bun answers the whole catalog and Rust answers fewer keys for such a member, and the sweep reports one `unexplained`
+   pair. In **serve** mode that member's UI would be gated on the smaller set. Fix it in `chartwarden-rust` (port the catalog path)
+   or keep that role on Bun; in shadow it is a known, expected `unexplained` entry.
+2. **A legacy tenant-owned role keyed `superadmin`** (a row older than migration 1501, which warns about such rows at apply time).
+   Bun ignores it (`RESERVED_PLATFORM_ROLE_KEYS` holds `superadmin`); `chartwarden-rust` embeds `reserved_platform_roles.json`
+   generated from upstream `9e0899a`, which lists `ai_safety_owner` alone, so Rust answers that role's stored keys. This one
+   over-grants rather than under-grants. Fix: regenerate the file from current upstream and run `chartwarden-rust`'s
+   `bun run verify:m02-reserved` against the commit being deployed (it exists to catch exactly this drift). Check the database
+   too: `SELECT count(*) FROM role WHERE organization_id IS NOT NULL AND key = 'superadmin'` should be 0.
 
 ## Prerequisites (each one is evidence the owner records)
 
@@ -71,7 +80,8 @@ the divergence (`known parity gap`), so the day Rust closes it that case fails a
    `chartwarden-postgres` container with `-c max_locks_per_transaction=1024`; the stand-in-only cases are reported as skipped, with
    their reason in the title, never silently). Also `test:rust-bridge-db-cancel:live`, and `chartwarden-rust`'s
    `verification/local-stack/run.sh` (AT-M02-05b, 09, 10, 11).
-6. **The superadmin divergence above is resolved or accepted in writing** for the mode being turned on.
+6. **Both divergences above are resolved or accepted in writing** for the mode being turned on (and the `verify:m02-reserved` and
+   `role` count checks are recorded).
 
 ## Rollout order
 
@@ -87,7 +97,8 @@ the divergence (`known parity gap`), so the day Rust closes it that case fails a
 
 Set `RUST_ROUTES: ""` and `RUST_PARITY_SWEEP: "off"` and recreate `api` (the same reviewed edit, reversed); `docker compose --profile rust stop rust`.
 Bun already answers every request by default, so a Rust outage never needs a rollback to keep serving: a failed call falls back, and after
-five in a row the circuit holds Rust out for 30 s. Rust writes nothing (every transaction is `READ ONLY`), so there is no data to undo.
+five in a row the circuit holds Rust out for 30 s. Rust writes nothing (per `chartwarden-rust`, every transaction is `READ ONLY`), so
+there is no data to undo.
 To revoke the key, remove the secret and the public key; to rotate it, see prerequisite 2.
 
 ## Evidence the owner records before turning it on
@@ -96,7 +107,7 @@ To revoke the key, remove the secret and the public key; to rotate it, see prere
 - The output of the real-binary run (prerequisite 5), the digest and the `chartwarden-rust` commit it came from.
 - The `cosign verify` output (prerequisite 1) and the key custody record (prerequisite 2).
 - The reviewed compose/doc change (prerequisites 3 and 4).
-- The decision on the superadmin divergence (prerequisite 6).
+- The decision on the two divergences, with the `verify:m02-reserved` output and the `role` count (prerequisite 6).
 - Afterwards: the shadow period's stats lines and the sweep summary, then an update of CW-AC-07 in `compliance/controls.yaml` saying what
   production now proves (the row stays `partial` until then).
 

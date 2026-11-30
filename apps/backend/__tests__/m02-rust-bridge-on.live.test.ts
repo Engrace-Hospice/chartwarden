@@ -13,8 +13,8 @@
  * `createMePermissionsBridge`) and talking over a real Unix socket. The Rust end is `_rust-stand-in.ts`: a port of the `cw-actor`
  * verifier and the `cw-server` permission read, with its own `chartwarden_app` pool. It proves the Bun half and the wire
  * contract; the Rust half is enforced in `chartwarden-rust`. With CW_RUST_SERVER_BIN the stand-in fronts a real `cw-server`
- * and the verdicts below are the real server's (the cases that need a server that misbehaves on demand then do not run, and
- * say so in their title: they are NOT silently skipped).
+ * and the HTTP status of each Rust call, which the cases read through `accepted()`, is the real server's (the cases that need
+ * a server that misbehaves on demand then do not run, and say so in their title: they are NOT silently skipped).
  *
  * What it proves with the bridge on (assertions on HTTP answers, the recorded Rust-side requests, audit rows and log lines):
  *   - Bun signs only after authentication: no cookie, a forged cookie, a signed-out session and a session with no active
@@ -23,7 +23,13 @@
  *     session's active org (two-org user), a forged X-CW-Actor-Assertion never reaches Rust, and no cookie, authorization or
  *     CSRF header is forwarded;
  *   - every assertion passes a strict verifier: fresh `jti`, <= 30 s, bound to GET and the exact path, canonical ids;
- *   - the served answer equals the Bun path's; revocation is not delayed; the audit trail is unchanged;
+ *   - Rust itself refuses, asked directly with Bun's own signer: no assertion, an altered payload, another key, another path,
+ *     an expired assertion, the header twice, a replay; and takes the parity-sweep class on this route;
+ *   - the served answer equals the Bun path's; a revoked grant is not served once Bun's cache is invalidated (Rust has no
+ *     cache); the bridge adds no audit row (this route writes none);
+ *   - two divergences the live run found, pinned: a platform-owned `superadmin` (answered from Bun's code catalog, from stored
+ *     rows by Rust) and a legacy tenant-owned role keyed `superadmin` (nothing on Bun, its stored keys on Rust, whose embedded
+ *     reserved-role data predates it);
  *   - a failing Rust never reaches a client and never skips a control: 500, a rejected assertion, a hang, a reset, a malformed
  *     or over-broad body, a missing socket all end in Bun's own answer; the circuit opens after five failures; a Bun failure
  *     after a Rust failure is the standard error envelope;
@@ -39,6 +45,7 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -83,8 +90,10 @@ import { liveOrganizationStage } from "./_live-organization-stage";
 import {
   DIVERGENT_KEY,
   RUST_SECRET_MARKER,
+  type RecordedRequest,
   type StandIn,
   type StandInBehaviour,
+  accepted,
   generateActorKey,
   nodeUnixFetch,
   startRustStandIn,
@@ -160,7 +169,7 @@ describe.skipIf(!DB_URL)(
         RUST_ROUTES: "me-permissions",
         RUST_ROUTE_MODE: mode,
         RUST_SOCKET: socket,
-        RUST_TIMEOUT_MS: "300",
+        RUST_TIMEOUT_MS: "2000",
         CW_ACTOR_SIGNING_KEY_FILE: keyFile,
         ...env,
       });
@@ -313,7 +322,8 @@ describe.skipIf(!DB_URL)(
         const provisioned = spawnSync("bun", ["run", "scripts/db/provision-runtime-roles.ts"], {
           cwd: REPO_ROOT,
           env: {
-            ...process.env,
+            PATH: process.env.PATH ?? "",
+            HOME: process.env.HOME ?? "",
             PROVISION_DATABASE_URL: DB_URL,
             CHARTWARDEN_PLATFORM_PASSWORD: PLATFORM_PASSWORD,
           },
@@ -380,7 +390,7 @@ describe.skipIf(!DB_URL)(
           PATH: process.env.PATH ?? "",
           HOME: process.env.HOME ?? "",
           RUST_SOCKET: socket,
-          RUST_TIMEOUT_MS: "300",
+          RUST_TIMEOUT_MS: "2000",
           CW_ACTOR_SIGNING_KEY_FILE: keyFile,
           ...env,
         },
@@ -582,7 +592,7 @@ describe.skipIf(!DB_URL)(
         expect(shape(await get(appServe, live.cookie)).status).toBe(200);
       });
 
-      it("a session with no active membership in its org is refused as on the Bun path, and holds no key of another org", async () => {
+      it("a session whose user has no active membership in its org (never a member, or revoked) is refused as on the Bun path, and Rust sees nothing", async () => {
         const erin = await newAccount("erin");
         await joinOrg(erin, ORG_B, ["rb_biller"]);
         const wrongOrg = await sessionFor(erin, ORG_A); // bound to an org she is not a member of
@@ -594,12 +604,15 @@ describe.skipIf(!DB_URL)(
         for (const s of [wrongOrg, revoked]) {
           const off = shape(await get(appOff, s.cookie));
           const on = shape(await get(appServe, s.cookie));
+          // the authenticate hook refuses it before the handler, so the bridge never runs
+          expect(off).toEqual({
+            status: 401,
+            permissions: undefined,
+            code: "ORGANIZATION_NOT_SELECTED",
+          });
           expect(on).toEqual(off);
-          expect(on.permissions ?? []).not.toContain(P_B1);
-          expect(on.permissions ?? []).not.toContain(P_A1);
         }
-        // whatever Bun let through to the bridge, Rust (RLS, active membership only) answered an empty set
-        for (const r of standIn.requests.slice(before)) expect(r.status).toBe(200);
+        expect(rustSaw()).toBe(before);
       });
 
       it("a forged X-CW-Actor-Assertion never reaches Rust: Rust sees exactly one assertion, Bun's own, and no credential header", async () => {
@@ -624,7 +637,7 @@ describe.skipIf(!DB_URL)(
         expect(seen?.assertion).not.toBeNull();
         expect(seen?.assertion).not.toBe(forged);
         expect(seen?.headerNames.filter((n) => n === "x-cw-actor-assertion")).toHaveLength(1);
-        expect(seen?.verdict.ok).toBe(true);
+        expect(seen && accepted(seen)).toBe(true);
         for (const credential of [
           "cookie",
           "authorization",
@@ -640,15 +653,18 @@ describe.skipIf(!DB_URL)(
         await joinOrg(hana, ORG_A, ["rb_clinician"]);
         const s = await sessionFor(hana, ORG_A);
         const from = rustSaw();
+        const servedBefore = serveBridge.bridge.stats().served;
 
         for (let i = 0; i < 12; i += 1)
           expect((await get(appServe, s.cookie)).statusCode).toBe(200);
 
         const batch = standIn.requests.slice(from);
         expect(batch).toHaveLength(12);
+        // Rust took all twelve (not Bun's fallback answering for it)
+        expect(serveBridge.bridge.stats().served - servedBefore).toBe(12);
         const jtis = new Set<string>();
         for (const r of batch) {
-          expect(r.verdict.ok).toBe(true);
+          expect(accepted(r)).toBe(true);
           if (!r.verdict.ok) continue;
           jtis.add(r.verdict.claims.jti);
           expect(r.verdict.claims.exp - r.verdict.claims.iat).toBeLessThanOrEqual(30);
@@ -664,14 +680,14 @@ describe.skipIf(!DB_URL)(
 
         const result = await bunProbe({ PROBE_USER: pete.userId, PROBE_ORG: ORG_A });
 
-        expect(result).toMatchObject({
-          ok: true,
-          status: 200,
-          body: { permissions: expect.arrayContaining([P_A1, P_A2]) },
-        });
+        expect(result).toMatchObject({ ok: true, status: 200 });
+        expect(sorted((result.body as { permissions: string[] }).permissions)).toEqual([
+          P_A1,
+          P_A2,
+        ]);
         expect(String(result.contentType)).toMatch(/^application\/json/);
         expect(standIn.requests.slice(before)).toHaveLength(1);
-        expect(standIn.requests[before]?.verdict.ok).toBe(true);
+        expect(accepted(standIn.requests[before] as RecordedRequest)).toBe(true);
       });
 
       it("the production client under Bun reports a missing socket as connect, never as an answer", async () => {
@@ -683,23 +699,30 @@ describe.skipIf(!DB_URL)(
         expect(result).toEqual({ ok: false, reason: "connect" });
       });
 
-      it.skipIf(!!REAL_BIN)(
-        `the production client under Bun gives up on a Rust that never answers, as timeout (${NEEDS_STAND_IN})`,
-        async () => {
-          standIn.behaviour = "hang";
+      it.skipIf(!!REAL_BIN).each([
+        ["hang", { ok: false, reason: "timeout" }],
+        ["reset", { ok: false, reason: "connect" }],
+        ["garbage", { ok: false, reason: "bad_json" }],
+        ["huge-body", { ok: false, reason: "bad_json" }],
+      ] as const)(
+        `the production client under Bun, Rust %s: the client reports it as a value, never an answer (${NEEDS_STAND_IN})`,
+        async (behaviour, expected) => {
+          standIn.behaviour = behaviour;
           try {
             const result = await bunProbe({
               PROBE_USER: "33333333-3333-4333-8333-333333333333",
               PROBE_ORG: ORG_A,
+              // a hang needs the short limit; the rest answer at once
+              ...(behaviour === "hang" ? { RUST_TIMEOUT_MS: "300" } : {}),
             });
-            expect(result).toEqual({ ok: false, reason: "timeout" });
+            expect(result).toEqual(expected);
           } finally {
             standIn.behaviour = "normal";
           }
         },
       );
 
-      it("a revoked grant is not served by the bridge once Bun's cache is invalidated, and the audit trail is the Bun path's", async () => {
+      it("a revoked grant is not served by the bridge once Bun's cache is invalidated (Rust has no cache), and the bridge adds no audit row", async () => {
         const ivan = await newAccount("ivan");
         const membership = await joinOrg(ivan, ORG_A, ["rb_clinician", "rb_extra"]);
         const s = await sessionFor(ivan, ORG_A);
@@ -712,7 +735,8 @@ describe.skipIf(!DB_URL)(
         const on = shape(await get(appServe, s.cookie));
         const a2 = await auditCount();
         expect(on).toEqual(off);
-        expect(a2 - a1).toBe(a1 - a0);
+        // this route writes no audit row, so the bridge must add none: both deltas are zero
+        expect([a1 - a0, a2 - a1]).toEqual([0, 0]);
 
         await admin.query("DELETE FROM membership_role WHERE membership_id=$1 AND role_id=$2", [
           membership,
@@ -722,6 +746,118 @@ describe.skipIf(!DB_URL)(
         const after = shape(await get(appServe, s.cookie));
         expect(after.permissions).toEqual([P_A1, P_A2]);
         expect(after).toEqual(shape(await get(appOff, s.cookie)));
+      });
+    });
+
+    // ── 1c. Rust's side of the wire, asked directly with Bun's own signer ────────────────────────────────────
+
+    describe("Rust refuses what it must (direct requests on the socket, signed by Bun's own signer)", () => {
+      const signerWith = (env: Record<string, string>, nowSecs?: () => number) => {
+        const config = parseRustBridgeConfig({
+          RUST_ROUTES: "me-permissions",
+          RUST_SOCKET: socket,
+          ...env,
+        });
+        return createAssertionSigner(
+          config.signingKey as NonNullable<typeof config.signingKey>,
+          nowSecs ? { nowSecs } : {},
+        );
+      };
+      const bunSigner = (nowSecs?: () => number) =>
+        signerWith({ CW_ACTOR_SIGNING_KEY_FILE: keyFile }, nowSecs);
+      const subjectFor = (
+        userId: string,
+        over: Partial<{ path: string; sessionClass: string }> = {},
+      ) => ({
+        userId,
+        organizationId: ORG_A,
+        sessionId: "direct-session",
+        sessionClass: "staff",
+        requestId: "direct-request",
+        method: "GET",
+        path: PATH,
+        ...over,
+      });
+      /** GET on the socket with the given assertion header values (none, one, or a duplicated pair); resolves with the status. */
+      const direct = (assertions: string[]) =>
+        new Promise<number>((resolve, reject) => {
+          const req = httpRequest(
+            {
+              socketPath: socket,
+              path: PATH,
+              method: "GET",
+              headers: assertions.length ? { "x-cw-actor-assertion": assertions } : {},
+            },
+            (res) => {
+              res.resume();
+              res.on("end", () => resolve(res.statusCode ?? 0));
+            },
+          );
+          req.on("error", reject);
+          req.end();
+        });
+      let member: Account;
+      beforeAll(async () => {
+        member = await newAccount("direct");
+        await joinOrg(member, ORG_A, ["rb_clinician"]);
+      });
+
+      it("takes a valid assertion once, and refuses its replay (single-use jti)", async () => {
+        const token = bunSigner().sign(subjectFor(member.userId));
+        expect(await direct([token])).toBe(200);
+        expect(await direct([token])).toBe(401);
+      });
+
+      it("accepts the parity-sweep class on this route", async () => {
+        const token = bunSigner().sign(subjectFor(member.userId, { sessionClass: "parity-sweep" }));
+        expect(await direct([token])).toBe(200);
+      });
+
+      it.each([
+        ["no assertion", () => []],
+        [
+          "a payload altered after signing (another org)",
+          () => {
+            const [h, p, sig] = bunSigner().sign(subjectFor(member.userId)).split(".") as [
+              string,
+              string,
+              string,
+            ];
+            const claims = JSON.parse(Buffer.from(p, "base64url").toString("utf8"));
+            const forged = Buffer.from(JSON.stringify({ ...claims, org: ORG_B })).toString(
+              "base64url",
+            );
+            return [`${h}.${forged}.${sig}`];
+          },
+        ],
+        [
+          "a signature from another key under the same kid",
+          () => [
+            signerWith({ CW_ACTOR_SIGNING_KEY: generateActorKey().signingKeyEnv }).sign(
+              subjectFor(member.userId),
+            ),
+          ],
+        ],
+        [
+          "an assertion bound to another path",
+          () => [bunSigner().sign(subjectFor(member.userId, { path: "/api/v1/me/other" }))],
+        ],
+        [
+          "an expired assertion",
+          () => [
+            bunSigner(() => Math.floor(Date.now() / 1000) - 120).sign(subjectFor(member.userId)),
+          ],
+        ],
+        [
+          "the header sent twice",
+          () => {
+            const a = bunSigner().sign(subjectFor(member.userId));
+            const b = bunSigner().sign(subjectFor(member.userId));
+            return [a, b];
+          },
+        ],
+      ])("refuses %s with 401", async (_what, make) => {
+        expect(await direct(make())).toBe(401);
       });
     });
 
@@ -747,10 +883,11 @@ describe.skipIf(!DB_URL)(
           const jane = await newAccount(`jane-${behaviour}`);
           await joinOrg(jane, ORG_A, ["rb_clinician"]);
           const s = await sessionFor(jane, ORG_A);
-          const { bridge, lines } = newBridge(
-            "serve",
-            behaviour === "down" ? { RUST_SOCKET: join(dir, "nobody-listens.sock") } : {},
-          );
+          const { bridge, lines } = newBridge("serve", {
+            ...(behaviour === "down" ? { RUST_SOCKET: join(dir, "nobody-listens.sock") } : {}),
+            // a hang needs the short limit; every other failure answers at once
+            ...(behaviour === "hang" ? { RUST_TIMEOUT_MS: "300" } : {}),
+          });
           const app = makeApp(bridge);
           standIn.behaviour = behaviour === "down" ? "normal" : behaviour;
           try {
@@ -811,6 +948,8 @@ describe.skipIf(!DB_URL)(
           expect(off.statusCode).toBe(500);
           expect(on.statusCode).toBe(500);
           expect(shape(on)).toEqual(shape(off));
+          // the standard envelope: `{ error: { code } }`, and the code is the handler's, not Rust's or the driver's
+          expect(shape(on).code).toBe("INTERNAL_ERROR");
           for (const body of [off.body, on.body]) {
             expect(body).not.toContain("SECRET-SQL-DETAIL");
             expect(body).not.toContain(RUST_SECRET_MARKER);
@@ -898,8 +1037,18 @@ describe.skipIf(!DB_URL)(
 
     describe("parity sweep", () => {
       it("compares every active membership of every active org under the real platform login, and audits the bypass", async () => {
+        // its own members, so the case holds when run alone: three accounts, four (user, org) pairs
+        const s1 = await newAccount("sweep-one");
+        await joinOrg(s1, ORG_A, ["rb_clinician"]);
+        const s2 = await newAccount("sweep-two");
+        await joinOrg(s2, ORG_B, ["rb_biller"]);
+        const s3 = await newAccount("sweep-three");
+        await joinOrg(s3, ORG_A, ["rb_extra"]);
+        await joinOrg(s3, ORG_B, ["rb_biller"]);
+
         const { summary, planned, requests, lines } = await runSweep();
 
+        expect(planned).toBeGreaterThanOrEqual(4);
         expect(summary.listFailed).toBe(false);
         expect(summary.errors + summary.orgErrors).toBe(0);
         expect(summary.listed).toBe(planned);
@@ -910,7 +1059,7 @@ describe.skipIf(!DB_URL)(
         expect(requests).toHaveLength(summary.compared);
         for (const r of requests) {
           expect(r.verdict.ok && r.verdict.claims.cls).toBe("parity-sweep");
-          expect(r.status).toBe(200);
+          expect(accepted(r)).toBe(true);
         }
         const audit = await admin.query(
           "SELECT context FROM audit_event WHERE event_type = 'platform.bypass_invoked' ORDER BY created_at DESC LIMIT 1",
@@ -945,22 +1094,54 @@ describe.skipIf(!DB_URL)(
         );
         const s = await sessionFor(root, ORG_A);
 
-        const bun = shape(await get(appOff, s.cookie));
-        const bridged = shape(await get(appServe, s.cookie));
+        try {
+          const bun = shape(await get(appOff, s.cookie));
+          const bridged = shape(await get(appServe, s.cookie));
 
-        expect(bun.status).toBe(200);
-        expect(bun.permissions?.length ?? 0).toBeGreaterThan(100); // the code catalog
-        expect(bridged.status).toBe(200);
-        // Rust answered; the two sides disagree. When chartwarden-rust learns the catalog path this flips: update CW-AC-07 then.
-        expect(bridged.permissions).not.toEqual(bun.permissions);
-        expect(bridged.permissions?.length ?? 0).toBeLessThan(bun.permissions?.length ?? 0);
+          expect(bun.status).toBe(200);
+          expect(bun.permissions?.length ?? 0).toBeGreaterThan(100); // the code catalog
+          expect(bridged.status).toBe(200);
+          // Rust answered; the two sides disagree. When chartwarden-rust learns the catalog path this flips: update CW-AC-07 then.
+          expect(bridged.permissions).not.toEqual(bun.permissions);
+          expect(bridged.permissions?.length ?? 0).toBeLessThan(bun.permissions?.length ?? 0);
 
-        // ...and the daily sweep is the control that catches it: one unexplained pair, named by ids only, never a key.
-        const { summary, lines } = await runSweep();
-        expect(summary.unexplained).toBe(1);
-        const line = lines.find((l) => l.obj.outcome === "unexplained");
-        expect(line?.obj).toMatchObject({ user_id: root.userId, org_id: ORG_A });
-        allLogLines.push(...lines);
+          // ...and the daily sweep is the control that catches it: one unexplained pair, named by ids only, never a key.
+          const { summary, lines } = await runSweep();
+          expect(summary.unexplained).toBe(1);
+          const line = lines.find((l) => l.obj.outcome === "unexplained");
+          expect(line?.obj).toMatchObject({ user_id: root.userId, org_id: ORG_A });
+          allLogLines.push(...lines);
+        } finally {
+          // leave nothing behind for the cases after this one
+          await admin.query("DELETE FROM membership_role WHERE role_id=$1", [superRole]);
+          await admin.query("DELETE FROM role WHERE id=$1", [superRole]);
+        }
+      }, 120_000);
+
+      it("KNOWN GAP, pinned (CW-AC-07): a tenant-owned role keyed `superadmin` (a row older than migration 1501) confers nothing on Bun but its stored keys on Rust, whose embedded reserved-role list predates it", async () => {
+        // Migration 1501's CHECK guards new rows only, so drop it in this throwaway database to seed the legacy row. Bun's reader
+        // ignores such a row (RESERVED_PLATFORM_ROLE_KEYS holds `superadmin`); chartwarden-rust's reserved_platform_roles.json was
+        // generated from upstream 9e0899a and holds `ai_safety_owner` alone. The direction matters: Rust grants where Bun refuses.
+        await admin.query(
+          'ALTER TABLE "role" DROP CONSTRAINT IF EXISTS "role_platform_authority_platform_owned"',
+        );
+        await newRole(ORG_A, "superadmin", [P_A3]);
+        const legacy = await newAccount("legacy");
+        await joinOrg(legacy, ORG_A, ["superadmin"]);
+        const s = await sessionFor(legacy, ORG_A);
+        try {
+          const bun = shape(await get(appOff, s.cookie));
+          const bridged = shape(await get(appServe, s.cookie));
+
+          expect(bun).toEqual({ status: 200, permissions: [], code: undefined });
+          // When chartwarden-rust regenerates its reserved-role data from current upstream this flips: update CW-AC-07 then.
+          expect(bridged).toEqual({ status: 200, permissions: [P_A3], code: undefined });
+        } finally {
+          await admin.query("DELETE FROM membership_role WHERE role_id=$1", [
+            roleIds[`${ORG_A}:superadmin`],
+          ]);
+          await admin.query("DELETE FROM role WHERE id=$1", [roleIds[`${ORG_A}:superadmin`]]);
+        }
       }, 120_000);
     });
 
