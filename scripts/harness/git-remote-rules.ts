@@ -29,6 +29,12 @@ const deny = (reason: string): GitRuleVerdict => ({ decision: "deny", reason });
 const URL_OR_PATH =
   /^(?:[a-z][a-z0-9+.-]*:\/\/|[^/\s]*@[^/\s:]+:|[\w-]+(?:\.[\w-]+)+:|\.{0,2}\/|~)/i;
 
+/**
+ * `user@host:` backtracks quadratically on `a@a@a@…` (about 1 s at 64 KB, CW-VM-01 run #2, `harness-redos-bounds.test.ts`). A remote URL or path is
+ * far shorter than this, so a longer operand is not run through the pattern: it asks, as a URL does.
+ */
+export const MAX_REPOSITORY_OPERAND = 2048;
+
 /** Long options of `git push` that take their value as the next word. git accepts any unambiguous prefix (`--push-opt x`, `--receive x`). */
 const PUSH_VALUE_OPTIONS = [
   "--push-option",
@@ -151,7 +157,8 @@ export function gitRemoteRuleVerdict(
   if (sub === "push") {
     const repository = pushRepository(rest);
     if (repository === undefined) return null;
-    if (URL_OR_PATH.test(repository)) return ask(PUSH_REASON);
+    if (repository.length > MAX_REPOSITORY_OPERAND || URL_OR_PATH.test(repository))
+      return ask(PUSH_REASON);
     return repository === "origin" ? null : ask(PUSH_NAME_REASON);
   }
   if (sub === "remote") return remoteEdit(rest);

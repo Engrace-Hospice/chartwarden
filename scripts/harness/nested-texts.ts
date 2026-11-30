@@ -15,6 +15,7 @@ import {
   DOWNLOAD_SCRIPT_REASON,
   decodesScript,
   downloadsScript,
+  pastDecoderCap,
 } from "./download-script";
 import { printedText } from "./inline-code";
 import { COMMAND_SHELLS, shellCommandStrings } from "./shell-command-string";
@@ -137,9 +138,11 @@ export function nestedTexts(
       }
     } else if (inner !== null && downloadsScript(inner[1] ?? inner[2] ?? ""))
       out.push({ text: "", question: DOWNLOAD_SCRIPT_REASON });
-    else if (inner !== null && decodesScript(inner[1] ?? inner[2] ?? ""))
+    else if (inner !== null && decodesScript(inner[1] ?? inner[2] ?? "")) {
       out.push({ text: "", question: DECODE_SCRIPT_REASON });
-    else if (LONE_EXPANSION.test(line)) {
+      // Over the decoder cap the text was only counted as a decoder, never read: judge it too, so padding cannot turn a deny into this ask.
+      if (pastDecoderCap(innerText)) add(line);
+    } else if (LONE_EXPANSION.test(line)) {
       // `eval "$PAYLOAD"`: read like `bash -c "$PAYLOAD"`: each value a statement gives it, and a question when no statement places it.
       const read = shellStringReadings(line, variables);
       for (const reading of read.texts) add(reading);
