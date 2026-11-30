@@ -254,6 +254,13 @@
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
+      "path": "scripts/lib/object-tombstones.ts",
+      "fingerprint": "a34ae088e783cd4f",
+      "count": 1,
+      "reason": "Not attacker-shaped syntax: scrubObjectKey passes every needle (the object key, its URL-encoded forms, its path segments, its SHA-256) through escapeRegExp before joining them with `|`, so the pattern is a plain alternation of literals with no quantifier; object-tombstones.test.ts ('treats the key as text, never as a pattern') proves a key full of regex metacharacters matches only itself and does not backtrack on 40 KB of text."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
       "path": "scripts/object-store-copy.ts",
       "fingerprint": "7d1ccd229cd97a69",
       "count": 1,
@@ -373,6 +380,13 @@
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-redos",
+      "path": "packages/x12-837-client/src/channel-security/contract.ts",
+      "fingerprint": "16f837ed0ea81a59",
+      "count": 1,
+      "reason": "False positive: DNS_NAME separates its labels with a literal `.`, so only one split of each label can reach the next separator and a failed match costs time linear in the hostname (about 0.4 ms at 64 KB of `a`, `a-`, `a.` and `a.a-` runs); the 64 KB cases in contract.test.ts pin it."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.detect-redos",
       "path": "scripts/harness/db-connect-commands.ts",
       "fingerprint": "49c26dfefd380976",
       "count": 1,
@@ -380,10 +394,31 @@
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-redos",
+      "path": "scripts/harness/download-script.ts",
+      "fingerprint": "be1178bc0daceef9",
+      "count": 1,
+      "reason": "Real and bounded: DECODER backtracks quadratically (about 5 s at 64 KB on `basenc ` runs, a `-ddd` option cluster or a `base64 -a|base64 -a|` chain), so decodesScript answers true (the guard asks) for text over MAX_DECODER_INPUT (4096) without running the pattern, which then sees at most 4 KB (tens of ms worst case); harness-redos-bounds.test.ts times every shape at and above the cap, and the rule still flags the pattern itself."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.detect-redos",
+      "path": "scripts/harness/git-remote-rules.ts",
+      "fingerprint": "a80cfd69f6d50a31",
+      "count": 1,
+      "reason": "Real and bounded: the `user@host:` alternative of URL_OR_PATH backtracks quadratically on `a@a@a@` (about 1 s at 64 KB), so a git push repository operand over MAX_REPOSITORY_OPERAND (2048) asks with the URL reason without running the pattern; harness-redos-bounds.test.ts times it at and above the cap, and the rule still flags the pattern itself."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.detect-redos",
       "path": "scripts/harness/mcp-claude.ts",
       "fingerprint": "7a343c342fa7dce9",
       "count": 1,
       "reason": "Anchored pattern whose repeated groups are separated by a literal (`-`, `.` or `,`) or bounded by `{n,m}`, so alternatives cannot overlap and matching is linear in the input; the rule flags only the nested-quantifier shape."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.detect-redos",
+      "path": "scripts/lib/object-tombstones.ts",
+      "fingerprint": "fcaf3c28d1e676d7",
+      "count": 1,
+      "reason": "False positive: OBJECT_KEY_SHAPE separates its segments with a literal `/`, allows at most six of them ({2,6}), and isObjectKeyShape refuses a key over MAX_OBJECT_KEY_LENGTH (512) before the pattern runs, so matching is linear in at most 512 characters; the adversarial-key case in object-tombstones.test.ts pins it."
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-redos",
@@ -689,16 +724,23 @@
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
       "path": "scripts/lib/object-tombstones.ts",
+      "fingerprint": "77ab567606736626",
+      "count": 1,
+      "reason": "False positive: `tenant-<uuid>` is a placeholder in the Error text exportText throws, which the tombstone export CLI prints to stderr as plain text; no HTML is built, rendered or parsed on that path."
+    },
+    {
+      "rule": "rules.javascript.lang.security.html-in-template-string",
+      "path": "scripts/lib/object-tombstones.ts",
       "fingerprint": "85875df094802e18",
       "count": 1,
       "reason": "False positive: `<name>`-style text is a placeholder inside a diagnostic or error message, not markup that is rendered or parsed."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
-      "path": "scripts/object-store-copy.ts",
+      "path": "scripts/lib/tombstone-settings.ts",
       "fingerprint": "5c79925753b4f238",
       "count": 1,
-      "reason": "False positive: `<name>`-style text is a placeholder inside a diagnostic or error message, not markup that is rendered or parsed."
+      "reason": "False positive: `--max-deletions <n>` is a flag placeholder in the line describeTombstonePlan returns, which object-store-copy.ts writes to stderr (counts and flag names only); no HTML is built, rendered or parsed on that path. The entry moved here from scripts/object-store-copy.ts, where the same text lived before the tombstone settings were extracted."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",

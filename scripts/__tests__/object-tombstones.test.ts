@@ -340,4 +340,34 @@ describe("scrubObjectKey", () => {
     );
     expect(scrubObjectKey("", KEY)).toBe("");
   });
+
+  // CW-VM-01 baselines Semgrep's `detect-non-literal-regexp` hit on the scrub pattern: every needle is escaped, so the key is text, never syntax.
+  it("treats the key as text, never as a pattern", () => {
+    const patterned = "documents/(a+)+$[x]/{1,2}.*|segment/f.pdf";
+    const unrelated = `${"a".repeat(40_000)}!`;
+    const start = performance.now();
+    expect(scrubObjectKey(unrelated, patterned)).toBe(unrelated);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(scrubObjectKey(`failed on ${patterned} twice: ${patterned}`, patterned)).toBe(
+      "failed on <key> twice: <key>",
+    );
+    expect(scrubObjectKey("failed on (a+)+$[x]", patterned)).toBe("failed on <key>");
+  });
+});
+
+describe("isObjectKeyShape on adversarial keys", () => {
+  // CW-VM-01 baselines Semgrep's `detect-redos` hit on OBJECT_KEY_SHAPE as a false positive: its segments are separated by a literal `/`, their
+  // count is bounded ({2,6}) and the key is capped at MAX_OBJECT_KEY_LENGTH before the pattern runs.
+  it("answers an oversized key at once and a key at the cap in milliseconds", () => {
+    for (const key of [
+      `documents/${"a/".repeat(100_000)}`,
+      `documents/${"a-".repeat(100_000)}!`,
+      `documents/${"a".repeat(MAX_OBJECT_KEY_LENGTH - 20)}/${"-".repeat(8)}!`,
+      `documents/${"a.".repeat((MAX_OBJECT_KEY_LENGTH - 10) / 2)}!`,
+    ]) {
+      const start = performance.now();
+      expect(isObjectKeyShape(key)).toBe(false);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  });
 });
