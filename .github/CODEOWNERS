@@ -15,6 +15,9 @@
 /scripts/check-compliance-controls.ts @fabwebdev
 /scripts/check-vendor-agreements.ts @fabwebdev
 /compliance/               @fabwebdev
+# The outbound vendor-channel transmission-security contract and the Episode Alert channel profiles (CW-TX-04): qualifying a
+# profile (a vendor origin, TLS floor, auth method, field allowlist) is a security-control change a person must review.
+/packages/x12-837-client/src/channel-security/ @fabwebdev
 /.githooks/                @fabwebdev
 /.gitleaks.toml            @fabwebdev
 /.github/CODEOWNERS        @fabwebdev
