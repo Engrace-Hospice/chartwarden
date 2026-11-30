@@ -50,7 +50,6 @@ describe("loaderEnvReason: assignments that load code", () => {
     for (const name of [
       "PATH",
       "SHELL",
-      "BASH_ENV",
       "ENV",
       "ZDOTDIR",
       "LD_LIBRARY_PATH",
@@ -59,6 +58,18 @@ describe("loaderEnvReason: assignments that load code", () => {
       expect(one([`${name}=/tmp/x`])).toBeNull();
       expect(one([`${name}=/tmp/x`], "claude")).toMatch(/hooks on a binary or startup file/);
     }
+  });
+  // Wave 14 (CW-CM-02): BASH_ENV left the list above. A shell sources it before it runs anything, `.githooks/pre-commit` is a bash script (so
+  // `BASH_ENV=/tmp/x git commit` runs a file before the secret and PHI scan), and nothing everyday sets it. ZDOTDIR stays agent-only unless zsh runs.
+  it("BASH_ENV asks wherever it is assigned, except /dev/null and an empty value; ZDOTDIR asks beside zsh", () => {
+    expect(one(["BASH_ENV=/tmp/x"])).toMatch(/sources before it runs anything/);
+    expect(one(["BASH_ENV=/tmp/x"], "git", ["commit"])).toMatch(/sources before it runs anything/);
+    expect(one(["BASH_ENV=/dev/null"])).toBeNull();
+    expect(one(["BASH_ENV="])).toBeNull();
+    expect(one(["ZDOTDIR=/tmp/x"], "zsh", ["-c", "true"])).toMatch(
+      /sources before it runs anything/,
+    );
+    expect(one(["ZDOTDIR=/dev/null"], "zsh", ["-c", "true"])).toBeNull();
   });
   it("an agent started on another segment still counts, in either order", () => {
     const set = { prog: "export", args: [], words: ["PATH=/tmp/x:$PATH"] };
