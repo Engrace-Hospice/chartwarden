@@ -33,7 +33,7 @@ profiles (`episode-alert-channel-profiles.ts`, eligibility and DDE), both **unqu
 | Replay protection mode; an idempotency key on every send | `replayProtection` | `CHANNEL_REPLAY_PROTECTION`, `CHANNEL_INVALID_REQUEST` |
 | Minimum-necessary payload: field names allowlisted (bounds the `fields` map only; the path, headers and serialized body are trusted to the vendor wire), a field is PHI unless cleared, operations declared, any PHI tied to a BAA row | `payloadFieldAllowlist`, `nonPhiFields`, `allowedOperations`, `baaRegisterId` | `CHANNEL_PAYLOAD_ALLOWLIST`, `CHANNEL_FIELD_NOT_ALLOWED`, `CHANNEL_OPERATION_NOT_ALLOWED`, `CHANNEL_BAA_REQUIRED` |
 | An audit row before the call (no row, no send), outcome after | audit sink | `CHANNEL_AUDIT_UNAVAILABLE` |
-| No plaintext fallback: https only, `redirect: "error"`, bounded 2xx read, no retry, any non-2xx is a failure | (enforced by the guard) | `CHANNEL_ORIGIN_MISMATCH` (an http or other-origin base URL), `CHANNEL_INVALID_REQUEST`, `CHANNEL_HTTP_STATUS` |
+| No plaintext fallback: https only, `redirect: "error"`, a fresh connection per send (`keepalive: false`, #1238), bounded 2xx read, no retry, any non-2xx is a failure | (enforced by the guard) | `CHANNEL_ORIGIN_MISMATCH` (an http or other-origin base URL), `CHANNEL_INVALID_REQUEST`, `CHANNEL_HTTP_STATUS` |
 
 ## Questions to send (paste-ready; no PHI, no credentials)
 

@@ -108,15 +108,19 @@ describe("a send that meets the contract", () => {
   it("bounds the call with a timeout signal and never retries", async () => {
     const r = rig([{ status: 200, body: "ok" }]);
     let signal: AbortSignal | null | undefined;
+    let keepalive: boolean | undefined;
     const transport: SecureHttpTransport = {
       fetch: (input, init) => {
         signal = init?.signal;
+        keepalive = init?.keepalive;
         return r.client.fetch(input, init);
       },
       enforcement: conformingEnforcement(),
     };
     await createGuardedChannel({ ...r.deps, transport }).send(syntheticRequest());
     expect(signal).toBeInstanceOf(AbortSignal);
+    // #1238: a reused keep-alive connection lets Bun 1.3.5 re-send a POST by itself; keepalive:false leaves none to re-send on.
+    expect(keepalive).toBe(false);
     expect(r.client.requests).toHaveLength(1);
   });
 

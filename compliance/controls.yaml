@@ -2058,7 +2058,7 @@ controls:
         (channel-security/contract.ts) that a channel must meet before it can bind or send, and a guarded-send port
         (guarded-channel.ts) that re-checks it on every call, requires the transport to DECLARE the TLS floor and certificate verification
         it enforces, unseals the credential per send, refuses a payload field outside the allowlist, writes an audit row (field names
-        only) before the call so no row means no send, never follows a redirect or retries, and reads only a byte-bounded 2xx body.
+        only) before the call so no row means no send, never follows a redirect or retries (keepalive false, so Bun 1.3.5's own re-send of a POST on a reused connection cannot happen, #1238; proven by a request-init assertion only, not on a real socket), and reads only a byte-bounded 2xx body.
         Both Episode Alert channel profiles (eligibility, DDE) are unqualified, every vendor fact null, and both adapter factories and
         direct paths refuse on them. A tripwire test fails if a profile is qualified (it does not read this register: that is a review
         step, and /packages/x12-837-client/src/channel-security/ is now in CODEOWNERS, which binds only once the main ruleset is applied);

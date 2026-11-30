@@ -262,6 +262,9 @@ export function createGuardedChannel(deps: GuardedChannelDeps): GuardedChannel {
         headers: req.buildHeaders(credential, req.idempotencyKey),
         ...(req.method === "POST" ? { body: req.serialize(req.fields) } : {}),
         redirect: "error",
+        // Bun 1.3.5's fetch (production's runtime) re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the
+        // peer before any answer (#1238), which would break "no retry" below the guard. A fresh connection has none to re-send on.
+        keepalive: false,
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
