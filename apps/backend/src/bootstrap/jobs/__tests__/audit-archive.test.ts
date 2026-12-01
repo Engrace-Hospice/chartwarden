@@ -7,8 +7,8 @@ import type { DbClient } from "@chartwarden/db";
 import { resetPlatformJobRegistry } from "@chartwarden/tenancy";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  AUDIT_ARCHIVE_LOGIN,
   AUDIT_ARCHIVE_CRON,
+  AUDIT_ARCHIVE_LOGIN,
   type ArchiveCandidate,
   type ArchiveCatalogPort,
   type ArchiveConfig,
