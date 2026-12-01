@@ -2770,7 +2770,10 @@ export function createDbSchedulingBackend(
       auditContext: AuditContext,
       facts: { membershipId: string; credentialType: CredentialRecord["credentialType"] },
     ): Promise<void> {
-      return recordCredentialSelfGrantRefusal(db, auditContext, { organizationId: orgId, ...facts });
+      return recordCredentialSelfGrantRefusal(db, auditContext, {
+        organizationId: orgId,
+        ...facts,
+      });
     },
     async revokeCredential(
       orgId: string,

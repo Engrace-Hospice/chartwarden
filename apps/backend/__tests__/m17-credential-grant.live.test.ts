@@ -263,7 +263,11 @@ describe.skipIf(!DB_URL)(
       return app;
     }
 
-    const grantBody = { credentialType: "rn", effectiveAt: "2020-01-01", issuingBody: "Test Board" };
+    const grantBody = {
+      credentialType: "rn",
+      effectiveAt: "2020-01-01",
+      issuingBody: "Test Board",
+    };
     const grantUrl = (membershipId: string) => `/api/v1/memberships/${membershipId}/credentials`;
 
     it("connects as the real NOBYPASSRLS application role", async () => {
@@ -483,20 +487,17 @@ describe.skipIf(!DB_URL)(
       const rules = SECURITY_RULES.filter(
         (r): r is SignalRule => r.kind !== "bulk_access" && r.lane === "org",
       );
-      const read = await withOrgContext(
-        handle.db,
-        { organizationId: orgA, userId: "" },
-        (tx) =>
-          readSignalEvents(
-            tx as never,
-            { organizationId: orgA },
-            {
-              eventTypes: signalEventTypes(rules),
-              from: new Date(Date.now() - 3_600_000),
-              to: new Date(Date.now() + 60_000),
-              limit: 1000,
-            },
-          ),
+      const read = await withOrgContext(handle.db, { organizationId: orgA, userId: "" }, (tx) =>
+        readSignalEvents(
+          tx as never,
+          { organizationId: orgA },
+          {
+            eventTypes: signalEventTypes(rules),
+            from: new Date(Date.now() - 3_600_000),
+            to: new Date(Date.now() + 60_000),
+            limit: 1000,
+          },
+        ),
       );
 
       const findings = evaluateSignalRules(rules, read.events, { organizationId: orgA }).filter(

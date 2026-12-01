@@ -22,7 +22,6 @@
 //   members — the user behind a membership, for the person-level distinct-actor check.
 import { auditPlatformEvent } from "@chartwarden/audit";
 import { type DbClient, schema } from "@chartwarden/db";
-import { type PatientReader, isLivePatient } from "@chartwarden/types";
 import {
   type NowPort,
   type SupportGrantOperations,
@@ -30,6 +29,7 @@ import {
   type SupportSessionServiceDeps,
   createSupportGrantOperations,
 } from "@chartwarden/saas-tenant-platform";
+import { type PatientReader, isLivePatient } from "@chartwarden/types";
 import { eq } from "drizzle-orm";
 
 /** The catalog-validating outbox publisher shape (the same one the platform sweeps are handed). */
