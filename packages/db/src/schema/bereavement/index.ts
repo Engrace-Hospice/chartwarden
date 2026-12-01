@@ -51,3 +51,4 @@ export * from "./bereavement-mailings"; // bereavement_mailing_config / _run / _
 export * from "./bereavement-support-groups"; // bereavement_support_group / _session / _enrollment / _attendance (ADR-0109 D10, migration 1390)
 export * from "./bereavement-memorials"; // bereavement_memorial_service / _invitation (ADR-0109 D10, migration 1391)
 export * from "./bereavement-library"; // bereavement_library_item (ADR-0109 D10, migration 1393)
+export * from "./bereavement-mailing-file-purge-requests"; // bereavement_mailing_file_purge_request (CW-BR-10 follow-up, migration 1593)

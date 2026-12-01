@@ -31,6 +31,23 @@ export const AUDIT_FIELD_DENYLIST: ReadonlySet<string> = new Set(
     "medicaidId",
     "dob",
     "dateOfBirth",
+    // CW-AC-06 — the `patient` columns audit_phi_write_patient() scrubs (migration 1592; M5_AUDIT_DENYLIST, held equal to
+    // the trigger by arch:audit-denylist-sync). Rows written BEFORE 1592 hold these raw, and the audit read API censors
+    // through this set, so each snake_case column name is listed: the match is exact, so `dob` alone never covered `mrn`
+    // or `race_codes`.
+    "mrn",
+    "legal_first_name",
+    "legal_middle_name",
+    "legal_last_name",
+    "legal_name_suffix",
+    "sex_assigned_at_birth",
+    "gender_identity_code",
+    "sexual_orientation_code",
+    "pronouns_code",
+    "marital_status_code",
+    "race_codes",
+    "ethnicity_codes",
+    "deceased_date",
     "firstName",
     "lastName",
     "fullName",

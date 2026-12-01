@@ -194,7 +194,7 @@ describe("a runner's own option that names a file is judged like an input redire
     "direnv allow",
     "direnv reload",
     "doppler setup",
-    "op read op://vault/item",
+    "op vault list",
     "lerna run build",
     "nx build web",
     "nx run web:build",

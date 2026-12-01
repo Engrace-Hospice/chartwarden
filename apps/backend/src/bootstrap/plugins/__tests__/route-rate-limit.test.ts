@@ -6,7 +6,10 @@ import { applyErrorHandler } from "../error-handler";
 import { type RateLimitStore, createInMemoryRateLimitStore } from "../rate-limit-store";
 import {
   GLOBAL_SEARCH_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_ROUTE_RATE_LIMIT,
   type RouteRateLimit,
+  allRouteRateLimits,
   createRouteRateLimit,
 } from "../route-rate-limit";
 
@@ -240,5 +243,109 @@ describe("createRouteRateLimit", () => {
       windowMs: 60_000,
       failMode: "closed",
     });
+  });
+});
+
+describe("allRouteRateLimits (two axes on one route: per signer, per record)", () => {
+  const RECORD_LIMIT: RouteRateLimit = {
+    perUser: 2,
+    perOrg: 50,
+    windowMs: 60_000,
+    failMode: "open",
+  };
+  const SIGNER_LIMIT: RouteRateLimit = {
+    perUser: 4,
+    perOrg: 50,
+    windowMs: 60_000,
+    failMode: "open",
+  };
+
+  function buildChainedApp(store: RateLimitStore) {
+    const app = Fastify();
+    applyErrorHandler(app);
+    app.addHook("onRequest", async (request) => {
+      (request as { context?: unknown }).context = {
+        correlationId: "cid-test",
+        organizationId: ORG_A,
+        userId: String(request.headers["x-test-user"]),
+      };
+    });
+    const chained = allRouteRateLimits(
+      createRouteRateLimit({ store, limit: SIGNER_LIMIT, keyPrefix: "signer" }),
+      createRouteRateLimit({
+        store,
+        limit: RECORD_LIMIT,
+        keyPrefix: "record",
+        scopeOf: (request) => (request.params as { id?: string }).id,
+      }),
+    );
+    app.post("/records/:id/sign", { preHandler: [chained] }, async () => ({ ok: true }));
+    return app;
+  }
+  const sign = (app: ReturnType<typeof buildChainedApp>, id: string, user = "u1") =>
+    app.inject({ method: "POST", url: `/records/${id}/sign`, headers: { "x-test-user": user } });
+
+  it("refuses on the record bucket while the signer bucket still has room, and the other record is untouched", async () => {
+    const app = buildChainedApp(createInMemoryRateLimitStore());
+    expect((await sign(app, "r1")).statusCode).toBe(200);
+    expect((await sign(app, "r1")).statusCode).toBe(200);
+    const refused = await sign(app, "r1");
+    expect(refused.statusCode).toBe(429);
+    expect(refused.headers["retry-after"]).toBe("60");
+    expect((await sign(app, "r2")).statusCode).toBe(200);
+  });
+
+  it("refuses on the signer bucket across records, though no record's own bucket is spent", async () => {
+    const app = buildChainedApp(createInMemoryRateLimitStore());
+    for (const id of ["r1", "r2", "r3", "r4"]) expect((await sign(app, id)).statusCode).toBe(200);
+    expect((await sign(app, "r5")).statusCode).toBe(429);
+  });
+
+  it("stops at the first refusal: a request the signer bucket refused does not spend the record bucket", async () => {
+    const seen: string[] = [];
+    const store: RateLimitStore = {
+      increment: async (key) => {
+        seen.push(key);
+        return key.startsWith("signer:user") ? SIGNER_LIMIT.perUser + 1 : 1;
+      },
+    };
+    const refused = await sign(buildChainedApp(store), "r1");
+    expect(refused.statusCode).toBe(429);
+    expect(seen).toEqual([`signer:user:${ORG_A}:u1`]);
+  });
+
+  it("keys name the org, user and record ids only", async () => {
+    const seen: string[] = [];
+    const store: RateLimitStore = {
+      increment: async (key) => {
+        seen.push(key);
+        return 1;
+      },
+    };
+    await sign(buildChainedApp(store), "R1");
+    expect(seen).toEqual([
+      `signer:user:${ORG_A}:u1`,
+      `signer:org:${ORG_A}`,
+      "record:user:r1:u1",
+      "record:org:r1",
+    ]);
+  });
+
+  it("pins the HOPE /sign limits: conservative, per signer and per record, fail-open like the SFV route", () => {
+    expect(HOPE_SIGN_ROUTE_RATE_LIMIT).toEqual({
+      perUser: 10,
+      perOrg: 100,
+      windowMs: 60_000,
+      failMode: "open",
+    });
+    expect(HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT).toEqual({
+      perUser: 5,
+      perOrg: 20,
+      windowMs: 60_000,
+      failMode: "open",
+    });
+    expect(HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT.perUser).toBeLessThan(
+      HOPE_SIGN_ROUTE_RATE_LIMIT.perUser,
+    );
   });
 });

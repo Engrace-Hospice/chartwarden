@@ -87,7 +87,9 @@ export function readsScriptFromStdin(p: ScriptCommand, index: number): boolean {
       sawC ? false : sawS ? fed : operands[0] === undefined ? fed : STDIN_SCRIPT.test(operands[0]),
     );
   }
-  const positional = p.args.filter((a) => !a.startsWith("-") || a === "-");
+  const all = p.args.filter((a) => !a.startsWith("-") || a === "-");
+  // `bun run -` and `bun run /dev/stdin` read their script from stdin as `bun -` does: `run` is bun's subcommand, not the script.
+  const positional = p.prog === "bun" && all[0] === "run" ? all.slice(1) : all;
   return (
     (positional[0] !== undefined && STDIN_SCRIPT.test(positional[0])) ||
     (positional.length === 0 && fed)

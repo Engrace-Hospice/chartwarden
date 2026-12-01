@@ -28,6 +28,7 @@ M5 has **no direct external integration**. Its cross-module couplings are all in
 | consume | M40 (MDM) | `MdmEntityProvider` seam — canonical Payer / ExternalPhysician / ReferralSource | no (directory) |
 | consume | M38 (Terminology) | `TerminologyProvider` seam — race/ethnicity/language/SOGI value-sets | no |
 | publish | M16/M22/M23/M24/M28/M29/M36 | `m5.patient.*` outbox events (§4.6) | minimal (ids) |
+| publish | M3 / M34 / M36 / M39 | `PatientReader.existenceById` seam (#1205; the M3 break-glass invoke, M9 wound registration follows) — an id-only, org-scoped read behind RLS: `{ merged, destroyed }` or `null` (absent and another tenant's patient answer alike); no identity, no `patient_identifier` read, no merge redirect. `destroyed` is `patient.destroyed_at`, set once by the M5 eraser when it tombstones the row (the status flip is not a marker) | patient id; two flags, no identity |
 | consume | M39 (Consent) | `m39.consent.*` → privacy-flag snapshot recompute (forward-seam; M39 in Wave C) | no values |
 | consume | M29 (HL7/ADT) | `m29.hl7_inbound_proposal.accepted` → PatientMutator apply (forward-seam; M29 in Wave H) | yes (PID) |
 

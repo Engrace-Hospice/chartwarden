@@ -65,7 +65,7 @@ import {
 import { type DbClient, schema } from "@chartwarden/db";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { ChartWardenError } from "@chartwarden/types";
+import { ChartWardenError, type PatientExistence, isLivePatient } from "@chartwarden/types";
 import { type SQL, and, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import { type CascadeStatus, type M39AlertPort, attemptsOf, evaluateCascade } from "./cascade-ack";
 
@@ -251,8 +251,9 @@ export interface ConsentInternalNotesCipher {
   encrypt(organizationId: string, plaintext: string): Promise<string>;
 }
 
+/** M5's id-only existence read (#1205): the draft needs to know the patient is there and not erased, never who they are. */
 export interface ConsentPatientReader {
-  findById(input: { organizationId: string; id: string }): Promise<unknown | null>;
+  existenceById(input: { organizationId: string; id: string }): Promise<PatientExistence | null>;
 }
 
 export interface DbConsentRouteServiceDeps {
@@ -455,8 +456,11 @@ export function createDbConsentRouteService(
       const sd = validateSurvivesDeath(input.typeKey, input.survivesDeath ?? false);
       if (!sd.ok) refuse(sd);
       if (deps.patientReader) {
-        const patient = await deps.patientReader.findById({ organizationId, id: input.patientId });
-        if (!patient) throw new ConsentRouteError("not_found", "patient not found");
+        const patient = await deps.patientReader.existenceById({
+          organizationId,
+          id: input.patientId,
+        });
+        if (!isLivePatient(patient)) throw new ConsentRouteError("not_found", "patient not found");
       }
       return withOrgContext(db, { organizationId, userId: input.createdById }, async (tx) => {
         const catalog = (

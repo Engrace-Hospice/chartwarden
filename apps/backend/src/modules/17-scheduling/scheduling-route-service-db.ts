@@ -42,6 +42,7 @@
 //   (6) `upsertAvailability` MERGES per (membership, day_of_week) — chartwarden_app has no DELETE grant on any M17
 //       table, so a weekday dropped from the new set is not pruned (the append-only posture); `time_zone` has
 //       no column, so the write echoes the request tz while reads report UTC (the T01 read TODO).
+import type { AuditContext } from "@chartwarden/audit";
 import {
   type DbClient,
   organizationSettingsReader,
@@ -82,6 +83,7 @@ import { ChartWardenError } from "@chartwarden/types";
 import { type SQL, and, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { getSeam } from "../../bootstrap/index";
 import type { SchedulingAbacResolver } from "./abac-predicates";
+import { recordCredentialSelfGrantRefusal } from "./credential-grant-guard";
 import {
   countPublishedVisitsInWindow,
   emitDueCaregiverReminders,
@@ -127,6 +129,7 @@ import {
   createDrizzleOnCallRotationStore,
 } from "./seams/oncall-rotation-store";
 import { orgContextFor } from "./system-actor";
+import { ALL_SCHEDULING_DISCIPLINES, heldSchedulingDisciplines } from "./visit-held-disciplines";
 import { computeVisitMetrics } from "./visit-metrics";
 
 /** Safety cap on the internal (unscoped) visit read that metrics / portal / optimiser compose over. */
@@ -146,10 +149,6 @@ const MEM_ROLE = schema.membershipRoles;
 const ROLE = schema.roles;
 const ORG = schema.organizations;
 const USER = schema.users;
-
-/** Every discipline any visit purpose accepts (GAP-030) — the full `SchedulingDiscipline` vocab,
- *  derived from the policy map rather than duplicated as a literal list. */
-const ALL_SCHEDULING_DISCIPLINES = new Set<string>(Object.values(VISIT_PURPOSE_DISCIPLINES).flat());
 
 /** The two D8 gate facts that come from CROSS-MODULE seams, resolved with no transaction open (the seams
  *  each take their own pooled connection) and then handed to the gate running inside the write tx. */
@@ -442,24 +441,7 @@ export function createDbSchedulingBackend(
     orgId: string,
     membershipId: string,
   ): Promise<SchedulingDiscipline[]> {
-    const roleRows = await tx
-      .select({ key: ROLE.key })
-      .from(MEM_ROLE)
-      .innerJoin(ROLE, eq(MEM_ROLE.roleId, ROLE.id))
-      .where(
-        and(
-          eq(MEM_ROLE.organizationId, orgId),
-          eq(MEM_ROLE.membershipId, membershipId),
-          or(isNull(MEM_ROLE.expiresAt), gt(MEM_ROLE.expiresAt, new Date())),
-        ),
-      );
-    return [
-      ...new Set(
-        roleRows
-          .map((r) => r.key)
-          .filter((k): k is SchedulingDiscipline => ALL_SCHEDULING_DISCIPLINES.has(k)),
-      ),
-    ].sort();
+    return heldSchedulingDisciplines(tx, orgId, membershipId);
   }
 
   async function allowsUnassignedPoolTx(tx: DbClient, orgId: string): Promise<boolean> {
@@ -2779,7 +2761,19 @@ export function createDbSchedulingBackend(
         issuingBody?: string | null;
       },
     ): Promise<CredentialRecord> {
+      // CW-AC-46 follow-up — the route refuses and audits a self-grant before it gets here, and the store (the one place the row
+      // is written) refuses it again, so no other caller of the service can record a licence on the grantor's own membership.
       return credentialStore.grant(orgId, { ...input, grantedByMembershipId });
+    },
+    async recordCredentialSelfGrantRefusal(
+      orgId: string,
+      auditContext: AuditContext,
+      facts: { membershipId: string; credentialType: CredentialRecord["credentialType"] },
+    ): Promise<void> {
+      return recordCredentialSelfGrantRefusal(db, auditContext, {
+        organizationId: orgId,
+        ...facts,
+      });
     },
     async revokeCredential(
       orgId: string,

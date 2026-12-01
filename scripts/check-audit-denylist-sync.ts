@@ -39,6 +39,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { AUDIT_FIELD_DENYLIST } from "../packages/audit/src/denylist";
 import { M6_AUDIT_DENYLIST } from "../packages/types/src/admission";
 import { M32_AUDIT_DENYLIST } from "../packages/types/src/ai-platform";
 import { M9_AUDIT_DENYLIST } from "../packages/types/src/assessment";
@@ -56,6 +57,7 @@ import { M10_AUDIT_DENYLIST } from "../packages/types/src/hope";
 import { M14_AUDIT_DENYLIST } from "../packages/types/src/idg";
 import { M19_AUDIT_DENYLIST } from "../packages/types/src/oncall";
 import { M11_AUDIT_DENYLIST } from "../packages/types/src/orders";
+import { M5_AUDIT_DENYLIST } from "../packages/types/src/patient";
 import { M31_AUDIT_DENYLIST } from "../packages/types/src/portal";
 import { M20_AUDIT_DENYLIST } from "../packages/types/src/safety";
 import { M17_AUDIT_DENYLIST } from "../packages/types/src/scheduling";
@@ -66,6 +68,11 @@ const MODULES: ReadonlyArray<{
   readonly mod: string;
   readonly denylist: Readonly<Record<string, readonly string[]>>;
 }> = [
+  // CW-AC-06: the patient trigger scrubs the legal name and every identifying demographic (migration 1592).
+  {
+    mod: "M5",
+    denylist: M5_AUDIT_DENYLIST,
+  },
   {
     mod: "M6",
     denylist: M6_AUDIT_DENYLIST,
@@ -393,6 +400,26 @@ for (const { mod, denylist } of MODULES) {
         `${mod}.${table}: ${JSON.stringify(missingFromConstant)} is scrubbed by the migration trigger (${migrationLabel}) but missing from the TS constant — update M${mod.slice(1)}_AUDIT_DENYLIST to match`,
       );
     }
+  }
+}
+
+/**
+ * A scrubbed table whose rows written BEFORE the trigger scrubbed them still hold raw values at rest (the log is append-only
+ * and hash-chained: no migration rewrites them), so the audit read API must blank every column the trigger scrubs, or a
+ * reader gets the old rows' values back. Each listed table's scrubbed columns must therefore also be on the read API's
+ * field denylist (`AUDIT_FIELD_DENYLIST`, matched lower-case, exact), the snake_case column names included.
+ */
+const READ_API_BLANKED: ReadonlyArray<{
+  readonly key: string;
+  readonly columns: readonly string[];
+}> = [{ key: "M5.patient", columns: M5_AUDIT_DENYLIST.patient }];
+
+for (const { key, columns } of READ_API_BLANKED) {
+  const notBlanked = columns.filter((c) => !AUDIT_FIELD_DENYLIST.has(c.toLowerCase()));
+  if (notBlanked.length > 0) {
+    violations.push(
+      `${key}: ${JSON.stringify(notBlanked)} is scrubbed by the migration trigger but NOT on AUDIT_FIELD_DENYLIST (packages/audit/src/denylist.ts) — rows written before the trigger scrubbed it still hold the raw value, and the audit read API would return it`,
+    );
   }
 }
 

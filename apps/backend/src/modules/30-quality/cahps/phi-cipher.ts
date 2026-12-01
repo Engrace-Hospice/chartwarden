@@ -73,7 +73,9 @@ export function createCahpsPhiCipher(keys: CahpsKeyProvider): CahpsPhiCipher {
       }
       const version = Buffer.from(versionB64, "base64url").toString("utf8");
       const { key } = await keys.dekForOrgVersion(organizationId, version);
-      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"));
+      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+        authTagLength: 16,
+      });
       d.setAAD(aad(organizationId, column));
       d.setAuthTag(Buffer.from(tag, "base64url"));
       return Buffer.concat([d.update(Buffer.from(ct, "base64url")), d.final()]);

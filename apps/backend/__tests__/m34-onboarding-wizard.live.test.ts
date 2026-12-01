@@ -8,7 +8,7 @@
  *   - migration 1327 seeds the ops wizard order, retires the dropped steps and backfills the tenant already mid-onboarding;
  *   - the strict sequence is refused server-side for both roles, and nothing changes;
  *   - an attestation is stored on the task with its evidence and attester, and the row audit records it;
- *   - the `auto`/`either` steps settle through the REAL fact readers (BAA register, MAC routing, org admin, officer);
+ *   - the `auto`/`either` steps settle through the REAL fact readers (BAA register, MAC credential, org admin, officer);
  *   - the two-party go-live: attest -> approve -> active; approve without an attestation, and with a failing guard, are
  *     refused; revoke works; the sweep never activates; retired steps do not hold activation back;
  *   - the tenant role can neither approve (no UPDATE, a pending-only INSERT policy) nor write tenant_account.status.
@@ -64,7 +64,7 @@ import {
   tenantBaaDocumentUploader,
 } from "../src/modules/22-documents/onboarding-baa-document-port";
 import {
-  buildDrizzleOrgMacJurisdictionReader,
+  buildDrizzleOrgMacCredentialReader,
   buildMacFeedConfiguredReader,
 } from "../src/modules/23-billing-medicare/jobs/mac-jurisdictions";
 import { buildMacSecretCipherFromEnv } from "../src/modules/23-billing-medicare/routes/secret-cipher";
@@ -321,7 +321,7 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
   const facts = () => ({
     orgSeed: buildOrgSeedFactsReader(app.db),
     orgAdminCount: buildOrgAdminCountReader(app.db),
-    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacJurisdictionReader(app.db)),
+    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacCredentialReader(app.db)),
     baaDocumentFiled: isTenantBaaDocumentFiled,
   });
   const advancer = (
@@ -712,7 +712,7 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
     const providerEntityId = (
       await admin.query(
         `INSERT INTO provider_entity (organization_id, ccn, legal_name, npi, tax_id_encrypted, fiscal_year_end)
-         VALUES ($1, '999702', 'Alpha Hospice', '1234567885', 'synthetic-ciphertext', '1231')
+         VALUES ($1, '999704', 'Alpha Hospice', '1234567885', 'synthetic-ciphertext', '1231')
          RETURNING id`,
         [ORG_A],
       )
@@ -722,13 +722,6 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
          (organization_id, provider_entity_id, mac_jurisdiction, submitter_id, trading_partner_id,
           client_id, client_secret_cipher, client_secret_dek_version, set_by_membership_id)
        VALUES ($1, $2, 'ngs_j6', 'SUB-ALPHA', 'TP-TEST', 'client-test', 'synthetic-ciphertext', 1, $3)`,
-      [ORG_A, providerEntityId, memberships["admin-a"]],
-    );
-    await admin.query(
-      `INSERT INTO medicare_provider_routing
-         (organization_id, provider_entity_id, mac_jurisdiction, effective_from, provenance,
-          set_by_membership_id, set_reason)
-       VALUES ($1, $2, 'ngs_j6', CURRENT_DATE, 'manual', $3, 'provider_documentation')`,
       [ORG_A, providerEntityId, memberships["admin-a"]],
     );
     await advancer()({ tenantAccountId: T_A, orgId: ORG_A });
@@ -4295,6 +4288,8 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
     const ORG_J = "a7a7a7a7-a7a7-47a7-87a7-a7a7a7a7a708";
     const T_J = "a7a7a7a7-a7a7-47a7-87a7-a7a7a7a7a709";
     const PE_H = "a7a7a7a7-a7a7-47a7-87a7-a7a7a7a7a705";
+    const PE_REFUSED = "a7a7a7a7-a7a7-47a7-87a7-a7a7a7a7a706";
+    const PE_ROLLBACK = "a7a7a7a7-a7a7-47a7-87a7-a7a7a7a7a707";
     let adminH: TenantActor;
     let officerH: TenantActor;
     let adminI: TenantActor;
@@ -4409,8 +4404,10 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
       ({ orgAdmin: adminJ, officer: officerJ } = await readyTenant(ORG_J, T_J, "wiz-j", "j"));
       await admin.query(
         `INSERT INTO provider_entity (id, organization_id, ccn, legal_name, npi, tax_id_encrypted, fiscal_year_end)
-         VALUES ($1,$2,'999701','Hotel Hospice','1234567893','sealed-elsewhere','1231')`,
-        [PE_H, ORG_H],
+         VALUES ($1,$2,'999701','Hotel Hospice','1234567893','sealed-elsewhere','1231'),
+                ($3,$2,'999702','Hotel Hospice Two','1234567901','sealed-elsewhere','1231'),
+                ($4,$2,'999703','Hotel Hospice Three','1234567919','sealed-elsewhere','1231')`,
+        [PE_H, ORG_H, PE_REFUSED, PE_ROLLBACK],
       );
     }, 60_000);
 
@@ -4523,17 +4520,16 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
     });
 
     it("a refused write changes nothing: the attestation stays pending (the void rolls back with the write)", async () => {
-      await admin.query("DELETE FROM mac_submitter_credential WHERE provider_entity_id=$1", [PE_H]);
       await macCredentials().upsertMacCredential(writeActor(adminH, ORG_H), {
         ...MAC_ARGS,
-        providerEntityId: PE_H,
+        providerEntityId: PE_REFUSED,
       });
       await attestPending();
       await expect(
         // the credential row is bound to one MAC jurisdiction: a different one is a 409 before anything is written
         macCredentials().upsertMacCredential(writeActor(adminH, ORG_H), {
           ...MAC_ARGS,
-          providerEntityId: PE_H,
+          providerEntityId: PE_REFUSED,
           macJurisdiction: "ngs_j6",
           expectedVersion: 1,
         }),
@@ -4542,7 +4538,6 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
     });
 
     it("a void-hook failure rolls the MAC credential write back and leaves the attestation pending", async () => {
-      await admin.query("DELETE FROM mac_submitter_credential WHERE provider_entity_id=$1", [PE_H]);
       await attestPending();
       const service = buildDrizzleM23WriteService(app.db, {
         onOnboardingDataChanging: async () => async () => {
@@ -4556,7 +4551,7 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
       await expect(
         service.upsertMacCredential(writeActor(adminH, ORG_H), {
           ...MAC_ARGS,
-          providerEntityId: PE_H,
+          providerEntityId: PE_ROLLBACK,
         }),
       ).rejects.toThrow("synthetic void failure");
 
@@ -4564,7 +4559,7 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
         (
           await admin.query(
             "SELECT count(*)::int AS n FROM mac_submitter_credential WHERE provider_entity_id=$1",
-            [PE_H],
+            [PE_ROLLBACK],
           )
         ).rows[0].n,
       ).toBe(0);

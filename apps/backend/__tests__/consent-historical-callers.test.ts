@@ -11,6 +11,16 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = join(__dirname, "..", "..", "..");
 /** The one module that reads a consent as it was: the visit-note draft's advance directive acknowledgment (M8). */
 const PERMITTED_CALLERS = ["apps/backend/src/modules/08-encounters/drafting/default-ports.ts"];
+/**
+ * Files that use the word as their OWN domain term and never touch a consent: the visit-pairing reconcile's "historical" verdict (a visit
+ * that is completed, cancelled, no-show or rescheduled: history, reported and never changed) and its plan bucket of that name (CW-PI-04).
+ * Named one by one, not matched by a pattern, so a consent call anywhere else still fails the scan; the test below keeps each file free
+ * of a consent and fails if one stops using the word (the entry must then leave this list).
+ */
+const UNRELATED_USES = [
+  "apps/backend/src/modules/17-scheduling/visit-pairing-reconcile.ts",
+  "packages/scheduling/src/pairing.ts",
+];
 /** Where the flag is defined and honoured (the evaluator and its contract), not a caller. */
 const DEFINITION = "packages/consent/src/seams/consent-evaluator.ts";
 /** The generated typed client holds the evaluator-free API schema, whose words are not callers. */
@@ -53,7 +63,7 @@ function filesPassingHistorical(): string[] {
   for (const root of roots) {
     for (const file of sourceFilesUnder(root)) {
       const rel = relative(REPO_ROOT, file);
-      if (rel === DEFINITION || rel === GENERATED_CLIENT) continue;
+      if (rel === DEFINITION || rel === GENERATED_CLIENT || UNRELATED_USES.includes(rel)) continue;
       if (mentionsHistoricalFlag(withoutComments(readFileSync(file, "utf8")))) found.push(rel);
     }
   }
@@ -64,6 +74,17 @@ describe("the consent evaluator's `historical` flag", () => {
   it("is passed by the visit-note draft's advance directive read and by no other source file", () => {
     expect(filesPassingHistorical()).toEqual(PERMITTED_CALLERS);
   });
+
+  it.each(UNRELATED_USES)(
+    "%s uses the word for its own domain term: it still does, and it has no consent in it",
+    (rel) => {
+      const code = withoutComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
+      expect(mentionsHistoricalFlag(code), "no longer uses the word: remove it from the list").toBe(
+        true,
+      );
+      expect(code).not.toMatch(/consent/i);
+    },
+  );
 
   it.each([
     ["a literal", "evaluate({ historical: true })"],

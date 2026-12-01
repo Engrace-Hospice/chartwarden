@@ -18,7 +18,7 @@ fail() {
 deploy_dir=$(pwd)
 [ -f .env.production ] || fail "$deploy_dir/.env.production does not exist; the host was not cut over (Step C)"
 # Reads a value like Compose does: last assignment wins, CR / surrounding quotes / inline " #" comment stripped.
-env_get() { sed -n "s/^$1=//p" .env.production | tail -n 1 | tr -d '\r' | sed -e 's/^"\([^"]*\)".*$/\1/' -e "s/^'\([^']*\)'.*\$/\1/" -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//'; }
+env_get() { sed -n "s/^$1=//p" "${2:-.env.production}" | tail -n 1 | tr -d '\r' | sed -e 's/^"\([^"]*\)".*$/\1/' -e "s/^'\([^']*\)'.*\$/\1/" -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//'; }
 # An exported variable wins over .env.production, exactly as for compose interpolation.
 resolve() { v=$(eval "printf '%s' \"\${$1:-}\""); [ -n "$v" ] || v=$(env_get "$1"); printf '%s' "$v"; }
 # True only for a NON-EMPTY value (exported variable or .env.production).
@@ -115,6 +115,43 @@ case "$(resolve OBJECT_STORE_REQUIRE_SSE | tr 'A-Z' 'a-z')" in
     ;;
 esac
 
+# CW-MON-01 — the audit.archive job runs on its own login (DATABASE_AUDIT_ARCHIVE_URL, which compose builds from
+# CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD; migration 1582). With the archive on (AUDIT_ARCHIVE_BUCKET set, read like the job reads it: trimmed)
+# and no usable password, the worker only warns at boot and the monthly job fails at 03:30 UTC on the 2nd: refuse here instead.
+# The password is optional while the bucket is unset, but one that is present must be usable whatever the bucket says: the provision
+# step (scripts/db/provision-runtime-roles.ts) refuses a short, URL-unsafe or placeholder one on every deploy. The rule is the
+# provisioner's (at least 16 characters; letters, digits and . _ ~ - because compose splices it into a URL unencoded; not REPLACE_*).
+# Where the password is read: compose.yml delivers it to `provision` and `worker` from the optional .audit-archive.env (next to
+# .env.production in the deploy dir), listed AFTER .env.production, so a line for the variable there wins even when empty. This check reads
+# the same way: the key present in .audit-archive.env decides; otherwise the legacy location, an exported variable or .env.production
+# (still honoured, and the advisory in step 7 warns about it). A file the deploy user cannot read is refused, never read as "absent".
+# The message names the variable and the file and never prints the value.
+archive_env_file=.audit-archive.env
+audit_archive_bucket=$(resolve AUDIT_ARCHIVE_BUCKET | tr -d '[:space:]')
+if [ -e "$archive_env_file" ] && [ ! -r "$archive_env_file" ]; then
+  fail "$deploy_dir/$archive_env_file exists but the deploy user cannot read it (it holds CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD; mode 0600, owned by the deploy user)"
+fi
+if [ -f "$archive_env_file" ] && grep -q '^CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=' "$archive_env_file"; then
+  audit_archive_source=$archive_env_file
+  audit_archive_where="its line in $archive_env_file is empty, and that line overrides .env.production"
+  audit_archive_password=$(env_get CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD "$archive_env_file")
+else
+  audit_archive_source=".env.production (legacy location)"
+  audit_archive_where="in $archive_env_file or .env.production"
+  audit_archive_password=$(resolve CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD)
+fi
+if [ -n "$audit_archive_bucket" ] && [ -z "$audit_archive_password" ]; then
+  fail "AUDIT_ARCHIVE_BUCKET is set but CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is not ($audit_archive_where): the audit.archive job has no login and would fail at its next run. Put the password in $deploy_dir/$archive_env_file, mode 0600 (openssl rand -hex 24) before deploying (docs/runbooks/security-alert-review.md, section 7)"
+fi
+if [ -n "$audit_archive_password" ]; then
+  # An explicit character list, not ranges: a range follows the locale's collation order in some shells.
+  case "$audit_archive_password" in
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~-]*) fail "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD (from $audit_archive_source) is not URL-safe: use only letters, digits and . _ ~ - (openssl rand -hex 24 does)" ;;
+    REPLACE_*) fail "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD (from $audit_archive_source) is still the example placeholder: set a real secret (openssl rand -hex 24)" ;;
+  esac
+  [ "${#audit_archive_password}" -ge 16 ] || fail "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD (from $audit_archive_source) must be at least 16 characters; it has ${#audit_archive_password}"
+fi
+
 # 3. Compose project: a differently named project already holds postgres, so 'up' would start a second stack.
 if [ -n "$pg_projects" ] && ! printf '%s\n' "$pg_projects" | grep -qx "$project"; then
   fail "compose project '$project' has no postgres container but these projects do: $(echo $pg_projects). Set CHARTWARDEN_COMPOSE_PROJECT or finish the cutover"
@@ -148,5 +185,15 @@ if [ -r /proc/meminfo ]; then
     echo "preflight WARNING: only $((mem_avail_kb / 1024)) MiB of memory is available; a deploy may trigger OOM kills" >&2
   fi
 fi
+
+# 7. Advisory only (CW-MON-01 follow-up 2): the audit-archive password belongs in .audit-archive.env, which only provision and worker
+#    load. Left in .env.production it still works, but it reaches seven containers (the api included), which is what the split removes.
+#    DATABASE_AUDIT_ARCHIVE_URL is the same credential as a URL, and the worker prefers it to the password, so a stale one there would
+#    keep the old password after a rotation in .audit-archive.env. Never fails and never prints a value.
+for archive_var in CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD DATABASE_AUDIT_ARCHIVE_URL; do
+  if [ -n "$(env_get "$archive_var")" ]; then
+    echo "preflight WARNING: $archive_var is set in .env.production, which compose loads into seven containers; remove it and keep CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD in .audit-archive.env (provision and worker only; docs/runbooks/security-alert-review.md section 7)" >&2
+  fi
+done
 
 echo "preflight ok (dir=$deploy_dir project=$project volume=$pg_volume db=$db_name existing_stack=$existing_stack)"

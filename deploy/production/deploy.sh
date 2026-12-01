@@ -513,6 +513,32 @@ else
   fi
 fi
 
+# The backup sidecar's image (compose.backup.yml, CHARTWARDEN_BACKUP_IMAGE) is neither pulled nor rolled by deploy.sh, but a
+# deploy still refuses a host whose backup overlay would run an image nobody signed (#993). It is verified against
+# backup-image.yml's own identity, trusted for THIS image only: the identity is fixed (like the Rust one), so neither the
+# CHARTWARDEN_COSIGN_IDENTITY opt-in nor CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED applies to it. preflight.sh has already required
+# tag@sha256, so the digest cosign verified must equal the pinned one; .env.production is not rewritten. Only with the overlay
+# configured: a copied .env.production.example carries a placeholder there that nothing consumes.
+backup_cosign_identity=https://github.com/Engrace-Hospice/chartwarden/.github/workflows/backup-image.yml@refs/heads/main
+if [ "$backup_overlay_configured" -eq 1 ]; then
+  backup_image=${CHARTWARDEN_BACKUP_IMAGE:-$(sed -n 's/^CHARTWARDEN_BACKUP_IMAGE=//p' .env.production | tail -n 1 | tr -d '\r' | sed -e 's/^"\([^"]*\)".*$/\1/' -e "s/^'\([^']*\)'.*\$/\1/" -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//')}
+  if ! command -v cosign >/dev/null 2>&1; then
+    echo "cosign is not installed, so CHARTWARDEN_BACKUP_IMAGE cannot be verified (CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED does not apply to it)." >&2
+    restore_previous_release; exit 1
+  fi
+  # Self-contained: only the published repository's tag@sha256 form ever reaches cosign (preflight.sh checks it too).
+  case "$backup_image" in
+    ghcr.io/engrace-hospice/chartwarden-backup:*@sha256:*) backup_digest=$(verify_image_digest "$backup_image" "$backup_cosign_identity") ;;
+    *) backup_digest= ;;
+  esac
+  if [ "$backup_digest" != "sha256:${backup_image##*@sha256:}" ]; then
+    echo "signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE=$backup_image" >&2
+    echo "expected identity: $backup_cosign_identity, and the verified digest must be the pinned one (verified: ${backup_digest:-none})" >&2
+    restore_previous_release; exit 1
+  fi
+  echo "verified $backup_image -> $backup_digest"
+fi
+
 # Make the new release configuration visible only after its image references have been validated.
 mv "$next_file" .env.production
 
@@ -630,7 +656,7 @@ else
       echo "!! DEPLOY HELD BEFORE ANY SCHEMA CHANGE: a pending migration is not proven expand-compatible."
       echo "!! Nothing was applied and the running release is untouched. Drain whatever the migration's header and"
       echo "!! runbook name (docs/runbooks/: 1508 m25-835-deployment.md, 1512-1513 m23-sia-revisions-deployment.md,"
-      echo "!! 1546 object-key-column-rename-deployment.md, 1566 security-alert-review.md section 7), then apply it by hand with the NEW release's"
+      echo "!! 1546 object-key-column-rename-deployment.md, 1566 and 1582 security-alert-review.md section 7), then apply it by hand with the NEW release's"
       echo "!! image (this script is about to put .env.production back on the previous one) and WITHOUT --hold-contract:"
       echo "!!   cd $deploy_dir && CHARTWARDEN_IMAGE='$backend_ref' docker compose --env-file .env.production -f compose.yml \\"
       echo "!!     run --rm --no-deps migrate bun run scripts/db/migrate.ts --strict --schema-only"

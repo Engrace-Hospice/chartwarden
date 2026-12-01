@@ -10,8 +10,9 @@
 import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
 import { withOrgContext, withOrgContextFromRequest } from "@chartwarden/tenancy";
-import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import {
+  BreakGlassCapReachedError,
   BreakGlassCosignError,
   BreakGlassRevokeError,
   type BreakGlassStatus,
@@ -19,6 +20,7 @@ import {
   type BreakGlassView,
   type M3OutboxPublisher,
 } from "./authz-ports";
+import { BREAK_GLASS_INVOKE_WINDOW_MS } from "./break-glass-policy";
 
 const COLUMNS = {
   id: schema.breakGlassEvents.id,
@@ -67,6 +69,29 @@ export function createDbBreakGlassStore(db: DbClient, outbox?: M3OutboxPublisher
         db,
         { organizationId: input.organizationId, userId: input.actorUserId },
         async (tx) => {
+          // CW-AC-03 — the per-user daily cap. The count and the insert share this transaction and a per-actor
+          // advisory lock, so two concurrent invokes serialize here: the second one counts the first's row (the
+          // lock is held to commit) and cannot take the last slot too. Every status counts, so a revoked or expired
+          // grant does not hand the quota back. The window is measured on the DATABASE clock, the one that stamps
+          // `started_at`, so app/database skew cannot shift it; the organization predicate is explicit beside RLS.
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtextextended(${`m3-break-glass-cap:${input.organizationId}:${input.actorUserId}`}, 0))`,
+          );
+          const [{ used }] = (await tx
+            .select({ used: count() })
+            .from(schema.breakGlassEvents)
+            .where(
+              and(
+                eq(schema.breakGlassEvents.organizationId, input.organizationId),
+                eq(schema.breakGlassEvents.actorUserId, input.actorUserId),
+                gt(
+                  schema.breakGlassEvents.startedAt,
+                  sql`now() - ${BREAK_GLASS_INVOKE_WINDOW_MS / 1000} * interval '1 second'`,
+                ),
+              ),
+            )) as [{ used: number }];
+          if (used >= input.dailyInvokeCap)
+            throw new BreakGlassCapReachedError(input.dailyInvokeCap, used);
           const expiresAt = new Date(Date.now() + input.ttlSeconds * 1000);
           const inserted = (await tx
             .insert(schema.breakGlassEvents)
