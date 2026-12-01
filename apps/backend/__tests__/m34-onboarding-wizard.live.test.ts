@@ -64,7 +64,7 @@ import {
   tenantBaaDocumentUploader,
 } from "../src/modules/22-documents/onboarding-baa-document-port";
 import {
-  buildDrizzleOrgMacCredentialReader,
+  buildDrizzleOrgMacJurisdictionReader,
   buildMacFeedConfiguredReader,
 } from "../src/modules/23-billing-medicare/jobs/mac-jurisdictions";
 import { buildMacSecretCipherFromEnv } from "../src/modules/23-billing-medicare/routes/secret-cipher";
@@ -321,7 +321,7 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
   const facts = () => ({
     orgSeed: buildOrgSeedFactsReader(app.db),
     orgAdminCount: buildOrgAdminCountReader(app.db),
-    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacCredentialReader(app.db)),
+    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacJurisdictionReader(app.db)),
     baaDocumentFiled: isTenantBaaDocumentFiled,
   });
   const advancer = (
@@ -722,6 +722,13 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
          (organization_id, provider_entity_id, mac_jurisdiction, submitter_id, trading_partner_id,
           client_id, client_secret_cipher, client_secret_dek_version, set_by_membership_id)
        VALUES ($1, $2, 'ngs_j6', 'SUB-ALPHA', 'TP-TEST', 'client-test', 'synthetic-ciphertext', 1, $3)`,
+      [ORG_A, providerEntityId, memberships["admin-a"]],
+    );
+    await admin.query(
+      `INSERT INTO medicare_provider_routing
+         (organization_id, provider_entity_id, mac_jurisdiction, effective_from, provenance,
+          set_by_membership_id, set_reason)
+       VALUES ($1, $2, 'ngs_j6', CURRENT_DATE, 'manual', $3, 'provider_documentation')`,
       [ORG_A, providerEntityId, memberships["admin-a"]],
     );
     await advancer()({ tenantAccountId: T_A, orgId: ORG_A });
