@@ -1,7 +1,7 @@
 // M36 WP 3.10: the dialog sends the typed text verbatim, shows the fixed notices, reuses one key pair per open, and maps refusals.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { type Mock, describe, expect, it, vi } from "vitest";
 import { MedicationQuestionDialog } from "./medication-question-dialog";
 import {
   ASK_PATH,
@@ -22,11 +22,7 @@ import {
 import type { EnabledOptions } from "./use-medication-question-options";
 
 const OPTIONS = optionsAnswer().data as unknown as EnabledOptions;
-const open = (
-  options: EnabledOptions = OPTIONS,
-  post?: ReturnType<typeof vi.fn>,
-  get?: (p: string) => unknown,
-) => {
+const open = (options: EnabledOptions = OPTIONS, post?: Mock, get?: (p: string) => unknown) => {
   const onSent = vi.fn();
   const onClose = vi.fn();
   const mounted = mountWithClient(
