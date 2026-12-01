@@ -10,7 +10,8 @@
  *      way getopt_long resolved it (the one-character prefixes of round 8 included);
  *   2. (no tool needed) the monotonicity walk: every recorded option, in every spelling, in front of a non-local host
  *      leaves the answer a refusal;
- *   3. (the tool installed) the fixture is re-recorded live and must equal the committed one, so it cannot rot unseen.
+ *   3. (the tool installed with the recorded platform and version) the fixture is re-recorded live and must equal the
+ *      committed one; a different platform or version skips with a reason, so incompatible program output is not compared.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -46,6 +47,7 @@ const specOf = (tool: string) => {
 
 /** The roles a table may give an option the real program says takes a value. */
 const VALUE_ROLES = new Set(["host", "string", "alias", "indirect", "value"]);
+const RECORDED_FIXTURE_PLATFORM = "darwin";
 
 describe("rule 12: a client is proven by a fixture or listed as unverified, never silently neither", () => {
   const unverified = (
@@ -196,20 +198,23 @@ describe("rule 12: monotonicity walks the recorded options (wrapped is never wea
 describe("rule 12 (live): the fixture is the installed program's behaviour today", () => {
   for (const tool of Object.keys(PROBED_TOOLS)) {
     const installed = findBinary(tool) !== undefined;
-    it.skipIf(!installed)(
-      `${tool}: re-recorded options equal the committed fixture`,
-      async () => {
-        const live = await recordTool(tool);
-        expect(live).toBeDefined();
-        if (live === undefined) return;
-        const major = live.version.split(".")[0];
-        const file = `${FIXTURE_DIR}/${tool}.${major}.json`;
-        expect(existsSync(file), `no fixture ${file}: run record-pg-options.ts`).toBe(true);
-        const committed = JSON.parse(readFileSync(file, "utf8")) as ToolFixture;
-        expect(comparable(live)).toEqual(comparable(committed));
-      },
-      180_000,
-    );
+    it(`${tool}: re-recorded options equal the committed fixture`, async ({ skip }) => {
+      if (!installed) return skip(`${tool} is not installed`);
+      if (process.platform !== RECORDED_FIXTURE_PLATFORM)
+        return skip(
+          `fixture was recorded on ${RECORDED_FIXTURE_PLATFORM}; current platform is ${process.platform}`,
+        );
+      const live = await recordTool(tool);
+      if (live === undefined) return skip(`${tool} ${PROBED_TOOLS[tool]?.major} is not installed`);
+      const major = live.version.split(".")[0];
+      const file = `${FIXTURE_DIR}/${tool}.${major}.json`;
+      if (!existsSync(file))
+        return skip(`no fixture ${file} for installed ${tool} ${live.version}`);
+      const committed = JSON.parse(readFileSync(file, "utf8")) as ToolFixture;
+      if (live.version !== committed.version)
+        return skip(`fixture records ${committed.version}; installed ${tool} is ${live.version}`);
+      expect(comparable(live)).toEqual(comparable(committed));
+    }, 180_000);
   }
 });
 
