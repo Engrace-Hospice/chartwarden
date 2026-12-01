@@ -103,11 +103,7 @@ export interface IdempotencyStore {
    * Remove a completed response body for an already-completed operation whose route must not replay
    * sensitive response data. The request fingerprint limits scrubbing to the same operation.
    */
-  redactCompletedResponse?(
-    organizationId: string,
-    key: string,
-    requestHash: string,
-  ): Promise<void>;
+  redactCompletedResponse?(organizationId: string, key: string, requestHash: string): Promise<void>;
   /**
    * Drops the caller's own still-`pending` claim so the SAME key can run again. For a failure that must not be
    * replayed because NOTHING of the request committed (a deadlock/serialization 409, a 5xx that followed no durable write; the
@@ -162,7 +158,10 @@ export const IDEMPOTENCY_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
  * with this key and to read the resource to find out. The row is never reclaimed, released or re-run by this path.
  */
 export class IdempotencyKeyStuckError extends ChartWardenError {
-  constructor(readonly key: string, message?: string) {
+  constructor(
+    readonly key: string,
+    message?: string,
+  ) {
     super(
       "IDEMPOTENCY_KEY_STUCK",
       message ??

@@ -125,7 +125,10 @@ describe("the Idempotency-Key fingerprint is keyed", () => {
       expect(plain).toMatch(/^[0-9a-f]{64}$/);
       const claimId = await inner.putPending(ORG, "k-1", plain);
       expect(claimId).toBeTruthy();
-      await inner.complete(ORG, "k-1", claimId!, { status: "201", body: { run: "before-the-deploy" } });
+      await inner.complete(ORG, "k-1", claimId!, {
+        status: "201",
+        body: { run: "before-the-deploy" },
+      });
       await build(inner);
     }
 

@@ -181,7 +181,11 @@ describe.skipIf(!DB_URL)("GAP-007 idempotency claim — LIVE Postgres", () => {
     });
 
     it("a stale generation cannot complete or release a newer claim with the same hash", async () => {
-      const oldClaim = (await store.putPending(ORG_A, "same-generation-hash", "same-hash")) as string;
+      const oldClaim = (await store.putPending(
+        ORG_A,
+        "same-generation-hash",
+        "same-hash",
+      )) as string;
       await store.complete(ORG_A, "same-generation-hash", oldClaim, {
         status: "201",
         body: { generation: 1 },
@@ -496,7 +500,8 @@ describe.skipIf(!DB_URL)("GAP-007 idempotency claim — LIVE Postgres", () => {
         secondOutcome: secondOutcome.kind,
         firstStatus: firstResponse.statusCode,
         secondStatus: secondResponse.statusCode,
-        secondError: secondResponse.statusCode === 409 ? secondResponse.json().error.code : undefined,
+        secondError:
+          secondResponse.statusCode === 409 ? secondResponse.json().error.code : undefined,
         handlerRuns: runs,
         businessRowsWritten: (await probeRows()) - before,
       }).toEqual({

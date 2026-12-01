@@ -42,7 +42,8 @@ function memoryStore(seed?: IdempotencyRecord): IdempotencyStore {
         rec = { state: "complete", requestHash: rec.requestHash, response };
     },
     release: async (_o, _k, owner, requestHash) => {
-      if (rec?.state === "pending" && owner === claimId && rec.requestHash === requestHash) rec = null;
+      if (rec?.state === "pending" && owner === claimId && rec.requestHash === requestHash)
+        rec = null;
     },
   };
 }
