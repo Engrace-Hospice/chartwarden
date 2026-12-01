@@ -246,6 +246,11 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         ABAC_TELEHEALTH_CONSENT("telehealth.join_patient_or_caregiver"),
         IDEMPOTENT,
       ],
+      // Keep the shared claim fence, but never persist or replay participant bearer credentials.
+      config: {
+        idempotencyReplayMode: "conflict",
+        idempotencyRetainAfterHandlerStart: true,
+      },
     },
     joinHandler("patient"),
   );
@@ -273,6 +278,11 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         staffJoinScope,
         IDEMPOTENT,
       ],
+      // Keep the shared claim fence, but never persist or replay participant bearer credentials.
+      config: {
+        idempotencyReplayMode: "conflict",
+        idempotencyRetainAfterHandlerStart: true,
+      },
     },
     joinHandler("clinician"),
   );

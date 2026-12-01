@@ -40,7 +40,7 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import type { IdempotencyRecord, IdempotencyStore, IdempotentResponse } from "@chartwarden/shared";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 
 /** How long a cached response stays replayable (§3.10). */
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -155,6 +155,26 @@ export function createDbIdempotencyStore(db: DbClient): IdempotencyStore {
               eq(T.key, key),
               eq(T.id, claimId),
               eq(T.state, "pending"),
+            ),
+          );
+      });
+    },
+
+    async redactCompletedResponse(organizationId, key, requestHash): Promise<void> {
+      await scoped(organizationId, async (tx) => {
+        // This is a scrub, not a claim completion: only the same fingerprint's still-live completed
+        // operation is eligible. Different request material and in-flight rows are untouched; if an
+        // expired row was reclaimed with this same fingerprint, its response is also non-replayable.
+        await tx
+          .update(T)
+          .set({ responseStatus: "409", responseBody: null })
+          .where(
+            and(
+              eq(T.organizationId, organizationId),
+              eq(T.key, key),
+              eq(T.requestHash, requestHash),
+              eq(T.state, "complete"),
+              gt(T.expiresAt, sql`now()`),
             ),
           );
       });
