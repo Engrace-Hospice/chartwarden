@@ -99,8 +99,12 @@ interface Trust {
 
 interface Run {
   readonly args: readonly string[];
-  /** Enable the backup overlay: compose.backup.yml, its secret file and the scoped reader key (what deploy.sh looks for). */
-  readonly backupOverlay?: boolean;
+  /**
+   * The backup overlay as deploy.sh sees it. `key`: compose.backup.yml + secret file + the scoped reader key; `legacy-key`:
+   * the same with the pre-rename variable name; `file-only`: compose.backup.yml is present (deploy.yml ships it to every
+   * host) but no reader key is configured, so the overlay is off.
+   */
+  readonly backupOverlay?: "key" | "legacy-key" | "file-only";
   /** Which identity cosign should accept for which image. Absent = nobody signed it. */
   readonly trust?: Trust;
   readonly env?: Record<string, string>;
@@ -140,9 +144,12 @@ function run(r: Run): Outcome {
   mkdirSync(join(dir, "object-store")); // deploy.sh refuses to run without the uploaded object-store configs
   writeFileSync(join(dir, "object-store", "audit.json"), "{}\n");
   writeFileSync(join(dir, "object-store", "fluent-bit.yaml"), "service: {}\n");
-  const overlayEnv = r.backupOverlay
-    ? ["BACKUP_SOURCE_OBJECT_STORE_ACCESS_KEY=synthetic-reader"]
-    : [];
+  const readerKey =
+    r.backupOverlay === "legacy-key"
+      ? "BACKUP_SOURCE_MINIO_ACCESS_KEY"
+      : "BACKUP_SOURCE_OBJECT_STORE_ACCESS_KEY";
+  const overlayEnv =
+    r.backupOverlay && r.backupOverlay !== "file-only" ? [`${readerKey}=synthetic-reader`] : [];
   if (r.backupOverlay) {
     writeFileSync(join(dir, "compose.backup.yml"), "services: {}\n");
     mkdirSync(join(dir, "secrets"));
@@ -311,12 +318,17 @@ describe("deploy.sh: backup image verification (#993)", () => {
   const SIGNED: Trust = { ...ALL_SIGNED, backup: BACKUP_ID };
   const backupVerifies = (o: Outcome) =>
     o.verifies.filter(([ref]) => ref.includes("chartwarden-backup"));
-  const base = { args: [BACKEND, WEB], backupOverlay: true, envFile: [PIN_LINE] } as const;
+  const base = { args: [BACKEND, WEB], backupOverlay: "key", envFile: [PIN_LINE] } as const;
+  const pulled = (o: Outcome) =>
+    o.calls.filter((c) => c.startsWith("docker") && /\bpull\b/.test(c));
 
   it("verifies the pinned image under backup-image.yml's identity, trusted for that image only, and leaves the pin alone", () => {
     const o = run({ ...base, trust: SIGNED });
     expect(o.code, o.out).toBe(0);
     expect(backupVerifies(o)).toEqual([[PIN, BACKUP_ID]]);
+    const call = o.calls.find((c) => c.startsWith(`cosign verify ${PIN} `)) ?? "";
+    expect(call).toContain("--certificate-oidc-issuer https://token.actions.githubusercontent.com");
+    expect(call).toContain("--certificate-github-workflow-repository Engrace-Hospice/chartwarden");
     for (const [ref, id] of o.verifies) {
       if (!ref.includes("chartwarden-backup")) expect(id, ref).toBe(UPSTREAM_ID);
     }
@@ -335,6 +347,8 @@ describe("deploy.sh: backup image verification (#993)", () => {
     expect(o.out).toContain("deploy failed; restoring the previous image references");
     expect(o.envFile).toContain(`CHARTWARDEN_IMAGE=${OLD_BACKEND}`);
     expect(envLine(o, "CHARTWARDEN_BACKUP_IMAGE")).toBe(PIN_LINE);
+    // Before anything is pulled: a refusal here must not have reached `docker compose pull`.
+    expect(pulled(o)).toHaveLength(0);
   });
 
   it("refuses an image signed only by the release workflow's identity", () => {
@@ -355,6 +369,7 @@ describe("deploy.sh: backup image verification (#993)", () => {
     const o = run({ ...base, envFile: [`CHARTWARDEN_BACKUP_IMAGE=${other}`], trust: SIGNED });
     expect(o.code, o.out).toBe(1);
     expect(o.out).toContain(`verified: sha256:${"e".repeat(64)}`);
+    expect(pulled(o)).toHaveLength(0);
   });
 
   it("refuses an empty value while the overlay is configured", () => {
@@ -395,11 +410,64 @@ describe("deploy.sh: backup image verification (#993)", () => {
     expect(o.out).toContain("CHARTWARDEN_BACKUP_IMAGE cannot be verified");
   });
 
+  const PLACEHOLDER =
+    "CHARTWARDEN_BACKUP_IMAGE=ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-PUBLISHED_COMMIT@sha256:PUBLISHED_DIGEST_REQUIRED";
+
   it("ignores the variable when the overlay is not configured (the example file's placeholder)", () => {
-    const placeholder = `CHARTWARDEN_BACKUP_IMAGE=ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-PUBLISHED_COMMIT@sha256:PUBLISHED_DIGEST_REQUIRED`;
-    const o = run({ args: [BACKEND, WEB], envFile: [placeholder], trust: ALL_SIGNED });
+    const o = run({ args: [BACKEND, WEB], envFile: [PLACEHOLDER], trust: ALL_SIGNED });
     expect(o.code, o.out).toBe(0);
     expect(backupVerifies(o)).toHaveLength(0);
+  });
+
+  it("gates on the reader key, not on compose.backup.yml, which deploy.yml ships to every host", () => {
+    const o = run({
+      args: [BACKEND, WEB],
+      backupOverlay: "file-only",
+      envFile: [PLACEHOLDER],
+      trust: ALL_SIGNED,
+    });
+    expect(o.code, o.out).toBe(0);
+    expect(backupVerifies(o)).toHaveLength(0);
+  });
+
+  it("the pre-rename reader key enables the check too", () => {
+    const legacy = {
+      args: [BACKEND, WEB],
+      backupOverlay: "legacy-key",
+      envFile: [PIN_LINE],
+    } as const;
+    const signed = run({ ...legacy, trust: SIGNED });
+    expect(signed.code, signed.out).toBe(0);
+    expect(backupVerifies(signed)).toEqual([[PIN, BACKUP_ID]]);
+    const unsigned = run({ ...legacy, trust: ALL_SIGNED });
+    expect(unsigned.code, unsigned.out).toBe(1);
+  });
+
+  it("hands cosign only the published repository's tag@sha256 form", () => {
+    const digest = `@sha256:${"e".repeat(64)}`;
+    for (const bad of [
+      "-x",
+      "chartwarden-backup:local",
+      "ghcr.io/engrace-hospice/chartwarden-backup:latest",
+      `ghcr.io/other/chartwarden-backup:18-tools-sha-${"1".repeat(40)}${digest}`,
+    ]) {
+      const o = run({ ...base, envFile: [`CHARTWARDEN_BACKUP_IMAGE=${bad}`], trust: SIGNED });
+      expect(o.code, `${bad}\n${o.out}`).toBe(1);
+      expect(backupVerifies(o), bad).toHaveLength(0);
+      expect(
+        o.calls.filter((c) => c.startsWith(`cosign verify ${bad} `)),
+        bad,
+      ).toHaveLength(0);
+      expect(pulled(o), bad).toHaveLength(0);
+    }
+  });
+
+  it("checks against the identity backup-image.yml really signs under", () => {
+    const workflow = readFileSync(join(REPO, ".github/workflows/backup-image.yml"), "utf8");
+    expect(BACKUP_ID.endsWith("/.github/workflows/backup-image.yml@refs/heads/main")).toBe(true);
+    expect(workflow).toContain('/.github/workflows/backup-image.yml@${GITHUB_REF}"');
+    expect(workflow).toContain("github.ref == 'refs/heads/main'");
+    expect(readFileSync(DEPLOY, "utf8")).toContain(`backup_cosign_identity=${BACKUP_ID}`);
   });
 });
 

@@ -401,38 +401,53 @@ toolchain without publishing or moving the production pin.
    summary line and the cosign output as the change record.
 
 `deploy.sh` re-checks the signature on every deploy while the overlay is configured (a reader key in `.env.production` and
-`compose.backup.yml` beside it): `cosign verify` of the pinned reference against the fixed identity above, the verified
-digest must equal the pinned one, nothing is pulled or rewritten. A missing `cosign`, an unsigned or foreign-signed image or
-an empty value stops the deploy before anything is pulled and restores the previous release. Neither
-`CHARTWARDEN_COSIGN_IDENTITY` nor `CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED` reaches this check. `preflight.sh` checks only the
-shape (`ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-*@sha256:<64 hex>`).
+`compose.backup.yml` beside it): `cosign verify` of the pinned reference against the fixed identity above (the OIDC issuer
+follows `CHARTWARDEN_COSIGN_ISSUER`, as for the app images), the verified digest must equal the pinned one, nothing is
+pulled or rewritten. A missing `cosign`, an unsigned or foreign-signed image or an empty or malformed value stops the
+deploy before anything is pulled and restores the previous release. Neither `CHARTWARDEN_COSIGN_IDENTITY` nor
+`CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED` reaches this check. `preflight.sh` checks the shape too
+(`ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-*@sha256:<64 hex>`).
+
+**Rollout order.** `main` deploys on merge. The host's `.env.production` must already hold the signed, digest-pinned value
+(steps 1-3 above) and `cosign` must be installed on the host before the change that adds this check reaches `main`.
+Otherwise that deploy stops at signature verification, leaves the running containers alone, and every later deploy stops
+the same way until the pin is fixed. The same stop applies while Sigstore or GHCR cannot be reached from the host, and no
+opt-out exists for this image.
 
 **DR rebuild on a fresh host.** With the digest recorded, `dc pull postgres backup` needs only `ghcr.io` (the package is
-private: `docker login ghcr.io` with a read-only package credential the owner issues) plus the public Sigstore endpoints
+private: `docker login ghcr.io` with a read-only package credential the owner issues; record its holder and rotation in
+the secret inventory, OPS runbook §8.1) plus the public Sigstore endpoints
 `cosign verify` uses; it no longer needs cgr.dev, github.com or the Go module proxy to build the image. That covers the
 backup image only. The rest of the stack still pulls `valkey`, `seaweedfs` and `fluent-bit` from Docker Hub, and
 `restore.sh`'s object-store stand-in (`RESTORE_OBJECT_STORE_IMAGE`) from cgr.dev, so a DR host with only GHCR reachable is
 not yet proven.
 
 **Interim copy in the DR kit (until a DR host has pulled from GHCR once).** Keep a tarball of the image the host runs, so a
-restore does not depend on the registry being up. The image holds code only (no `.env`, no secrets, no data). Not yet
-rehearsed on a second host: the owner proves the `docker load` side once, in a restore drill.
+restore does not depend on the registry being up. The image holds code only (no `.env`, no secrets, no data). None exists
+yet, the DR kit has no recorded location or holder (the owner names both), and the `docker load` side is not rehearsed on a
+second host: the owner proves it once, in a restore drill.
 
 ```sh
 cd /opt/chartwarden
 img=$(sed -n 's/^CHARTWARDEN_BACKUP_IMAGE=//p' .env.production | tail -n 1)
+cosign verify "$img" --certificate-identity https://github.com/Engrace-Hospice/chartwarden/.github/workflows/backup-image.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > chartwarden-backup.cosign.json || exit 1   # nothing is saved from an unverified image
 id=$(docker image inspect --format '{{.Id}}' "$img")        # the image ID: what a load must reproduce
 docker tag "$img" "chartwarden-backup:dr-${id#sha256:}"      # a tag survives save/load; a tag@digest reference may not
 docker save -o chartwarden-backup.tar "chartwarden-backup:dr-${id#sha256:}"
 printf '%s\n' "$id" > chartwarden-backup.imageid
 sha256sum chartwarden-backup.tar > chartwarden-backup.tar.sha256
-# Store the three files with the DR kit, off the production host. Repeat when CHARTWARDEN_BACKUP_IMAGE changes.
+# Store the four files with the DR kit, off the production host. Repeat when CHARTWARDEN_BACKUP_IMAGE changes.
 ```
 
-On the DR host, when GHCR is unreachable: `sha256sum -c chartwarden-backup.tar.sha256`, `docker load -i chartwarden-backup.tar`,
-check `docker image inspect --format '{{.Id}}' chartwarden-backup:dr-<id>` equals the stored `.imageid`, then
-`BACKUP_IMAGE=chartwarden-backup:dr-<id> ./backup/restore.sh latest` (`restore.sh` takes the image from `BACKUP_IMAGE`). This
-is a stopgap for restore only: a host running the overlay still pins the signed `CHARTWARDEN_BACKUP_IMAGE`.
+Also put the image ID and the tar's SHA-256 in the change record for that digest, not only beside the tarball, so they have
+a second home. On the DR host, when GHCR is unreachable: `sha256sum -c chartwarden-backup.tar.sha256`, `docker load -i
+chartwarden-backup.tar`, check `docker image inspect --format '{{.Id}}' chartwarden-backup:dr-<id>` equals the stored
+`.imageid` and the change record, then `BACKUP_IMAGE=chartwarden-backup:dr-<id> ./backup/restore.sh latest`. This is a
+stopgap for restore only: a host running the overlay still pins the signed `CHARTWARDEN_BACKUP_IMAGE`. `restore.sh` runs
+whichever image `BACKUP_IMAGE` names and checks no signature, and the tarball carries none: where GHCR and Sigstore are
+reachable, run `cosign verify` on the pinned reference first; otherwise the stored checksum and image ID are the only
+evidence the loaded image is the one that was verified.
 
 The off-site bucket must have Object Lock with a COMPLIANCE default retention of >= 100 days (every snapshot checks
 it), a lifecycle longer than the lock, and three keys with the policies in `backup/offsite-policies/` (WAL-only key

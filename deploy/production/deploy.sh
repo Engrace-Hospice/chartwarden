@@ -526,7 +526,11 @@ if [ "$backup_overlay_configured" -eq 1 ]; then
     echo "cosign is not installed, so CHARTWARDEN_BACKUP_IMAGE cannot be verified (CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED does not apply to it)." >&2
     restore_previous_release; exit 1
   fi
-  backup_digest=$(verify_image_digest "$backup_image" "$backup_cosign_identity")
+  # Self-contained: only the published repository's tag@sha256 form ever reaches cosign (preflight.sh checks it too).
+  case "$backup_image" in
+    ghcr.io/engrace-hospice/chartwarden-backup:*@sha256:*) backup_digest=$(verify_image_digest "$backup_image" "$backup_cosign_identity") ;;
+    *) backup_digest= ;;
+  esac
   if [ "$backup_digest" != "sha256:${backup_image##*@sha256:}" ]; then
     echo "signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE=$backup_image" >&2
     echo "expected identity: $backup_cosign_identity, and the verified digest must be the pinned one (verified: ${backup_digest:-none})" >&2

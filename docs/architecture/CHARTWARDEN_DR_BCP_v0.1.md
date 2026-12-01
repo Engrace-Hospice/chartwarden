@@ -633,11 +633,13 @@ docker run --rm --network host --env-file ./restore-<id>/restore.env -v "$PWD/re
 ./backup/restore.sh destroy <id>
 ```
 
-The restore runs the signed, digest-pinned backup image published by `.github/workflows/backup-image.yml` (#993): a fresh
-host pulls it from GHCR and needs no build from cgr.dev, github.com or the Go proxies. The stack's other images (Docker Hub)
-and `restore.sh`'s object-store stand-in (cgr.dev) are separate dependencies this does not remove. Until a DR host has
-pulled the image once, the DR kit also holds a `docker save` tarball of it with its image ID and SHA-256 (procedure and the
-`BACKUP_IMAGE` override in `deploy/production/README.md`, "Backups and restore"); loading it on a second host is not yet rehearsed.
+The restore uses the image named by `CHARTWARDEN_BACKUP_IMAGE` (or `BACKUP_IMAGE`), the signed, digest-pinned image published
+by `.github/workflows/backup-image.yml` (#993): a fresh host can pull it from GHCR without a build from cgr.dev, github.com
+or the Go proxies. `deploy.sh` and the operator verify its signature; `restore.sh` does not. The stack's other images (Docker
+Hub) and `restore.sh`'s object-store stand-in (cgr.dev) are separate dependencies this does not remove. Until a DR host has
+pulled the image once, the owner is to keep a `docker save` tarball of it in the DR kit with its image ID and SHA-256
+(procedure and the `BACKUP_IMAGE` override in `deploy/production/README.md`, "Backups and restore"). None exists yet, the
+kit's location and holder are not recorded, and loading it on a second host is not rehearsed.
 
 The verifier checks: promotion at the marker LSN with `archive_mode=off`; migrations ledger equals the marker and has
 no unknown or drifted file; schema fingerprint equals the marker; as the real NOBYPASSRLS `chartwarden_app` login,
