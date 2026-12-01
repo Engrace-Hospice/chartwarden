@@ -5,6 +5,7 @@
 // queue's failed set as the de facto DLQ, named by `M19_DLQ`).
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { runAwaitingCallbackTimeoutTick } from "./awaiting-callback-timeout";
 import { runCallbackSlaTick } from "./callback-sla";
 import { runCloseDocumentedTick } from "./close-documented";
@@ -74,7 +75,8 @@ export async function scheduleM19TriageJobs(connection: ConnectionOptions): Prom
   for (const c of TRIAGE_CRONS) {
     const queue = new Queue(c.queue, { connection });
     queues.push(queue);
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       c.jobName,
       {},
       {
