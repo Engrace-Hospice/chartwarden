@@ -8,6 +8,7 @@ import type { DbClient } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, type Job, Queue, Worker } from "bullmq";
 import type Redis from "ioredis";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { IdgWriteOutboxPort } from "../idg-route-service-db";
 import type { IdgMembershipDisplayPort, IdgSiteDisplayPort } from "../routes/idg-enrichment";
 import { runCarryForwardCron } from "./carry-forward";
@@ -502,7 +503,8 @@ export async function scheduleM14Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const spec of specs) {
     const queue = new Queue(spec.queue, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       M14_CRON_JOB_NAME,
       {},
       {

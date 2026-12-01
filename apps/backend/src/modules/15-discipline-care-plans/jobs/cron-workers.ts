@@ -22,6 +22,7 @@ import { fiscalYearFor } from "@chartwarden/discipline-plans";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { EncounterId, IsoInstant, MembershipId, PatientId } from "@chartwarden/types";
 import { type ConnectionOptions, type Job, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { computeStaffPatientCareTally } from "../consumers/patient-care-hours";
 import { resolveVolunteerVisitCandidates } from "../consumers/volunteer-visits";
 import type { WriteOutboxPort } from "../routes/write-service";
@@ -568,7 +569,8 @@ export async function scheduleM15Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const key of CRON_KEYS) {
     const queue = new Queue(M15_QUEUES[key], { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {
