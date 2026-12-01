@@ -504,7 +504,10 @@ Nothing needs draining; the order matters:
    the worker prefers it to the password, so a rotation in `.audit-archive.env` would not reach the worker while it stands: remove it too (`preflight.sh` warns about it as well).
 1. Merge and let the deploy run: it stops at the hold and the previous release keeps serving, its platform lane and archive job still working (the grants are still there).
    With the archive on and no usable password it stops earlier, at the preflight (exit 67), and never prints the hold message that carries the apply command: add the password
-   (step 0) and run the deploy again.
+   (step 0) and run the deploy again. The preflight reads the password from `.audit-archive.env` first (a line for it there decides, even an empty one, as the later `env_file` does in
+   compose) and from `.env.production` only as the legacy location, where it is still accepted, with a warning. It refuses when the bucket is set and the password is absent, shorter than
+   16 characters, not URL-safe or a `REPLACE_` placeholder in the file that supplies it; a present password is checked even with the bucket unset; a `.audit-archive.env` the deploy user
+   cannot read is refused rather than read as absent. It never prints the value.
 2. Apply the migrations by hand with the **new** release's image, without `--hold-contract` (the command is in the hold message), and **re-run the deploy straight away**.
    Until the new release is serving: the previous release's platform lane fails each tick (42501), loudly and with nothing recorded (the cursor holds and the next run
    resumes from it; the org lanes are not affected), and its audit.archive job, if it runs (monthly, `30 3 2 * *`, and only with a bucket set), fails with 42501 before it
