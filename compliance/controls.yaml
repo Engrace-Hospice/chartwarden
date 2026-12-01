@@ -2782,6 +2782,7 @@ controls:
       - script: test:gap007:idempotency-claim:live
       - script: test:f073:idempotency-bodiless:live
       - script: test:m36:idempotent-send:live
+      - script: test:m31:portal-telehealth-authz:live
       - script: test:idempotency:cleanup:live
       - ci: "Unit + integration suite (bun run test)"
       - file: packages/db/src/commit-tracker.ts

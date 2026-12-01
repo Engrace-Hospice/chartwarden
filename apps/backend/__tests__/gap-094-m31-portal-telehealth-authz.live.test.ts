@@ -511,6 +511,14 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
       expect(first.statusCode).toBe(200);
       expect(first.json().vendorParticipantToken).toBe("tok-094");
 
+      const initialStoredBody = (
+        await admin.query(
+          "SELECT response_body FROM idempotency_key WHERE organization_id=$1 AND key=$2",
+          [ORG_A, idempotencyKey],
+        )
+      ).rows[0].response_body;
+      expect(initialStoredBody).toBeNull();
+
       // Simulate a response body retained by an older deployment. The current route must refuse
       // it and scrub it, without returning either the token or the room link.
       await admin.query(
