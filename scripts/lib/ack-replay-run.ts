@@ -5,7 +5,7 @@
  * DRY-RUN BY DEFAULT: without `--apply` it plans every tenant read-only and reports counts, row ids and codes. With `--apply` it first
  * plans EVERY tenant, refuses the whole run (nothing written, exit 3) when the replays in all tenants together exceed `--max-rows`
  * (or a tenant's plan was truncated), and only then applies tenant by tenant (one transaction each, one `m41.claim.ack_replayed`
- * event per replayed row). What replays, and what is left for the automatic sweep or a person, is documented in
+ * event per replayed row; `--vendor` and `--org` are the operator's assertion, the tool resolves no clearinghouse binding). What replays, and what is left for the automatic sweep or a person, is documented in
  * `apps/backend/src/modules/41-billing-commercial/jobs/ack-replay-tool.ts` and `docs/runbooks/m41-ack-quarantine-replay.md`.
  *
  * Output is ids and codes only: no control number, no event content, no names.
@@ -22,9 +22,24 @@ import {
   planAckReplayForOrg,
   replayReport,
 } from "../../apps/backend/src/modules/41-billing-commercial/jobs/ack-replay-tool";
+import { connectionRefusal } from "./m25-preflight-guards";
 import { errorCode } from "./visit-pairing-run";
 
 export { assertRlsEnforcedRole } from "./visit-pairing-run";
+
+/**
+ * The connection strings this run may use: a non-local host must verify the server certificate and name (`sslmode=verify-full`, the same
+ * rule as the M25 preflight). Returns a fixed message naming the variable, never the URL (it can hold a password), or null when fine.
+ */
+export function connectionProblem(env: NodeJS.ProcessEnv): string | null {
+  for (const name of ["DATABASE_URL", "DATABASE_ADMIN_URL"] as const) {
+    const url = env[name];
+    if (url && connectionRefusal(url, env) !== null) {
+      return `${name} is not a valid URL, or names a non-local host without sslmode=verify-full`;
+    }
+  }
+  return null;
+}
 
 /** A conservative default: a first apply is expected to be small and reviewable. */
 export const DEFAULT_MAX_ROWS = 25;
@@ -32,9 +47,9 @@ export const DEFAULT_MAX_ROWS = 25;
 export const MAX_ROWS_CEILING = 500;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Labels, not sentences: nothing that could carry a name or a clinical note ever reaches an event payload. */
+/** Labels, not sentences: the operator's handle, and a ticket id such as INC-1234 (the catalog enforces the same two shapes). */
 const OPERATOR = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
-const REASON = /^[a-z0-9][a-z0-9._-]{2,63}$/i;
+const REASON = /^[A-Za-z][A-Za-z0-9]{1,9}-[0-9]{1,8}$/;
 const FLAGS_WITH_VALUE = new Set(["--max-rows", "--org", "--operator", "--reason", "--vendor"]);
 
 export interface RunArgs {
@@ -89,9 +104,7 @@ export function parseRunArgs(argv: readonly string[]): ParseResult {
       operator = value;
     } else {
       if (!REASON.test(value)) {
-        return fail(
-          "--reason must be a ticket id or short code (3-64 chars): letters, digits, . _ -",
-        );
+        return fail("--reason must be a ticket id such as INC-1234 (letters, a dash, digits)");
       }
       reason = value;
     }
@@ -172,7 +185,10 @@ export async function runAckReplay(
   const report = {
     ...base,
     plannedReplays,
-    blockedRows: plans.reduce((n, p) => n + p.blocked.length, 0),
+    blockedRows: plans.reduce(
+      (n, p) => n + p.blocked.length + p.excluded.aged + p.excluded.foreignStream,
+      0,
+    ),
     truncated,
     exceedsCap: truncated || plannedReplays > args.maxRows,
     organizations: plans.map(replayReport),

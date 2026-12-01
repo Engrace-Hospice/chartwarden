@@ -64,6 +64,9 @@ const ALLOWED_KEYS = new Set([
   "replay",
   "blocked",
   "reviewOnlyMalformed",
+  "excluded",
+  "aged",
+  "foreignStream",
   "rowId",
   "reason",
   "verdict",
@@ -134,7 +137,13 @@ describe.skipIf(!DB_URL)(
       t: Tenant,
       pe: string,
       control: string,
-      o: { status?: "sent" | "in_doubt"; key?: string; ageDays?: number } = {},
+      o: {
+        status?: "sent" | "in_doubt";
+        key?: string;
+        ageDays?: number;
+        /** A real plan row: a claim updated twice in one transaction has its plan foreign key checked again. */
+        planId?: string;
+      } = {},
     ) {
       const status = o.status ?? "sent";
       const claimId = (
@@ -148,7 +157,7 @@ describe.skipIf(!DB_URL)(
             pe,
             randomUUID(),
             randomUUID(),
-            randomUUID(),
+            o.planId ?? randomUUID(),
             randomUUID(),
             `CL${++seq}`, // the claim control number is unique platform-wide
             status === "sent" ? "submitted" : "ready",
@@ -376,9 +385,20 @@ describe.skipIf(!DB_URL)(
         expect(verdictOf("noReceiptYet")).toBe("receipt_missing");
         expect(verdictOf("scopeStill")).toBe("scope_elsewhere");
         expect(verdictOf("vendorStill")).toBe("submission_vendor_mismatch");
-        expect(verdictOf("aged")).toBe("aged");
-        expect(verdictOf("foreign")).toBe("foreign_stream");
         expect(verdictOf("noEvent")).toBe("no_event");
+        // an aged row and a row held from another stream are counted, not scanned (they cannot crowd out replayable rows)
+        expect(verdictOf("aged")).toBeUndefined();
+        expect(verdictOf("foreign")).toBeUndefined();
+        expect(org?.excluded).toEqual({ aged: 1, foreignStream: 1 });
+        expect(org?.counts.blocked).toEqual({
+          receipt_missing: 1,
+          scope_elsewhere: 1,
+          submission_vendor_mismatch: 1,
+          no_event: 1,
+          aged: 1,
+          foreign_stream: 1,
+        });
+        expect(summary.blockedRows).toBe(6);
         expect(org?.reviewOnlyMalformed).toBe(1);
         expect(org?.counts.replay).toBe(3);
 
@@ -457,8 +477,17 @@ describe.skipIf(!DB_URL)(
         }
         expect(await events(t.org, "m41.claim.ack_abandoned")).toHaveLength(0);
 
-        // the row-level write audit of each stamp landed (the trigger, as the app role)
+        // the row-level write audit of each stamp landed (the trigger, as the app role), and carries the run id as its correlation id
         expect(await quarantineUpdateAudits(t.org)).toBe(3);
+        const correlation = await admin.query(
+          "SELECT DISTINCT correlation_id FROM audit_event WHERE organization_id=$1 AND event_type='commercial_ack_quarantine.update'",
+          [t.org],
+        );
+        expect(correlation.rows.map((r) => r.correlation_id)).toEqual([runId]);
+
+        // the apply report too is ids and codes only
+        for (const key of keysOf(summary)) expect(ALLOWED_KEYS.has(key)).toBe(true);
+        expect(JSON.stringify(summary)).not.toMatch(/RPL-|evt-/);
 
         // every blocked row is untouched, the aged one included (same created_at, still unresolved, nothing abandoned)
         for (const k of BLOCKED) {
@@ -564,7 +593,126 @@ describe.skipIf(!DB_URL)(
       });
     });
 
+    describe("apply: settling a submission, partial failure, vendor guard", () => {
+      it("a clearinghouse-stage replay settles an in_doubt submission; the payer answer behind it replays on the next run", async () => {
+        const t = await newTenant();
+        const payerId = (
+          await admin.query(
+            "INSERT INTO payer (kind, name) VALUES ('commercial'::payer_kind, $1) RETURNING id",
+            [`Synthetic Commercial Health ${randomUUID().slice(0, 6)}`],
+          )
+        ).rows[0].id as string;
+        const planId = (
+          await admin.query(
+            `INSERT INTO commercial_payer_plan (organization_id, payer_id, plan_name, claim_filing_indicator, authorization_requirement, effective_from)
+             VALUES ($1,$2,'Synthetic PPO','CI','not_required','2026-01-01') RETURNING id`,
+            [t.org, payerId],
+          )
+        ).rows[0].id as string;
+        const { claimId, submissionId } = await seedSubmission(t, t.pe, "RPL-C1", {
+          status: "in_doubt",
+          planId,
+        });
+        const clearinghouseRow = await seedHeld(t, t.pe, "RPL-C1", {
+          reason: "vendor_mismatch",
+          event: { ...PAYER_ACCEPTED, stage: "clearinghouse" },
+        });
+        const payerRow = await seedHeld(t, t.pe, "RPL-C1", { reason: "no_receipt" });
+
+        const first = await runAckReplay(deps, [t.org], args({ apply: true }), randomUUID());
+
+        expect(first.summary.error).toBeUndefined();
+        expect(first.exitCode).toBe(0);
+        expect(first.summary.organizations[0]?.replay.map((r) => r.rowId)).toEqual([
+          clearinghouseRow,
+        ]);
+        expect(
+          (
+            await admin.query("SELECT status, resolution FROM commercial_submission WHERE id=$1", [
+              submissionId,
+            ])
+          ).rows[0],
+        ).toEqual({ status: "sent", resolution: "acknowledgment" });
+        expect(
+          await n<string>("SELECT state AS n FROM commercial_claim WHERE id=$1", [claimId]),
+        ).toBe("ack_pending");
+        expect(await events(t.org, "m41.claim.submitted")).toHaveLength(1);
+        expect((await rowState(payerRow)).resolved_at).toBeNull();
+
+        // the payer answer became replayable meanwhile: a later run takes it, and nothing else
+        const second = await runAckReplay(deps, [t.org], args({ apply: true }), randomUUID());
+        expect(second.summary.applied[0]?.replayed.map((r) => r.rowId)).toEqual([payerRow]);
+        expect(
+          await n<string>("SELECT state AS n FROM commercial_claim WHERE id=$1", [claimId]),
+        ).toBe("accepted");
+        const third = await runAckReplay(deps, [t.org], args({ apply: true }), randomUUID());
+        expect(third.summary.plannedReplays).toBe(0);
+      });
+
+      it("a tenant that fails rolls back alone: the tenant applied before it stays committed (exit 1, code only)", async () => {
+        const a = await scenario();
+        const b = await scenario();
+        const failingDeps: AckReplayDeps = {
+          ...deps,
+          outbox: {
+            publish: (tx, e) => {
+              if (e.organizationId === b.t.org)
+                throw new Error("injected fault with a value 123-45-6789");
+              return deps.outbox.publish(tx, e);
+            },
+          },
+        };
+
+        const { exitCode, summary } = await runAckReplay(
+          failingDeps,
+          [a.t.org, b.t.org],
+          args({ apply: true }),
+          randomUUID(),
+        );
+
+        expect(exitCode).toBe(1);
+        expect(summary.applied.map((x) => x.organizationId)).toEqual([a.t.org]);
+        expect(await unresolved(a.t.org)).toBe(7);
+        expect(await unresolved(b.t.org)).toBe(10);
+        expect(await acks(b.t.org)).toBe(0);
+        expect(summary.error).toMatch(/^Error while processing organization /);
+        expect(JSON.stringify(summary)).not.toContain("123-45-6789");
+      });
+
+      it("refuses a stream outside the allow-list at the library boundary too", async () => {
+        const t = await newTenant();
+        await expect(planAckReplayForOrg(deps, t.org, "claimmd" as never)).rejects.toThrow(
+          "REPLAY_VENDOR_UNSUPPORTED",
+        );
+        const plan = await planAckReplayForOrg(deps, t.org, "stedi");
+        await expect(
+          applyAckReplayForOrg(deps, { ...plan, vendor: "direct_mac" as never }, applyOptions()),
+        ).rejects.toThrow("REPLAY_VENDOR_UNSUPPORTED");
+      });
+    });
+
     describe("the cap and a partial plan refuse the whole run", () => {
+      it("aged rows are counted, not scanned: a tenant full of them is not partial and its replayable row still applies", async () => {
+        const t = await newTenant();
+        await admin.query(
+          `INSERT INTO commercial_ack_quarantine (organization_id, provider_entity_id, clearinghouse_key, event_id, control_number, reason, created_at)
+           SELECT $1, $2, 'stedi', 'evt-old-' || g, 'OLD-' || g, 'scope_mismatch', now() - interval '60 days' FROM generate_series(1, $3::int) g`,
+          [t.org, t.pe, SCAN_LIMIT + 1],
+        );
+        await seedSubmission(t, t.pe, "RPL-N1");
+        const fresh = await seedHeld(t, t.pe, "RPL-N1");
+
+        const dry = await runAckReplay(deps, [t.org], args(), randomUUID());
+        expect(dry.summary.truncated).toBe(false);
+        expect(dry.summary.plannedReplays).toBe(1);
+        expect(dry.summary.organizations[0]?.counts.blocked).toEqual({ aged: SCAN_LIMIT + 1 });
+
+        const applied = await runAckReplay(deps, [t.org], args({ apply: true }), randomUUID());
+        expect(applied.exitCode).toBe(0);
+        expect(applied.summary.applied[0]?.replayed.map((r) => r.rowId)).toEqual([fresh]);
+        expect(await unresolved(t.org)).toBe(SCAN_LIMIT + 1);
+      });
+
       it("--max-rows below the planned replays: refused, nothing written (exit 3); a dry run only reports it", async () => {
         const a = await scenario();
         const b = await scenario();
@@ -692,7 +840,13 @@ describe.skipIf(!DB_URL)(
         expect(published).toHaveLength(3);
         expect(published[0]).toMatchObject({ operatorLabel: "ops-cli", replayReason: "INC-0007" });
 
-        expect(run(["--vendor", "stedi", ...org], DB_URL).status).toBe(1); // a superuser connection
+        const superuser = run(["--vendor", "stedi", ...org], DB_URL);
+        expect(superuser.status).toBe(1); // a superuser connection
+        expect(superuser.stderr).toContain("must connect as a role that enforces RLS");
+        // a non-local host without sslmode=verify-full is refused before any connection is made
+        const remote = run(["--vendor", "stedi", ...org], "postgres://u:pw@db.example.test:5432/x");
+        expect(remote.status).toBe(2);
+        expect(remote.stderr).not.toContain("pw@");
       }, 240_000);
     });
   },

@@ -10,13 +10,15 @@
  * that the normal acknowledgment apply accepts today: the submission is found for the same provider entity, went out through that vendor,
  * and (for a payer-stage answer) now has a recorded receipt. Everything else is reported with a blocking CODE and left exactly as it is.
  * It never contacts a clearinghouse, never deletes or abandons a row, and never touches a row older than the 45-day window (those stay
- * for the audited automatic sweep). One `m41.claim.ack_replayed` event is written per replayed row. Re-running finds nothing left.
+ * for the audited automatic sweep). One `m41.claim.ack_replayed` event is written per replayed row. A replayed row is never replayed
+ * again; a later run finds only rows that became replayable meanwhile.
  *
  * --vendor KEY     required: the clearinghouse stream whose held rows to replay (rows of any other stream are never touched).
  * --max-rows N     (default 25, ceiling 500) the most rows ONE run may replay across all tenants. A bigger plan, or a tenant whose plan
  *                  was partial, is refused whole: nothing is written and the exit code is 3.
  * --org <uuid>     limit to a tenant (repeatable); without it every ACTIVE tenant listed through DATABASE_ADMIN_URL runs.
- * --operator, --reason   short labels (letters, digits, . _ -) recorded on every event; both required with --apply.
+ * --operator, --reason   the operator's handle (letters, digits, . _ -) and a ticket id such as INC-1234, recorded on every event; both
+ *                  required with --apply. A non-local database host needs sslmode=verify-full (exit 2 otherwise).
  *
  * Output is JSON on stdout: ids and codes only. Messages go to stderr.
  * Exit codes: 0 done, 1 a tenant failed (earlier tenants stay committed; re-running is safe), 2 bad usage, 3 plan refused.
@@ -34,7 +36,14 @@ import {
   buildTxOutboxPublisher,
 } from "../apps/backend/src/bootstrap/outbox-persister";
 import { M41_OUTBOX_EVENTS } from "../apps/backend/src/modules/41-billing-commercial/events-by-m41";
-import { assertRlsEnforcedRole, parseRunArgs, runAckReplay } from "./lib/ack-replay-run";
+import {
+  assertRlsEnforcedRole,
+  connectionProblem,
+  parseRunArgs,
+  runAckReplay,
+} from "./lib/ack-replay-run";
+
+const RLS_REFUSAL = "DATABASE_URL must connect as a role that enforces RLS";
 
 const USAGE_EXIT = 2;
 const FAILURE_EXIT = 1;
@@ -57,8 +66,15 @@ async function main(): Promise<number> {
     return USAGE_EXIT;
   }
 
+  const problem = connectionProblem(process.env);
+  if (problem) {
+    console.error(`m41-replay-held-acks: ${problem}`);
+    return USAGE_EXIT;
+  }
+
   const app = createDbClient({ connectionString: appUrl });
-  const admin = adminUrl ? createDbClient({ connectionString: adminUrl }) : null;
+  // the privileged client exists only to list tenant ids when --org is not given
+  const admin = !args.orgIds && adminUrl ? createDbClient({ connectionString: adminUrl }) : null;
   try {
     await assertRlsEnforcedRole(app.db);
     const orgIds =
@@ -103,7 +119,11 @@ async function main(): Promise<number> {
     }
     return exitCode;
   } catch (error) {
-    console.error(`m41-replay-held-acks failed: ${error instanceof Error ? error.name : "error"}`);
+    // the RLS refusal is our own fixed text; any other failure is named by its class only (a driver message can echo values)
+    const refused = error instanceof Error && error.message.startsWith(RLS_REFUSAL);
+    console.error(
+      `m41-replay-held-acks failed: ${refused ? RLS_REFUSAL : error instanceof Error ? error.name : "error"}`,
+    );
     return FAILURE_EXIT;
   } finally {
     await app.close();

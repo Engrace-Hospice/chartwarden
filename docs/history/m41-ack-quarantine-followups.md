@@ -92,9 +92,16 @@ called), and an acknowledgment already recorded collapses on its unique key (out
 Design: a pure read-only classifier (`jobs/ack-replay-classify.ts`) gives every held row a replay verdict or a blocking code; the plan
 (`jobs/ack-replay-tool.ts`) is read-only; the apply runs one transaction per tenant, locks each row, classifies it again with fresh facts and
 the clock now, then applies through `applyValidEvent` and stamps `applied`. One `m41.claim.ack_replayed` event per replayed row goes through the
-catalog-validating publisher in the same transaction (a payload the catalog refuses rolls the tenant back). Rows past the 45-day window are
-reported `aged` and never touched; they leave only through the sweep (an inquiry, then `m41.claim.ack_abandoned`). The cap (`--max-rows`,
-default 25, ceiling 500) and a partial plan (more than 1000 held rows in one tenant) refuse the whole run with exit 3.
+catalog-validating publisher in the same transaction (a payload the catalog refuses rolls the tenant back); the run id is also the correlation
+id of the table's row-level write audit, and the transaction carries a lock timeout (10 s) and a statement timeout (120 s). Rows past the
+45-day window are counted as `aged` and never touched; they leave only through the sweep (an inquiry, then `m41.claim.ack_abandoned`), and rows
+held from another stream are counted too, so neither can crowd replayable rows out of the scan. The cap (`--max-rows`, default 25, ceiling 500)
+and a partial plan (more than 1000 younger held rows of the named stream in one tenant) refuse the whole run with exit 3. `--reason` is a ticket
+id (`INC-1234`); a non-local database host needs `sslmode=verify-full`.
+
+Differences from the pull, on purpose: the tool holds no credential, so `--vendor` and `--org` are the operator's assertion instead of the
+organization's resolved binding and active status; it has none of the routes' permission, provider-scope and step-up checks (access is the
+database credential); and a clearinghouse-stage replay that settles an `in_doubt` submission leaves the payer answer behind it for the next run.
 
 `fetchClaimStatus` against a real vendor remains open and vendor-dependent: no Stedi sandbox contract verification has happened in code or
 tests, and the production source of the inquiry's subscriber block is deliberately unwired.

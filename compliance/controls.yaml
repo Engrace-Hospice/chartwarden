@@ -1217,13 +1217,15 @@ controls:
       A commercial payer acknowledgment that cannot be applied yet is held in commercial_ack_quarantine and leaves it only by being
       replayed or by an audited closure, never silently. The pull replays held no_receipt, scope_mismatch and vendor_mismatch rows
       through the same apply function as a live acknowledgment (receipt, vendor and provider-entity rules unchanged), asks the
-      clearinghouse once about a row past the 45-day window and then abandons it with an m41.claim.ack_abandoned event, and a person
-      closes a malformed row through an authenticated route. An operator tool, bun run m41:replay-held-acks, replays on demand: dry
-      run by default (counts, row ids and blocking codes only), --apply needs --vendor, an operator label and a reason code, is
-      capped by --max-rows (default 25, ceiling 500; a bigger or partial plan is refused whole, exit 3), runs one transaction per
-      tenant under withOrgContext as the RLS-enforced role, locks and judges each row again, writes one m41.claim.ack_replayed event
-      per replayed row through the catalog-validating publisher, never deletes or abandons a row, never calls a clearinghouse, never
-      touches a row older than 45 days, and is idempotent.
+      clearinghouse once about an aged no_receipt row that has a submission and abandons every row past the 45-day window with an
+      m41.claim.ack_abandoned event, and a person closes a malformed row through an authenticated route. An operator tool, bun run
+      m41:replay-held-acks, replays on demand: dry run by default (counts, row ids and blocking codes only), --apply needs --vendor,
+      an operator handle and a ticket id, is capped by --max-rows (default 25, ceiling 500; a bigger or partial plan is refused
+      whole, exit 3), refuses a non-local database host without sslmode=verify-full, runs one transaction per tenant under
+      withOrgContext as the RLS-enforced role with a lock and a statement timeout, locks and judges each row again, writes one
+      m41.claim.ack_replayed event per replayed row through the catalog-validating publisher (the run id is also the correlation id
+      of the row-level write audit), never deletes or abandons a row, never calls a clearinghouse, never touches a row older than 45
+      days, and never replays a row twice.
     hipaa: ["164.312(c)(1)", "164.312(b)"]
     soc2: ["PI1.2", "PI1.3"]
     status: partial
@@ -1243,7 +1245,7 @@ controls:
       - file: docs/runbooks/m41-ack-quarantine-replay.md
       - file: docs/history/m41-ack-quarantine-followups.md
     gap:
-      reason: The tool exists but has not been run against production data (an operator step, docs/runbooks/m41-ack-quarantine-replay.md). It accepts the stedi stream only; rows of another stream, rows older than 45 days and malformed rows are not replayed by it (the audited sweep and the resolve routes own them). The operator and reason labels on its events are self-asserted (the actor is the system, so who held the database credential is the real attribution); each replay is the m41.claim.ack_replayed outbox event plus the table's row-level write audit, with the outbox retention. A held row whose blocking condition never clears ends through the 45-day sweep, not through replay. The claim-status inquiry that precedes that sweep is built and fixture-tested for Stedi but not verified against a vendor sandbox, and the production source of its subscriber block is not wired, so a real aged row is asked about only where a transport answers.
+      reason: The tool exists but has not been run against production data (an operator step, docs/runbooks/m41-ack-quarantine-replay.md). It accepts the stedi stream only; rows of another stream, rows older than 45 days and malformed rows are not replayed by it (the audited sweep and the resolve routes own them). The operator and ticket labels on its events are self-asserted (the actor is the system, so who held the database credential is the real attribution), and the tool has none of the in-app routes' permission, provider-scope and step-up checks, so access is the database credential and the host it is run from. It does not resolve a tenant's clearinghouse binding or status (--vendor and --org are the operator's assertion). Each replay is the m41.claim.ack_replayed outbox event, which is purged after the outbox retention window (14 days by default), plus the table's row-level write audit, whose correlation id is the run id; the runbook has the operator keep the apply report and ticket. A held row whose blocking condition never clears ends through the 45-day sweep, not through replay. The claim-status inquiry that precedes that sweep is built and fixture-tested for Stedi but not verified against a vendor sandbox, and the production source of its subscriber block is not wired, so a real aged row is asked about only where a transport answers.
       owner: engineering
       review_by: 2027-02-28
 

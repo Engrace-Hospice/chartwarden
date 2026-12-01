@@ -9,19 +9,32 @@
 //   - it holds NO clearinghouse: the binding it hands the apply core has a vendor key and a transport that throws if ever called, so it
 //     cannot send, resend or inquire, and "duplicate send" is not a state this code can reach;
 //   - it applies through `applyValidEvent`, the very function the pull uses (receipt rule, vendor rule, scope rule, state transitions,
-//     unique-key collapse), so a replay can never record what the pull would refuse;
+//     unique-key collapse), so a replay records only what the apply core accepts. What it does NOT reproduce is the pull's tenant gating
+//     (the organization's resolved clearinghouse binding and active status): `--vendor` and `--org` are the operator's assertion, and the
+//     tool holds no credential to resolve a binding;
 //   - it NEVER abandons, deletes or rewrites a row it does not apply, and never touches a row past the 45-day window (`aged`): those stay
 //     for the audited sweep (an inquiry, then `m41.claim.ack_abandoned`);
-//   - one transaction per organization under `withOrgContext` (RLS as the caller's role plus explicit organization filters); each row is
-//     locked FOR UPDATE and re-classified there, so a row another tick resolved in the meantime is skipped, never applied twice;
+//   - one transaction per organization under `withOrgContext` (RLS as the caller's role plus explicit organization filters), with a lock
+//     and a statement timeout; each row is locked FOR UPDATE and re-classified there, so a row another tick resolved in the meantime is
+//     skipped, never applied twice;
 //   - one `m41.claim.ack_replayed` event per replayed row, validated by the real catalog inside the same transaction (a payload that does
-//     not validate throws and rolls the organization back), carrying the run id and the operator's labels;
-//   - replaying twice changes nothing: a resolved row is no longer a candidate, and an applied acknowledgment collapses on its unique key.
+//     not validate throws and rolls the organization back), carrying the run id and the operator's labels; the run id is also the
+//     correlation id of the table's row-level write audit;
+//   - a replayed row is never replayed again, and an applied acknowledgment collapses on its unique key. A later run can still find rows
+//     that became replayable meanwhile (for example a payer answer whose submission a clearinghouse-stage replay just settled).
 // Output is ids and codes only: no control number, no event content, no names.
 import { type DbClient, schema } from "@chartwarden/db";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { CommercialOutboxPort, CommercialTx } from "../services/types";
-import { type AckApplyDeps, REPLAYABLE_REASONS, applyValidEvent, inOrg, nowOf } from "./ack-apply";
+import {
+  ACK_POLL_MAX_AGE_DAYS,
+  type AckApplyDeps,
+  DAY_MS,
+  REPLAYABLE_REASONS,
+  applyValidEvent,
+  inOrg,
+  nowOf,
+} from "./ack-apply";
 import {
   type BlockedVerdict,
   type HeldRowFacts,
@@ -37,8 +50,21 @@ import {
 export const REPLAY_TOOL_VENDORS = ["stedi"] as const;
 export type ReplayVendor = (typeof REPLAY_TOOL_VENDORS)[number];
 
-/** Held rows one organization's plan looks at; more is reported as `truncated` and an apply is refused (the plan would be incomplete). */
+/**
+ * Held rows one organization's plan looks at (rows of the named stream younger than the 45-day window; the rest are counted, see
+ * `excluded`); more is reported as `truncated` and an apply is refused (the plan would be incomplete).
+ */
 export const SCAN_LIMIT = 1000;
+/** Bounds on one organization's apply transaction, so a stuck lock or a runaway statement fails the tenant (rolled back, safe to re-run). */
+const APPLY_LOCK_TIMEOUT = "10s";
+const APPLY_STATEMENT_TIMEOUT = "120s";
+
+/** Guard for callers other than the CLI: only the allow-listed streams are replayed. */
+function assertReplayVendor(vendor: string): asserts vendor is ReplayVendor {
+  if (!(REPLAY_TOOL_VENDORS as readonly string[]).includes(vendor)) {
+    throw new Error("REPLAY_VENDOR_UNSUPPORTED");
+  }
+}
 
 export interface AckReplayDeps {
   readonly db: DbClient;
@@ -62,6 +88,11 @@ export interface OrgReplayPlan {
   readonly truncated: boolean;
   readonly replay: readonly PlannedReplay[];
   readonly blocked: readonly BlockedRow[];
+  /**
+   * Held rows left out of the scan and counted instead (never touched): `aged` rows (created before the 45-day window, the sweep owns
+   * them) and `foreignStream` rows (held from another stream than the named one, younger than the window).
+   */
+  readonly excluded: { readonly aged: number; readonly foreignStream: number };
   /** Unresolved `malformed` rows: nothing was kept to replay, a person closes them with the `resolve` route. */
   readonly reviewOnlyMalformed: number;
 }
@@ -78,6 +109,11 @@ export interface OrgReplayReport extends OrgReplayPlan {
 export function replayReport(plan: OrgReplayPlan): OrgReplayReport {
   const blocked: Record<string, number> = {};
   for (const b of plan.blocked) blocked[b.verdict] = (blocked[b.verdict] ?? 0) + 1;
+  // the rows left out of the scan are blocked rows too (aged, foreign_stream), counted rather than listed
+  if (plan.excluded.aged > 0) blocked.aged = (blocked.aged ?? 0) + plan.excluded.aged;
+  if (plan.excluded.foreignStream > 0) {
+    blocked.foreign_stream = (blocked.foreign_stream ?? 0) + plan.excluded.foreignStream;
+  }
   return {
     ...plan,
     counts: {
@@ -172,15 +208,27 @@ export async function planAckReplayForOrg(
   organizationId: string,
   vendor: ReplayVendor,
 ): Promise<OrgReplayPlan> {
+  assertReplayVendor(vendor);
   const applyDeps = applyDepsFor(deps, vendor);
   const now = nowOf(applyDeps);
+  const cutoff = new Date(now.getTime() - ACK_POLL_MAX_AGE_DAYS * DAY_MS);
   const Q = schema.commercialAckQuarantine;
   return inOrg(applyDeps, organizationId, async (tx) => {
     const unresolved = and(eq(Q.organizationId, organizationId), isNull(Q.resolvedAt));
+    const replayableUnresolved = and(unresolved, inArray(Q.reason, [...REPLAYABLE_REASONS]));
+    // Rows that can never replay here are counted, not scanned, so they cannot crowd the replayable ones out of the scan window:
+    // aged (the row alone is past the window; classifyHeldRow reaches the same verdict) and held from another stream.
+    const [excluded] = await tx
+      .select({
+        aged: sql<number>`count(*) filter (where ${Q.createdAt} < ${cutoff.toISOString()}::timestamptz)::int`,
+        foreignStream: sql<number>`count(*) filter (where ${Q.createdAt} >= ${cutoff.toISOString()}::timestamptz and ${Q.clearinghouseKey} <> ${vendor})::int`,
+      })
+      .from(Q)
+      .where(replayableUnresolved);
     const held = await tx
       .select(heldColumns())
       .from(Q)
-      .where(and(unresolved, inArray(Q.reason, [...REPLAYABLE_REASONS])))
+      .where(and(replayableUnresolved, eq(Q.clearinghouseKey, vendor), gte(Q.createdAt, cutoff)))
       .orderBy(asc(Q.createdAt), asc(Q.id))
       .limit(SCAN_LIMIT + 1);
     const [malformed] = await tx
@@ -205,6 +253,7 @@ export async function planAckReplayForOrg(
       truncated: held.length > SCAN_LIMIT,
       replay,
       blocked,
+      excluded: { aged: excluded?.aged ?? 0, foreignStream: excluded?.foreignStream ?? 0 },
       reviewOnlyMalformed: malformed?.n ?? 0,
     };
   });
@@ -274,7 +323,7 @@ async function replayOne(
   const stamped = await tx
     .update(Q)
     .set({ resolvedAt: nowOf(applyDeps), resolution: "applied" })
-    .where(and(eq(Q.id, row.id), isNull(Q.resolvedAt)))
+    .where(and(eq(Q.id, row.id), eq(Q.organizationId, organizationId), isNull(Q.resolvedAt)))
     .returning({ id: Q.id });
   if (stamped.length === 0) return { rowId: row.id, code: "already_resolved" };
   const A = schema.commercialAcknowledgments;
@@ -336,8 +385,13 @@ export async function applyAckReplayForOrg(
       options.maxRows,
     );
   }
+  assertReplayVendor(plan.vendor);
   const applyDeps = applyDepsFor(deps, plan.vendor);
   return inOrg(applyDeps, organizationId, async (tx) => {
+    // bounded waits, and the run id as the correlation id of every row-level write audit this transaction produces (transaction-local)
+    await tx.execute(
+      sql`select set_config('lock_timeout', ${APPLY_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${APPLY_STATEMENT_TIMEOUT}, true), set_config('app.correlation_id', ${options.runId}, true)`,
+    );
     const replayed: ReplayedRow[] = [];
     const skipped: SkippedRow[] = [];
     for (const item of plan.replay) {

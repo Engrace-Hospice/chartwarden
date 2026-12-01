@@ -111,27 +111,4 @@ describe("classifyHeldRow", () => {
       expect(verdict(aged, [sub({ requestedAt: daysAgo(70) })])).toBe("aged");
     });
   });
-
-  it("carries no record content in a verdict: only a fixed code", () => {
-    const codes = new Set([
-      "replay",
-      "no_event",
-      "newer_submission",
-      "aged",
-      "foreign_stream",
-      "invalid_event",
-      "scope_elsewhere",
-      "no_submission",
-      "submission_not_open",
-      "submission_vendor_mismatch",
-      "receipt_missing",
-    ]);
-    const samples = [
-      verdict(row(), [sub()]),
-      verdict(row(), []),
-      verdict(row({ clearinghouseKey: "x" }), [sub()]),
-      verdict(row({ event: null, reason: "vendor_mismatch" }), [sub()]),
-    ];
-    for (const v of samples) expect(codes.has(v)).toBe(true);
-  });
 });

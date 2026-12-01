@@ -210,8 +210,12 @@ export const M41_OUTBOX_EVENTS: ModuleEventContribution = [
       ]),
       outcome: Type.Union([Type.Literal("applied"), Type.Literal("duplicate")]),
       runId: id,
-      operatorLabel: Type.String({ minLength: 1, maxLength: 40 }),
-      replayReason: Type.String({ minLength: 1, maxLength: 64 }),
+      // short labels, never free text: the operator's handle and a ticket id such as INC-1234
+      operatorLabel: Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$", maxLength: 40 }),
+      replayReason: Type.String({
+        pattern: "^[A-Za-z][A-Za-z0-9]{1,9}-[0-9]{1,8}$",
+        maxLength: 20,
+      }),
     }),
     declaredConsumers: [],
     isOutboxOnly: true,
