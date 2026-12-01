@@ -1217,8 +1217,8 @@ controls:
       A commercial payer acknowledgment that cannot be applied yet is held in commercial_ack_quarantine and leaves it only by being
       replayed or by an audited closure, never silently. The pull replays held no_receipt, scope_mismatch and vendor_mismatch rows
       through the same apply function as a live acknowledgment (receipt, vendor and provider-entity rules unchanged), asks the
-      clearinghouse once about an aged no_receipt row that has a submission and abandons every row past the 45-day window with an
-      m41.claim.ack_abandoned event, and a person closes a malformed row through an authenticated route. An operator tool, bun run
+      clearinghouse once about an aged no_receipt row that has a submission and abandons every aged row that inquiry does not apply
+      with an m41.claim.ack_abandoned event, and a person closes a malformed row through an authenticated route. An operator tool, bun run
       m41:replay-held-acks, replays on demand: dry run by default (counts, row ids and blocking codes only), --apply needs --vendor,
       an operator handle and a ticket id, is capped by --max-rows (default 25, ceiling 500; a bigger or partial plan is refused
       whole, exit 3), refuses a non-local database host without sslmode=verify-full, runs one transaction per tenant under

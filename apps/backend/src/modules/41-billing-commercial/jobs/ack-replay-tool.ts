@@ -217,7 +217,8 @@ export async function planAckReplayForOrg(
     const unresolved = and(eq(Q.organizationId, organizationId), isNull(Q.resolvedAt));
     const replayableUnresolved = and(unresolved, inArray(Q.reason, [...REPLAYABLE_REASONS]));
     // Rows that can never replay here are counted, not scanned, so they cannot crowd the replayable ones out of the scan window:
-    // aged (the row alone is past the window; classifyHeldRow reaches the same verdict) and held from another stream.
+    // aged (the row alone is past the window; classifyHeldRow would block it too, whatever else it would say first, so a pre-1279 row
+    // with no stored event, or one a newer submission outlives, is counted here as aged) and held from another stream.
     const [excluded] = await tx
       .select({
         aged: sql<number>`count(*) filter (where ${Q.createdAt} < ${cutoff.toISOString()}::timestamptz)::int`,

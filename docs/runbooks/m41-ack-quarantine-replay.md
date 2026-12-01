@@ -49,7 +49,7 @@ control number, the clearinghouse the submission was sent through, and the recei
 | `foreign_stream` | held from a different clearinghouse's stream than `--vendor` | `abandon-foreign` route, or the 45-day sweep |
 | `no_submission` / `submission_not_open` | no submission, or every one is failed, voided or closed | `resolve`, or the 45-day sweep |
 | `newer_submission` | a later submission reuses the control number | `resolve`, or the 45-day sweep |
-| `no_event` | written before migration 1279, nothing was kept | closed by the next sweep as `abandoned_no_event` |
+| `no_event` | written before migration 1279, nothing was kept (almost all such rows are past 45 days and are counted as `aged`) | closed by the next sweep as `abandoned_no_event` |
 | `invalid_event` | the stored fields no longer validate | closed by the next sweep as `abandoned_invalid` |
 | `aged` | older than 45 days (`ACK_POLL_MAX_AGE_DAYS`) | **never touched here**: the sweep asks the clearinghouse once, then abandons it with an `m41.claim.ack_abandoned` event |
 

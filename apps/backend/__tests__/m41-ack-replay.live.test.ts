@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
+import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertRlsEnforcedRole, runAckReplay } from "../../../scripts/lib/ack-replay-run";
@@ -679,6 +680,33 @@ describe.skipIf(!DB_URL)(
         expect(JSON.stringify(summary)).not.toContain("123-45-6789");
       });
 
+      it("bounds each tenant transaction: a lock timeout, a statement timeout and the run id as the correlation id", async () => {
+        const { t } = await scenario();
+        const seen: { lock: string; statement: string; correlation: string }[] = [];
+        const probingDeps: AckReplayDeps = {
+          ...deps,
+          outbox: {
+            publish: async (tx, e) => {
+              if (e.eventName !== "m41.claim.ack_replayed") return deps.outbox.publish(tx, e);
+              const r = (await tx.execute(
+                sql`select current_setting('lock_timeout') as lock, current_setting('statement_timeout') as statement, current_setting('app.correlation_id') as correlation`,
+              )) as unknown as { rows: { lock: string; statement: string; correlation: string }[] };
+              seen.push(...r.rows);
+              return deps.outbox.publish(tx, e);
+            },
+          },
+        };
+        const plan = await planAckReplayForOrg(probingDeps, t.org, "stedi");
+        const options = applyOptions();
+
+        await applyAckReplayForOrg(probingDeps, plan, options);
+
+        expect(seen).toHaveLength(3);
+        for (const s of seen) {
+          expect(s).toEqual({ lock: "10s", statement: "2min", correlation: options.runId });
+        }
+      });
+
       it("refuses a stream outside the allow-list at the library boundary too", async () => {
         const t = await newTenant();
         await expect(planAckReplayForOrg(deps, t.org, "claimmd" as never)).rejects.toThrow(
@@ -692,6 +720,28 @@ describe.skipIf(!DB_URL)(
     });
 
     describe("the cap and a partial plan refuse the whole run", () => {
+      it("the 45-day boundary is exact: a row at the cutoff is scanned, one millisecond older is counted as aged", async () => {
+        const t = await newTenant();
+        const fixed = new Date("2026-12-01T00:00:00.000Z");
+        const cutoffMs = fixed.getTime() - 45 * DAY_MS;
+        for (const [eventId, createdMs] of [
+          ["evt-edge-on", cutoffMs],
+          ["evt-edge-old", cutoffMs - 1],
+        ] as const) {
+          await admin.query(
+            `INSERT INTO commercial_ack_quarantine (organization_id, provider_entity_id, clearinghouse_key, event_id, control_number, reason, created_at)
+             VALUES ($1,$2,'stedi',$3,'EDGE-1','scope_mismatch',$4)`,
+            [t.org, t.pe, eventId, new Date(createdMs).toISOString()],
+          );
+        }
+
+        const plan = await planAckReplayForOrg({ ...deps, now: () => fixed }, t.org, "stedi");
+
+        expect(plan.scanned).toBe(1);
+        expect(plan.blocked.map((b) => b.verdict)).toEqual(["no_event"]);
+        expect(plan.excluded).toEqual({ aged: 1, foreignStream: 0 });
+      });
+
       it("aged rows are counted, not scanned: a tenant full of them is not partial and its replayable row still applies", async () => {
         const t = await newTenant();
         await admin.query(
