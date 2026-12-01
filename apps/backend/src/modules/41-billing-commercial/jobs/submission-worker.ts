@@ -32,6 +32,7 @@ import {
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { claimsBillingAllowsWork } from "../../../bootstrap/claims-billing-gate";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type ClaimMdReceiptIdentifier,
   type ClaimMdSubmissionEvidencePort,
@@ -791,7 +792,8 @@ export function registerM41SubmissionWorker(
 /** Register the repeatable schedule. Returns the `Queue`s to `close()`. */
 export async function scheduleM41Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M41_CRON_QUEUES.submissionDrain, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M41_JOB_SCHEDULES.submissionDrain }, removeOnComplete: true },
