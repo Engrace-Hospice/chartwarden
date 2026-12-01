@@ -1203,8 +1203,9 @@ controls:
       # own write paths, not against a database administrator. It does not hold against arbitrary SQL as the application role
       # either: nothing in the database guards status or signed_at, so such a session could un-sign an encounter (an audited
       # write), edit its delivery columns and sign it again. The live suites cited above run only when CI is
-      # dispatched on the branch (gh workflow run ci.yml --ref <branch>; a pull request into main does not trigger it), and
-      # while verify is waived on main (CW-CM-01) a deploy is gated by typecheck and lint only, so they gate nothing there.
+      # dispatched on the branch (gh workflow run ci.yml --ref <branch>; a pull request into main does not trigger it).
+      # After a commit reaches main, deploy.yml's verify job runs ci.yml in full and release/deploy require it to pass;
+      # the suites still need a dispatched run before merge to provide pre-merge evidence.
       # The test:rls:live:m23 isolation suite is not cited: this change adds no table and its assertions do not cover the
       # revisions; it must still pass in a dispatched CI run before this merges.
     gap:
