@@ -19,6 +19,7 @@ import type { DbClient } from "@chartwarden/db";
 import { MDM_JOB_SCHEDULES, MDM_QUEUES } from "@chartwarden/mdm";
 import type { NppesFreshRecord } from "@chartwarden/mdm";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { M40ActiveOrgPort, M40AlertPort } from "../outbox-consumers/nppes-consumer-ports";
 import { runBaaExpirationScan } from "./baa-scan";
 import { runFuzzyDedupScan } from "./fuzzy-dedup";
@@ -109,7 +110,8 @@ export async function scheduleM40Jobs(
       continue;
     }
     const queue = new Queue(name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {
