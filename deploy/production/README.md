@@ -390,6 +390,50 @@ same `cosign verify` / `verify-attestation` form as the Postgres-image runbook b
 change record. Never replace it with a tag-only reference. The weekly workflow rebuilds and scans the source-pinned
 toolchain without publishing or moving the production pin.
 
+**Owner steps, once per new digest** (the repository holds no digest of its own; `.env.production.example` keeps a placeholder):
+
+1. Run `Backup image build, scan and publish` from `main` (Actions → Run workflow, or `gh workflow run backup-image.yml --ref main`).
+   Only a manual `main` run publishes; the job fails closed on any HIGH/CRITICAL finding before the push, then signs and
+   attests the pushed digest and verifies both.
+2. Copy the `CHARTWARDEN_BACKUP_IMAGE=...@sha256:...` line from the run's job summary into the host's `.env.production`
+   (replacing the value, never adding a second line), after the `cosign verify` / `verify-attestation` above.
+3. `dc pull postgres backup`, then `dc up -d postgres backup` (recreates `postgres` once) and confirm a snapshot, and keep the
+   summary line and the cosign output as the change record.
+
+`deploy.sh` re-checks the signature on every deploy while the overlay is configured (a reader key in `.env.production` and
+`compose.backup.yml` beside it): `cosign verify` of the pinned reference against the fixed identity above, the verified
+digest must equal the pinned one, nothing is pulled or rewritten. A missing `cosign`, an unsigned or foreign-signed image or
+an empty value stops the deploy before anything is pulled and restores the previous release. Neither
+`CHARTWARDEN_COSIGN_IDENTITY` nor `CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED` reaches this check. `preflight.sh` checks only the
+shape (`ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-*@sha256:<64 hex>`).
+
+**DR rebuild on a fresh host.** With the digest recorded, `dc pull postgres backup` needs only `ghcr.io` (the package is
+private: `docker login ghcr.io` with a read-only package credential the owner issues) plus the public Sigstore endpoints
+`cosign verify` uses; it no longer needs cgr.dev, github.com or the Go module proxy to build the image. That covers the
+backup image only. The rest of the stack still pulls `valkey`, `seaweedfs` and `fluent-bit` from Docker Hub, and
+`restore.sh`'s object-store stand-in (`RESTORE_OBJECT_STORE_IMAGE`) from cgr.dev, so a DR host with only GHCR reachable is
+not yet proven.
+
+**Interim copy in the DR kit (until a DR host has pulled from GHCR once).** Keep a tarball of the image the host runs, so a
+restore does not depend on the registry being up. The image holds code only (no `.env`, no secrets, no data). Not yet
+rehearsed on a second host: the owner proves the `docker load` side once, in a restore drill.
+
+```sh
+cd /opt/chartwarden
+img=$(sed -n 's/^CHARTWARDEN_BACKUP_IMAGE=//p' .env.production | tail -n 1)
+id=$(docker image inspect --format '{{.Id}}' "$img")        # the image ID: what a load must reproduce
+docker tag "$img" "chartwarden-backup:dr-${id#sha256:}"      # a tag survives save/load; a tag@digest reference may not
+docker save -o chartwarden-backup.tar "chartwarden-backup:dr-${id#sha256:}"
+printf '%s\n' "$id" > chartwarden-backup.imageid
+sha256sum chartwarden-backup.tar > chartwarden-backup.tar.sha256
+# Store the three files with the DR kit, off the production host. Repeat when CHARTWARDEN_BACKUP_IMAGE changes.
+```
+
+On the DR host, when GHCR is unreachable: `sha256sum -c chartwarden-backup.tar.sha256`, `docker load -i chartwarden-backup.tar`,
+check `docker image inspect --format '{{.Id}}' chartwarden-backup:dr-<id>` equals the stored `.imageid`, then
+`BACKUP_IMAGE=chartwarden-backup:dr-<id> ./backup/restore.sh latest` (`restore.sh` takes the image from `BACKUP_IMAGE`). This
+is a stopgap for restore only: a host running the overlay still pins the signed `CHARTWARDEN_BACKUP_IMAGE`.
+
 The off-site bucket must have Object Lock with a COMPLIANCE default retention of >= 100 days (every snapshot checks
 it), a lifecycle longer than the lock, and three keys with the policies in `backup/offsite-policies/` (WAL-only key
 in `postgres`, backup key in the sidecar, read-only key for restores). `OPS_ALERT_WEBHOOK_URL` (https) is mandatory.

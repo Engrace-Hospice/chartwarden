@@ -513,6 +513,28 @@ else
   fi
 fi
 
+# The backup sidecar's image (compose.backup.yml, CHARTWARDEN_BACKUP_IMAGE) is neither pulled nor rolled by deploy.sh, but a
+# deploy still refuses a host whose backup overlay would run an image nobody signed (#993). It is verified against
+# backup-image.yml's own identity, trusted for THIS image only: the identity is fixed (like the Rust one), so neither the
+# CHARTWARDEN_COSIGN_IDENTITY opt-in nor CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED applies to it. preflight.sh has already required
+# tag@sha256, so the digest cosign verified must equal the pinned one; .env.production is not rewritten. Only with the overlay
+# configured: a copied .env.production.example carries a placeholder there that nothing consumes.
+backup_cosign_identity=https://github.com/Engrace-Hospice/chartwarden/.github/workflows/backup-image.yml@refs/heads/main
+if [ "$backup_overlay_configured" -eq 1 ]; then
+  backup_image=${CHARTWARDEN_BACKUP_IMAGE:-$(sed -n 's/^CHARTWARDEN_BACKUP_IMAGE=//p' .env.production | tail -n 1 | tr -d '\r' | sed -e 's/^"\([^"]*\)".*$/\1/' -e "s/^'\([^']*\)'.*\$/\1/" -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//')}
+  if ! command -v cosign >/dev/null 2>&1; then
+    echo "cosign is not installed, so CHARTWARDEN_BACKUP_IMAGE cannot be verified (CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED does not apply to it)." >&2
+    restore_previous_release; exit 1
+  fi
+  backup_digest=$(verify_image_digest "$backup_image" "$backup_cosign_identity")
+  if [ "$backup_digest" != "sha256:${backup_image##*@sha256:}" ]; then
+    echo "signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE=$backup_image" >&2
+    echo "expected identity: $backup_cosign_identity, and the verified digest must be the pinned one (verified: ${backup_digest:-none})" >&2
+    restore_previous_release; exit 1
+  fi
+  echo "verified $backup_image -> $backup_digest"
+fi
+
 # Make the new release configuration visible only after its image references have been validated.
 mv "$next_file" .env.production
 

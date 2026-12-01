@@ -23,7 +23,8 @@ import {
 // the chartwarden-rust workflow identity, and trusts that identity for THAT IMAGE ONLY. The real script runs against
 // a stubbed `docker` and a stubbed `cosign` that holds a (image, identity) trust table, so each case states exactly
 // which signer is accepted for which image. Properties under test: scoped trust in both directions, digest-only
-// roll, no unverified Rust image ever, and no change at all when the argument is absent.
+// roll, no unverified Rust image ever, and no change at all when the argument is absent. The same harness covers the
+// backup sidecar's image (#993, last describe block): fixed identity, no opt-out, fail closed.
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DEPLOY = join(REPO, "deploy/production/deploy.sh");
@@ -35,12 +36,14 @@ const UPSTREAM_ID =
   "https://github.com/Engrace-Hospice/chartwarden/.github/workflows/deploy.yml@refs/heads/main";
 const RUST_ID =
   "https://github.com/Engrace-Hospice/chartwarden-rust/.github/workflows/rust-image.yml@refs/heads/main";
+const BACKUP_ID =
+  "https://github.com/Engrace-Hospice/chartwarden/.github/workflows/backup-image.yml@refs/heads/main";
 
 const BACKEND = "ghcr.io/engrace-hospice/chartwarden:sha-new";
 const WEB = "ghcr.io/engrace-hospice/chartwarden-web:sha-new";
 const RUST = "ghcr.io/engrace-hospice/chartwarden-rust:sha-new";
 // One distinct, valid digest per image so a mixed-up pin is visible.
-const DIGEST = { backend: "a", web: "b", docling: "c", rust: "d" } as const;
+const DIGEST = { backend: "a", web: "b", docling: "c", rust: "d", backup: "e" } as const;
 const digestOf = (k: keyof typeof DIGEST): string => `sha256:${DIGEST[k].repeat(64)}`;
 
 // `docker`: log every call, answer the two ledger queries (no migrations), succeed at everything else.
@@ -73,13 +76,17 @@ exit 1
 `;
 
 const binDir = join(scratch, "bin");
+// A PATH with docker but no cosign, for the "cosign is not installed" branch.
+const noCosignBin = join(scratch, "bin-no-cosign");
 mkdirSync(binDir);
-for (const [name, body] of [
-  ["docker", DOCKER_STUB],
-  ["cosign", COSIGN_STUB],
+mkdirSync(noCosignBin);
+for (const [dir, name, body] of [
+  [binDir, "docker", DOCKER_STUB],
+  [binDir, "cosign", COSIGN_STUB],
+  [noCosignBin, "docker", DOCKER_STUB],
 ] as const) {
-  writeFileSync(join(binDir, name), body);
-  chmodSync(join(binDir, name), 0o755);
+  writeFileSync(join(dir, name), body);
+  chmodSync(join(dir, name), 0o755);
 }
 
 interface Trust {
@@ -87,10 +94,13 @@ interface Trust {
   readonly web?: string;
   readonly docling?: string;
   readonly rust?: string;
+  readonly backup?: string;
 }
 
 interface Run {
   readonly args: readonly string[];
+  /** Enable the backup overlay: compose.backup.yml, its secret file and the scoped reader key (what deploy.sh looks for). */
+  readonly backupOverlay?: boolean;
   /** Which identity cosign should accept for which image. Absent = nobody signed it. */
   readonly trust?: Trust;
   readonly env?: Record<string, string>;
@@ -130,13 +140,25 @@ function run(r: Run): Outcome {
   mkdirSync(join(dir, "object-store")); // deploy.sh refuses to run without the uploaded object-store configs
   writeFileSync(join(dir, "object-store", "audit.json"), "{}\n");
   writeFileSync(join(dir, "object-store", "fluent-bit.yaml"), "service: {}\n");
-  writeFileSync(join(dir, ".env.production"), [...OLD_ENV, ...(r.envFile ?? []), ""].join("\n"));
+  const overlayEnv = r.backupOverlay
+    ? ["BACKUP_SOURCE_OBJECT_STORE_ACCESS_KEY=synthetic-reader"]
+    : [];
+  if (r.backupOverlay) {
+    writeFileSync(join(dir, "compose.backup.yml"), "services: {}\n");
+    mkdirSync(join(dir, "secrets"));
+    writeFileSync(join(dir, "secrets", "backup_source_object_store_secret_key"), "synthetic\n");
+  }
+  writeFileSync(
+    join(dir, ".env.production"),
+    [...OLD_ENV, ...overlayEnv, ...(r.envFile ?? []), ""].join("\n"),
+  );
   const t = r.trust ?? {};
   const lines = [
     t.backend && `chartwarden:sha ${t.backend} ${DIGEST.backend}`,
     t.web && `chartwarden-web ${t.web} ${DIGEST.web}`,
     t.docling && `chartwarden-docling-worker ${t.docling} ${DIGEST.docling}`,
     t.rust && `chartwarden-rust ${t.rust} ${DIGEST.rust}`,
+    t.backup && `chartwarden-backup ${t.backup} ${DIGEST.backup}`,
   ].filter(Boolean);
   writeFileSync(join(state, "trust"), `${lines.join("\n")}\n`);
   const log = join(state, "calls.log");
@@ -277,6 +299,107 @@ describe("deploy.sh: Rust image verification (P2 prerequisite 1)", () => {
     const o = run({ args: [BACKEND, WEB, "", RUST], trust: ALL_SIGNED });
     expect(o.code, o.out).toBe(0);
     expect(o.calls.filter((c) => c.startsWith("docker") && /rust/.test(c))).toHaveLength(0);
+  });
+});
+
+// #993 — deploy.sh also verifies the backup sidecar's image (CHARTWARDEN_BACKUP_IMAGE) against backup-image.yml's own
+// identity when the backup overlay is configured. It never pulls or rewrites it, and no opt-out reaches it. Every digest
+// below is synthetic (no such image exists); the stub cosign answers from the trust table, never from a registry.
+describe("deploy.sh: backup image verification (#993)", () => {
+  const PIN = `ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-${"1".repeat(40)}@sha256:${"e".repeat(64)}`;
+  const PIN_LINE = `CHARTWARDEN_BACKUP_IMAGE=${PIN}`;
+  const SIGNED: Trust = { ...ALL_SIGNED, backup: BACKUP_ID };
+  const backupVerifies = (o: Outcome) =>
+    o.verifies.filter(([ref]) => ref.includes("chartwarden-backup"));
+  const base = { args: [BACKEND, WEB], backupOverlay: true, envFile: [PIN_LINE] } as const;
+
+  it("verifies the pinned image under backup-image.yml's identity, trusted for that image only, and leaves the pin alone", () => {
+    const o = run({ ...base, trust: SIGNED });
+    expect(o.code, o.out).toBe(0);
+    expect(backupVerifies(o)).toEqual([[PIN, BACKUP_ID]]);
+    for (const [ref, id] of o.verifies) {
+      if (!ref.includes("chartwarden-backup")) expect(id, ref).toBe(UPSTREAM_ID);
+    }
+    expect(o.out).toContain(`verified ${PIN} -> sha256:${"e".repeat(64)}`);
+    expect(o.envFile.match(/^CHARTWARDEN_BACKUP_IMAGE=/gm)).toHaveLength(1);
+    expect(envLine(o, "CHARTWARDEN_BACKUP_IMAGE")).toBe(PIN_LINE);
+    expect(
+      o.calls.filter((c) => c.startsWith("docker") && /chartwarden-backup/.test(c)),
+    ).toHaveLength(0);
+  });
+
+  it("fails closed on an unsigned image and restores the previous release", () => {
+    const o = run({ ...base, trust: ALL_SIGNED });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain(`signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE=${PIN}`);
+    expect(o.out).toContain("deploy failed; restoring the previous image references");
+    expect(o.envFile).toContain(`CHARTWARDEN_IMAGE=${OLD_BACKEND}`);
+    expect(envLine(o, "CHARTWARDEN_BACKUP_IMAGE")).toBe(PIN_LINE);
+  });
+
+  it("refuses an image signed only by the release workflow's identity", () => {
+    const o = run({ ...base, trust: { ...ALL_SIGNED, backup: UPSTREAM_ID } });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain("signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE");
+  });
+
+  it("does not trust backup-image.yml's identity for the app images", () => {
+    const o = run({ ...base, trust: { ...SIGNED, backend: BACKUP_ID } });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain(`signature verification FAILED for ${BACKEND}`);
+    expect(backupVerifies(o)).toHaveLength(0);
+  });
+
+  it("refuses a verified digest that is not the pinned one", () => {
+    const other = `ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-${"1".repeat(40)}@sha256:${"f".repeat(64)}`;
+    const o = run({ ...base, envFile: [`CHARTWARDEN_BACKUP_IMAGE=${other}`], trust: SIGNED });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain(`verified: sha256:${"e".repeat(64)}`);
+  });
+
+  it("refuses an empty value while the overlay is configured", () => {
+    const o = run({ ...base, envFile: [], trust: SIGNED });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain("signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE=");
+  });
+
+  it("the time-boxed CHARTWARDEN_COSIGN_IDENTITY opt-in never widens trust for the backup image", () => {
+    const extra =
+      "https://github.com/old-org/chartwarden/.github/workflows/backup-image.yml@refs/heads/main";
+    const o = run({
+      ...base,
+      trust: { ...SIGNED, backup: extra },
+      env: { CHARTWARDEN_COSIGN_IDENTITY: `${UPSTREAM_ID} ${extra}` },
+    });
+    expect(o.code, o.out).toBe(1);
+    expect(backupVerifies(o).map(([, id]) => id)).toEqual([BACKUP_ID]);
+  });
+
+  it("the unverified opt-out skips the app images but never the backup image", () => {
+    const env = { CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED: "1" };
+    const signed = run({ ...base, trust: SIGNED, env });
+    expect(signed.code, signed.out).toBe(0);
+    expect(signed.verifies).toEqual([[PIN, BACKUP_ID]]);
+    const unsigned = run({ ...base, trust: ALL_SIGNED, env });
+    expect(unsigned.code, unsigned.out).toBe(1);
+    expect(unsigned.out).toContain("signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE");
+  });
+
+  it("refuses when cosign is missing, even under the unverified opt-out", () => {
+    const o = run({
+      ...base,
+      trust: SIGNED,
+      env: { CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED: "1", PATH: `${noCosignBin}:/usr/bin:/bin` },
+    });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain("CHARTWARDEN_BACKUP_IMAGE cannot be verified");
+  });
+
+  it("ignores the variable when the overlay is not configured (the example file's placeholder)", () => {
+    const placeholder = `CHARTWARDEN_BACKUP_IMAGE=ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-PUBLISHED_COMMIT@sha256:PUBLISHED_DIGEST_REQUIRED`;
+    const o = run({ args: [BACKEND, WEB], envFile: [placeholder], trust: ALL_SIGNED });
+    expect(o.code, o.out).toBe(0);
+    expect(backupVerifies(o)).toHaveLength(0);
   });
 });
 
