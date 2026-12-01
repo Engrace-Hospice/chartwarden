@@ -24,7 +24,7 @@ import {
   type RecordedOption,
   type ToolFixture,
   comparable,
-  findBinary,
+  installedToolVersion,
   recordTool,
 } from "./helpers/record-pg-options";
 
@@ -197,23 +197,21 @@ describe("rule 12: monotonicity walks the recorded options (wrapped is never wea
 
 describe("rule 12 (live): the fixture is the installed program's behaviour today", () => {
   for (const tool of Object.keys(PROBED_TOOLS)) {
-    const installed = findBinary(tool) !== undefined;
     it(`${tool}: re-recorded options equal the committed fixture`, async ({ skip }) => {
-      if (!installed) return skip(`${tool} is not installed`);
       if (process.platform !== RECORDED_FIXTURE_PLATFORM)
         return skip(
           `fixture was recorded on ${RECORDED_FIXTURE_PLATFORM}; current platform is ${process.platform}`,
         );
+      const fixture = fixtures.find((item) => item.tool === tool);
+      if (fixture === undefined) return skip(`no committed fixture for ${tool}`);
+      const installedVersion = installedToolVersion(tool);
+      if (installedVersion === undefined) return skip(`${tool} is not installed`);
+      if (installedVersion !== fixture.version)
+        return skip(`fixture records ${fixture.version}; installed ${tool} is ${installedVersion}`);
       const live = await recordTool(tool);
-      if (live === undefined) return skip(`${tool} ${PROBED_TOOLS[tool]?.major} is not installed`);
-      const major = live.version.split(".")[0];
-      const file = `${FIXTURE_DIR}/${tool}.${major}.json`;
-      if (!existsSync(file))
-        return skip(`no fixture ${file} for installed ${tool} ${live.version}`);
-      const committed = JSON.parse(readFileSync(file, "utf8")) as ToolFixture;
-      if (live.version !== committed.version)
-        return skip(`fixture records ${committed.version}; installed ${tool} is ${live.version}`);
-      expect(comparable(live)).toEqual(comparable(committed));
+      if (live === undefined)
+        return skip(`${tool} ${installedVersion} is not available to the recorder`);
+      expect(comparable(live)).toEqual(comparable(fixture));
     }, 180_000);
   }
 });

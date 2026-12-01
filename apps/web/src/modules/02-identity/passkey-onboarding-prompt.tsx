@@ -24,6 +24,7 @@ export function PasskeyOnboardingPrompt(): JSX.Element | null {
   const { pathname, search, hash } = useLocation();
   const [check, setCheck] = useState<PasskeyCheck | null>(null);
   const [dismissedUserId, setDismissedUserId] = useState<string | null>(null);
+  const [interactedUserId, setInteractedUserId] = useState<string | null>(null);
 
   const userId = session?.userId ?? null;
   const organizationId = session?.organizationId ?? "";
@@ -52,6 +53,26 @@ export function PasskeyOnboardingPrompt(): JSX.Element | null {
     };
   }, [organizationId, userId]);
 
+  useEffect(() => {
+    if (!userId) {
+      setInteractedUserId(null);
+      setDismissedUserId(null);
+      return;
+    }
+    // The passkey lookup is asynchronous. If the user starts working while it is pending, don't
+    // open a modal over a form whose state this global prompt cannot preserve.
+    if (check?.userId === userId) return;
+    const noteInteraction = () => setInteractedUserId(userId);
+    for (const eventName of ["pointerdown", "keydown", "input", "change", "submit"] as const) {
+      document.addEventListener(eventName, noteInteraction, true);
+    }
+    return () => {
+      for (const eventName of ["pointerdown", "keydown", "input", "change", "submit"] as const) {
+        document.removeEventListener(eventName, noteInteraction, true);
+      }
+    };
+  }, [check?.userId, userId]);
+
   if (!session || !userId || !organizationId || session.organizationStage === "onboarding") {
     return null;
   }
@@ -64,6 +85,7 @@ export function PasskeyOnboardingPrompt(): JSX.Element | null {
     accountCheck.hasPasskey ||
     wasPasskeyEnrolledDuringPage(activeUserId) ||
     dismissed ||
+    interactedUserId === activeUserId ||
     hiddenForEnrollment
   )
     return null;
