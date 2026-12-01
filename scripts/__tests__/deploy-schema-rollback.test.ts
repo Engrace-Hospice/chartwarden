@@ -81,6 +81,17 @@ mkdirSync(binDir);
 writeFileSync(join(binDir, "docker"), DOCKER_STUB);
 chmodSync(join(binDir, "docker"), 0o755);
 
+// The backup-overlay scenarios test the variable and secret-file migration, not signatures. deploy.sh verifies the backup
+// image whenever the overlay is configured (#993), so those scenarios carry a synthetic pin (no such image exists) and an
+// accept-all `cosign` that echoes the digest of the reference it is given. The check itself is proven, with a real trust
+// table, in deploy-rust-image-verify.test.ts.
+const SYNTHETIC_BACKUP_PIN = `ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-${"1".repeat(40)}@sha256:${"e".repeat(64)}`;
+const COSIGN_ACCEPT_ALL_STUB = `#!/bin/sh
+printf '[{"critical":{"image":{"docker-manifest-digest":"%s"}}}]\\n' "\${2##*@}"
+`;
+writeFileSync(join(binDir, "cosign"), COSIGN_ACCEPT_ALL_STUB);
+chmodSync(join(binDir, "cosign"), 0o755);
+
 // #866 — `curl` stub standing in for the webhook receiver: records argv, the -K config read from stdin (which holds
 // the URL) and the POSTed body; exits with STUB_CURL_EXIT (28 = curl's timeout code) to model a dead endpoint.
 const CURL_STUB = `#!/bin/sh
@@ -227,6 +238,7 @@ function prepare(s: Scenario): Prepared {
     ...(s.omitDoclingWorkerToken ? [] : ["DOCLING_WORKER_TOKEN=x"]),
     ...(s.objectStoreEnv ?? DEFAULT_OBJECT_STORE_ENV),
     ...(s.extraEnv ?? []),
+    ...(s.backupOverlay ? [`CHARTWARDEN_BACKUP_IMAGE=${SYNTHETIC_BACKUP_PIN}`] : []),
     "CHARTWARDEN_DESTRUCTION_PASSWORD=x",
     ...(s.alert?.via === "legacy-env-file" && s.alert.url
       ? [`DEPLOY_ALERT_WEBHOOK_URL=${s.alert.url}`]

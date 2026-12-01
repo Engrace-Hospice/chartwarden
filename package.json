@@ -362,6 +362,8 @@
     "test:m41:commercial-routes:live": "vitest run apps/backend/__tests__/m41-commercial-routes.live.test.ts",
     "test:m41:enrollment-reports:live": "vitest run apps/backend/__tests__/m41-enrollment-reports.live.test.ts",
     "test:m41:commercial-submission:live": "vitest run apps/backend/__tests__/m41-commercial-submission.live.test.ts",
+    "test:m41:ack-replay:live": "vitest run apps/backend/__tests__/m41-ack-replay.live.test.ts",
+    "m41:replay-held-acks": "bun run scripts/m41-replay-held-acks.ts",
     "test:m41:eligibility:live": "vitest run apps/backend/__tests__/m41-commercial-eligibility.live.test.ts",
     "test:m25:playbook:live": "vitest run apps/backend/__tests__/m25-playbook.live.test.ts",
     "test:m25:medical-review-report:live": "vitest run apps/backend/__tests__/m25-medical-review-report.live.test.ts",
