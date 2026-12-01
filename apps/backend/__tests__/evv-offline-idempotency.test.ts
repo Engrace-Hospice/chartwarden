@@ -63,5 +63,6 @@ describe("M18 offline capture canonical fingerprint", () => {
     expect(migration).not.toContain("patient_id");
   });
 });
+
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

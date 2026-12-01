@@ -2,8 +2,8 @@
 // `If-Match`; a 409/404 closes the dialog, and the page reloads and says why. The document itself is never replaced here: upload a new
 // item instead. The write goes through `send`, which never rejects (a dropped connection is an error result), so `busy` always ends.
 import { Button, useApiClient, useAttemptKey } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { FormDrawer } from "../../shell/form-drawer";
 import { errorMessage, isStaleVersion, isStaleWrite } from "./bereavement-api";
 import { SelectField, TextAreaField, TextField } from "./bereavement-ui";

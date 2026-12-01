@@ -13,8 +13,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePortalPatient } from "../patient-context";
 import { formatPortalVisitDate, humanize, readError } from "./portal-format";
 import { PortalPage } from "./portal-page";

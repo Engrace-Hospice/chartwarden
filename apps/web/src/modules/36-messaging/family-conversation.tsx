@@ -7,8 +7,8 @@ import {
   type FamilyMode,
 } from "@chartwarden/types";
 import { Button, t } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useRef, useState } from "react";
 import { mutedStyle, tapStyle } from "./family-contact-frame";
 import { ft } from "./family-text";
 

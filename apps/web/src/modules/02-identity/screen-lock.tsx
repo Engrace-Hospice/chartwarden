@@ -1,5 +1,6 @@
 import { SESSION_POLICY } from "@chartwarden/types";
 import { Modal, useApiClient } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Idle Screen-Lock overlay (M2 Auth, AUTH polish).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "Screen-lock overlay" — after 5 minutes idle, a soft
 // re-auth (password); the SESSION STAYS ALIVE (lifecycle active → screen_locked → active, M2 §2.2.4).
@@ -15,7 +16,6 @@ import { Modal, useApiClient } from "@chartwarden/ui";
 // (staff/auditor — §2.2.4 screenLockApplies); external-collaborator / funeral-home magic-link windows
 // are never screen-locked. An unknown/absent class fails SAFE (the lock applies).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { clearAllDrafts } from "../../shell/ceremony-drafts";
 import { setGlobalResponseSignal } from "../../shell/global-response-signal";
 import { authClient } from "./auth-client";

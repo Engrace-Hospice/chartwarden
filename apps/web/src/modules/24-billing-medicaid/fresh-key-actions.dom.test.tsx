@@ -18,7 +18,11 @@ vi.mock("../../shell/entity-lookups", async (importOriginal) => {
     label,
     value,
     onChange,
-  }: { label: string; value: string; onChange: (value: string) => void }): JSX.Element => (
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }): JSX.Element => (
     <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
   );
   return { ...original, PatientLookupField: Lookup, PatientPayerLookupField: Lookup };

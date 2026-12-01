@@ -4,8 +4,8 @@
 // group moved under the reader: the dialog closes and the page reloads and says why. While a group is open its schedule (recurrence) is fixed:
 // only a draft's schedule can change, and a drop-in group has none. The format itself is chosen once, at creation.
 import { Button, useApiClient, useAttemptKey } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { errorMessage, isStaleVersion, isStaleWrite } from "./bereavement-api";
 import {
   CheckboxField,

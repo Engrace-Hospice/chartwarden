@@ -4,6 +4,7 @@
 // in-memory ports the tests run against. The BullMQ worker/scheduler WIRING lives in the app
 // composition root (apps/backend/src/modules/38-terminology/jobs); this package stays free of any
 // BullMQ/Valkey import.
-export * from "./queues";
-export * from "./processors";
+
 export * from "./ports";
+export * from "./processors";
+export * from "./queues";

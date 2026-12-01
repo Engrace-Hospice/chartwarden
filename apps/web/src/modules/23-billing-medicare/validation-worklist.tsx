@@ -10,6 +10,7 @@ import {
   freshIdempotencyKeyHeaders,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the CLAIM VALIDATION WORKLIST (R2,
 // §5.1 #5 + #6 override modal). The §11.A worklist: a role="table" of the selected run's per-rule results,
 // each with a §6.6 severity StatusPill, a PHI-free remediation hint that deep-links into the owning module's
@@ -31,7 +32,6 @@ import {
 // inline (role="alert"), never a toast. Lantern: WorkQueueLayout + No-Line role="table" (§6.7), mono ruleKey,
 // CSS-var tokens only; tones via billing-status.ts.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { statusLabel, validationRunTone, validationSeverityTone } from "./billing-status";
 import { MissingDischargeDetailsPanel } from "./discharge-attention";

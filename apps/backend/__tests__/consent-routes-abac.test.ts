@@ -180,7 +180,11 @@ beforeEach(() => {
       organizationId,
       userId,
       patientId,
-    }: { organizationId: string; userId: string; patientId: string }) {
+    }: {
+      organizationId: string;
+      userId: string;
+      patientId: string;
+    }) {
       return CASELOAD.has(`${organizationId}:${userId}:${patientId}`);
     },
     async caseloadPatientIds() {

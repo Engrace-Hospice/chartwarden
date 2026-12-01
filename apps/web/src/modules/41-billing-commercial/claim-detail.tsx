@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   ClaimsBillingNotice,
@@ -13,7 +14,7 @@ import {
   useAttemptKey,
   useClaimsBilling,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/41-billing-commercial — COMMERCIAL CLAIM DETAIL (M41, issue #726; spec section 5). One claim with the four
 // things a biller needs before it can go out: the PAYER and PLAN, the AUTHORIZATION on file, the COORDINATION OF BENEFITS, and the
 // VALIDATION (with audited overrides of soft blocks). Lines are the priced level-of-care stretches.
@@ -24,7 +25,6 @@ import type { paths } from "@chartwarden/ui";
 // An authorization is shown by status and period, never its number. A blocked "ready" is a 409 whose message tells the user what
 // to fix; it is shown inline, never as a toast. Authorization to write is the server's; the buttons follow the session's grants.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";

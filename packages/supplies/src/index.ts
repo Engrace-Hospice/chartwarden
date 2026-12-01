@@ -40,10 +40,10 @@
 //
 // PURE — no IO, `@chartwarden/types` + TypeBox + decimal.js only.
 
-export * from "./policy";
 export * from "./kinds";
 export * from "./lifecycle";
 export * from "./par";
-export * from "./routing/precedence";
+export * from "./policy";
 export * from "./reconciliation";
+export * from "./routing/precedence";
 export * from "./template/floor";

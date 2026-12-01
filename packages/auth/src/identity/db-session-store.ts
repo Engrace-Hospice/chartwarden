@@ -1,5 +1,5 @@
-import { schema } from "@chartwarden/db";
 import type { DbClient } from "@chartwarden/db";
+import { schema } from "@chartwarden/db";
 // @chartwarden/auth · identity — DB-backed SessionContextStore (M2, AUTH-T05b, ADR-0033).
 //
 // Reads the M1 `session` table (where Better Auth writes the session + its additionalFields:

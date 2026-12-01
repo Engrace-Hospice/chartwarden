@@ -22,8 +22,16 @@
 // CROSS-MODULE FK POLICY: none — this table references nothing. `rxnorm`/`ndc` are M38 terminology codes
 // carried as text (M38 owns the concept tables; M21 stores the code, never a FK into another module).
 import { sql } from "drizzle-orm";
-import { boolean, check, index, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import { uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export const supplyItem = pgTable(
   "supply_item",

@@ -1,4 +1,5 @@
 import { Button, SelectField, TextField, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/22-documents — the §3.3 tag editor (#91's M22 row, unblocked by #153).
 //
 // This surface was not deferred by preference; it was UNBUILDABLE. `document_tag` had two writers and
@@ -19,7 +20,6 @@ import { Button, SelectField, TextField, useApiClient } from "@chartwarden/ui";
 //     PHI and are denylisted in the M4 audit trigger (§3.6) — so the choice is offered with that said
 //     plainly, rather than defaulted silently to whichever is cheaper to explain.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   type TagKind,
   type TagView,

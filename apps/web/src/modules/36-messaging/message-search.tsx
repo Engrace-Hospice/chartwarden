@@ -3,8 +3,8 @@
 // with the same jump the pinned bar and thread links use. Not offered in an archived conversation (the server refuses
 // it there), so the browser's own find keeps working.
 import { Button, Glyph } from "@chartwarden/ui";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Message } from "./messaging-types";
 import { absoluteTime } from "./messaging-utils";
 import { searchWords, snippetSegments } from "./search-snippet";

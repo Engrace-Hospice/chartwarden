@@ -27,6 +27,7 @@ export {
   buildDrizzleVisitChargeService,
   visitChargeVersionsForOrg,
 } from "./visit-charge-service";
+
 import type { EdiProfileRouteService } from "./edi-profile-service";
 import type { M23ReadRouteService } from "./read-service";
 import type { SequestrationPolicyRouteService } from "./sequestration-policy-service";
@@ -37,24 +38,23 @@ import type { M23WriteRouteService } from "./write-service";
 export type { M23ReadActor, M23WriteActor } from "./actor";
 
 export type { M23ReadRouteService } from "./read-service";
-export type { M23WriteRouteService } from "./write-service";
-export type {
-  AuditEventPort,
-  JobEnqueuePort,
-  M23WriteServicePorts,
-  ProviderCcnPort,
-  SecretCipherPort,
-  WriteOutboxPort,
-} from "./write-service";
-
 export { type M23ReadServicePorts, buildDrizzleM23ReadService } from "./read-service-drizzle";
-export { buildDrizzleM23WriteService } from "./write-service-drizzle";
 export {
   type MacSecretCipher,
   buildMacSecretCipher,
   buildMacSecretCipherFromEnv,
   loadMacSecretKek,
 } from "./secret-cipher";
+export type {
+  AuditEventPort,
+  JobEnqueuePort,
+  M23WriteRouteService,
+  M23WriteServicePorts,
+  ProviderCcnPort,
+  SecretCipherPort,
+  WriteOutboxPort,
+} from "./write-service";
+export { buildDrizzleM23WriteService } from "./write-service-drizzle";
 
 /** The combined READ + WRITE route service (no method-name overlap — the M27 combined-service precedent). */
 export type M23CombinedRouteService = M23ReadRouteService & M23WriteRouteService;
@@ -114,6 +114,30 @@ export interface M23RouteServices {
 }
 
 export {
+  type MedicareNoticeOperationalIssueService,
+  buildMedicareNoticeOperationalIssueService,
+} from "../services/medicare-notice-operational-issues";
+export {
+  type ClaimMdMedicareRoutingService,
+  buildClaimMdMedicareRoutingService,
+} from "./claimmd-medicare-routing-service";
+export { type EdiProfileRouteService, buildDrizzleEdiProfileService } from "./edi-profile-service";
+export {
+  type MedicareNoticeWorklistService,
+  buildDrizzleArtifactReadinessReader,
+  buildMedicareNoticeOperationalIssueEvaluator,
+  buildMedicareNoticeWorklistService,
+} from "./medicare-notice-worklist";
+export {
+  type MedicareProviderRoutingService,
+  buildDrizzleMedicareProviderRoutingService,
+} from "./medicare-provider-routing-service";
+export {
+  type NoeExceptionEvidenceReader,
+  type NoeExceptionReviewService,
+  buildNoeExceptionReviewService,
+} from "./noe-exception-review-service";
+export {
   type NpiVerificationService,
   buildDrizzleNpiVerificationService,
   isNpiVerified,
@@ -124,43 +148,17 @@ export {
   buildDrizzlePlatformAdminService,
 } from "./platform-admin-service";
 export {
-  type WageIndexRouteService,
-  buildDrizzleWageIndexService,
-  resolveWageIndexForOrg,
-} from "./wage-index-service";
-
-export {
   type RateTableRouteService,
   buildDrizzleRateTableService,
   hospiceRateTableEffectiveForOrg,
 } from "./rate-table-service";
-export {
-  buildDrizzleMedicareProviderRoutingService,
-  type MedicareProviderRoutingService,
-} from "./medicare-provider-routing-service";
-export {
-  buildClaimMdMedicareRoutingService,
-  type ClaimMdMedicareRoutingService,
-} from "./claimmd-medicare-routing-service";
-export {
-  buildNoeExceptionReviewService,
-  type NoeExceptionReviewService,
-  type NoeExceptionEvidenceReader,
-} from "./noe-exception-review-service";
-export {
-  buildMedicareNoticeOperationalIssueEvaluator,
-  buildMedicareNoticeWorklistService,
-  type MedicareNoticeWorklistService,
-} from "./medicare-notice-worklist";
-export { buildDrizzleArtifactReadinessReader } from "./medicare-notice-worklist";
-export {
-  buildMedicareNoticeOperationalIssueService,
-  type MedicareNoticeOperationalIssueService,
-} from "../services/medicare-notice-operational-issues";
 
 export {
   type SequestrationPolicyRouteService,
   buildDrizzleSequestrationPolicyService,
 } from "./sequestration-policy-service";
-
-export { type EdiProfileRouteService, buildDrizzleEdiProfileService } from "./edi-profile-service";
+export {
+  type WageIndexRouteService,
+  buildDrizzleWageIndexService,
+  resolveWageIndexForOrg,
+} from "./wage-index-service";

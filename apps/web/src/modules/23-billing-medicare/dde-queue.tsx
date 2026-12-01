@@ -16,8 +16,8 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { ItemRail } from "./dde-item-rail";

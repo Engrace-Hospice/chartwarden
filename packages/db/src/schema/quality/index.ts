@@ -7,30 +7,27 @@
 // M4 write-audit triggers land in the M30 tables/RLS/audit migrations. jsonb payload types live in
 // ./types. (risk_register_view is a materialized view, not an owned base table — defined in migration.)
 
-// jsonb payload helper types.
-export * from "./types";
-
-// measures subdomain (5)
-export * from "./quality-measure-value";
-export * from "./measure-recompute-queue";
-export * from "./cahps-vendor-binding";
 export * from "./cahps-decedent-sample";
 export * from "./cahps-export-job";
 export * from "./cahps-result-summary";
-
+export * from "./cahps-vendor-binding";
+export * from "./cop-compliance-status";
+// safety-surveillance subdomain (4)
+export * from "./incident-report";
+export * from "./infection-outbreak-case";
+export * from "./infection-surveillance-event";
+export * from "./measure-recompute-queue";
+export * from "./mortality-review";
+export * from "./qapi-governance-minutes";
+export * from "./qapi-indicator";
+export * from "./qapi-pip";
 // compliance-program subdomain (9)
 export * from "./qapi-program";
-export * from "./qapi-indicator";
 export * from "./qapi-project";
-export * from "./qapi-pip";
-export * from "./qapi-governance-minutes";
+// measures subdomain (5)
+export * from "./quality-measure-value";
 export * from "./sra-cycle";
 export * from "./sra-finding";
 export * from "./sra-remediation";
-export * from "./cop-compliance-status";
-
-// safety-surveillance subdomain (4)
-export * from "./incident-report";
-export * from "./mortality-review";
-export * from "./infection-surveillance-event";
-export * from "./infection-outbreak-case";
+// jsonb payload helper types.
+export * from "./types";

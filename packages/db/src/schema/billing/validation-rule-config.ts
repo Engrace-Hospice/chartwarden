@@ -23,8 +23,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { organizations } from "../organizations";
-import { m23OverrideRoleRequired, m23ValidationSeverity } from "./types";
 import type { ValidationRuleParameters, ValidationRulePredicateDsl } from "./types";
+import { m23OverrideRoleRequired, m23ValidationSeverity } from "./types";
 
 export const validationRuleConfig = pgTable(
   "validation_rule_config",

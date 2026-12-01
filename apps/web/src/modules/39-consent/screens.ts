@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/39-consent — M39 screen registration (Track B, ADR-0030).
 //
 // M39's first web surface. Until now the module had no `apps/web` codePath in the manifest at all, so
@@ -10,7 +11,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // needs AUTHOR, but the sign/revoke/supersede/renew actions on each screen additionally require
 // `consent.sign`/`consent.revoke` server-side (checked per-route, not per-screen) plus a fresh step-up.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const ConsentExpirationRenewal = lazy(() =>
   import("./consent-expiration-renewal").then((m) => ({ default: m.ConsentExpirationRenewal })),
 );

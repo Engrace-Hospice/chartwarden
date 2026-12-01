@@ -15,30 +15,27 @@
 
 // The shared adapter CONTRACT types live in ./types (extracted to avoid an index↔client import cycle).
 export type {
-  NormalizedWageRow,
-  NormalizedWageData,
   GustoClient,
   GustoClientFactory,
+  NormalizedWageData,
+  NormalizedWageRow,
 } from "./types";
+
 import type { GustoClient, GustoClientFactory } from "./types";
 
-// Fail-closed sentinel + raw endpoint constants.
-export { GUSTO_NOT_CONNECTED, GUSTO_API_BASE_URL, GUSTO_PAYROLLS_PATH } from "./constants";
-
-// Per-tenant OAuth token-store port + fail-closed default.
-export { NO_TOKEN_STORE } from "./token-store";
-export type { TokenStore, GustoTokens } from "./token-store";
-
-// Raw transport port + refresh-on-401 wrapper.
-export { NO_GUSTO_HTTP_PORT, requestWithRefresh } from "./oauth";
-export type { GustoHttpPort, GustoRequest, GustoRawResponse, GustoSession } from "./oauth";
-
-// Pure raw→normalized mapping (tested-shape).
-export { normalizeWageData, dollarsToCents, GUSTO_MALFORMED_RESPONSE } from "./normalize";
-
+export type { LiveGustoClientDeps } from "./client";
 // The live per-tenant client shape.
 export { LiveGustoClient } from "./client";
-export type { LiveGustoClientDeps } from "./client";
+// Fail-closed sentinel + raw endpoint constants.
+export { GUSTO_API_BASE_URL, GUSTO_NOT_CONNECTED, GUSTO_PAYROLLS_PATH } from "./constants";
+// Pure raw→normalized mapping (tested-shape).
+export { GUSTO_MALFORMED_RESPONSE, dollarsToCents, normalizeWageData } from "./normalize";
+export type { GustoHttpPort, GustoRawResponse, GustoRequest, GustoSession } from "./oauth";
+// Raw transport port + refresh-on-401 wrapper.
+export { NO_GUSTO_HTTP_PORT, requestWithRefresh } from "./oauth";
+export type { GustoTokens, TokenStore } from "./token-store";
+// Per-tenant OAuth token-store port + fail-closed default.
+export { NO_TOKEN_STORE } from "./token-store";
 
 import { LiveGustoClient } from "./client";
 import { GUSTO_NOT_CONNECTED } from "./constants";

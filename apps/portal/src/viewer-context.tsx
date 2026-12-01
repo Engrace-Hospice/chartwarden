@@ -2,8 +2,8 @@
 // Kept apart from the patient context, which owns exactly one request (the care summary) per patient. Both reads
 // are best-effort personalisation: a failure leaves the neutral copy ("Welcome back"), never an error state.
 import { useApiClient } from "@chartwarden/ui";
-import { createContext, useContext, useEffect, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { fetchSignedInName } from "./auth-http";
 
 export interface PortalViewer {

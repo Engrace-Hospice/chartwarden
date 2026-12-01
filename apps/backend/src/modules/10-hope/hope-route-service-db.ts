@@ -229,6 +229,7 @@ const sectionQPresent = (data: Record<string, unknown>): boolean =>
  * scheduling/schedule-writer.ts can import without depending on each other. Re-exported here so the
  * existing import sites keep working. */
 export type { HopeWriteOutboxPort } from "./outbox-port";
+
 const NOOP_OUTBOX: HopeWriteOutboxPort = { async publish() {} };
 
 /**

@@ -13,8 +13,8 @@ import {
   useAttemptKey,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFailureRedirect } from "../23-billing-medicare/write-workflow";
 import {

@@ -1,32 +1,5 @@
 // apps/backend/src/modules/28-fhir/routes/index.ts — M28 route surface barrel.
-export {
-  mountM28Routes,
-  registerAdminClientRoutes,
-  registerAdminConfigRoutes,
-  registerAdminExportRoutes,
-  registerAdminInboundRoutes,
-  registerFhirR4Routes,
-  type AdminClientsRouteDeps,
-  type AdminConfigRouteDeps,
-  type AdminExportRouteDeps,
-  type AdminInboundRouteDeps,
-  type FhirR4RouteDeps,
-  type FhirDisclosureAuditPort,
-  type M28RouteServices,
-  type FhirAssertionReplayGuard,
-  type FhirJwksFetcher,
-  type FhirReplayRedis,
-  type FhirServedResource,
-  SERVED_RESOURCES,
-  createHttpFhirJwksFetcher,
-  createInMemoryFhirClientRateLimiter,
-  createInMemoryFhirReplayGuard,
-  createRedisFhirClientRateLimiter,
-  createRedisFhirReplayGuard,
-  mintFhirToken,
-  projectResourceById,
-  projectSearch,
-} from "./mount";
+
 export { sampleFhirBaaCoverage, warnOnFhirBaaGap } from "./client-baa-ops";
 export {
   ABAC_BULK_EXPORT_CANCEL,
@@ -36,21 +9,47 @@ export {
   P,
   STEP_UP,
 } from "./guards";
+export { parse, parseQuery } from "./m28-typebox";
+export {
+  type AdminClientsRouteDeps,
+  type AdminConfigRouteDeps,
+  type AdminExportRouteDeps,
+  type AdminInboundRouteDeps,
+  type FhirAssertionReplayGuard,
+  type FhirDisclosureAuditPort,
+  type FhirJwksFetcher,
+  type FhirR4RouteDeps,
+  type FhirReplayRedis,
+  type FhirServedResource,
+  type M28RouteServices,
+  SERVED_RESOURCES,
+  createHttpFhirJwksFetcher,
+  createInMemoryFhirClientRateLimiter,
+  createInMemoryFhirReplayGuard,
+  createRedisFhirClientRateLimiter,
+  createRedisFhirReplayGuard,
+  mintFhirToken,
+  mountM28Routes,
+  projectResourceById,
+  projectSearch,
+  registerAdminClientRoutes,
+  registerAdminConfigRoutes,
+  registerAdminExportRoutes,
+  registerAdminInboundRoutes,
+  registerFhirR4Routes,
+} from "./mount";
 export {
   FHIR_JSON_CONTENT_TYPE,
+  type FhirOperationOutcome,
   operationOutcome,
   sendOutcome,
-  type FhirOperationOutcome,
 } from "./operation-outcome";
 export {
-  cascadeClientRevocation,
   type FhirRevocationCascadePort,
   type FhirRevocationCascadeResult,
+  cascadeClientRevocation,
 } from "./revocation-cascade";
 export {
-  FhirStoreError,
-  NOOP_FHIR_OUTBOX,
-  createInMemoryFhirGatewayStore,
   type CreateClientArgs,
   type FhirBearerContext,
   type FhirBulkExportJobView,
@@ -59,13 +58,15 @@ export {
   type FhirGatewayStore,
   type FhirInboundProposalView,
   type FhirSessionSummary,
+  FhirStoreError,
   type FhirTenantConfigView,
   type FhirWriteOutboxPort,
   type InMemoryFhirGatewaySeed,
+  NOOP_FHIR_OUTBOX,
+  createInMemoryFhirGatewayStore,
 } from "./store";
 export {
+  type FhirGatewayStoreDeps,
   createDrizzleFhirGatewayStore,
   mintFhirJti,
-  type FhirGatewayStoreDeps,
 } from "./store-drizzle";
-export { parse, parseQuery } from "./m28-typebox";

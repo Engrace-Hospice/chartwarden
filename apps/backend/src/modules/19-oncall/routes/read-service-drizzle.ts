@@ -93,10 +93,7 @@ const isoReq = (d: Date | string): IsoInstant => iso(d) as IsoInstant;
  * here", and the route surfaces that as an error rather than as an empty transcript.
  */
 export interface TranscriptCipherPort {
-  decrypt(input: {
-    readonly organizationId: string;
-    readonly cipher: string;
-  }): Promise<string>;
+  decrypt(input: { readonly organizationId: string; readonly cipher: string }): Promise<string>;
 }
 
 /** The default port: refuses. See {@link TranscriptCipherPort}. */

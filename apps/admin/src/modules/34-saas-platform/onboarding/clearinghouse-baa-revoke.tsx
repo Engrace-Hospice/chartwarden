@@ -1,8 +1,8 @@
 // A platform operator's kill switch for a tenant-held clearinghouse BAA. The request deliberately has no free-text reason: the closed
 // code and ticket reference are the complete durable record, pinned to the BAA the operator read.
 import { Button, InlineAlert, Modal, SelectField, TextField, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import type { ClearinghouseView } from "./clearinghouse-model";
 import { clearinghouseActions } from "./clearinghouse-model";
 import { FailureNotice } from "./failure-notice";

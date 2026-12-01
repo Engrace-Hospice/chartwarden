@@ -1,21 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
-// apps/backend/src/modules/29-external-interfaces/routes/store.ts — M29-T08 route-facing repo PORT + DTOs
-// + in-memory impl.
-//
-// The data surface the §4.1 operator + §4.2 clinician routes compose over. Drizzle in prod
-// (./store-drizzle.ts, org-scoped through `withOrgContext`); this in-memory implementation serves the
-// route tests and any db-less boot. Both share the §2.2 FSM cores (`externalFeedTransition`,
-// `externalFeedCoApprovalSatisfied`) and the T04 `decideProposal` decision core, so the two paths enforce
-// the SAME dual-approval + propose-then-review rules — a test that passes here is testing the rule, not a
-// second spelling of it.
-//
-// PHASE-1 POSTURE. Three surfaces need infrastructure no module binds yet and are honestly deferred with a
-// typed 501: the compliance decrypt of a stored HL7 payload (needs the per-tenant DEK), and the manual
-// bind / discard of an UNMATCHED lab result (materializing a `lab_observation` from a stored wire message —
-// T-29.13). Every such route still walks the full guard + actor chain; only the effect is deferred.
-import type { QuietWindow } from "../listener/quiet-window";
-
 import {
   ChartWardenError,
   ConflictError,
@@ -34,7 +18,6 @@ import {
   NotFoundError,
   ValidationError,
 } from "@chartwarden/types";
-
 import {
   canExternalFeedTransition,
   decideFeedRevokeStep,
@@ -46,6 +29,21 @@ import {
   planUnmatchedBind,
   planUnmatchedDiscard,
 } from "../inbound/unmatched-lab-review";
+// apps/backend/src/modules/29-external-interfaces/routes/store.ts — M29-T08 route-facing repo PORT + DTOs
+// + in-memory impl.
+//
+// The data surface the §4.1 operator + §4.2 clinician routes compose over. Drizzle in prod
+// (./store-drizzle.ts, org-scoped through `withOrgContext`); this in-memory implementation serves the
+// route tests and any db-less boot. Both share the §2.2 FSM cores (`externalFeedTransition`,
+// `externalFeedCoApprovalSatisfied`) and the T04 `decideProposal` decision core, so the two paths enforce
+// the SAME dual-approval + propose-then-review rules — a test that passes here is testing the rule, not a
+// second spelling of it.
+//
+// PHASE-1 POSTURE. Three surfaces need infrastructure no module binds yet and are honestly deferred with a
+// typed 501: the compliance decrypt of a stored HL7 payload (needs the per-tenant DEK), and the manual
+// bind / discard of an UNMATCHED lab result (materializing a `lab_observation` from a stored wire message —
+// T-29.13). Every such route still walks the full guard + actor chain; only the effect is deferred.
+import type { QuietWindow } from "../listener/quiet-window";
 import {
   ProposalAlreadyDecidedError,
   ProposalRejectRationaleRequiredError,

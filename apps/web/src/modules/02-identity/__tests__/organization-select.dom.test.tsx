@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // A freshly invited org_admin has no passkey, and the server refuses `select-organization` (403
 // MFA_ENROLMENT_REQUIRED) until one is registered. The screen used to answer "Contact your administrator" and the

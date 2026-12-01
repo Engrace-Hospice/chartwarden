@@ -14,6 +14,7 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/10-hope — HOPE submission worklist (M10 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_HOPE_ENGINE.md — "Use Work Queue."
 // Submission batches per ProviderEntity, per-period: status, item/accepted/rejected counts, transmit time.
@@ -27,7 +28,6 @@ import {
 // is still absent: it requeues into a stage that cannot reach iQIES. The server enforces
 // `hope.submission.manage`; the button is hidden without it so a reader is not offered a 403.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { assembleSubmission, failedResultOutcomeUnknown, withRequestTimeout } from "./hope-api";

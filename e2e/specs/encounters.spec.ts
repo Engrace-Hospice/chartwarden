@@ -41,8 +41,9 @@
 // Signs in as the RN. `admin@` holds every permission key and no clinical role, so the discipline
 // derivation resolves to the empty set for them and the modal correctly offers nothing — the same
 // RBAC/ABAC split `hope.spec.ts` and `emar.spec.ts` sign in around.
-import { expect, test } from "@playwright/test";
+
 import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT, RN_ACCOUNT } from "../fixtures/credentials";
 import {
   enrolPasskey,

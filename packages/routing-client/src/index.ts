@@ -5,9 +5,10 @@
 // degraded-error envelope, and the pure circuit breaker. Route optimisation stays behind
 // `scheduling.route_optimization` (OFF; OSRM degraded mode is the Phase-1 path per §7.9). PHI boundary (D9 /
 // §7.10): coords only ever leave the backend, and the cache key is a coord hash — no address/name/MRN.
-export * from "./interface";
-export * from "./errors";
-export * from "./circuit-breaker";
+
 export * from "./cache";
-export * from "./osrm-adapter";
+export * from "./circuit-breaker";
+export * from "./errors";
+export * from "./interface";
 export * from "./mapbox-adapter";
+export * from "./osrm-adapter";

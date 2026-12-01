@@ -41,7 +41,6 @@ import {
   evaluateAiKillSwitchDeactivation,
   requireAiGovernance,
 } from "@chartwarden/ai-platform";
-import { ForbiddenError } from "@chartwarden/types";
 import type {
   AiCapabilityLifecycleState,
   AiEvaluationRunStage,
@@ -51,6 +50,7 @@ import type {
   AiKillSwitchScope,
   AiKillSwitchSeverity,
 } from "@chartwarden/types";
+import { ForbiddenError } from "@chartwarden/types";
 
 import type { AiCapabilityRegistryStore } from "../governance/store";
 import type { AiKillSwitchGate } from "../invocation/service";

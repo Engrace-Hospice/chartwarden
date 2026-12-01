@@ -26,8 +26,6 @@
 //     unaudited cross-tenant read or an unbacked irreversible effect.
 //   • LIVE also (#103/#205): the §2.5 lifecycle `alert` side effect (suspend/offboard/at-risk), bound to
 //     `getSeam("AlertEmitter")` — the same seam `jobs/saas-jobs.ts` already resolves it through.
-import type { ConnectionOptions } from "bullmq";
-import { Queue } from "bullmq";
 
 import type { DbClient } from "@chartwarden/db";
 import type { AlertEmitter } from "@chartwarden/messaging";
@@ -43,6 +41,8 @@ import {
   withPlatformContext,
 } from "@chartwarden/tenancy";
 import { DegradedError, type SignedUrlDescriptor } from "@chartwarden/types";
+import type { ConnectionOptions } from "bullmq";
+import { Queue } from "bullmq";
 import { getSeam } from "../../bootstrap/index";
 import { ACTIVE_KEK_ENV } from "../../bootstrap/tenant-kek";
 
@@ -63,8 +63,10 @@ import { type M34QueueName, M34_QUEUES } from "./jobs/index";
 import { type ProvisionJobPort, createProvisionJobPort } from "./jobs/provision-job-port";
 import type { M34WorkerDeps } from "./jobs/saas-jobs";
 import type { SupportSessionPorts } from "./jobs/support-session-ports";
-import type { TenantPlatformRouteService } from "./routes/platform/service";
-import type { EnqueuePort as PlatformEnqueuePort } from "./routes/platform/service";
+import type {
+  EnqueuePort as PlatformEnqueuePort,
+  TenantPlatformRouteService,
+} from "./routes/platform/service";
 import {
   type DrizzleTenantPlatformDeps,
   type FeatureFlagAdminPort,
@@ -73,8 +75,7 @@ import {
   type PlatformTx,
   createDrizzleTenantPlatformBackend,
 } from "./routes/platform/service-drizzle";
-import type { EnqueuePort as TenantEnqueuePort } from "./routes/tenant/service";
-import type { TenantRouteService } from "./routes/tenant/service";
+import type { EnqueuePort as TenantEnqueuePort, TenantRouteService } from "./routes/tenant/service";
 import {
   type DrizzleTenantRouteDeps,
   type PresignDownloadPort,

@@ -4,8 +4,8 @@ import type { ClinicalLinkKind } from "@chartwarden/types";
 // clinical-link-kinds.ts). Arrow keys move, Enter chooses, Escape closes and focus returns to the composer. Choosing only
 // calls `onAdd`: the link becomes a tray chip and is sent as a `clinicalLink` node. Nothing here writes to a source.
 import { Glyph, useFeatureFlag } from "@chartwarden/ui";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FocusEvent, JSX, KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   CLINICAL_LINKS_FLAG_KEY,
   CLINICAL_LINK_KIND_LABEL,

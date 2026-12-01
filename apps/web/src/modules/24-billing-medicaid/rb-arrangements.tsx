@@ -11,8 +11,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 // apps/web/src/modules/24-billing-medicaid — M24, the R&B ARRANGEMENTS LIST (R2, §5.1 #11). Per-patient NF
 // Room & Board pass-through contracts: facility, effective window, the three per-diems, the pass-through /
 // retention split, and the arrangement state. Backed by GET /api/v1/rb-arrangements (+ GET /api/v1/rb-days

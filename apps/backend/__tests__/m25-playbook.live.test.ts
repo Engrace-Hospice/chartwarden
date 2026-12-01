@@ -34,8 +34,8 @@ import type { FastifyRequest } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { buildM25AbacPredicates } from "../src/modules/25-remittance/abac-predicates";
-import { buildDrizzlePlaybookService } from "../src/modules/25-remittance/routes/playbook-service";
 import { registerPlaybookRoutes } from "../src/modules/25-remittance/routes/playbook.routes";
+import { buildDrizzlePlaybookService } from "../src/modules/25-remittance/routes/playbook-service";
 import { type M7Fixture, ORG, ORG_B, setupM7Fixture } from "./_m25-m7-fixture";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

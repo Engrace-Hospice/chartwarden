@@ -12,8 +12,8 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 interface InvitationRow {
   id: string;

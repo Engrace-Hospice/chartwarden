@@ -28,21 +28,21 @@ import { registerKillSwitchRoutes } from "./kill-switch.routes";
 import { registerSafetyOpsRoutes } from "./safety-ops.routes";
 import { registerTenantOpsRoutes } from "./tenant-ops.routes";
 
-export { registerCapabilityRoutes, type CapabilityRouteDeps } from "./capabilities.routes";
-export { registerKillSwitchRoutes, type KillSwitchRouteDeps } from "./kill-switch.routes";
-export { registerConsentRoutes, type ConsentRouteDeps } from "./consent.routes";
-export { registerInvocationRoutes, type InvocationRouteDeps } from "./invocations.routes";
+export { type CapabilityRouteDeps, registerCapabilityRoutes } from "./capabilities.routes";
+export { type ConsentRouteDeps, registerConsentRoutes } from "./consent.routes";
 export {
-  registerHallucinationRoutes,
   type AiReportCipherPort,
   type HallucinationRouteDeps,
+  registerHallucinationRoutes,
 } from "./hallucinations.routes";
-export { registerTenantOpsRoutes, type TenantOpsRouteDeps } from "./tenant-ops.routes";
+export { type InvocationRouteDeps, registerInvocationRoutes } from "./invocations.routes";
+export { type KillSwitchRouteDeps, registerKillSwitchRoutes } from "./kill-switch.routes";
 export {
-  registerSafetyOpsRoutes,
   M32_DEFAULT_DRIFT_WINDOW_HOURS,
   type SafetyOpsRouteDeps,
+  registerSafetyOpsRoutes,
 } from "./safety-ops.routes";
+export { type TenantOpsRouteDeps, registerTenantOpsRoutes } from "./tenant-ops.routes";
 
 /** Mount every M32 §4.1 route plugin over the composed service surface. */
 export function mountM32Routes(app: FastifyInstance, services: M32RouteServices): void {

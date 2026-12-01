@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -12,11 +13,10 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // QAPI queue: the list stays identity-free; the authorized detail panel intentionally omits patient IDs
 // and kind-specific payload because they are unnecessary for this triage surface.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { IncidentActions } from "./incident-actions";
 import {
   INCIDENT_SEVERITY_TONE,
@@ -509,7 +509,11 @@ function IncidentDetailPanel({
   incident,
   onClose,
   onChanged,
-}: { incident: IncidentRow; onClose: () => void; onChanged: () => void }): JSX.Element {
+}: {
+  incident: IncidentRow;
+  onClose: () => void;
+  onChanged: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [detail, setDetail] = useState<IncidentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);

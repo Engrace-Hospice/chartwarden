@@ -17,10 +17,10 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // Phase 4 Admission HOPE workspace. The backend owns CMS spec, applicability, validation, SFV,
 // readiness, and signing; this screen renders that state and sends canonical set/clear answer patches.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AmendmentDialog } from "./hope-amendment-dialog";
 import {
@@ -3691,11 +3691,7 @@ function LegacyTimepointView({
   );
 }
 
-function SourceBadge({
-  source,
-}: {
-  source: AnswerSource | null;
-}): JSX.Element | null {
+function SourceBadge({ source }: { source: AnswerSource | null }): JSX.Element | null {
   if (!source || source === "user") return null;
   const label: Record<Exclude<AnswerSource, "user">, string> = {
     patient_prefill: "From patient chart",

@@ -1,6 +1,7 @@
 // @chartwarden/medicaid-adapters — §4.6 EVV (D9, tighter than M23) + cap-coherence rules. PURE: read ctx only.
-import { fail, pass, skip } from "./types";
+
 import type { MedicaidRule } from "./types";
+import { fail, pass, skip } from "./types";
 
 /**
  * medicaid_evv_bracket_coherence (D9) — TIGHTER than M23: `unresolved_missing` ALWAYS blocks AND

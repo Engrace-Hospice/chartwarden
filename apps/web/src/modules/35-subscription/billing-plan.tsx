@@ -13,6 +13,7 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 plan picker (§5.1 `/billing/plan`).
 // The plan comparison grid over GET /api/v1/plans (the public catalog: tier, cadence, base price, and
 // per-meter included quantities + overage rates) with the org's current plan highlighted (from
@@ -20,7 +21,6 @@ import {
 // server gates (subscription.update); this surface presents the choice. Lantern: No-Line cards,
 // tabular-nums, CSS-var tokens.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import { cap, formatCents } from "./billing-status";
 

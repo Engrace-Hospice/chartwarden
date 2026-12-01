@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   StatusPill,
@@ -9,14 +10,13 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Refund queue (`/admin/refunds`, refund.read). The
 // cross-tenant refund roster over GET /api/admin/refunds, filtered by state (requested/approved/executed/
 // failed) client-side, with the org DISPLAY NAME (M35A-T03 seam) per row. Redesign list + right drawer: a row
 // opens the refund (`?refund=<id>`); a `requested` one offers the four-eyes approval screen. The header action
 // leads to a new refund request (`/admin/refunds/new`, not in the sidebar). Cursor-paged.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { cap, formatCents, formatDate, orgLabel, refundTone } from "./status";
 import {

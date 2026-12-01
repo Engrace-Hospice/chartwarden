@@ -17,62 +17,42 @@
 // every worker port to its real M1/M2/M4/M22/M36 adapter (the command routes only ENQUEUE today) is the
 // SEPARATE Phase-2D follow-up — see the typed TODOs in routes/*/service.ts + seam-bootstrap.ts.
 
-// §4.5 — the forty-one permission keys M34 contributes to M3's catalog (the auth-package mirror-row
-// projector consumes `M34_CONTRIBUTED_PERMISSIONS`; the route layer gates on these keys, Phase 2C).
-export {
-  type M34ContributedPermissionKey,
-  M34_CONTRIBUTED_PERMISSIONS,
-  M34_PERMISSION_KEYS,
-} from "./permission-keys";
-
-// §4.6 — the eight ABAC predicate resolvers M34 owns + registers into M3's named-predicate registry.
-// `registerTenantPlatformAbacPredicates` is invoked at boot (after the M5 `CaseloadProvider` seam is
-// registered) by the composition root, idempotently (single-owner registry; the M22 precedent).
-export {
-  type FeatureFlagFacts,
-  type OnboardingTaskFacts,
-  type SupportConsentGrantFacts,
-  type TenantPlatformAbacDeps,
-  type TenantPlatformAbacResolver,
-  M34_ABAC_PREDICATES,
-  buildTenantPlatformAbacPredicates,
-  registerTenantPlatformAbacPredicates,
-} from "./abac-predicates";
-export { buildDrizzleTenantPlatformAbacResolver } from "./abac-resolver-drizzle";
-export { buildFeatureFlagKillSwitchPorts } from "./feature-flag-kill-switch-ports";
-export {
-  type WardenLensSupportAccess,
-  type WardenLensSupportAccessDeps,
-  type WardenLensSupportAccessInput,
-  type WardenLensSupportReadInput,
-  createWardenLensSupportAccess,
-} from "./wardenlens-support-access";
-
-// §4.9 — M34's outbox event catalog (the eighteen typed `m34.*` alert payloads). Merged into the
-// platform outbox-event catalog by the composition root; the dispatcher validates each publish against
-// the declared `payloadSchema` + `declaredConsumers`.
-export { M34_OUTBOX_EVENTS } from "./events-by-m34";
-
+// §2.5 r2 / §7.1 step 3 — the forward `TenantOrgCreationProvider` seam (M2 implements it later; deny-stub
+// today). Re-exported so the M2 registration site + the provision-worker consumer have one import.
+export type {
+  TenantOrgCreationIntent,
+  TenantOrgCreationProvider,
+  TenantOrgCreationResult,
+} from "@chartwarden/saas-tenant-platform";
 // §4.6 — the seam boot wiring. M34's seams are PACKAGE-OWNED (the D5 `TenantKeyProvider` interface is
 // imported by M1's envelope helper FROM `@chartwarden/saas-tenant-platform`, so the live-impl registry
 // lives there, not in the M1 registry). The composition root calls
 // `bootstrapModule34({ tenantKeyProvider, … })` inside the boot gate, then `validateSeams()` (which
 // THROWS if the mandatory `TenantKeyProvider` is missing, D5) — both re-exported here so the M34 wiring
 // site is one import.
+// §3.8 — M34's own `TenantExportShard` (the inverse-fan-out self-shard) + its store port. The export
+// worker (Phase 2D) registers this via `registerTenantExportShard` alongside every other module's shard.
 export {
   type BootstrapModule34Deps,
+  type M34ExportShardStore,
+  type M34ExportTableRows,
   M34SeamError,
+  M34_EXPORT_TABLES,
+  M34_MODULE_KEY,
   TenantKeyProviderUnregistered,
   bootstrapModule34,
+  createInMemoryM34ExportShardStore,
+  createTenantExportShardForM34,
+  denyStubTenantOrgCreationProvider,
   getTenantExportShard,
   getTenantKeyProvider,
   getTenantLifecycleProvider,
   getTenantOnboardingProvider,
+  getTenantOrgCreationProvider,
   getTenantSubscriptionEntitlementReader,
   getTenantSupportSessionProvider,
   listTenantExportShards,
   registerTenantExportShard,
-  getTenantOrgCreationProvider,
   setTenantKeyProvider,
   setTenantLifecycleProvider,
   setTenantOnboardingProvider,
@@ -81,73 +61,36 @@ export {
   setTenantSupportSessionProvider,
   validateSeams as validateModule34Seams,
 } from "@chartwarden/saas-tenant-platform";
-
-// §2.5 r2 / §7.1 step 3 — the forward `TenantOrgCreationProvider` seam (M2 implements it later; deny-stub
-// today). Re-exported so the M2 registration site + the provision-worker consumer have one import.
-export type {
-  TenantOrgCreationIntent,
-  TenantOrgCreationProvider,
-  TenantOrgCreationResult,
-} from "@chartwarden/saas-tenant-platform";
-export { denyStubTenantOrgCreationProvider } from "@chartwarden/saas-tenant-platform";
-
-// Phase 2D — bind the PACKAGE-OWNED seams (lifecycle / onboarding / support-session + the MANDATORY D5
-// `TenantKeyProvider`) to their real Drizzle-backed implementations over the §3 repositories. The
-// composition root calls `registerM34SeamProviders(deps)` from `wireModuleSeams()` BEFORE
-// `validateModule34Seams()` — replacing the boot `SLICE_MODULE_34_SEAM_DEPS` deny-stubs.
+// §4.6 — the eight ABAC predicate resolvers M34 owns + registers into M3's named-predicate registry.
+// `registerTenantPlatformAbacPredicates` is invoked at boot (after the M5 `CaseloadProvider` seam is
+// registered) by the composition root, idempotently (single-owner registry; the M22 precedent).
 export {
-  type KekUnwrapPort,
-  type M34SeamRegistrationDeps,
-  type RunInOrgContext,
-  type RunInPlatformContext,
-  TenantKeyDestroyed,
-  TenantKeyMissing,
-  TenantKeyVersionMissing,
-  registerM34SeamProviders,
-} from "./seam-registration";
-
-// §3.8 — M34's own `TenantExportShard` (the inverse-fan-out self-shard) + its store port. The export
-// worker (Phase 2D) registers this via `registerTenantExportShard` alongside every other module's shard.
+  type FeatureFlagFacts,
+  M34_ABAC_PREDICATES,
+  type OnboardingTaskFacts,
+  type SupportConsentGrantFacts,
+  type TenantPlatformAbacDeps,
+  type TenantPlatformAbacResolver,
+  buildTenantPlatformAbacPredicates,
+  registerTenantPlatformAbacPredicates,
+} from "./abac-predicates";
+export { buildDrizzleTenantPlatformAbacResolver } from "./abac-resolver-drizzle";
+// §8.4 / D6 — the `saas_tenant_platform_class` data eraser (tenant-offboarding control-plane cleanup).
+// The composition root registers `registerSaasTenantPlatformErasers` over the Phase-0 deny-stub (the same
+// `registerModuleErasers` hook M5/M6/M22/M36/M40 use). The pure eraseFn lives in the package; this backend
+// wrapper adapts it to the M1 `DataEraser` contract.
 export {
-  type M34ExportShardStore,
-  type M34ExportTableRows,
-  M34_EXPORT_TABLES,
-  M34_MODULE_KEY,
-  createInMemoryM34ExportShardStore,
-  createTenantExportShardForM34,
-} from "@chartwarden/saas-tenant-platform";
-
-// Phase 2D — the LIVE composition glue: the seam-provider registration over real repos/tenancy runners,
-// the Drizzle-backed route services, the §4.3 queue producers (EnqueuePort), and the worker deps. The
-// composition root imports these to bind M34's real dependencies (see apps/backend/src/index.ts).
-export {
-  M34_PLATFORM_JOB_ID,
-  M34InfraPortUnbound,
-  assertM34JobCapability,
-  buildDrizzlePlatformService,
-  buildDrizzleTenantService,
-  buildM34WorkerDeps,
-  enableM34JobCapability,
-  buildPlatformEnqueue,
-  buildTenantEnqueue,
-  registerLiveM34Seams,
-  wireM34Tenancy,
-} from "./wiring";
-
-// Phase 2D — the LIVE BullMQ worker construction + the four cron-schedule producers (the §4.3 jobs). The
-// composition root calls these from a worker-runner section (the M4-T11 `registerAuditWorkers` precedent),
-// guarded by a Valkey connection.
-export {
-  type M34WorkerDeps,
-  M34WorkerPortUnbound,
-  buildM34WorkerPorts,
-  registerM34DekRotateWorker,
-  registerM34DsarExportWorker,
-  registerM34ProvisionWorker,
-  registerM34ShredWorker,
-  registerM34TenantExportWorker,
-  scheduleM34Jobs,
-} from "./jobs/saas-jobs";
+  type DrizzleSaasTenantPlatformEraseDeps,
+  type SaasTenantPlatformEraserDeps,
+  createDrizzleSaasTenantPlatformEraseStore,
+  createSaasTenantPlatformEraser,
+  registerSaasTenantPlatformErasers,
+} from "./erasers/saas-tenant-platform-eraser";
+// §4.9 — M34's outbox event catalog (the eighteen typed `m34.*` alert payloads). Merged into the
+// platform outbox-event catalog by the composition root; the dispatcher validates each publish against
+// the declared `payloadSchema` + `declaredConsumers`.
+export { M34_OUTBOX_EVENTS } from "./events-by-m34";
+export { buildFeatureFlagKillSwitchPorts } from "./feature-flag-kill-switch-ports";
 // GAP-163 — the nightly bundle-expiry reaper (worker + its own schedule).
 export {
   registerM34BundleExpiryWorker,
@@ -162,12 +105,20 @@ export {
   registerM34SupportSessionCloseWorker,
   scheduleM34PlatformSweepJobs,
 } from "./jobs/platform-sweeps-worker";
-
-export type {
-  SupportLedgerRecorder,
-  SupportLedgerWrite,
-} from "./routes/platform/support-ledger-hook";
-export { createDrizzleSupportLedgerRecorder } from "./routes/platform/support-ledger-drizzle";
+// Phase 2D — the LIVE BullMQ worker construction + the four cron-schedule producers (the §4.3 jobs). The
+// composition root calls these from a worker-runner section (the M4-T11 `registerAuditWorkers` precedent),
+// guarded by a Valkey connection.
+export {
+  type M34WorkerDeps,
+  M34WorkerPortUnbound,
+  buildM34WorkerPorts,
+  registerM34DekRotateWorker,
+  registerM34DsarExportWorker,
+  registerM34ProvisionWorker,
+  registerM34ShredWorker,
+  registerM34TenantExportWorker,
+  scheduleM34Jobs,
+} from "./jobs/saas-jobs";
 // Slice 7 (7S) - the support-session ports bound once at the composition root and shared by the platform service, the tenant service
 // and the close sweep; the support-grant operations bundle piece 7B is handed; the ledger hook for an operator's writes on a tenant.
 export {
@@ -178,30 +129,22 @@ export {
   createSupportGrantOperationsOver,
   createSupportSessionPorts,
 } from "./jobs/support-session-ports";
-
 export {
   buildM34ProvisionQueue,
   buildM34ProvisionStartedConsumer,
 } from "./outbox-consumers/provision-started";
-
+// §4.5 — the forty-one permission keys M34 contributes to M3's catalog (the auth-package mirror-row
+// projector consumes `M34_CONTRIBUTED_PERMISSIONS`; the route layer gates on these keys, Phase 2C).
+export {
+  type M34ContributedPermissionKey,
+  M34_CONTRIBUTED_PERMISSIONS,
+  M34_PERMISSION_KEYS,
+} from "./permission-keys";
 export {
   type M34ProvisionGateway,
   createM34ProvisionGateway,
   m34ProvisionGatewayConfigFromEnv,
 } from "./provision-gateway";
-
-// §8.4 / D6 — the `saas_tenant_platform_class` data eraser (tenant-offboarding control-plane cleanup).
-// The composition root registers `registerSaasTenantPlatformErasers` over the Phase-0 deny-stub (the same
-// `registerModuleErasers` hook M5/M6/M22/M36/M40 use). The pure eraseFn lives in the package; this backend
-// wrapper adapts it to the M1 `DataEraser` contract.
-export {
-  type DrizzleSaasTenantPlatformEraseDeps,
-  type SaasTenantPlatformEraserDeps,
-  createDrizzleSaasTenantPlatformEraseStore,
-  createSaasTenantPlatformEraser,
-  registerSaasTenantPlatformErasers,
-} from "./erasers/saas-tenant-platform-eraser";
-
 // §4.1 — the platform-ops tenant-lifecycle route surface (tenants / tenant-invitations / key-ring /
 // onboarding-templates), behind `requirePermission` on the §4.5 keys + `requireAbac` on
 // `tenant_lifecycle_platform_ops` + §6/D10 `requireStepUp` on the command routes. The READ/LIST routes
@@ -224,7 +167,18 @@ export {
   registerTenantKeyRingRoutes,
   registerTenantPlatformRoutes,
 } from "./routes/platform/index";
-
+export { createDrizzleSupportLedgerRecorder } from "./routes/platform/support-ledger-drizzle";
+export type {
+  SupportLedgerRecorder,
+  SupportLedgerWrite,
+} from "./routes/platform/support-ledger-hook";
+// §4.1 — the PUBLIC (session-less, pre-organization) self-serve signup surface, gated 503 SIGNUP_DISABLED
+// behind the `m34.self_serve_signup` feature flag (default OFF for the platform; the M22 doclens 503 precedent).
+export {
+  type PublicSignupRouteDeps,
+  type SignupIntentRouteService,
+  registerPublicSignupRoutes,
+} from "./routes/public/signup-intents";
 // §4.1 — the TENANT-scoped route surface (support-consent-grants / dsar-export-jobs / tenant-export-jobs /
 // onboarding-tasks / baa), behind `requirePermission` on the §4.5 keys + the §4.6 ABAC chain + `withOrgContext`
 // (the tenant's own org, M2 `staff` session class). READ/LIST routes are live over the injected service; the
@@ -235,14 +189,43 @@ export {
   createInMemoryTenantBackend,
   registerTenantTenantRoutes,
 } from "./routes/tenant/index";
-
-// §4.1 — the PUBLIC (session-less, pre-organization) self-serve signup surface, gated 503 SIGNUP_DISABLED
-// behind the `m34.self_serve_signup` feature flag (default OFF for the platform; the M22 doclens 503 precedent).
+// Phase 2D — bind the PACKAGE-OWNED seams (lifecycle / onboarding / support-session + the MANDATORY D5
+// `TenantKeyProvider`) to their real Drizzle-backed implementations over the §3 repositories. The
+// composition root calls `registerM34SeamProviders(deps)` from `wireModuleSeams()` BEFORE
+// `validateModule34Seams()` — replacing the boot `SLICE_MODULE_34_SEAM_DEPS` deny-stubs.
 export {
-  type PublicSignupRouteDeps,
-  type SignupIntentRouteService,
-  registerPublicSignupRoutes,
-} from "./routes/public/signup-intents";
+  type KekUnwrapPort,
+  type M34SeamRegistrationDeps,
+  type RunInOrgContext,
+  type RunInPlatformContext,
+  TenantKeyDestroyed,
+  TenantKeyMissing,
+  TenantKeyVersionMissing,
+  registerM34SeamProviders,
+} from "./seam-registration";
+export {
+  type WardenLensSupportAccess,
+  type WardenLensSupportAccessDeps,
+  type WardenLensSupportAccessInput,
+  type WardenLensSupportReadInput,
+  createWardenLensSupportAccess,
+} from "./wardenlens-support-access";
+// Phase 2D — the LIVE composition glue: the seam-provider registration over real repos/tenancy runners,
+// the Drizzle-backed route services, the §4.3 queue producers (EnqueuePort), and the worker deps. The
+// composition root imports these to bind M34's real dependencies (see apps/backend/src/index.ts).
+export {
+  M34InfraPortUnbound,
+  M34_PLATFORM_JOB_ID,
+  assertM34JobCapability,
+  buildDrizzlePlatformService,
+  buildDrizzleTenantService,
+  buildM34WorkerDeps,
+  buildPlatformEnqueue,
+  buildTenantEnqueue,
+  enableM34JobCapability,
+  registerLiveM34Seams,
+  wireM34Tenancy,
+} from "./wiring";
 
 import type { DbClient } from "@chartwarden/db";
 import { ChartWardenError } from "@chartwarden/types";
@@ -501,16 +484,45 @@ export {
   type M34AlertRuleSeedResult,
   wireM34AlertRuleSeed,
 } from "./alert-rule-seed-persister";
-
-// GAP-164 - the six routes added after the first build (ops reads/skip + tenant account/flags).
+// Slice 7 - help requests: the service contract piece 7B implements, its failure codes and the filing cap's type.
+export type {
+  HelpRequestService,
+  HelpRequestView,
+  PlatformHelpRequestView,
+  TenantHelpRequestListView,
+} from "./help/help-request-contract";
 export {
-  type DrizzlePlatformOpsDeps,
-  type PlatformOpsService,
-  createDrizzlePlatformOpsService,
-  createInMemoryPlatformOpsService,
-} from "./routes/platform/ops-service";
-export { registerPlatformOpsRoutes } from "./routes/platform/ops-routes";
-
+  HELP_REQUEST_ID_DETAIL_FIELD,
+  HelpRequestError,
+  M34_HELP_REQUEST_ERROR_STATUS,
+} from "./help/help-request-errors";
+export {
+  type DrizzleHelpRequestServiceDeps,
+  buildDrizzleHelpRequestService,
+  createInMemoryHelpRequestService,
+  createUnboundHelpRequestService,
+} from "./help/help-request-factory";
+export {
+  HELP_REQUEST_REQUESTED_EVENT,
+  type HelpOutboxPort,
+} from "./help/help-request-service";
+export {
+  createDrizzleHelpRequestRunner,
+  createLinkedHelpRequestPort,
+} from "./help/help-request-store-drizzle";
+export {
+  HELP_REQUEST_SWEEP_QUEUE,
+  registerM34HelpRequestSweepWorker,
+  runHelpRequestSweep,
+  scheduleM34HelpRequestSweepJob,
+} from "./help/help-request-sweep";
+export { createUnboundSupportGrantOperations } from "./help/support-grant-operations-unbound";
+export { voidPendingGoLiveForDataChange } from "./onboarding/go-live-void";
+export {
+  type OnboardingTenantReader,
+  createOnboardingTenantReader,
+} from "./onboarding/onboarding-tenant-reader";
+export type { OrgProfilePort } from "./onboarding/org-profile";
 // Onboarding wizard v2 — the service both surfaces share, its Drizzle runner (tenant + platform transactions) and the
 // in-memory twin the inject tests run on.
 export {
@@ -523,66 +535,17 @@ export {
   createDrizzleWizardRunner,
 } from "./onboarding/wizard-store-drizzle";
 export {
-  type OnboardingTenantReader,
-  createOnboardingTenantReader,
-} from "./onboarding/onboarding-tenant-reader";
-export { voidPendingGoLiveForDataChange } from "./onboarding/go-live-void";
-export {
-  ONBOARDING_WRITABLE_STATUSES,
-  lockTenantOnboardingShared,
-} from "./routes/platform/tenant-onboarding-lock";
-
-// Slice 7 - help requests: the service contract piece 7B implements, its failure codes and the filing cap's type.
-export type {
-  HelpRequestService,
-  HelpRequestView,
-  PlatformHelpRequestView,
-  TenantHelpRequestListView,
-} from "./help/help-request-contract";
-export {
-  type DrizzleHelpRequestServiceDeps,
-  buildDrizzleHelpRequestService,
-  createInMemoryHelpRequestService,
-  createUnboundHelpRequestService,
-} from "./help/help-request-factory";
-export {
-  createDrizzleHelpRequestRunner,
-  createLinkedHelpRequestPort,
-} from "./help/help-request-store-drizzle";
-export {
-  HELP_REQUEST_REQUESTED_EVENT,
-  type HelpOutboxPort,
-} from "./help/help-request-service";
-export {
-  HELP_REQUEST_SWEEP_QUEUE,
-  registerM34HelpRequestSweepWorker,
-  runHelpRequestSweep,
-  scheduleM34HelpRequestSweepJob,
-} from "./help/help-request-sweep";
-export { createUnboundSupportGrantOperations } from "./help/support-grant-operations-unbound";
-export {
-  HELP_REQUEST_ID_DETAIL_FIELD,
-  HelpRequestError,
-  M34_HELP_REQUEST_ERROR_STATUS,
-} from "./help/help-request-errors";
-export type { HelpRequestRateLimit } from "./routes/tenant/help-requests";
-export {
   createMemoryOrgProfile,
   createMemoryWizardRunner,
   createMemoryWizardState,
   memoryMember,
   memoryTask,
 } from "./onboarding/wizard-store-memory";
-export type { OrgProfilePort } from "./onboarding/org-profile";
-export { registerOnboardingWizardRoutes } from "./routes/platform/onboarding-wizard-routes";
 export {
-  type TenantAccountFlagsService,
-  type TenantFlagAdminPort,
-  createDrizzleTenantAccountFlagsService,
-  createInMemoryTenantAccountFlagsService,
-} from "./routes/tenant/account-flags-service";
-export { registerTenantAccountFlagsRoutes } from "./routes/tenant/account-flags-routes";
-
+  type OnboardingDataRouteDeps,
+  registerOnboardingDataRoutes,
+  targetTenantScopeOf,
+} from "./routes/platform/onboarding-data-routes";
 // Operator-entered tenant onboarding data (provider entities, locations, MAC credential) on the tenant's behalf.
 export {
   type OnboardingDataDeps,
@@ -592,8 +555,24 @@ export {
   buildDrizzleOnboardingDataService,
   buildPlatformTenantResolver,
 } from "./routes/platform/onboarding-data-service";
+export { registerOnboardingWizardRoutes } from "./routes/platform/onboarding-wizard-routes";
+export { registerPlatformOpsRoutes } from "./routes/platform/ops-routes";
+// GAP-164 - the six routes added after the first build (ops reads/skip + tenant account/flags).
 export {
-  type OnboardingDataRouteDeps,
-  registerOnboardingDataRoutes,
-  targetTenantScopeOf,
-} from "./routes/platform/onboarding-data-routes";
+  type DrizzlePlatformOpsDeps,
+  type PlatformOpsService,
+  createDrizzlePlatformOpsService,
+  createInMemoryPlatformOpsService,
+} from "./routes/platform/ops-service";
+export {
+  ONBOARDING_WRITABLE_STATUSES,
+  lockTenantOnboardingShared,
+} from "./routes/platform/tenant-onboarding-lock";
+export { registerTenantAccountFlagsRoutes } from "./routes/tenant/account-flags-routes";
+export {
+  type TenantAccountFlagsService,
+  type TenantFlagAdminPort,
+  createDrizzleTenantAccountFlagsService,
+  createInMemoryTenantAccountFlagsService,
+} from "./routes/tenant/account-flags-service";
+export type { HelpRequestRateLimit } from "./routes/tenant/help-requests";

@@ -11,6 +11,7 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 payment methods (§5.1 `/billing/payment_methods`).
 // The stored payment methods over GET /api/v1/payment_methods, with "Set default"/"Detach" affordances
 // and the "Add card" CTA. Card entry itself is the Stripe Payment Element (the only iframe-mounted,
@@ -18,7 +19,6 @@ import {
 // /api/v1/payment_methods/setup_intent) — the raw PAN never touches ChartWarden (§4.13). This surface lists +
 // presents the actions the server gates on payment_method.write. Lantern: CSS-var tokens, §6.6 pills.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { formatDate } from "./billing-status";
 
 interface PaymentMethod {

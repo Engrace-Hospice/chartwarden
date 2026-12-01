@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/16-bereavement — M16 Bereavement screen registration (Track B / ADR-0030, §5.1).
 // The read + write surface over the live /api/v1/bereavement backend (33 routes, M16-T06, plus the ADR-0109
 // assessment-task, pre-death-draft and care-goal routes).
@@ -23,7 +24,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // live inside the parent screen, because each one needs the parent's already-read row `version` for its
 // `If-Match`. A modal that had to re-read the row could act on a version that moved in between.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const BereavedContactDetail = lazy(() =>
   import("./contact-detail").then((m) => ({ default: m.BereavedContactDetail })),
 );

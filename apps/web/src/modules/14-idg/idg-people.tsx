@@ -6,8 +6,8 @@
 // server sent no patient, or the member list is unavailable, the id-prefix fallback is shown so a row is
 // never blank and nothing is invented.
 import { type ApiClient, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 
 export interface PatientRef {
   displayName: string;

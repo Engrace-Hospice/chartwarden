@@ -25,8 +25,8 @@ import {
   TextField,
   useFeatureFlag,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { LoadGate, formatTime, useFailureText } from "./export-common";
 import { useOnlineStatus } from "./offline-banner";
 import { buildPartnerInvitationLink } from "./partner-link";

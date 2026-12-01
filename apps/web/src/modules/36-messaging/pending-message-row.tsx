@@ -1,7 +1,8 @@
 // Queued channel messages (use-outbox): shown after the last server message with a text "Not sent" label, Retry and
 // Discard. Accessible names say only "message" (plus its position) - the body is PHI and stays out of aria labels.
-import { useLayoutEffect, useRef, useState } from "react";
+
 import type { JSX } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { MessageText } from "./message-row";
 import {
   type AnnouncementState,

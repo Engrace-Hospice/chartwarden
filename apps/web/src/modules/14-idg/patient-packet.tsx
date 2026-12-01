@@ -11,6 +11,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/14-idg — Per-Patient Packet (read-only chart embed) (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md — "Use Work Queue + Documentation Workspace" (packet
 // reading surface). 2026-09 "Lantern Clinical 2.0" redesign: the patient chart banner + tab strip, flat sections,
@@ -23,7 +24,6 @@ import {
 // redaction and the §4.7 idg_meeting_scope + caseload_or_scope ABAC (ADR-0030 — no frontend authz; an
 // out-of-scope packet 404s).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import { ChartBanner, PatientSummaryPanel, useChartIdentity } from "../../shell/patient-context";

@@ -11,6 +11,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — prescriber medication sign inbox (M12 §4.1/§6.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Work Queue" (sign inbox). The
 // prescriber's queue of medication orders awaiting their signature (status pending_signature), KPI'd by
@@ -22,7 +23,6 @@ import {
 // Sign button per row: signing a prescription without seeing its sig, strength and controlled posture
 // is not a ceremony worth making one click cheaper. The detail carries all three.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { NameLabel, matchesAllTokens, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";

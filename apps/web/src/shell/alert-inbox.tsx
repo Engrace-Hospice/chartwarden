@@ -1,4 +1,5 @@
 import { BACKGROUND_REQUEST_HEADERS, type operations, useApiClient } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/shell — the shared client state for the global alert inbox. The shell owns the
 // global bell, while M36 consumes this provider for the full inbox screen (ADR-0030).
 import {
@@ -10,7 +11,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { JSX, ReactNode } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { isOnboardingSession } from "./onboarding-stage";
 import { useSessionState } from "./session";

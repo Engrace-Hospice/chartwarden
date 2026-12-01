@@ -295,21 +295,27 @@ export function mountDocumentRoutes(
 }
 
 export {
+  type DocumentAbacDeps,
+  type DocumentAbacFacts,
+  type DocumentAbacResolver,
+  M22_ABAC_PREDICATES,
+  buildDocumentAbacPredicates,
+  registerDocumentAbacPredicates,
+} from "./abac-predicates";
+export { buildPortalDisclosureReader } from "./access-log/portal-disclosures";
+// GAP-141 — M22 D7 AI-boundary boot validator (db-present onReady hook in the composition root).
+export {
+  DOCUMENTS_PROHIBITED_OUTPUT_ENTITY_PREFIXES,
+  DocumentsAIBlockViolation,
+  type DocumentsAiPromptRegistryPort,
+  validateDocumentsAIBlock,
+} from "./ai-block";
+export {
+  createDbDocumentAbacResolver,
   createDbDocumentBackend,
   createDbDocumentRouteService,
-  createDbDocumentAbacResolver,
   createDbSignedUrlObjectResolver,
 } from "./documents-route-service-db";
-
-export * from "./lifecycle/index";
-export * from "./seams/index";
-export * from "./outbox-consumers/index";
-export * from "./extraction/index";
-export * from "./records-request/index";
-// M22-T09 — §7.5 Statement-of-Disagreement attachment + §7.12/§7.13/§7.15 EVV/encounter/lab render variants
-// + §7.16 SUD-redacted placeholder render + the §7.15 lab back-ref deny-stub (M29, Wave H). Pure planning;
-// the live render + dispatcher binding are deferred (T06 precedent); M22 deps stay [1, 5].
-export * from "./render-variants/index";
 // M22-T10 — the `documents` data eraser (§8.6 / D9 / D12): DEK-first crypto-erase → legal-hold/Part-2 skip
 // → version-aware MinIO + row deletion. Registered over the Phase-0 `documents` deny-stub by the composition
 // root (wireModuleErasers, after wireErasers() and before validateErasers()).
@@ -325,45 +331,9 @@ export {
   eraseDocumentRecord,
   registerDocumentErasers,
 } from "./erasers/document-eraser";
-export {
-  type DocumentAbacDeps,
-  type DocumentAbacFacts,
-  type DocumentAbacResolver,
-  M22_ABAC_PREDICATES,
-  buildDocumentAbacPredicates,
-  registerDocumentAbacPredicates,
-} from "./abac-predicates";
-export { type DocumentRouteDeps, registerDocumentRoutes } from "./routes/documents-routes";
-export type { DocumentContentScanner } from "./routes/document-content-scanner";
-export { registerVerifiedUploadRoutes } from "./routes/verified-upload-routes";
-export {
-  type ServerUploadService,
-  createServerUploadService,
-  decodeBase64Content,
-  verifyUploadContent,
-} from "./routes/server-upload";
-export {
-  type InitiateVerifiedUploadInput,
-  MAX_DOCUMENT_UPLOAD_BYTES,
-  type VerifiedUploadService,
-  createVerifiedUploadService,
-} from "./routes/verified-upload";
-export {
-  type DocumentBackendInspect,
-  type DocumentRouteSeed,
-  type DocumentRouteService,
-  type DocumentView,
-  createInMemoryDocumentBackend,
-} from "./routes/service";
-export { type CursorPage, M22_PAGE_SIZE, paginate } from "./routes/pagination";
-export {
-  type MintedSignedUrl,
-  type SignedUrlObjectResolver,
-  type SignedUrlService,
-  createSignedUrlService,
-} from "./routes/signed-url-service";
-export { M22_OUTBOX_EVENTS, M22_DOCUMENT_RENDERED_EVENT } from "./events-by-m22";
-export { buildPortalUploadIntakePort } from "./portal-upload-intake";
+export { M22_DOCUMENT_RENDERED_EVENT, M22_OUTBOX_EVENTS } from "./events-by-m22";
+export * from "./extraction/index";
+export * from "./lifecycle/index";
 // Onboarding step 3: the operator's upload of a tenant's signed BAA, through this module's own upload pipeline (bootstrap seam port).
 export {
   buildEnvTenantBaaDocumentOnboardingPort,
@@ -371,16 +341,47 @@ export {
   isTenantBaaDocumentFiled,
   tenantBaaDocumentUploader,
 } from "./onboarding-baa-document-port";
-export { buildPortalDisclosureReader } from "./access-log/portal-disclosures";
-
-// GAP-141 — M22 D7 AI-boundary boot validator (db-present onReady hook in the composition root).
+export * from "./outbox-consumers/index";
+export { buildPortalUploadIntakePort } from "./portal-upload-intake";
+export * from "./records-request/index";
+// M22-T09 — §7.5 Statement-of-Disagreement attachment + §7.12/§7.13/§7.15 EVV/encounter/lab render variants
+// + §7.16 SUD-redacted placeholder render + the §7.15 lab back-ref deny-stub (M29, Wave H). Pure planning;
+// the live render + dispatcher binding are deferred (T06 precedent); M22 deps stay [1, 5].
+export * from "./render-variants/index";
+export type { DocumentContentScanner } from "./routes/document-content-scanner";
+export { type DocumentRouteDeps, registerDocumentRoutes } from "./routes/documents-routes";
+export { type CursorPage, M22_PAGE_SIZE, paginate } from "./routes/pagination";
 export {
-  DOCUMENTS_PROHIBITED_OUTPUT_ENTITY_PREFIXES,
-  type DocumentsAiPromptRegistryPort,
-  DocumentsAIBlockViolation,
-  validateDocumentsAIBlock,
-} from "./ai-block";
-
+  type ServerUploadService,
+  createServerUploadService,
+  decodeBase64Content,
+  verifyUploadContent,
+} from "./routes/server-upload";
+export {
+  type DocumentBackendInspect,
+  type DocumentRouteSeed,
+  type DocumentRouteService,
+  type DocumentView,
+  createInMemoryDocumentBackend,
+} from "./routes/service";
+export {
+  type MintedSignedUrl,
+  type SignedUrlObjectResolver,
+  type SignedUrlService,
+  createSignedUrlService,
+} from "./routes/signed-url-service";
+export {
+  type InitiateVerifiedUploadInput,
+  MAX_DOCUMENT_UPLOAD_BYTES,
+  type VerifiedUploadService,
+  createVerifiedUploadService,
+} from "./routes/verified-upload";
+export { registerVerifiedUploadRoutes } from "./routes/verified-upload-routes";
+export * from "./seams/index";
+export {
+  registerAiBlockValidatorWorker,
+  scheduleAiBlockValidator,
+} from "./workers/ai-block-validator-worker";
 // GAP-140/141 — the M22 §4.8 workers: form-render (consumes queued form fills), retention-rotation (promote /
 // report intake_artifact disposition+30d), the nightly ai-block-validator re-run.
 export {
@@ -393,7 +394,3 @@ export {
   registerRetentionRotationWorker,
   scheduleRetentionRotation,
 } from "./workers/retention-rotation-worker";
-export {
-  registerAiBlockValidatorWorker,
-  scheduleAiBlockValidator,
-} from "./workers/ai-block-validator-worker";

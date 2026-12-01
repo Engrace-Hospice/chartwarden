@@ -8,6 +8,7 @@
 import type { DbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
+import type { AppealTier } from "../domain";
 import {
   type MoneyFigure,
   NON_RESPONSE_MAC_REASON_CODE,
@@ -22,7 +23,6 @@ import {
   topN,
   windowUnconfirmed,
 } from "../domain";
-import type { AppealTier } from "../domain";
 import type { M25ReadActor } from "./actor";
 import {
   type AdrByMac,

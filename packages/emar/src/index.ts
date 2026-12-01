@@ -36,14 +36,14 @@
 // the M12 order projection + the patient wristband digest, and `barcodeScanBlocks` names the unsafe results the
 // caregiver- and clinician-administration write paths refuse). PURE, shared with the Capacitor mobile eMAR.
 
-export * from "./modes/catalog";
-export * from "./lifecycle";
-export * from "./schedule";
-export * from "./five-rights";
-export * from "./prn";
-export * from "./witness";
-export * from "./comfort-kit";
-export * from "./cascade";
-export * from "./reconciliation";
-export * from "./iv";
 export * from "./barcode";
+export * from "./cascade";
+export * from "./comfort-kit";
+export * from "./five-rights";
+export * from "./iv";
+export * from "./lifecycle";
+export * from "./modes/catalog";
+export * from "./prn";
+export * from "./reconciliation";
+export * from "./schedule";
+export * from "./witness";

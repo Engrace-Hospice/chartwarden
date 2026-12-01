@@ -5,10 +5,10 @@ import {
   clearIdempotencyKeys,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // Restricted funeral-home access: the server binds the session to one decedent. This screen
 // must not request or present any chart, contact details or additional clinical information.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { signOut } from "../auth-http";
 import { PortalOnboardingBrand } from "./onboarding-ui";
 

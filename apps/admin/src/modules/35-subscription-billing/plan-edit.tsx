@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   InlineAlert,
@@ -17,7 +18,7 @@ import {
   useRestoreFocus,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Plan editor (`/admin/plans/:id/edit`, plan.admin.write).
 // Hydrates from GET /api/admin/plans/:id (M35A-T03 detail GET), then manages the plan's usage meters
 // (POST/PATCH .../meters) and drives the lifecycle: Activate (which the §4.13 outbox dispatcher syncs to a
@@ -25,7 +26,6 @@ import type { operations } from "@chartwarden/ui";
 // server-enforced step-up + Idempotency-Key; stale step-up surfaces as a first-class outcome. Redesign frame:
 // the meters in the main column, the plan summary in the right drawer.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { cap, formatCents } from "./status";
 import {
@@ -363,7 +363,10 @@ function PlanEditBody(): JSX.Element {
 function MetersTable({
   meters,
   currencyCode,
-}: { meters: readonly Meter[]; currencyCode: string }): JSX.Element {
+}: {
+  meters: readonly Meter[];
+  currencyCode: string;
+}): JSX.Element {
   return (
     <TableScroll>
       <table className="wx-list-table wx-list-table-static">

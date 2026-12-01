@@ -21,8 +21,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -284,7 +284,12 @@ function FinalContactModal({
   name,
   onClose,
   onDone,
-}: { contactId: string; name: string; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contactId: string;
+  name: string;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [kind, setKind] = useState("sympathy_letter");
   const [outcome, setOutcome] = useState(DEFAULT_LOG_OUTCOME);

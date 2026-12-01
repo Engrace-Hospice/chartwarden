@@ -8,8 +8,8 @@ import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import type { GateView } from "../discipline-api";
 import { VolunteerComplianceGates } from "../volunteer-compliance";
 

@@ -18,21 +18,27 @@ import { type FhirDisclosureAuditPort, registerFhirR4Routes } from "./fhir-r4.ro
 import type { FhirGatewayStore } from "./store";
 import type { FhirAssertionReplayGuard, FhirJwksFetcher } from "./token-mint";
 
-export { registerAdminClientRoutes, type AdminClientsRouteDeps } from "./admin-clients.routes";
-export { registerAdminConfigRoutes, type AdminConfigRouteDeps } from "./admin-config.routes";
-export { registerAdminExportRoutes, type AdminExportRouteDeps } from "./admin-export.routes";
-export { registerAdminInboundRoutes, type AdminInboundRouteDeps } from "./admin-inbound.routes";
-export {
-  registerFhirR4Routes,
-  type FhirR4RouteDeps,
-  type FhirDisclosureAuditPort,
-} from "./fhir-r4.routes";
+export { type AdminClientsRouteDeps, registerAdminClientRoutes } from "./admin-clients.routes";
+export { type AdminConfigRouteDeps, registerAdminConfigRoutes } from "./admin-config.routes";
+export { type AdminExportRouteDeps, registerAdminExportRoutes } from "./admin-export.routes";
+export { type AdminInboundRouteDeps, registerAdminInboundRoutes } from "./admin-inbound.routes";
 export {
   type FhirClientRateLimiter,
   type FhirRateLimitRedis,
   createInMemoryFhirClientRateLimiter,
   createRedisFhirClientRateLimiter,
 } from "./client-rate-limiter";
+export {
+  type FhirDisclosureAuditPort,
+  type FhirR4RouteDeps,
+  registerFhirR4Routes,
+} from "./fhir-r4.routes";
+export {
+  type FhirServedResource,
+  SERVED_RESOURCES,
+  projectResourceById,
+  projectSearch,
+} from "./projection";
 export {
   type FhirAssertionReplayGuard,
   type FhirJwksFetcher,
@@ -42,12 +48,6 @@ export {
   createRedisFhirReplayGuard,
   mintFhirToken,
 } from "./token-mint";
-export {
-  SERVED_RESOURCES,
-  type FhirServedResource,
-  projectResourceById,
-  projectSearch,
-} from "./projection";
 
 /** The service surface every M28 route plugin composes over (bound at the composition root). */
 export interface M28RouteServices {

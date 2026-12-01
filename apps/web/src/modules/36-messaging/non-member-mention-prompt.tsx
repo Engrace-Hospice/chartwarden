@@ -5,8 +5,8 @@
 // Nothing here sends thread content anywhere: adding is the existing member-management route, which is also the
 // authority, so a stale `canAdd` can at worst produce a refused request (reported below), never access.
 import { Button } from "@chartwarden/ui";
-import { useEffect, useRef } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef } from "react";
 import type { NonMemberOption } from "./messaging-types";
 
 interface NonMemberMentionPromptProps {

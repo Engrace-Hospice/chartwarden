@@ -19,8 +19,8 @@ import {
   sign,
 } from "node:crypto";
 import { renderOutOfBand } from "../notification/sanitize";
-import { TransportError } from "./transports";
 import type { OutOfBandTransport } from "./transports";
+import { TransportError } from "./transports";
 import { type VendorFetch, postToVendor } from "./vendor-http";
 
 const RECORD_SIZE = 4096;

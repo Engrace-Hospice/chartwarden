@@ -19,6 +19,7 @@ interface CursorPage<T> {
   readonly nextCursor: string | null;
   readonly searchWindowLimited: boolean;
 }
+
 import { classifyProviderAdjustmentReason } from "../domain/adjustment-policy";
 import { projectEraFinancialReview } from "../domain/era-financial-review";
 import {
@@ -35,12 +36,12 @@ import {
 } from "./advice-envelope-identity";
 import { stagedPaymentDate } from "./claimmd-era-payment-date";
 import type { M25IngestService } from "./service";
-import { getM25TransactionPostingPort, m25ContentDigestOf } from "./service-drizzle";
 import type {
   M25ClaimMdFinancialAssessment,
   M25Tx,
   M25ValidatedClaimAssociation,
 } from "./service-drizzle";
+import { getM25TransactionPostingPort, m25ContentDigestOf } from "./service-drizzle";
 
 const STAGE = schema.claimmdEraM25Stage;
 const PAGE_MAX = 100;

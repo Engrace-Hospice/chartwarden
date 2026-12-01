@@ -151,18 +151,19 @@ import { xargsRuns } from "./xargs-feed";
 // Re-exported from `content-scan.ts`: the names this file used to define.
 export type { Finding, FindingKind, SyntheticRegistry } from "./content-scan";
 export {
-  registryFrom,
-  EMPTY_REGISTRY,
-  secretPathReason,
-  ssnNeverIssued,
   COMPOSE_SERVICES,
-  shannonEntropy,
-  isScannable,
+  EMPTY_REGISTRY,
   MAX_SCAN_CHARS,
+  describeFindings,
+  isScannable,
+  registryFrom,
   scanContent,
   scanLarge,
-  describeFindings,
+  secretPathReason,
+  shannonEntropy,
+  ssnNeverIssued,
 } from "./content-scan";
+
 import { LOCAL_HOST, MBI, scanContent, secretPathReason } from "./content-scan";
 import { anyProgramTarget } from "./db-any-program";
 import { connectTargetOf } from "./db-connect-commands";

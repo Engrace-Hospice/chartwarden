@@ -1,7 +1,7 @@
 // GAP-085 — the clinician lab observation list is caseload-scoped, filters + keyset cursor run before LIMIT.
-import { describe, expect, it, vi } from "vitest";
 
 import { decodeKeysetCursor } from "@chartwarden/shared/route-kit";
+import { describe, expect, it, vi } from "vitest";
 import { resolveLabListScope } from "../routes/lab-list-scope";
 import { createInMemoryM29Store } from "../routes/store";
 

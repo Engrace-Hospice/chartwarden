@@ -23,8 +23,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -471,7 +471,11 @@ function AddContactModal({
   planId,
   onClose,
   onDone,
-}: { planId: string; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  planId: string;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [draft, setDraft] = useState<ContactDraft>({ displayName: "", relationshipCode: "friend" });
   const [busy, setBusy] = useState(false);
@@ -558,7 +562,12 @@ function PauseModal({
   version,
   onClose,
   onDone,
-}: { planId: string; version: number; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  planId: string;
+  version: number;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [pauseKind, setPauseKind] = useState(DEFAULT_PAUSE_KIND);
   const [reason, setReason] = useState("");
@@ -620,7 +629,12 @@ function CloseModal({
   version,
   onClose,
   onDone,
-}: { planId: string; version: number; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  planId: string;
+  version: number;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [reason, setReason] = useState(DEFAULT_EARLY_CLOSE_REASON);
   const [narrative, setNarrative] = useState("");
@@ -687,7 +701,12 @@ function CosignModal({
   version,
   onClose,
   onDone,
-}: { planId: string; version: number; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  planId: string;
+  version: number;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [attestation, setAttestation] = useState("");
   const [busy, setBusy] = useState(false);

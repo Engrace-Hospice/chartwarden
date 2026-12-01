@@ -8,9 +8,9 @@
 // (apps/backend/src/modules/36-messaging/routes/webhook-routes.ts).
 export { WebhookError } from "./errors";
 export { REPLAY_WINDOW_SECONDS, assertReplayWindow } from "./replay-guard";
+export { type PostmarkVerifyRequest, verifyPostmarkWebhook } from "./verify-postmark";
 export {
   type TwilioVerifyRequest,
   computeTwilioSignature,
   verifyTwilioSignature,
 } from "./verify-twilio";
-export { type PostmarkVerifyRequest, verifyPostmarkWebhook } from "./verify-postmark";

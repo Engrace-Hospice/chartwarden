@@ -7,6 +7,8 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
+import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/seams/registry";
 import { buildM29AbacPredicates } from "../src/modules/29-external-interfaces/abac-predicates";
 /**
  * M29 External Interfaces — F-175 (#248): the T08 outbound MLLP dispatch worker, proven against REAL
@@ -21,9 +23,6 @@ import { buildM29AbacPredicates } from "../src/modules/29-external-interfaces/ab
  * Gated on a live DB: CHARTWARDEN_TEST_DATABASE_URL=postgres://... bunx vitest run <this file>
  */
 import { buildDrizzleM29AbacResolver } from "../src/modules/29-external-interfaces/abac-resolver-drizzle";
-
-import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
-import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/seams/registry";
 import { M29_OUTBOX_EVENTS } from "../src/modules/29-external-interfaces/events-by-m29";
 import {
   MllpFrameBuffer,

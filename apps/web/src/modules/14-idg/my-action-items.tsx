@@ -9,6 +9,7 @@ import {
   tint,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/14-idg — My Action Items (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md — "Use Work Queue + Documentation Workspace". The
 // caller's queue of IDG action items assigned to them (`assignee=me` resolves to the caller's membership
@@ -34,7 +35,6 @@ import {
 // and the §4.7 is_assignee ABAC (ADR-0030 — no frontend authz). Reads GET /api/v1/idg/action-items via the
 // typed client.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { type ActionItemPatchStatus, updateActionItem } from "./idg-api";

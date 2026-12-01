@@ -36,8 +36,8 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { FormDrawer } from "../../shell/form-drawer";
 import { FormModal } from "../../shell/form-modal";

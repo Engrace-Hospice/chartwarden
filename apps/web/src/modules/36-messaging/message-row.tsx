@@ -1,6 +1,6 @@
 import { Glyph } from "@chartwarden/ui";
-import { memo } from "react";
 import type { JSX } from "react";
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import { AckForMessage } from "./ack-request-card";
 import { LegalHoldChip } from "./legal-hold-chip";
@@ -97,7 +97,9 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T/;
  */
 function EditedIndicator({
   editedAt,
-}: { editedAt: string | null | undefined }): JSX.Element | null {
+}: {
+  editedAt: string | null | undefined;
+}): JSX.Element | null {
   const absolute = editedAt && ISO_INSTANT.test(editedAt) ? absoluteTime(editedAt) : "";
   if (!editedAt || !absolute) return null;
   return (

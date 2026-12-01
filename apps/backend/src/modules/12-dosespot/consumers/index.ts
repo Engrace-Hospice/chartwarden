@@ -13,11 +13,7 @@
 // (Wave F / later Wave E). Every consumed event name is a STRING literal (no cross-module schema import):
 // M12 reads other modules solely through the foundation outbox (M5/M11 already in dependsOn for the seam; no
 // schema edge added by these consumers), so this task adds NO new edge to M12's manifest dependsOn.
-export {
-  type DoseSpotConsumerDeps,
-  M12_DISCHARGE_CASCADE_CONSUMER,
-  buildM12DischargeCascadeConsumer,
-} from "./bindings";
+
 export {
   type AdmissionDischargedPayload,
   type MedicationDischargeCascadeAction,
@@ -27,24 +23,10 @@ export {
   decideMedicationDischargeCascade,
 } from "./admission-discharged-cascade";
 export {
-  type VerbalExpiredAction,
-  type VerbalExpiredFacts,
-  type VerbalExpiredPayload,
-  decideVerbalExpiry,
-} from "./verbal-expired";
-export {
-  type VerbalExpiredConsumerDeps,
-  M12_VERBAL_EXPIRED_CONSUMER,
-  buildM12VerbalExpiredConsumer,
-} from "./verbal-expired-binding";
-export {
-  type AdmissionMedHxPayload,
-  type MedHxFetchAction,
-  type PatientChangedPayload,
-  type PatientSyncTriggerAction,
-  decideMedHxFetch,
-  decidePatientSyncTrigger,
-} from "./sync-triggers";
+  type DoseSpotConsumerDeps,
+  M12_DISCHARGE_CASCADE_CONSUMER,
+  buildM12DischargeCascadeConsumer,
+} from "./bindings";
 export {
   type AdmissionIdForElectionPeriodPort,
   type MedHxFetchEnqueuePort,
@@ -66,6 +48,25 @@ export {
   createDrizzleMedHxFetchEnqueuePort,
   createDrizzlePatientSyncEnqueuePort,
 } from "./sync-trigger-queue-adapters";
+export {
+  type AdmissionMedHxPayload,
+  type MedHxFetchAction,
+  type PatientChangedPayload,
+  type PatientSyncTriggerAction,
+  decideMedHxFetch,
+  decidePatientSyncTrigger,
+} from "./sync-triggers";
+export {
+  type VerbalExpiredAction,
+  type VerbalExpiredFacts,
+  type VerbalExpiredPayload,
+  decideVerbalExpiry,
+} from "./verbal-expired";
+export {
+  M12_VERBAL_EXPIRED_CONSUMER,
+  type VerbalExpiredConsumerDeps,
+  buildM12VerbalExpiredConsumer,
+} from "./verbal-expired-binding";
 
 /** The §4.5 event → M12-consumer bindings. The live dispatcher wires each `eventName` to `consumerName`'s
  * handler at boot; the pure decider each handler runs ships above. Names mirror the §3.1 package layout. */

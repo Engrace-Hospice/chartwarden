@@ -12,8 +12,8 @@ import {
   StatusPill,
   TextAreaField,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import * as W from "./break-glass-wording";

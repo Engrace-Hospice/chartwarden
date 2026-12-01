@@ -4,8 +4,8 @@
 // tenant's documents under its one BAA kind. The panel then records the BAA with the document id that came back.
 // A chosen file cannot survive a Re-verify (the page is left): the typed form is stashed, the file is chosen again.
 import { Button, InlineAlert, TextField, useApiClient, useRequestGuard } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { sha256Hex } from "./body-digest";
 import { RecordSaveDialog } from "./record-save-dialog";
 import { useOpsWrite } from "./use-ops-write";
@@ -51,9 +51,11 @@ export function agreementMimeType(file: { name: string; type: string }): Agreeme
 }
 
 /** Why a chosen file is not sent, or null. */
-export function agreementProblem(file: { name: string; type: string; size: number }):
-  | string
-  | null {
+export function agreementProblem(file: {
+  name: string;
+  type: string;
+  size: number;
+}): string | null {
   if (agreementMimeType(file) === null) return "Choose a PDF, JPEG, PNG, TIFF or Word file.";
   if (file.size === 0) return "That file is empty.";
   if (file.size > BAA_FILE_MAX_BYTES) return "The file can be at most 10 MB.";

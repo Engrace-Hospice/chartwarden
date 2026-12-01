@@ -1,7 +1,7 @@
-import { LoadingSpinner, Modal, t } from "@chartwarden/ui";
 import type { StatusTone } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { LoadingSpinner, Modal, t } from "@chartwarden/ui";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface DetailModalProps<T> {
   open: boolean;
@@ -114,13 +114,7 @@ export function DetailGrid({ children }: { children: ReactNode }): JSX.Element {
   return <dl style={detailGrid}>{children}</dl>;
 }
 
-export function DetailField({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}): JSX.Element {
+export function DetailField({ label, value }: { label: string; value: ReactNode }): JSX.Element {
   return (
     <div style={detailField}>
       <dt style={detailLabel}>{label}</dt>

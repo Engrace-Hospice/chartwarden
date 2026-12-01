@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // M34 first-admin invitation (`tenant_invitation`) — the page the provisioning email links to. It is NOT the M2
 // org-invitation page: that one peeks `organization_invitation`, so a tenant token reads "invalid or expired" there.

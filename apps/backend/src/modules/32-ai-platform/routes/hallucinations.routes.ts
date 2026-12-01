@@ -29,10 +29,10 @@
 // list; the M19 `packages/oncall` precedent is that a plan may forbid a package a spec proposes). R18's
 // body below IS the widget's contract: severity, kind, the optional invocation link and a ≤1000-char
 // narrative, exactly as §5.5's modal describes it.
-import type { FastifyInstance } from "fastify";
-import type { TriageFollowUpEnqueuePort } from "../jobs/triage-followup-worker";
 
 import { ChartWardenError } from "@chartwarden/types";
+import type { FastifyInstance } from "fastify";
+import type { TriageFollowUpEnqueuePort } from "../jobs/triage-followup-worker";
 
 import {
   type AiSafetyServiceDeps,

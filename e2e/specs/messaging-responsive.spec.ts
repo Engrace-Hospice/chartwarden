@@ -6,8 +6,9 @@
 // Evidence and the manual screen-reader scripts: docs/messaging-hub/evidence/phase-5-accessibility.md.
 //
 // Needs the full local stack with seeded demo data (see playwright.config.ts). NOT part of the default `bun run test`.
-import { expect, test } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 

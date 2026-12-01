@@ -40,7 +40,10 @@ function sourceOf(
 function Harness({
   source,
   patientId = "p-1",
-}: { source: ClinicalLinkCandidateSource; patientId?: string | null }) {
+}: {
+  source: ClinicalLinkCandidateSource;
+  patientId?: string | null;
+}) {
   const picker = useClinicalLinkPicker(patientId, source);
   const tray = useDraftClinicalLinks();
   const ref = useRef<HTMLTextAreaElement>(null);

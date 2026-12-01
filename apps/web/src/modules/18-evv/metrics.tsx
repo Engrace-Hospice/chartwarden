@@ -9,13 +9,13 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — EVV Dashboard + Metrics (M18 §5.1 `/app/evv/dashboard` + `/app/evv/metrics`,
 // Track B / ADR-0030). Spec: docs/design/screens — "Use Dashboard". Org-wide EVV health over a trailing-30-day
 // window: compliant-event rate, late-checkout rate, geofence-deviation rate, GPS-spoof rate, aggregator
 // acceptance rate (the §4.3 EvvMetricsProvider seam computes them SERVER-side; ADR-0030 — no frontend authz).
 // The request still sends a 30-day window, but the currently measured backend rows are all-time.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { EvvWorkspaceNav } from "./workspace-nav";
 
 interface EvvMetrics {

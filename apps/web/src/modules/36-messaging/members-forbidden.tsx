@@ -2,8 +2,8 @@
 // for a failed thread read). Static copy, never the title. Importers: channel-members-dialog.tsx.
 // The body replaces a focused control, so Close takes focus on mount (keeps the Modal's Tab trap and Escape alive).
 import { Button, EmptyState } from "@chartwarden/ui";
-import { useEffect, useId, useRef } from "react";
 import type { JSX } from "react";
+import { useEffect, useId, useRef } from "react";
 
 const TITLE = "You can't manage members of this conversation.";
 

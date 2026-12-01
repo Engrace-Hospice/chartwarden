@@ -1,6 +1,6 @@
 import { Breadcrumbs, Glyph } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { PORTAL_BASE_PATH } from "./base-path";
 import { PORTAL_NAVIGATION, portalBreadcrumbs, portalNavPath, portalNavTitle } from "./navigation";
@@ -90,11 +90,7 @@ function NavigationLinks({
   );
 }
 
-function PortalSidebar({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function PortalSidebar({ patientId }: { patientId: string | null }): JSX.Element {
   return (
     <aside className="wx-portal-sidebar" aria-label="Family Portal sidebar">
       <Brand destination={patientId ? `/p/${encodeURIComponent(patientId)}` : "/patient-picker"} />
@@ -174,11 +170,7 @@ function PatientIdentity(): JSX.Element {
   );
 }
 
-function PortalHeader({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function PortalHeader({ patientId }: { patientId: string | null }): JSX.Element {
   const { pathname } = useLocation();
   return (
     <header className="wx-portal-topbar">

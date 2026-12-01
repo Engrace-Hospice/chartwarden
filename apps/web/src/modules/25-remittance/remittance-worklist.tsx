@@ -11,12 +11,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — M25, the REMITTANCE WORKLIST (R2, §5). The 835 envelope surface: the
 // posted/queued/failed advices and the manual-match backlog of unmatched lines. Reads are org-scoped
 // server-side (RLS); the server is the only authz point (ADR-0030) — this gates nav visibility only. Lantern:
 // WorkQueueLayout + KpiStrip + No-Line table + §6.6 StatusPill via remittance-status.ts; CSS-var tokens only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
 import { findStepUpDraftResourceId } from "../../shell/step-up-redirect";

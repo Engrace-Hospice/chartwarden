@@ -12,6 +12,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/11-orders — the patient chart's Orders tab (2026-09-25 redesign, mockup
 // "Orders"). Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ORDERS.md — "Use Patient Workspace."
 // KPI cards, order-kind tabs, a labeled filter bar, and the orders table (order · type · details ·
@@ -21,7 +22,6 @@ import {
 // payload) and the prescriber name from MDM. Order sets, imaging, referrals and allergies are not
 // modeled in ChartWarden, so they are not drawn. The server owns every status (ADR-0030).
 import { useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import {

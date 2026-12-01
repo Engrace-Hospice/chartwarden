@@ -1,6 +1,6 @@
 import { Glyph, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlatformSupportAccess, Workspace } from "../doclens-api";
 import { pageImageUrl, resolveIdentity, resolveSud } from "../doclens-api";
 import {

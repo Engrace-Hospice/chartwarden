@@ -1,4 +1,5 @@
 import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the APPOINTMENT OF REPRESENTATIVE section of a claim (milestone 13a): a record of who
 // a beneficiary appointed, backed by the signed M22 document, confirmed against YOUR organization's own form version, and
 // activated by a second person. It is a record only: it grants no portal access, consent or caregiver status. Nothing here
@@ -6,7 +7,6 @@ import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/u
 // reload keeps what was on screen with a Retry, the drawer is keyed on the appointment it shows, and after a step-up round
 // trip the drawer of the appointment being activated or revoked reopens with what was typed.
 import { useCallback, useState } from "react";
-import type { JSX } from "react";
 import { discardStepUpDrafts, findStepUpDraftResourceId } from "../../shell/step-up-redirect";
 import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return";
 import { ActionRail, ButtonRow, Hint, RetryAlert, WarningAlert } from "./action-ui";

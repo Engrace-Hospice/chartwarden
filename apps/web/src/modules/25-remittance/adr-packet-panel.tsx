@@ -1,4 +1,5 @@
 import { Button, SelectField, TextField, nowLocalInput, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the ADR RESPONSE PACKET section of the ADR work panel (hospice ADR/TPE/QIC
 // PRD, milestone 2b). While the case is in assembly the specialist attaches the documents the MAC asked for and
 // ticks the checklist; in review a DIFFERENT person signs off; then the filing made outside ChartWarden is recorded
@@ -6,7 +7,6 @@ import { Button, SelectField, TextField, nowLocalInput, useApiClient } from "@ch
 // separation, enclosure refusals, the late-filing acknowledgement, the frozen manifest) and its message is shown
 // verbatim (ADR-0030); this component only collects facts and offers the moves the case state allows.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

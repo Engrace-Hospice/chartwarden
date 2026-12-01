@@ -44,8 +44,11 @@ import {
   resetAuthorizationContract,
   resetRbacEngine,
 } from "@chartwarden/auth";
-import type { ClaimAssembleRequest, ClaimAssembleResponse } from "@chartwarden/billing";
-import type { ClaimDocument837iDetail } from "@chartwarden/billing";
+import type {
+  ClaimAssembleRequest,
+  ClaimAssembleResponse,
+  ClaimDocument837iDetail,
+} from "@chartwarden/billing";
 import { NotFoundError } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

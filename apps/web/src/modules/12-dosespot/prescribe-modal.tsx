@@ -7,6 +7,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — the §2.2 prescribe surface (#91).
 //
 // Nothing in the staff app could write a prescription. In a hospice, symptom control IS medication —
@@ -41,7 +42,6 @@ import {
 // deployment whose terminology has not been loaded; the fallback says which state it is in rather than
 // silently offering nothing.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import {
   type CoverageDraft,
   HospiceCoverageFields,

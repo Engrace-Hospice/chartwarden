@@ -89,25 +89,25 @@ import type {
 } from "./service-types";
 
 export type { BaaPin, RecordBaaInput } from "./baa";
+export { accountInUse } from "./credential-reservation";
 export type {
   ClearinghouseActor,
-  PutClearinghouseInput,
-  PlatformFallback,
-  ConnectionProbe,
-  ClearinghouseProbes,
-  WaitingWork,
-  VerifyClearinghouseInput,
   ClearinghouseConfigView,
-  TenantClearinghouseServiceDeps,
-  VerifyPlan,
+  ClearinghouseProbes,
+  ConfigTx,
+  ConnectionProbe,
+  PlatformFallback,
+  PutClearinghouseInput,
   PutResult,
   RevokeBaaInput,
   RevokeBaaResult,
-  VerifyBaaOptions,
   TenantClearinghouseService,
-  ConfigTx,
+  TenantClearinghouseServiceDeps,
+  VerifyBaaOptions,
+  VerifyClearinghouseInput,
+  VerifyPlan,
+  WaitingWork,
 } from "./service-types";
-export { accountInUse } from "./credential-reservation";
 
 export const EVIDENCE_MIN = 8;
 export const EVIDENCE_MAX = 500;

@@ -40,10 +40,10 @@ import { registerM24PublishedSeams } from "../src/modules/24-billing-medicaid/wi
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
-import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { registerCaseViewRoutes } from "../src/modules/25-remittance/routes/case-view.routes";
-import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
+import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { registerLaterTierRoutes } from "../src/modules/25-remittance/routes/later-tier.routes";
+import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
 import { buildDrizzleM25WriteService } from "../src/modules/25-remittance/routes/write-service-drizzle";
 import { type M7Fixture, ORG, ORG_B, daysAgo, daysAhead, setupM7Fixture } from "./_m25-m7-fixture";
 

@@ -30,8 +30,8 @@ import { buildServer } from "../src/bootstrap/index";
 import { registerM23PublishedSeams } from "../src/modules/23-billing-medicare/cost-report-seams";
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
-import { buildDrizzleAuditRequestService } from "../src/modules/25-remittance/routes/audit-request-service";
 import { registerAuditRequestRoutes } from "../src/modules/25-remittance/routes/audit-request.routes";
+import { buildDrizzleAuditRequestService } from "../src/modules/25-remittance/routes/audit-request-service";
 import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
 import { type M7Fixture, ORG, ORG_B, daysAgo, daysAhead, setupM7Fixture } from "./_m25-m7-fixture";
 

@@ -4,14 +4,14 @@
 // queries; the unit tests drive them over an in-memory row set.
 
 export {
-  resolveRedirect,
-  followMerge,
-  MergeRedirectError,
-  MAX_REDIRECT_DEPTH,
   type CanonicalRedirectRow,
   type CanonicalRowLoader,
+  MAX_REDIRECT_DEPTH,
   type MergeRedirect,
+  MergeRedirectError,
   type ResolvedStatus,
+  followMerge,
+  resolveRedirect,
 } from "./follow-merge";
 
-export { joinOverlay, type ResolvedEntity } from "./overlay-join";
+export { type ResolvedEntity, joinOverlay } from "./overlay-join";

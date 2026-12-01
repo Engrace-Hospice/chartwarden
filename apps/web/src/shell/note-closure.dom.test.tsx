@@ -4,8 +4,8 @@
 // allowed one, never route the gate's 503 to /maintenance).
 import { type ApiClient, ApiClientProvider, createApiClient, useApiClient } from "@chartwarden/ui";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useEffect } from "react";
 import type { JSX } from "react";
+import { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "./app";

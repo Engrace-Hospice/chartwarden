@@ -8,17 +8,35 @@
 // facts are injected) so the M8 service layer (M8-T09+) composes them inside the aggregate's
 // optimistic-locked transaction. No IO, no cross-module schema import — the §2.4 cosignature SLA chain
 // (T06) and §2.5 late-entry tiers (T07) build on the descriptors this task lands.
+
 export {
-  EncounterStateError,
-  M8_ERROR_STATUS,
-  require_,
-  type M8ErrorCode,
-} from "./errors";
+  ADDENDUM_GRAPH,
+  type AddendumEvent,
+  type AddendumState,
+  type AddendumTransition,
+  planAddendumCreation,
+  transitionAddendum,
+} from "./addendum";
 export {
-  result,
   type EncounterSideEffect,
   type TransitionResult,
+  result,
 } from "./effects";
+export {
+  ENCOUNTER_GRAPH,
+  type EncounterEvent,
+  type EncounterState,
+  type EncounterTransition,
+  planDraftCreation,
+  requiresCosignature,
+  transitionEncounter,
+} from "./encounter";
+export {
+  EncounterStateError,
+  type M8ErrorCode,
+  M8_ERROR_STATUS,
+  require_,
+} from "./errors";
 export {
   ASYNC_VALIDATION_EVENTS,
   COSIGN_REQUIRED_DISCIPLINES,
@@ -39,20 +57,3 @@ export {
   checkVolunteerAssignment,
   daysBetween,
 } from "./validation";
-export {
-  ENCOUNTER_GRAPH,
-  planDraftCreation,
-  requiresCosignature,
-  transitionEncounter,
-  type EncounterEvent,
-  type EncounterState,
-  type EncounterTransition,
-} from "./encounter";
-export {
-  ADDENDUM_GRAPH,
-  planAddendumCreation,
-  transitionAddendum,
-  type AddendumEvent,
-  type AddendumState,
-  type AddendumTransition,
-} from "./addendum";

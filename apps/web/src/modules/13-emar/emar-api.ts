@@ -26,8 +26,9 @@
 //     device and rides as `x-witness-attestation`; this layer only carries it. It is a server-minted,
 //     single-use, 60-second bearer credential — the reason `check-request-header-auth.ts` classifies that
 //     header `verified` rather than trusting a self-asserted "a witness watched me".
-import { envelopeErrorMessage } from "@chartwarden/ui";
+
 import type { ApiClient, operations } from "@chartwarden/ui";
+import { envelopeErrorMessage } from "@chartwarden/ui";
 
 // ── schema-derived type extraction ─────────────────────────────────────────────────────────────────────
 

@@ -3,8 +3,8 @@
 // the tenant flag `messaging.voice_notes` is on and the browser can record. The timer is text, not announced every second.
 import { MAX_VOICE_NOTE_SECONDS, VOICE_NOTES_FLAG_KEY } from "@chartwarden/types";
 import { Glyph, useFeatureFlag } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AttachmentUploads } from "./use-attachment-upload";
 import { type RecorderPhase, canRecordVoice, useVoiceRecorder } from "./use-voice-recorder";
 import { MAX_VOICE_NOTE_CLOCK, formatClock } from "./voice-note-utils";

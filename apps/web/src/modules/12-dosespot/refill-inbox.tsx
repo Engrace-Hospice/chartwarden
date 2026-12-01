@@ -12,6 +12,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — refill inbox (M12 §4.1/§6.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Work Queue" (refill inbox). The
 // prescriber / clinical-supervisor queue of pending refill requests (§2.7 D9), sorted by request age (a proxy
@@ -23,7 +24,6 @@ import {
 // #91 — a row opens the REFILL, where the §2.7 approve/deny decision lives. The per-schedule refill
 // cap the decision is bounded by is the server's, and the detail is where the source order is visible.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { NameLabel, matchesAllTokens, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";

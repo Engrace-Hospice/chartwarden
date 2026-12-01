@@ -9,10 +9,10 @@ import {
   toLocalInput,
   useApiClient,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // M31 patient medication view. M13 remains authoritative for orders and caregiver-attested administrations.
 // Read requests are independently scoped to the selected patient; this screen never recommends a dose.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { usePortalPatient } from "../patient-context";
 import { formatPortalInstant, humanize, readError } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -94,11 +94,7 @@ function ResourceError({
   );
 }
 
-function MedicationCard({
-  medication,
-}: {
-  medication: Medication;
-}): JSX.Element {
+function MedicationCard({ medication }: { medication: Medication }): JSX.Element {
   return (
     <li className="wx-medication-card">
       <div className="wx-medication-card__header">
@@ -558,11 +554,7 @@ export function PortalMedicationList(): JSX.Element {
   return <MedicationPageForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function MedicationPageForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function MedicationPageForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const [meds, setMeds] = useState<Resource<Medication>>(loading);
   const [history, setHistory] = useState<Resource<Administration>>(loading);

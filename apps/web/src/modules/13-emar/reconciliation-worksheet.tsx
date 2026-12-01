@@ -11,6 +11,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — reconciliation worksheet (M13 §4.1/§6.1 #6, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Detail" (reconciliation worksheet).
 // Per-line view of an admission/transfer/discharge/recert worksheet: the trigger, the line count, and the
@@ -34,7 +35,6 @@ import {
 //   • Every write is refused server-side by `reconciliation_authoring_eligible` unless the caller's
 //     discipline may author for this worksheet's trigger kind. A 403 is surfaced verbatim.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useParams } from "react-router-dom";
 import {
   type ActiveMedicationOrder,

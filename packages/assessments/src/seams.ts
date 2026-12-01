@@ -7,13 +7,13 @@
 // interfaces + their DTOs so the rest of the package + the backend module have a single import site.
 
 export type {
-  LatestAssessmentProvider,
-  ScaleSeriesProvider,
-  LatestAssessment,
-  ScaleSeriesPoint,
-  ScaleSeries,
-  ScaleDelta,
   AssessmentCaptureContext,
+  LatestAssessment,
+  LatestAssessmentProvider,
+  ScaleDelta,
+  ScaleSeries,
+  ScaleSeriesPoint,
+  ScaleSeriesProvider,
   WoundObservationView,
   WoundProvider,
   WoundReadActor,

@@ -1,4 +1,5 @@
 import { mrnValue } from "@chartwarden/types";
+import type { DataTableColumn } from "@chartwarden/ui";
 import {
   Button,
   ConsentBadge,
@@ -15,7 +16,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { DataTableColumn } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/05-patient — Patient List / Census (M5, Track A).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_PATIENT_LIST_CENSUS.md — "Use Work Queue."
 // Filterable, cursor-paginated census over GET /api/v1/patients via the generated typed client.
@@ -24,7 +25,6 @@ import type { DataTableColumn } from "@chartwarden/ui";
 // row-select, with Open Chart deep-linking to /patients/:id. No hardcoded colors — the global
 // table styles (index.css) carry the Lantern tokens.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { PATIENT_STATUS_TONE, patientStatusLabel } from "../../shell/patient-context";
 import { ageFromDob } from "./patient-status";

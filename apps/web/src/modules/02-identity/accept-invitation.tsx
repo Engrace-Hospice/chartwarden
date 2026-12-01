@@ -1,4 +1,5 @@
 import { CenteredCardLayout, useApiClient } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Accept Invitation (M2 Auth, Track A).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "Accept invitation" (/invite/:token).
 // TASK-030: the original cut deferred "set password" because there was no way to know the invitee's
@@ -8,7 +9,6 @@ import { CenteredCardLayout, useApiClient } from "@chartwarden/ui";
 // "create your account" form (email fixed, name + password chosen) before the one-time accept call.
 // An invitee who is ALREADY signed in (e.g. invited to a second org) skips straight to the accept step.
 import { useEffect, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { BrandLockup } from "./brand-lockup";

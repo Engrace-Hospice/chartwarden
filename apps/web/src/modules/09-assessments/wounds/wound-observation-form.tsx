@@ -9,6 +9,8 @@
 //
 // The form knows only what it is given: it prefills nothing it cannot know (a new observation opens empty) and sends no
 // date. `sourceEncounterId` ties a new observation to the visit it was made on.
+
+import type { OpsFailure } from "@chartwarden/ui";
 import {
   Button,
   InlineAlert,
@@ -19,7 +21,6 @@ import {
   isValid,
   useApiClient,
 } from "@chartwarden/ui";
-import type { OpsFailure } from "@chartwarden/ui";
 import { type FormEvent, type JSX, useRef, useState } from "react";
 import {
   CORRECTION_REASON_LABELS,

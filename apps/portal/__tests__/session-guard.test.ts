@@ -1,6 +1,7 @@
 // #593 — expired-session guard: redirect rules and strict `next` validation.
 import { describe, expect, it, vi } from "vitest";
 import { PORTAL_BASE_PATH } from "../src/base-path";
+import type { GuardRouter } from "../src/session-guard";
 import {
   appPath,
   createSessionGuard,
@@ -8,7 +9,6 @@ import {
   signInPathFor,
   validateNext,
 } from "../src/session-guard";
-import type { GuardRouter } from "../src/session-guard";
 
 const PID = "11111111-1111-4111-8111-111111111111";
 

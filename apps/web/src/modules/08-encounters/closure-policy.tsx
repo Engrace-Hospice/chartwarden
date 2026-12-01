@@ -18,6 +18,7 @@ import {
   DOCUMENTATION_OBLIGATION_MAX_THRESHOLD_HOURS,
   DOCUMENTATION_OBLIGATION_MIN_THRESHOLD_HOURS,
 } from "@chartwarden/types";
+import type { StatusTone } from "@chartwarden/ui";
 import {
   Button,
   ConfirmDialog,
@@ -29,9 +30,8 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
-import type { StatusTone } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { formatClosureInstant } from "../../shell/closure-instant";
 import {

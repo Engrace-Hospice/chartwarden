@@ -1,3 +1,4 @@
+import type { GateItem, operations } from "@chartwarden/ui";
 import {
   Button,
   ClaimsBillingNotice,
@@ -8,7 +9,7 @@ import {
   useApiClient,
   useClaimsBilling,
 } from "@chartwarden/ui";
-import type { GateItem, operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/24-billing-medicaid — M24, the MEDICAID ASSEMBLY WIZARD (R2, §5.1 #4). The stepped
 // draft-creation flow: patient + service range → server-resolved claim kinds → coverage/R&B/Medicare context
 // → review and assemble. The preview is advisory; the assembly service re-resolves payer coverage and R&B
@@ -16,7 +17,6 @@ import type { GateItem, operations } from "@chartwarden/ui";
 // StepperWorkflowLayout +
 // GateStepper (§6.5), CSS-var tokens only.
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import {
   AdmissionLookupField,
   PatientLookupField,

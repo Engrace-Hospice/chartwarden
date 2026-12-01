@@ -1,7 +1,7 @@
 import { isVoiceNoteMimeType } from "@chartwarden/types";
 import { Glyph } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ATTACHMENT_ACCEPT, displayFileName, formatBytes } from "./attachment-utils";
 import type { AttachmentChip } from "./messaging-types";
 import type { AttachmentUploads } from "./use-attachment-upload";

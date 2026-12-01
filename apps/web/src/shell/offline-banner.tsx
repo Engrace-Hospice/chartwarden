@@ -4,8 +4,8 @@
 // Mounted once at the very top of AppShell (outside routing/session) so it's visible no matter what
 // screen is rendered underneath, including the chromeless auth flow and the system pages.
 import { t, webCapabilityPorts } from "@chartwarden/ui";
-import { useSyncExternalStore } from "react";
 import type { JSX } from "react";
+import { useSyncExternalStore } from "react";
 
 function subscribe(listener: () => void): () => void {
   return webCapabilityPorts.network.subscribe(() => listener());

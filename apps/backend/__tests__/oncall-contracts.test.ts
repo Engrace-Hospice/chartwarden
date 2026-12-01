@@ -7,8 +7,6 @@
 // consumer that would ship the drift. The failure mode being prevented is the one M30 already paid for:
 // a wire type that says one thing while the column accepts another, with every gate green.
 
-import { describe, expect, it } from "vitest";
-
 import {
   oncallModel,
   oncallShiftDiscipline,
@@ -47,6 +45,7 @@ import {
   type TriageProtocolAnswerType,
   type TriageRiskBand,
 } from "@chartwarden/types";
+import { describe, expect, it } from "vitest";
 import { MODULES } from "../../../architecture/module-manifest";
 
 /** Each pair is (the pgEnum's runtime values, the leaf union's members). The second element is written

@@ -4,8 +4,8 @@
 // leave for the sign-in screen (drafts and the remembered deep link are cleared, like the account menu's sign-out).
 import type { DeviceDto } from "@chartwarden/types";
 import { Button, Modal, PageHeader } from "@chartwarden/ui";
-import { useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useId, useRef, useState } from "react";
 import { clearAllDrafts } from "../../shell/ceremony-drafts";
 import { clearPendingNotificationLink } from "../../shell/pending-deep-link";
 import { DeviceList } from "./device-list";
@@ -38,7 +38,9 @@ export function leaveForSignIn(): void {
 
 export function DeviceManager({
   onSignedOut = leaveForSignIn,
-}: { readonly onSignedOut?: () => void }): JSX.Element {
+}: {
+  readonly onSignedOut?: () => void;
+}): JSX.Element {
   const { view, rowState, announcement, revoke, retry } = useDevices({});
   const [confirming, setConfirming] = useState<DeviceDto | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);

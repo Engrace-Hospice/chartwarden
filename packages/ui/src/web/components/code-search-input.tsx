@@ -10,13 +10,14 @@
 // `allowUnverified={false}` where an unknown code must not be accepted.
 //
 // Only the typed code or term goes into the request URL — never patient data.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+
 import type { CSSProperties, JSX, KeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useApiClient } from "../../core/api/provider";
 import { t } from "../theme/tokens";
-import { CODE_SYSTEM_LABEL, conceptLabel, normalizeCode, rankConcepts } from "./code-search-model";
 import type { CodeSearchConcept, CodeSearchSystem } from "./code-search-model";
+import { CODE_SYSTEM_LABEL, conceptLabel, normalizeCode, rankConcepts } from "./code-search-model";
 import { LoadingSpinner } from "./loading-spinner";
 
 export type { CodeSearchSystem } from "./code-search-model";

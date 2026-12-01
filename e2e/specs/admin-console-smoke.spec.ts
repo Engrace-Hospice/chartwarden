@@ -5,8 +5,8 @@
 // project covers both the pre-auth surface and every static authenticated console screen.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { DEMO_ORG_NAME, PLATFORM_OPS_ACCOUNT } from "../fixtures/credentials";
 import { axeViolationSummaries, expectRouteReached } from "../fixtures/helpers";
 

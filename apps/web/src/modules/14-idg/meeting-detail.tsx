@@ -13,6 +13,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/14-idg — Meeting Detail (pre-meeting) (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md. 2026-09 "Lantern Clinical 2.0" redesign
 // (flat page head + Panels, right context rail, kit DataTable, 8px-radius buttons). The IDG Coordinator's
@@ -34,7 +35,6 @@ import {
 // The buttons reflect the CURRENT status only so the coordinator is not offered a transition that is
 // obviously not next; the refusal is still the server's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

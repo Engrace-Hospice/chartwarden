@@ -14,8 +14,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   type StepUpDraftOwner,

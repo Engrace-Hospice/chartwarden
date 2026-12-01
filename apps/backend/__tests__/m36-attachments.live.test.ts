@@ -65,8 +65,10 @@ import { M36_OUTBOX_EVENTS } from "../src/modules/36-messaging/events-by-m36";
 import { CHANNEL_VISIBILITY_PREDICATE } from "../src/modules/36-messaging/index";
 import { createDbMessagingRouteService } from "../src/modules/36-messaging/messaging-route-service-db";
 import { registerAttachmentRoutes } from "../src/modules/36-messaging/routes/attachment-routes";
-import { CHANNEL_VISIBILITY_READ_PREDICATE } from "../src/modules/36-messaging/routes/messaging-routes";
-import { registerMessagingRoutes } from "../src/modules/36-messaging/routes/messaging-routes";
+import {
+  CHANNEL_VISIBILITY_READ_PREDICATE,
+  registerMessagingRoutes,
+} from "../src/modules/36-messaging/routes/messaging-routes";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;

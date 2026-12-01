@@ -22,8 +22,11 @@ import { createDbAuditorMagicLinkIssuer } from "../src/modules/02-identity/audit
 import { mountIdentityRoutes } from "../src/modules/02-identity/index";
 import { registerAuditorEnrolmentRoutes } from "../src/modules/02-identity/routes/auditor-enrolment";
 import { registerAuditorRedeemRoutes } from "../src/modules/02-identity/routes/auditor-redeem";
-import { M3_OUTBOX_EVENTS, mountAuthorizationRoutes } from "../src/modules/03-authorization/index";
-import { createDbAuditorAccessGrantor } from "../src/modules/03-authorization/index";
+import {
+  M3_OUTBOX_EVENTS,
+  createDbAuditorAccessGrantor,
+  mountAuthorizationRoutes,
+} from "../src/modules/03-authorization/index";
 import { M5_OUTBOX_EVENTS, mountPatientRoutes } from "../src/modules/05-patient/index";
 import { M6_OUTBOX_EVENTS, mountAdmissionRoutes } from "../src/modules/06-admission/index";
 import { M8_OUTBOX_EVENTS, mountEncounterRoutes } from "../src/modules/08-encounters/index";

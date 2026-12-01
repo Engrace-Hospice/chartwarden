@@ -9,6 +9,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, KeyboardEvent, ReactNode } from "react";
 // apps/web/src/modules/22-documents — INTAKE.ReviewSideBySide (DocLens, F-237; spec
 // docs/design/screens/clinical/CHARTWARDEN_UI_DOCLENS_EXTRACTION_REVIEW.md "Review Workspace"). The human-in-the
 // -loop boundary for DocLens: the source page on the left with every extracted value's bounding box laid
@@ -40,7 +41,6 @@ import {
 // action. A page under the 0.75 classifier floor is labelled "Needs manual label" so it is not trusted
 // silently. Reads GET /api/v1/intake/uploads/:id/workspace; writes via ./doclens-api.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX, KeyboardEvent, ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PatientLookupField, ReferralLookupField } from "../../shell/entity-lookups";
 import { safeIntakeReturnTo } from "../../shell/intake-return";

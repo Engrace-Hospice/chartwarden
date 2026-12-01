@@ -7,6 +7,7 @@
 // silent no-op, and an unknown route name or mode is refused (a typo must not look like "on").
 import { type KeyObject, createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
+
 /** Same shape as `EnvLike` in ../env.ts, declared here because env.ts imports this module (no import cycle). */
 type EnvLike = Record<string, string | undefined>;
 

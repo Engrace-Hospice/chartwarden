@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the PLAYBOOK LIBRARY (hospice ADR/TPE/QIC PRD, milestone 9a-1). Your organization's
 // own guidance for denial reasons: a list of playbooks (a code, optionally one MAC), which version is in force, and drafts
 // waiting for a second person to review and publish. NOTHING ships with ChartWarden: a new organization sees an empty
@@ -16,7 +17,6 @@ import {
 // requirement. Rows open the version rail; "Write a playbook" opens the editor, pre-filled when a denial's panel sent the
 // reader here (?new=1&kind=&code=&mac=).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { RetryAlert } from "./action-ui";

@@ -16,11 +16,11 @@ import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import type { M23WriteActor } from "../src/modules/23-billing-medicare/routes/actor";
+import { registerNpiVerificationRoutes } from "../src/modules/23-billing-medicare/routes/npi-verification.routes";
 import type {
   NpiVerificationService,
   NpiVerificationView,
 } from "../src/modules/23-billing-medicare/routes/npi-verification-service";
-import { registerNpiVerificationRoutes } from "../src/modules/23-billing-medicare/routes/npi-verification.routes";
 import { buildM35AbacPredicates } from "../src/modules/35-subscription/index";
 
 const ORG = "org_platform";

@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   InlineAlert,
@@ -10,7 +11,7 @@ import {
   useRequestGuard,
   useRestoreFocus,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Refund approval (`/admin/refunds/:id/approve`,
 // refund.approve). THE sensitive path: approval carries a step-up AND the §4.8 four-eyes rule (the approver
 // MUST differ from the requester). The server enforces both; this screen surfaces each denial as a
@@ -18,7 +19,6 @@ import type { operations } from "@chartwarden/ui";
 // messages, not a generic error. Hydrates the refund from GET /api/admin/refunds/:id (M35A-T03 detail GET).
 // Redesign frame: the decision in the main column, the refund summary in the right drawer.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { DECIDED_REFUND_ICON, cap, formatCents, formatDate, orgLabel, refundTone } from "./status";
 import {

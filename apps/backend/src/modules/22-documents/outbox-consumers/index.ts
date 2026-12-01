@@ -3,42 +3,43 @@
 // binding is forward-declared/deferred (M6-T11 / M7-T08 precedent — this dir is not scanned by the
 // arch:gaps event-catalog / seam-registry gates, so consuming `m6.*`/`m11.*`/… adds no edge; M22 deps
 // stay `[1, 5]`).
+
 export {
-  M22_ANTICIPATED_DOCUMENT_REQUEST_EVENTS,
-  M22_DOCUMENT_REQUEST_EVENTS,
-  decideDocumentRequest,
+  type RenderGuardRefusal,
+  type RenderGuardRequest,
+  appealEnclosureIds,
+  buildAppealPacketRenderGuard,
+} from "./appeal-render-guard";
+export {
+  type BaaStatusProviderPort,
+  resolveExternalBaaActive,
+} from "./baa-gate";
+export {
+  type DocumentRequestBinding,
+  M22_DOCUMENT_RENDER_CONSUMER,
+  M22_DOCUMENT_REQUEST_BINDINGS,
+  M22_DOCUMENT_REQUEST_BINDINGS_DEFERRED,
+} from "./bindings";
+export {
+  type ConsentEvaluatorPort,
+  SUD_CONSENT_TYPE,
+  resolveSudConsentPresent,
+} from "./consent-gate";
+export {
+  type DocumentBackRef,
   type DocumentRequestAction,
   type DocumentRequestEvent,
   type DocumentRequestFacts,
   type DocumentRequestPayload,
-  type DocumentBackRef,
   type ExternalRecipientRef,
+  M22_ANTICIPATED_DOCUMENT_REQUEST_EVENTS,
+  M22_DOCUMENT_REQUEST_EVENTS,
   type PlannedRender,
+  decideDocumentRequest,
 } from "./decide-document-request";
 export {
-  SUD_CONSENT_TYPE,
-  resolveSudConsentPresent,
-  type ConsentEvaluatorPort,
-} from "./consent-gate";
-export {
-  resolveExternalBaaActive,
-  type BaaStatusProviderPort,
-} from "./baa-gate";
-export {
-  appealEnclosureIds,
-  buildAppealPacketRenderGuard,
-  type RenderGuardRefusal,
-  type RenderGuardRequest,
-} from "./appeal-render-guard";
-export {
-  M22_DOCUMENT_RENDER_CONSUMER,
-  M22_DOCUMENT_REQUEST_BINDINGS,
-  M22_DOCUMENT_REQUEST_BINDINGS_DEFERRED,
-  type DocumentRequestBinding,
-} from "./bindings";
-export {
+  type DocumentRequestConsumerDeps,
   MalformedRenderRequestError,
   buildM22DocumentRequestConsumer,
   normalizeDocumentRequest,
-  type DocumentRequestConsumerDeps,
 } from "./render-consumer";

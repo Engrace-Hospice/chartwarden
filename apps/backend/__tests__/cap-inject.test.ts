@@ -71,7 +71,6 @@ import {
 } from "../src/modules/26-cap/abac-predicates";
 import { M26_PERMISSION_KEY_LIST } from "../src/modules/26-cap/permission-keys";
 import { mountM26Routes } from "../src/modules/26-cap/routes/mount";
-import type { M26ReadService } from "../src/modules/26-cap/routes/read-service";
 // `routes/index.ts` (the module's public barrel) re-exports only `M26ReadService`/`M26WriteService`
 // themselves — not the view types their methods traffic in — so those come from the concrete
 // read-service.ts/write-service.ts files directly (the same files M26ReadService/M26WriteService are
@@ -80,6 +79,7 @@ import type {
   AccrualLineView,
   DashboardView,
   InpatientAccrualView,
+  M26ReadService,
   PatientAccrualView,
   PeriodView,
   PlatformConstantView,

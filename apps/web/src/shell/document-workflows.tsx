@@ -1,3 +1,4 @@
+import type { ApiClient } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -7,9 +8,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import type { ApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lifecycleTone } from "./document-lifecycle-tone";
 
 export type DocumentContext =
@@ -1678,13 +1678,7 @@ function FormSection({
   );
 }
 
-function Field({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}): JSX.Element {
+function Field({ label, value }: { label: string; value: ReactNode }): JSX.Element {
   return (
     <div style={detailField}>
       <div style={fieldLabel}>{label}</div>
@@ -1693,11 +1687,7 @@ function Field({
   );
 }
 
-function UploadProgress({
-  stage,
-}: {
-  stage: UploadStage;
-}): JSX.Element {
+function UploadProgress({ stage }: { stage: UploadStage }): JSX.Element {
   const stages: Array<{
     value: UploadStage;
     label: string;
@@ -1766,13 +1756,7 @@ function UploadIcon(): JSX.Element {
   );
 }
 
-function FileIcon({
-  type,
-  large = false,
-}: {
-  type: string;
-  large?: boolean;
-}): JSX.Element {
+function FileIcon({ type, large = false }: { type: string; large?: boolean }): JSX.Element {
   return (
     <span
       style={{
@@ -1800,11 +1784,7 @@ function FileIcon({
   );
 }
 
-function TypePill({
-  value,
-}: {
-  value: string;
-}): JSX.Element {
+function TypePill({ value }: { value: string }): JSX.Element {
   return <span style={typePill(value)}>{labelForType(value)}</span>;
 }
 

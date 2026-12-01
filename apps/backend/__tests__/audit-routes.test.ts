@@ -6,8 +6,9 @@
 // query routes against the in-memory `AuditQuery` adapter (@chartwarden/audit) seeded with the rows a
 // PHI write trigger / read helper would produce. The REAL Authorization Contract gates every
 // route (`requirePermission("audit.read")`); a header-auth shim populates request.context.
-import { createInMemoryAuditQuery } from "@chartwarden/audit";
+
 import type { AuditEventRecord } from "@chartwarden/audit";
+import { createInMemoryAuditQuery } from "@chartwarden/audit";
 import {
   createInMemoryEffectivePermissionStore,
   registerEffectivePermissionResolver,

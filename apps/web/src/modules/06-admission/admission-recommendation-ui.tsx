@@ -18,8 +18,8 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import {
   AuthorityDrawer,
   AuthoritySection,

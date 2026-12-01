@@ -12,11 +12,11 @@ import {
   useApiClient,
   useOpsWrite,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — the price plan form, shared by "New plan" (POST /api/admin/pricing/plans) and a
 // draft's "Edit prices" (PUT /api/admin/pricing/plans/:id, pinned to the version read). The rules and the parse live in
 // pricing-plan-model.ts; this file is the inputs, the reason dialog (with what is being recorded) and the write.
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import {
   EMPTY_PRICES,
   type FormKey,

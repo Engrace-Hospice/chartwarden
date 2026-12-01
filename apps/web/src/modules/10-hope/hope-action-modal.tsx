@@ -3,6 +3,7 @@ import {
   HOPE_SUBMISSION_CANCEL_REASON_CODES,
 } from "@chartwarden/types";
 import { Button, Modal, SelectField, t, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/10-hope — the small §4.1 write ceremonies (#91).
 //
 // The recording modal (`hope-record-modal.tsx`) is its own component because it captures the CMS
@@ -16,7 +17,6 @@ import { Button, Modal, SelectField, t, useApiClient } from "@chartwarden/ui";
 // `M10_SUBMISSION_RETRY_NOT_REJECTED`) — none of which this modal predicts. Sign and correct are driven
 // by the assessment workspace (`hope-assessment-detail.tsx`), which carries the `ifVersion` they require.
 import { useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   RECORD_BUSY_CODE,
   type WriteResult,

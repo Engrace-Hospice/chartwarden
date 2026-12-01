@@ -182,9 +182,7 @@ for (const file of docFiles) {
       : Array.from(line.matchAll(/`([^`]+)`/g), (m) => group(m, 1, "inline-code segment"));
     for (const segment of segments) {
       if (segment.includes("://")) continue; // URLs are not repo paths
-      for (const raw of segment.matchAll(
-        /[A-Za-z0-9_.\-]+(?:\/[A-Za-z0-9_.\-]+)+(?::[\d,\-–]+)?/g,
-      )) {
+      for (const raw of segment.matchAll(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+(?::[\d,\-–]+)?/g)) {
         const matched = raw[0];
         const nextChar = segment[(raw.index ?? 0) + matched.length] ?? "";
         // A token truncated by a glob/brace/placeholder is not a checkable claim.

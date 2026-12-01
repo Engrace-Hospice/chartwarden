@@ -7,6 +7,7 @@ vi.mock("./use-scanning-refresh", async (importOriginal) => {
   const original = await importOriginal<typeof import("./use-scanning-refresh")>();
   return { useScanningRefresh: vi.fn(original.useScanningRefresh) };
 });
+
 import { useScanningRefresh } from "./use-scanning-refresh";
 
 const row = (messageId: string, availability: string | null, createdAt: string) => ({

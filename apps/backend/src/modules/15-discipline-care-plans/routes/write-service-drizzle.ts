@@ -15,7 +15,6 @@ import { hasOrgWideScope } from "@chartwarden/auth";
 // may be written here in full.
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { NotFoundError } from "@chartwarden/types";
 import type {
   DisciplineAssessmentKind,
   DisciplineAuthorRole,
@@ -27,6 +26,7 @@ import type {
   MembershipId,
   VolunteerGateKind,
 } from "@chartwarden/types";
+import { NotFoundError } from "@chartwarden/types";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getSeam } from "../../../bootstrap/index";
 import { SUPERVISORY_OVERRIDE_ROLES } from "../abac-predicates";

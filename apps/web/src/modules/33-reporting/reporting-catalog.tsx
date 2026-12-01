@@ -9,6 +9,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/33-reporting — Reports & Analytics landing (M33 §5.1.2 `/reports`, Track B /
 // ADR-0030; 2026-09-25 redesign, mockup "Reports"). Headline cards, category tabs, and one catalog table of
 // what can be reported on: the report datasets (GET /reporting/bases — name, domain, description) and the
@@ -19,7 +20,6 @@ import {
 // so there are no sparklines or period trends. Catalog reads are metadata only (no PHI, D6); the server
 // is the only authz point (ADR-0030).
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { lagLabel, lagTone } from "./reporting-status";

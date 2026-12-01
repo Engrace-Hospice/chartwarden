@@ -28,11 +28,11 @@ import { Value } from "@sinclair/typebox/value";
 import type { FastifyRequest } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
-import { buildMedicalReviewReportService } from "../src/modules/25-remittance/routes/medical-review-report-service";
 import {
   MedicalReviewReportSchema,
   registerMedicalReviewReportRoutes,
 } from "../src/modules/25-remittance/routes/medical-review-report.routes";
+import { buildMedicalReviewReportService } from "../src/modules/25-remittance/routes/medical-review-report-service";
 import { buildDrizzlePlaybookService } from "../src/modules/25-remittance/routes/playbook-service";
 import { buildDrizzleTpeService } from "../src/modules/25-remittance/routes/tpe-service";
 import { type M7Fixture, ORG, ORG_B, daysAgo, setupM7Fixture } from "./_m25-m7-fixture";

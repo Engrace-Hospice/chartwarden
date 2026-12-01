@@ -24,8 +24,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SupportSessionsCard } from "./help/support-sessions-card";
 import { SUPPORT_SESSION_TONE, cap, statusLabel } from "./saas-status";
 
@@ -326,7 +326,10 @@ function GrantTable({
 function GrantDetail({
   grant,
   onClose,
-}: { grant: SupportConsentGrantView; onClose: () => void }): JSX.Element {
+}: {
+  grant: SupportConsentGrantView;
+  onClose: () => void;
+}): JSX.Element {
   const state = grantState(grant);
   return (
     <RightDetailPanel title="Grant detail" onClose={onClose}>

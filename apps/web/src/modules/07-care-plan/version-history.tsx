@@ -13,8 +13,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChartPatientBanner } from "../../shell/patient-context";
 import { isUuid } from "../../shell/uuid";
@@ -259,7 +259,10 @@ function VersionDetail({ version }: { version: Version | null }): JSX.Element {
 function SignatureSummary({
   slots,
   signatures,
-}: { slots: SignerSlot[]; signatures: SignatureView[] }): JSX.Element {
+}: {
+  slots: SignerSlot[];
+  signatures: SignatureView[];
+}): JSX.Element {
   return (
     <section style={subPanel}>
       <h3 style={smallTitle}>Signatures</h3>

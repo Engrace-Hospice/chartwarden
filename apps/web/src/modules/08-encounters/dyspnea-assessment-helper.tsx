@@ -24,8 +24,8 @@ import {
   dyspneaPlanReviewReasons,
   isDyspneaAssessmentCode,
 } from "@chartwarden/types";
-import { Fragment } from "react";
 import type { JSX } from "react";
+import { Fragment } from "react";
 import {
   CharacteristicChips,
   type GroupDef,

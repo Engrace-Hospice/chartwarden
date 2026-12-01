@@ -14,8 +14,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { catalogOutbox } from "./_m36-handoff-live-kit";
-import { type LiveKit, STAFF_KEYS, bootLiveKit, mkChannel } from "./_m36-handoff-live-kit";
+import {
+  type LiveKit,
+  STAFF_KEYS,
+  bootLiveKit,
+  catalogOutbox,
+  mkChannel,
+} from "./_m36-handoff-live-kit";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const ORG_A = "11111111-1111-4111-8111-1111130a0001";

@@ -17,9 +17,9 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import {
   type ClinicalDraftCreatedFromExtractionPayload,
   type DocLensClinicalLineOutcome,
-  M5_ALLERGY_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M12_MEDICATION_HISTORY_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M22_EXTRACTION_COMMIT_COMPLETED_EVENT,
+  M5_ALLERGY_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
 } from "@chartwarden/types";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { ExtractionOutboxPort } from "./writeback-commit-db";

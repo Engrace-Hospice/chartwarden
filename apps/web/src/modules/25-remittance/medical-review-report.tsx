@@ -8,6 +8,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/25-remittance — the MEDICAL REVIEW REPORT (hospice ADR/TPE/QIC PRD, milestone 9a-2). Leadership sees
 // FIGURES from the organization's own records for a period and the change against the previous equal period: ADRs, denials
 // by reason, appeals by tier and outcome, reopenings, TPE, open audit requests and which denial reasons have no playbook.
@@ -15,7 +16,6 @@ import {
 // threshold that can appear is a TPE exit threshold the organization recorded itself. Deadline figures are "against the due
 // date on the case" and carry the count of due dates that came from unverified rules. A tile with no data shows a dash.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { RetryAlert } from "./action-ui";
 import { PLAYBOOK_CODE_KIND_LABEL } from "./playbook-api";

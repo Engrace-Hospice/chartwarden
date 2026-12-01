@@ -25,8 +25,7 @@
  *                 CHARTWARDEN_TEST_PG_CONTAINER=<name> lets the logging-hygiene test also scan `docker logs <name>`.
  */
 import { execFileSync } from "node:child_process";
-import { hkdfSync } from "node:crypto";
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import fs, { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {

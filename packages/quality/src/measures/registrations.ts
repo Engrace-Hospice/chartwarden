@@ -1,4 +1,6 @@
 // HCI — ten indicators + the composite.
+
+import type { HciCompositeInput } from "./hci/index";
 import {
   computeHciIndicator01,
   computeHciIndicator02,
@@ -12,7 +14,6 @@ import {
   computeHciIndicator10,
   computeHciScore,
 } from "./hci/index";
-import type { HciCompositeInput } from "./hci/index";
 // HOPE-derived (FY2028).
 import { computeTimelyFollowUpNonPain, computeTimelyFollowUpPain } from "./hope_derived/index";
 // HVLDL.
@@ -39,6 +40,7 @@ import {
   computeVisitOnTimeRate,
   computeVolunteerComplianceGateRate,
 } from "./operational/index";
+import type { MeasureCalculator, MeasurePeriodRuleBinding, MeasureRegistration } from "./registry";
 // @chartwarden/quality — M30 measure REGISTRATIONS: the concrete catalog-code → pure-calculator binding the
 // `m30.measure_recompute` worker resolves a calculator by measure code through (§3.1, §4.8, V-8).
 //
@@ -55,7 +57,6 @@ import {
 // family / activatesFy / calculatorVersion) so the binding cannot drift from the catalog — one source of
 // truth for "which measures exist + when they activate", one for "what computes them", reconciled here.
 import { MEASURE_CATALOG, registerMeasure } from "./registry";
-import type { MeasureCalculator, MeasurePeriodRuleBinding, MeasureRegistration } from "./registry";
 import type { ComputeMeasureInput } from "./result";
 // SSVI — nine metrics + the total (FY2027; internal estimate).
 import {

@@ -3,12 +3,13 @@
 // a physician's printed name, credentials and NPI (M40). The implementation is shared Foundation code
 // (bootstrap/render-payload-sources.ts) so M6, M11 and M12 build identical facts; re-exported here so M6's own
 // call sites and tests keep their import path.
-export {
-  RenderPayloadBuildError,
-  createSeamRenderSources,
-} from "../../../bootstrap/render-payload-sources";
+
 export type {
   RenderPatientFacts,
   RenderPhysicianFacts,
   RenderSourcesPort,
+} from "../../../bootstrap/render-payload-sources";
+export {
+  RenderPayloadBuildError,
+  createSeamRenderSources,
 } from "../../../bootstrap/render-payload-sources";

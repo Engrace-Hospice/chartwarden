@@ -8,6 +8,7 @@
 // boundary is plaintext by contract (§3.4) and the ciphertext never leaves this layer except as the
 // `message.body_cipher` bytea.
 import { type DbClient, schema } from "@chartwarden/db";
+import type { MessageBodyKind, RingBodyDek } from "@chartwarden/messaging";
 import {
   bodyEnvelopeScheme,
   deriveOrgDek,
@@ -19,8 +20,6 @@ import {
   sealMessageBody,
   sealMessageBodyRing,
 } from "@chartwarden/messaging";
-import type { RingBodyDek } from "@chartwarden/messaging";
-import type { MessageBodyKind } from "@chartwarden/messaging";
 import {
   ChartWardenError,
   IdempotencyConflictError,

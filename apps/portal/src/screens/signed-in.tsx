@@ -6,8 +6,8 @@ import {
   clearIdempotencyKeys,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "../auth-http";
 import { patientIdOf, validateNext } from "../session-guard";

@@ -7,6 +7,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/06-admission — Compliance Dashboard (M6 §5.2.11, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ELECTION_CERTIFICATION.md — "Use Dashboard."
 // Org-wide compliance windows (F2F / recert / NOR / late-CTI) read from GET /api/v1/compliance-windows
@@ -15,7 +16,6 @@ import {
 // status pills (overdue → error tone), mono ids. Lays out as a tab of the Admissions area (shared
 // admissions-chrome: sub-tabs, stat cards that filter by state, filter panel, list table).
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { WINDOW_TONE, stateLabel } from "./admission-status";
 import { AdmissionsTabs, Filter, Stat } from "./admissions-chrome";
 import { ADDENDUM_WINDOW_LABEL } from "./election-addendum-format";

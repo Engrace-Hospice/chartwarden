@@ -1,8 +1,8 @@
 import { Button, Glyph, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // M31 bereavement support: M16 owns the program and resource content. M31 renders only the
 // authorized projection and the existing opt-out operation. Do not invent outreach or services.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { usePortalPatient } from "../patient-context";
 import { BereavementLibrarySection } from "./bereavement-library";
 import { SectionError, SectionLoading } from "./bereavement-section";
@@ -62,11 +62,7 @@ export function PortalBereavement(): JSX.Element {
   return <BereavementForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function BereavementForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function BereavementForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const [program, setProgram] = useState<ResourceState<ProgramItem>>({
     status: "loading",

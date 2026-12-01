@@ -31,12 +31,12 @@
 //   • `m5.patient.deceased` is bound by `./m5-patient-deceased` (GAP-135): a death retires the open
 //     obligations on the decedent's upcoming visits (wired in `./bindings`).
 export * from "./bindings";
+export * from "./m5-patient-deceased";
 export * from "./m17-no-show";
 export * from "./m17-visit-cadence";
 export * from "./m18-evv-brackets";
 export * from "./m18-gps-spoof";
 export * from "./m19-after-hours";
-export * from "./m5-patient-deceased";
 export * from "./schedule-plan";
 export * from "./schedule-store";
 export * from "./seam-context";

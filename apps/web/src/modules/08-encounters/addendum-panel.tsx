@@ -20,8 +20,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type BlockerFunction, Link, useBlocker } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

@@ -1,8 +1,8 @@
 import { Glyph, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // @chartwarden/portal — patient-facing visit chronology. Upcoming and history remain backend-defined
 // categories and load independently; route ids never authorize reads, and obsolete patient responses are discarded.
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   formatPortalVisitDate,
@@ -132,7 +132,10 @@ function VisitsTabs({
 function VisitsSkeleton({
   label,
   prominent = false,
-}: { label: string; prominent?: boolean }): JSX.Element {
+}: {
+  label: string;
+  prominent?: boolean;
+}): JSX.Element {
   return (
     <output
       className={`wx-portal-visits-skeleton${prominent ? " is-prominent" : ""}`}

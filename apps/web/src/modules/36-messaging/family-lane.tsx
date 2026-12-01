@@ -9,8 +9,8 @@ import {
   FAMILY_RESPOND_PERMISSION,
 } from "@chartwarden/types";
 import { Button, EmptyState, PageHeader, useFeatureFlag } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import { FamilyGate } from "./family-failure";
 import { FamilyInviteDialog } from "./family-invite";

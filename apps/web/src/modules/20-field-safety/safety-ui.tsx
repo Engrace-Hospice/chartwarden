@@ -79,7 +79,11 @@ export function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: t.onSurfaceVariant }}>{label}</span>
@@ -119,7 +123,11 @@ export function CheckboxField({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (v: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}): JSX.Element {
   return (
     <label
       style={{
@@ -330,7 +338,11 @@ export function CipherText({
   value,
   available,
   emptyLabel = "Nothing recorded.",
-}: { value: string | null; available: boolean; emptyLabel?: string }): JSX.Element {
+}: {
+  value: string | null;
+  available: boolean;
+  emptyLabel?: string;
+}): JSX.Element {
   if (value !== null && value !== "")
     return (
       <p style={{ margin: 0, fontSize: "0.85rem", color: t.onSurface, whiteSpace: "pre-wrap" }}>
@@ -361,7 +373,11 @@ export function SosButton({
   onPress,
   disabled,
   busy,
-}: { onPress: () => void; disabled?: boolean; busy?: boolean }): JSX.Element {
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+}): JSX.Element {
   return (
     <button
       type="button"

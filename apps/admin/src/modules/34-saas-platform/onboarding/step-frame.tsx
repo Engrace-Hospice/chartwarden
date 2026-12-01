@@ -12,8 +12,8 @@ import {
   useApiClient,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useRef, useState } from "react";
 import { useSession } from "../../../shell/session";
 import { statusLabel } from "../saas-status";
 import { AttestCard, attestDraftKey } from "./attest-card";

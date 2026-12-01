@@ -40,46 +40,46 @@ import {
 } from "./patient-reader";
 
 export {
-  type CaseloadStore,
-  type CaseloadSeamDeps,
-  type SeedAssignment,
-  CASELOAD_MEMBERSHIP_PREDICATE,
-  caseloadMembershipPredicate,
-  createCaseloadProvider,
-  createInMemoryCaseloadStore,
-  registerCaseloadSeam,
-  getCaseloadProvider,
-} from "./caseload-provider";
-export {
-  type CareTeamStore,
   type CareTeamSeamDeps,
+  type CareTeamStore,
   type SeedCareTeamAssignment,
   createCareTeamProvider,
   createInMemoryCareTeamStore,
-  registerCareTeamSeam,
   getCareTeamProvider,
+  registerCareTeamSeam,
 } from "./care-team-provider";
 export {
-  type PatientReaderStore,
-  MAX_MERGE_HOPS,
-  createPatientReader,
-  createInMemoryPatientReaderStore,
-} from "./patient-reader";
-export {
-  type PatientMutatorStore,
-  FORBIDDEN_PATCH_FIELDS,
-  createPatientMutator,
-  createInMemoryPatientMutatorStore,
-} from "./patient-mutator";
+  CASELOAD_MEMBERSHIP_PREDICATE,
+  type CaseloadSeamDeps,
+  type CaseloadStore,
+  type SeedAssignment,
+  caseloadMembershipPredicate,
+  createCaseloadProvider,
+  createInMemoryCaseloadStore,
+  getCaseloadProvider,
+  registerCaseloadSeam,
+} from "./caseload-provider";
 export {
   type DrizzlePatientMutatorStoreDeps,
-  createDrizzleCaseloadStore,
   createDrizzleCareTeamStore,
+  createDrizzleCaseloadStore,
   createDrizzlePatientMutatorStore,
   createDrizzlePatientReaderStore,
   membershipUserIdForOrg,
 } from "./drizzle-stores";
 export { createDbPatientIntakeResolver } from "./patient-intake-resolver";
+export {
+  FORBIDDEN_PATCH_FIELDS,
+  type PatientMutatorStore,
+  createInMemoryPatientMutatorStore,
+  createPatientMutator,
+} from "./patient-mutator";
+export {
+  MAX_MERGE_HOPS,
+  type PatientReaderStore,
+  createInMemoryPatientReaderStore,
+  createPatientReader,
+} from "./patient-reader";
 // F-165 (#248) — M17's shift-assignment Valkey cache, unioned additively into CaseloadStore's read.
 export {
   createCaseloadStoreWithShiftCache,

@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -13,7 +14,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/34-saas — tenant-export queue (M34 SaaS Tenant Platform, R2 Phase-3).
 // Route: /exports/tenant. The org-scoped full-tenant-export queue (D9 — the NDJSON-per-table + PDFs +
 // manifest.json archive used for migration / BAA-termination / compliance-audit / surveyor requests).
@@ -22,7 +23,6 @@ import type { paths } from "@chartwarden/ui";
 // requiredPermission: `tenant_export.list_own`. Laid out as the redesign's list + right drawer (outbox
 // is the reference).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { TENANT_EXPORT_TONE, cap } from "./saas-status";
 
 // The tenant-export job view (mirrors the backend TenantExportJobViewSchema).
@@ -260,7 +260,10 @@ function ExportTable({
 function ExportDrawer({
   job,
   onClose,
-}: { job: TenantExportJob; onClose: () => void }): JSX.Element {
+}: {
+  job: TenantExportJob;
+  onClose: () => void;
+}): JSX.Element {
   const drawer = useDrawerA11y<HTMLElement>(onClose);
   return (
     <aside className="wx-admission-drawer" aria-label="Export job" {...drawer}>

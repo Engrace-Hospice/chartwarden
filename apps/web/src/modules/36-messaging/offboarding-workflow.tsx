@@ -5,8 +5,8 @@
 // (`/messaging/governance/offboarding/:userId`); a person who has not left, an unknown one and another tenant's all read as a plain sentence.
 import type { OffboardingDto, OffboardingItemDto } from "@chartwarden/types";
 import { Button, EmptyState, LoadingSpinner, Modal, PageHeader, StatusPill } from "@chartwarden/ui";
-import { useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 import {

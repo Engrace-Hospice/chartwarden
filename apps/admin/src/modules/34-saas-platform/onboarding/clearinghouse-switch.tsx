@@ -6,8 +6,8 @@
 // write-only and never kept (a Re-verify stashes the form and its pin, never the credential): a stale pin (412) or a missing one (428)
 // closes the form and reads the record again.
 import { Button, stashStepUpDraft, useApiClient, useStepUpDraft } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { bodyFingerprint } from "./body-digest";
 import {
   BLANK_CHOICE,

@@ -1,11 +1,12 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/26-cap — M26 Cap Management screen registration (R2, ADR-0030, §5). The read surface
 // over the live /api/v1/cap/* + /api/v1/platform/cap/* backend (27 routes). Each `requiredPermission` is the
 // REAL §4.6 M26 key the matching route gates on (already in packages/auth/src/permissions/contributed.ts via
 // Phase 3) — the server stays the authoritative enforcer; this gates nav visibility only. The five tenant
 // surfaces sit under "Billing" (revenue cycle); the platform-constant admin sits under "Platform".
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const CapDashboard = lazy(() =>
   import("./cap-dashboard").then((m) => ({ default: m.CapDashboard })),
 );

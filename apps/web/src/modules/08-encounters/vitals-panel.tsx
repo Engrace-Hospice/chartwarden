@@ -2,8 +2,8 @@
 // The server remains responsible for validating clinical envelopes and clinically-not-indicated semantics. Weight and height ride along
 // with the vitals set (the body-measure fields), because the vitals capture is where the server stores them.
 import { Button, InlineAlert, TextField, useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useState } from "react";
 import { type PanelStatusListener, useReportPanelStatus } from "../../shell/panel-status";
 import { TRANSPORT_MESSAGE, readableValidation } from "./compose-text";
 import { eyebrow, hairline } from "./encounter-compose-styles";

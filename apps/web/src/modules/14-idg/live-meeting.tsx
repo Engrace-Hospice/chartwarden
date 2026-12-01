@@ -16,6 +16,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/14-idg — Live Meeting Surface (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md — "Use Work Queue + Documentation Workspace".
 // 2026-09 "Lantern Clinical 2.0" redesign: flat sections (no boxes-in-boxes), three panes —
@@ -46,7 +47,6 @@ import {
 // ledgers — see `use-live-refresh.ts`. The selected patient's packet content (cover + discipline tabs) is fetched per patient, cached, and NOT re-read
 // on the poll — see `usePacketDetail` in packet-content.tsx.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { DisciplineNotesPanel, type NotesState } from "./discipline-notes";
 import {

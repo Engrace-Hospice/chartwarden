@@ -3,11 +3,12 @@
 // module's screen. It never edits, and nothing here issues a non-GET request. `unavailable` never says why (missing,
 // forbidden, erased and failing sources are one answer); a 404 means the tenant flag is off and degrades to the plain
 // placeholder the server projects for the same node.
-import { CLINICAL_LINK_PLAIN_TEXT } from "@chartwarden/types";
+
 import type { ClinicalLinkKind } from "@chartwarden/types";
+import { CLINICAL_LINK_PLAIN_TEXT } from "@chartwarden/types";
 import { useApiClient } from "@chartwarden/ui";
-import { createContext, useContext, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CLINICAL_LINK_KIND_LABEL } from "./clinical-link-kinds";
 import { MEDICATION_LINK_NOTICE } from "./medication-question-wording";
@@ -95,7 +96,10 @@ function useResolvedLink(linkId: string | undefined, enabled: boolean) {
 export function ClinicalLinkChip({
   kind,
   entityId,
-}: { kind: ClinicalLinkKind; entityId: string }): JSX.Element {
+}: {
+  kind: ClinicalLinkKind;
+  entityId: string;
+}): JSX.Element {
   const linkId = useContext(ClinicalLinkIdsContext).get(clinicalLinkKey(kind, entityId));
   // A state-held element (callback ref): the observer attaches whenever the chip mounts, even after the link id arrives.
   const [root, setRoot] = useState<HTMLSpanElement | null>(null);

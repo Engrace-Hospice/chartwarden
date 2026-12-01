@@ -1,7 +1,7 @@
 import { VOICE_NOTES_FLAG_KEY, isVoiceNoteMimeType } from "@chartwarden/types";
 import { Glyph, useApiClient, useFeatureFlag } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   displayFileName,
   formatBytes,

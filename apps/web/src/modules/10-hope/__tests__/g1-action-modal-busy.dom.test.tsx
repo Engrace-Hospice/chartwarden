@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HopeActionModal } from "../hope-action-modal";
 import type { HopeAction } from "../hope-action-modal";
+import { HopeActionModal } from "../hope-action-modal";
 
 // Group g1: a 409 M10_RECORD_BUSY is a lock wait that timed out and the step was NOT applied, so the page behind the dialog is not
 // stale and must not be re-read (a failed re-read would put a second, false alert behind the dialog). Any other 409 still is.

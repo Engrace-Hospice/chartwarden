@@ -9,6 +9,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/39-consent — M39 CONSENT CAPTURE AND SIGNATURE (report 09 mini-spec #1,
 // FLOW-003, WX-PR-010). Route `/patients/:patientId/consents/new`.
 //
@@ -20,7 +21,6 @@ import {
 // same posture as M6 admission-detail's Activate ceremony: data entry is a plain form, the
 // signature itself is a ceremony.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   CaptureEvidenceFields,

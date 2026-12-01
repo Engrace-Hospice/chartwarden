@@ -24,10 +24,7 @@ export type QualityPatientScope =
 
 /** The slice of M5's `CaseloadProvider` this module consumes (structural; reached via `getSeam`). */
 export interface CaseloadLookup {
-  caseloadPatientIds(args: {
-    organizationId: string;
-    userId: string;
-  }): Promise<readonly string[]>;
+  caseloadPatientIds(args: { organizationId: string; userId: string }): Promise<readonly string[]>;
 }
 
 /** The PHI READ surfaces that carry an M30-specific org-wide arm (spec §6.5 / §6.6). */

@@ -8,6 +8,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the CLAIM EDITOR (R2, §5.1 #3, #7, #10).
 // The full claim detail surface: the claim_line projection (rev/Q codes, LOC, modifiers, ICD pointers), the
 // HIPPS / SIA / sequestration pricing cards, the latest validation-run summary (with a deep-link into the
@@ -26,7 +27,6 @@ import {
 // optimistic-concurrency header is passed through a narrow cast — the server stays the authoritative
 // parser/enforcer.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import type { RhcCarryOver } from "../../shell/rhc-carry-over";
@@ -743,7 +743,10 @@ function ReplacementChain({ claim }: { claim: ClaimDetail }): JSX.Element {
 function ValidationSummary({
   claimId,
   run,
-}: { claimId: string; run: ValidationRunSummary | null }): JSX.Element {
+}: {
+  claimId: string;
+  run: ValidationRunSummary | null;
+}): JSX.Element {
   return (
     <section style={cardStyle}>
       <h3 style={cardTitleStyle}>Latest validation</h3>
@@ -908,7 +911,11 @@ function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>{label}</span>

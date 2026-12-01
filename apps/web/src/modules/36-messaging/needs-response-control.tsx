@@ -4,8 +4,8 @@
 // inline radiogroup, not a dialog: it has no <form> of its own, so nothing here can submit the composer's form.
 import { ACK_REQUESTS_FLAG_KEY, URGENT_SEND_PERMISSION } from "@chartwarden/types";
 import { useFeatureFlag } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import type { ChannelKind } from "./messaging-types";
 import {

@@ -35,8 +35,6 @@ import type {
 } from "@chartwarden/types";
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import { pickCertification, pickFaceToFace } from "../certification/adequacy";
-import type { AdmissionReaderStore, ElectionPeriodRecord } from "./store";
-
 import { rhcCarryOver } from "../intake/benefit-period";
 import {
   type RhcPriorStayFact,
@@ -44,6 +42,7 @@ import {
   loadTransferInSources,
   rhcPriorStayFacts,
 } from "./prior-episodes";
+import type { AdmissionReaderStore, ElectionPeriodRecord } from "./store";
 
 const ADM = schema.admissions;
 const REF = schema.referrals;

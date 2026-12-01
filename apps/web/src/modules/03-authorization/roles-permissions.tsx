@@ -11,12 +11,12 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/03-authorization — Roles & Permissions (M3, Track A).
 // GAP-116 — the review surface plus the role-catalog writes (`./role-writes`): create a tenant role (optionally
 // a copy of a template), edit its permission set, enable/disable, delete. The controls show only to a caller
 // holding `role.manage`; M3 stays the authority (anti-escalation, the system-locked floor, reserved roles).
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { NewRoleModal, RoleActions, deleteRole, patchRole } from "./role-writes";
 
 // Mirrors of what the server reserves to the platform (the browser imports no server code): the permission category
@@ -802,7 +802,10 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function DetailRow({
   label: rowLabel,
   value,
-}: { label: string; value: JSX.Element | string }): JSX.Element {
+}: {
+  label: string;
+  value: JSX.Element | string;
+}): JSX.Element {
   return (
     <div
       style={{

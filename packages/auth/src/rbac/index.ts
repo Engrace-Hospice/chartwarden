@@ -3,6 +3,22 @@
 // `requireRole`, `requirePermission` + the §2.2 pipeline composer (M3-T05) — ships in
 // ./require-role; the cached effective-permission resolver it consumes (M3-T06) is
 // ./resolve over the ./cache port.
+
+// M3-T06 — the cached effective-permission resolver (the real seam M3-T05 deny-stubbed).
+export {
+  type Clock,
+  type EffectivePermissionCache,
+  type InMemoryCacheOptions,
+  createInMemoryEffectivePermissionCache,
+  effectivePermissionCacheKey,
+} from "./cache";
+export {
+  createDbActorEnrichmentReader,
+  createDbAdminMembershipReader,
+  createDbEffectivePermissionStore,
+  createDbPermissionHolderReader,
+  registerDbEffectivePermissionResolver,
+} from "./drizzle-store";
 export {
   type EffectivePermissionResolver,
   type GuardHandler,
@@ -16,16 +32,6 @@ export {
   resolveActorPermissions,
   setEffectivePermissionResolver,
 } from "./require-role";
-// `superadmin` supersedes the two full-catalog admin roles: its permissions come from the code catalog, not stored rows.
-export { effectivePermissionKeys, platformPermissionKeysIn } from "./superadmin-permissions";
-// M3-T06 — the cached effective-permission resolver (the real seam M3-T05 deny-stubbed).
-export {
-  type Clock,
-  type EffectivePermissionCache,
-  type InMemoryCacheOptions,
-  createInMemoryEffectivePermissionCache,
-  effectivePermissionCacheKey,
-} from "./cache";
 export {
   type EffectivePermissionResolverOptions,
   type EffectivePermissionStore,
@@ -38,16 +44,11 @@ export {
   resetRbacEngine,
   resolveEffectivePermissions,
 } from "./resolve";
-export {
-  createDbActorEnrichmentReader,
-  createDbAdminMembershipReader,
-  createDbEffectivePermissionStore,
-  createDbPermissionHolderReader,
-  registerDbEffectivePermissionResolver,
-} from "./drizzle-store";
 // M31 / M2 — permissions held by SESSION CLASS (portal, funeral-home), not by membership.
 export {
   SESSION_CLASS_PERMISSIONS,
   sessionClassPermissions,
   withSessionClassPermissions,
 } from "./session-class-permissions";
+// `superadmin` supersedes the two full-catalog admin roles: its permissions come from the code catalog, not stored rows.
+export { effectivePermissionKeys, platformPermissionKeysIn } from "./superadmin-permissions";

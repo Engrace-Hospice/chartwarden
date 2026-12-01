@@ -31,8 +31,14 @@ import {
 } from "./model";
 import { normalizeOrgProfilePatch } from "./org-profile";
 import { isSettled, lockedByStep } from "./sequence";
-import { type Loaded, actorMayActOnStep, load, loadTenant, view } from "./wizard-core";
-import { requireOnboarding } from "./wizard-core";
+import {
+  type Loaded,
+  actorMayActOnStep,
+  load,
+  loadTenant,
+  requireOnboarding,
+  view,
+} from "./wizard-core";
 import {
   OFFICER_CHANGED_REVOKE_REASON,
   OFFICER_REASON_MAX,
@@ -55,7 +61,6 @@ import {
   toWizardStepView,
 } from "./wizard-view";
 
-export { actorMayActOnStep };
 export type {
   AttestInput,
   ClearinghouseChoiceKind,
@@ -65,6 +70,7 @@ export type {
   ProfileInput,
   WizardViewWithProfile,
 } from "./wizard-types";
+export { actorMayActOnStep };
 
 /**
  * Owner decision D5: the steps that only matter to a tenant ChartWarden transmits claims for. Under `outside` they are skipped

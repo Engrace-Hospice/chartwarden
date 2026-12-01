@@ -15,6 +15,7 @@ import {
   useAttemptKey,
   useDrawerA11y,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — HOSPICE RATES (M23 F-210 + FY2027 workstream E; 2026-09-25 redesign,
 // mockup "Billing / Claims" frame 10 for the page + the Admissions right drawer 03_20_25 for the selected version).
 //
@@ -28,7 +29,6 @@ import {
 // Reads gate billing.rate_table.read, writes billing.rate_table.admin + the provider-entity scope; the server is
 // the only authz point (ADR-0030). Rates are append-only: a correction SUPERSEDES the live version.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { useSession } from "../../shell/session";

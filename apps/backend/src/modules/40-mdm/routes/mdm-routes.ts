@@ -1,5 +1,4 @@
-import { requireAbac, requirePermission } from "@chartwarden/auth";
-import { requireStepUp } from "@chartwarden/auth";
+import { requireAbac, requirePermission, requireStepUp } from "@chartwarden/auth";
 // apps/backend/src/modules/40-mdm/routes/mdm-routes.ts — M40-T07 the MDM route inventory
 // (M40 spec §4.1–4.2; the §4.4 permission handshake; §7.6 merge approval & re-pointing).
 //

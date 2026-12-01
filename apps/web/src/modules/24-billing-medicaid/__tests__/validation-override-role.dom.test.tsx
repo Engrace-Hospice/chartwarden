@@ -1,6 +1,7 @@
 // The override modal must match the server (PR #825): the claimed role is the rule's required role, not a free pick.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,11 +39,7 @@ const RESULT = {
 };
 const RATIONALE = "Payer portal confirmed active coverage on the service date.";
 
-function makeApi(opts: {
-  ruleConfig: unknown;
-  post?: () => unknown;
-  result?: typeof RESULT;
-}) {
+function makeApi(opts: { ruleConfig: unknown; post?: () => unknown; result?: typeof RESULT }) {
   return {
     GET: vi.fn((path: string) => {
       if (path === "/api/v1/medicaid-claims/{id}/validation-runs")

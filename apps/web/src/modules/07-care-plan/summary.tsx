@@ -8,6 +8,7 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/07-care-plan — Care Plan Summary (M7 §5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CARE_PLAN.md — "Use Patient Workspace + Documentation Workspace."
 // The printable, patient/family-friendly view, generated server-side from the active version's state.
@@ -16,7 +17,6 @@ import {
 // Reads GET /api/v1/care-plans/:planId/summary via the typed client; the server enforces every scope.
 // Imports only leaves (@chartwarden/ui) and this module's own discipline labels (care-plan-overview).
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { disciplineLabel } from "./care-plan-overview";
 

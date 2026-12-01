@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare screen registration (R2, ADR-0030,
 // §5.1 / §10 PR-J). The read + write surface over the existing /api/v1/billing/* backend (37 routes). Each
 // `requiredPermission` is the REAL §4.6 M23 key the matching route gates on
@@ -7,7 +8,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // gates nav visibility. Billing screens sit under the "Billing" navGroup; the surveyor read view (#21,
 // /admin/billing-audit) sits under "Admin".
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AcknowledgmentsTimeline = lazy(() =>
   import("./acknowledgments-timeline").then((m) => ({ default: m.AcknowledgmentsTimeline })),
 );

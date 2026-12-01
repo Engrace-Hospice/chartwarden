@@ -23,7 +23,7 @@ import { type Static, type TSchema, Type } from "@sinclair/typebox";
 const lit = <T extends string>(xs: readonly T[]) => Type.Union(xs.map((x) => Type.Literal(x)));
 
 // Re-export the package-owned §4.2 builder shapes so callers import them from the route barrel.
-export { ReportDefinitionSpec, ScheduledReportCreate, FilterTypeBox };
+export { FilterTypeBox, ReportDefinitionSpec, ScheduledReportCreate };
 
 // Vocab mirrors (canonical enums live in @chartwarden/db).
 const DEFINITION_STATUS = ["draft", "published", "archived"] as const;

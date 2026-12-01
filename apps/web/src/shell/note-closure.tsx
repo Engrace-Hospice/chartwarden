@@ -1,4 +1,5 @@
 import { BACKGROUND_REQUEST_HEADERS, type operations, useApiClient } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/shell — the shell's view of the signed-in clinician's visit-note closure clock (ADR-0113). It polls
 // GET /api/v1/encounters/closure-status beside the alert inbox, for AUTHORS ONLY (the route needs `encounter.author`; a
 // non-author would only collect 403s), and hands the answer to the closure banner. The route is on the gate's allowlist, so it
@@ -14,7 +15,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { JSX, ReactNode } from "react";
 import { getGlobalResponseSignal, subscribeGlobalResponseSignal } from "./global-response-signal";
 import { isOnboardingSession } from "./onboarding-stage";
 import { useSessionState } from "./session";

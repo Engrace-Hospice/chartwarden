@@ -1,9 +1,9 @@
 import { Button, Glyph, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // M31 portal care-plan summary: M7 owns the care plan and the backend exposes only a
 // patient-authorized, PHI-minimised projection. This screen never infers goal completion,
 // care status or the contents of server-redacted details.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { usePortalPatient } from "../patient-context";
 import { readError } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -71,13 +71,7 @@ function PlanSkeleton(): JSX.Element {
   );
 }
 
-function PlanError({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}): JSX.Element {
+function PlanError({ message, onRetry }: { message: string; onRetry: () => void }): JSX.Element {
   return (
     <div className="wx-care-plan-error" role="alert">
       <span className="wx-care-plan-state-icon" aria-hidden="true">
@@ -129,13 +123,7 @@ function RestrictedContentNotice(): JSX.Element {
   );
 }
 
-function CareAreaCard({
-  problem,
-  index,
-}: {
-  problem: CareProblem;
-  index: number;
-}): JSX.Element {
+function CareAreaCard({ problem, index }: { problem: CareProblem; index: number }): JSX.Element {
   const hasDetails = problem.goals.length > 0 || problem.focus.length > 0;
   return (
     <li className="wx-care-plan-area">
@@ -255,11 +243,7 @@ export function PortalCarePlanView(): JSX.Element {
   return <CarePlanForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function CarePlanForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function CarePlanForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const [resource, setResource] = useState<CareResource>(loading);
   const [attempt, setAttempt] = useState(0);

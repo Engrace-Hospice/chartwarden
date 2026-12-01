@@ -1,6 +1,6 @@
 import { Glyph, StatusPill } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import type { ReviewExceptionSummary, ReviewExceptionTask } from "./review-exception-tasks";
 
 export function ReviewExceptionPanel({

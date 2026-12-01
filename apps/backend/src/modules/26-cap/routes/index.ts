@@ -2,8 +2,8 @@
 // `{ readService, writeService }` deps each route plugin takes, plus the Drizzle-backed builders the
 // composition root binds (the M25/M27 routes/index.ts precedent).
 export type { M26ReadService } from "./read-service";
-export type { M26WriteService, WriteOutboxPort, OutboxEmission } from "./write-service";
 export { buildDrizzleM26ReadService } from "./read-service-drizzle";
+export type { M26WriteService, OutboxEmission, WriteOutboxPort } from "./write-service";
 export { buildDrizzleM26WriteService } from "./write-service-drizzle";
 
 import type { M26ReadService } from "./read-service";

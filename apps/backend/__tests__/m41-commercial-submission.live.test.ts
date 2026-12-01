@@ -29,6 +29,10 @@ import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap
 import { buildM41OverrideAuditPort } from "../src/m41-override-audit";
 import { buildPatientCoverageReader } from "../src/modules/05-patient/coverage-reader";
 import { createDrizzleCommercialBillingEraseStore } from "../src/modules/41-billing-commercial/erasers/commercial-billing-eraser";
+import type {
+  AckWorkerDeps,
+  SubmissionWorkerDeps,
+} from "../src/modules/41-billing-commercial/index";
 import {
   type CommercialActor,
   type CommercialClaimSeams,
@@ -55,10 +59,6 @@ import {
   runSubmissionDrain,
   scheduleM41AckJobs,
   scheduleM41Jobs,
-} from "../src/modules/41-billing-commercial/index";
-import type {
-  AckWorkerDeps,
-  SubmissionWorkerDeps,
 } from "../src/modules/41-billing-commercial/index";
 import {
   QUARANTINE_RETENTION_DAYS,

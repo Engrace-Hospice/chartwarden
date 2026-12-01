@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // A new tenant has no provider entity (CCN / NPI / EIN) and no service location, and nothing in either app created
 // them — the ops runbook said "psql or scripts/db/seed.ts". The onboarding checks (`ccn_registered`, `org_seeded`,

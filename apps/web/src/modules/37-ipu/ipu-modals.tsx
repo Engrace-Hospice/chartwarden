@@ -9,6 +9,7 @@ import {
   useApiClient,
   useIdempotencyKeeper,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/37-ipu — the M37 write ceremonies (#91).
 //
 // An inpatient unit is staffed around the clock by people who change every shift, and every ceremony
@@ -37,7 +38,6 @@ import {
 // reads. Counting in the form means a nurse learns it is 40 characters short while writing rather than
 // after losing the text to a 422.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import {
   type AdmissionView,
   type ApplyRestraintBody,

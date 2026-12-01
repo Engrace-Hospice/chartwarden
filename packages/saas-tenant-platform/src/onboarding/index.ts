@@ -11,14 +11,6 @@ export type {
   OnboardingProviderEntityView,
 } from "./context";
 export {
-  CANONICAL_ONBOARDING_STEPS,
-  type CanonicalOnboardingStep,
-  ONBOARDING_DONE,
-  canonicalStepIndex,
-  isCanonicalOnboardingStep,
-} from "./steps";
-export { PreconditionDslError, evaluatePrecondition } from "./precondition-dsl";
-export {
   type OnboardingAdvanceResult,
   type OnboardingEmit,
   type OnboardingMachineConfig,
@@ -30,3 +22,11 @@ export {
   buildOnboardingMachineConfig,
   compareStepOrder,
 } from "./machine";
+export { PreconditionDslError, evaluatePrecondition } from "./precondition-dsl";
+export {
+  CANONICAL_ONBOARDING_STEPS,
+  type CanonicalOnboardingStep,
+  ONBOARDING_DONE,
+  canonicalStepIndex,
+  isCanonicalOnboardingStep,
+} from "./steps";

@@ -56,8 +56,8 @@ export {
   getEvvLocationProvider,
   getOnCallProvider,
   getPatientReader,
-  getVisitAssignmentReader,
   getUpcomingVisitReader,
+  getVisitAssignmentReader,
   getVisitReader,
 } from "./consumed";
 export {
@@ -66,19 +66,6 @@ export {
   emergencyContactReadFrom,
   readEmergencyContact,
 } from "./emergency-contact";
-export {
-  type InMemorySafetySeamStore,
-  type SafetyClinicianBoardFacts,
-  type SafetyEmergencyContactFacts,
-  type SafetyIncidentGeoFacts,
-  type SafetyIncidentSummaryFacts,
-  type SafetySeamSeed,
-  type SafetySeamStore,
-  type SafetySosAfterHoursSample,
-  type SafetyVisitScheduleFacts,
-  createInMemorySafetySeamStore,
-} from "./store";
-export { buildDrizzleSafetySeamStore } from "./store-drizzle";
 export {
   type SafetyCoordinateDecipher,
   type SafetySeamOrgResolver,
@@ -94,14 +81,27 @@ export {
   createSafetySupervisorProvider,
   defaultSafetySeamOrgResolver,
   incidentSummaryOf,
-  percentileOf,
   perHundredVisits,
+  percentileOf,
   pointInPolygon,
   rateOf,
   roundCoordinates,
   supervisorRecipientsFrom,
   visitCheckInBadges,
 } from "./providers";
+export {
+  type InMemorySafetySeamStore,
+  type SafetyClinicianBoardFacts,
+  type SafetyEmergencyContactFacts,
+  type SafetyIncidentGeoFacts,
+  type SafetyIncidentSummaryFacts,
+  type SafetySeamSeed,
+  type SafetySeamStore,
+  type SafetySosAfterHoursSample,
+  type SafetyVisitScheduleFacts,
+  createInMemorySafetySeamStore,
+} from "./store";
+export { buildDrizzleSafetySeamStore } from "./store-drizzle";
 
 /** Deps for M20's owned-seam registration. */
 export interface FieldSafetySeamDeps {

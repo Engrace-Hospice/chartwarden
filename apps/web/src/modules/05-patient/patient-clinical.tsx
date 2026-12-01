@@ -940,11 +940,7 @@ function VitalsPanel({
 }
 
 /** PPS trend over 30 days — an area line chart with a 0–100% axis. */
-function PpsChart({
-  points,
-}: {
-  points: { at: number; score: number }[];
-}): JSX.Element {
+function PpsChart({ points }: { points: { at: number; score: number }[] }): JSX.Element {
   const W = 520;
   const H = 150;
   const L = 34;

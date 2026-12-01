@@ -1,9 +1,8 @@
-export { renderRegisteredPdf, renderPdfForTemplate, DEFAULT_PDF_RENDERERS } from "./registry";
-export type { DocModelBuilder, PdfRendererRegistry } from "./registry";
+export type { Block, DocModel } from "./doc-model";
+export { COMPILED_FORMS, FORM_TEMPLATE_KEYS, providedFieldIds } from "./forms";
 export { buildIdgMinutesDoc } from "./idg-minutes-doc";
 export { buildIdgPacketDoc } from "./idg-packet-doc";
+export { documentDegradedGlyphs, layoutDocument } from "./layout";
 export { renderDocModelToPdf } from "./pdf-writer";
-export { layoutDocument } from "./layout";
-export type { DocModel, Block } from "./doc-model";
-export { COMPILED_FORMS, FORM_TEMPLATE_KEYS, providedFieldIds } from "./forms";
-export { documentDegradedGlyphs } from "./layout";
+export type { DocModelBuilder, PdfRendererRegistry } from "./registry";
+export { DEFAULT_PDF_RENDERERS, renderPdfForTemplate, renderRegisteredPdf } from "./registry";

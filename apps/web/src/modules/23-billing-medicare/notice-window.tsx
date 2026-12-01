@@ -14,6 +14,7 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — shared NOE / NOTR filing-window surface (R2, §5.1 #11–14,
 // §10 PR-J). NOE (Notice of Election) and NOTR (Notice of Termination/Revocation) are structurally identical:
 // a state-grouped Work Queue of records, each racing a CMS 5-day filing window (the `windowTargetAt`
@@ -30,7 +31,6 @@ import {
 //
 // §5.4 accessibility: server deadline posture is announced through a visually-hidden aria-live region.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { dollars, noeNotrStateTone, statusLabel } from "./billing-status";
@@ -1116,7 +1116,11 @@ function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>{label}</span>
@@ -1137,7 +1141,10 @@ function Field({
 function VisuallyHiddenLive({
   tone,
   message,
-}: { tone: "assertive" | "polite"; message: string }): JSX.Element {
+}: {
+  tone: "assertive" | "polite";
+  message: string;
+}): JSX.Element {
   return (
     <output
       aria-live={tone}

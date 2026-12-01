@@ -2,8 +2,8 @@
 // workflow suite. Plain functions (not custom Playwright fixtures) so each spec stays explicit
 // about which account it signs in as, matching the "deterministic users" implementation step.
 import AxeBuilder from "@axe-core/playwright";
-import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { DEMO_ORG_NAME, type DemoAccount } from "./credentials";
 
 /** Signs in as `account`, binds the shared demo org, and waits for the shell to land on Home. */

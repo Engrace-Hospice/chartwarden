@@ -10,13 +10,13 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — M25, the TPE PROGRAM TRACKER (hospice ADR/TPE/QIC PRD, milestone 5). Leadership
 // sees, per provider entity and MAC: the current round (of 3), the MAC's reported error rate against the exit threshold
 // this organization recorded for that MAC, the earliest date the next round may start, and an advisory referral-risk
 // label. No threshold is built in: a MAC with none shows "No threshold confirmed". Rows open the program panel; "Open a
 // program" and "Exit thresholds" open the two forms. Claims are shown by id and ADR state only, never patient names.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { TPE_PROGRAM_STATE_TONE, TPE_RISK_TONE, humanize, toneOf } from "./remittance-status";
 import { type TpeProgramSummary, loadTpePrograms } from "./tpe-api";
 import { NO_THRESHOLD, TpeDetailPanel, rateText } from "./tpe-detail-panel";

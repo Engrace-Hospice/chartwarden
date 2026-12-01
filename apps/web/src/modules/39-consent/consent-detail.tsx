@@ -10,6 +10,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/39-consent — M39 CONSENT LIFECYCLE DETAIL (report 09 mini-spec #2, WX-PR-010).
 // Route `/patients/:patientId/consents/:consentId`.
 //
@@ -21,7 +22,6 @@ import {
 // Recipients/DPOA agents are NOT re-rendered here — `consent-recipients-dpoa.tsx` already owns that
 // surface (route `/consents/:consentId/recipients`); this screen links out rather than duplicating it.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PatientChartBail } from "../../shell/chart-module-rail";
 import {

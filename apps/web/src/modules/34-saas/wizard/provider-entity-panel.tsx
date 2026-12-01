@@ -1,6 +1,8 @@
 // apps/web/src/modules/34-saas/wizard — step 5, Provider entity and NPI: the CMS identity (CCN, NPI, EIN) your organization bills under.
 // The administrator creates it here (the same M2 route as Agency setup). The CCN, NPI, EIN and fiscal year end are write-once: a change
 // is a re-enrolment ChartWarden handles. ChartWarden verifies the NPI against the registry itself; the tenant cannot read that result.
+
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   type Fact,
@@ -11,7 +13,6 @@ import {
   useApiClient,
   useLoad,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { statusLabel } from "../saas-status";
 import { type StepPanelProps, isStepOpenForWork } from "./panel-props";

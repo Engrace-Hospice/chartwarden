@@ -9,12 +9,12 @@ import {
   useRestoreFocus,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Apply promo to a subscription
 // (`/admin/subscriptions/:id/apply_promo`, promo.admin.apply). POST /api/admin/subscriptions/:id/apply_promo
 // (step-up + Idempotency-Key + the §4.8 `promo_applicable_to_subscription` ABAC gate, enforced server-side).
 // The server's 4xx (inapplicable promo / stale step-up) surfaces as a first-class outcome — no client authz.
 import { useCallback, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { type Outcome, OutcomeBanner, StateError, StateLoading, writeFailure } from "./ui";
 import { useSubscriptionGate } from "./use-subscription-gate";

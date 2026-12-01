@@ -5,6 +5,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/17-scheduling — Day View (M17 §5.1, Track B / ADR-0030).
 // Spec: docs/design/screens — "Use Work Queue". The scheduler's per-clinician day grid: one row per visit for the
 // selected service date with its lifecycle chip + scheduled window. The drag-drop reschedule / publish-all
@@ -13,7 +14,6 @@ import {
 // from `?membership=`, the date from `?date=` (defaults to today). Reads GET /api/v1/day-view via the typed
 // client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NewVisitButton, NewVisitModal } from "./scheduling-workflow";
 import { type VisitRow, VisitRows } from "./visit-table";

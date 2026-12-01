@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — Missing-EVV Resolutions (M18 §5.1 `/app/evv/missing-resolutions`, Track B /
 // ADR-0030).
 //
@@ -23,7 +24,6 @@ import {
 // so someone does not type a 50-word attestation into a row that closed yesterday; it does not decide them
 // and does not disable a control on its own reading of a clock. The queue stays coordinate-free.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useSearchParams } from "react-router-dom";
 import { type MissingResolutionView, isResolutionOpen } from "./evv-api";
 import { type ResolutionAction, ResolutionActionModal } from "./evv-modals";

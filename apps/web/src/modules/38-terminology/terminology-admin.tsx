@@ -10,12 +10,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/38-terminology — Terminology Admin (M38, Track A).
 // Spec: docs/design/screens/admin/CHARTWARDEN_UI_TERMINOLOGY_ADMIN.md — "Use Work Queue."
 // Search concepts within a code system; view a concept's detail. Backed by
 // GET /api/v1/terminology/:system/search via the generated typed client. Imports only leaves.
 import { useState } from "react";
-import type { JSX } from "react";
 
 // Phase-1 code systems (§7.8: cpt deliberately absent) — UI owns its copy of the wire enum.
 const SYSTEMS = [
@@ -307,7 +307,10 @@ const railTextStyle = {
 function ConceptDetail({
   concept,
   onClose,
-}: { concept: Concept; onClose: () => void }): JSX.Element {
+}: {
+  concept: Concept;
+  onClose: () => void;
+}): JSX.Element {
   const row = (fieldLabel: string, value: JSX.Element | string) => (
     <div style={{ marginBottom: "0.5rem" }}>
       <div style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>

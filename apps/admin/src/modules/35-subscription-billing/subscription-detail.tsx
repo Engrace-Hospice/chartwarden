@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -6,7 +7,7 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Subscription detail (`/admin/subscriptions/:id`,
 // subscription.admin.read). One tenant subscription over GET /api/admin/subscriptions/:id, with its current
 // dunning state (on the row), a usage drill-down (GET /api/admin/usage/:orgId/current), and its refund
@@ -14,7 +15,6 @@ import type { operations } from "@chartwarden/ui";
 // ADR-0110 Add-ons panel (grant / trial / cancel the claims-billing add-on).
 // Redesign frame: usage + refunds in the main column, the subscription summary in the right drawer.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   cap,

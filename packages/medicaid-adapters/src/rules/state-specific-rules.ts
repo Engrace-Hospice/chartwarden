@@ -1,8 +1,9 @@
 // @chartwarden/medicaid-adapters — §4.6 state-specific modifier + documentation rules (adapter-published).
 // PURE: read ctx only. The adapter publishes the requirement set; the service layer reduces it to a
 // boolean the rule reads. A `null` flag means the adapter declares no requirement → SKIP not_applicable.
-import { fail, pass, skip } from "./types";
+
 import type { MedicaidRule } from "./types";
+import { fail, pass, skip } from "./types";
 
 /** medicaid_state_specific_modifiers_valid — state-specific HCPCS modifier requirements are satisfied. */
 export const medicaidStateSpecificModifiersValid: MedicaidRule = {

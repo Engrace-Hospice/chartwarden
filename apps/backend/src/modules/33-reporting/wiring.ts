@@ -21,11 +21,6 @@
 //     evaluator (drilldown maximal-narrows), and the tile/export SQL executor (tiles serve the
 //     forward-seam empty result). The replica-lag gate reports a healthy single-pool primary (no replica
 //     ⇒ no lag).
-import { DegradedError } from "@chartwarden/types";
-import type { ConnectionOptions } from "bullmq";
-import { Queue } from "bullmq";
-import { parseExpression } from "cron-parser";
-import { sql } from "drizzle-orm";
 
 import type { DbClient } from "@chartwarden/db";
 import {
@@ -46,6 +41,11 @@ import {
 } from "@chartwarden/reporting";
 import { isValidTimeZone } from "@chartwarden/shared/dates";
 import { registerPlatformJob, withOrgContext } from "@chartwarden/tenancy";
+import { DegradedError } from "@chartwarden/types";
+import type { ConnectionOptions } from "bullmq";
+import { Queue } from "bullmq";
+import { parseExpression } from "cron-parser";
+import { sql } from "drizzle-orm";
 
 import { getSeam, registerSeam } from "../../bootstrap/index";
 import { resolveReportableScope } from "./abac-predicates";
@@ -374,10 +374,9 @@ export const LIVE_CRON: CronPort = {
  * `registered`-status base still forward-seams to the empty tile (D6; that gate is inside `translateSpec`
  * itself, not this executor).
  */
-export function buildDrizzleM33ReadService(deps: {
-  db: DbClient;
-  enqueue: M33ReadEnqueuePort;
-}): { service: M33ReadRouteService } {
+export function buildDrizzleM33ReadService(deps: { db: DbClient; enqueue: M33ReadEnqueuePort }): {
+  service: M33ReadRouteService;
+} {
   const published = buildReportingPublishedSeams(deps.db);
   return createDrizzleM33ReadBackend({
     replica: buildLiveReplicaSession(deps.db),
@@ -435,10 +434,7 @@ function buildReportScopeResolver(db: DbClient): ReportScopeResolverPort {
  * `m33.*` outbox emit is bound when the composition root passes `outbox` (the catalog-validating tx
  * publisher); omitted in slice/tests, where it stays a best-effort no-op (zero regression).
  */
-export function buildDrizzleM33WriteService(deps: {
-  db: DbClient;
-  outbox?: WriteOutboxPort;
-}): {
+export function buildDrizzleM33WriteService(deps: { db: DbClient; outbox?: WriteOutboxPort }): {
   service: M33WriteRouteService;
 } {
   return createDrizzleM33WriteBackend({

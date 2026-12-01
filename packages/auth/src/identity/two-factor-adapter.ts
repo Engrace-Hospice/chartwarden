@@ -21,9 +21,11 @@ const FIELDS = ["secret", "backupCodes"] as const;
 
 /** Minimal slice of Better Auth's adapter the decorator touches; the rest passes through via spread. */
 export interface EncryptableAdapter {
-  create(data: { model: string; data: Record<string, unknown>; [k: string]: unknown }): Promise<
-    Record<string, unknown>
-  >;
+  create(data: {
+    model: string;
+    data: Record<string, unknown>;
+    [k: string]: unknown;
+  }): Promise<Record<string, unknown>>;
   update(data: {
     model: string;
     update: Record<string, unknown>;

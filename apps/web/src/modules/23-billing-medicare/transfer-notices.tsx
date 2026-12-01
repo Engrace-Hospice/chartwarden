@@ -13,6 +13,7 @@ import {
   useAttemptKey,
   useDrawerA11y,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — Transfer notices: the receiving hospice's Medicare Change of
 // Provider / Transfer Notice (TOB 81C), its date correction and its 8xD void (CMS Pub. 100-04 ch. 11 §20.1.3 /
 // §20.1.4). A worklist (patient · transfer date · notice · transferring hospice · status) and a right rail for
@@ -21,7 +22,6 @@ import {
 // 2026-09-25 redesign pattern (the admissions census + drawer); kit components and wx-* classes only. The
 // server evaluates every rule and is the only authorization point (ADR-0030).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import {

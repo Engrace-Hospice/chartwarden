@@ -5,7 +5,7 @@
 // prohibited-zone boot validator, and the build would be green.
 
 import { describe, expect, it } from "vitest";
-
+import type { AiPromptActivationRequest, AiPromptTemplateSnapshot } from "../src/index";
 import {
   AI_PROMPT_CACHE_TTL_MS,
   aiPromptCacheKey,
@@ -14,7 +14,6 @@ import {
   evaluateAiPromptActivation,
   isAiPromptContentHash,
 } from "../src/index";
-import type { AiPromptActivationRequest, AiPromptTemplateSnapshot } from "../src/index";
 
 const T0 = "2026-08-15T12:00:00.000Z";
 const HASH_A = "a".repeat(64);

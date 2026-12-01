@@ -13,8 +13,8 @@ import { InlineAlert } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { useNoteClosure } from "./note-closure";
-import { closureBannerModel } from "./note-closure-banner-model";
 import type { ClosureBannerModel } from "./note-closure-banner-model";
+import { closureBannerModel } from "./note-closure-banner-model";
 import { NOTE_CLOSURE_HOME } from "./note-closure-screens";
 
 const bannerStyle = { display: "block", padding: "0.5rem 1rem 0" } as const;

@@ -1,10 +1,10 @@
 import { SelectField, TextField, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — record an appointment of representative from a claim (milestone 13a). The instrument
 // is one of THIS organization's own form versions or "another written instrument"; with no form version configured the
 // form says so and offers only the other instrument. Every date is typed; the validity end is typed WITH its source or
 // left out. A refusal keeps everything typed. The patient and provider entity come from the claim on the server.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import {
   ActionModal,
   ErrorAlert,

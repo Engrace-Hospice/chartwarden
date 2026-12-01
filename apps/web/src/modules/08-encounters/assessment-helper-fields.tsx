@@ -4,8 +4,8 @@
 // its "Already recorded in ..." note to the controls). The words stay in each helper; the one sentence here, "Already recorded in ...",
 // is the signed copy both helpers always showed, unchanged.
 import { StatusPill, TextField } from "@chartwarden/ui";
-import { Fragment, useId } from "react";
 import type { CSSProperties, JSX } from "react";
+import { Fragment, useId } from "react";
 import { hairline, slotGrid } from "./encounter-compose-styles";
 import type { DraftEntry, MenuEntry, TemplateSection } from "./encounters-api";
 import { MAX_TEXT_LENGTH, SlotInput } from "./slot-input";

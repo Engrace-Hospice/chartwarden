@@ -28,8 +28,9 @@
 // the caller's M3 role grants, so the RN who administers a dose in emar.spec.ts and the physician who
 // orders it are two different logins — as they are on a ward. Dr Harris holds two of M12's four
 // prescriber roles, which is why "Signing as" offers a choice instead of preselecting one.
-import { expect, test } from "@playwright/test";
+
 import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { PRESCRIBER_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 import { openPatientChartByLastName } from "../fixtures/patients";

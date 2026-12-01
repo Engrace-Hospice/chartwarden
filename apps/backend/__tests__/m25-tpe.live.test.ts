@@ -29,8 +29,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildFoundationSiteReader } from "../src/bootstrap/foundation-site-reader";
 import { buildServer } from "../src/bootstrap/index";
-import { buildDrizzleTpeService } from "../src/modules/25-remittance/routes/tpe-service";
 import { registerTpeRoutes } from "../src/modules/25-remittance/routes/tpe.routes";
+import { buildDrizzleTpeService } from "../src/modules/25-remittance/routes/tpe-service";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;

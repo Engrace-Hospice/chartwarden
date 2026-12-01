@@ -13,14 +13,14 @@
 // precedent). The live outbox bindings + the transactional writes land with the §4.6 workers alongside the
 // M21-T05 service layer.
 export {
-  M11_CANCELLATION_CASCADE_REASON,
-  M11_ORDER_DISCONTINUED_EVENT,
-  M11_SUPPLY_CANCELLATION_REQUESTED_EVENT,
-  M11_SUPPLY_FULFILLMENT_REQUESTED_EVENT,
   type M11OrderDiscontinuedPayload,
   type M11SupplyCancellationRequestedPayload,
   type M11SupplyFulfillmentRequestedPayload,
   type M11SupplyOrderKind,
+  M11_CANCELLATION_CASCADE_REASON,
+  M11_ORDER_DISCONTINUED_EVENT,
+  M11_SUPPLY_CANCELLATION_REQUESTED_EVENT,
+  M11_SUPPLY_FULFILLMENT_REQUESTED_EVENT,
   type SupplyAdmissionContext,
   type SupplyCancellationCascadeAction,
   type SupplyCancellationTarget,
@@ -37,10 +37,6 @@ export {
   supplyRequestKindForOrderKind,
 } from "./m11-orders";
 export {
-  M13_COMFORT_KIT_DEPLOYED_EVENT,
-  M13_CONTROLLED_SUBSTANCE_DISCREPANCY_EVENT,
-  M13_REPLENISHMENT_NEEDED_EVENT,
-  M13_RETURN_REQUIRED_EVENT,
   type ComfortKitDispatchContext,
   type ComfortKitReturnDraft,
   type ControlledSubstanceCustodyChainFacts,
@@ -50,6 +46,10 @@ export {
   type M13ControlledSubstanceDiscrepancyPayload,
   type M13ReplenishmentNeededPayload,
   type M13ReturnRequiredPayload,
+  M13_COMFORT_KIT_DEPLOYED_EVENT,
+  M13_CONTROLLED_SUBSTANCE_DISCREPANCY_EVENT,
+  M13_REPLENISHMENT_NEEDED_EVENT,
+  M13_RETURN_REQUIRED_EVENT,
   type ReplenishmentIntakeAction,
   type ReplenishmentIntakeFacts,
   type ReplenishmentRequestDraft,

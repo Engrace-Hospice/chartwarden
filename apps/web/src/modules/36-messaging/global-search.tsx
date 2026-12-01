@@ -5,8 +5,8 @@
 // only truth, and it is shown in the panel as "not turned on" (no reason, no hint about who can enable it).
 // The query lives in this component's state only: no storage, no URL, no analytics.
 import { Button, Glyph } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX, KeyboardEvent, MouseEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { absoluteTime } from "./messaging-utils";
 import {
   GLOBAL_SEARCH_MIN_CHARS,

@@ -6,9 +6,8 @@ import {
   type SchedulingWriteOutboxPort,
   createDbSchedulingBackend,
 } from "../scheduling-route-service-db";
-import { M17_JOB_SCHEDULES, M17_QUEUES, M17_QUEUE_PARAMS } from "./index";
-
 import { M17_SYSTEM_USER_ID as M17_WORKER_SYSTEM_USER_ID } from "../system-actor";
+import { M17_JOB_SCHEDULES, M17_QUEUES, M17_QUEUE_PARAMS } from "./index";
 
 export interface ActiveOrgListPort {
   listActiveOrgs(): Promise<readonly { readonly organizationId: string }[]>;

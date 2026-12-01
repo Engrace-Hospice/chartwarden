@@ -23,8 +23,8 @@ export {
   DEATH_DISCHARGE_LOOKBACK_DAYS,
   type ResolvedDeathFact,
   externalSourceMetadataFor,
-  resolveDeathFact,
   localDateOf,
+  resolveDeathFact,
 } from "./death-discharge";
 export {
   type CosignReceiptAction,

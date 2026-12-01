@@ -1,10 +1,11 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/30-quality — M30 screen registration (Track B, ADR-0030).
 //
 // M30's first web surface. Until now the module had no `apps/web` codePath in the manifest, so
 // `arch:parity` would have failed before any file landed — the manifest entry is the actual unblock.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const QapiIncidents = lazy(() =>
   import("./qapi-incidents").then((m) => ({ default: m.QapiIncidents })),
 );

@@ -25,15 +25,15 @@
 //
 // RLS, grants and the M4 write-audit triggers land in migrations 0098/0099 (M15-T02).
 
-export * from "./discipline-care-plans"; // discipline_care_plan
-export * from "./discipline-care-plan-versions"; // discipline_care_plan_version
-export * from "./discipline-plan-idg-decision-applications"; // discipline_plan_idg_decision_application (migration 0306)
+export * from "./aide-supervisory-visits"; // aide_supervisory_visit
+export * from "./discipline-assessments"; // discipline_assessment
 export * from "./discipline-care-plan-signatures"; // discipline_care_plan_signature
+export * from "./discipline-care-plan-versions"; // discipline_care_plan_version
+export * from "./discipline-care-plans"; // discipline_care_plan
 export * from "./discipline-goals"; // discipline_goal
 export * from "./discipline-interventions"; // discipline_intervention
-export * from "./discipline-assessments"; // discipline_assessment
-export * from "./aide-supervisory-visits"; // aide_supervisory_visit
+export * from "./discipline-plan-idg-decision-applications"; // discipline_plan_idg_decision_application (migration 0306)
 export * from "./volunteer-assignments"; // volunteer_assignment
 export * from "./volunteer-compliance-gates"; // volunteer_compliance_gate
-export * from "./volunteer-hour-ledger"; // volunteer_hour_ledger
 export * from "./volunteer-hour-entries"; // volunteer_hour_entry
+export * from "./volunteer-hour-ledger"; // volunteer_hour_ledger

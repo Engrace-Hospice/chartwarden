@@ -1,3 +1,4 @@
+import type { StatusTone } from "@chartwarden/ui";
 import {
   EmptyState,
   LoadingSpinner,
@@ -7,7 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import type { StatusTone } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/06-admission — patient-scoped Election & Certification (M6 §5.2/§5.3, Track B).
 // Spec: docs/modules/CHARTWARDEN_MODULE_06_ADMISSION_ELECTION_CERTIFICATION_SPEC_v0_4.md — the
 // per-patient slice reached from the patient chart "Election & Certification" tab. A Patient
@@ -18,7 +19,6 @@ import type { StatusTone } from "@chartwarden/ui";
 // banner) via the typed client. The SERVER owns authoritative state (ADR-0030, no frontend authz); a
 // patient with no admission renders an honest empty state, never fabricated certification data.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import {

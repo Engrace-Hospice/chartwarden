@@ -7,13 +7,13 @@
 // + their input/DTO types.
 
 export type {
-  OrderSignatureProvider,
-  OrderProvider,
-  SignOrderTargetInput,
-  RecordVerbalOrderInput,
   CosignOrderInput,
   DiscontinueOrderInput,
-  OrderRecordDto,
-  OrderDiscontinuationDto,
   OrderCaptureContext,
+  OrderDiscontinuationDto,
+  OrderProvider,
+  OrderRecordDto,
+  OrderSignatureProvider,
+  RecordVerbalOrderInput,
+  SignOrderTargetInput,
 } from "@chartwarden/types";

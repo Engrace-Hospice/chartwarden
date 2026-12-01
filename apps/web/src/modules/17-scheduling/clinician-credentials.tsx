@@ -10,8 +10,8 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MembershipLookupField } from "../../shell/entity-lookups";
 import { useSession } from "../../shell/session";

@@ -10,6 +10,7 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/41-billing-commercial — the COMMERCIAL CLAIM WORK QUEUE (M41, issue #726; spec section 5). The redesign's
 // list + right drawer: a KPI strip, a filter panel (provider entity, payer kind, state) over one table of the entity's commercial
 // claims, and a drawer that previews the selected claim before the full detail page.
@@ -17,7 +18,6 @@ import {
 // Payer kind is the coordination of benefits on the claim: commercial only, or Medicare / Medicaid secondary. The list carries ids,
 // dates, plan name and money; patient names are read per patient through the shared name queue. The server is the only authz point.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
@@ -314,7 +314,11 @@ function LoadMore({
   onClick,
   busy,
   failed,
-}: { onClick: () => void; busy: boolean; failed: boolean }): JSX.Element {
+}: {
+  onClick: () => void;
+  busy: boolean;
+  failed: boolean;
+}): JSX.Element {
   return (
     <span style={{ display: "inline-flex", gap: "0.5rem", alignItems: "center" }}>
       {failed ? <InlineAlert tone="error">More claims could not be loaded.</InlineAlert> : null}

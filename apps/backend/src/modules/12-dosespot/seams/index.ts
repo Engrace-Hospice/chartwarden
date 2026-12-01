@@ -29,6 +29,31 @@ import { createNonCoveredMedicationsReader } from "./non-covered-medications";
 import { createMedicationOrderProvider, createRefillInboxProvider } from "./providers";
 import { type DoseSpotSeamStore, createInMemoryDoseSpotSeamStore } from "./store";
 
+// TASK-002 — the production Drizzle-backed store (reads under the CONSUMER's ambient RLS context). The
+// comfort-kit rollup still refuses with a typed DoseSpotSeamGapError (no backing schema); the cost-basis
+// rollup (mig 0158: `acquisition_cost_cents`) answers only when every in-scope line is priced, else throws
+// the same typed refusal with the priced/unpriced counts — `costBasisOfLines` is its pure honesty kernel.
+export {
+  type CostBasisLine,
+  DoseSpotSeamGapError,
+  type MedicationOrderScheduleContext,
+  costBasisOfLines,
+  createDrizzleDoseSpotSeamStore,
+  medicationOrderPatientAndDrugForOrg,
+  medicationOrderScheduleContextForOrg,
+} from "./drizzle-store";
+export {
+  IDG_MEDICATION_HISTORY_MAX_PATIENTS,
+  type IdgMedicationHistoryState,
+  idgMedicationHistoryForOrg,
+} from "./idg-medication-history-for-org";
+export {
+  NON_COVERED_EXCLUDED_MEDICATION_STATUSES,
+  createNonCoveredMedicationsReader,
+  listNonCoveredMedicationsForAdmission,
+  medicationSnapshotOf,
+} from "./non-covered-medications";
+export { createMedicationOrderProvider, createRefillInboxProvider } from "./providers";
 export {
   type ComfortKitTimeline,
   type CostBasisRow,
@@ -36,31 +61,6 @@ export {
   type DoseSpotSeamStore,
   createInMemoryDoseSpotSeamStore,
 } from "./store";
-export { createMedicationOrderProvider, createRefillInboxProvider } from "./providers";
-export {
-  NON_COVERED_EXCLUDED_MEDICATION_STATUSES,
-  createNonCoveredMedicationsReader,
-  listNonCoveredMedicationsForAdmission,
-  medicationSnapshotOf,
-} from "./non-covered-medications";
-export {
-  IDG_MEDICATION_HISTORY_MAX_PATIENTS,
-  type IdgMedicationHistoryState,
-  idgMedicationHistoryForOrg,
-} from "./idg-medication-history-for-org";
-// TASK-002 — the production Drizzle-backed store (reads under the CONSUMER's ambient RLS context). The
-// comfort-kit rollup still refuses with a typed DoseSpotSeamGapError (no backing schema); the cost-basis
-// rollup (mig 0158: `acquisition_cost_cents`) answers only when every in-scope line is priced, else throws
-// the same typed refusal with the priced/unpriced counts — `costBasisOfLines` is its pure honesty kernel.
-export {
-  type CostBasisLine,
-  type MedicationOrderScheduleContext,
-  DoseSpotSeamGapError,
-  costBasisOfLines,
-  createDrizzleDoseSpotSeamStore,
-  medicationOrderPatientAndDrugForOrg,
-  medicationOrderScheduleContextForOrg,
-} from "./drizzle-store";
 
 /** Deps for M12's owned-seam registration (slice defaults to the in-memory store). */
 export interface DoseSpotSeamDeps {

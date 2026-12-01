@@ -35,11 +35,12 @@ import {
 } from "../src/modules/25-remittance/domain";
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
-import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { registerCaseViewRoutes } from "../src/modules/25-remittance/routes/case-view.routes";
+import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
-import { buildDrizzlePayerAppealPathService } from "../src/modules/25-remittance/routes/payer-appeal-path-service";
+import { registerPayerAppealRoutes } from "../src/modules/25-remittance/routes/payer-appeal.routes";
 import { registerPayerAppealPathRoutes } from "../src/modules/25-remittance/routes/payer-appeal-path.routes";
+import { buildDrizzlePayerAppealPathService } from "../src/modules/25-remittance/routes/payer-appeal-path-service";
 import {
   AWAITING_VERIFICATION_PROMPT,
   NO_DUE_DATE_PROMPT,
@@ -47,7 +48,6 @@ import {
   PAYER_UNRESOLVED_PROMPT,
   buildDrizzlePayerAppealService,
 } from "../src/modules/25-remittance/routes/payer-appeal-service";
-import { registerPayerAppealRoutes } from "../src/modules/25-remittance/routes/payer-appeal.routes";
 import { type PayerSeam, buildSeamPayerSeam } from "../src/modules/25-remittance/routes/payer-seam";
 import { createDbMdmStore, registerMdmSeams } from "../src/modules/40-mdm/index";
 import { type M7Fixture, ORG, ORG_B, daysAgo, daysAhead, setupM7Fixture } from "./_m25-m7-fixture";

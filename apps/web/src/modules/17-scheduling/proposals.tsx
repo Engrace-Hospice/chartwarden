@@ -7,6 +7,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/17-scheduling — Proposals Inbox (M17 §5.1 `/app/scheduling/proposals`, Track B / ADR-0030).
 // Spec: docs/design/screens — "Use Work Queue". The scheduler's pending-proposals inbox: frequency / supervisory /
 // order / IDG-driven proposals awaiting publish. The bulk publish/dismiss write surfaces fill in as those write
@@ -14,7 +15,6 @@ import {
 // patient filter comes from `?patient=`. Reads GET /api/v1/visit-proposals via the typed client. Leaves only
 // (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useSearchParams } from "react-router-dom";
 import { dismissProposal, publishProposal } from "./scheduling-api";
 import { PROPOSAL_TONE, purposeLabel, stateLabel } from "./scheduling-status";

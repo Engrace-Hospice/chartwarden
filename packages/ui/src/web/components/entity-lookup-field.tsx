@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, JSX, KeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useRestoreFocus } from "../hooks/use-restore-focus";
 import { t } from "../theme/tokens";

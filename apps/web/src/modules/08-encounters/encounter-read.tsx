@@ -13,8 +13,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import { useNoteClosure } from "../../shell/note-closure";
@@ -2269,13 +2269,7 @@ function PickerGroup({
   );
 }
 
-function LinkedRows({
-  rows,
-  empty,
-}: {
-  rows: AssessmentRow[];
-  empty: string;
-}): JSX.Element {
+function LinkedRows({ rows, empty }: { rows: AssessmentRow[]; empty: string }): JSX.Element {
   if (rows.length === 0) {
     return (
       <div style={inlineEmptyState}>
@@ -2318,13 +2312,7 @@ function LinkedRows({
   );
 }
 
-function EmptySection({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}): JSX.Element {
+function EmptySection({ title, description }: { title: string; description: string }): JSX.Element {
   return (
     <div style={emptySection}>
       <div style={emptyIcon}>

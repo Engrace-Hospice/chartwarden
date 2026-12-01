@@ -39,9 +39,9 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createInMemoryObjectStore,
+  getDocumentRenderer,
   registerDocumentSeams,
 } from "../src/modules/22-documents/index";
-import { getDocumentRenderer } from "../src/modules/22-documents/index";
 import { deriveTenantBucket } from "../src/modules/22-documents/lifecycle/storage";
 import {
   buildDrizzleTenantService,

@@ -8,6 +8,7 @@ import {
   TextAreaField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/13-emar — comfort kit view (M13 §4.1/§6.1 #7, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Detail" (comfort-kit drawdown). Read-only
 // detail of a deployed comfort kit: the deployment, the admission it serves, and the disposal/return status. The
@@ -19,7 +20,6 @@ import {
 // already-returned kit has nothing left to acknowledge. The SERVER owns the §2.7 D5 drawdown math and the
 // replenishment trigger (ADR-0030). Reads GET /api/v1/comfort-kits/deployments/:id via the typed client.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { type DeploymentView, acknowledgeReturn, errorMessage, getDeployment } from "./emar-api";
 import { DISPOSAL_TONE, stateLabel } from "./emar-status";

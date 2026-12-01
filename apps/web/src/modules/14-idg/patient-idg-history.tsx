@@ -10,6 +10,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/14-idg — the patient chart's IDG tab (2026-09-25 redesign, mockup "IDG").
 // Spec: docs/modules/CHARTWARDEN_MODULE_14_IDG — the per-patient slice of the interdisciplinary group.
 // KPI cards, the patient's IDG team (M5 care-team assignments), the upcoming meeting, the meetings this
@@ -20,7 +21,6 @@ import {
 // attendance, video links and a standing agenda are not modeled, so they are not drawn. The server owns
 // every state (ADR-0030, no frontend authz).
 import { useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { isCareTeamRole } from "../../shell/care-team-roles";
 import { ChartModuleRail } from "../../shell/chart-module-rail";

@@ -7,6 +7,7 @@ import {
   type StatusTone,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, RefObject } from "react";
 // apps/web/src/modules/10-hope — HOPE submission detail (M10 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_HOPE_ENGINE.md — "Use Documentation Workspace."
 // Per-batch outcomes: status, item/accepted/rejected counts, transmit/accept timestamps. The §4.10 iQIES
@@ -14,7 +15,6 @@ import {
 // surfaces harden. Reads GET /api/v1/hope/submissions/:id via the typed client; the server enforces every
 // scope incl. PE scope (ADR-0030 — no authz on the frontend). Leaves only (@chartwarden/ui).
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JSX, RefObject } from "react";
 import { Link, useParams } from "react-router-dom";
 import { NameLabel, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";

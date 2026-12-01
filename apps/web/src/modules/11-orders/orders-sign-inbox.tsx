@@ -10,6 +10,7 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/11-orders — physician signature inbox (M11 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ORDERS.md — "Use Patient Workspace + Work Queue" (signature
 // inbox half). The global queue of orders awaiting a physician signature, KPI'd by kind, sorted by created.
@@ -18,7 +19,6 @@ import {
 // since #91 — SIGNS from the row: the queue's whole reason to exist was an action it did not offer. There
 // is no step-up ceremony because the server does not ask for one (see screens.ts). Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { NameLabel, matchesAllTokens, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";

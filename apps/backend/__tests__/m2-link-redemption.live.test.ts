@@ -23,8 +23,7 @@ import { createDbClient } from "@chartwarden/db";
 import type { FastifyInstance } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildServer, createSessionAuthenticate } from "../src/bootstrap/index";
-import { registerSeam } from "../src/bootstrap/index";
+import { buildServer, createSessionAuthenticate, registerSeam } from "../src/bootstrap/index";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { funeralSessionPinnedPatientPredicate } from "../src/modules/02-identity/abac-predicates";
 import {

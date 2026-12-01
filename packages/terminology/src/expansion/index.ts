@@ -2,14 +2,14 @@
 // Materialized expansion + the B-tree membership lookup + the §2.5 freshness invariant.
 
 export {
-  computeExpansion,
-  expansionIncludesAsOf,
-  memberRowAtAsOf,
-  isMemberAtAsOf,
-  staleIncludedSystems,
-  isExpansionStale,
-  toExpansionMember,
-  type ValueSetMemberRow,
   type ExpansionRow,
   type SystemVersionLoad,
+  type ValueSetMemberRow,
+  computeExpansion,
+  expansionIncludesAsOf,
+  isExpansionStale,
+  isMemberAtAsOf,
+  memberRowAtAsOf,
+  staleIncludedSystems,
+  toExpansionMember,
 } from "./expansion";

@@ -333,7 +333,7 @@ export function buildAdmissionAbacPredicates(
       const idgPhysicianOfPatient =
         allowed.includes("idg_physician_member") &&
         facts.patientId !== null &&
-        !!context.userId &&
+        context.userId &&
         deps.physicianAuthority !== undefined
           ? (
               await deps.physicianAuthority.signerFacts(

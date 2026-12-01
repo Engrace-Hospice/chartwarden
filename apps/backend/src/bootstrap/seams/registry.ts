@@ -19,6 +19,7 @@ import type {
 } from "@chartwarden/types";
 import type { RequiredSeam, SeamContracts, SeamName } from "../interfaces";
 import {
+  NotImplementedError,
   admissionCensusReaderDenyStub,
   admissionOnsetReaderDenyStub,
   admissionStatusReaderDenyStub,
@@ -200,7 +201,6 @@ import {
   volunteerGateExpiryReaderDenyStub,
   woundProviderDenyStub,
 } from "./providers";
-import { NotImplementedError } from "./providers";
 
 export class SeamError extends Error {
   constructor(message: string) {

@@ -7,7 +7,7 @@
 // references the auth package directly, no drift).
 import { type M31ContributedPermissionKey, M31_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
-export { M31_CONTRIBUTED_PERMISSIONS, type M31ContributedPermissionKey } from "@chartwarden/auth";
+export { type M31ContributedPermissionKey, M31_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
 /** Union of every §4.6 permission key M31 owns. */
 export type M31PermissionKey = M31ContributedPermissionKey;

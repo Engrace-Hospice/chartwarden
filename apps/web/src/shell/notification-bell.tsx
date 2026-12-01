@@ -1,6 +1,6 @@
 import { Glyph } from "@chartwarden/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAlertInbox } from "./alert-inbox";
 

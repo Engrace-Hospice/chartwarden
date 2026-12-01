@@ -19,8 +19,8 @@ import {
   type operations,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./live-meeting.css";
 
 type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;

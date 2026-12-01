@@ -42,7 +42,7 @@ const DUMPS: readonly RegExp[] = [
   // perl: `print %ENV`, `say for %ENV`, `keys %ENV`, `map … %ENV`
   /\b(?:print|say|printf|map|for|foreach|keys|values|each|join)\b[^;\n]{0,80}%ENV\b/,
   // ruby: `puts ENV`, `p ENV.to_h`, `ENV.each`
-  /\b(?:puts|p|pp|print)\s+ENV(?:\.(?:to_h|to_a|inspect|to_s|each\w*|map|select|reject))?(?![\w\[.])|\bENV\.(?:to_h|to_a|inspect|each\w*)\b/,
+  /\b(?:puts|p|pp|print)\s+ENV(?:\.(?:to_h|to_a|inspect|to_s|each\w*|map|select|reject))?(?![\w[.])|\bENV\.(?:to_h|to_a|inspect|each\w*)\b/,
   // awk: a loop over ENVIRON
   /\bfor\s*\(\s*\w+\s+in\s+ENVIRON\s*\)/,
 ];
@@ -52,7 +52,7 @@ const SECRET_LOOKUP = new RegExp(`${SINK}${WRAPPERS}${ACCESSORS}${SECRET_WORDS}`
 const GUARDED_LOOKUP = new RegExp(`${SINK}${WRAPPERS}${ACCESSORS}${GUARDED_WORDS}(?![A-Za-z0-9_])`);
 
 /** jq reads the environment as `env` (a function) and `$ENV` (a variable). */
-const JQ_WHOLE_ENVIRONMENT = /(?:^|[\s(|,\[{])\$?ENV(?![\w.\[])|(?:^|[\s(|,\[{])env(?![\w.\[])/;
+const JQ_WHOLE_ENVIRONMENT = /(?:^|[\s(|,[{])\$?ENV(?![\w.[])|(?:^|[\s(|,[{])env(?![\w.[])/;
 const JQ_SECRET = new RegExp(
   String.raw`(?:^|[\s(|,\[{])(?:env|\$ENV)(?:\.|\s*\[\s*")${SECRET_WORDS}`,
 );

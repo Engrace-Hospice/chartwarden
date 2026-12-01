@@ -47,8 +47,8 @@ import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { runAppealDeadlineWatch } from "../src/modules/25-remittance/jobs/m25-jobs";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
-import { buildDrizzleQicService } from "../src/modules/25-remittance/routes/qic-service";
 import { QicViewSchema, registerQicRoutes } from "../src/modules/25-remittance/routes/qic.routes";
+import { buildDrizzleQicService } from "../src/modules/25-remittance/routes/qic-service";
 import { buildDrizzleM25WriteService } from "../src/modules/25-remittance/routes/write-service-drizzle";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 

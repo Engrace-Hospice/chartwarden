@@ -1,5 +1,6 @@
 import { requirePermission } from "@chartwarden/auth";
 import type { PreHandler } from "@chartwarden/shared/route-kit";
+import type { RichBody } from "@chartwarden/types";
 import {
   NotFoundError,
   type OnCallDirectoryRole,
@@ -7,7 +8,6 @@ import {
   URGENT_SEND_PERMISSION,
   UnauthorizedError,
 } from "@chartwarden/types";
-import type { RichBody } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { RoleSendService } from "../oncall-directory/role-send-service";
 import type { ValidateLinks } from "../urgent/urgent-service";

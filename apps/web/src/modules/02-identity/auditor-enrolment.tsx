@@ -13,8 +13,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BrandLockup } from "./brand-lockup";
 
@@ -377,10 +377,7 @@ function FactorStep(props: {
   );
 }
 
-function RecoveryCodesPanel(props: {
-  codes: readonly string[];
-  onDone: () => void;
-}): JSX.Element {
+function RecoveryCodesPanel(props: { codes: readonly string[]; onDone: () => void }): JSX.Element {
   const { codes, onDone } = props;
   const [acknowledged, setAcknowledged] = useState(false);
   return (

@@ -55,16 +55,6 @@ export {
   getPatientAddressReader,
 } from "./consumed";
 export {
-  EMPTY_SUPPLY_COST_TOTALS,
-  type InMemorySuppliesSeamStore,
-  type SuppliesSeamSeed,
-  type SuppliesSeamStore,
-  type SupplyCostTotals,
-  type SupplyRequestCreator,
-  createInMemorySuppliesSeamStore,
-} from "./store";
-export { buildDrizzleSuppliesSeamStore } from "./store-drizzle";
-export {
   NON_COVERED_EXCLUDED_SUPPLY_STATUSES,
   createNonCoveredDmeSuppliesReader,
   listNonCoveredDmeSuppliesForAdmission,
@@ -80,6 +70,16 @@ export {
   orgSpendSummaryOf,
   patientCostSummaryOf,
 } from "./providers";
+export {
+  EMPTY_SUPPLY_COST_TOTALS,
+  type InMemorySuppliesSeamStore,
+  type SuppliesSeamSeed,
+  type SuppliesSeamStore,
+  type SupplyCostTotals,
+  type SupplyRequestCreator,
+  createInMemorySuppliesSeamStore,
+} from "./store";
+export { buildDrizzleSuppliesSeamStore } from "./store-drizzle";
 
 /**
  * The late-bound §4.8 creator. `registerSuppliesSeams()` runs in `wireModuleSeams()` (before

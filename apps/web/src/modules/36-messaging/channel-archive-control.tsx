@@ -2,9 +2,8 @@
 // admin. Importers: channel-members-dialog.tsx. API: POST /channels/{id}/archive | unarchive (204; 409 for a kind that
 // is not archivable, 403 for a non-admin). The status line is always mounted so a screen reader hears each outcome.
 import { Button, useApiClient } from "@chartwarden/ui";
+import type { JSX, KeyboardEvent } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
-import type { JSX } from "react";
 import { BUSY_STYLE } from "./busy-style";
 import "./channel-lifecycle.css";
 

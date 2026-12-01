@@ -6,8 +6,8 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { createStaffSessionStore } from "../../02-identity/staff-session-store";
-import { createSessionDeviceService } from "./session-device-service";
 import type { SessionDeviceService } from "./session-device-service";
+import { createSessionDeviceService } from "./session-device-service";
 import type {
   EndpointLinkPort,
   SessionAuditEntry,

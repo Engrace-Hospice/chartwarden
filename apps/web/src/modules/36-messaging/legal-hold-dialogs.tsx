@@ -8,8 +8,8 @@ import {
   type MessageLegalHoldDto,
 } from "@chartwarden/types";
 import { Button, Modal, TextAreaField, TextField } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   clearStepUpDraft,

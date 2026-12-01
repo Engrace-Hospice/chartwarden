@@ -1,6 +1,6 @@
 import { Button, LoadingSpinner, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "../../shell/session";
 
 type Module = "M23" | "M41";

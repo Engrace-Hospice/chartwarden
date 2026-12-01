@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — verbal medication-orders queue (M12 §4.1/§6.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Work Queue" (verbal-orders). The named
 // prescriber's queue of verbal_pending medication orders awaiting their signature within the 48h window
@@ -20,7 +21,6 @@ import {
 // #91 — a row opens the ORDER, where the §2.3 verbal ceremonies (sign, cosign) live. See the note in
 // `sign-inbox.tsx` on why the ceremony is not inlined into the row.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { NameLabel, matchesAllTokens, nameText, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";

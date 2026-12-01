@@ -26,8 +26,8 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { type PatientNames, usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";

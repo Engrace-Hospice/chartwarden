@@ -95,7 +95,11 @@ export function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: t.onSurfaceVariant }}>{label}</span>
@@ -150,7 +154,11 @@ export function CheckboxField({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (v: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}): JSX.Element {
   return (
     <label
       style={{
@@ -316,7 +324,9 @@ export function Timeline({
  */
 export function RedactionNotice({
   categories,
-}: { categories: readonly string[] }): JSX.Element | null {
+}: {
+  categories: readonly string[];
+}): JSX.Element | null {
   if (categories.length === 0) return null;
   const label = categories.map((c) => humanize(c)).join(", ");
   return (

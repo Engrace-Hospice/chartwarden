@@ -20,6 +20,12 @@
 // shipped first and locked their shapes (the M15/M17 `VolunteerComplianceProvider` precedent, in the
 // direction that precedent teaches). M32 REGISTERS OVER those names; it does not re-declare them. A
 // second interface for the same seam is the failure mode, not the fix.
+
+export type {
+  BereavementNarrativeResult,
+  BereavementRiskNarrativeInput,
+  BereavementRiskNarrativeProvider,
+} from "./bereavement-narrative";
 export {
   type AIWarning,
   type AiSeamRefusal,
@@ -27,13 +33,18 @@ export {
   aiSeamUnregistered,
 } from "./common";
 export type {
-  NarrativeEnhancementAvailable,
-  NarrativeEnhancementInput,
-  NarrativeEnhancementProvider,
-  NarrativeEnhancementResult,
-  NarrativeParentEntityType,
-  NarrativeSurface,
-} from "./narrative-enhancement";
+  CopilotAskInput,
+  CopilotAskResult,
+  CopilotCitation,
+  CopilotProvider,
+  CopilotScope,
+} from "./copilot";
+export type {
+  DenialOutcomePredictionProvider,
+  DenialPredictionClaimFeatures,
+  DenialPredictionInput,
+  DenialPredictionResult,
+} from "./denial-prediction";
 export type {
   DocLensClassifier,
   DocLensClassifyResult,
@@ -46,42 +57,19 @@ export type {
   DocLensVisionVerifier,
 } from "./doclens";
 export type {
-  BereavementNarrativeResult,
-  BereavementRiskNarrativeInput,
-  BereavementRiskNarrativeProvider,
-} from "./bereavement-narrative";
-export type {
-  DenialOutcomePredictionProvider,
-  DenialPredictionClaimFeatures,
-  DenialPredictionInput,
-  DenialPredictionResult,
-} from "./denial-prediction";
-export type {
   EmbeddingsInput,
   EmbeddingsNamespace,
   EmbeddingsProvider,
   EmbeddingsResult,
 } from "./embeddings";
 export type {
-  SemanticSearchHit,
-  SemanticSearchInput,
-  SemanticSearchProvider,
-  SemanticSearchResult,
-} from "./semantic-search";
-export type {
-  CopilotAskInput,
-  CopilotAskResult,
-  CopilotCitation,
-  CopilotProvider,
-  CopilotScope,
-} from "./copilot";
-export {
-  AI_COPILOT_SCOPE_CAPABILITY,
-  AI_DOCLENS_CAPABILITY,
-  AI_NARRATIVE_SURFACE_CAPABILITY,
-  AI_SEAM_CAPABILITY,
-  aiCapabilityKeyForNarrativeSurface,
-} from "./surface-map";
+  NarrativeEnhancementAvailable,
+  NarrativeEnhancementInput,
+  NarrativeEnhancementProvider,
+  NarrativeEnhancementResult,
+  NarrativeParentEntityType,
+  NarrativeSurface,
+} from "./narrative-enhancement";
 export {
   AI_PROHIBITED_PREFIXES,
   AI_PROHIBITED_ZONES,
@@ -91,3 +79,16 @@ export {
   findAiProhibitedZoneViolations,
   formatAiProhibitedZoneViolations,
 } from "./prohibited-zones";
+export type {
+  SemanticSearchHit,
+  SemanticSearchInput,
+  SemanticSearchProvider,
+  SemanticSearchResult,
+} from "./semantic-search";
+export {
+  AI_COPILOT_SCOPE_CAPABILITY,
+  AI_DOCLENS_CAPABILITY,
+  AI_NARRATIVE_SURFACE_CAPABILITY,
+  AI_SEAM_CAPABILITY,
+  aiCapabilityKeyForNarrativeSurface,
+} from "./surface-map";

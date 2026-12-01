@@ -7,8 +7,7 @@ import { act, renderHook } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SendBody } from "./message-send-body";
-import type { QueuedSend } from "./use-message-sender";
-import type { SentMessage } from "./use-message-sender";
+import type { QueuedSend, SentMessage } from "./use-message-sender";
 import { useOutbox } from "./use-outbox";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -47,7 +46,10 @@ const deferred = () => {
 function useScopedOutbox({
   channelId,
   onDelivered,
-}: { channelId: string; onDelivered: (sent: SentMessage) => void }) {
+}: {
+  channelId: string;
+  onDelivered: (sent: SentMessage) => void;
+}) {
   const outbox = useOutbox();
   const { bindThread } = outbox;
   useEffect(() => bindThread(channelId, onDelivered), [bindThread, channelId, onDelivered]);

@@ -32,8 +32,8 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { NotFoundError } from "@chartwarden/types";
 import type {
   ParsedRemittanceAdvice,
-  X12WorkerResult,
   X12835WorkerClient,
+  X12WorkerResult,
 } from "@chartwarden/x12-835-client";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";

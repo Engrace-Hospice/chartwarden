@@ -50,13 +50,13 @@ import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/
 import { buildDrizzleQicService } from "../src/modules/25-remittance/routes/qic-service";
 import { buildDrizzleReopeningService } from "../src/modules/25-remittance/routes/reopening-service";
 import {
-  buildDrizzleSubmissionService,
-  recordFilingAttempt,
-} from "../src/modules/25-remittance/routes/submission-service";
-import {
   SubmissionViewSchema,
   registerSubmissionRoutes,
 } from "../src/modules/25-remittance/routes/submission.routes";
+import {
+  buildDrizzleSubmissionService,
+  recordFilingAttempt,
+} from "../src/modules/25-remittance/routes/submission-service";
 import { buildDrizzleM25WriteService } from "../src/modules/25-remittance/routes/write-service-drizzle";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 

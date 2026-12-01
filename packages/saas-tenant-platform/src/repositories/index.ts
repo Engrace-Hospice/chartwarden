@@ -16,11 +16,12 @@
 //   BaaRegisterRepository    — platform_tenant_baa_record; platform→tenant BAA register (≠ M40)
 //   OnboardingRepository     — onboarding_task_template (catalog) + onboarding_task (per-tenant rows)
 //   SignupIntentRepository   — tenant_signup_intent + tenant_signup_token (org-less, pre-provision, §3.9)
-export { type SaasDb, type StatusEventCursor, TenantAccountRepository } from "./tenant-account";
-export { type DestructionPhase, TenantKeyRingRepository } from "./tenant-key-ring";
-export { OPS_WRITE_EVENT_KIND, type SupportEventCursor, SupportRepository } from "./support";
-export { type DsarEventCursor, DsarExportRepository } from "./dsar-export";
-export { type TenantExportEventCursor, TenantExportRepository } from "./tenant-export";
+
 export { BaaRegisterRepository } from "./baa-register";
+export { type DsarEventCursor, DsarExportRepository } from "./dsar-export";
 export { OnboardingRepository } from "./onboarding";
 export { SignupIntentRepository } from "./signup-intent";
+export { OPS_WRITE_EVENT_KIND, type SupportEventCursor, SupportRepository } from "./support";
+export { type SaasDb, type StatusEventCursor, TenantAccountRepository } from "./tenant-account";
+export { type TenantExportEventCursor, TenantExportRepository } from "./tenant-export";
+export { type DestructionPhase, TenantKeyRingRepository } from "./tenant-key-ring";

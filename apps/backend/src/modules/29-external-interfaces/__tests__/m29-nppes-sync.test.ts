@@ -5,18 +5,18 @@
 // W-XI-12 platform-only trigger refusal).
 import { describe, expect, it } from "vitest";
 import { isValidNpi } from "../nppes/npi-validate";
-import { type HttpFetchResponse, NppesClient } from "../nppes/nppes-client";
 import type { NppesFetchPort } from "../nppes/nppes-client";
-import { type CachedProviderView, decideCacheUpsert, toSnapshot } from "../nppes/provider-cache";
+import { type HttpFetchResponse, NppesClient } from "../nppes/nppes-client";
 import type { CacheUpsertDecision, ProviderCachePort } from "../nppes/provider-cache";
+import { type CachedProviderView, decideCacheUpsert, toSnapshot } from "../nppes/provider-cache";
 import { RateLimiter } from "../nppes/rate-limiter";
+import type { NppesFetchResult, NppesIndividualProvider } from "../nppes/response-projection";
 import {
   type NppesApiResponse,
   classifyNppesResponse,
   primaryTaxonomyCode,
   projectProvider,
 } from "../nppes/response-projection";
-import type { NppesFetchResult, NppesIndividualProvider } from "../nppes/response-projection";
 import type { NppesOutboxEvent, NppesOutboxSink } from "../nppes/sync-events";
 import {
   NPPES_CIRCUIT_BREAKER_CONSECUTIVE_FAILURES,

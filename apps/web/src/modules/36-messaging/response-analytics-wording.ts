@@ -1,6 +1,7 @@
 // M36 WP 6.2 (ADR-0092, PROPOSED) - words for the response analytics screen. Plain sentences; figures are aggregates, never people.
-import { ANALYTICS_MAX_PERSON_SHARE, ANALYTICS_MIN_REQUESTS } from "@chartwarden/types";
+
 import type { AnalyticsGroupBy } from "@chartwarden/types";
+import { ANALYTICS_MAX_PERSON_SHARE, ANALYTICS_MIN_REQUESTS } from "@chartwarden/types";
 
 const SHARE_PERCENT = Math.round(ANALYTICS_MAX_PERSON_SHARE * 100);
 

@@ -21,11 +21,12 @@
 //                        the paper-origin coherence guard
 //   • ./effects          §2.4 — the declarative side-effect vocabulary (closed timestamp-column union)
 //   • ./errors           the §2.3 / §7 code → status catalog on the M1 `ChartWardenError` envelope
+
+export * from "./disposition";
 export * from "./effects";
 export * from "./errors";
+export * from "./escalation";
+export * from "./paper-reentry";
 export * from "./protocol";
 export * from "./protocol-catalog";
-export * from "./escalation";
-export * from "./disposition";
 export * from "./triage-call";
-export * from "./paper-reentry";

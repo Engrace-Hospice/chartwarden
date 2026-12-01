@@ -1,4 +1,5 @@
 import { Button, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the AIDE POC VIEW (§5.1 #2 / #5).
 //
 // The 42 CFR §418.76(h) surface: the current Aide Plan of Care over the shared plan spine, plus the two
@@ -10,7 +11,6 @@ import { Button, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
 //     the plan read; `gate_engaged` is the CHHA encounter-sign block, so it is stated as such;
 //   • the aide and supervising RN are shown by NAME, from the plan-scoped staff roster (`./aide-roster`).
 import { useState } from "react";
-import type { JSX } from "react";
 import { useAideRoster } from "./aide-roster";
 import {
   type PlanDetail,
@@ -34,7 +34,10 @@ import { SupervisoryVisitModal } from "./supervisory-visit-modal";
 function SupervisoryLedger({
   plan,
   reload,
-}: { plan: PlanDetail; reload: () => Promise<void> }): JSX.Element {
+}: {
+  plan: PlanDetail;
+  reload: () => Promise<void>;
+}): JSX.Element {
   const client = useApiClient();
   const roster = useAideRoster(plan.planId);
   const [open, setOpen] = useState(false);

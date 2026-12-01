@@ -14,8 +14,8 @@ import {
   type StatusTone,
   WorkQueueLayout,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX, MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AckReassignDialog } from "./ack-reassign-dialog";
 import { localTime } from "./ack-request-card";

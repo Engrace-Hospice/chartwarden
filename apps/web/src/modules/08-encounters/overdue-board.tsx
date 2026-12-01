@@ -26,12 +26,12 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { formatClosureInstant } from "../../shell/closure-instant";
-import { usePatientNames } from "../../shell/patient-names";
 import type { PatientNames } from "../../shell/patient-names";
+import { usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";
 import { clearStepUpDraft, stashStepUpDraft } from "../../shell/step-up-redirect";
 import { useRefreshCues } from "../../shell/use-refresh-cues";
@@ -62,8 +62,8 @@ import {
 } from "./override-grant-drawer";
 import { useIsMounted } from "./use-is-mounted";
 import { useNow } from "./use-now";
-import { clinicianLabel, useStaffNames } from "./use-staff-names";
 import type { StaffNames } from "./use-staff-names";
+import { clinicianLabel, useStaffNames } from "./use-staff-names";
 
 /** Why the last read of the board failed: a refusal is final ("not available"), anything else is worth a retry. */
 interface ReadFailure {

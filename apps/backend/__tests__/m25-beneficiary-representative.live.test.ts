@@ -39,14 +39,14 @@ import { registerM23PublishedSeams } from "../src/modules/23-billing-medicare/co
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
 import { buildDrizzleAuditRequestService } from "../src/modules/25-remittance/routes/audit-request-service";
-import { buildDrizzleBeneficiaryAppealService } from "../src/modules/25-remittance/routes/beneficiary-appeal-service";
 import { registerBeneficiaryAppealRoutes } from "../src/modules/25-remittance/routes/beneficiary-appeal.routes";
-import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
+import { buildDrizzleBeneficiaryAppealService } from "../src/modules/25-remittance/routes/beneficiary-appeal-service";
 import { registerCaseViewRoutes } from "../src/modules/25-remittance/routes/case-view.routes";
+import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
 import { buildSeamLinkedDocumentPort } from "../src/modules/25-remittance/routes/linked-document";
-import { buildDrizzleRepresentativeService } from "../src/modules/25-remittance/routes/representative-service";
 import { registerRepresentativeRoutes } from "../src/modules/25-remittance/routes/representative.routes";
+import { buildDrizzleRepresentativeService } from "../src/modules/25-remittance/routes/representative-service";
 import { type M7Fixture, ORG, ORG_B, daysAgo, daysAhead, setupM7Fixture } from "./_m25-m7-fixture";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

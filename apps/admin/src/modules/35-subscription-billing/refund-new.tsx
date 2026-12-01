@@ -12,12 +12,12 @@ import {
   useRestoreFocus,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 New refund request (`/admin/refunds/new`,
 // refund.request). POST /api/admin/refunds (step-up + Idempotency-Key). The §4.8 four-eyes rule keeps
 // the REQUESTER distinct from the approver, so this screen only REQUESTS — approval is a separate surface.
 // The reason detail carries a 40-char minimum (mirrors the server contract) enforced before submit.
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   MIN_REFUND_REASON,

@@ -8,6 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/10-hope — the §5.2 HOPE recording modal (#91), all five RFAs.
 //
 // The `screens.ts` header this replaces deferred "the recording modal (§5.2, all five RFAs), the
@@ -48,7 +49,6 @@ import {
 // answers the server requires; this modal has no such fields, so it submits timepoint DRAFTS only. The
 // follow-up is completed in the triggering assessment's "Complete SFV" dialog (`hope-sfv-complete-dialog.tsx`).
 import { useEffect, useId, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useSession } from "../../shell/session";
 import {
   type AssessmentView,

@@ -85,9 +85,11 @@ import {
   buildWorkflowState,
 } from "./workflow-state";
 
+export type { HopeAnswerPatchResult, HopeAssessmentWorkspace } from "../hope-answer-service";
+export type { HopeReviewReadModel } from "../hope-readiness-service";
+export type { HopeValidationFindingView, HopeValidationRunView } from "../hope-validation-service";
 // The workflow-state views and builder live in ./workflow-state.ts; re-exported so importers of this file are unchanged.
 export {
-  buildWorkflowState,
   type HopeAssessmentView,
   type HopeScheduleView,
   type HopeSfvView,
@@ -96,10 +98,8 @@ export {
   type HopeWorkflowStateView,
   type HopeWorkflowSummaryView,
   type HopeWorkflowTimepointView,
+  buildWorkflowState,
 } from "./workflow-state";
-export type { HopeReviewReadModel } from "../hope-readiness-service";
-export type { HopeAnswerPatchResult, HopeAssessmentWorkspace } from "../hope-answer-service";
-export type { HopeValidationFindingView, HopeValidationRunView } from "../hope-validation-service";
 
 // ── §2.4 outbox events the service records (the relay wraps them in the M1 envelope) ───────────────────
 export interface RecordedHopeEvent {

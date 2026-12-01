@@ -1,6 +1,6 @@
 import { Button, Glyph, Modal, SelectField, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, JSX } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePortalPatient } from "../patient-context";
 import { formatPortalVisitDate, humanize, readError } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -66,11 +66,7 @@ function DocumentsSkeleton(): JSX.Element {
   );
 }
 
-function DocumentsEmptyState({
-  onUpload,
-}: {
-  onUpload: () => void;
-}): JSX.Element {
+function DocumentsEmptyState({ onUpload }: { onUpload: () => void }): JSX.Element {
   return (
     <section className="wx-documents-empty" aria-labelledby="documents-empty-title">
       <span className="wx-documents-empty__icon" aria-hidden="true">
@@ -314,11 +310,7 @@ export function PortalDocumentList(): JSX.Element {
   return <DocumentsForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function DocumentsForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function DocumentsForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const mounted = useRef(true);
   const pendingPopups = useRef<Set<Window>>(new Set());

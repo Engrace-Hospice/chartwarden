@@ -7,12 +7,12 @@
 // (`requirePermission`/`requireSession`, M3-T05) — this is where the contract goes live for
 // M3's own routes. It also registers the §2.2 break-glass BRANCH (the checker + critical
 // per-access audit hook) over the contract's fail-closed seams (`contract.ts`).
+
 export {
-  type AuditorAccessGrantor,
-  EXTERNAL_AUDITOR_PERMISSIONS,
-  EXTERNAL_AUDITOR_ROLE_KEY,
-  createDbAuditorAccessGrantor,
-} from "./auditor-access-grant";
+  M3_IN_ORG_PREDICATE,
+  M3_STEP_UP_PREDICATE,
+  registerAuthorizationAbacPredicates,
+} from "./abac-predicates";
 export {
   AUTHZ_AUDIT_EVENTS,
   auditAuditorEnrolled,
@@ -31,6 +31,13 @@ export {
   auditRoleRevoked,
   auditRoleUpdated,
 } from "./audit/authz-audit";
+export {
+  type AuditorAccessGrantor,
+  EXTERNAL_AUDITOR_PERMISSIONS,
+  EXTERNAL_AUDITOR_ROLE_KEY,
+  createDbAuditorAccessGrantor,
+} from "./auditor-access-grant";
+export type { M3OutboxPublisher } from "./authz-ports";
 export {
   type ActorPermissionResolver,
   type AuditorLinkDeliveryPort,
@@ -60,20 +67,23 @@ export {
   createInMemoryMembershipRoleStore,
   createInMemoryRoleStore,
 } from "./authz-ports";
+// GAP-117 — the reap_breakglass cron (expires lapsed grants).
+export {
+  M3_PLATFORM_JOB_ID,
+  registerM3CronWorkers,
+  scheduleM3Jobs,
+  wireM3ReaperTenancy,
+} from "./break-glass-reaper";
+export { createDbBreakGlassStore } from "./break-glass-store";
 export {
   type BreakGlassContractDeps,
   registerBreakGlassContract,
 } from "./contract";
-export {
-  M3_IN_ORG_PREDICATE,
-  M3_STEP_UP_PREDICATE,
-  registerAuthorizationAbacPredicates,
-} from "./abac-predicates";
-export { registerAuthorizationRoutes } from "./routes/authz-routes";
-export { createDbRoleStore } from "./role-store";
+export { createDbAuditorEngagementReader } from "./engagement-reader";
+// GAP-011 / GAP-093 — the durable engagement store and the published AuditorEngagementReader.
+export { createDbEngagementStore } from "./engagement-store";
+export { M3_OUTBOX_EVENTS } from "./events-by-m3";
 export { createDbMembershipRoleStore } from "./membership-role-store";
-export { registerAuthorizationSeams } from "./seams";
-export { SUPERVISORY_ROLE_KEYS, createSupervisorReader } from "./supervisor-reader";
 // F-097 — the M2 §D3 role attach on accept. Exported for the composition root, which binds it into
 // M2's identity routes (M2 is `dependsOn: [1]` and cannot import this module itself).
 export {
@@ -87,26 +97,17 @@ export {
   type ProposableRole,
   type ProposedRoleGuard,
   type ProvisioningRoleResolver,
-  type RoleCeilingVerdict,
   ROLE_ASSIGN_PERMISSION,
+  type RoleCeilingVerdict,
   checkRoleCeiling,
   createDbOrgRoleLookup,
   createDbProvisioningRoleResolver,
   createProposedRoleGuard,
 } from "./proposed-role-ceiling";
-export { createDbBreakGlassStore } from "./break-glass-store";
-// GAP-117 — the reap_breakglass cron (expires lapsed grants).
-export {
-  M3_PLATFORM_JOB_ID,
-  registerM3CronWorkers,
-  scheduleM3Jobs,
-  wireM3ReaperTenancy,
-} from "./break-glass-reaper";
-// GAP-011 / GAP-093 — the durable engagement store and the published AuditorEngagementReader.
-export { createDbEngagementStore } from "./engagement-store";
-export { createDbAuditorEngagementReader } from "./engagement-reader";
-export { M3_OUTBOX_EVENTS } from "./events-by-m3";
-export type { M3OutboxPublisher } from "./authz-ports";
+export { createDbRoleStore } from "./role-store";
+export { registerAuthorizationRoutes } from "./routes/authz-routes";
+export { registerAuthorizationSeams } from "./seams";
+export { SUPERVISORY_ROLE_KEYS, createSupervisorReader } from "./supervisor-reader";
 
 import type { AuditExecutor, NewAuditEvent } from "@chartwarden/audit";
 import {
@@ -114,8 +115,8 @@ import {
   createDbEffectivePermissionStore,
   resolveEffectivePermissions,
 } from "@chartwarden/auth";
-import { organizationSettingsReader, schema } from "@chartwarden/db";
 import type { DbClient } from "@chartwarden/db";
+import { organizationSettingsReader, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -292,9 +293,13 @@ export function mountAuthorizationRoutes(
   _registerAuthzRoutes(app, deps);
 }
 export {
+  MEMBERSHIP_ROLE_KEYS_MAX_IDS,
+  membershipRoleKeysForOrg,
+} from "./membership-role-keys-for-org";
+export {
   type MembershipsHoldingPermissionReader,
-  createMembershipsHoldingPermissionReader,
   type MembershipsHoldingRoleKeyReader,
+  createMembershipsHoldingPermissionReader,
   createMembershipsHoldingRoleKeyReader,
 } from "./permission-holders";
 // Org-explicit BATCHED role-key read (keys only), injected into other modules' route layers as a port at the composition
@@ -305,10 +310,6 @@ export {
   materializeRoleTemplatesForOrg,
   materializeRoleTemplatesInTx,
 } from "./role-template-materializer";
-export {
-  MEMBERSHIP_ROLE_KEYS_MAX_IDS,
-  membershipRoleKeysForOrg,
-} from "./membership-role-keys-for-org";
 // Org-explicit, location-scoped staff-by-role read (id + display name + role key), injected into M15's Aide POC
 // supervisory-visit pickers at the composition root.
 export {

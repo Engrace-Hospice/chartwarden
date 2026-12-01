@@ -1,10 +1,10 @@
 import { Button, SelectField, TextAreaField, TextField, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the audit-request intake form (milestone 7a-1). The authority kind (RAC, UPIC,
 // SMRC, other) is a LABEL only: it selects no rule and sets no date. Claims are picked through the shared claim
 // lookup, never pasted. Every date is typed from the request letter; the due date is recorded afterwards, from the
 // notice, in the detail panel.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ClaimLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { ActionModal, ErrorAlert, FormButtons, Hint, PhiNotice } from "./action-ui";
 import { AUDIT_AUTHORITY_KINDS, createAuditRequest } from "./audit-api";

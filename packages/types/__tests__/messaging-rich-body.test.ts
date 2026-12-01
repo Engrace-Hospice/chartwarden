@@ -1,5 +1,6 @@
 // M36 WP 2.1 \u2014 the rich-body sanitiser, canonical form and plain-text projection (pure; shared by server + web).
 import { describe, expect, it } from "vitest";
+import type { RichBody } from "../src/messaging-rich-body";
 import {
   RICH_BODY_LIMITS,
   canonicalRichBodyJson,
@@ -14,7 +15,6 @@ import {
   sanitizeRichBody,
   storedBodyToPlainText,
 } from "../src/messaging-rich-body";
-import type { RichBody } from "../src/messaging-rich-body";
 import { STRUCTURAL_CORPUS, XSS_CORPUS, nestedListDoc, wideDoc } from "../src/messaging-xss-corpus";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: asserting none survive

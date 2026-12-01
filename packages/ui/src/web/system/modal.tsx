@@ -2,8 +2,9 @@
 // Glass scrim + centered floating card, focus-trapped, Escape-to-close. Blocking/ceremony dialogs and
 // ConfirmDialog compose this; it is also exported directly (UI-005) so callers needing a bespoke
 // dialog build on the accessible shell instead of copying a scrim+panel by hand.
-import { useCallback, useEffect, useRef } from "react";
+
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { t } from "../theme/tokens";
 
 const FOCUSABLE =

@@ -306,7 +306,10 @@ export function ReferralInbox(): JSX.Element {
 function ReferralTable({
   items,
   onOpen,
-}: { items: ReferralView[]; onOpen: (id: string) => void }): JSX.Element {
+}: {
+  items: ReferralView[];
+  onOpen: (id: string) => void;
+}): JSX.Element {
   return (
     <table className="wx-list-table" style={{ minWidth: "64rem" }}>
       <caption className="wx-sr-only">Referrals</caption>

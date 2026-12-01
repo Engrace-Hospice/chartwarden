@@ -7,8 +7,9 @@
 //     CONFIRM (the row already exists → `available`).
 //   • Phase 3 — self-serve signup mints the org here (the create branch), behind `m34.self_serve_signup`.
 // It never fabricates an id and never fails open: a row it can neither find nor create resolves `unavailable`.
-import { schema } from "@chartwarden/db";
+
 import type { DbClient } from "@chartwarden/db";
+import { schema } from "@chartwarden/db";
 import type {
   TenantOrgCreationIntent,
   TenantOrgCreationProvider,

@@ -9,8 +9,8 @@
 // the field is absent from the response, and that is shown as "Not shown to you", never as a guess. A 403 renders nothing; any other
 // failure is announced and keeps the entries on screen; "Load more" appends.
 import { Button, LoadingSpinner, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   type ContactTimelinePage,
   type TimelineEntry,

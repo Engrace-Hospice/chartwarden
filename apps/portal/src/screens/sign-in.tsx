@@ -1,6 +1,6 @@
 import { Button, CenteredCardLayout, InlineAlert, TextField } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type SignInOutcome, requestMagicLink, signInWithPassword, verifyTotp } from "../auth-http";
 import { validateNext } from "../session-guard";

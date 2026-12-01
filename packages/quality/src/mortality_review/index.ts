@@ -4,6 +4,7 @@
 // predicates (./dimensions), the §2.2 lifecycle machine + its failure-code catalog (./machine), and the
 // §4.12 / §7.13 auto-creation from `m6.discharge.death` with the W-M30-27 deferred-clock and W-M30-28
 // Part 2 promotion descriptors (./auto_creator). No Fastify, no DB, no IO.
+
+export * from "./auto_creator";
 export * from "./dimensions";
 export * from "./machine";
-export * from "./auto_creator";

@@ -39,8 +39,8 @@ import {
   useApiClient,
   useIdempotencyKeeper,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   type DocumentTypeValue,
@@ -233,7 +233,9 @@ export type InitialEvidenceUpload =
 
 export function AdmissionDetail({
   initialUpload,
-}: { initialUpload?: InitialEvidenceUpload } = {}): JSX.Element {
+}: {
+  initialUpload?: InitialEvidenceUpload;
+} = {}): JSX.Element {
   const client = useApiClient();
   // The notice-of-rights acknowledgement carries a click-time clock value (acknowledgedAt): the keeper holds one key and one first-attempt
   // time per intent, so a retry after a lost reply replays the same bytes instead of recording the acknowledgement twice.
@@ -818,10 +820,7 @@ export function AdmissionDetail({
     async (
       documentType: DocumentTypeValue,
       title: string,
-      attach: (ids: {
-        documentId: string;
-        documentVersionId: string;
-      }) => Promise<{
+      attach: (ids: { documentId: string; documentVersionId: string }) => Promise<{
         error?: unknown;
         response?: Response;
       }>,
@@ -3652,11 +3651,7 @@ function ActivationChecklist({
   );
 }
 
-function ReadinessChecklist({
-  readiness,
-}: {
-  readiness: AdmissionReadiness;
-}): JSX.Element {
+function ReadinessChecklist({ readiness }: { readiness: AdmissionReadiness }): JSX.Element {
   const items: GateItem[] = readiness.requirements.map((r) => ({
     id: r.code,
     label: r.label,
@@ -3838,10 +3833,7 @@ function focusPageHeading(): void {
 }
 const NOT_VISIBLE_STATUSES = [403, 404];
 
-function patientIssueOf(result: {
-  data?: unknown;
-  response?: { status: number };
-}): PatientIssue {
+function patientIssueOf(result: { data?: unknown; response?: { status: number } }): PatientIssue {
   if (result.data) return null;
   return result.response && NOT_VISIBLE_STATUSES.includes(result.response.status)
     ? "not_visible"
@@ -3949,13 +3941,7 @@ function Field({
   );
 }
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: JSX.Element;
-}): JSX.Element {
+function Section({ title, children }: { title: string; children: JSX.Element }): JSX.Element {
   return (
     <section style={sectionCardStyle}>
       <h3 style={sectionTitleStyle}>{title}</h3>

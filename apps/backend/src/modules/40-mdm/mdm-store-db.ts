@@ -21,6 +21,7 @@
 //     pool, which is a `permission denied` 500 — so the queue could be neither seen nor acted on.
 import { type DbClient, schema } from "@chartwarden/db";
 import type {
+  BaaEntityKind,
   BaaRecordRow,
   BaaRegisterEntry,
   BaaStore,
@@ -37,7 +38,6 @@ import type {
   OverlayPhysicianFields,
   SearchSpec,
 } from "@chartwarden/mdm";
-import type { BaaEntityKind } from "@chartwarden/mdm";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
 import { type SQL, and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";

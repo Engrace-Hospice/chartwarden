@@ -9,6 +9,7 @@
 //
 // The pure halves (weights, cutoffs, the `unknown`-aware scorer, the derivation, the ladder) live in
 // `@chartwarden/bereavement/risk`; everything here is the IO shell and the persistence shape around them.
+
+export * from "./augmentation";
 export * from "./extract";
 export * from "./score";
-export * from "./augmentation";

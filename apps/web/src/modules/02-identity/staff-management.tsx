@@ -12,11 +12,11 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Staff Management (M2, Track A).
 // Modernized UI/UX refactor for ChartWarden Healthcare / Compliance Administration Portal.
 // Preserves all existing business logic, auth checks, server-authoritative API calls, and permission rules.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { CreateUserDialog } from "./create-user-dialog";

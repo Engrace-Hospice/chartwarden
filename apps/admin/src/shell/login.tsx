@@ -5,6 +5,7 @@ import {
   TextField,
   focusFirstInvalid,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/admin/src/shell — Sign in (M1/M34, ADR-0030). Adapted from
 // apps/web/src/modules/02-identity/sign-in.tsx: email + password through Better Auth's own client
 // (@chartwarden/auth/client, NOT the generated REST client); on success the session cookie is set and we
@@ -14,7 +15,6 @@ import {
 // may use the console (platform_ops only) is decided after org selection by RequireChrome, not here.
 // Laid out like the console's step-up page (the shared StepUpCard): brand lockup above the card, kit fields.
 import { useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { BrandLockup } from "./brand-lockup";

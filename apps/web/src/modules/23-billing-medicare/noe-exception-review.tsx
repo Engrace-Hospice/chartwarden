@@ -10,8 +10,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
@@ -901,7 +901,10 @@ function DocumentChoices({
 function DocumentReference({
   id,
   documents,
-}: { id: string; documents: readonly Document[] }): JSX.Element {
+}: {
+  id: string;
+  documents: readonly Document[];
+}): JSX.Element {
   const document = documents.find((item) => item.id === id);
   return (
     <span>

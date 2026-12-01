@@ -2,8 +2,9 @@
 // response). The control stays focusable and aria-disabled (not `disabled`) so its reason can be read (aria-describedby); a
 // click that is blocked says why. The hint is visible but NOT live (aria-live="off"): the offline transition is announced once,
 // by the page-level OfflineBanner, and a blocked click or a cleared request once, through the polite region below.
-import { useCallback, useId } from "react";
+
 import type { ReactElement } from "react";
+import { useCallback, useId } from "react";
 import { useOnlineStatus } from "./offline-banner";
 import { NEEDS_CONNECTION_TEXT } from "./urgent-wording";
 import { useLiveAnnouncement } from "./use-live-announcement";

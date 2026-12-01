@@ -16,6 +16,7 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/10-hope — HOPE timepoint dashboard (M10 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_HOPE_ENGINE.md — "Use Dashboard."
 // The operational hub: four counters (Open, Closing 48h, Late, Expired) over the org's open HOPE
@@ -29,7 +30,6 @@ import {
 // Skip (the §4.1 route-3 ceremony). A terminal row (completed / skipped / expired) offers neither,
 // because the server refuses both — offering a control the server will refuse is the F-007 rule.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { NameLabel, matchesAllTokens, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";

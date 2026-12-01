@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -9,12 +10,12 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
+import type { PresentedAdjustment, PresentedClaimObservation } from "./medicaid-era-presentation";
 import {
   decisionLabel,
   formatCents,
@@ -23,7 +24,6 @@ import {
   reasonExplanation,
   workflowLabel,
 } from "./medicaid-era-presentation";
-import type { PresentedAdjustment, PresentedClaimObservation } from "./medicaid-era-presentation";
 import "./medicaid-era-reviews.css";
 
 type ReviewPage =
@@ -169,7 +169,11 @@ function Header({
   title,
   description,
   actions,
-}: { title: string; description: string; actions?: ReactNode }): JSX.Element {
+}: {
+  title: string;
+  description: string;
+  actions?: ReactNode;
+}): JSX.Element {
   return (
     <PageHeader title={title} actions={actions}>
       <p className="mer-page-description">{description}</p>

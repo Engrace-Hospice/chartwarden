@@ -32,8 +32,8 @@ import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap
 import type { AdrReadinessAssistPort } from "../src/modules/25-remittance/ai/adr-readiness-capability";
 import { ADR_CHECKLIST_KEYS } from "../src/modules/25-remittance/domain";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
-import { buildDrizzleAdrReadinessService } from "../src/modules/25-remittance/routes/adr-readiness-service";
 import { registerAdrReadinessRoutes } from "../src/modules/25-remittance/routes/adr-readiness.routes";
+import { buildDrizzleAdrReadinessService } from "../src/modules/25-remittance/routes/adr-readiness-service";
 import { type M7Fixture, ORG, ORG_B, setupM7Fixture } from "./_m25-m7-fixture";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

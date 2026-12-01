@@ -9,12 +9,12 @@ import {
   useOffCanvasNav,
   useTheme,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/shell — the Platform-Ops console frame in the clinical app's 2026-09-25 redesign: a full-height
 // sidebar (brand + grouped nav, admin-nav.ts) beside a column holding the top bar and the routed screen. The markup
 // and `wx-shell` classes match apps/web/src/shell/layout.tsx; the rules live in packages/ui/src/web/styles/app-shell.css,
 // which both apps import. Imports no module slice (ADR-0030) — the nav is derived from the registered screens.
 import { type MouseEvent, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { type AdminNavSection, activeAdminEntry } from "./admin-nav";
 import { resolveAdminBreadcrumbs } from "./breadcrumb-navigation";

@@ -9,6 +9,7 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/41-billing-commercial — the SUPPORTED PAYERS view (M41, issue #726; spec section 5). Which commercial payers
 // the agency can bill, and whether it can SEND to each: the plan (filing indicator, authorization policy, eligibility staleness),
 // the payer's state in master data, the clearinghouse payer id each plan routes on, and the provider entity's enrollment with the
@@ -18,7 +19,6 @@ import {
 //   GET /api/v1/mdm/payer/{id}                                      the payer's display name
 // The plans and enrollments are required; a payer name that cannot be read falls back to a short id and never blanks the page.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { CommercialTabs, EntityGate, EntityPicker } from "./commercial-chrome";

@@ -1,6 +1,6 @@
 import { Glyph, InlineAlert, useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { humanize, readError } from "./portal-format";
 import { PortalLoadState, PortalPage } from "./portal-page";

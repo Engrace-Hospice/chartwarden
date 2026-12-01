@@ -1,10 +1,10 @@
 import { Button, LoadingSpinner, TextAreaField, TextField, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the organization's APPOINTMENT FORM VERSIONS (milestone 13a). Compliance types a
 // version exactly as it is supplied (label, identifier and edition as entered, a source note, the required-element labels).
 // Nothing is seeded and ChartWarden does not know or validate any form: with none entered, appointments can only be recorded
 // against another written instrument. A version is frozen once saved; to change it, retire it and add a new one.
 import { useCallback, useState } from "react";
-import type { JSX } from "react";
 import {
   ActionModal,
   ButtonRow,

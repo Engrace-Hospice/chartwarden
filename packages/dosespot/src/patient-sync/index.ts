@@ -4,13 +4,13 @@
 // outbox subscribers + the `dosespot.patient_sync` worker bind it (M12-T08).
 export {
   PATIENT_SYNC_MAX_RETRIES,
-  buildPatientUpsertPayload,
-  patientSyncIdempotencyKey,
-  planPatientSync,
-  planPatientSyncFailure,
   type PatientSyncFailedAlert,
   type PatientSyncFailureInput,
   type PatientSyncSnapshot,
   type PlannedPatientSync,
   type PlannedPatientSyncFailure,
+  buildPatientUpsertPayload,
+  patientSyncIdempotencyKey,
+  planPatientSync,
+  planPatientSyncFailure,
 } from "./plan";
