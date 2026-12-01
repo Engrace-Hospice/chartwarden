@@ -1,17 +1,31 @@
 import { Button, Modal, ReverifyLink, useApiClient, useToast } from "@chartwarden/ui";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { clearStepUpDraft, stashStepUpDraft, takeStepUpDraft } from "../../shell/step-up-redirect";
 import type { LocationOption, ProvisionedUser, RoleOption } from "./user-management-api";
 import { provisionUser } from "./user-management-api";
 
 const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+interface CreateUserDraft {
+  readonly name: string;
+  readonly username: string;
+  readonly email: string;
+  readonly roleIds: string[];
+  readonly locationIds: string[];
+  readonly serverGenerated: boolean;
+  readonly password: string;
+  readonly passwordConfirm: string;
+}
+
 export function CreateUserDialog({
   open,
   organizationId,
   roles,
   locations,
+  draftKey = null,
+  restoreDraft = false,
   onClose,
   onCreated,
 }: {
@@ -19,6 +33,10 @@ export function CreateUserDialog({
   organizationId: string;
   roles: readonly RoleOption[];
   locations: readonly LocationOption[];
+  /** The form values live in memory only during a step-up round trip. */
+  draftKey?: string | null;
+  /** True only when Staff Management is returning from a successful step-up. */
+  restoreDraft?: boolean;
   onClose: () => void;
   onCreated: () => void;
 }): JSX.Element {
@@ -36,6 +54,7 @@ export function CreateUserDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepUpRequired, setStepUpRequired] = useState(false);
+  const [resumedAfterStepUp, setResumedAfterStepUp] = useState(false);
   const [created, setCreated] = useState<ProvisionedUser | null>(null);
 
   const roleNames = useMemo(
@@ -56,10 +75,28 @@ export function CreateUserDialog({
     setPasswordVisible(false);
     setError(null);
     setStepUpRequired(false);
+    setResumedAfterStepUp(false);
     setCreated(null);
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !restoreDraft || draftKey === null) return;
+    const draft = takeStepUpDraft<CreateUserDraft>(draftKey);
+    if (!draft) return;
+    setName(draft.name);
+    setUsername(draft.username);
+    setEmail(draft.email);
+    setRoleIds(draft.roleIds);
+    setLocationIds(draft.locationIds);
+    setServerGenerated(draft.serverGenerated);
+    setPassword(draft.password);
+    setPasswordConfirm(draft.passwordConfirm);
+    setPasswordVisible(false);
+    setResumedAfterStepUp(true);
+  }, [draftKey, open, restoreDraft]);
+
   function close(): void {
+    clearStepUpDraft(draftKey);
     setPassword("");
     setPasswordConfirm("");
     setCreated(null);
@@ -70,6 +107,7 @@ export function CreateUserDialog({
     event.preventDefault();
     setError(null);
     setStepUpRequired(false);
+    setResumedAfterStepUp(false);
     if (!name.trim()) return setError("Full name is required.");
     if (!USERNAME_RE.test(username.trim()))
       return setError(
@@ -104,6 +142,7 @@ export function CreateUserDialog({
       );
       return;
     }
+    clearStepUpDraft(draftKey);
     setPassword("");
     setPasswordConfirm("");
     setCreated(result.value);
@@ -335,12 +374,33 @@ export function CreateUserDialog({
             </p>
           </section>
 
+          {resumedAfterStepUp ? (
+            <output style={descriptionStyle}>
+              Your details are ready. Review them, then select Create User to continue.
+            </output>
+          ) : null}
+
           {error ? (
             <div role="alert" style={errorStyle}>
               {error}
               {stepUpRequired ? (
                 <div style={{ marginTop: "0.6rem" }}>
-                  <ReverifyLink>Re-verify now</ReverifyLink>
+                  <ReverifyLink
+                    onNavigate={() => {
+                      stashStepUpDraft(draftKey, {
+                        name,
+                        username,
+                        email,
+                        roleIds,
+                        locationIds,
+                        serverGenerated,
+                        password,
+                        passwordConfirm,
+                      } satisfies CreateUserDraft);
+                    }}
+                  >
+                    Re-verify now
+                  </ReverifyLink>
                 </div>
               ) : null}
             </div>
