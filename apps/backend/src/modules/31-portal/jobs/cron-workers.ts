@@ -3,6 +3,7 @@
 // `scheduleM29OutboundRetrySweepJob` template: the processor is `runPostDischargeGraceSweepOnce`, driven
 // directly by tests without BullMQ.
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type LateJoinWatchdogDeps, runLateJoinWatchdogOnce } from "./late-join-watchdog";
 import {
   type PostDischargeGraceSweepDeps,
@@ -41,7 +42,8 @@ export async function scheduleM31PostDischargeGraceJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M31_CRON_QUEUES.postDischargeGrace, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.postDischargeGrace, tz: "UTC" } },
@@ -64,7 +66,8 @@ export async function scheduleM31LateJoinWatchdogJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M31_CRON_QUEUES.lateJoinWatchdog, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.lateJoinWatchdog, tz: "UTC" } },
@@ -91,7 +94,8 @@ export async function scheduleM31SignatureReminderJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M31_CRON_QUEUES.signatureReminder, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.signatureReminder, tz: "UTC" } },

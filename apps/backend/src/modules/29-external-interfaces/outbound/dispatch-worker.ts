@@ -50,6 +50,7 @@ import type {
   DispatchableOutboxEvent,
   OutboxConsumerBinding,
 } from "../../../bootstrap/outbox-dispatcher";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { decideBaaGate } from "../feed/baa-gate";
 import { sha256Hex } from "../listener/mllp-framing";
 import type { M29WriteOutboxPort } from "../routes/store-drizzle";
@@ -1152,7 +1153,8 @@ export async function scheduleM29OutboundRetrySweepJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M29_OUTBOUND_CRON_QUEUES.retrySweep, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M29_OUTBOUND_JOB_SCHEDULES.retrySweep, tz: "UTC" } },
