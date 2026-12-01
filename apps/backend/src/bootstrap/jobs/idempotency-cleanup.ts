@@ -23,6 +23,7 @@ import {
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { buildActiveOrgEnumerator } from "../active-org-enumerator";
+import { upsertRepeatingJob } from "../queue-scheduler";
 import { safeErrorMessage } from "../redact-database-error";
 
 export const IDEMPOTENCY_CLEANUP_JOB_ID = "platform.idempotency_cleanup";
@@ -163,7 +164,8 @@ export function registerIdempotencyCleanupWorker(
 
 export async function scheduleIdempotencyCleanup(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(IDEMPOTENCY_CLEANUP_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {
