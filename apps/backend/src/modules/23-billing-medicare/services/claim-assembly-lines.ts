@@ -66,6 +66,7 @@ export function visitLinesFor(facts: VisitFacts): VisitLinesResult {
               encounterType: e.encounterType ?? null,
               durationMinutes: e.durationMinutes ?? null,
               modality: e.modality ?? null,
+              modalityConfirmed: e.modalityConfirmed === true,
             },
           ],
     ),

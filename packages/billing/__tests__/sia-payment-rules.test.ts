@@ -347,6 +347,7 @@ describe("video visit claim reporting and the current SIA policy", () => {
     encounterType: "routine_visit",
     durationMinutes: 60,
     modality,
+    modalityConfirmed: true,
   });
   const lineResult = (modality: "in_person" | "video") =>
     buildVisitLines({
