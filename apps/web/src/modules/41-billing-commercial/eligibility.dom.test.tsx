@@ -503,7 +503,7 @@ describe("CommercialEligibility run a check", () => {
     await waitFor(() => expect(formPlan()).toBe("p2"));
     fireEvent.submit(checkForm());
     await waitFor(() => expect(writes(calls)).toHaveLength(1));
-    expect((writes(calls)[0]?.body as { planId: string }).planId).toBe("p2");
+    expect((writes(calls)[0]!.body as { planId: string }).planId).toBe("p2");
     fireEvent.change(screen.getByLabelText(/Plan to check/), { target: { value: PLAN_ID } });
     fireEvent.change(screen.getByLabelText("Plan", { selector: "select" }), {
       target: { value: "p2" },
@@ -578,7 +578,7 @@ describe("CommercialEligibility policy drawer", () => {
     fill(drawer, "365", "warn");
     fireEvent.submit(drawer.querySelector("form") as HTMLFormElement);
     await screen.findByText("Eligibility policy updated.");
-    expect((writes(calls)[0]?.body as { maxAgeDays: number }).maxAgeDays).toBe(365);
+    expect((writes(calls)[0]!.body as { maxAgeDays: number }).maxAgeDays).toBe(365);
   });
 
   it("keeps a server refusal visible in fixed words, without the server's text", async () => {

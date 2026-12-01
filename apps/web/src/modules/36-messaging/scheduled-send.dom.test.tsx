@@ -106,7 +106,11 @@ describe("ScheduleSendButton", () => {
   });
 
   it("opens a dialog with a date/time input and the time zone, then schedules and reports success", async () => {
-    const client = api({ POST: () => ({ data: pending, error: undefined }) });
+    const client = api({
+      POST() {
+        return { data: pending, error: undefined };
+      },
+    });
     const onScheduled = vi.fn();
     render(
       provide(client, <ScheduleSendButton channelId={CH} text="hello" onScheduled={onScheduled} />),
@@ -134,11 +138,13 @@ describe("ScheduleSendButton", () => {
 
   it("shows the server's refusal in plain words and keeps the dialog and text", async () => {
     const client = api({
-      POST: () => ({
-        data: undefined,
-        error: { error: { code: "SCHEDULE_LIMIT_REACHED", message: "cap" } },
-        response: { status: 409 },
-      }),
+      POST() {
+        return {
+          data: undefined,
+          error: { error: { code: "SCHEDULE_LIMIT_REACHED", message: "cap" } },
+          response: { status: 409 },
+        };
+      },
     });
     const onScheduled = vi.fn();
     render(
@@ -181,7 +187,9 @@ describe("ScheduledMessagesDialog", () => {
 
   it("shows a loading state, then the list with each time in the viewer's zone", async () => {
     const client = api({
-      GET: () => ({ data: { scheduledMessages: [pending, blocked] }, error: undefined }),
+      GET() {
+        return { data: { scheduledMessages: [pending, blocked] }, error: undefined };
+      },
     });
     render(
       provide(
@@ -202,7 +210,9 @@ describe("ScheduledMessagesDialog", () => {
 
   it("shows the reason a message was not sent, in generic words", async () => {
     const client = api({
-      GET: () => ({ data: { scheduledMessages: [blocked] }, error: undefined }),
+      GET() {
+        return { data: { scheduledMessages: [blocked] }, error: undefined };
+      },
     });
     render(
       provide(
@@ -216,10 +226,11 @@ describe("ScheduledMessagesDialog", () => {
   it("has an empty state and an error state with Retry", async () => {
     let attempts = 0;
     const client = api({
-      GET: () =>
-        ++attempts === 1
+      GET() {
+        return ++attempts === 1
           ? { data: undefined, error: { error: { message: "Boom" } } }
-          : { data: { scheduledMessages: [] }, error: undefined },
+          : { data: { scheduledMessages: [] }, error: undefined };
+      },
     });
     render(
       provide(
@@ -234,8 +245,12 @@ describe("ScheduledMessagesDialog", () => {
 
   it("cancels a scheduled message and removes it from the list", async () => {
     const client = api({
-      GET: () => ({ data: { scheduledMessages: [pending] }, error: undefined }),
-      DELETE: () => ({ data: { cancelled: true }, error: undefined }),
+      GET() {
+        return { data: { scheduledMessages: [pending] }, error: undefined };
+      },
+      DELETE() {
+        return { data: { cancelled: true }, error: undefined };
+      },
     });
     render(
       provide(
@@ -256,8 +271,12 @@ describe("ScheduledMessagesDialog", () => {
   it("reschedules a blocked message and shows it as pending again", async () => {
     const moved = { ...blocked, status: "pending" as const, blockedReason: null };
     const client = api({
-      GET: () => ({ data: { scheduledMessages: [blocked] }, error: undefined }),
-      PATCH: () => ({ data: moved, error: undefined }),
+      GET() {
+        return { data: { scheduledMessages: [blocked] }, error: undefined };
+      },
+      PATCH() {
+        return { data: moved, error: undefined };
+      },
     });
     render(
       provide(
@@ -310,7 +329,11 @@ describe("fix round 1: schedule dialog", () => {
 
   it("M5: the idempotency key is rotated after any HTTP answer (502 and 422), the client message id stays", async () => {
     const answers = [POST_REFUSED(502), POST_REFUSED(502), POST_REFUSED(422), POST_REFUSED(422)];
-    const client = api({ POST: () => answers.shift() });
+    const client = api({
+      POST() {
+        return answers.shift();
+      },
+    });
     const dialog = await openDialog(client);
     const submit = () =>
       userEvent.click(within(dialog).getByRole("button", { name: /^schedule$/i }));
@@ -366,7 +389,11 @@ describe("fix round 1: schedule dialog", () => {
   });
 
   it("M8: after scheduling, focus returns to the composer", async () => {
-    const client = api({ POST: () => ({ data: pending, error: undefined }) });
+    const client = api({
+      POST() {
+        return { data: pending, error: undefined };
+      },
+    });
     render(
       provide(
         client,
@@ -392,7 +419,12 @@ describe("fix round 1: schedule dialog", () => {
 describe("fix round 1: scheduled list", () => {
   const channelName = (id: string) => (id === CH ? "Care team" : "Unknown conversation");
   const list = (items: unknown[], extra: Json = {}) =>
-    api({ GET: () => ({ data: { scheduledMessages: items }, error: undefined }), ...extra });
+    api({
+      GET() {
+        return { data: { scheduledMessages: items }, error: undefined };
+      },
+      ...extra,
+    });
   const mount = (client: ReturnType<typeof api>) =>
     render(
       provide(
@@ -420,7 +452,11 @@ describe("fix round 1: scheduled list", () => {
   it("M8: Keep it leaves the row, and after a confirmed cancel focus moves to the next row", async () => {
     const second = { ...pending, id: "s-9", body: "Another" };
     mount(
-      list([pending, second], { DELETE: () => ({ data: { cancelled: true }, error: undefined }) }),
+      list([pending, second], {
+        DELETE() {
+          return { data: { cancelled: true }, error: undefined };
+        },
+      }),
     );
     await userEvent.click(
       (await screen.findAllByRole("button", { name: /cancel scheduled message/i }))[0]!,
@@ -448,7 +484,12 @@ describe("fix round 1: scheduled list", () => {
 describe("fix round 2: scheduled UI", () => {
   const channelName = (id: string) => (id === CH ? "Care team" : "Unknown conversation");
   const list = (items: unknown[], extra: Json = {}) =>
-    api({ GET: () => ({ data: { scheduledMessages: items }, error: undefined }), ...extra });
+    api({
+      GET() {
+        return { data: { scheduledMessages: items }, error: undefined };
+      },
+      ...extra,
+    });
   const mount = (client: ReturnType<typeof api>) =>
     render(
       provide(
@@ -468,7 +509,13 @@ describe("fix round 2: scheduled UI", () => {
 
   it("round 3: leaving the confirm (Keep it) or the editor (Save time) lands on the row's Reschedule button, not body", async () => {
     const moved = { ...pending, scheduledFor: inDays(6).toISOString() };
-    mount(list([pending], { PATCH: () => ({ data: moved, error: undefined }) }));
+    mount(
+      list([pending], {
+        PATCH() {
+          return { data: moved, error: undefined };
+        },
+      }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /cancel scheduled message/i }));
     await userEvent.click(screen.getByRole("button", { name: /keep it/i }));
     await waitFor(() =>
@@ -492,7 +539,13 @@ describe("fix round 2: scheduled UI", () => {
       scheduledFor: inDays(7).toISOString(),
     };
     const moved = { ...pending, scheduledFor: inDays(20).toISOString() };
-    mount(list([pending, other], { PATCH: () => ({ data: moved, error: undefined }) }));
+    mount(
+      list([pending, other], {
+        PATCH() {
+          return { data: moved, error: undefined };
+        },
+      }),
+    );
     const first = (await screen.findAllByRole("button", { name: /^reschedule/i }))[0]!;
     await userEvent.click(first);
     const input = screen.getByLabelText(/new time/i);
@@ -509,7 +562,11 @@ describe("fix round 2: scheduled UI", () => {
   it("R2/R4: a stale time at Save is reported as an alert, and a past time shows its reason on the input", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const client = list([pending], { PATCH: () => ({ data: pending, error: undefined }) });
+      const client = list([pending], {
+        PATCH() {
+          return { data: pending, error: undefined };
+        },
+      });
       mount(client);
       await userEvent.click(await screen.findByRole("button", { name: /^reschedule/i }));
       const input = screen.getByLabelText(/new time/i);
@@ -537,7 +594,7 @@ describe("fix round 2: scheduled UI", () => {
   it("R3: closing and reopening the dialog after a thrown fetch reuses the Idempotency-Key", async () => {
     const answers: unknown[] = [new Error("network"), POST_REFUSED(502)];
     const client = api({
-      POST: () => {
+      POST() {
         const next = answers.shift();
         if (next instanceof Error) throw next;
         return next;
@@ -609,7 +666,11 @@ describe("gate: the author sees the outcome of the dispatch-time re-check", () =
   const mount = (items: unknown[]) =>
     render(
       provide(
-        api({ GET: () => ({ data: { scheduledMessages: items }, error: undefined }) }),
+        api({
+          GET() {
+            return { data: { scheduledMessages: items }, error: undefined };
+          },
+        }),
         <ScheduledMessagesDialog open onClose={() => {}} channelName={channelName} />,
       ),
     );

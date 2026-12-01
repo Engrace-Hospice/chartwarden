@@ -315,7 +315,7 @@ describe.skipIf(!DB_URL)("GAP-048 — M34 DSAR export, LIVE Postgres", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.queue).toBe("tenant.dsar_export");
     expect(captured[0]?.payload).toMatchObject({ orgId: ORG, patientId });
-    const tenantAccountId = (captured[0]?.payload as { tenantAccountId?: string }).tenantAccountId;
+    const tenantAccountId = (captured[0]!.payload as { tenantAccountId?: string }).tenantAccountId;
     expect(tenantAccountId).toBeTruthy();
     const { rows } = await admin.query("SELECT id FROM tenant_account WHERE organization_id=$1", [
       ORG,

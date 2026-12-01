@@ -1177,7 +1177,7 @@ describe.skipIf(!DB_URL)("slice 2 tenant pricing — LIVE Postgres", () => {
         },
       });
       // the wizard's evidence note is TENANT-READABLE: it names the plan and the term, never the order-form reference
-      const note = String((wizardCalls.attests[0]?.input as { evidenceNote: string }).evidenceNote);
+      const note = String((wizardCalls.attests[0]!.input as { evidenceNote: string }).evidenceNote);
       expect(note).toContain(planV2Slug);
       expect(note).toContain("Billing service: billing_software");
       expect(note).not.toContain("OF-2026-0042");

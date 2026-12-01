@@ -220,7 +220,7 @@ describe("NotificationPreferences", () => {
     await screen.findByText("Preferences saved.");
     const put = calls.find((c) => c.method === "PUT");
     expect(
-      (put?.body?.routingMap as Record<string, Record<string, string[]>>).clinical_urgent?.critical,
+      (put!.body!.routingMap as Record<string, Record<string, string[]>>).clinical_urgent?.critical,
     ).toEqual(["in_app", "sms"]);
     expect(put?.body?.vacationForwardToUserId).toBeNull();
   });

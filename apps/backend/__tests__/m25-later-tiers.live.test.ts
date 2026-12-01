@@ -79,8 +79,8 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       appealSources: buildSeamAppealSourcePorts(),
       providerZones,
     });
-  const A = () => fx.actor();
-  const B = () => fx.actor(ORG_B);
+  const actorA = () => fx.actor();
+  const b = () => fx.actor(ORG_B);
 
   async function cron(now: () => Date = () => new Date()) {
     const dispatched: { alertCode: string; payload: Record<string, unknown> }[] = [];
@@ -147,7 +147,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     });
     return app;
   }
-  const WRITE = (version?: number) => ({
+  const writeOf = (version?: number) => ({
     "idempotency-key": randomUUID(),
     ...(version === undefined ? {} : { "if-match": String(version) }),
   });
@@ -231,7 +231,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("accepts later-tier detail (create at version 0, then update) and stores the amount untouched", async () => {
       const id = await escalatedAlj();
       const created = await tier().putTierDetail(
-        A(),
+        actorA(),
         id,
         {
           authorityReference: "OMHA-REF-123",
@@ -243,7 +243,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       );
       expect(created.version).toBe(1);
       const updated = await tier().putTierDetail(
-        A(),
+        actorA(),
         id,
         {
           authorityReference: "OMHA-REF-123",
@@ -254,7 +254,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         created.version,
       );
       expect(updated.version).toBe(2);
-      const view = await tier().getLaterTier(A(), id);
+      const view = await tier().getLaterTier(actorA(), id);
       expect(view).toMatchObject({
         tier: "alj",
         filedByEscalation: true,
@@ -264,8 +264,12 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         detail: { amountInControversyCents: 5, dispositionKind: "remand" },
       });
       // a stale or wrong version never overwrites
-      expect((await fx.refused(tier().putTierDetail(A(), id, {}, 1)))?.code).toBe("STALE_VERSION");
-      expect((await fx.refused(tier().putTierDetail(A(), id, {}, 0)))?.code).toBe("STALE_VERSION");
+      expect((await fx.refused(tier().putTierDetail(actorA(), id, {}, 1)))?.code).toBe(
+        "STALE_VERSION",
+      );
+      expect((await fx.refused(tier().putTierDetail(actorA(), id, {}, 0)))?.code).toBe(
+        "STALE_VERSION",
+      );
       // a remand records a label only: nothing spawned, the case outcome is untouched
       const spawned = await fx.admin.query(
         "SELECT count(*)::int AS n FROM appeal_case WHERE prior_tier_appeal_case_id=$1",
@@ -287,11 +291,11 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("refuses what a tier may not hold, in the service and in the database", async () => {
       const alj = await escalatedAlj();
       expect(
-        (await fx.refused(tier().putTierDetail(A(), alj, { docketReference: "1:26-cv-1" }, 0)))
+        (await fx.refused(tier().putTierDetail(actorA(), alj, { docketReference: "1:26-cv-1" }, 0)))
           ?.code,
       ).toBe("TIER_DETAIL_FEDERAL_ONLY_FIELD");
       expect(
-        (await fx.refused(tier().putTierDetail(A(), alj, { amountInControversyCents: -1 }, 0)))
+        (await fx.refused(tier().putTierDetail(actorA(), alj, { amountInControversyCents: -1 }, 0)))
           ?.code,
       ).toBe("TIER_DETAIL_AMOUNT_INVALID");
       const court = await fx.mkAppeal({
@@ -301,11 +305,14 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         state: "submitted",
       });
       expect(
-        (await fx.refused(tier().putTierDetail(A(), court, { hearingOn: daysAhead(5) }, 0)))?.code,
+        (await fx.refused(tier().putTierDetail(actorA(), court, { hearingOn: daysAhead(5) }, 0)))
+          ?.code,
       ).toBe("TIER_DETAIL_HEARING_NOT_RECORDED");
       const recon = await fx.mkAppeal({ claimId: fx.claim1, pe: fx.pe1, tier: "reconsideration" });
-      expect((await fx.refused(tier().putTierDetail(A(), recon, {}, 0)))?.statusCode).toBe(404);
-      expect(await tier().getLaterTier(A(), recon)).toBeNull();
+      expect((await fx.refused(tier().putTierDetail(actorA(), recon, {}, 0)))?.statusCode).toBe(
+        404,
+      );
+      expect(await tier().getLaterTier(actorA(), recon)).toBeNull();
       // the tier column must equal the case's tier, whatever the caller writes
       const msg = await fx.dbMessage(
         fx.asApp((tx) =>
@@ -330,12 +337,12 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
 
     it("freezes the detail once the case is closed", async () => {
       const id = await escalatedAlj();
-      await tier().putTierDetail(A(), id, { authorityReference: "OMHA-9" }, 0);
+      await tier().putTierDetail(actorA(), id, { authorityReference: "OMHA-9" }, 0);
       await fx.admin.query("UPDATE appeal_case SET state='closed', closed_at=now() WHERE id=$1", [
         id,
       ]);
       expect(
-        (await fx.refused(tier().putTierDetail(A(), id, { authorityReference: "OMHA-10" }, 1)))
+        (await fx.refused(tier().putTierDetail(actorA(), id, { authorityReference: "OMHA-10" }, 1)))
           ?.code,
       ).toBe("TIER_DETAIL_FROZEN");
     });
@@ -347,7 +354,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       const id = await escalatedAlj();
       const blank = await fx.refused(
         tier().createDeadline(
-          A(),
+          actorA(),
           { kind: "appeal", id },
           { label: "Hearing", dueOn: daysAhead(20), sourceNote: "  " },
         ),
@@ -355,18 +362,18 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       expect(blank?.code).toBe("DEADLINE_SOURCE_NOTE_REQUIRED");
       const badDate = await fx.refused(
         tier().createDeadline(
-          A(),
+          actorA(),
           { kind: "appeal", id },
           { label: "Hearing", dueOn: "2026-02-30", sourceNote: "notice p2" },
         ),
       );
       expect(badDate?.code).toBe("DEADLINE_DUE_DATE_INVALID");
       const ok = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Hearing", dueOn: daysAhead(20), sourceNote: "OMHA notice p2" },
       );
-      const { items } = await tier().listDeadlines(A(), { kind: "appeal", id });
+      const { items } = await tier().listDeadlines(actorA(), { kind: "appeal", id });
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({
         id: ok.id,
@@ -390,17 +397,17 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("alerts exactly once per boundary, restarts the ladder when the date moves, and never for past or satisfied dates", async () => {
       const id = await escalatedAlj();
       const soon = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Response", dueOn: daysAhead(6), sourceNote: "notice" },
       );
       const far = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Far", dueOn: daysAhead(90), sourceNote: "notice" },
       );
       const past = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Past", dueOn: daysAgo(0), sourceNote: "notice" },
       );
@@ -408,11 +415,17 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         past.id,
       ]);
       const done = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Done", dueOn: daysAhead(5), sourceNote: "notice" },
       );
-      await tier().satisfyDeadline(A(), { kind: "appeal", id }, done.id, undefined, done.version);
+      await tier().satisfyDeadline(
+        actorA(),
+        { kind: "appeal", id },
+        done.id,
+        undefined,
+        done.version,
+      );
 
       const first = await cron();
       expect(recordedAlerts(first, soon.id)).toHaveLength(1);
@@ -434,11 +447,11 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       ).toEqual([1]);
       expect(recordedAlerts(await cron(later), soon.id)).toEqual([]);
       // moving the date restarts the ladder
-      const cur = (await tier().listDeadlines(A(), { kind: "appeal", id })).items.find(
+      const cur = (await tier().listDeadlines(actorA(), { kind: "appeal", id })).items.find(
         (d) => d.id === soon.id,
       );
       await tier().updateDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         soon.id,
         { dueOn: daysAhead(13) },
@@ -452,12 +465,12 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("freezes a satisfied deadline in the database and the service", async () => {
       const id = await escalatedAlj();
       const d = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Brief", dueOn: daysAhead(10), sourceNote: "notice" },
       );
       const s = await tier().satisfyDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         d.id,
         daysAgo(0),
@@ -466,7 +479,13 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       expect(
         (
           await fx.refused(
-            tier().updateDeadline(A(), { kind: "appeal", id }, d.id, { label: "x" }, s.version),
+            tier().updateDeadline(
+              actorA(),
+              { kind: "appeal", id },
+              d.id,
+              { label: "x" },
+              s.version,
+            ),
           )
         )?.code,
       ).toBe("DEADLINE_SATISFIED");
@@ -497,7 +516,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         ).rows[0].id as string;
       const make = (documentId: string) =>
         tier().createDeadline(
-          A(),
+          actorA(),
           { kind: "appeal", id },
           { label: "Notice", dueOn: daysAhead(10), sourceNote: "n", noticeDocumentId: documentId },
         );
@@ -511,7 +530,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       }
       const good = await doc(ORG, patient);
       const ok = await make(good);
-      const stored = (await tier().listDeadlines(A(), { kind: "appeal", id })).items.find(
+      const stored = (await tier().listDeadlines(actorA(), { kind: "appeal", id })).items.find(
         (d) => d.id === ok.id,
       );
       expect(stored?.noticeDocumentId).toBe(good);
@@ -523,9 +542,9 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("an unfavorable ALJ decision still spawns a Council draft, flagged unconfirmed on the case view", async () => {
       const claim = fx.claim1b;
       const alj = await escalatedAlj(claim, fx.pe1);
-      await write().ackAppeal(A(), alj, await fx.ver("appeal_case", alj));
+      await write().ackAppeal(actorA(), alj, await fx.ver("appeal_case", alj));
       await write().decideAppeal(
-        A(),
+        actorA(),
         alj,
         {
           outcome: "unfavorable",
@@ -541,7 +560,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         )
       ).rows;
       expect(spawned).toEqual([{ id: spawned[0].id, tier: "council", state: "draft" }]);
-      const view = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(A(), claim, {
+      const view = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(actorA(), claim, {
         includeAdr: true,
         includeReopening: true,
         includeAudits: true,
@@ -559,7 +578,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("a remand or dismissal label spawns nothing and changes no outcome", async () => {
       const id = await escalatedAlj(fx.claim2, fx.pe2);
       await tier().putTierDetail(
-        A(),
+        actorA(),
         id,
         { dispositionKind: "dismissal", dispositionNote: "dismissed by order" },
         0,
@@ -596,7 +615,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       );
       const r = await fx.refused(
         write().submitAppeal(
-          A(),
+          actorA(),
           court,
           { appealNarrative: "n".repeat(60), attachedDocumentIds: [] } as never,
           await fx.ver("appeal_case", court),
@@ -616,12 +635,12 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       ).toBe("draft");
       // what it may do: record that counsel filed
       await tier().putTierDetail(
-        A(),
+        actorA(),
         court,
         { filedByCounselOn: daysAgo(2), docketReference: "1:26-cv-4242" },
         0,
       );
-      expect((await tier().getLaterTier(A(), court))?.canPacketRender).toBe(false);
+      expect((await tier().getLaterTier(actorA(), court))?.canPacketRender).toBe(false);
     });
   });
 
@@ -631,12 +650,12 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       const closed = await escalatedAlj();
       const open = await escalatedAlj();
       const dClosed = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id: closed },
         { label: "Brief", dueOn: daysAhead(6), sourceNote: "n" },
       );
       const dOpen = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id: open },
         { label: "Brief", dueOn: daysAhead(6), sourceNote: "n" },
       );
@@ -650,7 +669,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         (
           await fx.refused(
             tier().updateDeadline(
-              A(),
+              actorA(),
               { kind: "appeal", id: closed },
               dClosed.id,
               { label: "x" },
@@ -663,7 +682,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         (
           await fx.refused(
             tier().satisfyDeadline(
-              A(),
+              actorA(),
               { kind: "appeal", id: closed },
               dClosed.id,
               undefined,
@@ -677,7 +696,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("advances the alerted boundary monotonically and never back to a wider one", async () => {
       const id = await escalatedAlj();
       const d = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Brief", dueOn: daysAhead(6), sourceNote: "n" },
       );
@@ -706,7 +725,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       });
       const r = await fx.refused(
         write().submitAppealLateGoodCause(
-          A(),
+          actorA(),
           court,
           {
             appealNarrative: "n".repeat(60),
@@ -728,20 +747,26 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
     it("attributes the reads to the claim's patient, in the payload and the read-audit trail", async () => {
       const id = await escalatedAlj();
       await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Brief", dueOn: daysAhead(9), sourceNote: "n" },
       );
       const patient = (
         await fx.admin.query("SELECT patient_id FROM claim WHERE id=$1", [fx.claim1])
       ).rows[0].patient_id as string;
-      expect((await tier().getLaterTier(A(), id))?.patientId).toBe(patient);
-      expect((await tier().listDeadlines(A(), { kind: "appeal", id })).patientId).toBe(patient);
-      const view = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(A(), fx.claim1, {
-        includeAdr: false,
-        includeReopening: false,
-        includeAudits: false,
-      });
+      expect((await tier().getLaterTier(actorA(), id))?.patientId).toBe(patient);
+      expect((await tier().listDeadlines(actorA(), { kind: "appeal", id })).patientId).toBe(
+        patient,
+      );
+      const view = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(
+        actorA(),
+        fx.claim1,
+        {
+          includeAdr: false,
+          includeReopening: false,
+          includeAudits: false,
+        },
+      );
       expect(view.patientId).toBe(patient);
       const app = makeApp(["appeal.read"]);
       await fx.admin.query(
@@ -766,21 +791,21 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
   describe("another tenant", () => {
     it("sees none of it, through the service or as the app role, and cannot attach a deadline to it", async () => {
       const id = await escalatedAlj();
-      await tier().putTierDetail(A(), id, { authorityReference: "OMHA-SECRET" }, 0);
+      await tier().putTierDetail(actorA(), id, { authorityReference: "OMHA-SECRET" }, 0);
       const d = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id },
         { label: "Hearing", dueOn: daysAhead(9), sourceNote: "n" },
       );
       expect(
-        (await fx.refused(tier().listDeadlines(B(), { kind: "appeal", id })))?.statusCode,
+        (await fx.refused(tier().listDeadlines(b(), { kind: "appeal", id })))?.statusCode,
       ).toBe(404);
-      expect(await tier().getLaterTier(B(), id)).toBeNull();
+      expect(await tier().getLaterTier(b(), id)).toBeNull();
       expect(
         (
           await fx.refused(
             tier().createDeadline(
-              B(),
+              b(),
               { kind: "appeal", id },
               { label: "x", dueOn: daysAhead(9), sourceNote: "n" },
             ),
@@ -814,13 +839,13 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
   it("keeps free text out of the audit trail while recording the writes", async () => {
     const id = await escalatedAlj();
     await tier().putTierDetail(
-      A(),
+      actorA(),
       id,
       { authorityReference: "SECRET-AUTH-REF", hearingFormatNote: "SECRET-HEARING-NOTE" },
       0,
     );
     await tier().createDeadline(
-      A(),
+      actorA(),
       { kind: "appeal", id },
       { label: "SECRET-LABEL", dueOn: daysAhead(9), sourceNote: "SECRET-SOURCE" },
     );
@@ -861,7 +886,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       const denied = await reader.inject({
         method: "PUT",
         url: `/api/v1/appeals/${id}/later-tier/detail`,
-        headers: WRITE(0),
+        headers: writeOf(0),
         payload: { authorityReference: "x" },
       });
       expect(denied.statusCode).toBe(403);
@@ -870,21 +895,21 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
       const put = await writer.inject({
         method: "PUT",
         url: `/api/v1/appeals/${id}/later-tier/detail`,
-        headers: WRITE(0),
+        headers: writeOf(0),
         payload: { authorityReference: "OMHA-ROUTE", amountInControversyCents: 100 },
       });
       expect(put.statusCode).toBe(200);
       const created = await writer.inject({
         method: "POST",
         url: `/api/v1/appeals/${id}/recorded-deadlines`,
-        headers: WRITE(),
+        headers: writeOf(),
         payload: { label: "Hearing", dueOn: daysAhead(12), sourceNote: "OMHA notice" },
       });
       expect(created.statusCode).toBe(201);
       const noNote = await writer.inject({
         method: "POST",
         url: `/api/v1/appeals/${id}/recorded-deadlines`,
-        headers: WRITE(),
+        headers: writeOf(),
         payload: { label: "Hearing", dueOn: daysAhead(12) },
       });
       expect(noNote.statusCode).toBe(422);
@@ -918,7 +943,7 @@ describe.skipIf(!DB_URL)("M25 later tiers (milestone 7a-1) - LIVE Postgres", () 
         escalated: true,
       });
       await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "appeal", id: alj },
         { label: "Position paper", dueOn: daysAhead(15), sourceNote: "notice" },
       );

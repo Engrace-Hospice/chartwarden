@@ -1492,13 +1492,13 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         return patientId;
       }
 
-      const CODES = (r: { sequence: readonly { code: string }[] }) => r.sequence.map((d) => d.code);
+      const codes = (r: { sequence: readonly { code: string }[] }) => r.sequence.map((d) => d.code);
 
       it("valid active Part 2 release => the SUD code IS included; nothing withheld", async () => {
         const patientId = await seedSudPatient(ORG_A, "381910");
         await seedConsent(ORG_A, patientId);
         const r = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-        expect(CODES(r)).toEqual(["C34.90", "F11.20", "J44.9"]);
+        expect(codes(r)).toEqual(["C34.90", "F11.20", "J44.9"]);
         expect(r.withheldForConsentCount).toBe(0);
         expect(r.terminalWithheldForConsent).toBe(false);
       });
@@ -1521,7 +1521,7 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
           expires: "2025-01-01T00:00:00Z",
         });
         const r = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-        expect(CODES(r)).toEqual(["C34.90", "J44.9"]);
+        expect(codes(r)).toEqual(["C34.90", "J44.9"]);
         expect(r.withheldForConsentCount).toBe(1);
       });
 
@@ -1529,7 +1529,7 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         const patientId = await seedSudPatient(ORG_A, "381913");
         await seedConsent(ORG_A, patientId, { status: "revoked" });
         const r = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-        expect(CODES(r)).toEqual(["C34.90", "J44.9"]);
+        expect(codes(r)).toEqual(["C34.90", "J44.9"]);
         expect(r.withheldForConsentCount).toBe(1);
       });
 
@@ -1537,13 +1537,13 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         const wrongType = await seedSudPatient(ORG_A, "381914");
         await seedConsent(ORG_A, wrongType, { type: "hipaa_release" });
         const a = await claimDiagnosesForOrg(handle.db, ORG_A, wrongType, RANGE);
-        expect(CODES(a)).toEqual(["C34.90", "J44.9"]);
+        expect(codes(a)).toEqual(["C34.90", "J44.9"]);
         expect(a.withheldForConsentCount).toBe(1);
 
         const noRecipient = await seedSudPatient(ORG_A, "381915");
         await seedConsent(ORG_A, noRecipient, { recipient: false });
         const b = await claimDiagnosesForOrg(handle.db, ORG_A, noRecipient, RANGE);
-        expect(CODES(b)).toEqual(["C34.90", "J44.9"]);
+        expect(codes(b)).toEqual(["C34.90", "J44.9"]);
         expect(b.withheldForConsentCount).toBe(1);
       });
 
@@ -1552,7 +1552,7 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         const other = await seedPatient(ORG_A);
         await seedConsent(ORG_A, other);
         const r = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-        expect(CODES(r)).toEqual(["C34.90", "J44.9"]);
+        expect(codes(r)).toEqual(["C34.90", "J44.9"]);
         expect(r.withheldForConsentCount).toBe(1);
       });
 
@@ -1560,7 +1560,7 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         const patientId = await seedSudPatient(ORG_A, "381917");
         await seedConsent(ORG_B, patientId); // org B holds a consent naming org A's patient id
         const r = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-        expect(CODES(r)).toEqual(["C34.90", "J44.9"]);
+        expect(codes(r)).toEqual(["C34.90", "J44.9"]);
         expect(r.withheldForConsentCount).toBe(1);
         // And org B, asking about that patient, sees none of org A's problems (RLS) and withholds nothing.
         const asB = await claimDiagnosesForOrg(handle.db, ORG_B, patientId, RANGE);
@@ -1598,7 +1598,7 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         // With a valid release the same patient's claim has its terminal back.
         await seedConsent(ORG_A, patientId);
         const ok = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-        expect(CODES(ok)).toEqual(["F11.20", "J44.9"]);
+        expect(codes(ok)).toEqual(["F11.20", "J44.9"]);
         expect(ok.terminalWithheldForConsent).toBe(false);
       });
 
@@ -1612,13 +1612,13 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
         });
         try {
           const r = await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE);
-          expect(CODES(r)).toEqual(["C34.90", "J44.9"]);
+          expect(codes(r)).toEqual(["C34.90", "J44.9"]);
           expect(r.withheldForConsentCount).toBe(1);
         } finally {
           registerConsentSeams({ store: createDbConsentStore(handle.db) });
         }
         // and restored: the same patient's code is released again
-        expect(CODES(await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE))).toContain(
+        expect(codes(await claimDiagnosesForOrg(handle.db, ORG_A, patientId, RANGE))).toContain(
           "F11.20",
         );
       });

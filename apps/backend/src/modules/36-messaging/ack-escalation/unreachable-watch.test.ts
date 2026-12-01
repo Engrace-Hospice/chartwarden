@@ -236,7 +236,7 @@ describe("createUnreachableWatch", () => {
     });
 
     expect(await watch.watch(ORG)).toEqual({ raised: 1, failed: 0 });
-    expect((emit.mock.calls[0]?.[1] as { payload: { requestId: string } }).payload.requestId).toBe(
+    expect((emit.mock.calls[0]![1] as { payload: { requestId: string } }).payload.requestId).toBe(
       fresh,
     );
     expect(set).toHaveBeenCalledTimes(1); // one Valkey call: rows with no stage cost none

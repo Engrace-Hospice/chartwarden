@@ -107,7 +107,9 @@ describe("the field a validation refusal names", () => {
       },
     };
     const client = {
-      POST: async () => ({ data: undefined, error: body, response: { ok: false, status: 422 } }),
+      async POST() {
+        return { data: undefined, error: body, response: { ok: false, status: 422 } };
+      },
     } as unknown as ApiClient;
 
     const result = await skipSchedule(client, "s-1", { reasonCode: "other" });
@@ -122,11 +124,13 @@ describe("the field a validation refusal names", () => {
 
   it("is absent from a failed write that named no field", async () => {
     const client = {
-      POST: async () => ({
-        data: undefined,
-        error: { error: { code: "CONFLICT", message: "changed" } },
-        response: { ok: false, status: 409 },
-      }),
+      async POST() {
+        return {
+          data: undefined,
+          error: { error: { code: "CONFLICT", message: "changed" } },
+          response: { ok: false, status: 409 },
+        };
+      },
     } as unknown as ApiClient;
 
     const result = await skipSchedule(client, "s-1", { reasonCode: "other" });

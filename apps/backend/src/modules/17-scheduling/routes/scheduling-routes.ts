@@ -405,7 +405,7 @@ export function registerSchedulingRoutes(app: FastifyInstance, deps: SchedulingR
 
   // GAP-050 — start / arrive are the clinician's own self-attest: the route predicate binds the acting
   // membership to the visit's assignee (the service re-checks), 403 on anyone else. An absent visit is a 404.
-  const ASSIGNED_CLINICIAN: PreHandler = async (request) => {
+  const assignedClinician: PreHandler = async (request) => {
     const { organizationId, userId } = membershipActorOf(request);
     const { visitId } = parse(VisitIdParamsSchema, request.params);
     const visit = await service.getVisit(organizationId, visitId);
@@ -415,7 +415,7 @@ export function registerSchedulingRoutes(app: FastifyInstance, deps: SchedulingR
   // 5 — self-attest start (EVV-missing path; an EVV-sourced start advances only from the M18 consumers).
   app.post(
     "/api/v1/visits/:visitId/start",
-    { preHandler: [START, ASSIGNED_CLINICIAN, IDEMPOTENT] },
+    { preHandler: [START, assignedClinician, IDEMPOTENT] },
     async (request) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { visitId } = parse(VisitIdParamsSchema, request.params);
@@ -433,7 +433,7 @@ export function registerSchedulingRoutes(app: FastifyInstance, deps: SchedulingR
   // 6 — EVV/arrival check-in. This is the explicit en_route → in_visit step before encounter signature.
   app.post(
     "/api/v1/visits/:visitId/arrive",
-    { preHandler: [START, ASSIGNED_CLINICIAN, IDEMPOTENT] },
+    { preHandler: [START, assignedClinician, IDEMPOTENT] },
     async (request) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { visitId } = parse(VisitIdParamsSchema, request.params);

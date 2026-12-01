@@ -184,7 +184,7 @@ describe("DischargeWorkflow (M6 discharge / revocation / transfer-out)", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Discharge patient" }));
     await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
-    const body = (POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const body = (POST.mock.calls[0]![1] as { body: Record<string, unknown> }).body;
     expect(body.reason).toBe("no_longer_terminal");
     expect(body.dischargeOrder).toEqual({
       signedByUserId: "md-1",

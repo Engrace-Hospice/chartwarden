@@ -1078,7 +1078,7 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
       await kit.appConn.query("ROLLBACK").catch(() => undefined);
     }
   };
-  const REISSUE = (id: string) => `${API}/${id}/reissue`;
+  const reissue = (id: string) => `${API}/${id}/reissue`;
   const stateOf = (made: { id: string }, bearer: string, server = on) =>
     partner(server, "GET", `${PARTNER}/shares/${made.id}`, bearer);
 
@@ -1206,7 +1206,7 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
       const mgr = await newManager();
       await join(mgr, channel);
       stepUpFresh = true;
-      const res = await staff(on, "POST", REISSUE(unredeemed.id), mgr);
+      const res = await staff(on, "POST", reissue(unredeemed.id), mgr);
       expect(res.statusCode, res.body).toBe(200);
       const fresh = res.json();
       expect(fresh.inviteToken).not.toBe(unredeemed.inviteToken);
@@ -1249,7 +1249,7 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
       const activeBeforeReissue = await mk(channel);
       const activeBearer = await activate(activeBeforeReissue);
       expect((await stateOf(activeBeforeReissue, activeBearer)).statusCode).toBe(200);
-      expect((await staff(on, "POST", REISSUE(activeBeforeReissue.id), mgr)).statusCode).toBe(200);
+      expect((await staff(on, "POST", reissue(activeBeforeReissue.id), mgr)).statusCode).toBe(200);
       expect((await stateOf(activeBeforeReissue, activeBearer)).statusCode).toBe(404);
       expect((await read(activeBeforeReissue, activeBearer)).statusCode).toBe(404);
       // The untouched share keeps working.
@@ -1382,8 +1382,8 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
       const before = await shareRow(made.id);
       const outsiderManager = await newManager(); // holds messaging.share.manage, is NOT in the channel
       stepUpFresh = true;
-      const denied = await staff(on, "POST", REISSUE(made.id), outsiderManager);
-      const unknown = await staff(on, "POST", REISSUE(randomUUID()), outsiderManager);
+      const denied = await staff(on, "POST", reissue(made.id), outsiderManager);
+      const unknown = await staff(on, "POST", reissue(randomUUID()), outsiderManager);
       expect(denied.statusCode).toBe(404);
       expect(shape(denied.body)).toBe(shape(unknown.body));
       expect(denied.body).not.toContain("inviteToken");
@@ -1412,16 +1412,16 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
       const mgr = await newManager();
       await join(mgr, made.channel);
       stepUpFresh = true;
-      expect((await staff(off, "POST", REISSUE(made.id), mgr)).statusCode).toBe(404);
-      expect((await staff(on, "POST", REISSUE(made.id), clinical)).statusCode).toBe(403);
+      expect((await staff(off, "POST", reissue(made.id), mgr)).statusCode).toBe(404);
+      expect((await staff(on, "POST", reissue(made.id), clinical)).statusCode).toBe(403);
       stepUpFresh = false;
-      expect((await staff(on, "POST", REISSUE(made.id), mgr)).statusCode).toBe(403);
+      expect((await staff(on, "POST", reissue(made.id), mgr)).statusCode).toBe(403);
       stepUpFresh = true;
-      expect((await staff(on, "POST", REISSUE(randomUUID()), mgr)).statusCode).toBe(404);
+      expect((await staff(on, "POST", reissue(randomUUID()), mgr)).statusCode).toBe(404);
       expect((await staff(on, "DELETE", `${API}/${made.id}`, mgr)).statusCode).toBe(200);
-      expect((await staff(on, "POST", REISSUE(made.id), mgr)).statusCode).toBe(409);
+      expect((await staff(on, "POST", reissue(made.id), mgr)).statusCode).toBe(409);
       expect(
-        (await staff(outsiderServer(), "POST", REISSUE(made.id), outsider, undefined, ORG_B))
+        (await staff(outsiderServer(), "POST", reissue(made.id), outsider, undefined, ORG_B))
           .statusCode,
       ).toBe(404);
     });

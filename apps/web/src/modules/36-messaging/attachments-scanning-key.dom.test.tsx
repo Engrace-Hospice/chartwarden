@@ -38,13 +38,14 @@ const lastKey = () => vi.mocked(useScanningRefresh).mock.lastCall?.[0];
 describe("WP 1.5 scanning refresh key", () => {
   it("counts a scanning file on the latest page", async () => {
     mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.messages
+      GET(path) {
+        return path === STORE_PATHS.messages
           ? {
               data: { messages: [row("m-2", "scanning", "2026-10-10T09:00:00.000Z")] },
               error: undefined,
             }
-          : undefined,
+          : undefined;
+      },
     });
     await screen.findByText("Scanning…");
     expect(lastKey()).toBe(ATTACHMENT_ID);

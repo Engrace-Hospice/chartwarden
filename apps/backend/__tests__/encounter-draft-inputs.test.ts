@@ -672,12 +672,12 @@ describe("readDraftInputs: only the sources the template drafts from are read (S
     expect(inputs.medicationChanges).toEqual([]);
   });
 
-  const PREVIOUS = async () => new Date("2026-11-10T15:00:00.000Z");
+  const previous = async () => new Date("2026-11-10T15:00:00.000Z");
 
   it("an LPN's draft reads the care plan, the vitals and the medication changes, and no scale", async () => {
     const ports = fakePorts({
       carePlanAsOf: async () => carePlan(),
-      previousSignedVisitAt: PREVIOUS,
+      previousSignedVisitAt: previous,
     });
     await readDraftInputs(ports, LPN, viewer(), AS_OF);
     expect(ports.carePlanAsOf).toHaveBeenCalledTimes(1);
@@ -690,7 +690,7 @@ describe("readDraftInputs: only the sources the template drafts from are read (S
   it("an RN routine visit still reads every one of them", async () => {
     const ports = fakePorts({
       carePlanAsOf: async () => carePlan(),
-      previousSignedVisitAt: PREVIOUS,
+      previousSignedVisitAt: previous,
     });
     await readDraftInputs(ports, encounter(), viewer(), AS_OF);
     expect(ports.carePlanAsOf).toHaveBeenCalled();

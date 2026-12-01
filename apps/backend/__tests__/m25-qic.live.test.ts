@@ -110,7 +110,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     roles: ["billing_manager"],
     stepUpRecent: true,
   });
-  const A = () => actorOf(memberA);
+  const actorA = () => actorOf(memberA);
   const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const refused = async (p: Promise<unknown>) =>
     p.then(
@@ -188,7 +188,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
   });
   const citeNote = async (id: string) =>
     qic().setCitedEvidence(
-      A(),
+      actorA(),
       id,
       {
         items: [{ label: "Face-to-face note", documentId: docNote, notAvailableReason: null }],
@@ -200,16 +200,21 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
   /** A reconsideration submitted and acknowledged (state under_review), with the QIC receipt date recorded. */
   async function underReview(receivedDaysAgo: number | null): Promise<string> {
     const { id } = await seedAppeal();
-    await qic().setCitedEvidence(A(), id, { items: [], none: true }, await ver(id));
-    await write().submitAppeal(A(), id, submitFields(), await ver(id));
+    await qic().setCitedEvidence(actorA(), id, { items: [], none: true }, await ver(id));
+    await write().submitAppeal(actorA(), id, submitFields(), await ver(id));
     // Filed long ago, so a receipt date in the past is a legitimate one (the service refuses a receipt before filing).
     await admin.query(
       "UPDATE appeal_case SET submitted_at = now() - interval '200 days' WHERE id = $1",
       [id],
     );
-    await write().ackAppeal(A(), id, await ver(id));
+    await write().ackAppeal(actorA(), id, await ver(id));
     if (receivedDaysAgo !== null) {
-      await qic().recordQicClock(A(), id, { receivedOn: daysAgo(receivedDaysAgo) }, await ver(id));
+      await qic().recordQicClock(
+        actorA(),
+        id,
+        { receivedOn: daysAgo(receivedDaysAgo) },
+        await ver(id),
+      );
     }
     return id;
   }
@@ -359,7 +364,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("refuses a submit with no cited-evidence list (neither items nor the attestation), publishing nothing", async () => {
       const { id } = await seedAppeal();
       const before = await outboxCount();
-      const err = await refused(write().submitAppeal(A(), id, submitFields(), await ver(id)));
+      const err = await refused(write().submitAppeal(actorA(), id, submitFields(), await ver(id)));
       expect(err).toMatchObject({ code: "EVIDENCE_LIST_REQUIRED", statusCode: 422 });
       expect((await row(id)).state).toBe("draft");
       expect(await outboxCount()).toBe(before);
@@ -370,7 +375,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       await citeNote(id);
       const err = await refused(
         write().submitAppeal(
-          A(),
+          actorA(),
           id,
           submitFields({
             attachedDocumentIds: [docNote],
@@ -392,7 +397,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           write().submitAppeal(
-            A(),
+            actorA(),
             id,
             submitFields({ attachedDocumentIds: [docNotice] }),
             await ver(id),
@@ -402,7 +407,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           write().submitAppeal(
-            A(),
+            actorA(),
             id,
             submitFields({
               reconsideration: { redeterminationNoticeDocumentId: docNotice },
@@ -416,7 +421,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("lets an item go unenclosed only with a reason AND the acknowledged preclusion warning", async () => {
       const { id } = await seedAppeal();
       await qic().setCitedEvidence(
-        A(),
+        actorA(),
         id,
         {
           items: [
@@ -431,10 +436,10 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
         await ver(id),
       );
       expect(
-        await refused(write().submitAppeal(A(), id, submitFields(), await ver(id))),
+        await refused(write().submitAppeal(actorA(), id, submitFields(), await ver(id))),
       ).toMatchObject({ code: "PRECLUSION_ACK_REQUIRED", statusCode: 422 });
       await write().submitAppeal(
-        A(),
+        actorA(),
         id,
         submitFields({
           reconsideration: {
@@ -455,7 +460,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("publishes a valid typed packet carrying the request elements when the evidence is complete", async () => {
       const { id } = await seedAppeal();
       await citeNote(id);
-      await write().submitAppeal(A(), id, submitFields(), await ver(id));
+      await write().submitAppeal(actorA(), id, submitFields(), await ver(id));
       const [{ payload }] = await renderRequested(id);
       expect(appealPacketViolations(payload.payload)).toEqual([]);
       expect(payload.payload).toMatchObject({
@@ -474,7 +479,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       const { id } = await seedAppeal({ deadline: "2025-01-01T00:00:00Z" });
       const late = (over: Record<string, unknown> = {}) =>
         write().submitAppealLateGoodCause(
-          A(),
+          actorA(),
           id,
           {
             ...submitFields(),
@@ -485,12 +490,12 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
           1,
         );
       expect(await refused(late())).toMatchObject({ code: "EVIDENCE_LIST_REQUIRED" });
-      await qic().setCitedEvidence(A(), id, { items: [], none: true }, 1);
+      await qic().setCitedEvidence(actorA(), id, { items: [], none: true }, 1);
       const before = await outboxCount();
       expect(
         await refused(
           write().submitAppealLateGoodCause(
-            A(),
+            actorA(),
             id,
             {
               ...submitFields({ attachedDocumentIds: [docNote] }),
@@ -503,7 +508,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       ).toMatchObject({ code: "NOTICE_COPY_REQUIRED" });
       expect(await outboxCount()).toBe(before);
       await write().submitAppealLateGoodCause(
-        A(),
+        actorA(),
         id,
         {
           ...submitFields(),
@@ -518,7 +523,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("refuses an evidence list on a tier that is not a reconsideration", async () => {
       const { id } = await seedAppeal({ tier: "redetermination" });
       expect(
-        await refused(qic().setCitedEvidence(A(), id, { items: [], none: true }, 1)),
+        await refused(qic().setCitedEvidence(actorA(), id, { items: [], none: true }, 1)),
       ).toMatchObject({ code: "NOT_RECONSIDERATION", statusCode: 409 });
     });
   });
@@ -528,7 +533,9 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("refuses an evidence edit once submitted, in the service and in the trigger", async () => {
       const id = await underReview(null);
       expect(
-        await refused(qic().setCitedEvidence(A(), id, { items: [], none: true }, await ver(id))),
+        await refused(
+          qic().setCitedEvidence(actorA(), id, { items: [], none: true }, await ver(id)),
+        ),
       ).toMatchObject({ code: "EVIDENCE_FROZEN", statusCode: 409 });
       await expect(
         admin.query("UPDATE appeal_case SET cited_evidence_none = false WHERE id = $1", [id]),
@@ -561,7 +568,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
   describe("QIC decision clock", () => {
     it("computes nothing, and offers no escalation, without a recorded receipt date", async () => {
       const id = await underReview(null);
-      const view = await qic().getQic(A(), id);
+      const view = await qic().getQic(actorA(), id);
       expect(view).toMatchObject({
         kind: "reconsideration",
         state: "under_review",
@@ -572,7 +579,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           qic().requestEscalation(
-            A(),
+            actorA(),
             id,
             { channel: "fax", confirmationRef: "F-1", requestedAt: new Date().toISOString() },
             await ver(id),
@@ -584,26 +591,28 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("refuses a clock on a draft, a future receipt date, a bad extension, and an extension before a receipt date", async () => {
       const { id: draft } = await seedAppeal();
       expect(
-        await refused(qic().recordQicClock(A(), draft, { receivedOn: daysAgo(1) }, 1)),
+        await refused(qic().recordQicClock(actorA(), draft, { receivedOn: daysAgo(1) }, 1)),
       ).toMatchObject({ code: "INVALID_STATE", statusCode: 409 });
       const id = await underReview(null);
       expect(
-        await refused(qic().recordQicClock(A(), id, { receivedOn: daysAgo(-10) }, await ver(id))),
+        await refused(
+          qic().recordQicClock(actorA(), id, { receivedOn: daysAgo(-10) }, await ver(id)),
+        ),
       ).toMatchObject({ code: "DATE_IN_FUTURE", statusCode: 422 });
       expect(
-        await refused(qic().recordQicClock(A(), id, { extensionDays: 5 }, await ver(id))),
+        await refused(qic().recordQicClock(actorA(), id, { extensionDays: 5 }, await ver(id))),
       ).toMatchObject({ code: "QIC_RECEIPT_NOT_RECORDED" });
-      await qic().recordQicClock(A(), id, { receivedOn: daysAgo(10) }, await ver(id));
+      await qic().recordQicClock(actorA(), id, { receivedOn: daysAgo(10) }, await ver(id));
       expect(
-        await refused(qic().recordQicClock(A(), id, { extensionDays: 15 }, await ver(id))),
+        await refused(qic().recordQicClock(actorA(), id, { extensionDays: 15 }, await ver(id))),
       ).toMatchObject({ code: "EXTENSION_OUT_OF_RANGE", statusCode: 422 });
     });
 
     it("derives receipt + 60 + extensions, shows how, and appends extensions only", async () => {
       const id = await underReview(10);
-      await qic().recordQicClock(A(), id, { extensionDays: 14 }, await ver(id));
-      await qic().recordQicClock(A(), id, { extensionDays: 3 }, await ver(id));
-      const view = await qic().getQic(A(), id);
+      await qic().recordQicClock(actorA(), id, { extensionDays: 14 }, await ver(id));
+      await qic().recordQicClock(actorA(), id, { extensionDays: 3 }, await ver(id));
+      const view = await qic().getQic(actorA(), id);
       expect(view?.clock).toMatchObject({
         receivedOn: daysAgo(10),
         baseDays: 60,
@@ -624,7 +633,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
 
     it("a redetermination has no QIC surface", async () => {
       const { id } = await seedAppeal({ tier: "redetermination" });
-      expect(await qic().getQic(A(), id)).toMatchObject({ kind: "none", clock: null });
+      expect(await qic().getQic(actorA(), id)).toMatchObject({ kind: "none", clock: null });
     });
   });
 
@@ -640,10 +649,10 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("is refused before the QIC is late, then offered once the recorded date passes", async () => {
       const early = await underReview(10);
       expect(
-        await refused(qic().requestEscalation(A(), early, request(), await ver(early))),
+        await refused(qic().requestEscalation(actorA(), early, request(), await ver(early))),
       ).toMatchObject({ code: "QIC_NOT_YET_DUE", statusCode: 409 });
       const late = await underReview(70);
-      const view = await qic().getQic(A(), late);
+      const view = await qic().getQic(actorA(), late);
       expect(view).toMatchObject({ escalationEligible: true, escalationBlockedReason: null });
       expect(view?.clock).toMatchObject({ overdue: true });
       // 70 days after receipt is 10 days past the 60-day date; the exact count moves with the time of day
@@ -655,15 +664,15 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       const id = await underReview(70);
       const v = await ver(id);
       expect(
-        await refused(qic().requestEscalation(A(), id, request({ channel: "pigeon" }), v)),
+        await refused(qic().requestEscalation(actorA(), id, request({ channel: "pigeon" }), v)),
       ).toMatchObject({ code: "CHANNEL_INVALID", statusCode: 422 });
       expect(
-        await refused(qic().requestEscalation(A(), id, request({ confirmationRef: " " }), v)),
+        await refused(qic().requestEscalation(actorA(), id, request({ confirmationRef: " " }), v)),
       ).toMatchObject({ code: "PROOF_REQUIRED" });
       expect(
         await refused(
           qic().requestEscalation(
-            A(),
+            actorA(),
             id,
             request({ requestedAt: new Date(Date.now() + 864e5).toISOString() }),
             v,
@@ -675,15 +684,15 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("records the request once (state unchanged), freezes it and the clock, and refuses a stale version", async () => {
       const id = await underReview(70);
       const v = await ver(id);
-      await qic().requestEscalation(A(), id, request(), v);
+      await qic().requestEscalation(actorA(), id, request(), v);
       const after = await row(id);
       expect(after.state).toBe("under_review");
       expect(after.escalation_channel).toBe("fax");
       expect(
-        await refused(qic().requestEscalation(A(), id, request(), await ver(id))),
+        await refused(qic().requestEscalation(actorA(), id, request(), await ver(id))),
       ).toMatchObject({ code: "ALREADY_REQUESTED", statusCode: 409 });
       expect(
-        await refused(qic().recordQicClock(A(), id, { extensionDays: 1 }, await ver(id))),
+        await refused(qic().recordQicClock(actorA(), id, { extensionDays: 1 }, await ver(id))),
       ).toMatchObject({ code: "CLOCK_FROZEN", statusCode: 409 });
       await expect(
         admin.query("UPDATE appeal_case SET escalation_channel = 'mail' WHERE id = $1", [id]),
@@ -692,15 +701,15 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
         admin.query("UPDATE appeal_case SET qic_received_on = '2026-01-01' WHERE id = $1", [id]),
       ).rejects.toThrow(/M25_QIC_CLOCK_FROZEN/);
       expect(
-        await refused(qic().confirmEscalation(A(), id, { forwardedOn: daysAgo(0) }, v)),
+        await refused(qic().confirmEscalation(actorA(), id, { forwardedOn: daysAgo(0) }, v)),
       ).toMatchObject({ code: "STALE_VERSION", statusCode: 409 });
     });
 
     it("confirming moves the case to escalated and opens a linked ALJ case with no deadline alert", async () => {
       const id = await underReview(70);
-      await qic().requestEscalation(A(), id, request(), await ver(id));
+      await qic().requestEscalation(actorA(), id, request(), await ver(id));
       const result = await qic().confirmEscalation(
-        A(),
+        actorA(),
         id,
         { forwardedOn: daysAgo(0) },
         await ver(id),
@@ -733,13 +742,13 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
         ]),
       );
       // the QIC view now points forward, the ALJ view points back and says it has no filing deadline
-      expect(await qic().getQic(A(), id)).toMatchObject({
+      expect(await qic().getQic(actorA(), id)).toMatchObject({
         kind: "reconsideration",
         state: "escalated",
         nextAppealCaseId: result.nextAppealCaseId,
         escalationEligible: false,
       });
-      expect(await qic().getQic(A(), result.nextAppealCaseId)).toMatchObject({
+      expect(await qic().getQic(actorA(), result.nextAppealCaseId)).toMatchObject({
         kind: "escalated_alj",
         escalatedFromAppealCaseId: id,
       });
@@ -761,23 +770,27 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(alerts.alerts).toEqual([]);
       // once escalated the case only closes; a second confirmation is refused
       expect(
-        await refused(qic().confirmEscalation(A(), id, { forwardedOn: daysAgo(0) }, await ver(id))),
+        await refused(
+          qic().confirmEscalation(actorA(), id, { forwardedOn: daysAgo(0) }, await ver(id)),
+        ),
       ).toMatchObject({ code: "INVALID_TRANSITION", statusCode: 409 });
-      await write().closeAppeal(A(), id, await ver(id));
+      await write().closeAppeal(actorA(), id, await ver(id));
       expect((await row(id)).state).toBe("closed");
     });
 
     it("refuses to confirm before a request is recorded", async () => {
       const id = await underReview(70);
       expect(
-        await refused(qic().confirmEscalation(A(), id, { forwardedOn: daysAgo(0) }, await ver(id))),
+        await refused(
+          qic().confirmEscalation(actorA(), id, { forwardedOn: daysAgo(0) }, await ver(id)),
+        ),
       ).toMatchObject({ code: "ESCALATION_NOT_REQUESTED", statusCode: 409 });
     });
 
     it("lets the QIC's decision be recorded instead of escalating", async () => {
       const id = await underReview(70);
       await write().decideAppeal(
-        A(),
+        actorA(),
         id,
         {
           outcome: "favorable",
@@ -912,7 +925,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
     it("keeps the cited evidence and the escalation confirmation out of the audit trail", async () => {
       const { id } = await seedAppeal();
       await qic().setCitedEvidence(
-        A(),
+        actorA(),
         id,
         {
           items: [{ label: "UNIQUE-LABEL-9137", documentId: docNote, notAvailableReason: null }],
@@ -935,7 +948,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(audited.rows[0].n).toBeGreaterThan(0);
       const escalated = await underReview(70);
       await qic().requestEscalation(
-        A(),
+        actorA(),
         escalated,
         {
           channel: "mail",
@@ -956,7 +969,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       const overdue = await underReview(80);
       const requested = await underReview(80);
       await qic().requestEscalation(
-        A(),
+        actorA(),
         requested,
         { channel: "fax", confirmationRef: "FAX-9", requestedAt: new Date().toISOString() },
         await ver(requested),
@@ -991,14 +1004,16 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
 
     it("refuses a receipt date before the request was filed, and keeps the previous value in the event", async () => {
       const { id } = await seedAppeal();
-      await qic().setCitedEvidence(A(), id, { items: [], none: true }, await ver(id));
-      await write().submitAppeal(A(), id, submitFields(), await ver(id));
-      await write().ackAppeal(A(), id, await ver(id));
+      await qic().setCitedEvidence(actorA(), id, { items: [], none: true }, await ver(id));
+      await write().submitAppeal(actorA(), id, submitFields(), await ver(id));
+      await write().ackAppeal(actorA(), id, await ver(id));
       expect(
-        await refused(qic().recordQicClock(A(), id, { receivedOn: daysAgo(5) }, await ver(id))),
+        await refused(
+          qic().recordQicClock(actorA(), id, { receivedOn: daysAgo(5) }, await ver(id)),
+        ),
       ).toMatchObject({ code: "RECEIPT_BEFORE_FILING", statusCode: 422 });
-      await qic().recordQicClock(A(), id, { receivedOn: daysAgo(0) }, await ver(id));
-      await qic().recordQicClock(A(), id, { receivedOn: daysAgo(0) }, await ver(id));
+      await qic().recordQicClock(actorA(), id, { receivedOn: daysAgo(0) }, await ver(id));
+      await qic().recordQicClock(actorA(), id, { receivedOn: daysAgo(0) }, await ver(id));
       const payloads = (
         await admin.query(
           "SELECT event_payload FROM appeal_case_event WHERE appeal_case_id=$1 AND event_kind='qic_clock_recorded' ORDER BY occurred_at",
@@ -1014,14 +1029,14 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           qic().requestEscalation(
-            A(),
+            actorA(),
             id,
             fax({ requestedAt: new Date(Date.now() - 20 * 864e5).toISOString() }),
             await ver(id),
           ),
         ),
       ).toMatchObject({ code: "REQUESTED_BEFORE_DUE", statusCode: 422 });
-      await qic().requestEscalation(A(), id, fax(), await ver(id));
+      await qic().requestEscalation(actorA(), id, fax(), await ver(id));
     });
 
     it("refuses a Medicare-number-shaped string in evidence text and the confirmation reference", async () => {
@@ -1029,7 +1044,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           qic().setCitedEvidence(
-            A(),
+            actorA(),
             id,
             {
               items: [
@@ -1044,7 +1059,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           qic().setCitedEvidence(
-            A(),
+            actorA(),
             id,
             {
               items: [
@@ -1064,7 +1079,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
       expect(
         await refused(
           qic().requestEscalation(
-            A(),
+            actorA(),
             late,
             fax({ confirmationRef: "1EG4TE5MK73" }),
             await ver(late),
@@ -1075,11 +1090,11 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
 
     it("takes an extension only while the QIC is reviewing, in the service and in the trigger", async () => {
       const { id } = await seedAppeal();
-      await qic().setCitedEvidence(A(), id, { items: [], none: true }, await ver(id));
-      await write().submitAppeal(A(), id, submitFields(), await ver(id));
-      await qic().recordQicClock(A(), id, { receivedOn: daysAgo(0) }, await ver(id));
+      await qic().setCitedEvidence(actorA(), id, { items: [], none: true }, await ver(id));
+      await write().submitAppeal(actorA(), id, submitFields(), await ver(id));
+      await qic().recordQicClock(actorA(), id, { receivedOn: daysAgo(0) }, await ver(id));
       expect(
-        await refused(qic().recordQicClock(A(), id, { extensionDays: 3 }, await ver(id))),
+        await refused(qic().recordQicClock(actorA(), id, { extensionDays: 3 }, await ver(id))),
       ).toMatchObject({ code: "INVALID_STATE", statusCode: 409 });
       await expect(
         admin.query(
@@ -1091,7 +1106,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
 
     it("sets the forwarding date only by moving the case to escalated", async () => {
       const id = await underReview(70);
-      await qic().requestEscalation(A(), id, fax(), await ver(id));
+      await qic().requestEscalation(actorA(), id, fax(), await ver(id));
       await expect(
         admin.query("UPDATE appeal_case SET escalation_confirmed_on = CURRENT_DATE WHERE id = $1", [
           id,
@@ -1101,7 +1116,7 @@ describe.skipIf(!DB_URL)("M25 QIC reconsideration and escalation - LIVE Postgres
 
     it("confirm-escalation needs a fresh step-up over the wire", async () => {
       const id = await underReview(70);
-      await qic().requestEscalation(A(), id, fax(), await ver(id));
+      await qic().requestEscalation(actorA(), id, fax(), await ver(id));
       const send = (stepUp: boolean) =>
         app.inject({
           method: "POST",

@@ -283,7 +283,7 @@ describe("M36-T05 platform-default alert rule seed (§3.10)", () => {
     expect(rule).toBeDefined();
     expect(rule?.recipientResolver).toBe("role_set");
     expect(rule?.enabled).toBe(true);
-    expect((rule?.resolverArgs as { roleKeys: string[] }).roleKeys).toContain("org_admin");
+    expect((rule!.resolverArgs as { roleKeys: string[] }).roleKeys).toContain("org_admin");
   });
 
   it("has no duplicate event types and is valid out of the box", () => {

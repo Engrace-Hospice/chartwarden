@@ -211,7 +211,7 @@ describe.skipIf(!DB_URL)("M34 platform onboarding data, LIVE Postgres on the rea
     );
 
   /** The suite's default grants: explicit keys for the operator, none for a tenant admin. */
-  const useInMemoryPermissions = () =>
+  const useInMemoryPermissionsOf = () =>
     registerEffectivePermissionResolver(
       createInMemoryEffectivePermissionStore([
         {
@@ -359,7 +359,7 @@ describe.skipIf(!DB_URL)("M34 platform onboarding data, LIVE Postgres on the rea
     resetAuthorizationContract();
     resetRbacEngine();
     resetAbacRegistry();
-    useInMemoryPermissions();
+    useInMemoryPermissionsOf();
     const reg = createPredicateRegistry();
     reg.register("tenant_lifecycle_platform_ops", async (c) => c.roles.includes("platform_ops"));
     reg.register("step_up_recent", async (c) => c.attributes.stepUpRecent === true);
@@ -824,7 +824,7 @@ describe.skipIf(!DB_URL)("M34 platform onboarding data, LIVE Postgres on the rea
         expect(adminWrite.statusCode, adminWrite.body).toBe(403);
         expect(await q("SELECT 1 FROM provider_entity WHERE ccn='999100'")).toEqual([]);
       } finally {
-        useInMemoryPermissions();
+        useInMemoryPermissionsOf();
       }
     });
   });
@@ -1258,7 +1258,7 @@ describe.skipIf(!DB_URL)("M34 platform onboarding data, LIVE Postgres on the rea
       expect(after[0]?.actor_user_id).toBe(TENANT_ADMIN);
     } finally {
       await tenantServer.close();
-      useInMemoryPermissions();
+      useInMemoryPermissionsOf();
     }
   });
 

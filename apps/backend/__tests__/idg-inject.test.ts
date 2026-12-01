@@ -1065,7 +1065,7 @@ describe("M14-idg-inject — known limitation: server-generated sub-resource ids
 });
 
 describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from-roles, flagged coordinator attestation", () => {
-  const LIVE = (): IdgMeetingSeed[] => [
+  const live = (): IdgMeetingSeed[] => [
     {
       id: MEETING_LIVE,
       organizationId: ORG,
@@ -1089,7 +1089,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
     });
 
   it("a non-coordinator may check in ONLY themself, as a discipline their own roles confer", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const h = attendeeHeaders(ATT_RN, "rn");
     const ok = await post(app, h, { membershipId: ATT_RN, discipline: "rn_case_manager" });
     expect(ok.statusCode).toBe(201);
@@ -1104,7 +1104,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
 
   it("refuses a non-coordinator recording someone else (403 ATTENDANCE_SELF_ONLY), before any role lookup", async () => {
     const lookups: string[][] = [];
-    const { app } = makeServer(LIVE(), {
+    const { app } = makeServer(live(), {
       membershipRoles: {
         async roleKeysForMemberships(_o, ids) {
           lookups.push([...ids]);
@@ -1123,7 +1123,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("refuses a discipline the caller's roles do not confer (422 DISCIPLINE_NOT_HELD) and an unknown one (422 UNKNOWN_DISCIPLINE)", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const h = attendeeHeaders(ATT_RN, "rn");
     const notHeld = await post(app, h, { membershipId: ATT_RN, discipline: "chaplain" });
     expect(notHeld.statusCode).toBe(422);
@@ -1135,7 +1135,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("a non-coordinator cannot attest (403 ATTESTATION_REQUIRES_COORDINATOR)", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const res = await post(app, attendeeHeaders(ATT_RN, "rn"), {
       membershipId: ATT_RN,
       discipline: "chaplain",
@@ -1147,7 +1147,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("a coordinator records another member as a HELD discipline (validated), and refuses an unheld one without attestation", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const ok = await post(app, SUPER, { membershipId: MSW_MSHIP, discipline: "msw" });
     expect(ok.statusCode).toBe(201);
     expect(ok.json().disciplineAttested).toBe(false);
@@ -1159,7 +1159,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("a coordinator's explicit attestation of an unheld discipline is stored FLAGGED; a member unknown to the org is refused", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const attested = await post(app, SUPER, {
       membershipId: MSW_MSHIP,
       discipline: "chaplain",
@@ -1184,7 +1184,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("fails CLOSED (503) when another member's roles cannot be resolved — no port bound, or the port throws", async () => {
-    const throwing = makeServer(LIVE(), {
+    const throwing = makeServer(live(), {
       membershipRoles: {
         async roleKeysForMemberships() {
           throw new Error("m3 down");
@@ -1198,7 +1198,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("an admin attends as `administrator`, which never satisfies quorum", async () => {
-    const { app, backend } = makeServer(LIVE());
+    const { app, backend } = makeServer(live());
     const res = await post(app, attendeeHeaders(ATT_ADMIN, "org_admin"), {
       membershipId: ATT_ADMIN,
       discipline: "administrator",
@@ -1211,7 +1211,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("GET attendance-eligibility: a caller sees their own held disciplines; naming another member needs a coordinator", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const url = `/api/v1/idg/meetings/${MEETING_LIVE}/attendance-eligibility`;
     const own = await app.inject({
       method: "GET",
@@ -1248,7 +1248,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("grandfathered rows (no recorder, not attested) still count toward quorum exactly as before", async () => {
-    const { app, backend } = makeServer(LIVE());
+    const { app, backend } = makeServer(live());
     // The service-level write (what pre-0286 callers and seeds did) carries no recorder and no attestation flag.
     const legacy = await backend.recordAttendance(ORG, "coord_1", MEETING_LIVE, {
       membershipId: RN_MSHIP,

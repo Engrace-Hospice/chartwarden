@@ -33,7 +33,9 @@ const IDENTITY: ChartIdentity = {
 /** Renders the banner over a stub client whose GET answers by route pattern (unlisted routes: no data). */
 function renderBanner(identity: ChartIdentity, responses: Record<string, unknown>): void {
   const client = {
-    GET: async (path: string) => ({ data: responses[path], error: undefined }),
+    async GET(path: string) {
+      return { data: responses[path], error: undefined };
+    },
   } as unknown as ComponentProps<typeof ApiClientProvider>["client"];
   render(
     <ApiClientProvider client={client}>
@@ -127,10 +129,11 @@ describe("useChartIdentity", () => {
   it("paints the identity without waiting for coverage and allergies", async () => {
     const never = new Promise<never>(() => {});
     const client = {
-      GET: async (path: string) =>
-        path === "/api/v1/patients/{id}/payers" || path === "/api/v1/patients/{id}/allergies"
+      async GET(path: string) {
+        return path === "/api/v1/patients/{id}/payers" || path === "/api/v1/patients/{id}/allergies"
           ? never
-          : { data: path === "/api/v1/patients/{id}" ? IDENTITY.patient : {}, error: undefined },
+          : { data: path === "/api/v1/patients/{id}" ? IDENTITY.patient : {}, error: undefined };
+      },
     } as unknown as ComponentProps<typeof ApiClientProvider>["client"];
     render(
       <ApiClientProvider client={client}>

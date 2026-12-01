@@ -172,11 +172,13 @@ describe("volunteer compliance — a write in flight", () => {
 
   it("shows a refusal in the drawer, not the page, and leaves the form dismissable", async () => {
     renderScreen({
-      PATCH: async () => ({
-        data: undefined,
-        error: { error: { code: "CONFLICT", message: "The gate moved." } },
-        response: new Response(null, { status: 409 }),
-      }),
+      async PATCH() {
+        return {
+          data: undefined,
+          error: { error: { code: "CONFLICT", message: "The gate moved." } },
+          response: new Response(null, { status: 409 }),
+        };
+      },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
     const drawer = await screen.findByRole("complementary", { name: CORRECT });
@@ -189,7 +191,7 @@ describe("volunteer compliance — a write in flight", () => {
 
   it("a save that rejects on a network failure ends in the drawer, which can then be dismissed", async () => {
     renderScreen({
-      PATCH: async () => {
+      async PATCH() {
         throw new TypeError("network down");
       },
     });
@@ -209,7 +211,7 @@ describe("volunteer compliance — a write in flight", () => {
 
   it("a revoke that rejects on a network failure says so and can be retried", async () => {
     renderScreen({
-      POST: async () => {
+      async POST() {
         throw new TypeError("network down");
       },
     });
@@ -227,7 +229,11 @@ describe("volunteer compliance — a write in flight", () => {
 
   it("a failure that is not a lost connection does not claim the connection dropped", async () => {
     // An unreadable answer (not a rejection of the request itself): the screen's own failure, not the network's.
-    renderScreen({ PATCH: async () => undefined as never });
+    renderScreen({
+      async PATCH() {
+        return undefined as never;
+      },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
     const drawer = await screen.findByRole("complementary", { name: CORRECT });
     fireEvent.click(within(drawer).getByRole("button", { name: "Save gate" }));
@@ -240,7 +246,11 @@ describe("volunteer compliance — a write in flight", () => {
   });
 
   it("a revoke that fails for a reason other than a lost connection does not claim the connection dropped", async () => {
-    renderScreen({ POST: async () => undefined as never });
+    renderScreen({
+      async POST() {
+        return undefined as never;
+      },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "lapsed" } });

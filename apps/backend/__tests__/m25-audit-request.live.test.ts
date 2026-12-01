@@ -60,8 +60,8 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
         )) !== null,
     });
   const tier = () => buildDrizzleLaterTierService(fx.handle.db, { providerZones });
-  const A = () => fx.actor();
-  const B = () => fx.actor(ORG_B);
+  const actorA = () => fx.actor();
+  const b = () => fx.actor(ORG_B);
   const intake = (over: Record<string, unknown> = {}) => ({
     authorityKind: "upic",
     receivedOn: daysAgo(1),
@@ -111,7 +111,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
     registerAuditRequestRoutes(app, { auditRequestService: audit(), laterTierService: tier() });
     return app;
   }
-  const WRITE = (version?: number) => ({
+  const write = (version?: number) => ({
     "idempotency-key": randomUUID(),
     ...(version === undefined ? {} : { "if-match": String(version) }),
   });
@@ -144,10 +144,10 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
   describe("intake", () => {
     it("logs a request for many claims of one provider entity, with the authority as a label only", async () => {
       const created = await audit().createAuditRequest(
-        A(),
+        actorA(),
         intake({ claimIds: [fx.claim1, fx.claim1b, fx.claim1], scopeNote: "records for 2025 Q3" }),
       );
-      const detail = await audit().getAuditRequest(A(), created.id);
+      const detail = await audit().getAuditRequest(actorA(), created.id);
       expect(detail).toMatchObject({
         authorityKind: "upic",
         state: "received",
@@ -166,29 +166,32 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
 
     it("needs a name for 'other', real dates, and a letter not dated after receipt", async () => {
       expect(
-        (await fx.refused(audit().createAuditRequest(A(), intake({ authorityKind: "other" }))))
+        (await fx.refused(audit().createAuditRequest(actorA(), intake({ authorityKind: "other" }))))
           ?.code,
       ).toBe("AUDIT_AUTHORITY_NAME_REQUIRED");
       expect(
-        (await fx.refused(audit().createAuditRequest(A(), intake({ authorityKind: "cert" }))))
+        (await fx.refused(audit().createAuditRequest(actorA(), intake({ authorityKind: "cert" }))))
           ?.code,
       ).toBe("AUDIT_AUTHORITY_KIND_INVALID");
       expect(
-        (await fx.refused(audit().createAuditRequest(A(), intake({ receivedOn: daysAhead(2) }))))
-          ?.code,
+        (
+          await fx.refused(
+            audit().createAuditRequest(actorA(), intake({ receivedOn: daysAhead(2) })),
+          )
+        )?.code,
       ).toBe("AUDIT_RECEIVED_IN_FUTURE");
       expect(
         (
           await fx.refused(
             audit().createAuditRequest(
-              A(),
+              actorA(),
               intake({ requestDatedOn: daysAhead(0), receivedOn: daysAgo(3) }),
             ),
           )
         )?.code,
       ).toBe("AUDIT_DATED_AFTER_RECEIVED");
       const named = await audit().createAuditRequest(
-        A(),
+        actorA(),
         intake({ authorityKind: "other", authorityName: "State auditor" }),
       );
       expect(named.id).toBeTruthy();
@@ -196,7 +199,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
 
     it("refuses another tenant's claim, ADR and denial as absent, and a mix of provider entities", async () => {
       expect(
-        (await fx.refused(audit().createAuditRequest(A(), intake({ claimIds: [fx.claimB] }))))
+        (await fx.refused(audit().createAuditRequest(actorA(), intake({ claimIds: [fx.claimB] }))))
           ?.statusCode,
       ).toBe(404);
       const orgBAdr = (
@@ -208,18 +211,21 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
         )
       ).rows[0].id as string;
       expect(
-        (await fx.refused(audit().createAuditRequest(A(), intake({ adrCaseId: orgBAdr }))))
+        (await fx.refused(audit().createAuditRequest(actorA(), intake({ adrCaseId: orgBAdr }))))
           ?.statusCode,
       ).toBe(404);
       const orgBDenial = await fx.mkDenial(fx.claimB, fx.peB, ORG_B);
       expect(
-        (await fx.refused(audit().createAuditRequest(A(), intake({ denialCaseId: orgBDenial }))))
-          ?.statusCode,
+        (
+          await fx.refused(
+            audit().createAuditRequest(actorA(), intake({ denialCaseId: orgBDenial })),
+          )
+        )?.statusCode,
       ).toBe(404);
       expect(
         (
           await fx.refused(
-            audit().createAuditRequest(A(), intake({ claimIds: [fx.claim1, fx.claim2] })),
+            audit().createAuditRequest(actorA(), intake({ claimIds: [fx.claim1, fx.claim2] })),
           )
         )?.code,
       ).toBe("AUDIT_MIXED_PROVIDER_ENTITY");
@@ -239,28 +245,28 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
           [ORG, fx.pe1, fx.claim1],
         )
       ).rows[0].id as string;
-      const linked = await audit().createAuditRequest(A(), intake({ adrCaseId: ownAdr }));
-      expect((await audit().getAuditRequest(A(), linked.id))?.adrCaseId).toBe(ownAdr);
+      const linked = await audit().createAuditRequest(actorA(), intake({ adrCaseId: ownAdr }));
+      expect((await audit().getAuditRequest(actorA(), linked.id))?.adrCaseId).toBe(ownAdr);
     });
 
     it("takes a provider entity instead of claims, only when it exists in the org and the actor's scope", async () => {
-      const ok = await audit().createAuditRequest(A(), {
+      const ok = await audit().createAuditRequest(actorA(), {
         authorityKind: "rac",
         receivedOn: daysAgo(1),
         providerEntityId: fx.pe2,
       });
-      expect((await audit().getAuditRequest(A(), ok.id))?.claimCount).toBe(0);
+      expect((await audit().getAuditRequest(actorA(), ok.id))?.claimCount).toBe(0);
       expect(
         (
           await fx.refused(
-            audit().createAuditRequest(A(), { authorityKind: "rac", receivedOn: daysAgo(1) }),
+            audit().createAuditRequest(actorA(), { authorityKind: "rac", receivedOn: daysAgo(1) }),
           )
         )?.code,
       ).toBe("AUDIT_PROVIDER_ENTITY_REQUIRED");
       expect(
         (
           await fx.refused(
-            audit().createAuditRequest(A(), {
+            audit().createAuditRequest(actorA(), {
               authorityKind: "rac",
               receivedOn: daysAgo(1),
               providerEntityId: fx.peB,
@@ -273,7 +279,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
 
   describe("no clock, only a typed deadline", () => {
     it("alerts once after two days with no recorded deadline, and a typed deadline clears the state", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       expect(noDeadlineAlerts(await cron(), id)).toEqual([]);
       await fx.admin.query(
         "UPDATE audit_request SET created_at = now() - interval '3 days' WHERE id=$1",
@@ -286,7 +292,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
 
       const blank = await fx.refused(
         tier().createDeadline(
-          A(),
+          actorA(),
           { kind: "audit_request", id },
           { label: "Response due", dueOn: daysAhead(30), sourceNote: " " },
         ),
@@ -294,7 +300,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       expect(blank?.code).toBe("DEADLINE_SOURCE_NOTE_REQUIRED");
       const withDoc = await fx.refused(
         tier().createDeadline(
-          A(),
+          actorA(),
           { kind: "audit_request", id },
           {
             label: "Response due",
@@ -308,23 +314,29 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       // (this service has no source port bound, so it is refused rather than linked unchecked).
       expect(withDoc?.code).toBe("NOTICE_DOCUMENT_UNAVAILABLE");
       const d = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "audit_request", id },
         { label: "Response due", dueOn: daysAhead(30), sourceNote: "UPIC letter p1" },
       );
-      const detail = await audit().getAuditRequest(A(), id);
+      const detail = await audit().getAuditRequest(actorA(), id);
       expect(detail?.dueState).toBe("open");
       expect(detail?.nextDueAt).toBe(detail?.deadlines[0]?.dueAt);
       expect(detail?.events.map((e) => e.eventKind)).toContain("deadline_recorded");
       // satisfied -> no open deadline again
-      await tier().satisfyDeadline(A(), { kind: "audit_request", id }, d.id, undefined, d.version);
-      expect((await audit().getAuditRequest(A(), id))?.dueState).toBe("no_deadline_recorded");
+      await tier().satisfyDeadline(
+        actorA(),
+        { kind: "audit_request", id },
+        d.id,
+        undefined,
+        d.version,
+      );
+      expect((await audit().getAuditRequest(actorA(), id))?.dueState).toBe("no_deadline_recorded");
     });
 
     it("alerts a typed audit deadline at its boundary through the same recorded-deadline watch", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       const d = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "audit_request", id },
         { label: "Records due", dueOn: daysAhead(6), sourceNote: "letter" },
       );
@@ -340,33 +352,33 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
     });
 
     it("never alerts for a request that is over", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       await fx.admin.query(
         "UPDATE audit_request SET created_at = now() - interval '5 days' WHERE id=$1",
         [id],
       );
-      await audit().moveAuditRequest(A(), id, "withdrawn", 1);
+      await audit().moveAuditRequest(actorA(), id, "withdrawn", 1);
       expect(noDeadlineAlerts(await cron(), id)).toEqual([]);
     });
   });
 
   describe("state machine and freeze", () => {
     it("moves forward only, refuses a bare move to responded, and freezes a withdrawn request in the database", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       const v = () => fx.ver("audit_request", id);
       expect(
-        (await fx.refused(audit().moveAuditRequest(A(), id, "responded", await v())))?.code,
+        (await fx.refused(audit().moveAuditRequest(actorA(), id, "responded", await v())))?.code,
       ).toBe("INVALID_TRANSITION");
-      await audit().moveAuditRequest(A(), id, "in_assembly", await v());
+      await audit().moveAuditRequest(actorA(), id, "in_assembly", await v());
       // Milestone 7a-2: the move to review runs the sign-off packet rules (an empty packet cannot enter review);
       // the bare move to responded is covered in m25-audit-response.live.test.ts.
       expect(
-        (await fx.refused(audit().moveAuditRequest(A(), id, "in_review", await v())))?.code,
+        (await fx.refused(audit().moveAuditRequest(actorA(), id, "in_review", await v())))?.code,
       ).toBe("AUDIT_PACKET_EMPTY");
       expect(
-        (await fx.refused(audit().moveAuditRequest(A(), id, "in_review", 1)))?.code,
+        (await fx.refused(audit().moveAuditRequest(actorA(), id, "in_review", 1)))?.code,
       ).toBeTruthy();
-      await audit().moveAuditRequest(A(), id, "withdrawn", await v());
+      await audit().moveAuditRequest(actorA(), id, "withdrawn", await v());
       const row = (
         await fx.admin.query(
           "SELECT state, responded_at, closed_at FROM audit_request WHERE id=$1",
@@ -381,20 +393,21 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       );
       expect(msg).toMatch(/M25_AUDIT_FROZEN/);
       expect(
-        (await fx.refused(audit().addClaim(A(), id, { claimId: fx.claim1b }, await v())))?.code,
-      ).toBe("AUDIT_FROZEN");
-      expect((await fx.refused(audit().removeClaim(A(), id, fx.claim1, await v())))?.code).toBe(
-        "AUDIT_FROZEN",
-      );
-      expect(
-        (await fx.refused(audit().updateAuditRequest(A(), id, { scopeNote: "y" }, await v())))
+        (await fx.refused(audit().addClaim(actorA(), id, { claimId: fx.claim1b }, await v())))
           ?.code,
       ).toBe("AUDIT_FROZEN");
-      expect((await audit().getAuditRequest(A(), id))?.dueState).toBe("not_applicable");
+      expect(
+        (await fx.refused(audit().removeClaim(actorA(), id, fx.claim1, await v())))?.code,
+      ).toBe("AUDIT_FROZEN");
+      expect(
+        (await fx.refused(audit().updateAuditRequest(actorA(), id, { scopeNote: "y" }, await v())))
+          ?.code,
+      ).toBe("AUDIT_FROZEN");
+      expect((await audit().getAuditRequest(actorA(), id))?.dueState).toBe("not_applicable");
     });
 
     it("refuses an illegal edge even from a writer that skips the service", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       const msg = await fx.dbMessage(
         fx.asApp((tx) =>
           tx.execute(sql`UPDATE audit_request SET state='in_review' WHERE id=${id}`),
@@ -404,41 +417,42 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
     });
 
     it("an If-Match that is stale loses with a 409", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
-      await audit().updateAuditRequest(A(), id, { scopeNote: "one" }, 1);
+      const { id } = await audit().createAuditRequest(actorA(), intake());
+      await audit().updateAuditRequest(actorA(), id, { scopeNote: "one" }, 1);
       expect(
-        (await fx.refused(audit().updateAuditRequest(A(), id, { scopeNote: "two" }, 1)))?.code,
+        (await fx.refused(audit().updateAuditRequest(actorA(), id, { scopeNote: "two" }, 1)))?.code,
       ).toBe("STALE_VERSION");
     });
   });
 
   describe("claims", () => {
     it("adds, soft-removes and re-adds a claim, once at a time, of the same provider entity", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       const v = () => fx.ver("audit_request", id);
       await audit().addClaim(
-        A(),
+        actorA(),
         id,
         { claimId: fx.claim1b, dateOfServiceNote: "March" },
         await v(),
       );
       expect(
-        (await fx.refused(audit().addClaim(A(), id, { claimId: fx.claim1b }, await v())))?.code,
+        (await fx.refused(audit().addClaim(actorA(), id, { claimId: fx.claim1b }, await v())))
+          ?.code,
       ).toBe("AUDIT_CLAIM_EXISTS");
       expect(
-        (await fx.refused(audit().addClaim(A(), id, { claimId: fx.claim2 }, await v())))?.code,
+        (await fx.refused(audit().addClaim(actorA(), id, { claimId: fx.claim2 }, await v())))?.code,
       ).toBe("AUDIT_MIXED_PROVIDER_ENTITY");
       expect(
-        (await fx.refused(audit().addClaim(A(), id, { claimId: fx.claimB }, await v())))
+        (await fx.refused(audit().addClaim(actorA(), id, { claimId: fx.claimB }, await v())))
           ?.statusCode,
       ).toBe(404);
-      await audit().removeClaim(A(), id, fx.claim1b, await v());
+      await audit().removeClaim(actorA(), id, fx.claim1b, await v());
       expect(
-        (await fx.refused(audit().removeClaim(A(), id, fx.claim1b, await v())))?.statusCode,
+        (await fx.refused(audit().removeClaim(actorA(), id, fx.claim1b, await v())))?.statusCode,
       ).toBe(404);
-      expect((await audit().getAuditRequest(A(), id))?.claimCount).toBe(1);
-      await audit().addClaim(A(), id, { claimId: fx.claim1b }, await v());
-      expect((await audit().getAuditRequest(A(), id))?.claimCount).toBe(2);
+      expect((await audit().getAuditRequest(actorA(), id))?.claimCount).toBe(1);
+      await audit().addClaim(actorA(), id, { claimId: fx.claim1b }, await v());
+      expect((await audit().getAuditRequest(actorA(), id))?.claimCount).toBe(2);
       const rows = await fx.admin.query(
         "SELECT removed_at FROM audit_request_claim WHERE audit_request_id=$1 AND claim_id=$2 ORDER BY created_at",
         [id, fx.claim1b],
@@ -449,24 +463,24 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
     });
 
     it("detects concurrent claim-set edits: each edit bumps the version and a stale If-Match loses", async () => {
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       const v1 = await fx.ver("audit_request", id);
-      const added = await audit().addClaim(A(), id, { claimId: fx.claim1b }, v1);
+      const added = await audit().addClaim(actorA(), id, { claimId: fx.claim1b }, v1);
       expect(added.version).toBe(v1 + 1);
-      expect((await fx.refused(audit().removeClaim(A(), id, fx.claim1b, v1)))?.code).toBe(
+      expect((await fx.refused(audit().removeClaim(actorA(), id, fx.claim1b, v1)))?.code).toBe(
         "STALE_VERSION",
       );
       // the refused edit changed nothing: the claim is still on the request
-      expect((await audit().getAuditRequest(A(), id))?.claimCount).toBe(2);
+      expect((await audit().getAuditRequest(actorA(), id))?.claimCount).toBe(2);
     });
 
     it("names a patient for the read audit only when the request covers exactly one claim", async () => {
-      const one = await audit().createAuditRequest(A(), intake());
+      const one = await audit().createAuditRequest(actorA(), intake());
       const many = await audit().createAuditRequest(
-        A(),
+        actorA(),
         intake({ claimIds: [fx.claim1, fx.claim1b] }),
       );
-      const none = await audit().createAuditRequest(A(), {
+      const none = await audit().createAuditRequest(actorA(), {
         authorityKind: "rac",
         receivedOn: daysAgo(1),
         providerEntityId: fx.pe1,
@@ -474,17 +488,17 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       const patientOf = (
         await fx.admin.query("SELECT patient_id FROM claim WHERE id=$1", [fx.claim1])
       ).rows[0].patient_id as string;
-      expect((await audit().getAuditRequest(A(), one.id))?.patientId).toBe(patientOf);
-      expect((await audit().getAuditRequest(A(), many.id))?.patientId).toBeNull();
-      expect((await audit().getAuditRequest(A(), none.id))?.patientId).toBeNull();
+      expect((await audit().getAuditRequest(actorA(), one.id))?.patientId).toBe(patientOf);
+      expect((await audit().getAuditRequest(actorA(), many.id))?.patientId).toBeNull();
+      expect((await audit().getAuditRequest(actorA(), none.id))?.patientId).toBeNull();
     });
 
     it("takes no claim from a finished request (database guard), nor a cross-tenant parent", async () => {
       const { id } = await audit().createAuditRequest(
-        A(),
+        actorA(),
         intake({ claimIds: [], providerEntityId: fx.pe1 }),
       );
-      await audit().moveAuditRequest(A(), id, "withdrawn", 1);
+      await audit().moveAuditRequest(actorA(), id, "withdrawn", 1);
       const frozen = await fx.dbMessage(
         fx.asApp((tx) =>
           tx.execute(
@@ -509,14 +523,14 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
   describe("tenancy and the audit trail", () => {
     it("hides a request from another tenant and from an actor outside its provider entity", async () => {
       const { id } = await audit().createAuditRequest(
-        A(),
+        actorA(),
         intake({ scopeNote: "SECRET-SCOPE-NOTE", requestReference: "SECRET-REQ-REF" }),
       );
-      expect(await audit().getAuditRequest(B(), id)).toBeNull();
-      expect((await audit().listAuditRequests(B(), {}, 50)).items).toEqual([]);
+      expect(await audit().getAuditRequest(b(), id)).toBeNull();
+      expect((await audit().listAuditRequests(b(), {}, 50)).items).toEqual([]);
       expect(await audit().getAuditRequest(fx.actor(ORG, [fx.pe2]), id)).toBeNull();
       expect(
-        (await fx.refused(tier().listDeadlines(B(), { kind: "audit_request", id })))?.statusCode,
+        (await fx.refused(tier().listDeadlines(b(), { kind: "audit_request", id })))?.statusCode,
       ).toBe(404);
       for (const table of NEW_TABLES) {
         const rows = await fx.asApp((tx) => tx.execute(sql.raw(`SELECT id FROM ${table}`)), ORG_B);
@@ -548,7 +562,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
   describe("routes", () => {
     it("gates reads on audit_request.read and writes on audit_request.manage, and audits the reads", async () => {
       const reader = makeApp(["audit_request.read"]);
-      const { id } = await audit().createAuditRequest(A(), intake());
+      const { id } = await audit().createAuditRequest(actorA(), intake());
       await fx.admin.query(
         "DELETE FROM audit_event WHERE organization_id=$1 AND event_type LIKE 'audit_request.%viewed'",
         [ORG],
@@ -562,7 +576,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       const denied = await reader.inject({
         method: "POST",
         url: "/api/v1/audit-requests",
-        headers: WRITE(),
+        headers: write(),
         payload: { authorityKind: "rac", receivedOn: daysAgo(1), providerEntityId: fx.pe1 },
       });
       expect(denied.statusCode).toBe(403);
@@ -597,7 +611,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       const bad = await app.inject({
         method: "POST",
         url: "/api/v1/audit-requests",
-        headers: WRITE(),
+        headers: write(),
         payload: { authorityKind: "nope", receivedOn: daysAgo(1) },
       });
       expect(bad.statusCode).toBe(422);
@@ -610,7 +624,7 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       const created = await app.inject({
         method: "POST",
         url: "/api/v1/audit-requests",
-        headers: WRITE(),
+        headers: write(),
         payload: { authorityKind: "smrc", receivedOn: daysAgo(1), claimIds: [fx.claim1] },
       });
       expect(created.statusCode).toBe(201);
@@ -618,41 +632,41 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       const noMatch = await app.inject({
         method: "PATCH",
         url: `/api/v1/audit-requests/${id}`,
-        headers: WRITE(),
+        headers: write(),
         payload: { scopeNote: "x" },
       });
       expect(noMatch.statusCode).toBe(428);
       const patched = await app.inject({
         method: "PATCH",
         url: `/api/v1/audit-requests/${id}`,
-        headers: WRITE(version),
+        headers: write(version),
         payload: { scopeNote: "x" },
       });
       expect(patched.statusCode).toBe(200);
       const addClaim = await app.inject({
         method: "POST",
         url: `/api/v1/audit-requests/${id}/claims`,
-        headers: WRITE(await fx.ver("audit_request", id)),
+        headers: write(await fx.ver("audit_request", id)),
         payload: { claimId: fx.claim1b },
       });
       expect(addClaim.statusCode).toBe(201);
       const delClaim = await app.inject({
         method: "DELETE",
         url: `/api/v1/audit-requests/${id}/claims/${fx.claim1b}`,
-        headers: WRITE(await fx.ver("audit_request", id)),
+        headers: write(await fx.ver("audit_request", id)),
       });
       expect(delClaim.statusCode).toBe(200);
       const noNote = await app.inject({
         method: "POST",
         url: `/api/v1/audit-requests/${id}/recorded-deadlines`,
-        headers: WRITE(),
+        headers: write(),
         payload: { label: "Due", dueOn: daysAhead(20) },
       });
       expect(noNote.statusCode).toBe(422);
       const dl = await app.inject({
         method: "POST",
         url: `/api/v1/audit-requests/${id}/recorded-deadlines`,
-        headers: WRITE(),
+        headers: write(),
         payload: { label: "Due", dueOn: daysAhead(20), sourceNote: "letter p1" },
       });
       expect(dl.statusCode).toBe(201);
@@ -664,14 +678,14 @@ describe.skipIf(!DB_URL)("M25 audit requests (milestone 7a-1) - LIVE Postgres", 
       const move = await app.inject({
         method: "POST",
         url: `/api/v1/audit-requests/${id}/state`,
-        headers: WRITE(await fx.ver("audit_request", id)),
+        headers: write(await fx.ver("audit_request", id)),
         payload: { to: "in_assembly" },
       });
       expect(move.statusCode).toBe(200);
       const stale = await app.inject({
         method: "POST",
         url: `/api/v1/audit-requests/${id}/state`,
-        headers: WRITE(1),
+        headers: write(1),
         payload: { to: "withdrawn" },
       });
       expect(stale.statusCode).toBe(409);

@@ -419,8 +419,8 @@ describe.skipIf(!DB_URL)("crypto labels (release 3: legacy labels removed) - LIV
 
   describe("M24 trading-partner credential", () => {
     it("a credential with a legacy column is unreadable; a fully chartwarden one is current", async () => {
-      const C = (s: string) => currentOracle.credential(M24_KEK, ORG_A, s);
-      const L = (s: string) => legacyOracle.credential(M24_KEK, ORG_A, s);
+      const c = (s: string) => currentOracle.credential(M24_KEK, ORG_A, s);
+      const l = (s: string) => legacyOracle.credential(M24_KEK, ORG_A, s);
       const insert = (i: number, state: string, cols: [string | null, string | null]) =>
         admin.query(
           `INSERT INTO state_medicaid_trading_partner_credential (organization_id, provider_entity_id, service_state, channel,
@@ -429,8 +429,8 @@ describe.skipIf(!DB_URL)("crypto labels (release 3: legacy labels removed) - LIV
            VALUES ($1,$2,$3,'direct_mmis','TP','cid',$4,$5, now() - interval '1 day', $6, $6)`,
           [ORG_A, pe[ORG_A]?.[i], state, cols[0], cols[1], randomUUID()],
         );
-      await insert(0, "OR", [C("client-secret"), C("sftp-key")]);
-      await insert(1, "WA", [C("client-secret"), L("sftp-key")]);
+      await insert(0, "OR", [c("client-secret"), c("sftp-key")]);
+      await insert(1, "WA", [c("client-secret"), l("sftp-key")]);
       const r = await report(["m24"]);
       expect(totalOf(r, "m24")).toMatchObject({ scanned: 2, current: 1, unreadable: 1 });
     });

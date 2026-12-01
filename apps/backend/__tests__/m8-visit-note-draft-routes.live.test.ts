@@ -3684,7 +3684,7 @@ describe.skipIf(!DB_URL)(
             expect(await amendmentRowsOf(f)).toEqual([]);
           });
 
-          const NO_GOALS = () =>
+          const noGoals = () =>
             liveSeams({
               carePlanAsOf: async (patientId) =>
                 carePlan({ patientId: patientId as never, goals: [], interventions: [] }),
@@ -3695,7 +3695,7 @@ describe.skipIf(!DB_URL)(
             currentSeams = goalSeams(GOAL_V2);
             const id = await openOnly(f, ["plan"]);
             await putResolution(f, id, "plan", "confirmed");
-            currentSeams = NO_GOALS();
+            currentSeams = noGoals();
             const res = await finalizeOver(f, id);
             expect(res.statusCode, res.body).toBe(422);
             const error = remediationOf(res);

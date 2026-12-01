@@ -1679,7 +1679,7 @@ describe("M31 route smoke — fixed findings", () => {
     expect(put.statusCode).toBe(200);
     expect(put.json()).toMatchObject({ status: "staged", byteSize: bytes.byteLength });
     const staged = provisioningCalls.find((c) => c.op === "uploads.stage");
-    expect((staged?.input as { bytes: Buffer }).bytes.equals(bytes)).toBe(true);
+    expect((staged!.input as { bytes: Buffer }).bytes.equals(bytes)).toBe(true);
 
     const done = await app.inject({
       method: "POST",

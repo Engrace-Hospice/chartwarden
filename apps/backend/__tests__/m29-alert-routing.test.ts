@@ -45,7 +45,7 @@ describe("F-188 — every outbound alert kind has a seeded platform-default rule
   it("a failed transmission reaches the operator (org_admin) AND the M11 owners; a BAA lapse reaches compliance, backstopped by org_admin (spec §5.3)", () => {
     const keys = (kind: string) =>
       (
-        PLATFORM_DEFAULT_ALERT_RULES.find((r) => r.eventType === kind)?.resolverArgs as {
+        PLATFORM_DEFAULT_ALERT_RULES.find((r) => r.eventType === kind)!.resolverArgs as {
           roleKeys: string[];
         }
       ).roleKeys;

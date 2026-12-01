@@ -335,7 +335,7 @@ describe.skipIf(!DB_URL)("M23 MAC credential cipher — LIVE Postgres", () => {
     ).toBe(1);
     expect(settleFailures).toHaveLength(1);
     expect(settleFailures[0]?.organizationId).toBe(ORG);
-    expect((settleFailures[0]?.cause as Error).message).toBe("synthetic settle failure");
+    expect((settleFailures[0]!.cause as Error).message).toBe("synthetic settle failure");
   });
 
   it("409s when an update names a different MAC jurisdiction than the stored credential", async () => {

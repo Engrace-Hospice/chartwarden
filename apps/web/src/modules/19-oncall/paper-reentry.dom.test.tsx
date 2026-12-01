@@ -227,7 +227,7 @@ describe("paper re-entry worklist — re-enter a call", () => {
     // The anchor is gone, so the blank form is fileable and files nothing from window A's draft.
     fireEvent.click(fileButton(drawerB));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    const body = (post.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const body = (post.mock.calls[0]![1] as { body: Record<string, unknown> }).body;
     expect(body).toMatchObject({ worklistId: "w2", callerKind: "caregiver" });
     expect(body).not.toHaveProperty("patientId");
     expect(body).not.toHaveProperty("admissionId");

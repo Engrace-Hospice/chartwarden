@@ -292,10 +292,10 @@ describe.skipIf(!DB_URL)(
 
         // the vendor was asked for THIS vendor-side patient id, with the 12-month window.
         const pullCall = vendor.calls.find((c) => c.method === "pullMedicationHistory");
-        expect((pullCall?.payload as { dosespotPatientId: string }).dosespotPatientId).toBe(
+        expect((pullCall!.payload as { dosespotPatientId: string }).dosespotPatientId).toBe(
           "ds-patient-777",
         );
-        expect((pullCall?.payload as { sinceDate?: string }).sinceDate).toMatch(
+        expect((pullCall!.payload as { sinceDate?: string }).sinceDate).toMatch(
           /^\d{4}-\d{2}-\d{2}$/,
         );
 

@@ -64,8 +64,8 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
       onAssistantError: (e) => void assistErrors.push(e),
       ...(assist ? { assist } : {}),
     });
-  const A = () => fx.actor();
-  const B = () => fx.actor(ORG_B);
+  const a = () => fx.actor();
+  const b = () => fx.actor(ORG_B);
 
   const fakeAssist = (findings: unknown): AdrReadinessAssistPort => ({
     review: async () => ({
@@ -137,7 +137,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
     registerAdrReadinessRoutes(app, { adrReadinessService: svc() });
     return app;
   }
-  const WRITE = () => ({ "idempotency-key": randomUUID() });
+  const write = () => ({ "idempotency-key": randomUUID() });
 
   beforeAll(async () => {
     fx = await setupM7Fixture(DB_URL as string, "m25-rd");
@@ -178,7 +178,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
   describe("the deterministic baseline (no model)", () => {
     it("shows every checklist key as a gap on an empty packet, with no review", async () => {
       const adr = await mkAdr();
-      const view = await svc().getAdrReadiness(A(), adr);
+      const view = await svc().getAdrReadiness(a(), adr);
       expect(view.review).toBeNull();
       expect(view.gaps.keys.map((k) => k.checklistKey)).toEqual([...ADR_CHECKLIST_KEYS]);
       expect(view.gaps.keys.every((k) => k.isGap)).toBe(true);
@@ -192,7 +192,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
         `UPDATE adr_case SET checklist = '{"election_statement":"ready","visit_notes":"not_applicable"}' WHERE id=$1`,
         [adr],
       );
-      const view = await svc().getAdrReadiness(A(), adr);
+      const view = await svc().getAdrReadiness(a(), adr);
       const byKey = Object.fromEntries(view.gaps.keys.map((k) => [k.checklistKey, k]));
       expect(byKey.plan_of_care).toMatchObject({
         status: "documents_attached",
@@ -210,13 +210,13 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
       const adr = await mkAdr();
       await attach(adr, "plan_of_care");
       const before = await humanRecord(adr);
-      const result = await svc().requestAdrReadiness(A(), adr);
+      const result = await svc().requestAdrReadiness(a(), adr);
       expect(result).toMatchObject({
         status: "unavailable",
         source: "deterministic",
         findingCount: 0,
       });
-      const view = await svc().getAdrReadiness(A(), adr);
+      const view = await svc().getAdrReadiness(a(), adr);
       expect(view.review).toMatchObject({
         status: "unavailable",
         source: "deterministic",
@@ -230,7 +230,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
 
     it("emits requested and unavailable events carrying ids only", async () => {
       const adr = await mkAdr();
-      await svc().requestAdrReadiness(A(), adr);
+      await svc().requestAdrReadiness(a(), adr);
       const rows = (
         await fx.admin.query(
           "SELECT event_type, payload FROM outbox_event WHERE aggregate_id=$1 AND event_type LIKE 'm25.adr_readiness.%' ORDER BY event_type",
@@ -280,9 +280,9 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
           },
           { checklistKey: "invented_item", status: "cannot_tell", citedDocumentIds: [], note: "n" },
         ]),
-      ).requestAdrReadiness(A(), adr);
+      ).requestAdrReadiness(a(), adr);
       expect(result).toMatchObject({ status: "ready", source: "ai", findingCount: 2 });
-      const view = await svc().getAdrReadiness(A(), adr);
+      const view = await svc().getAdrReadiness(a(), adr);
       expect(view.review).toMatchObject({
         status: "ready",
         source: "ai",
@@ -342,7 +342,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
 
     it("treats a malformed answer as a failed review and a throwing assistant as a failed review, not an error", async () => {
       const adr = await mkAdr();
-      const malformed = await svc(fakeAssist("not a list")).requestAdrReadiness(A(), adr);
+      const malformed = await svc(fakeAssist("not a list")).requestAdrReadiness(a(), adr);
       expect(malformed).toMatchObject({ status: "failed", source: "ai", findingCount: 0 });
       expect(
         (
@@ -357,7 +357,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
           throw new Error("boom");
         },
       };
-      const thrown = await svc(thrower).requestAdrReadiness(A(), adr);
+      const thrown = await svc(thrower).requestAdrReadiness(a(), adr);
       expect(thrown).toMatchObject({ status: "failed", source: "deterministic", findingCount: 0 });
       const reason = (
         await fx.admin.query("SELECT unavailable_reason FROM adr_readiness_review WHERE id=$1", [
@@ -389,7 +389,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
             note: "n",
           },
         ]),
-      ).requestAdrReadiness(A(), adr);
+      ).requestAdrReadiness(a(), adr);
       expect(out).toMatchObject({ status: "ready", findingCount: 0 });
     });
 
@@ -404,8 +404,8 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
             note: " a\u202Eb\nc ",
           },
         ]),
-      ).requestAdrReadiness(A(), adr);
-      expect((await svc().getAdrReadiness(A(), adr)).review?.findings[0]?.note).toBe("a b c");
+      ).requestAdrReadiness(a(), adr);
+      expect((await svc().getAdrReadiness(a(), adr)).review?.findings[0]?.note).toBe("a b c");
     });
 
     it("makes a disposition final, names who recorded it, and refuses one on a stale review", async () => {
@@ -416,25 +416,25 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
         note: "n",
       };
       const adr = await mkAdr();
-      await svc(fakeAssist([gap])).requestAdrReadiness(A(), adr);
-      const finding = (await svc().getAdrReadiness(A(), adr)).review?.findings[0]?.id as string;
-      await svc().disposeReadinessFinding(A(), adr, finding, "acknowledged");
+      await svc(fakeAssist([gap])).requestAdrReadiness(a(), adr);
+      const finding = (await svc().getAdrReadiness(a(), adr)).review?.findings[0]?.id as string;
+      await svc().disposeReadinessFinding(a(), adr, finding, "acknowledged");
       expect(
-        await fx.refused(svc().disposeReadinessFinding(A(), adr, finding, "dismissed")),
+        await fx.refused(svc().disposeReadinessFinding(a(), adr, finding, "dismissed")),
       ).toMatchObject({
         code: "READINESS_ALREADY_DISPOSED",
         statusCode: 409,
       });
-      expect((await svc().getAdrReadiness(A(), adr)).review?.findings[0]).toMatchObject({
+      expect((await svc().getAdrReadiness(a(), adr)).review?.findings[0]).toMatchObject({
         disposition: "acknowledged",
         disposedByMembershipId: fx.memberA,
       });
       const adr2 = await mkAdr();
-      await svc(fakeAssist([gap])).requestAdrReadiness(A(), adr2);
-      const f2 = (await svc().getAdrReadiness(A(), adr2)).review?.findings[0]?.id as string;
+      await svc(fakeAssist([gap])).requestAdrReadiness(a(), adr2);
+      const f2 = (await svc().getAdrReadiness(a(), adr2)).review?.findings[0]?.id as string;
       await fx.admin.query("UPDATE adr_case SET version = version + 1 WHERE id=$1", [adr2]);
       expect(
-        await fx.refused(svc().disposeReadinessFinding(A(), adr2, f2, "dismissed")),
+        await fx.refused(svc().disposeReadinessFinding(a(), adr2, f2, "dismissed")),
       ).toMatchObject({
         code: "READINESS_REVIEW_STALE",
         statusCode: 409,
@@ -453,19 +453,19 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
             note: "n",
           },
         ]),
-      ).requestAdrReadiness(A(), adr);
-      const fresh = await svc().getAdrReadiness(A(), adr);
+      ).requestAdrReadiness(a(), adr);
+      const fresh = await svc().getAdrReadiness(a(), adr);
       expect(fresh.review?.stale).toBe(false);
       const finding = fresh.review?.findings[0];
       const before = await humanRecord(adr);
-      const out = await svc().disposeReadinessFinding(A(), adr, finding?.id as string, "disputed");
+      const out = await svc().disposeReadinessFinding(a(), adr, finding?.id as string, "disputed");
       expect(out).toEqual({ id: finding?.id, disposition: "disputed" });
       expect(await humanRecord(adr)).toBe(before);
-      const after = await svc().getAdrReadiness(A(), adr);
+      const after = await svc().getAdrReadiness(a(), adr);
       expect(after.review?.findings[0]).toMatchObject({ disposition: "disputed" });
       expect(after.review?.allDisposed).toBe(true);
       await fx.admin.query("UPDATE adr_case SET version = version + 1 WHERE id=$1", [adr]);
-      expect((await svc().getAdrReadiness(A(), adr)).review?.stale).toBe(true);
+      expect((await svc().getAdrReadiness(a(), adr)).review?.stale).toBe(true);
       const disposedEvent = await fx.admin.query(
         "SELECT payload FROM outbox_event WHERE aggregate_id=$1 AND event_type='m25.adr_readiness.finding_disposed'",
         [adr],
@@ -480,17 +480,17 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
   describe("rules around the request", () => {
     it("rate-limits a second request on the same case within the interval, then allows it", async () => {
       const adr = await mkAdr();
-      await svc().requestAdrReadiness(A(), adr);
-      const limited = await fx.refused(svc().requestAdrReadiness(A(), adr));
+      await svc().requestAdrReadiness(a(), adr);
+      const limited = await fx.refused(svc().requestAdrReadiness(a(), adr));
       expect(limited).toMatchObject({ code: "READINESS_RATE_LIMITED", statusCode: 429 });
       await ageReviews();
-      expect((await svc().requestAdrReadiness(A(), adr)).status).toBe("unavailable");
+      expect((await svc().requestAdrReadiness(a(), adr)).status).toBe("unavailable");
     });
 
     it("lets only one of several concurrent requests through (advisory lock + re-check)", async () => {
       const adr = await mkAdr();
       const results = await Promise.all(
-        [1, 2, 3].map(() => fx.refused(svc().requestAdrReadiness(A(), adr))),
+        [1, 2, 3].map(() => fx.refused(svc().requestAdrReadiness(a(), adr))),
       );
       expect(results.filter((r) => r === null)).toHaveLength(1);
       expect(results.filter((r) => r?.code === "READINESS_RATE_LIMITED")).toHaveLength(2);
@@ -506,14 +506,14 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
     it("refuses a review on a case that is not in assembly or review, and reads as absent for an unknown case", async () => {
       for (const state of ["received", "submitted", "withdrawn", "denied_no_response"]) {
         const adr = await mkAdr(state);
-        expect((await fx.refused(svc().requestAdrReadiness(A(), adr)))?.code, state).toBe(
+        expect((await fx.refused(svc().requestAdrReadiness(a(), adr)))?.code, state).toBe(
           "ADR_WRONG_STATE",
         );
-        expect((await svc().getAdrReadiness(A(), adr)).gaps.keys).toHaveLength(
+        expect((await svc().getAdrReadiness(a(), adr)).gaps.keys).toHaveLength(
           ADR_CHECKLIST_KEYS.length,
         ); // reads stay open
       }
-      expect((await fx.refused(svc().getAdrReadiness(A(), randomUUID())))?.statusCode).toBe(404);
+      expect((await fx.refused(svc().getAdrReadiness(a(), randomUUID())))?.statusCode).toBe(404);
     });
 
     it("reads an out-of-scope provider entity's case as absent, and another tenant's case as absent", async () => {
@@ -524,8 +524,8 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
       expect(
         (await fx.refused(svc().requestAdrReadiness(fx.actor(ORG, [fx.pe2]), adr)))?.statusCode,
       ).toBe(404);
-      expect((await fx.refused(svc().getAdrReadiness(B(), adr)))?.statusCode).toBe(404);
-      expect((await fx.refused(svc().requestAdrReadiness(B(), adr)))?.statusCode).toBe(404);
+      expect((await fx.refused(svc().getAdrReadiness(b(), adr)))?.statusCode).toBe(404);
+      expect((await fx.refused(svc().requestAdrReadiness(b(), adr)))?.statusCode).toBe(404);
     });
   });
 
@@ -541,7 +541,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
             note: "n",
           },
         ]),
-      ).requestAdrReadiness(A(), adr);
+      ).requestAdrReadiness(a(), adr);
       for (const table of NEW_TABLES) {
         const rows = await fx.asApp((tx) => tx.execute(sql.raw(`SELECT id FROM ${table}`)), ORG_B);
         expect(
@@ -573,7 +573,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
             note: SECRET_NOTE,
           },
         ]),
-      ).requestAdrReadiness(A(), adr);
+      ).requestAdrReadiness(a(), adr);
       const kinds = (
         await fx.admin.query(
           "SELECT DISTINCT resource_kind FROM audit_event WHERE organization_id=$1 AND resource_kind IN ('adr_readiness_review','adr_readiness_finding')",
@@ -609,7 +609,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
           await reader.inject({
             method: "POST",
             url: `/api/v1/adrs/${adr}/readiness/reviews`,
-            headers: WRITE(),
+            headers: write(),
           })
         ).statusCode,
       ).toBe(403);
@@ -641,7 +641,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
       const requested = await app.inject({
         method: "POST",
         url: `/api/v1/adrs/${adr}/readiness/reviews`,
-        headers: WRITE(),
+        headers: write(),
       });
       expect(requested.statusCode).toBe(201);
       expect(requested.json()).toMatchObject({ status: "unavailable", source: "deterministic" });
@@ -660,8 +660,8 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
             note: "n",
           },
         ]),
-      ).requestAdrReadiness(A(), adr);
-      const findingId = (await svc().getAdrReadiness(A(), adr)).review?.findings[0]?.id as string;
+      ).requestAdrReadiness(a(), adr);
+      const findingId = (await svc().getAdrReadiness(a(), adr)).review?.findings[0]?.id as string;
       const app = makeApp(["adr.readiness_read", "adr.readiness_dispose"]);
       const url = `/api/v1/adrs/${adr}/readiness/findings/${findingId}/disposition`;
       expect(
@@ -669,7 +669,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
           await app.inject({
             method: "POST",
             url,
-            headers: WRITE(),
+            headers: write(),
             payload: { disposition: "approved" },
           })
         ).statusCode,
@@ -679,7 +679,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
           await app.inject({
             method: "POST",
             url: `/api/v1/adrs/${adr}/readiness/findings/${randomUUID()}/disposition`,
-            headers: WRITE(),
+            headers: write(),
             payload: { disposition: "dismissed" },
           })
         ).statusCode,
@@ -687,7 +687,7 @@ describe.skipIf(!DB_URL)("M25 ADR documentation readiness (milestone 8a-1) - LIV
       const ok = await app.inject({
         method: "POST",
         url,
-        headers: WRITE(),
+        headers: write(),
         payload: { disposition: "acknowledged" },
       });
       expect(ok.statusCode).toBe(200);

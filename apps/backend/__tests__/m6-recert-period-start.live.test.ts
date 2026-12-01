@@ -297,7 +297,7 @@ describe.skipIf(!DB_URL)(
       const started = await events("m6.election.period_started", periodId);
       expect(started).toHaveLength(1);
       // Signed after the start date: the adequacy decision flags it late (R-CTI-01), never refuses it.
-      expect((started[0]?.adequacy as { flags: string[] }).flags).toContain("CTI_SIGNED_LATE");
+      expect((started[0]!.adequacy as { flags: string[] }).flags).toContain("CTI_SIGNED_LATE");
     });
 
     it("an inadequate recert still refuses at signature (fail closed), before its start date", async () => {

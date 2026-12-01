@@ -62,7 +62,7 @@ describe("M23 launch gateway", () => {
     expect(uploaded.accepted).toBe(true);
     expect(seen.map((request) => request.bearerToken)).toEqual(["x12-token", "mac-token"]);
     // The discharge claim codes reach the gateway in the generate-837i body (CL103 / HI*BG / HI*BH source).
-    expect((seen[0]?.body as { claimDocument?: unknown }).claimDocument).toEqual(CLAIM_DOCUMENT);
+    expect((seen[0]!.body as { claimDocument?: unknown }).claimDocument).toEqual(CLAIM_DOCUMENT);
   });
 
   it("rejects malformed gateway output without echoing the body", async () => {

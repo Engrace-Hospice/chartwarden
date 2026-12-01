@@ -54,7 +54,7 @@ function handlers(over: { put?: () => unknown; members?: ReturnType<typeof roste
     GET: {
       [MEMBERS]: over.members ?? roster(DANA, LEE, GONE),
       [MEMBER_ROLES]: (init) =>
-        ok({ roles: ROLES_BY_MEMBER[(init.params?.path as { id: string }).id] ?? [OFFICER_ROLE] }),
+        ok({ roles: ROLES_BY_MEMBER[(init.params!.path as { id: string }).id] ?? [OFFICER_ROLE] }),
     },
     POST: { [INVITE]: () => ok({ invitationId: "i-1", expiresAt: "2026-12-01" }) },
     PUT: { [OFFICER]: (over.put ?? (() => ok({ complianceOfficerMembershipId: "m-2" }))) as never },

@@ -78,7 +78,7 @@ describe("toTelehealthAdapterPort", () => {
 
     expect(minted.token).toBe("tok");
     const tokenCall = calls.find((c) => c.url.endsWith("/meeting-tokens"));
-    const props = (tokenCall?.body as { properties: { room_name: string; is_owner: boolean } })
+    const props = (tokenCall!.body as { properties: { room_name: string; is_owner: boolean } })
       .properties;
     expect(props.room_name).toBe(provider.roomNameForVisit(VISIT));
     expect(props.room_name).toMatch(/^tlh_[0-9a-f]{32}$/);

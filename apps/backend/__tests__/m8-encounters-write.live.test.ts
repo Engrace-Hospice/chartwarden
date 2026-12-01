@@ -2915,7 +2915,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
   // care plan holding a Part 2 problem for the encounter's patient and admission. Placed last: it swaps the
   // CarePlanReader stub (restored in `finally`) and binds an evaluator the earlier tests never needed.
   describe("R-82 — addCarePlanLink applies the per-ACTOR Part 2 rule through the real reader and evaluator", () => {
-    const NAMED_MEMBERSHIP = () => membershipOf[ORG_A];
+    const namedMembership = () => membershipOf[ORG_A];
     const OTHER_MEMBERSHIP = "99999999-9999-4999-8999-999999999999";
     const PART2_PROBLEM_TEXT = "SYNTHETIC-PART2-PROBLEM";
 
@@ -3011,7 +3011,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     });
 
     it("a nurse the release does NOT name is refused 'problem is not valid for this encounter' and no link row is written; the member it names links", async () => {
-      await withRealSeams([releaseNaming(NAMED_MEMBERSHIP())], async () => {
+      await withRealSeams([releaseNaming(namedMembership())], async () => {
         const encounterId = await draft("routine_visit", "rn", {
           document: false,
           captureVitals: false,
@@ -3030,7 +3030,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
 
         const named = await svc.addCarePlanLink(
           ORG_A,
-          NAMED_MEMBERSHIP(),
+          namedMembership(),
           encounterId,
           { problemId },
           ["rn"],

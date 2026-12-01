@@ -218,7 +218,7 @@ describe("ack request card - reassign (G-6)", () => {
       fireEvent.click(confirmButton());
       await screen.findByText(REASSIGN_CANNOT_TAKE_TEXT);
       keys.push(
-        (POST.mock.calls.at(-1)?.[1] as Record<string, any>).params.header["Idempotency-Key"],
+        (POST.mock.calls.at(-1)![1] as Record<string, any>).params.header["Idempotency-Key"],
       );
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     }

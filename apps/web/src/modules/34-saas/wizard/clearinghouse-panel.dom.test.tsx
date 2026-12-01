@@ -132,7 +132,7 @@ describe("choosing a clearinghouse", () => {
     fireEvent.change(screen.getByLabelText("Clearinghouse"), { target: { value: "claimmd" } });
     fireEvent.click(screen.getByRole("button", { name: "Save choice" }));
     await waitFor(() => expect(stub.PUT).toHaveBeenCalledTimes(1));
-    expect((stub.PUT.mock.calls[0]?.[1] as { body: unknown }).body).toEqual({
+    expect((stub.PUT.mock.calls[0]![1] as { body: unknown }).body).toEqual({
       vendor: "claimmd",
       mode: "production",
     });
@@ -153,7 +153,7 @@ describe("choosing a clearinghouse", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save choice" }));
 
     await waitFor(() => expect(stub.PUT).toHaveBeenCalledTimes(1));
-    expect((stub.PUT.mock.calls[0]?.[1] as { body: unknown }).body).toEqual({ vendor: "outside" });
+    expect((stub.PUT.mock.calls[0]![1] as { body: unknown }).body).toEqual({ vendor: "outside" });
   });
 
   it("shows the server's refusal of an input beside it and keeps the form open", async () => {
@@ -436,7 +436,7 @@ describe("verifying the connection and activating", () => {
     fireEvent.click(screen.getByLabelText("This note names no patient information"));
     fireEvent.click(screen.getByRole("button", { name: "Verify the connection" }));
     await waitFor(() => expect(stub.POST).toHaveBeenCalledTimes(1));
-    expect((stub.POST.mock.calls[0]?.[1] as { body: unknown }).body).toEqual({
+    expect((stub.POST.mock.calls[0]![1] as { body: unknown }).body).toEqual({
       evidenceNote: "Signed in to Stedi and saw the key active, J. Rivera",
       confirmNoPatientInformation: true,
     });

@@ -92,10 +92,10 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     });
   const submission = () =>
     buildDrizzleSubmissionService(fx.handle.db, { sources: buildSeamAppealSourcePorts() });
-  const A = () => fx.actor();
-  const R = () => ({ ...fx.actor(), userId: userR, membershipId: memberR });
-  const S = () => ({ ...fx.actor(), userId: userS, membershipId: memberS });
-  const B = () => fx.actor(ORG_B);
+  const actorA = () => fx.actor();
+  const actorR = () => ({ ...fx.actor(), userId: userR, membershipId: memberR });
+  const s = () => ({ ...fx.actor(), userId: userS, membershipId: memberS });
+  const b = () => fx.actor(ORG_B);
   const ver = (id: string) => fx.ver("audit_request", id);
   const row = async (id: string) =>
     (await fx.admin.query("SELECT * FROM audit_request WHERE id=$1", [id])).rows[0];
@@ -149,18 +149,18 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   async function inAssembly(
     opts: { deadline?: boolean; deadlineOn?: string; attest?: boolean } = {},
   ): Promise<string> {
-    const { id } = await audit().createAuditRequest(A(), intake());
+    const { id } = await audit().createAuditRequest(actorA(), intake());
     if (opts.deadline !== false) {
       await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "audit_request", id },
         deadlineInput(opts.deadlineOn ? { dueOn: opts.deadlineOn } : {}),
       );
     }
-    if (opts.attest) await audit().attestNoDeadlineStated(A(), id, await ver(id));
-    await audit().moveAuditRequest(A(), id, "in_assembly", await ver(id));
+    if (opts.attest) await audit().attestNoDeadlineStated(actorA(), id, await ver(id));
+    await audit().moveAuditRequest(actorA(), id, "in_assembly", await ver(id));
     await audit().setResponseItems(
-      A(),
+      actorA(),
       id,
       [
         { label: "Orders for the period", state: "ready" },
@@ -169,13 +169,13 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       await ver(id),
     );
     await audit().attachAuditDocument(
-      A(),
+      actorA(),
       id,
       { claimId: fx.claim1, documentId: await newDoc("1", "Plan of care") },
       await ver(id),
     );
     await audit().attachAuditDocument(
-      A(),
+      actorA(),
       id,
       { claimId: fx.claim1b, documentId: await newDoc("1b", "Visit log") },
       await ver(id),
@@ -186,14 +186,14 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     opts: { deadline?: boolean; deadlineOn?: string; attest?: boolean } = {},
   ): Promise<string> {
     const id = await inAssembly(opts);
-    await audit().moveAuditRequest(A(), id, "in_review", await ver(id));
+    await audit().moveAuditRequest(actorA(), id, "in_review", await ver(id));
     return id;
   }
   async function signedOff(
     opts: { deadline?: boolean; deadlineOn?: string; attest?: boolean } = {},
   ): Promise<string> {
     const id = await inReview(opts);
-    await audit().signOffAudit(R(), id, await ver(id));
+    await audit().signOffAudit(actorR(), id, await ver(id));
     return id;
   }
   const filing = (over: Record<string, unknown> = {}) => ({
@@ -244,7 +244,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     registerSubmissionRoutes(app, { submissionService: submission() });
     return app;
   }
-  const WRITE = (version?: number) => ({
+  const write = (version?: number) => ({
     "idempotency-key": randomUUID(),
     ...(version === undefined ? {} : { "if-match": String(version) }),
   });
@@ -349,16 +349,16 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   it("assembles, is signed off by a second person, and files: manifest frozen, attempt acknowledged, valid render request", async () => {
     const id = await inReview();
     // The preparer cannot sign off their own packet.
-    expect(await fx.refused(audit().signOffAudit(A(), id, await ver(id)))).toMatchObject({
+    expect(await fx.refused(audit().signOffAudit(actorA(), id, await ver(id)))).toMatchObject({
       code: "AUDIT_REVIEWER_IS_ASSEMBLER",
       statusCode: 409,
     });
-    await audit().signOffAudit(R(), id, await ver(id));
+    await audit().signOffAudit(actorR(), id, await ver(id));
     expect((await row(id)).reviewed_by_membership_id).toBe(memberR);
 
     const at = new Date();
     await audit().submitAuditResponse(
-      R(),
+      actorR(),
       id,
       filing({ filedAt: at.toISOString() }),
       await ver(id),
@@ -417,12 +417,12 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     });
     expect(attempts[0].packet_manifest.documents).toHaveLength(2);
 
-    const view = await submission().getSubmission(A(), "audit", id);
+    const view = await submission().getSubmission(actorA(), "audit", id);
     expect(view.proofMissing).toBe(false);
     expect(view.attempts).toHaveLength(1);
     expect(view.patientId).toBeNull(); // two claims: no single patient for the read audit
 
-    const detail = await audit().getAuditRequest(A(), id);
+    const detail = await audit().getAuditRequest(actorA(), id);
     expect(detail?.state).toBe("responded");
     expect(detail?.response.filing).toMatchObject({
       channel: "mail",
@@ -438,19 +438,19 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       ]),
     );
     // It then closes like any request, and the freeze holds.
-    await audit().moveAuditRequest(A(), id, "closed", await ver(id));
+    await audit().moveAuditRequest(actorA(), id, "closed", await ver(id));
   });
 
   it("amends the receipt of a filed response by appending, never rewriting (step-up route family)", async () => {
     const id = await signedOff();
-    await audit().submitAuditResponse(R(), id, filing(), await ver(id));
+    await audit().submitAuditResponse(actorR(), id, filing(), await ver(id));
     const attempt = (
       await fx.admin.query("SELECT id, version FROM submission_attempt WHERE audit_request_id=$1", [
         id,
       ])
     ).rows[0];
     const res = await submission().recordReceipt(
-      A(),
+      actorA(),
       "audit",
       id,
       {
@@ -472,7 +472,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     // A receipt document cannot be linked to a filing that spans several patients' claims.
     const withDoc = await fx.refused(
       submission().recordReceipt(
-        A(),
+        actorA(),
         "audit",
         id,
         {
@@ -492,12 +492,12 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   // ── checklist and enclosures ─────────────────────────────────────────────────────────────────────────────
   it("takes the checklist exactly as typed: no seeded item, blank/duplicate/oversize refused, replaced as a whole", async () => {
-    const { id } = await audit().createAuditRequest(A(), intake());
-    expect((await audit().getAuditRequest(A(), id))?.response.items).toEqual([]);
+    const { id } = await audit().createAuditRequest(actorA(), intake());
+    expect((await audit().getAuditRequest(actorA(), id))?.response.items).toEqual([]);
     expect(
       (
         await fx.refused(
-          audit().setResponseItems(A(), id, [{ label: "  ", state: "ready" }], await ver(id)),
+          audit().setResponseItems(actorA(), id, [{ label: "  ", state: "ready" }], await ver(id)),
         )
       )?.code,
     ).toBe("AUDIT_ITEM_LABEL_REQUIRED");
@@ -505,7 +505,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       (
         await fx.refused(
           audit().setResponseItems(
-            A(),
+            actorA(),
             id,
             [
               { label: "Orders", state: "ready" },
@@ -517,16 +517,16 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       )?.code,
     ).toBe("AUDIT_ITEM_LABEL_DUPLICATE");
     await audit().setResponseItems(
-      A(),
+      actorA(),
       id,
       [{ label: "  Orders  ", state: "pending" }],
       await ver(id),
     );
-    expect((await audit().getAuditRequest(A(), id))?.response.items).toEqual([
+    expect((await audit().getAuditRequest(actorA(), id))?.response.items).toEqual([
       { label: "Orders", state: "pending" },
     ]);
     // A stale If-Match loses.
-    expect((await fx.refused(audit().setResponseItems(A(), id, [], 1)))?.statusCode).toBe(409);
+    expect((await fx.refused(audit().setResponseItems(actorA(), id, [], 1)))?.statusCode).toBe(409);
     // The free text stays out of the audit trail.
     const trail = JSON.stringify(
       (
@@ -540,10 +540,10 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   });
 
   it("refuses enclosures by the appeal rules against the patient of the claim they are attached under", async () => {
-    const { id } = await audit().createAuditRequest(A(), intake());
-    await audit().moveAuditRequest(A(), id, "in_assembly", await ver(id));
+    const { id } = await audit().createAuditRequest(actorA(), intake());
+    await audit().moveAuditRequest(actorA(), id, "in_assembly", await ver(id));
     const attach = async (claimId: string, documentId: string) =>
-      fx.refused(audit().attachAuditDocument(A(), id, { claimId, documentId }, await ver(id)));
+      fx.refused(audit().attachAuditDocument(actorA(), id, { claimId, documentId }, await ver(id)));
     const otherPatient = await seedDocument(ORG, randomUUID(), "SECRET other patient's note");
     const part2 = await seedDocument(ORG, patient1, "SECRET SUD note", {
       retentionClass: "compliance_42cfr_part2",
@@ -563,25 +563,25 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     expect((await attach(fx.claim2, mine))?.code).toBe("AUDIT_CLAIM_NOT_ON_REQUEST");
     // Attached once, only once; removable only while in assembly.
     await audit().attachAuditDocument(
-      A(),
+      actorA(),
       id,
       { claimId: fx.claim1, documentId: mine },
       await ver(id),
     );
     expect((await attach(fx.claim1, mine))?.code).toBe("AUDIT_DUPLICATE_DOCUMENT");
     // The claim carrying documents cannot be removed from the request.
-    expect((await fx.refused(audit().removeClaim(A(), id, fx.claim1, await ver(id))))?.code).toBe(
-      "AUDIT_CLAIM_HAS_DOCUMENTS",
-    );
-    await audit().detachAuditDocument(A(), id, mine, await ver(id));
-    await audit().removeClaim(A(), id, fx.claim1, await ver(id));
+    expect(
+      (await fx.refused(audit().removeClaim(actorA(), id, fx.claim1, await ver(id))))?.code,
+    ).toBe("AUDIT_CLAIM_HAS_DOCUMENTS");
+    await audit().detachAuditDocument(actorA(), id, mine, await ver(id));
+    await audit().removeClaim(actorA(), id, fx.claim1, await ver(id));
     // Not in assembly: no attach.
-    const received = (await audit().createAuditRequest(A(), intake())).id;
+    const received = (await audit().createAuditRequest(actorA(), intake())).id;
     expect(
       (
         await fx.refused(
           audit().attachAuditDocument(
-            A(),
+            actorA(),
             received,
             { claimId: fx.claim1, documentId: mine },
             await ver(received),
@@ -593,31 +593,32 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   // ── sign-off and filing gates ────────────────────────────────────────────────────────────────────────────
   it("the move to review runs the sign-off packet rules: an empty packet or an unfinished item cannot enter review", async () => {
-    const empty = (await audit().createAuditRequest(A(), intake())).id;
-    await audit().moveAuditRequest(A(), empty, "in_assembly", await ver(empty));
+    const empty = (await audit().createAuditRequest(actorA(), intake())).id;
+    await audit().moveAuditRequest(actorA(), empty, "in_assembly", await ver(empty));
     expect(
-      (await fx.refused(audit().moveAuditRequest(A(), empty, "in_review", await ver(empty))))?.code,
+      (await fx.refused(audit().moveAuditRequest(actorA(), empty, "in_review", await ver(empty))))
+        ?.code,
     ).toBe("AUDIT_PACKET_EMPTY");
 
     const id = await inAssembly();
     await audit().setResponseItems(
-      A(),
+      actorA(),
       id,
       [{ label: "Orders for the period", state: "pending" }],
       await ver(id),
     );
     expect(
-      (await fx.refused(audit().moveAuditRequest(A(), id, "in_review", await ver(id))))?.code,
+      (await fx.refused(audit().moveAuditRequest(actorA(), id, "in_review", await ver(id))))?.code,
     ).toBe("AUDIT_CHECKLIST_INCOMPLETE");
     expect((await row(id)).state).toBe("in_assembly");
     // A stale If-Match still loses on a packet that is otherwise ready.
     const ready = await inReview();
-    expect((await fx.refused(audit().signOffAudit(R(), ready, 1)))?.statusCode).toBe(409);
+    expect((await fx.refused(audit().signOffAudit(actorR(), ready, 1)))?.statusCode).toBe(409);
   });
 
   it("preparer != approver: the sender, a document attacher and the checklist author cannot sign off; a packet is signed off once", async () => {
     const id = await inReview();
-    expect((await fx.refused(audit().signOffAudit(A(), id, await ver(id))))?.code).toBe(
+    expect((await fx.refused(audit().signOffAudit(actorA(), id, await ver(id))))?.code).toBe(
       "AUDIT_REVIEWER_IS_ASSEMBLER",
     );
     expect(
@@ -630,52 +631,52 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     ).toMatch(/audit_request_reviewer_not_preparer/);
 
     // Another actor who attached a live document is refused (self-approval through a different hat).
-    const attacher = (await audit().createAuditRequest(A(), intake())).id;
-    await tier().createDeadline(A(), { kind: "audit_request", id: attacher }, deadlineInput());
-    await audit().moveAuditRequest(A(), attacher, "in_assembly", await ver(attacher));
+    const attacher = (await audit().createAuditRequest(actorA(), intake())).id;
+    await tier().createDeadline(actorA(), { kind: "audit_request", id: attacher }, deadlineInput());
+    await audit().moveAuditRequest(actorA(), attacher, "in_assembly", await ver(attacher));
     await audit().setResponseItems(
-      A(),
+      actorA(),
       attacher,
       [{ label: "Orders", state: "ready" }],
       await ver(attacher),
     );
     await audit().attachAuditDocument(
-      R(),
+      actorR(),
       attacher,
       { claimId: fx.claim1, documentId: await newDoc("1", "Attached by R") },
       await ver(attacher),
     );
-    await audit().moveAuditRequest(A(), attacher, "in_review", await ver(attacher));
-    expect((await fx.refused(audit().signOffAudit(R(), attacher, await ver(attacher))))?.code).toBe(
-      "AUDIT_REVIEWER_IS_PREPARER",
-    );
+    await audit().moveAuditRequest(actorA(), attacher, "in_review", await ver(attacher));
+    expect(
+      (await fx.refused(audit().signOffAudit(actorR(), attacher, await ver(attacher))))?.code,
+    ).toBe("AUDIT_REVIEWER_IS_PREPARER");
 
     // Another actor who typed the checklist is refused too.
-    const author = (await audit().createAuditRequest(A(), intake())).id;
-    await tier().createDeadline(A(), { kind: "audit_request", id: author }, deadlineInput());
-    await audit().moveAuditRequest(A(), author, "in_assembly", await ver(author));
+    const author = (await audit().createAuditRequest(actorA(), intake())).id;
+    await tier().createDeadline(actorA(), { kind: "audit_request", id: author }, deadlineInput());
+    await audit().moveAuditRequest(actorA(), author, "in_assembly", await ver(author));
     await audit().setResponseItems(
-      R(),
+      actorR(),
       author,
       [{ label: "Orders", state: "ready" }],
       await ver(author),
     );
     await audit().attachAuditDocument(
-      A(),
+      actorA(),
       author,
       { claimId: fx.claim1, documentId: await newDoc("1", "Attached by A") },
       await ver(author),
     );
-    await audit().moveAuditRequest(A(), author, "in_review", await ver(author));
-    expect((await fx.refused(audit().signOffAudit(R(), author, await ver(author))))?.code).toBe(
-      "AUDIT_REVIEWER_IS_PREPARER",
-    );
-    await audit().signOffAudit(S(), author, await ver(author));
+    await audit().moveAuditRequest(actorA(), author, "in_review", await ver(author));
+    expect(
+      (await fx.refused(audit().signOffAudit(actorR(), author, await ver(author))))?.code,
+    ).toBe("AUDIT_REVIEWER_IS_PREPARER");
+    await audit().signOffAudit(s(), author, await ver(author));
 
     // A second sign-off is refused, and the database keeps the first.
-    expect((await fx.refused(audit().signOffAudit(R(), author, await ver(author))))?.code).toBe(
-      "AUDIT_ALREADY_SIGNED_OFF",
-    );
+    expect(
+      (await fx.refused(audit().signOffAudit(actorR(), author, await ver(author))))?.code,
+    ).toBe("AUDIT_ALREADY_SIGNED_OFF");
     expect(
       await fx.dbMessage(
         fx.admin.query("UPDATE audit_request SET reviewed_by_membership_id=$2 WHERE id=$1", [
@@ -688,31 +689,35 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   it("a sign-off needs a recorded deadline or the attestation first (they freeze at sign-off)", async () => {
     const id = await inReview({ deadline: false });
-    expect((await fx.refused(audit().signOffAudit(R(), id, await ver(id))))?.code).toBe(
+    expect((await fx.refused(audit().signOffAudit(actorR(), id, await ver(id))))?.code).toBe(
       "AUDIT_DEADLINE_OR_ATTESTATION_REQUIRED",
     );
-    await audit().attestNoDeadlineStated(A(), id, await ver(id));
-    await audit().signOffAudit(R(), id, await ver(id));
+    await audit().attestNoDeadlineStated(actorA(), id, await ver(id));
+    await audit().signOffAudit(actorR(), id, await ver(id));
   });
 
   it("freezes what was signed off, and a packet moved behind the service's back voids the sign-off", async () => {
     const id = await signedOff();
     expect(
-      (await fx.refused(audit().addClaim(A(), id, { claimId: fx.claim2 }, await ver(id))))?.code,
-    ).toBeTruthy();
-    expect((await fx.refused(audit().removeClaim(A(), id, fx.claim1b, await ver(id))))?.code).toBe(
-      "AUDIT_CLAIMS_FROZEN",
-    );
-    expect(
-      (await fx.refused(tier().createDeadline(A(), { kind: "audit_request", id }, deadlineInput())))
+      (await fx.refused(audit().addClaim(actorA(), id, { claimId: fx.claim2 }, await ver(id))))
         ?.code,
+    ).toBeTruthy();
+    expect(
+      (await fx.refused(audit().removeClaim(actorA(), id, fx.claim1b, await ver(id))))?.code,
+    ).toBe("AUDIT_CLAIMS_FROZEN");
+    expect(
+      (
+        await fx.refused(
+          tier().createDeadline(actorA(), { kind: "audit_request", id }, deadlineInput()),
+        )
+      )?.code,
     ).toBe("DEADLINE_SUBJECT_SIGNED_OFF");
-    const d = (await tier().listDeadlines(A(), { kind: "audit_request", id })).items[0]!;
+    const d = (await tier().listDeadlines(actorA(), { kind: "audit_request", id })).items[0]!;
     expect(
       (
         await fx.refused(
           tier().updateDeadline(
-            A(),
+            actorA(),
             { kind: "audit_request", id },
             d.id,
             { label: "x" },
@@ -724,13 +729,19 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     expect(
       (
         await fx.refused(
-          tier().satisfyDeadline(A(), { kind: "audit_request", id }, d.id, undefined, d.version),
+          tier().satisfyDeadline(
+            actorA(),
+            { kind: "audit_request", id },
+            d.id,
+            undefined,
+            d.version,
+          ),
         )
       )?.code,
     ).toBe("DEADLINE_SUBJECT_SIGNED_OFF");
-    expect((await fx.refused(audit().attestNoDeadlineStated(A(), id, await ver(id))))?.code).toBe(
-      "AUDIT_SIGNED_OFF",
-    );
+    expect(
+      (await fx.refused(audit().attestNoDeadlineStated(actorA(), id, await ver(id))))?.code,
+    ).toBe("AUDIT_SIGNED_OFF");
     expect(
       await fx.dbMessage(
         fx.asApp((tx) =>
@@ -746,27 +757,34 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       [id],
     );
     expect(
-      (await fx.refused(audit().submitAuditResponse(R(), id, filing(), await ver(id))))?.code,
+      (await fx.refused(audit().submitAuditResponse(actorR(), id, filing(), await ver(id))))?.code,
     ).toBe("AUDIT_SIGNOFF_STALE");
     expect((await row(id)).state).toBe("in_review");
   });
 
   it("claims also freeze once the response is filed, while marking a deadline satisfied stays allowed", async () => {
     const id = await signedOff();
-    await audit().submitAuditResponse(R(), id, filing(), await ver(id));
+    await audit().submitAuditResponse(actorR(), id, filing(), await ver(id));
     expect(
-      (await fx.refused(audit().addClaim(A(), id, { claimId: fx.claim2 }, await ver(id))))?.code,
+      (await fx.refused(audit().addClaim(actorA(), id, { claimId: fx.claim2 }, await ver(id))))
+        ?.code,
     ).toBeTruthy();
-    expect((await fx.refused(audit().removeClaim(A(), id, fx.claim1b, await ver(id))))?.code).toBe(
-      "AUDIT_CLAIMS_FROZEN",
+    expect(
+      (await fx.refused(audit().removeClaim(actorA(), id, fx.claim1b, await ver(id))))?.code,
+    ).toBe("AUDIT_CLAIMS_FROZEN");
+    const d = (await tier().listDeadlines(actorA(), { kind: "audit_request", id })).items[0]!;
+    await tier().satisfyDeadline(
+      actorA(),
+      { kind: "audit_request", id },
+      d.id,
+      undefined,
+      d.version,
     );
-    const d = (await tier().listDeadlines(A(), { kind: "audit_request", id })).items[0]!;
-    await tier().satisfyDeadline(A(), { kind: "audit_request", id }, d.id, undefined, d.version);
   });
 
   it("a document hangs under a LIVE claim of the request, enforced by the database", async () => {
-    const id = (await audit().createAuditRequest(A(), intake({ claimIds: [fx.claim1] }))).id;
-    await audit().moveAuditRequest(A(), id, "in_assembly", await ver(id));
+    const id = (await audit().createAuditRequest(actorA(), intake({ claimIds: [fx.claim1] }))).id;
+    await audit().moveAuditRequest(actorA(), id, "in_assembly", await ver(id));
     expect(
       await fx.dbMessage(
         fx.admin.query(
@@ -782,7 +800,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const reviewedAt = new Date((await row(id)).reviewed_at);
     const r = await fx.refused(
       audit().submitAuditResponse(
-        R(),
+        actorR(),
         id,
         filing({ filedAt: new Date(reviewedAt.getTime() - 3_600_000).toISOString() }),
         await ver(id),
@@ -797,7 +815,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       `UPDATE document SET title='' WHERE id IN (SELECT document_id FROM audit_request_document WHERE audit_request_id=$1)`,
       [id],
     );
-    const r = await fx.refused(audit().submitAuditResponse(R(), id, filing(), await ver(id)));
+    const r = await fx.refused(audit().submitAuditResponse(actorR(), id, filing(), await ver(id)));
     expect(r?.statusCode).toBe(422);
     expect((await row(id)).state).toBe("in_review");
     expect(await outboxFor(id)).toHaveLength(0);
@@ -806,13 +824,16 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   it("will not file without sign-off, a real channel, proof, a past time, or the deadline/attestation", async () => {
     const unsigned = await inReview();
     expect(
-      (await fx.refused(audit().submitAuditResponse(R(), unsigned, filing(), await ver(unsigned))))
-        ?.code,
+      (
+        await fx.refused(
+          audit().submitAuditResponse(actorR(), unsigned, filing(), await ver(unsigned)),
+        )
+      )?.code,
     ).toBe("AUDIT_NOT_SIGNED_OFF");
 
     const id = await signedOff();
     const file = async (over: Record<string, unknown>) =>
-      fx.refused(audit().submitAuditResponse(R(), id, filing(over), await ver(id)));
+      fx.refused(audit().submitAuditResponse(actorR(), id, filing(over), await ver(id)));
     expect((await file({ channel: "mac_portal" }))?.code).toBe("AUDIT_CHANNEL_INVALID");
     expect((await file({ confirmationRef: "   " }))?.code).toBe("AUDIT_PROOF_REQUIRED");
     expect((await file({ filedAt: new Date(Date.now() + 86_400_000).toISOString() }))?.code).toBe(
@@ -821,7 +842,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     expect(
       (
         await fx.refused(
-          audit().submitAuditResponse(R(), id, filing({ filedAt: "nope" }), await ver(id)),
+          audit().submitAuditResponse(actorR(), id, filing({ filedAt: "nope" }), await ver(id)),
         )
       )?.code,
     ).toBe("AUDIT_INVALID_FILING_TIME");
@@ -836,12 +857,12 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   it("files with the none-stated attestation, immutable, and the packet says so", async () => {
     const id = await signedOff({ deadline: false, attest: true });
-    const detail = await audit().getAuditRequest(A(), id);
+    const detail = await audit().getAuditRequest(actorA(), id);
     expect(detail?.dueState).toBe("none_stated");
     expect(detail?.response.deadlineNoneStatedAt).not.toBeNull();
-    expect((await fx.refused(audit().attestNoDeadlineStated(A(), id, await ver(id))))?.code).toBe(
-      "AUDIT_SIGNED_OFF",
-    );
+    expect(
+      (await fx.refused(audit().attestNoDeadlineStated(actorA(), id, await ver(id))))?.code,
+    ).toBe("AUDIT_SIGNED_OFF");
     expect(
       await fx.dbMessage(
         fx.asApp((tx) =>
@@ -851,7 +872,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
         ),
       ),
     ).toMatch(/M25_AUDIT_ATTESTATION_IMMUTABLE/);
-    await audit().submitAuditResponse(R(), id, filing(), await ver(id));
+    await audit().submitAuditResponse(actorR(), id, filing(), await ver(id));
     const packet = (await outboxFor(id))[0].payload.payload;
     expect(packet).toMatchObject({
       noDeadlineStatedAttested: true,
@@ -862,16 +883,16 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   it("a second attestation before sign-off is refused as already attested", async () => {
     const id = await inAssembly({ deadline: false, attest: true });
-    expect((await fx.refused(audit().attestNoDeadlineStated(A(), id, await ver(id))))?.code).toBe(
-      "AUDIT_ALREADY_ATTESTED",
-    );
+    expect(
+      (await fx.refused(audit().attestNoDeadlineStated(actorA(), id, await ver(id))))?.code,
+    ).toBe("AUDIT_ALREADY_ATTESTED");
   });
 
   it("refuses the attestation once a deadline is recorded, and an attestation by the database pair rule", async () => {
     const id = await inAssembly();
-    expect((await fx.refused(audit().attestNoDeadlineStated(A(), id, await ver(id))))?.code).toBe(
-      "AUDIT_DEADLINES_EXIST",
-    );
+    expect(
+      (await fx.refused(audit().attestNoDeadlineStated(actorA(), id, await ver(id))))?.code,
+    ).toBe("AUDIT_DEADLINES_EXIST");
     expect(
       await fx.dbMessage(
         fx.asApp((tx) =>
@@ -884,9 +905,14 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   it("a filing after a typed deadline needs the late acknowledgement, and records it as late", async () => {
     const id = await signedOff({ deadlineOn: daysAgo(2) });
     expect(
-      (await fx.refused(audit().submitAuditResponse(R(), id, filing(), await ver(id))))?.code,
+      (await fx.refused(audit().submitAuditResponse(actorR(), id, filing(), await ver(id))))?.code,
     ).toBe("AUDIT_LATE_ACKNOWLEDGEMENT_REQUIRED");
-    await audit().submitAuditResponse(R(), id, filing({ lateAcknowledged: true }), await ver(id));
+    await audit().submitAuditResponse(
+      actorR(),
+      id,
+      filing({ lateAcknowledged: true }),
+      await ver(id),
+    );
     expect((await row(id)).response_filed_late).toBe(true);
     expect((await outboxFor(id))[0].payload.payload.filedLate).toBe(true);
     expect(
@@ -901,20 +927,28 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   it("a satisfied deadline still counts as recorded and cannot make the filing late", async () => {
     const id = await inAssembly({ deadline: false });
     const d = await tier().createDeadline(
-      A(),
+      actorA(),
       { kind: "audit_request", id },
       deadlineInput({ dueOn: daysAgo(2) }),
     );
-    await tier().satisfyDeadline(A(), { kind: "audit_request", id }, d.id, undefined, d.version);
-    await audit().moveAuditRequest(A(), id, "in_review", await ver(id));
-    await audit().signOffAudit(R(), id, await ver(id));
-    await audit().submitAuditResponse(R(), id, filing(), await ver(id));
+    await tier().satisfyDeadline(
+      actorA(),
+      { kind: "audit_request", id },
+      d.id,
+      undefined,
+      d.version,
+    );
+    await audit().moveAuditRequest(actorA(), id, "in_review", await ver(id));
+    await audit().signOffAudit(actorR(), id, await ver(id));
+    await audit().submitAuditResponse(actorR(), id, filing(), await ver(id));
     expect((await row(id)).response_filed_late).toBe(false);
   });
 
   it("refuses to file when no outbox is bound, recording nothing", async () => {
     const id = await signedOff();
-    const r = await fx.refused(audit(false).submitAuditResponse(R(), id, filing(), await ver(id)));
+    const r = await fx.refused(
+      audit(false).submitAuditResponse(actorR(), id, filing(), await ver(id)),
+    );
     expect(r?.code).toBe("SEAM_UNBOUND");
     expect((await row(id)).state).toBe("in_review");
   });
@@ -931,7 +965,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       "UPDATE document SET retention_class='compliance_42cfr_part2' WHERE id=$1",
       [docId],
     );
-    const r = await fx.refused(audit().submitAuditResponse(R(), id, filing(), await ver(id)));
+    const r = await fx.refused(audit().submitAuditResponse(actorR(), id, filing(), await ver(id)));
     expect(r?.code).toBe("APPEAL_DOCUMENT_NOT_ATTACHABLE");
     expect((await row(id)).state).toBe("in_review");
   });
@@ -949,11 +983,12 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
       ),
     ).toMatch(/M25_AUDIT_RESPONSE_NEEDS_PACKET/);
     expect(
-      (await fx.refused(audit().moveAuditRequest(A(), bare, "responded", await ver(bare))))?.code,
+      (await fx.refused(audit().moveAuditRequest(actorA(), bare, "responded", await ver(bare))))
+        ?.code,
     ).toBe("AUDIT_RESPONSE_REQUIRES_FILING");
 
     const id = await signedOff();
-    await audit().submitAuditResponse(R(), id, filing(), await ver(id));
+    await audit().submitAuditResponse(actorR(), id, filing(), await ver(id));
     for (const stmt of [
       "UPDATE audit_request SET packet_manifest='{}'::jsonb",
       "UPDATE audit_request SET response_confirmation_ref='x'",
@@ -982,13 +1017,13 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     ).toMatch(/M25_AUDIT_PACKET_FROZEN/);
     // A filed request cannot be filed again.
     expect(
-      (await fx.refused(audit().submitAuditResponse(R(), id, filing(), await ver(id))))?.code,
+      (await fx.refused(audit().submitAuditResponse(actorR(), id, filing(), await ver(id))))?.code,
     ).toBe("AUDIT_WRONG_STATE");
   });
 
   it("submission_attempt: one live attempt per audit, exactly one subject, the audit purpose needs the audit subject", async () => {
     const id = await signedOff();
-    await audit().submitAuditResponse(R(), id, filing(), await ver(id));
+    await audit().submitAuditResponse(actorR(), id, filing(), await ver(id));
     // An acknowledged attempt is not live, so a second row would be a new attempt; one_live guards live ones.
     const insert = (cols: string, vals: string) =>
       fx.dbMessage(
@@ -1024,9 +1059,9 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   // ── the none-stated attestation and the nightly alert ────────────────────────────────────────────────────
   it("the attestation stops the no-deadline alert; an unattested request alerts exactly once", async () => {
-    const attested = (await audit().createAuditRequest(A(), intake())).id;
-    const unattested = (await audit().createAuditRequest(A(), intake())).id;
-    await audit().attestNoDeadlineStated(A(), attested, await ver(attested));
+    const attested = (await audit().createAuditRequest(actorA(), intake())).id;
+    const unattested = (await audit().createAuditRequest(actorA(), intake())).id;
+    await audit().attestNoDeadlineStated(actorA(), attested, await ver(attested));
     const dispatched: { alertCode: string; payload: Record<string, unknown> }[] = [];
     const run = () =>
       runAppealDeadlineCron({
@@ -1047,15 +1082,15 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
 
   // ── notice documents on audit deadlines ──────────────────────────────────────────────────────────────────
   it("links a notice document to an audit deadline only through the document seam, against a named claim's patient", async () => {
-    const one = (await audit().createAuditRequest(A(), intake({ claimIds: [fx.claim1] }))).id;
-    const many = (await audit().createAuditRequest(A(), intake())).id;
+    const one = (await audit().createAuditRequest(actorA(), intake({ claimIds: [fx.claim1] }))).id;
+    const many = (await audit().createAuditRequest(actorA(), intake())).id;
     const good = await newDoc("1", "Request letter scan");
     const wrongPatient = await seedDocument(ORG, randomUUID(), "SECRET other patient");
     const part2 = await seedDocument(ORG, patient1, "SECRET SUD", {
       retentionClass: "compliance_42cfr_part2",
     });
     const make = (id: string, over: Record<string, unknown>) =>
-      tier().createDeadline(A(), { kind: "audit_request", id }, deadlineInput(over) as never);
+      tier().createDeadline(actorA(), { kind: "audit_request", id }, deadlineInput(over) as never);
 
     // One claim: implicit.
     for (const bad of [
@@ -1070,7 +1105,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     }
     const ok = await make(one, { noticeDocumentId: good });
     expect(
-      (await tier().listDeadlines(A(), { kind: "audit_request", id: one })).items.find(
+      (await tier().listDeadlines(actorA(), { kind: "audit_request", id: one })).items.find(
         (d) => d.id === ok.id,
       )?.noticeDocumentId,
     ).toBe(good);
@@ -1089,12 +1124,12 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     expect(linked.id).toBeTruthy();
 
     // Editing: the same rules apply when the document changes.
-    const d = (await tier().listDeadlines(A(), { kind: "audit_request", id: one })).items[0]!;
+    const d = (await tier().listDeadlines(actorA(), { kind: "audit_request", id: one })).items[0]!;
     expect(
       (
         await fx.refused(
           tier().updateDeadline(
-            A(),
+            actorA(),
             { kind: "audit_request", id: one },
             d.id,
             { noticeDocumentId: wrongPatient },
@@ -1108,15 +1143,15 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
   // ── tenancy ──────────────────────────────────────────────────────────────────────────────────────────────
   it("hides the packet from another tenant: every operation reads the request as absent", async () => {
     const id = await signedOff();
-    expect(await audit().getAuditRequest(B(), id)).toBeNull();
+    expect(await audit().getAuditRequest(b(), id)).toBeNull();
     for (const call of [
-      () => audit().signOffAudit(B(), id, 1),
-      () => audit().setResponseItems(B(), id, [], 1),
-      () => audit().attestNoDeadlineStated(B(), id, 1),
-      () => audit().submitAuditResponse(B(), id, filing(), 1),
+      () => audit().signOffAudit(b(), id, 1),
+      () => audit().setResponseItems(b(), id, [], 1),
+      () => audit().attestNoDeadlineStated(b(), id, 1),
+      () => audit().submitAuditResponse(b(), id, filing(), 1),
       () =>
-        audit().attachAuditDocument(B(), id, { claimId: fx.claimB, documentId: randomUUID() }, 1),
-      () => submission().getSubmission(B(), "audit", id),
+        audit().attachAuditDocument(b(), id, { claimId: fx.claimB, documentId: randomUUID() }, 1),
+      () => submission().getSubmission(b(), "audit", id),
     ]) {
       expect((await fx.refused(call()))?.statusCode).toBe(404);
     }
@@ -1145,7 +1180,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const items = await manageOnly.inject({
       method: "PUT",
       url: `/api/v1/audit-requests/${id}/response-items`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
       payload: { items: [{ label: "Orders", state: "ready" }] },
     });
     // In review: the checklist is frozen to assembly (a typed 409, not a database error).
@@ -1153,13 +1188,13 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const noReview = await manageOnly.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/sign-off`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
     });
     expect(noReview.statusCode).toBe(403);
     const noSubmit = await manageOnly.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/submit`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
       payload: filing(),
     });
     expect(noSubmit.statusCode).toBe(403);
@@ -1175,7 +1210,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const signNoStepUp = await full.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/sign-off`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
     });
     expect(signNoStepUp.statusCode).toBe(403);
     expect((signNoStepUp.json() as { error: { code: string } }).error.code).toBe(
@@ -1194,7 +1229,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const own = await withStepUp.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/sign-off`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
     });
     await withStepUp.close();
     expect(own.statusCode).toBe(409);
@@ -1205,7 +1240,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const noStepUp = await full.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/submit`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
       payload: filing(),
     });
     expect(noStepUp.statusCode).toBe(403);
@@ -1213,7 +1248,7 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     const badBody = await full.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/submit`,
-      headers: WRITE(await v()),
+      headers: write(await v()),
       payload: {
         channel: "carrier_pigeon",
         confirmationRef: "x",
@@ -1244,19 +1279,20 @@ describe.skipIf(!DB_URL)("M25 audit response packet (milestone 7a-2) - LIVE Post
     expect(noKey.statusCode).toBe(400);
     // Sign-off needs the deadline or the attestation first.
     expect(
-      (await fx.refused(audit().signOffAudit(R(), id, await fx.ver("audit_request", id))))?.code,
+      (await fx.refused(audit().signOffAudit(actorR(), id, await fx.ver("audit_request", id))))
+        ?.code,
     ).toBe("AUDIT_DEADLINE_OR_ATTESTATION_REQUIRED");
     const attest = await app.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/deadline-none-stated`,
-      headers: WRITE(await fx.ver("audit_request", id)),
+      headers: write(await fx.ver("audit_request", id)),
     });
     expect(attest.statusCode).toBe(200);
-    await audit().signOffAudit(R(), id, await fx.ver("audit_request", id));
+    await audit().signOffAudit(actorR(), id, await fx.ver("audit_request", id));
     const filed = await app.inject({
       method: "POST",
       url: `/api/v1/audit-requests/${id}/submit`,
-      headers: WRITE(await fx.ver("audit_request", id)),
+      headers: write(await fx.ver("audit_request", id)),
       payload: filing(),
     });
     expect(filed.statusCode).toBe(200);

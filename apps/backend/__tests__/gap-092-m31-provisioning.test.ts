@@ -449,7 +449,7 @@ describe("portal invitations", () => {
       proposedScopeOverlay: expect.objectContaining({ assessments: false, visits: false }),
     });
     // 72h TTL floor
-    expect((invitation?.expiresAt as Date).getTime() - NOW.getTime()).toBe(72 * 3_600_000);
+    expect((invitation!.expiresAt as Date).getTime() - NOW.getTime()).toBe(72 * 3_600_000);
   });
 
   it("issue writes nothing without an active portal-access consent, and returns the link when nothing delivered it", async () => {
@@ -548,7 +548,7 @@ describe("portal invitations", () => {
       sourceConsentRecordId: CONSENT.consentRecordId,
       sourceConsentVersion: "4",
     });
-    expect((grant?.scopeSetJsonb as { floorVersion: string }).floorVersion).toBe(
+    expect((grant!.scopeSetJsonb as { floorVersion: string }).floorVersion).toBe(
       PORTAL_SCOPE_FLOOR_VERSION,
     );
     expect(u.verified).toEqual([USER]);

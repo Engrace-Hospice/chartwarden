@@ -43,8 +43,8 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
   let seq = 0;
   const write = () => buildDrizzleM25WriteService(fx.handle.db);
   const read = () => buildDrizzleM25ReadService(fx.handle.db);
-  const A = () => fx.actor();
-  const B = () => fx.actor(ORG_B);
+  const a = () => fx.actor();
+  const b = () => fx.actor(ORG_B);
 
   /** A denial linked to a remittance of `payerKind` (or to none when null: a 277CA/EVV-style denial). */
   async function mkDenial(
@@ -179,13 +179,13 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
     it("refuses a Medicare tier on a Medicaid denial with 422 PAYER_IS_MEDICAID and writes nothing", async () => {
       const denial = await mkDenial("medicaid", fx.claim1);
       const before = await fx.ver("denial_case", denial);
-      const refused = await fx.refused(write().createAppeal(A(), denial, {}));
+      const refused = await fx.refused(write().createAppeal(a(), denial, {}));
       expect(refused?.code).toBe("PAYER_IS_MEDICAID");
       expect(refused?.statusCode).toBe(422);
       // every tier is refused, and an explicit notice date does not get around it
       for (const tier of ["redetermination", "reconsideration", "alj"] as const) {
         const r = await fx.refused(
-          write().createAppeal(A(), denial, { tier, noticeDate: daysAgo(12) }),
+          write().createAppeal(a(), denial, { tier, noticeDate: daysAgo(12) }),
         );
         expect(r?.code).toBe("PAYER_IS_MEDICAID");
       }
@@ -201,14 +201,14 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
       const commercial = await mkDenial("commercial", fx.claim1b);
       const unknown = await mkDenial(null, fx.claim2, ORG, fx.pe2);
       for (const d of [medicare, commercial]) {
-        const res = await write().createAppeal(A(), d, {});
+        const res = await write().createAppeal(a(), d, {});
         expect(res.id).toBeTruthy();
         expect(await appealCount(d)).toBe(1);
       }
       // no advice (277CA / EVV): nothing is assumed about the payer, so the printed notice date is asked for as before
-      const needsDate = await fx.refused(write().createAppeal(A(), unknown, {}));
+      const needsDate = await fx.refused(write().createAppeal(a(), unknown, {}));
       expect(needsDate?.code).toBe("NOTICE_DATE_REQUIRED");
-      const res = await write().createAppeal(A(), unknown, { noticeDate: daysAgo(10) });
+      const res = await write().createAppeal(a(), unknown, { noticeDate: daysAgo(10) });
       expect(res.id).toBeTruthy();
       expect(await appealCount(unknown)).toBe(1);
     });
@@ -217,12 +217,12 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
       const medicaidClaim = await mkMedicaidClaim(ORG, fx.pe1);
       const viaClaim = await mkDenial(null, medicaidClaim);
       const refused = await fx.refused(
-        write().createAppeal(A(), viaClaim, { noticeDate: daysAgo(10) }),
+        write().createAppeal(a(), viaClaim, { noticeDate: daysAgo(10) }),
       );
       expect(refused?.code).toBe("PAYER_IS_MEDICAID");
       expect(await appealCount(viaClaim)).toBe(0);
       const medicareClaim = await mkDenial(null, fx.claim1);
-      const ok = await write().createAppeal(A(), medicareClaim, { noticeDate: daysAgo(10) });
+      const ok = await write().createAppeal(a(), medicareClaim, { noticeDate: daysAgo(10) });
       expect(ok.id).toBeTruthy();
     });
 
@@ -247,7 +247,7 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
       ).rows[0];
       const r = await fx.refused(
         buildDrizzleQicService(fx.handle.db).confirmEscalation(
-          A(),
+          a(),
           recon.id,
           { forwardedOn: daysAgo(1) },
           recon.version,
@@ -262,10 +262,10 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
 
     it("another tenant cannot reach a Medicaid or Medicare denial, and nothing is written", async () => {
       const denial = await mkDenial("medicaid", fx.claim1);
-      const r = await fx.refused(write().createAppeal(B(), denial, {}));
+      const r = await fx.refused(write().createAppeal(b(), denial, {}));
       expect(r?.statusCode).toBe(404);
       expect(await appealCount(denial)).toBe(0);
-      expect(await read().getDenial(B(), denial)).toBeNull();
+      expect(await read().getDenial(b(), denial)).toBeNull();
     });
 
     it("a legacy Medicare-tier appeal on a Medicaid denial does not spawn the next Medicare tier", async () => {
@@ -284,7 +284,7 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
       const normal = await insertAppeal(medicare, fx.claim1b);
       const decide = (id: string) =>
         write().decideAppeal(
-          A(),
+          a(),
           id,
           {
             outcome: "unfavorable",
@@ -301,14 +301,14 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
   });
 
   describe("badge and guard share one payer decision (no remittance line)", () => {
-    const badge = async (id: string, svc = read()) => (await svc.getDenial(A(), id))?.payerKind;
+    const badge = async (id: string, svc = read()) => (await svc.getDenial(a(), id))?.payerKind;
     const listed = async (svc = read()) =>
       new Map(
-        (await svc.denialWorklist(A(), {}, undefined, 200)).items.map((i) => [i.id, i.payerKind]),
+        (await svc.denialWorklist(a(), {}, undefined, 200)).items.map((i) => [i.id, i.payerKind]),
       );
     /** The guard refuses iff the denial is Medicaid; any other refusal (e.g. a missing notice date) is not the guard. */
     const guardRefuses = async (id: string) =>
-      (await fx.refused(write().createAppeal(A(), id, { noticeDate: daysAgo(10) })))?.code ===
+      (await fx.refused(write().createAppeal(a(), id, { noticeDate: daysAgo(10) })))?.code ===
       "PAYER_IS_MEDICAID";
 
     it("every case: list, detail and guard agree (422 iff the badge says medicaid)", async () => {
@@ -351,7 +351,7 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
       expect(page.items.find((i) => i.id === denial)).toBeUndefined();
       expect(JSON.stringify(page)).not.toContain(m24Claim);
       // the other tenant cannot see it either
-      expect(await read().getDenial(B(), denial)).toBeNull();
+      expect(await read().getDenial(b(), denial)).toBeNull();
     });
 
     it("an M24 outage leaves the badge 'unknown' (list and detail still succeed)", async () => {
@@ -371,7 +371,7 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
       const spy = vi.spyOn(pg.default.Client.prototype, "query");
       const selects = async () => {
         spy.mockClear();
-        await read().denialWorklist(A(), {}, undefined, 200);
+        await read().denialWorklist(a(), {}, undefined, 200);
         return spy.mock.calls
           .map((c) => (typeof c[0] === "string" ? c[0] : ((c[0] as { text?: string })?.text ?? "")))
           .filter((q) => /^\s*select/i.test(q) && !/set_config/i.test(q)).length;
@@ -401,9 +401,9 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
         unknown: await mkDenial(null, fx.claim1),
       };
       for (const [kind, id] of Object.entries(ids)) {
-        expect((await read().getDenial(A(), id))?.payerKind).toBe(kind);
+        expect((await read().getDenial(a(), id))?.payerKind).toBe(kind);
       }
-      const page = await read().denialWorklist(A(), {}, undefined, 200);
+      const page = await read().denialWorklist(a(), {}, undefined, 200);
       const byId = new Map(page.items.map((i) => [i.id, i.payerKind]));
       for (const [kind, id] of Object.entries(ids)) expect(byId.get(id)).toBe(kind);
     });

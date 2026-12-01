@@ -796,7 +796,7 @@ describe.skipIf(!DB_URL)("M36 ADR-0078 supervisor reassign - LIVE Postgres", () 
         "m36.ack.supervisor_reassigned",
       ]);
       const notice = alerts.find((a) => a.eventType === "m36.ack.supervisor_reassigned");
-      expect((notice?.payload as { recipientUserIds: string[] }).recipientUserIds.sort()).toEqual(
+      expect((notice!.payload as { recipientUserIds: string[] }).recipientUserIds.sort()).toEqual(
         [nurse, rn].sort(),
       );
       const text = JSON.stringify(alerts);
