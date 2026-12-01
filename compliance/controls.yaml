@@ -1212,6 +1212,41 @@ controls:
       owner: engineering
       review_by: 2027-02-28
 
+  - id: CW-PI-07
+    title: >-
+      A commercial payer acknowledgment that cannot be applied yet is held in commercial_ack_quarantine and leaves it only by being
+      replayed or by an audited closure, never silently. The pull replays held no_receipt, scope_mismatch and vendor_mismatch rows
+      through the same apply function as a live acknowledgment (receipt, vendor and provider-entity rules unchanged), asks the
+      clearinghouse once about a row past the 45-day window and then abandons it with an m41.claim.ack_abandoned event, and a person
+      closes a malformed row through an authenticated route. An operator tool, bun run m41:replay-held-acks, replays on demand: dry
+      run by default (counts, row ids and blocking codes only), --apply needs --vendor, an operator label and a reason code, is
+      capped by --max-rows (default 25, ceiling 500; a bigger or partial plan is refused whole, exit 3), runs one transaction per
+      tenant under withOrgContext as the RLS-enforced role, locks and judges each row again, writes one m41.claim.ack_replayed event
+      per replayed row through the catalog-validating publisher, never deletes or abandons a row, never calls a clearinghouse, never
+      touches a row older than 45 days, and is idempotent.
+    hipaa: ["164.312(c)(1)", "164.312(b)"]
+    soc2: ["PI1.2", "PI1.3"]
+    status: partial
+    evidence:
+      - script: test:m41:ack-replay:live
+      - script: test:m41:commercial-submission:live
+      - file: apps/backend/src/modules/41-billing-commercial/jobs/ack-replay-tool.ts
+      - file: apps/backend/src/modules/41-billing-commercial/jobs/ack-replay-classify.ts
+      - file: apps/backend/src/modules/41-billing-commercial/jobs/ack-replay-classify.test.ts
+      - file: apps/backend/src/modules/41-billing-commercial/jobs/ack-held-replay.ts
+      - file: apps/backend/src/modules/41-billing-commercial/jobs/ack-apply.ts
+      - file: apps/backend/src/modules/41-billing-commercial/events-by-m41.ts
+      - file: scripts/m41-replay-held-acks.ts
+      - file: scripts/lib/ack-replay-run.ts
+      - file: scripts/__tests__/ack-replay-run.test.ts
+      - file: apps/backend/__tests__/m41-ack-replay.live.test.ts
+      - file: docs/runbooks/m41-ack-quarantine-replay.md
+      - file: docs/history/m41-ack-quarantine-followups.md
+    gap:
+      reason: The tool exists but has not been run against production data (an operator step, docs/runbooks/m41-ack-quarantine-replay.md). It accepts the stedi stream only; rows of another stream, rows older than 45 days and malformed rows are not replayed by it (the audited sweep and the resolve routes own them). The operator and reason labels on its events are self-asserted (the actor is the system, so who held the database credential is the real attribution); each replay is the m41.claim.ack_replayed outbox event plus the table's row-level write audit, with the outbox retention. A held row whose blocking condition never clears ends through the 45-day sweep, not through replay. The claim-status inquiry that precedes that sweep is built and fixture-tested for Stedi but not verified against a vendor sandbox, and the production source of its subscriber block is not wired, so a real aged row is asked about only where a transport answers.
+      owner: engineering
+      review_by: 2027-02-28
+
   - id: CW-AC-19
     title: >-
       Auditors are never billed or provisioned as staff: the role key external_auditor is reserved for the system auditor role (a tenant role under that key is refused with 422 RESERVED_ROLE at the route and by a trigger in the database; because the application role can write every column the system row's facts rest on, the trigger also requires the transaction-local marker only the auditor grant sets before it writes that row, which stops other application code paths from writing it, not a session that can run arbitrary SQL as the application role), so a real auditor always lands on the system role. An organisation that still holds a legacy tenant-created external_auditor role is refused at auditor redemption (role_over_privileged, 403 AUDITOR_ROLE_MISCONFIGURED, fail-closed): an administrator must remove that role before an auditor can be onboarded (CW-AU-02). Family-portal, auditor magic-link and ChartWarden support sessions never enter the staff meter at all: its ledger is fed by m2.session.created, which fires only when a staff session binds to an organisation at select-organization, so those sessions write no ledger row. The meter excludes the system auditor role and platform-owned operator roles (non_staff_observed), decided when each sign-in is observed, not from today's grants; and a month that spans a pseudonym-key rotation counts its busiest single epoch and flags the statement needs_review.

@@ -195,6 +195,28 @@ export const M41_OUTBOX_EVENTS: ModuleEventContribution = [
     isOutboxOnly: true,
   },
   {
+    eventName: "m41.claim.ack_replayed",
+    moduleOwner: "m41",
+    description:
+      "An operator replayed a held acknowledgment from the quarantine (`bun run m41:replay-held-acks --apply`) and it left the queue APPLIED (`applied`) or as an already-recorded duplicate (`duplicate`). One event per replayed row; the claim and submission events the apply itself produced are separate. `operatorLabel` and `replayReason` are the operator's self-asserted short labels, `runId` stitches one run together. Ids, codes and labels only.",
+    payloadSchema: Type.Object({
+      eventId: id,
+      controlNumber: Type.Union([Type.String({ maxLength: 128 }), Type.Null()]),
+      claimId: id,
+      reason: Type.Union([
+        Type.Literal("no_receipt"),
+        Type.Literal("scope_mismatch"),
+        Type.Literal("vendor_mismatch"),
+      ]),
+      outcome: Type.Union([Type.Literal("applied"), Type.Literal("duplicate")]),
+      runId: id,
+      operatorLabel: Type.String({ minLength: 1, maxLength: 40 }),
+      replayReason: Type.String({ minLength: 1, maxLength: 64 }),
+    }),
+    declaredConsumers: [],
+    isOutboxOnly: true,
+  },
+  {
     eventName: "m41.claim.override_applied",
     moduleOwner: "m41",
     description:
