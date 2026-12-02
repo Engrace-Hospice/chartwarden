@@ -51,8 +51,11 @@ function run(
   });
 }
 const gate = (script: string, cwd: string) => run("bun", ["run", join(SCRIPTS, script)], cwd);
+// `bun --bun`: dependency-cruiser 18 refuses to start on any Node outside ^22||^24||>=26 (an odd release
+// such as 25 included), and the bin's shebang would pick up whatever Node the host has. Bun reports a
+// supported `process.version`, so the gate behaves the same on every machine and in CI (see arch:boundaries).
 const boundaries = (paths: string[], cwd: string) =>
-  run(DEPCRUISE, [...paths, "--config", CFG], cwd);
+  run("bun", ["--bun", DEPCRUISE, ...paths, "--config", CFG], cwd);
 const expectGreen = async (result: Promise<CommandResult>) => expect((await result).status).toBe(0);
 const baselineGate = (name: string, fn: () => void | Promise<void>) =>
   it(name, fn, BASELINE_GATE_TIMEOUT_MS);
