@@ -10,11 +10,15 @@ export * from "./client";
 // Per-request "did a write COMMIT" tracker over the pool (the idempotency middleware's release rule).
 export {
   type CommitTracker,
+  WRITE_FENCED_CODE,
+  WriteFencedError,
   createCommitTracker,
   currentCommitTracker,
+  fenceIfUncommitted,
   instrumentPoolForCommits,
   mayHaveCommitted,
   resetCommitTracker,
+  runOutsideCommitTracker,
   runWithCommitTracker,
 } from "./commit-tracker";
 // M1-T07 — Organization-Settings Registry pattern (§3.15): typed reader + collision-

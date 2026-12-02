@@ -89,6 +89,7 @@ function makeServer() {
     audit: auditSink.executor,
     // audit C2 — tenant policy, not the request body. The slice pins the registered default.
     cosignPolicy: async () => false,
+    patientExists: async () => true, // CW-AC-03: not what this suite tests (the patient-existence refusal has its own)
   };
   registerAuthorizationRoutes(app, deps);
   return { app, roles, membershipRoles, engagements, auditSink };

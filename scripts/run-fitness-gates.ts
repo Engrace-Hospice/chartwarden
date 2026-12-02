@@ -38,6 +38,14 @@ export const GATES = [
   // Same "is the repo in a shape worth checking" family: every HIPAA/SOC 2 claim in
   // compliance/controls.yaml still resolves to real evidence, and the agent harness is still wired.
   "arch:compliance",
+  // CW-BA-01 - every integration the architecture says needs a BAA has a row in compliance/vendor-agreements.yaml, and a
+  // row cannot read `signed` without its date, document reference and a role's confirmation. Metadata only.
+  "arch:vendor-agreements",
+  // CW-CM-01 - the committed `main` ruleset still demands review, code-owner review and the scan, and its required
+  // checks report on PRs; CODEOWNERS owns what that review protects. Offline: it cannot prove the ruleset is applied.
+  "arch:branch-protection",
+  // CW-SEC-01 - the pre-commit scan is active in THIS clone (core.hooksPath). Skipped on GitHub Actions and where there is no .git; a bare CI variable does not skip it.
+  "arch:hooks-installed",
   "arch:parity",
   // Before `arch:boundaries`: that gate resolves import boundaries THROUGH the .cjs mirror, so a mirror
   // that disagrees with the manifest makes its verdict meaningless. Better to say the mirror is wrong
@@ -79,6 +87,8 @@ export const GATES = [
   "arch:pdf-templates",
   // #855/#856 - production compose images are digest-pinned and every service is resource-bounded.
   "arch:compose-policy",
+  // CW-TX-01 - the edge TLS policy snippet equals the documented policy, every committed TLS server includes it, redirects are https 308, HSTS is at least a year.
+  "arch:tls-policy",
   "arch:context-attributes",
   "arch:route-reachability",
   "arch:live-suites",
@@ -90,6 +100,9 @@ export const GATES = [
   "arch:org-indexes",
   "arch:audit-denylist-sync",
   "arch:audit-exceptions",
+  // CW-VM-01 - offline half of the SAST ratchet: pins, a reason on every baselined finding, and a sast.yml that is cheap and
+  // unreachable from release/deploy. The scan itself (`sast:scan`, docker + network) runs in sast.yml, not here.
+  "arch:sast",
   "docs:ui",
   "openapi:check",
   "arch:openapi-provenance",

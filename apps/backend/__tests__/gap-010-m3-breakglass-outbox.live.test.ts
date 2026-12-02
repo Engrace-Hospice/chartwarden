@@ -62,6 +62,7 @@ describe.skipIf(!DB_URL)(
         reason: "covering nurse, chest pain emergency",
         cosignRequired: false,
         ttlSeconds: 4 * 3600,
+        dailyInvokeCap: 100, // not what this suite is about (the outbox): keep the cap out of the way
       });
 
     const outboxRows = async (eventType: string) =>
@@ -147,6 +148,7 @@ describe.skipIf(!DB_URL)(
             reason: "covering nurse, chest pain emergency",
             cosignRequired: false,
             ttlSeconds: 3600,
+            dailyInvokeCap: 100,
           }),
         ),
       ).rejects.toThrow("outbox down");

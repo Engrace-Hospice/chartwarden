@@ -40,6 +40,7 @@ export * from "./bereavement-contact-log"; // bereavement_contact_log (PARTITION
 export * from "./bereavement-cop-opt-out-credits"; // bereavement_cop_opt_out_credit (F-206, #248)
 export * from "./bereavement-idg-risk-flags"; // bereavement_idg_risk_flag
 export * from "./bereavement-library"; // bereavement_library_item (ADR-0109 D10, migration 1393)
+export * from "./bereavement-mailing-file-purge-requests"; // bereavement_mailing_file_purge_request (CW-BR-10 follow-up, migration 1593)
 export * from "./bereavement-mailings"; // bereavement_mailing_config / _run / _item (ADR-0109 D10, migration 1374)
 export * from "./bereavement-memorials"; // bereavement_memorial_service / _invitation (ADR-0109 D10, migration 1391)
 export * from "./bereavement-opt-outs"; // bereavement_opt_out

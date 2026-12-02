@@ -16,6 +16,6 @@
   "types": "./src/index.ts",
   "dependencies": {
     "decimal.js": "^10.6.0",
-    "libphonenumber-js": "^1.13.15"
+    "libphonenumber-js": "^1.13.17"
   }
 }

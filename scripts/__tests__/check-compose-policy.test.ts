@@ -3,13 +3,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  AUDIT_ARCHIVE_ENV_FILE,
   RESET,
+  checkAuditArchiveEnvExample,
+  checkAuditArchiveScope,
   checkBackupImageChain,
   checkBackupOverlayImage,
   checkCompose,
+  checkReplicationServices,
   checkRustEnvExample,
   checkRustEnvScope,
   checkRustTopology,
+  composeOverlayPaths,
   loadCompose,
 } from "../check-compose-policy";
 
@@ -272,6 +277,192 @@ describe("arch:compose-policy — RUST_* settings reach api only (P2 prerequisit
   });
 });
 
+describe("arch:compose-policy — the audit-archive password reaches provision and worker only (CW-MON-01 follow-up 2)", () => {
+  const optionalFile = { path: AUDIT_ARCHIVE_ENV_FILE, required: false };
+  const app = { image: "${CHARTWARDEN_IMAGE:?set}", ...bounded };
+  const consumers = {
+    provision: { ...app, env_file: [".env.production", optionalFile] },
+    worker: { ...app, env_file: [".env.production", optionalFile] },
+  };
+  const check = (services: Record<string, unknown>, requireConsumers = true) =>
+    checkAuditArchiveScope({ services } as never, requireConsumers);
+
+  it("accepts the two consumers loading the optional file and no other service", () => {
+    const services = { ...consumers, api: { ...app, env_file: ".env.production" } };
+    expect(check(services)).toEqual([]);
+  });
+
+  it.each([
+    ["an object entry", [".env.production", optionalFile]],
+    ["a bare path", [".env.production", AUDIT_ARCHIVE_ENV_FILE]],
+    ["a relative path", [`./${AUDIT_ARCHIVE_ENV_FILE}`]],
+    ["a single path", AUDIT_ARCHIVE_ENV_FILE],
+    ["a single object", optionalFile],
+  ])("rejects any other service that loads the file (%s)", (_label, env_file) => {
+    const failures = check({ ...consumers, api: { ...app, env_file } });
+    expect(failures.join("\n")).toContain(
+      "api: loads .audit-archive.env; only provision and worker may",
+    );
+  });
+
+  it("rejects a service that inherits the file through extends", () => {
+    const failures = check({
+      ...consumers,
+      "seed-runner": { extends: { service: "worker" }, environment: { X: "1" } },
+    });
+    expect(failures.join("\n")).toContain("seed-runner: loads .audit-archive.env");
+  });
+
+  it.each([
+    [
+      "an interpolation",
+      {
+        environment: {
+          CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: "${CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD:-}",
+        },
+      },
+    ],
+    [
+      "a literal in a list",
+      { environment: ["CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=0123456789abcdef"] },
+    ],
+    [
+      "the URL form",
+      { environment: { DATABASE_AUDIT_ARCHIVE_URL: "postgresql://x:y@postgres/db" } },
+    ],
+    [
+      "a value that interpolates it",
+      { environment: { X: "p=${CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD}" } },
+    ],
+  ])("rejects naming the credential in a service's own configuration (%s)", (_label, extra) => {
+    for (const target of ["api", "worker", "provision"]) {
+      const services: Record<string, unknown> = { ...consumers, api: app };
+      services[target] = { ...(services[target] as object), ...extra };
+      expect(check(services).join("\n"), target).toContain(
+        `${target}: names the audit-archive credential`,
+      );
+    }
+  });
+
+  it("rejects a consumer that does not load the file, or loads it as required", () => {
+    const missing = check({ ...consumers, worker: { ...app, env_file: ".env.production" } });
+    const required = check({
+      ...consumers,
+      provision: { ...app, env_file: [".env.production", AUDIT_ARCHIVE_ENV_FILE] },
+    });
+
+    expect(missing.join("\n")).toContain("worker: must load .audit-archive.env");
+    expect(required.join("\n")).toContain(
+      "provision: .audit-archive.env must be `required: false`",
+    );
+  });
+
+  it("holds an overlay to the 'nobody else' half only", () => {
+    expect(check({ provision: { environment: { X: "1" } } }, false)).toEqual([]);
+    expect(
+      check(
+        { worker: { env_file: [optionalFile] }, api: { env_file: [optionalFile] } },
+        false,
+      ).join("\n"),
+    ).toContain("api: loads .audit-archive.env");
+  });
+
+  it("rejects a derived service that adds a plain-string env_file over a base that lists the file (compose appends both)", () => {
+    const failures = check({
+      ...consumers,
+      child: { extends: { service: "worker" }, env_file: ".env.production" },
+    });
+    expect(failures.join("\n")).toContain("child: loads .audit-archive.env");
+  });
+
+  it("rejects a derived service whose own string env_file is the file, over a base with none", () => {
+    const failures = check({
+      ...consumers,
+      base: { ...app },
+      child: { extends: { service: "base" }, env_file: AUDIT_ARCHIVE_ENV_FILE },
+    });
+    expect(failures.join("\n")).toContain("child: loads .audit-archive.env");
+  });
+
+  it.each([
+    ["a bind mount", { volumes: [`./${AUDIT_ARCHIVE_ENV_FILE}:/run/archive.env:ro`] }],
+    [
+      "a long-form bind mount",
+      { volumes: [{ type: "bind", source: `./${AUDIT_ARCHIVE_ENV_FILE}`, target: "/x" }] },
+    ],
+    ["a command that reads it", { command: ["cat", `/deploy/${AUDIT_ARCHIVE_ENV_FILE}`] }],
+  ])("rejects another service that reaches the file without env_file (%s)", (_label, extra) => {
+    const failures = check({ ...consumers, api: { ...app, ...extra } });
+    expect(failures.join("\n")).toContain("api: mentions .audit-archive.env outside env_file");
+  });
+
+  it.each(["secrets", "configs"])(
+    "rejects a top-level %s entry that points at the file (whoever lists it would receive the password)",
+    (key) => {
+      const failures = checkAuditArchiveScope(
+        {
+          services: consumers,
+          [key]: { archive: { file: `./${AUDIT_ARCHIVE_ENV_FILE}` } },
+        } as never,
+        true,
+      );
+      expect(failures.join("\n")).toContain(`top-level ${key} point at .audit-archive.env`);
+    },
+  );
+
+  it("the real compose.yml and every compose file next to it or under deploy/production hold", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    expect(checkAuditArchiveScope(loadCompose(), true)).toEqual([]);
+    const overlays = composeOverlayPaths(root);
+    // found by name, so a new overlay is covered without an edit to the gate; these exist today
+    expect(overlays).toEqual(
+      expect.arrayContaining([
+        "deploy/production/compose.backup.yml",
+        "deploy/production/compose.m25-evaluator.yml",
+        "deploy/production/compose.object-copy.yml",
+        "deploy/production/compose.replication.yml",
+        "deploy/production/db-replication/compose.standby.yml",
+        "deploy/production/replica/compose.yml",
+      ]),
+    );
+    expect(overlays).not.toContain("deploy/production/compose.yml");
+    for (const p of overlays) {
+      expect(checkAuditArchiveScope(loadCompose(join(root, p)), false), p).toEqual([]);
+    }
+  });
+
+  it("in the real compose.yml only provision and worker load the file, and api does not", () => {
+    const doc = loadCompose();
+    const loaders = Object.entries(doc.services ?? {})
+      .filter(([, svc]) =>
+        JSON.stringify((svc as { env_file?: unknown }).env_file ?? "").includes(
+          AUDIT_ARCHIVE_ENV_FILE,
+        ),
+      )
+      .map(([name]) => name)
+      .sort();
+    expect(loaders).toEqual(["provision", "worker"]);
+  });
+
+  it("flags an active assignment in the .env.production example, not a comment", () => {
+    expect(
+      checkAuditArchiveEnvExample(
+        "A=1\n# CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=x is in the other file\n",
+      ),
+    ).toEqual([]);
+    expect(
+      checkAuditArchiveEnvExample("A=1\nCHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=x\n").join("\n"),
+    ).toContain("CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD");
+    expect(checkAuditArchiveEnvExample("export DATABASE_AUDIT_ARCHIVE_URL=x\n")).toHaveLength(1);
+  });
+
+  it("the real .env.production example does not carry it", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    const text = readFileSync(join(root, "deploy/production/.env.production.example"), "utf8");
+    expect(checkAuditArchiveEnvExample(text)).toEqual([]);
+  });
+});
+
 describe("arch:compose-policy — the backup image is built on the Postgres production runs", () => {
   const BASE = `sha256:${"b".repeat(64)}`;
   const image = `ghcr.io/x/chartwarden-postgres:18-sha-1@${DIGEST}`;
@@ -352,5 +543,50 @@ describe("arch:compose-policy — the backup image is built on the Postgres prod
     expect(
       checkBackupOverlayImage(loadCompose(join(root, "deploy/production/compose.backup.yml"))),
     ).toEqual([]);
+  });
+});
+
+describe("arch:compose-policy — the streaming-replication services (CW-CP-01)", () => {
+  const image = "${CHARTWARDEN_BACKUP_IMAGE:?set-digest-pinned-GHCR-reference}";
+
+  it("accepts bounded services on the required backup image and an image-less override", () => {
+    const doc = {
+      services: {
+        postgres: { ports: ["x"] },
+        monitor: { image, ...bounded },
+        other: { image: `x/y:1@${DIGEST}`, ...bounded },
+      },
+    };
+    expect(checkReplicationServices(doc, "o.yml")).toEqual([]);
+  });
+
+  it("rejects an unpinned literal, another interpolation and a missing limit", () => {
+    const doc = {
+      services: {
+        a: { image: "x/y:latest", ...bounded },
+        b: { image: "${SOME_OTHER_IMAGE}", ...bounded },
+        c: { image, mem_limit: "1g" },
+        d: { image, cpus: 1 },
+      },
+    };
+    const out = checkReplicationServices(doc, "o.yml");
+    expect(out).toHaveLength(4);
+    expect(out.join("\n")).toMatch(
+      /a\.image[\s\S]*b\.image[\s\S]*c: missing cpus[\s\S]*d: missing mem_limit/,
+    );
+  });
+
+  it("refuses a file that declares no services", () => {
+    expect(checkReplicationServices({ services: {} }, "o.yml")[0]).toMatch(/declares no services/);
+  });
+
+  it("holds on the real overlay and standby project", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    for (const p of [
+      "deploy/production/compose.replication.yml",
+      "deploy/production/db-replication/compose.standby.yml",
+    ]) {
+      expect(checkReplicationServices(loadCompose(join(root, p)), p)).toEqual([]);
+    }
   });
 });

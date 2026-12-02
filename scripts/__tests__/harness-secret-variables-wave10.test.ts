@@ -22,6 +22,7 @@ const EXAMPLES = [
   `deploy/production/${DOT_ENV}.production.example`,
   `deploy/production/${DOT_ENV}.tenant.example`,
   `deploy/production/.deploy-alert${DOT_ENV}.example`,
+  `deploy/production/.audit-archive${DOT_ENV}.example`,
 ];
 
 /** Every variable name the repo's example env files declare (commented examples included). */
@@ -46,6 +47,7 @@ const ASK = [
   "DATABASE_ADMIN_URL",
   "DATABASE_PLATFORM_URL",
   "DATABASE_DESTRUCTION_URL",
+  "DATABASE_AUDIT_ARCHIVE_URL",
   "REDIS_URL",
   "DOSESPOT_TENANT_CONFIGS",
   "CLAIMMD_RESPONSE_INBOX_KEYRING",

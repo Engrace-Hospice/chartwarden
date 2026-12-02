@@ -145,6 +145,7 @@ import {
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
   M23_LAUNCH_GATEWAY_ENABLED_ENV,
   M34_PROVISION_GATEWAY_ENABLED_ENV,
+  PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV,
   assertNoInMemoryBindingsOnDbBoot,
   assertProductionEnv,
   buildServer,
@@ -152,14 +153,17 @@ import {
   createCachingTenantHostResolver,
   createDbTenantAppOrigin,
   createDbTenantHostResolver,
+  createPlatformConsoleGuard,
   createSessionAuthenticate,
   createTenantHostGuard,
   escalationRouterDenyStub,
   getSeam,
   integrationEnabled,
   noteInMemoryBinding,
+  parsePlatformConsolePolicy,
   parseTenantBaseDomain,
   platformClaimMdAccountReference,
+  platformConsoleRefusalAuditor,
   registerEraser,
   registerSeam,
   webAppBaseUrlFromEnv,
@@ -168,8 +172,10 @@ import {
 import {
   AUDIT_ARCHIVE_CRON,
   AUDIT_ARCHIVE_QUEUE,
+  AuditArchiveCredentialMissingError,
+  archiveCatalogRunner,
   auditArchiveConfigFromEnv,
-  platformCatalogRunner,
+  auditArchiveDatabaseUrl,
   runAuditArchive,
   wireAuditArchiveTenancy,
 } from "./bootstrap/jobs/audit-archive";
@@ -260,6 +266,7 @@ import {
   runParitySweep,
   scheduleDailyUtc,
 } from "./bootstrap/rust-bridge/index";
+import { buildSecurityAlertSink } from "./bootstrap/security-alert-sink";
 import { siteDisplayForOrg } from "./bootstrap/site-display-for-org";
 import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolver";
 import { createDrizzleSystemStatusReader } from "./bootstrap/system-status-store";
@@ -274,7 +281,9 @@ import {
 import {
   createDbActiveMembershipLister,
   createMfaEnrolmentGate,
+  createMfaRefusalAuditor,
 } from "./modules/02-identity/mfa-enrolment-gate";
+import { recordMfaRelaxation } from "./modules/02-identity/mfa-relaxation";
 import {
   createDbMfaEnrollmentReader,
   createDbSessionProofReader,
@@ -376,6 +385,11 @@ import {
   parseClaimsBillingEnforcement,
   withClaimsBillingGate,
 } from "./bootstrap/claims-billing-gate";
+import {
+  bindGateModeAudit,
+  createGateFindingSink,
+  gateModeBoundFacts,
+} from "./bootstrap/claims-billing-gate-audit";
 import { executedBaaGate } from "./bootstrap/death-notification-baa-gate";
 import { buildFuneralLinkPort } from "./bootstrap/death-notification-funeral-link";
 import {
@@ -397,11 +411,14 @@ import {
   EMERGENCY_ROUTE_RATE_LIMIT,
   HELP_REQUEST_ROUTE_RATE_LIMIT,
   HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+  HOPE_SIGN_ROUTE_RATE_LIMIT,
   IDG_FOLLOW_UP_LINK_ROUTE_RATE_LIMIT,
   M14_PACKET_BUILD_ROUTE_RATE_LIMIT,
   MAC_CREDENTIAL_TEST_ROUTE_RATE_LIMIT,
   MEDICAL_REVIEW_REPORT_ROUTE_RATE_LIMIT,
   TENANT_SLUG_AVAILABILITY_ROUTE_RATE_LIMIT,
+  allRouteRateLimits,
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
@@ -493,11 +510,13 @@ import {
   registerAuditOpsWorkers,
   scheduleAuditOpsJobs,
 } from "./modules/04-audit/jobs/audit-ops-workers";
+import { M4_SECURITY_REVIEW_PLATFORM_JOB_ID } from "./modules/04-audit/jobs/security-review-job";
 import {
   activeLegalHoldScopeForOrg,
   activeLegalHoldScopeInTransaction,
 } from "./modules/04-audit/legal-hold-scope";
 import { createM34DestructionWorkflow } from "./modules/04-audit/m34-destruction-workflow";
+import { createBereavementMailingFileCertificatePort } from "./modules/04-audit/mailing-file-destruction-workflow";
 import {
   activeLegalHolds,
   approvedMessageCertificates,
@@ -675,6 +694,7 @@ import {
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
   mountEncounterRoutes,
+  recordClosureRefusal,
   registerClosureAlertCatalog,
   registerEncounterAbacPredicates,
   registerEncounterDraftReader,
@@ -712,6 +732,7 @@ import {
   buildM10WorkerDeps,
   createDrizzleHopeEraseStore,
   hopeAssessmentPatientIdForOrg,
+  hopeRecordScopeOf,
   idgHopeContextForOrg,
   mountHopeRoutes,
   registerHopeAbacPredicates,
@@ -905,6 +926,7 @@ import {
 import {
   M16_OUTBOX_EVENTS,
   M16_PLATFORM_JOB_ID,
+  MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
   buildDrizzleBereavementAbacResolver,
   buildDrizzleM16DraftService,
   buildDrizzleM16GroupService,
@@ -935,6 +957,7 @@ import {
   registerBereavementErasers,
   registerBereavementSeams,
   registerM16CronWorkers,
+  resolvePurgeMode,
   scheduleM16Jobs,
   wireM16Tenancy,
 } from "./modules/16-bereavement/index";
@@ -1247,6 +1270,7 @@ import {
   buildDrizzleMedicareNoticeRoutePort,
   buildDrizzleMedicareProviderRoutingService,
   buildDrizzleNpiVerificationService,
+  buildDrizzleOrgMacCredentialReader,
   buildDrizzleOrgMacJurisdictionReader,
   buildDrizzlePlatformAdminService,
   buildDrizzleRateTableService,
@@ -1336,6 +1360,7 @@ import {
 import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing-medicare/services/clearinghouse-attempt-resolution-service";
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
+import { createBaaExpiryNotifier } from "./modules/23-billing-medicare/tenant-clearinghouse/baa-expiry-notice";
 import { platformFallbackFromEnv } from "./modules/23-billing-medicare/tenant-clearinghouse/choice";
 import {
   M23_PLATFORM_CREDENTIAL_CHECK_JOB_ID,
@@ -1812,6 +1837,7 @@ import {
   m34ProvisionGatewayConfigFromEnv,
   m34ResolverExtension,
   mountTenantPlatformRoutes,
+  patientBelongsToOrganizationOver,
   registerLiveM34Seams,
   registerM34BaaExpiryWorker,
   registerM34BundleExpiryWorker,
@@ -3252,7 +3278,7 @@ function buildM34OnboardingFacts(db: DbClient) {
   return {
     orgSeed: buildOrgSeedFactsReader(db),
     orgAdminCount: buildOrgAdminCountReader(db),
-    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacJurisdictionReader(db)),
+    macFeedConfigured: buildMacFeedConfiguredReader(buildDrizzleOrgMacCredentialReader(db)),
     // Wizard step 7: the org's clearinghouse choice is settled (`outside`, or a vendor in `active` status). M23 owns it; the
     // seam resolves lazily so registration order never matters.
     clearinghouseSettled: async (orgId: string) => {
@@ -4083,6 +4109,27 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       "⚠️  DATABASE_DESTRUCTION_URL is not configured: right-to-erasure paths over append-only tables (clinical core, billing, audit_event) will fail loudly rather than certify undone work.",
     );
   }
+  // CW-MON-01 follow-up 2 (migration 1582) — the AUDIT-ARCHIVE credential: a login IN ROLE chartwarden_audit_archiver, the only role that may
+  // call the audit.archive SECURITY DEFINER functions (read a closed audit month whole, detach it). The platform pool above holds no EXECUTE
+  // on them, so the monthly job runs here and nowhere else. Absent, the job is a skip when the archive is not configured and a loud failure
+  // when it is (see the worker below); the pool is never replaced by the platform or tenant pool.
+  // The URL is built here from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, which production gives to the worker and the provisioner alone
+  // (deploy/production/.audit-archive.env): the api and every other service that loads .env.production never see it.
+  const auditArchiveUrl = auditArchiveDatabaseUrl(process.env);
+  const auditArchiveDbHandle = auditArchiveUrl
+    ? createDbClient({ connectionString: auditArchiveUrl })
+    : undefined;
+  // Said at boot, in the roles that run the job, not first at 03:30 on the 2nd: the archive is switched on (a bucket is set) but has no
+  // credential, so its next run will fail loudly.
+  if (
+    !auditArchiveDbHandle &&
+    (requestedRole === "worker" || requestedRole === "all") &&
+    auditArchiveConfigFromEnv(process.env) !== null
+  ) {
+    console.warn(
+      "⚠️  AUDIT_ARCHIVE_BUCKET is set but this process has neither DATABASE_AUDIT_ARCHIVE_URL nor CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD: the monthly audit.archive job will fail (it does not fall back to the platform login, which cannot run the archive functions). Provision chartwarden_audit_archive_login and give the worker its password (docs/runbooks/security-alert-review.md section 7).",
+    );
+  }
   // WP 5.6 (ADR-0086): the message destruction executor exists only with BOTH the destruction credential and the platform pool (the weekly
   // retention tick fans out over active orgs). Without them nothing can ever run, so the screen must not claim dry_run or live.
   const m36RetentionDestructionWired = Boolean(destructionDbHandle && platformDbHandle);
@@ -4097,6 +4144,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   if (platformDbHandle) registerPlatformJob(M17_PLATFORM_JOB_ID);
   if (platformDbHandle) registerPlatformJob(M3_CLOSE_ENGAGEMENTS_PLATFORM_JOB_ID); // GAP-011 — authz.close_engagements fan-out
   if (platformDbHandle) registerPlatformJob(M4_AUDIT_JOBS_PLATFORM_JOB_ID); // GAP-014 — M4 audit jobs' active-org fan-out
+  if (platformDbHandle) registerPlatformJob(M4_SECURITY_REVIEW_PLATFORM_JOB_ID); // CW-MON-01 — the org-less authentication lane of the security review
   if (platformDbHandle) registerPlatformJob(M18_PLATFORM_JOB_ID);
   if (platformDbHandle) registerPlatformJob(M15_PLATFORM_JOB_ID);
   if (platformDbHandle) registerPlatformJob(M5_GEOCODE_COVERAGE_JOB_ID);
@@ -4407,6 +4455,18 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             app.log.info({ organizationId, refused }, "note-closure gate refused requests");
             recordNoteClosureRefusals(refused);
           },
+          // CW-AC-47: who was refused, in the audit trail. At most one event per member per minute (the gate throttles it); best effort, the
+          // error class only is logged, and a failure never changes the 403.
+          onMemberRefusal: (refusal) =>
+            recordClosureRefusal(dbHandle.db, refusal, (error) =>
+              app.log.error(
+                {
+                  organizationId: refusal.organizationId,
+                  errorClass: error instanceof Error ? error.constructor.name : typeof error,
+                },
+                "note-closure refusal audit event could not be written",
+              ),
+            ),
         })
       : undefined;
   const tenantClearinghouse = dbHandle
@@ -4428,6 +4488,37 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         // rollout switch is not evidence. Boot cannot see which organizations are live on Claim.MD (the config table has no
         // platform-carrier grant), so say it once per org, the first time its account is bound in this process.
         onTenantAccountBound: warnOnceWhenNoticesCannotSend,
+        // CW-AC-17: a tenant-held BAA's end date. Warned ahead of it (the M36 alert to the tenant plus a platform-ops notice through
+        // the ops sink: a log line and OPS_ALERT_WEBHOOK_URL), held after it (the resolver answers UNBOUND_BAA_EXPIRED). Ids, a
+        // date and a day count only. The emitter seam is read per call: it is bound later in boot.
+        onBaaEnding: createBaaExpiryNotifier({
+          opsNotice: buildPlatformOpsNoticeSink({
+            webhookUrl: process.env.OPS_ALERT_WEBHOOK_URL,
+            log: (m) => app.log.warn(m),
+          }),
+          alerts: {
+            dispatch: async ({ alertCode, severity, organizationId, payload }) => {
+              const emitter = getSeam("AlertEmitter") as {
+                emit(
+                  orgId: string,
+                  input: {
+                    eventType: string;
+                    payload: Record<string, unknown>;
+                    severity: string;
+                    correlationId: string;
+                  },
+                ): Promise<unknown>;
+              };
+              await emitter.emit(organizationId, {
+                eventType: alertCode,
+                payload,
+                severity,
+                correlationId: cronAlertCorrelationId("m23-baa-expiry", alertCode, payload),
+              });
+            },
+          },
+          log: (e) => app.log.warn({ ...e }, "tenant clearinghouse BAA expiry notice"),
+        }),
       })
     : null;
   const clearinghouseBinding = tenantClearinghouse?.binding ?? platformClearinghouseBinding;
@@ -5876,11 +5967,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const authAuditErrorLogger = (err: unknown, event: { eventType: string }) =>
     app.log.error({ err, eventType: event.eventType }, "auth audit write failed");
   // GAP-003/GAP-005 — the server-side MFA matrix (M2 §2.3): roles from M3's org-explicit reader (M2 may not read
-  // M3's tables), factors from M2's enrolment reader. OPT-IN via
-  // `CHARTWARDEN_MFA_ENFORCEMENT=true` (the web app has no enrolment UI yet - see resolveMfaEnforcement).
+  // M3's tables), factors from M2's enrolment reader. ENFORCED BY DEFAULT (CW-AC-45): only the exact
+  // `CHARTWARDEN_MFA_ENFORCEMENT=false` relaxes it (production also needs a reason: collectEnvProblems), and a relaxed
+  // boot writes `m2.auth.mfa_enforcement_relaxed` once the server exists (the relaxation block after `buildServer`).
+  const mfaEnforced = resolveMfaEnforcement(process.env);
   const mfaGate = dbHandle
     ? createMfaEnrolmentGate({
-        enforced: resolveMfaEnforcement(process.env),
+        enforced: mfaEnforced,
         factors: createDbMfaEnrollmentReader(dbHandle.db),
         sessionProvedFactor: createDbSessionProofReader(dbHandle.db),
         roleKeysForMembership: async ({ organizationId, membershipId }) =>
@@ -5890,6 +5983,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         activeMembershipsOf: createDbActiveMembershipLister(dbHandle.db),
       })
     : undefined;
+  // CW-AC-45 - ONE sampler for both refusals: the authenticate hook (an org-bound held session) and `select-organization`
+  // (the usual first refusal of a password-only admin). A refused session leaves `m2.auth.mfa_enrolment_refused`, sampled
+  // per session, requirement and reason. `app` is created below; the error logger only reads it when a write fails.
+  const mfaRefusalAudit =
+    mfaGate && authAuditSink
+      ? createMfaRefusalAuditor({
+          sink: authAuditSink,
+          onError: (err) => app.log.error({ err }, "recording the MFA enrolment refusal failed"),
+        })
+      : undefined;
   // ADR-0049 / ADR-0088 — per-tenant subdomains. Unset TENANT_BASE_DOMAIN is single-host mode (the demo, dev):
   // no guard. Set, the host → organization lookup needs the database, so a missing handle is a boot error rather
   // than a guard that silently never runs.
@@ -5913,6 +6016,28 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const tenantHost = tenantHostResolver
     ? createTenantHostGuard({ baseDomain: tenantBaseDomain, resolver: tenantHostResolver })
     : null;
+  // CW-AC-22 - the platform console's address allowlist: null when PLATFORM_CONSOLE_ALLOWED_CIDRS is unset (no gate). Set, a request
+  // from outside the list (or any request when the list is unusable) is refused 403 and audited; env.ts refuses a production boot with
+  // a bad list or without a valid TRUSTED_PROXY_CIDRS, so `request.ip` is the operator's address.
+  const platformConsolePolicy = parsePlatformConsolePolicy(
+    process.env[PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV],
+  );
+  // A list that is set but unusable closes the console: say so once at boot (production already refused to boot, via env.ts).
+  if (platformConsolePolicy.kind === "closed") {
+    process.emitWarning(
+      `${PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV} is set but unusable (${platformConsolePolicy.invalid.join(", ")}): every platform console request will be refused`,
+    );
+  }
+  // Unset is today's behaviour, but in production a dropped line in .env.production would leave the console open without a sound.
+  if (platformConsolePolicy.kind === "open" && process.env.NODE_ENV === "production") {
+    process.emitWarning(
+      `${PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV} is unset: the platform console is reachable from any address that can reach it`,
+    );
+  }
+  const platformConsole = createPlatformConsoleGuard({
+    policy: platformConsolePolicy,
+    onRefused: platformConsoleRefusalAuditor(dbHandle?.db),
+  });
   const auth = dbHandle
     ? createIdentityAuth(dbHandle.db as Parameters<typeof createIdentityAuth>[0], {
         emailTransport,
@@ -5947,6 +6072,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               mfaEnrolment: {
                 check: ({ userId, sessionId, roleKeys }) =>
                   mfaGate.forRoles({ userId, sessionId, roleKeys }),
+                ...(mfaRefusalAudit ? { onRefused: mfaRefusalAudit } : {}),
               },
             }
           : {}),
@@ -6330,6 +6456,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     db: dbHandle?.db,
     authenticate,
     tenantHost,
+    platformConsole,
     ...(featureFlagReader ? { featureFlagReader } : {}),
     ...(systemStatusReader ? { systemStatusReader } : {}),
     // WX-PR-017 — SD-055 rate-limit tiers enforced cluster-wide over the dedicated Valkey connection
@@ -6548,7 +6675,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 retentionClass: "compliance",
                 context: { userId: input.userId },
               }),
-            ...(mfaGate ? { mfaGate } : {}),
+            ...(mfaGate
+              ? {
+                  mfaGate: {
+                    forMembership: (input) => mfaGate.forMembership(input),
+                    ...(mfaRefusalAudit ? { onRefused: mfaRefusalAudit } : {}),
+                  },
+                }
+              : {}),
             // `select-organization` admits a `created` organization whose tenant is still onboarding (its first admin).
             onboardingTenants: createOnboardingTenantReader(dbHandle.db),
             // `GET /auth/context` tells the shell whether the organization is still being onboarded: the authenticate hook's own
@@ -6845,6 +6979,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               limit: HOPE_SFV_COMPLETION_ROUTE_RATE_LIMIT,
               keyPrefix: "m10-sfv-completion",
             }),
+            // CW-AC-46 follow-up, fail-open: `POST /hope/assessments/:id/sign` is limited per signer (10/min across every record) and
+            // per record (5/min for one signer, 20/min for everyone), which bounds the refusals (and the immutable licence-refusal audit
+            // rows) a stolen or scripted session can add. The record bucket counts under the `:id` the scope guard has already resolved.
+            allRouteRateLimits(
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign",
+              }),
+              createRouteRateLimit({
+                store: rateLimitStore ?? createInMemoryRateLimitStore(),
+                limit: HOPE_SIGN_RECORD_ROUTE_RATE_LIMIT,
+                keyPrefix: "m10-sign-record",
+                scopeOf: (request) => hopeRecordScopeOf(request.params),
+              }),
+            ),
           );
           // M11 — reads + the write lifecycle over Drizzle+RLS, m11.order.* transactional outbox. F-181 (#248): the
           // fourth argument is what lets a signed lab order request its outbound HL7 ORM (M5 demographics, M40
@@ -7440,8 +7590,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               emit: (orgId, input) => (getSeam("AlertEmitter") as AlertEmitter).emit(orgId, input),
             },
             now: () => new Date(),
-            patientBelongsToOrganization: async (organizationId, patientId) =>
-              (await getSeam("PatientReader").findById({ organizationId, id: patientId })) !== null,
+            // M5's id-only read (#1205): the organisation's own patient, and not one the eraser has tombstoned. A merged id still belongs.
+            patientBelongsToOrganization: patientBelongsToOrganizationOver(() =>
+              getSeam("PatientReader"),
+            ),
             warn: (message, context) => app.log.warn(context, message),
           });
           const m34SupportOps = createSupportGrantOperationsOver(m34SupportSessionPorts);
@@ -9695,11 +9847,26 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         destructionDb: destructionDbHandle?.db,
       }),
   });
+  // CW-AC-45 - a boot that runs with the second-factor matrix relaxed says so loudly and leaves one critical audit row;
+  // production refuses to serve a relaxation it could not record (the reason itself is required by collectEnvProblems).
+  // Only the roles that serve sessions say it: a worker has no session to relax, so it neither warns nor writes a row.
+  if (dbHandle && (role === "all" || role === "api")) {
+    const platformDb = dbHandle.db;
+    await recordMfaRelaxation({
+      enforced: mfaEnforced,
+      env: process.env,
+      audit: (event) => auditPlatformEvent(platformDb, event),
+      log: app.log,
+    });
+  }
   // ADR-0110 D6 — bind the gate's mode + logger now that the seams are validated. The billing routes only mount on a
   // database boot, so that is where a shadow/enforce mode needs the real entitlement reader (refuse to boot otherwise).
+  // CW-AC-24 — below `enforce` (log-only) each would-block is also written as a platform audit finding, and every boot records
+  // the mode (and the operator's reason) so the trail shows when the gate ran log-only and the boot that flipped it.
   configureClaimsBillingGate({
     mode: claimsBillingMode,
     log: (message, detail) => app.log.warn(detail, message),
+    ...(dbHandle ? { recordFinding: createGateFindingSink(dbHandle.db) } : {}),
   });
   if (dbHandle) assertClaimsBillingSeamBound(claimsBillingMode);
   app.log.info(`Claims-billing add-on enforcement: ${claimsBillingMode}`);
@@ -9708,6 +9875,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     process.env.NODE_ENV,
   );
   if (enforcementWarning) app.log.warn(enforcementWarning);
+  if (dbHandle) {
+    await bindGateModeAudit(
+      dbHandle.db,
+      gateModeBoundFacts(claimsBillingMode, process.env, requestedRole),
+      (message, err) => app.log.error({ err }, message),
+    );
+  }
   m31Warn = (message, context) => app.log.warn(context, message);
   m36TaskWarn = (message, context) => app.log.warn(context, message);
   m36HandoffWarn = (message, context) => app.log.warn(context, message);
@@ -10342,6 +10516,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // Close the separate M35 platform-ops credential pool on shutdown (when configured).
   if (platformDbHandle) app.addHook("onClose", () => platformDbHandle.close());
   if (destructionDbHandle) app.addHook("onClose", () => destructionDbHandle.close());
+  if (auditArchiveDbHandle) app.addHook("onClose", () => auditArchiveDbHandle.close());
 
   // M37 D16 — the AI-prohibited-zone boot validator (§8.6). With a db, M32's real AIPromptRegistry is
   // registered (bootSeams ran inside buildServer), so this asks the D18 table-only query whether any active
@@ -11059,10 +11234,40 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           : {}),
         log: (message: string, detail: Record<string, unknown>) => app.log.error(detail, message),
       };
+      // CW-MON-01 — the scheduled review of the audit trail (`audit.security_review`, every 15 min): detection rules over
+      // the org-less authentication events (platform lane, audited platform context) and every active org's events (org
+      // lane, `withOrgContext`). New findings go to the existing ops alert path (a log line + OPS_ALERT_WEBHOOK_URL, the
+      // same destination as the DLQ and platform-ops notices); the review record is appended to the audit trail. With no
+      // webhook configured an alert is logged and recorded `no_destination`, never silently dropped.
+      // A suspended tenant is still reviewed (its sign-ins and exports still happen); a closed one has nothing left to review.
+      const m4SecurityReviewOrgs = buildActiveOrgEnumerator({
+        platformDb: platformDbHandle.db,
+        auditBypass: m34PlatformBypassAuditor,
+        jobId: M4_SECURITY_REVIEW_PLATFORM_JOB_ID,
+        reason: "CW-MON-01 security review org fan-out",
+        statuses: ["active", "suspended"],
+      });
+      const m4SecurityReview = {
+        db: dbHandle.db,
+        platformDb: platformDbHandle.db,
+        auditBypass: m34PlatformBypassAuditor,
+        listOrgs: () => m4SecurityReviewOrgs.listActiveOrgs(),
+        log: (message: string) => app.log.warn(message),
+        sink: buildSecurityAlertSink({
+          webhookUrl: process.env.OPS_ALERT_WEBHOOK_URL,
+          log: (message: string) => app.log.warn(message),
+        }),
+      };
+      if (!process.env.OPS_ALERT_WEBHOOK_URL) {
+        app.log.warn(
+          "M4 security review: OPS_ALERT_WEBHOOK_URL is not set. Alerts are logged and recorded `no_destination`; nobody is told (docs/runbooks/security-alert-review.md section 2).",
+        );
+      }
       const m4Workers = registerAuditOpsWorkers({
         connection: queueConnection,
         ops: m4Ops,
         integrity: m4Integrity,
+        securityReview: m4SecurityReview,
       });
       attachDlqAlertsToAll(m4Workers, "m4");
       app.addHook("onClose", () => Promise.all(m4Workers.map((w) => w.close())));
@@ -11070,13 +11275,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         exports: m34DsarObjectStore !== null,
         destruction: destructionDbHandle !== undefined,
         integrity: true,
+        securityReview: true,
       })
         .then((queues) => {
           app.addHook("onClose", () => Promise.all(queues.map((q) => q.close())));
         })
         .catch((err) => app.log.error(err, "M4 audit job schedule registration failed"));
       app.log.info(
-        `M4 audit workers constructed: retention_scan, seal_partition, integrity_sample${m34DsarObjectStore ? ", build_export" : ""}${destructionDbHandle ? ", execute_destruction" : ""}`,
+        `M4 audit workers constructed: retention_scan, seal_partition, integrity_sample, security_review${m34DsarObjectStore ? ", build_export" : ""}${destructionDbHandle ? ", execute_destruction" : ""}`,
       );
     } else {
       app.log.warn(
@@ -11225,8 +11431,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     // checksummed gzip parts + a manifest, VERIFY them back from the store, and (only if AUDIT_ARCHIVE_DETACH=true)
     // detach the partition. It never drops anything — destruction is M4's certificate-driven act. Unconfigured
     // (no AUDIT_ARCHIVE_BUCKET, or no OBJECT_STORE_* credentials) it is a logged skip: the hot tier keeps everything.
-    // Platform credential, like partition rotation: reading every tenant's audit rows and detaching a partition
-    // are definer-rights functions (migration 0432) that `chartwarden_platform` is granted EXECUTE on.
+    // Its OWN credential, NOT the platform pool: reading every tenant's audit rows and detaching a partition are definer-rights
+    // functions (migration 0432, 1053) that only the `chartwarden_audit_archiver` duty role may execute (migration 1582), reached as
+    // `chartwarden_audit_archive_login` (auditArchiveDatabaseUrl above). `chartwarden_platform` holds no EXECUTE on them.
     const auditArchiveSetup = auditArchiveConfigFromEnv(process.env);
     const auditArchiveWorker = new Worker(
       AUDIT_ARCHIVE_QUEUE,
@@ -11241,9 +11448,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           );
           return { skipped: "unconfigured" };
         }
+        // Configured but no credential of its own: fail (the queue retries, the DLQ alert fires) rather than skip or borrow another pool.
+        if (!auditArchiveDbHandle) throw new AuditArchiveCredentialMissingError();
         const run = await runAuditArchive({
-          withCatalog: platformCatalogRunner({
-            platformDb: platformDbHandle?.db ?? dbHandle.db,
+          withCatalog: archiveCatalogRunner({
+            archiveDb: auditArchiveDbHandle.db,
             auditBypass: m34PlatformBypassAuditor,
           }),
           store: m34DsarObjectStore,
@@ -13337,9 +13546,59 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           getTenantKeyProvider().dekForOrgVersion(orgId, version),
       }),
       mailingEnqueue: m16MailingEnqueue.port,
+      // CW-BR-10 — the retention purge of the rendered mailing batch files (a name-and-address list each). It reads M4's active legal-hold scope through this
+      // port (unbound, the purge refuses to run) and is a DRY RUN. EXECUTION IS DISABLED IN CODE (MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false): setting
+      // M16_MAILING_FILE_PURGE_EXECUTE=true requests and destroys nothing (a boot warning and an ids-and-counts log line say so) until the owner decides the
+      // retention class. `executionSupported` is a TEST-ONLY dependency: never set it here. Once execution exists a pass files an ARCHITECTURE §24.2 destruction
+      // request through `certificates` (M4's destruction-certificate seam; unbound, an executing pass refuses to run) and destroys only what an officer approved.
+      // A new request larger than the per-org cap is refused whole and alarms through the DLQ path below (`attachDlqAlertsToAll`).
+      certificates: createBereavementMailingFileCertificatePort(),
+      legalHolds: {
+        activeScopeForOrg: async (organizationId) => {
+          const scope = await activeLegalHoldScopeForOrg(dbHandle.db, organizationId);
+          return { orgWide: scope.orgWide, patientIds: scope.patientIds };
+        },
+      },
+      mailingFilePurge: {
+        execute: process.env.M16_MAILING_FILE_PURGE_EXECUTE === "true",
+        ...(Number.parseInt(process.env.M16_MAILING_FILE_PURGE_MAX_PER_RUN ?? "", 10) > 0
+          ? {
+              maxFilesPerOrgRun: Number.parseInt(
+                process.env.M16_MAILING_FILE_PURGE_MAX_PER_RUN as string,
+                10,
+              ),
+            }
+          : {}),
+        // Lengthen how long a MAILED (or abandoned `ready`) batch file is kept; the planner clamps it up to the class floor (396 days), never below.
+        ...(Number.parseInt(process.env.M16_MAILING_FILE_RETENTION_DAYS ?? "", 10) > 0
+          ? {
+              retention: {
+                mailedDays: Number.parseInt(
+                  process.env.M16_MAILING_FILE_RETENTION_DAYS as string,
+                  10,
+                ),
+                abandonedReadyDays: Number.parseInt(
+                  process.env.M16_MAILING_FILE_RETENTION_DAYS as string,
+                  10,
+                ),
+              },
+            }
+          : {}),
+      },
     });
     const m16Workers = registerM16CronWorkers(m16WorkerDeps);
     attachDlqAlertsToAll(m16Workers, "m16");
+    const m16PurgeMode = resolvePurgeMode(m16WorkerDeps.mailingFilePurge);
+    app.log.info(
+      { mode: m16PurgeMode.mode },
+      "M16 mailing-file purge (m16-mailing-file-purge, daily 04:30 UTC) constructed",
+    );
+    if (m16PurgeMode.executeDisabledInCode) {
+      app.log.warn(
+        { executeSupported: MAILING_FILE_PURGE_EXECUTE_SUPPORTED },
+        "M16_MAILING_FILE_PURGE_EXECUTE=true is IGNORED: mailing-file purge execution is disabled in code until the owner decides the retention class (CW-BR-10); every pass stays a dry run",
+      );
+    }
     app.addHook("onClose", async () => {
       await Promise.all(m16Workers.map((w) => w.close()));
     });

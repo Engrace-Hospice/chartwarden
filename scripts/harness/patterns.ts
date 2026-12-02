@@ -23,7 +23,13 @@ import { userInfo } from "node:os";
 import { hasBareBraceGroup } from "./bare-braces";
 import { ASSIGNMENT, program, unescapeWord, words } from "./command-words";
 import { clientFindings, clientTexts, isDbClient } from "./db-client-escapes";
-import { DOWNLOAD_SCRIPT_REASON, downloadsScript } from "./download-script";
+import {
+  DECODE_SCRIPT_REASON,
+  DOWNLOAD_SCRIPT_REASON,
+  decodesScript,
+  downloadsScript,
+} from "./download-script";
+import { DYNAMIC_EXEC_REASON, runsHiddenCode } from "./dynamic-exec";
 import { environmentDumpReason } from "./env-dump";
 import { assignsHookVariable, isAgentSpawn, loaderEnvReason } from "./env-hazards";
 import { listedFiles } from "./file-list-options";
@@ -33,6 +39,7 @@ import {
   findActions,
   narrowsToSourceFiles,
 } from "./find-expr";
+import { GH_ADMIN_REASON, ghAdminReason } from "./gh-admin";
 import { GIT_EXEC_CONFIG, configKey, gitConfigDenial, gitFileWrites } from "./git-config-rules";
 import {
   GIT_CLONE_CONFIG_REASON,
@@ -54,9 +61,16 @@ import {
   GIT_GREP_VALUE_LONG,
   gitGrepIgnoresGitignore,
 } from "./git-grep-sweep";
+import { HIDE_PROTECTED_REASON, gitRemoteRuleVerdict, hidesChangedFiles } from "./git-remote-rules";
 import { hasWildcard, isMagicPathspec, wholeTreeWriterReason } from "./git-tree-rules";
 import { globMatches, globTokens } from "./glob";
 import { switchesHarness } from "./harness-switch";
+import {
+  DEVICE_SOCKET_REASON,
+  HOST_EXPOSURE_REASON,
+  containerHostExposure,
+  deviceSocketHost,
+} from "./host-exposure";
 import {
   SHELL_PROGRAM,
   inlineScriptText,
@@ -125,6 +139,7 @@ import {
   scriptsHandedToShell,
   withStdin,
 } from "./stdin-texts";
+import { CREDENTIAL_STORE_REASON, gitCredentialReason } from "./stored-credentials";
 import { readTar } from "./tar-grammar";
 import { isToolchainPath } from "./toolchain-paths";
 import { type SweepDepth, diffSweepOperands, gitDiffSweepOperands } from "./tree-sweep";
@@ -711,6 +726,8 @@ function handedScriptVerdicts(
       for (const printed of printedReadings(inner)) if (printed !== null) texts.push(...printed);
       // `source <(curl …)` runs a download, as `bash <(curl …)` does (wave 13, B9)
       if (downloadsScript(inner)) out.push(ask(DOWNLOAD_SCRIPT_REASON));
+      // `source <(base64 -d <<< …)` runs what a decoder prints (CW-CM-02 hardening).
+      if (decodesScript(inner)) out.push(ask(DECODE_SCRIPT_REASON));
     }
     // `source /dev/stdin <<< '…'` runs what it is fed (its heredoc body is read by the lexer already).
     if (p.args.some((a) => SOURCE_STDIN.test(a))) {
@@ -722,6 +739,10 @@ function handedScriptVerdicts(
     const handed = scriptsHandedToShell(stages, index, stdin);
     texts.push(...handed.texts);
     unreadable = handed.unreadable;
+    // `base64 -d <<< X | sh`: the here-string is the decoder's INPUT; what the shell runs is its output, which is not X (CW-CM-02 hardening).
+    if (pipelineTexts(parts, index).slice(1).some(decodesScript)) {
+      out.push(ask(DECODE_SCRIPT_REASON));
+    }
   }
   out.push(...texts.map((text) => judge(text, ctx, depth + 1, here)));
   if (unreadable) out.push(ask(UNREADABLE_SCRIPT_REASON));
@@ -1429,7 +1450,7 @@ function textVariableStatements(
 // A secret file named inside inline code. `process.env.X` is a property, not a file: the dot must not
 // follow a letter, `)` or `]`.
 const SECRET_MENTION =
-  /(?:^|[^A-Za-z0-9_$)\]])\.(?:env(?!\.example)(?:\.[A-Za-z]+)?|pgpass|netrc)(?![A-Za-z0-9_])|['"/][\w-]+\.env(?:\.(?:local|development|staging|production|tenant))?['"]|id_(?:rsa|ed25519|ecdsa)|\.ssh\/|\.aws\/credentials|['"/][\w.-]*\.(?:pem|key|p12|pfx)['"]/;
+  /(?:^|[^A-Za-z0-9_$)\]])\.(?:env(?!\.example)(?:\.[A-Za-z]+)?|pgpass|netrc)(?![A-Za-z0-9_])|['"/][\w-]+\.env(?:\.(?:local|development|staging|production|tenant))?['"]|id_(?:rsa|ed25519|ecdsa)|\.ssh\/|\.aws\/credentials|['"/][\w.-]*\.(?:pem|key|p12|pfx)['"]|\.config\/git\/credentials|\.git-credentials|\.config\/gh\/hosts\.yml|\.kube\/config|\.docker\/config\.json|\.password-store\/|\.vault-token|Library\/Keychains\/|\.(?:(?:z|ba)?sh|psql|mysql|rediscli)_history/;
 
 export { isProtectedPath };
 
@@ -2164,6 +2185,7 @@ function scriptTextVerdict(given: string): BashVerdict | null {
       "Script text the guard can only read as a string names the agent harness or the compliance record. Changing those through a script skips the edit prompt, so a human approves it here.",
     );
   }
+  if (runsHiddenCode(text)) return ask(DYNAMIC_EXEC_REASON);
   return null;
 }
 
@@ -2995,6 +3017,29 @@ function classifySegment(
     }
     const configDenial = sub === "config" ? gitConfigDenial(rest) : null;
     if (configDenial) return deny(configDenial);
+    const credential = gitCredentialReason(sub, rest);
+    if (credential !== null) return deny(CREDENTIAL_STORE_REASON(credential));
+    const remoteRule = gitRemoteRuleVerdict(sub, rest, configs);
+    const remoteVerdict =
+      remoteRule === null
+        ? null
+        : remoteRule.decision === "deny"
+          ? deny(remoteRule.reason)
+          : ask(remoteRule.reason);
+    // A push is judged by the force, delete and main rules below first: this rule only adds a remote it does not know, never downgrades their deny.
+    if (remoteVerdict !== null && sub !== "push") return remoteVerdict;
+    if (
+      sub === "update-index" &&
+      hidesChangedFiles(rest) &&
+      // An operand the guard cannot place (`$(git ls-files .githooks)`, a wildcard) may name a protected path as well as a named one.
+      rest.some(
+        (a) =>
+          !a.startsWith("-") &&
+          (/[$`*?[]/.test(a) || protectedNamedBy(a, here, ctx, false) !== null),
+      )
+    ) {
+      return ask(HIDE_PROTECTED_REASON);
+    }
     const stagedByForce = forcedAddVerdict(sub, rest, here, ctx);
     if (stagedByForce) return stagedByForce;
     if (sub === "push") {
@@ -3008,6 +3053,7 @@ function classifySegment(
         return decision === "deny" ? deny(reason) : ask(reason);
       }
     }
+    if (remoteVerdict !== null) return remoteVerdict;
     const writer = gitWriteVerdict(sub, rest, dirs, here, ctx);
     if (writer) return writer;
     if (pending) return pending;
@@ -3186,6 +3232,8 @@ function classifySegment(
       );
     }
   }
+  const socketHost = deviceSocketHost(seg);
+  if (socketHost !== null && !isLocalHost(socketHost)) return ask(DEVICE_SOCKET_REASON(socketHost));
   if (prog === "openssl" && args[0] === "s_client") {
     const host = /-connect\s+([^:\s]+)/.exec(argline)?.[1] ?? "";
     if (!isLocalHost(host)) {
@@ -3201,5 +3249,11 @@ function classifySegment(
       "Live suites DROP ROLE chartwarden_app. Confirm DATABASE_URL points at a private chartwarden-postgres:dev container (own port, fresh database), never the shared Docker cluster.",
     );
   }
-  return unmodelledWriterVerdict(prog, args, parsed.strings, here, ctx);
+  const unmodelled = unmodelledWriterVerdict(prog, args, parsed.strings, here, ctx);
+  if (unmodelled !== null) return unmodelled;
+  // The CW-CM-02 asks come last, so a secret-file or stored-secret deny above is never downgraded to one of them.
+  const ghAdmin = prog === "gh" ? ghAdminReason(args) : null;
+  if (ghAdmin !== null) return ask(GH_ADMIN_REASON(ghAdmin));
+  const exposure = containerHostExposure(prog, args);
+  return exposure === null ? null : ask(HOST_EXPOSURE_REASON(exposure));
 }

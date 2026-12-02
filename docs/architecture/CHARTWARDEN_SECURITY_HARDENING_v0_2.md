@@ -197,7 +197,7 @@ STRIDE categories:
   > user-agent binding.** Nothing expires a web session on idle today.
 - **Suspicious activity detection** — login from new geography, new device, off-hours pattern triggers re-auth and alert
 - **Rate limiting** — 5 failed logins per username per 10 min → temporary lockout; 30 failed logins per IP per 10 min → temporary block
-- **Phishing-resistant auth for high-privilege** — passkeys required for `platform_ops` and `org_admin` roles
+- **Phishing-resistant auth for high-privilege** — passkeys required for `platform_ops`, `org_admin` and the three onboarding duty roles split off `platform_ops` (`platform_baa_steward`, `platform_go_live_approver`, `platform_pricing_operator`; CW-AC-22)
 - **Account recovery hardening** — recovery requires multiple-factor verification including out-of-band; never restorable solely via email link
 
 **Validation:**
@@ -476,7 +476,7 @@ Four Accepted ADRs change what this guide describes and were not reflected in it
 |--------------------------------------------------------|--------------------------------------------------------------------|----------------------------------------------------------------|
 |PostgreSQL data files                                   |LUKS full-disk encryption on VM disks                               |Key in TPM (Proxmox); break-glass copy sealed offline           |
 |PostgreSQL backups (pgBackRest)                         |AES-256-CBC                                                         |Three independent keys per backup repo (Ops Runbook §8.3.1)     |
-|Object store objects (SeaweedFS; RustFS second copy)    |TARGET: server-side encryption. TODAY: plaintext objects, host disk encryption only, not asserted by any gate (compliance/controls.yaml CW-AC-05 gap)|Per host (LUKS or provider volume encryption)                   |
+|Object store objects (SeaweedFS; RustFS second copy)    |SSE-S3 (AES256) in the store, one key-encryption key from the environment (`SEAWEEDFS_SSE_KEK`; the copy's from RustFS's KMS): BUILT, OFF until the operator completes `docs/runbooks/object-store-sse-cutover.md`, so TODAY the objects in production are plaintext, host disk encryption only, not asserted by any gate. TARGET: a key per tenant (compliance/controls.yaml CW-AC-05 gap)|Per host (LUKS or provider volume encryption)                   |
 |Off-site object backups (Object Lock bucket)            |SSE-C per object (`BACKUP_OBJECT_SSE_C_KEY`, one platform key for every tenant's objects) + object lock prevents tampering. Enabled in production per the owner (the repo holds no evidence of it; DR/BCP §4.8.7 are the operator steps). Destroying a tenant's DEK does not make these objects unreadable|Docker secret on the production host; sent over TLS with every request; an S3-compatible store is specified to discard it, which the repo cannot verify for the unnamed vendor, and its servers see it transiently|
 |Valkey AOF and snapshots                                |Filesystem-level encryption (LUKS)                                  |Per VM                                                          |
 |Application secrets in Git                              |SOPS with age                                                       |Age key per environment; backups in sealed envelopes            |
@@ -511,6 +511,17 @@ Four Accepted ADRs change what this guide describes and were not reflected in it
 - ECDHE-RSA-CHACHA20-POLY1305
 
 All non-PFS, non-AEAD suites disabled.
+
+**Enforcement (CW-TX-01).** The Internet → Edge row above is defined for the host nginx by one committed file,
+`deploy/production/nginx/chartwarden-tls.conf` (TLS 1.3 offered, TLS 1.2 as the fallback with exactly the four suites listed above,
+TLS 1.1 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that file and this list differ, when a committed
+TLS server does not include it, when a committed redirect is not a `308` to https, or when either HSTS emitter (the SPA's nginx, the
+API's `security.ts`) carries less than one year of `max-age` or drops `includeSubDomains`. `bun run test:tls-edge:live` handshakes against a
+real nginx loaded with those files. Neither reaches the *live* edge (the host's certbot nginx, or Pangolin/Traefik): applying the snippet
+there and scanning the host is the operator step in `deploy/production/README.md` ("TLS policy"). The gate asserts what the config does: a
+TLS 1.2 floor with TLS 1.3 offered. Whether TLS 1.2 stays, given that the architecture and system-design documents say "TLS 1.3" and this
+row says "TLS 1.3 mandatory; TLS 1.2 fallback", is an open owner decision (register row CW-TX-01); dropping it means changing the snippet,
+the protocol constant in `scripts/check-tls-policy.ts`, the TLS 1.2 cases of `scripts/__tests__/tls-edge.live.test.ts` and this section.
 
 ### 4.4 Hashing and KDF
 
@@ -577,7 +588,7 @@ Module 2 (Identity & Organization) owns authentication implementation; this sect
 |------------------|---------------------------|-------------------------------------------------------|
 |Password          |Something you know         |All users (with restrictions per role)                 |
 |TOTP (RFC 6238)   |Something you have         |All clinical/admin users                               |
-|WebAuthn / Passkey|Something you have         |Required for platform_ops, org_admin; available to all |
+|WebAuthn / Passkey|Something you have         |Required for platform_ops (and its duty roles), org_admin; available to all |
 |SMS code          |Something you have (weaker)|Fallback only; phasing out per NIST SP 800-63B guidance|
 |Biometric (mobile)|Something you are          |Local to device; supplements server-side auth          |
 

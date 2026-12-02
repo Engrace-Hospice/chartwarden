@@ -55,6 +55,7 @@ export {
   type AuthAuditSink,
   buildAuthAuditEvent,
   buildPasswordResetEvent,
+  ipPrefixOf,
 } from "./auth-audit";
 export {
   type CredentialAdminCapableAuth,
@@ -106,11 +107,17 @@ export {
   linkSessionPlugin,
 } from "./link-session";
 export {
+  MFA_ENFORCEMENT_ENV,
+  MFA_ENFORCEMENT_RELAXED_VALUE,
+  MFA_RELAXATION_REASON_ENV,
+  MFA_RELAXATION_REASON_MAX_LENGTH,
+  MFA_RELAXATION_REASON_MIN_LENGTH,
   type MfaFactorState,
   type MfaRequirement,
   type MfaVerdict,
   PASSKEY_REQUIRED_ROLE_KEYS,
   evaluateMfa,
+  mfaRelaxationReason,
   mfaRequirementFor,
   mfaSatisfied,
   resolveMfaEnforcement,

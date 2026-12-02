@@ -17,5 +17,6 @@
 export * from "./cancellation-reasons";
 export * from "./frequency";
 export * from "./lifecycle";
+export * from "./pairing";
 export * from "./policy";
 export * from "./rrule";

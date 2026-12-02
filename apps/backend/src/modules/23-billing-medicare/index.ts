@@ -173,6 +173,7 @@ export {
   buildClaimValidationRunner,
   buildClearinghouseContextPort,
   buildDirectMacGateway,
+  buildDrizzleOrgMacCredentialReader,
   buildDrizzleOrgMacJurisdictionReader,
   buildHetsEligibilityPort,
   buildM23RevalidateEnqueuePort,

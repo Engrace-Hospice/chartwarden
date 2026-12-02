@@ -73,6 +73,11 @@ initTheme();
 const ScreenLock = lazy(() =>
   import("./modules/02-identity/screen-lock").then((m) => ({ default: m.ScreenLock })),
 );
+const PasskeyOnboardingPrompt = lazy(() =>
+  import("./modules/02-identity/passkey-onboarding-prompt").then((m) => ({
+    default: m.PasskeyOnboardingPrompt,
+  })),
+);
 
 const registry = createScreenRegistry();
 // TASK-033: every response the client observes is fed through the global signal so the shell can
@@ -137,11 +142,18 @@ createRoot(rootEl).render(
       registry={registry}
       client={client}
       chromeOverlay={
-        <ErrorBoundary fallback={<ScreenLockUnavailable />}>
-          <Suspense fallback={null}>
-            <ScreenLock />
-          </Suspense>
-        </ErrorBoundary>
+        <>
+          <ErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <PasskeyOnboardingPrompt />
+            </Suspense>
+          </ErrorBoundary>
+          <ErrorBoundary fallback={<ScreenLockUnavailable />}>
+            <Suspense fallback={null}>
+              <ScreenLock />
+            </Suspense>
+          </ErrorBoundary>
+        </>
       }
       chromeGuard={CredentialStateGuard}
       screenGuard={OnboardingScreenGate}

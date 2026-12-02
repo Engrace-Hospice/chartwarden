@@ -41,6 +41,10 @@ const liveHttp: M34ProvisionGatewayHttpPort = {
       },
       body: JSON.stringify(input.body),
       signal: AbortSignal.timeout(input.config.timeoutMs),
+      // #1238: Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the gateway before any
+      // answer, so a tenant invitation or a key-wrap request could arrive twice from one attempt (this port carries every gateway path).
+      // A fresh connection per request has no stale one to re-send on.
+      keepalive: false,
     });
     let body: unknown = null;
     try {

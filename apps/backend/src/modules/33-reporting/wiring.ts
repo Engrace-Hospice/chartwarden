@@ -44,7 +44,7 @@ import { registerPlatformJob, withOrgContext } from "@chartwarden/tenancy";
 import { DegradedError } from "@chartwarden/types";
 import type { ConnectionOptions } from "bullmq";
 import { Queue } from "bullmq";
-import { parseExpression } from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import { sql } from "drizzle-orm";
 
 import { getSeam, registerSeam } from "../../bootstrap/index";
@@ -325,8 +325,9 @@ const HEALTHY_SINGLE_POOL_LAG_GATE: ReplicaLagGatePort = {
  *
  * TWO refusals `cron-parser` will NOT make for us, both of which must be caught here rather than persisted:
  *
- *  1. **A BLANK expression parses as `* * * * *`.** `parseExpression("")` and `parseExpression("   ")` both
- *     return a valid every-minute schedule rather than throwing. On create/update the §2.3 cadence floor
+ *  1. **An EMPTY expression parses as `* * * * *`.** `CronExpressionParser.parse("")` returns a valid
+ *     every-minute schedule rather than throwing (cron-parser 4.x did the same for whitespace-only input;
+ *     5.x throws on that). On create/update the §2.3 cadence floor
  *     happens to reject that (a 1-minute gap < 5 minutes → CRON_TOO_FREQUENT), but `resumeSchedule` only
  *     computes the FIRST fire and never asserts cadence — so a blank expression would resume as a
  *     once-a-minute report. Rejected explicitly, at the one place both paths funnel through.
@@ -335,13 +336,13 @@ const HEALTHY_SINGLE_POOL_LAG_GATE: ReplicaLagGatePort = {
  *     PARAM-004 helper) is checked first so the 422 names the actual problem.
  *
  * Everything else (out-of-range fields, malformed syntax, an expression with no future occurrence such as
- * `0 9 30 2 *`) throws inside `parseExpression`/`next()` and is wrapped with its own message intact.
+ * `0 9 30 2 *`) throws inside `CronExpressionParser.parse`/`next()` and is wrapped with its own message intact.
  */
 export const LIVE_CRON: CronPort = {
   nextRunAfter(cronExpression, tenantTimezone, after) {
     if (cronExpression.trim().length === 0) {
       throw new CronExpressionInvalidError(
-        "the expression is blank (a blank cron parses as '* * * * *' — every minute — rather than failing)",
+        "the expression is blank (an empty cron parses as '* * * * *' — every minute — rather than failing)",
       );
     }
     if (!isValidTimeZone(tenantTimezone)) {
@@ -350,7 +351,7 @@ export const LIVE_CRON: CronPort = {
       );
     }
     try {
-      return parseExpression(cronExpression, {
+      return CronExpressionParser.parse(cronExpression, {
         currentDate: after,
         tz: tenantTimezone,
       })

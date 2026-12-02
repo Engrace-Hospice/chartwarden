@@ -95,6 +95,13 @@ jobs:
       - name: Unit + integration suite (bun run test)
         run: bun run test
 
+      # vitest runs on Node, but production is Bun (pinned above to the Dockerfile's version), and Bun 1.3.5's own `fetch` re-sends a POST
+      # when a reused connection closes before any answer (a prescription SEND reached the vendor twice from one attempt). This runs the
+      # DoseSpot adapter against a real loopback socket under THAT runtime; the step fails if the adapter stops opening a fresh
+      # connection per request, or if the runtime's error shapes stop matching what the adapter reads. No job, no trigger: ~2 s.
+      - name: DoseSpot adapter on a real socket under production's Bun (test:m12:wire:bun)
+        run: bun run test:m12:wire:bun
+
       # GAP-087: `bun audit` was cited twice as a control and invoked by nothing — not here, not in
       # deploy.yml, not in the pre-push hook, not anywhere in the `arch:fitness` chain. It is a real
       # step now, and BLOCKING at high/critical: a dependency does not have to change to become
@@ -102,6 +109,15 @@ jobs:
       # `arch:fitness` — that chain is hermetic, and this one calls the advisory registry.
       - name: Dependency vulnerability audit (audit:deps)
         run: bun run audit:deps
+
+      # #1238: vitest runs on Node, but production is Bun (pinned above to the Dockerfile's version), and Bun 1.3.5's own `fetch` re-sends
+      # a POST when a reused keep-alive connection closes before any answer (one claim upload or submission reached the vendor twice from
+      # one attempt). This drives the claims senders (Claim.MD, Stedi) and the messaging senders (Twilio, Postmark, Web Push, FCM) against
+      # a real loopback socket under THAT runtime; it fails if a sender stops opening a fresh connection per request. No job, no
+      # trigger, about 3 s. The script selects every apps/backend/__tests__/outbound-* file by prefix, so a sender in another family
+      # (Sandata, the gateways) adds an outbound-*-wire.test.ts file and no script edit.
+      - name: Outbound senders on a real socket under production's Bun (test:outbound-wire:bun)
+        run: bun run test:outbound-wire:bun
 
       # #849: initial-bundle budgets (web/admin/portal) were enforced by nothing, so web and admin drifted to
       # ~550 kB against 350 kB unnoticed. Production-build each SPA and fail when its entry is over budget.
@@ -325,6 +341,9 @@ jobs:
           - { name: "M10 HOPE S04 override", scripts: "test:m10:s04-override:live" }
           # R-01 + R-05 (HOPE audit) — SFV completion bound to the URL admission; the HOPE signature ceremony (attestation, step-up, AI block, audit).
           - { name: "M10 HOPE SFV/sign binding", scripts: "test:m10:sfv-sign-binding:live" }
+          # CW-AC-46 — the signer's licence (missing / expired / wrong discipline refused and audited, a valid one signs) read through the M17
+          # CredentialReader seam over the real roster as chartwarden_app; amendments, the SFV completion, tenant isolation, the CW-MON-01 rule.
+          - { name: "M10 HOPE signer licence", scripts: "test:m10:signer-licence:live" }
           # HOPE lock hardening (review round g3) — canonical advisory keys, re-judged spec-freeze UPDATE, one-shot submission retry, partition-move retry.
           - { name: "M10 HOPE lock hardening", scripts: "test:m10:g3:live" }
           - { name: "M11 Orders", scripts: "test:m11:read:live test:m11:write:live" }
@@ -373,7 +392,9 @@ jobs:
           # draft -> registered -> verified -> active lifecycle through the tenant lane and the platform-operator lane (onboarding-only,
           # deactivate excepted, audited with a reason), the layered resolver on the real adapter (a row is never served from the env map),
           # the sign gate (live registration AND a linked prescriber), a prescriber's vendor enrolment, and wizard step 10 settling.
-          - { name: "M12 tenant DoseSpot", scripts: "test:m12:tenant-dosespot:live" }
+          # CW-AC-21 fail-closed: the real worker + resolver + client over loopback sockets (a double, NOT DoseSpot) - nothing is sent in any
+          # state that is not live, a row is served alone, two tenants' keys never cross, and a vendor that echoes the secrets it was sent leaves none in any table or warning line.
+          - { name: "M12 tenant DoseSpot", scripts: "test:m12:tenant-dosespot:live test:m12:fail-closed:live" }
           - {
               name: "M13 eMAR",
               scripts: "test:m13:read:live test:m13:write:live test:m13:rn-case-manager:live",
@@ -407,6 +428,11 @@ jobs:
             }
           # #909 - clinician review of a returned lab (append-only, amendment re-opens, 24 h unreviewed alert).
           - { name: "M11 lab result review", scripts: "test:m11:lab-result-review:live" }
+          # #1136 (CW-CS-01) - resolving a quarantined (no-order) critical lab result: audited, append-only, never re-opened.
+          - {
+              name: "M11 critical lab resolution",
+              scripts: "test:m11:critical-lab-resolution:live",
+            }
           # F-152 (#248) — the §2.8 D17 medication-reconciliation worksheet, opened from all four M6
           # trigger events.
           - { name: "M13 reconciliation triggers", scripts: "test:m13:reconciliation-triggers:live" }
@@ -450,8 +476,13 @@ jobs:
                 "test:m17:read:live test:m17:write:live test:m17:visit-create-abac:live
                 test:m17:membership-credential:live test:m17:oncall-roster:live",
             }
+          # CW-AC-46 follow-up (#1207) — the licence roster's grant and revoke as chartwarden_app: a fresh step-up, no self-grant (403 + audit row +
+          # the CW-MON-01 rule through the real review reader), another member's grant, cross-tenant isolation.
+          - { name: "M17 credential grant guards", scripts: "test:m17:credential-grant:live" }
           # CW-QA-0016 (#860) — oncall_rotation_entry: RLS, overlap, effective roster, concurrency, history.
           - { name: "M17 on-call rotation entry", scripts: "test:m17:oncall-rotation-entry:live" }
+          # CW-PI-04 — older visits with an illegal discipline pairing: dry-run, cap refusal, restamp, audit, RLS isolation.
+          - { name: "M17 visit pairing reconcile", scripts: "test:m17:visit-pairing-reconcile:live" }
           # F-152 (#248) — the D14 EVV-authoritative visit advances + the §7.5 SOS-resolution cancellation.
           - { name: "M17 EVV/SOS outbox consumers", scripts: "test:m17:evv-sos-consumers:live" }
           # F-196 (#248) — the §4.10 missing-EVV resolution stamp.
@@ -817,6 +848,13 @@ jobs:
           # verification - a row altered/inserted/deleted out of band, or a broken seal link, is DETECTED, the
           # run fails closed with an alert, and org B's chain is unaffected.
           - { name: "M4 audit hash-chain integrity sample", scripts: "test:m4:audit-integrity:live" }
+          # CW-MON-01: the scheduled review of the audit trail. Events in, alert out, a review record written, as the real
+          # NOBYPASSRLS chartwarden_app (org lane) and the BYPASSRLS platform login (org-less sign-in events); a failed delivery
+          # is recorded and retried, bulk access is aggregated in SQL, and a tenant's events never reach another tenant's review.
+          - { name: "M4 security review of the audit trail", scripts: "test:m4:security-review:live" }
+          # CW-MON-01 follow-up 2: the audit.archive functions (a closed month read whole, a closed month detached) belong to a duty role
+          # of their own. The platform login and the tenant pool cannot call them; the archive job on its own login still can.
+          - { name: "M1 audit.archive duty role", scripts: "test:m1:audit-archive-duty:live" }
           - { name: "M3 proposed-role attach (F-097)", scripts: "test:m3:role-attach:live" }
           # AC-03: the §4.3.2/D9 step-up tighten-only invariant. `trg_tenant_step_up_tighten_only`
           # was asserted by name in a code comment and existed in no migration, and nothing had ever
@@ -927,6 +965,8 @@ jobs:
           - { name: "M41 eligibility", scripts: "test:m41:eligibility:live" }
           # M41 commercial submission (ADR-0053 D10) - the send gate, the submit transaction (queued row + event, claim stays ready), the drain through the in-memory transport (ready -> submitted only on a receipt), idempotency, RLS as chartwarden_app.
           - { name: "M41 commercial submission", scripts: "test:m41:commercial-submission:live" }
+          # M41 held-acknowledgment replay tool (#820, CW-PI-07) - dry run changes nothing, capped apply, one event per replayed row, tenant isolation and the 45-day boundary as chartwarden_app.
+          - { name: "M41 ack replay tool", scripts: "test:m41:ack-replay:live" }
           # M25 commercial 835 matching (#725, ADR-0100 D8) - S15 posts exactly once (double delivery), S19 wrong payer / wrong tenant / unsent claim quarantines, as chartwarden_app.
           - { name: "M25 commercial remit matching", scripts: "test:m25:commercial-remit-matching:live" }
           # Milestone 9a-2 - the leadership medical-review report (figures only; no table, no target or benchmark).
@@ -989,6 +1029,9 @@ jobs:
           - { name: "M31 portal invitee sign-in", scripts: "test:m31:portal-signin:live" }
           - { name: "M2 funeral / collaborator link redemption", scripts: "test:m2:link-redemption:live" }
           - { name: "M2 auth audit trail + MFA matrix", scripts: "test:m2:auth-hardening:live" }
+          # CW-AC-55 - the two tenant Part 2 intake reads behind the enforced second factor (org_admin passkey, administrator
+          # second factor), the administrator override closed to clinicians, break-glass and auditor sessions, read audit landing.
+          - { name: "M22 Part 2 reads behind the enforced second factor", scripts: "test:m22:part2-admin-factor:live" }
           - { name: "M3 role-template materialization", scripts: "test:m3:role-templates:live" }
           - { name: "M4 legal-hold supremacy at destruction", scripts: "test:m4:legal-hold-supremacy:live" }
           # GAP-008 - a legal hold is an append-only overlay, not a retention_class flip (ADR-0043): materialiser, DELETE guard,
@@ -1207,6 +1250,12 @@ jobs:
               name: "M22 internal documents",
               scripts: "test:m22:internal-documents:live",
             }
+          # CW-DS-01 — a certificate erase records an append-only `object_destruction_tombstone` per object it destroys, BEFORE
+          # destroying it (a held or Part 2 document gets none); roles proven as chartwarden_app and chartwarden_destruction.
+          - {
+              name: "M22 object destruction tombstones",
+              scripts: "test:m22:object-destruction:live",
+            }
           # F-235 (#248) — the DocLens → M5 demographics chart writeback (F-231 decisions A1 + B): review
           # completion decrypts server-side, writes provenance and `m22.extraction.commit_requested`; the
           # real dispatcher delivers to M5 (contact rows + reply) and back to M22 (provenance stamp +
@@ -1377,6 +1426,11 @@ jobs:
           - { name: "M15 crons", scripts: "test:m15:crons:live" }
           # The Aide POC supervisory-visit staff pickers (plan-scoped aides + RN supervisors) as the NOBYPASSRLS app role.
           - { name: "M15 aide-supervision roster", scripts: "test:m15:aide-roster:live" }
+          # CW-AC-06 — the census age (never a date of birth) and the audit actorName org-scoped lookup, plus the read-audit rows, as the NOBYPASSRLS app role.
+          - {
+              name: "AC-06 minimum-necessary reads",
+              scripts: "test:ac-06:minimum-necessary-reads:live",
+            }
           # GAP-101 — M36 out-of-band delivery workers (send_push/sms/voice/email) + vendor-webhook reconcile.
           - { name: "M36 out-of-band delivery", scripts: "test:m36:delivery:live" }
           - { name: "M14 action-item auto-close", scripts: "test:m14:autoclose:live" }
@@ -1411,6 +1465,8 @@ jobs:
           - { name: "M16 encounter-signed", scripts: "test:m16:encounter-signed:live" }
           - { name: "M16 document-rendered", scripts: "test:m16:document-rendered:live" }
           - { name: "M16 mailings", scripts: "test:m16:mailings:live" }
+          # CW-BR-10 — the retention purge of the rendered mailing batch files (rule, M22 + M4 holds, tenancy, record, cap, resume).
+          - { name: "M16 mailing file purge", scripts: "test:m16:mailing-file-purge:live" }
           - { name: "M16 program activities", scripts: "test:m16:program-activities:live" }
           # Readmission workflow — re-election into the next benefit period, the period-3 F2F gate, and the
           # readmission NOE held until the prior election's NOTR / final claim is filed.
@@ -1479,8 +1535,12 @@ jobs:
           # M34 - a platform operator enters a tenant's provider entity / location / MAC credential on its behalf: rows land in the target org under its RLS (real chartwarden_app), operator-attributed + audited with a reason, refused unless the tenant is provisioning/onboarding, no step-up / AI actor / missing reason refused, EIN + MAC secret never returned.
           - { name: "M34 onboarding data", scripts: "test:m34:onboarding-data:live" }
           - { name: "M34 BAA document upload", scripts: "test:m34:baa-document:live" }
+          # CW-AC-22 - the platform console's address allowlist (a refused request is audited as a platform-scoped row by the real chartwarden_app; the trusted-proxy address, a forged header ignored, an unusable list refuses all) and the platform_ops split (migration 1559, each template role holds its own keys, the approver is refused beside another onboarding role).
+          - { name: "M34 platform console", scripts: "test:m34:platform-console:live" }
           # ADR-0053 amendment 2026-11-06 - each tenant's own clearinghouse: sealed credential never returned (table, responses, audit), RLS isolation as the real chartwarden_app, per-org transport resolution against the real table, the claims-billing gate per choice, the platform write lane (audited, onboarding-only) settling wizard step 7, vendor lock once a production submission exists and a switch refused while claims are queued, the tenant-held vendor BAA (tenant records, operator verifies, the table CHECK and activation refuse active without it), rotation back to draft with the claim job held, the audit trigger's secret_changed flag and the field-level audit row, the org-level permission pair (an entity-scoped MAC-key holder refused).
           - { name: "M23 tenant clearinghouse", scripts: "test:m23:tenant-clearinghouse:live" }
+          # CW-AC-24 - the claims-billing gate enforces by default over the real M23 reader as chartwarden_app; log-only records what enforce would have blocked as one platform audit row per org, site and reason (a tenant reads none of them), the boot audits the mode and the operator's reason, a real failed read fails closed (503) in enforce, and a failed audit write never blocks the work.
+          - { name: "Claims-billing gate audit", scripts: "test:claims-billing:gate-audit:live" }
           # ADR-0110 D8 - census pull: active-only, add-on orgs only, idempotent rerun, pseudonyms only, two-org RLS, reconcile drift.
           - { name: "M35 claims-billing census", scripts: "test:m35:claims-billing-census:live" }
           # Slice 2 (tenant pricing) - the plan editor (a published version is frozen by the database, and cannot be un-frozen by changing its
@@ -1690,6 +1750,11 @@ jobs:
         run: bun run test:audit-actor-default:live
       - name: Rust bridge sweep/recheck — abandoned database work is cancelled server-side (CW-RUST-M02 P2 prereq 6)
         run: bun run test:rust-bridge-db-cancel:live
+      # CW-AC-07: the bridge turned ON in a test-only configuration (never in a deployment): real session auth, real routes, the
+      # NOBYPASSRLS role, a strict assertion verifier on a Unix socket, shadow/serve/sweep, fail-closed fault injection. The Rust end is
+      # the in-suite stand-in (the Rust source is in chartwarden-rust, not buildable here); CW_RUST_SERVER_BIN runs it against a real cw-server.
+      - name: Rust bridge ON (test-only) — authn, tenancy, audit, redaction, fail-closed, sweep (CW-AC-07)
+        run: bun run test:rust-bridge-on:live
 
       - name: Cleanup auth Postgres
         if: always()
@@ -1836,6 +1901,28 @@ jobs:
           scripts/object-store-conformance/seaweedfs-up.sh --down
           scripts/object-store-conformance/rustfs-up.sh --down
 
+  # CW-TX-01 — the documented edge TLS policy, on the wire. Loads the committed deploy/production/nginx/chartwarden-tls.conf,
+  # the legacy-host redirect file and the SPA's nginx config into private nginx containers (loopback ports, throwaway
+  # certificates, a digest-pinned image) and handshakes: TLS 1.3 by default, TLS 1.2 only with the documented suites, TLS 1.1 /
+  # 1.0 and undocumented suites refused (each refusal paired with a permissive-nginx control), 308 redirects, HSTS on 404s.
+  # Probes only its own containers. What it cannot cover is the live edge (host certbot nginx / Pangolin): CW-TX-01's remaining gap.
+  tls-edge-live:
+    name: TLS edge live (private nginx handshakes) — CW-TX-01
+    runs-on: [self-hosted, Linux, X64, ci]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Handshake the committed TLS policy against real nginx
+        run: bun run test:tls-edge:live
+      - name: Remove leftover containers
+        if: always()
+        run: docker ps -aq --filter "name=cw-tls-live-" | xargs -r docker rm -f
+
   e2e:
     # F-024 (#41, second half): the Playwright suite and its axe-core WCAG 2A/AA scans ran in no CI job.
     # `test:e2e` was
@@ -1879,6 +1966,9 @@ jobs:
       # https origins, and prove nothing more about these workflows. The production-configuration boot
       # is a different question and has its own job (`outbox-boot`).
       NODE_ENV: development
+      # The server-side MFA matrix is enforced by default (CW-AC-45); these specs sign in password-only as seeded staff, so the
+      # dev stack relaxes it explicitly. The enforced path is proven live by `m2-auth-hardening` and `m22-part2-admin-factor`.
+      CHARTWARDEN_MFA_ENFORCEMENT: "false"
       PORT: "3000"
       E2E_BASE_URL: http://localhost:5173
       # MEASURED, not assumed. Without this the run is RED: a serial Playwright pass plus the seed

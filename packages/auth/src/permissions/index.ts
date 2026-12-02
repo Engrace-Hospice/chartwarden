@@ -10,6 +10,8 @@ export {
 } from "./catalog";
 // M3-T10 — the M1/M2 permission-key back-fill (§3.3 / M03-F07; M2 §4.7 handshake): the keys
 // other modules contribute into M3's catalog, kept out of the locked `PERMISSIONS` const.
+// CW-AC-03 (#1220) — Module 3's own break-glass policy key, in a dedicated const because M3's `PERMISSIONS` is locked
+// to the eight §3.3 keys.
 // M4-T10 — Module 4's permission keys registered into M3's catalog (§4.5 handshake), in a
 // dedicated const so each module's contribution stays attributable (§3.3 ownership model).
 // M38-T06 — Module 38's permission keys registered into M3's catalog (§4.4 handshake), in a
@@ -130,6 +132,8 @@ export {
   M38_CONTRIBUTED_PERMISSIONS,
   type M39ContributedPermissionKey,
   M39_CONTRIBUTED_PERMISSIONS,
+  type M3ContributedPermissionKey,
+  M3_CONTRIBUTED_PERMISSIONS,
   type M40ContributedPermissionKey,
   M40_CONTRIBUTED_PERMISSIONS,
   type M41ContributedPermissionKey,
@@ -178,6 +182,7 @@ export {
   m37ContributedPermissionMirrorRows,
   m38ContributedPermissionMirrorRows,
   m39ContributedPermissionMirrorRows,
+  m3ContributedPermissionMirrorRows,
   m40ContributedPermissionMirrorRows,
   m41ContributedPermissionMirrorRows,
   m4ContributedPermissionMirrorRows,

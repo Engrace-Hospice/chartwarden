@@ -96,7 +96,19 @@ export {
   M16_JOB_SCHEDULES,
   M16_QUEUES,
   M16_QUEUE_PARAMS,
+  MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
 } from "./jobs/index";
+// CW-BR-10 — the retention purge of the rendered mailing batch files: the worker and the pure rule it applies.
+export {
+  type ActiveLegalHolds as M16ActiveLegalHolds,
+  type MailingFilePurgeDeps,
+  type MailingFilePurgeOutcome,
+  MailingFilePurgeRefusedError,
+  purgeMailingFilesForOrg,
+  resolvePurgeMode,
+  runMailingFilePurgeCron,
+} from "./jobs/mailing-file-purge";
+export type { MailingFileCertificatePort } from "./jobs/mailing-file-purge-requests";
 export {
   type MailingBatchRenderer,
   type MailingWorkerDeps,
@@ -118,6 +130,13 @@ export {
   preferredMailingChannel,
 } from "./mailings/eligibility";
 export type { MailingGenerateEnqueuePort, MailingGenerateJob } from "./mailings/enqueue-port";
+export {
+  DEFAULT_MAILING_FILE_RETENTION,
+  MAILING_FILE_RETENTION_FLOOR_DAYS,
+  type MailingFilePurgeBasis,
+  type MailingFileRetention,
+  planMailingFilePurge,
+} from "./mailings/file-purge-plan";
 export { type MailingOccurrence, nextOccurrences } from "./mailings/occurrence";
 export {
   M16_PATIENT_OPT_OUT_CHANGED_CONSUMER,

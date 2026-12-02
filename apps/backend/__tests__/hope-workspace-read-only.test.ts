@@ -57,6 +57,7 @@ function server() {
       getValidation,
     } as unknown as HopeRouteService,
     sfvCompletionRateLimit: async () => undefined,
+    signRateLimit: async () => undefined,
   });
   return { app, getAssessmentWorkspace, getAssessmentReview, getValidation };
 }

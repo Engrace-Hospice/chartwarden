@@ -2,6 +2,11 @@
 // observations, the visit note (M8) states the ones recorded at its encounter through the `WoundProvider` seam.
 
 export { type WoundEraseCounts, eraseWoundSubtree } from "./erase";
+export {
+  type WoundPatientReader,
+  seamWoundPatientReader,
+  woundPatientReaderOver,
+} from "./patient-exists";
 export type { WoundObservationRecord, WoundRecord } from "./projection";
 export { type WoundRouteDeps, registerWoundRoutes } from "./routes";
 export {

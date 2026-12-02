@@ -354,6 +354,7 @@ export * from "./fhir/index";
 export * from "./hope/hope-assessment-answers";
 export * from "./hope/hope-assessments";
 export * from "./hope/hope-retention-reviews"; // GAP-181 — the retention-scan ledger (0482)
+export * from "./hope/hope-signer-licence-policy"; // CW-AC-46 — the per-organization signer-licence enforcement mode (1587)
 export * from "./hope/hope-spec-item-isc";
 export * from "./hope/hope-spec-item-options";
 export * from "./hope/hope-spec-items";
@@ -545,6 +546,7 @@ export * from "./messaging/user-notification-preferences";
 // (full reasoning in oncall/triage-calls.ts). Enums land in M19-T01; the ten tables migration 0107;
 // RLS/grants + the ten M4 write-audit triggers + the §2.3 forward-transition guard 0108.
 export * from "./oncall/index";
+export * from "./orders/critical-lab-result-resolutions";
 export * from "./orders/critical-lab-results";
 export * from "./orders/order-discontinuations";
 export * from "./orders/order-idg-decision-applications";

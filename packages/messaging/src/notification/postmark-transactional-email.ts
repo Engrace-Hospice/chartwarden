@@ -171,6 +171,9 @@ export function createPostmarkTransactionalEmailTransport(
         },
         body: payload,
         signal: controller.signal,
+        // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+        // closed before any answer, which would send the email twice from this one attempt, beneath `maxAttempts` below.
+        keepalive: false,
       });
       return classifyResponse(res, await readBody(res));
     } catch (err) {

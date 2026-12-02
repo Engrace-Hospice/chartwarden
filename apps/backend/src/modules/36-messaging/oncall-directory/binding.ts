@@ -4,7 +4,7 @@
 // (a test source or a malformed answer is refused); BOTH features share that one guarded router, so the real M19 router drops in unchanged.
 import type { DbClient } from "@chartwarden/db";
 import { derivePatient } from "@chartwarden/messaging";
-import { ONCALL_DIRECTORY_FLAG_KEY, ROLE_SEND_FLAG_KEY } from "@chartwarden/types";
+import { ONCALL_DIRECTORY_FLAG_KEY, ROLE_SEND_FLAG_KEY, isLivePatient } from "@chartwarden/types";
 import { getSeam } from "../../../bootstrap/index";
 import { guardEscalationRouter } from "../ack-escalation/escalation-router-guard";
 import { createDbRoleReplayLookup } from "../ack-requests/role-replay-lookup";
@@ -42,9 +42,10 @@ export function buildOnCallDirectoryDeps(input: OnCallDirectoryInput): {
   const displayName = createMentionActorNameResolver(input.db);
   const channelFacts = createDbChannelFactsLookup(input.db);
   return {
-    // M5's PatientReader seam (org-scoped). An unbound deny-stub throws, which is a 500, never "exists".
+    // M5's PatientReader seam, the id-only read (org-scoped; #1205): the patient is there and the eraser has not tombstoned it. A merged id
+    // still counts. An unbound deny-stub throws, which is a 500, never "exists".
     patientExists: async (organizationId, id) =>
-      (await getSeam("PatientReader").findById({ organizationId, id })) !== null,
+      isLivePatient(await getSeam("PatientReader").existenceById({ organizationId, id })),
     service: createOnCallCoverageService({
       isEnabled: flag(ONCALL_DIRECTORY_FLAG_KEY),
       router,

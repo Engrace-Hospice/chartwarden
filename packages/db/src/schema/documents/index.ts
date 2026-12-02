@@ -23,4 +23,5 @@ export * from "./intake-batch-relink";
 export * from "./intake-records-request";
 export * from "./intake-records-request-fax";
 export * from "./intake-upload-batch";
+export * from "./object-destruction-tombstone";
 export * from "./tenant-template-overlay";

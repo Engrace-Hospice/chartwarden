@@ -66,6 +66,43 @@ Host requirements — the repo cannot enforce these, so check them once per host
 - Verify: `nginx -T | grep -n chartwarden_phi_safe`, then `curl -s "https://<host>/api/health?q=Smith" >/dev/null`
   and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`.
 
+### TLS policy (CW-TX-01)
+
+The documented edge policy (SECURITY_HARDENING §4.3) is one committed file, `nginx/chartwarden-tls.conf`, which
+`bootstrap-vps.sh` installs to `/etc/nginx/snippets/`: TLS 1.3 offered, TLS 1.2 as the fallback with only
+`ECDHE-{ECDSA,RSA}-AES256-GCM-SHA384` and `ECDHE-{ECDSA,RSA}-CHACHA20-POLY1305`, TLS 1.1 and earlier refused, session tickets
+off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
+includes it, committed redirects are `308` to https, both HSTS emitters carry at least a year plus `includeSubDomains`) and
+`bun run test:tls-edge:live` (handshakes against a private nginx loaded with these exact files; CI job "TLS edge live").
+
+What the repo cannot see is the **live** edge. certbot's `--nginx` writes `include /etc/letsencrypt/options-ssl-nginx.conf;`
+into each vhost it touches, and that file (not ours) decides what the host negotiates. Operator steps, once per host:
+
+1. Install the snippet only (do **not** re-run `bootstrap-vps.sh` on a live host, and never copy a repo vhost over the live
+   one: certbot edited it in place): `sudo install -m 0644 deploy/production/nginx/chartwarden-tls.conf /etc/nginx/snippets/`.
+2. In every live `server` that has `listen 443 ssl`, replace the line `include /etc/letsencrypt/options-ssl-nginx.conf;` with
+   `include /etc/nginx/snippets/chartwarden-tls.conf;` (nginx rejects a second `ssl_protocols` in one block, so it is a
+   replacement, not an addition). `ssl_dhparam` is no longer needed: no suite uses finite-field DH.
+   `sudo nginx -t && sudo systemctl reload nginx`. Afterwards `grep -rn options-ssl-nginx.conf /etc/nginx/` must print nothing: a
+   later `certbot --nginx` run on a new vhost can write that include again, and a vhost made by hand follows certbot's policy until
+   it is changed.
+3. Scan the hostnames you operate, from your own workstation, and keep the output with the change record: for example
+   `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`. Expect TLS 1.2 and 1.3 offered, SSLv3, TLS 1.0 and
+   1.1 not offered, only the four suites under TLS 1.2, and `Strict-Transport-Security` present. Nothing in CI scans a real host.
+4. Behind Pangolin (Traefik) the terminator is not nginx, so the snippet does not apply there. The equivalent Traefik TLS option is
+   `minVersion: VersionTLS12` plus `cipherSuites` set to the four Go names (`TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`,
+   `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`,
+   `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`). That key layout is from Traefik's documentation and is **not verified against the
+   Pangolin version in production**: confirm it with the scan in step 3.
+
+The plain `listen 80` vhosts in this directory proxy behind a terminator and carry no redirect: the http-to-https redirect for
+them is whatever certbot (`--redirect`) or Pangolin adds at the edge, also checked by the scan. The only redirects committed
+here are the legacy-host `308`s in `nginx/chartwarden-legacy-redirects.conf`. HSTS comes from the application tier, not from
+these vhosts: the SPA's nginx (`web-security-headers.conf`, `max-age=63072000; includeSubDomains`, no `preload` on purpose) and
+the API (`security.ts`, `max-age=31536000; includeSubDomains; preload`). The storage vhost (`storage.chartwarden.cloud`, presigned
+URLs) emits no HSTS, and `includeSubDomains` on the `app.` host does not cover that sibling name; adding the header there is a hand
+edit of the live vhost and an open item in the register row CW-TX-01.
+
 The workflow uploads `deploy.sh`, `smoke.sh` and `compose.yml` for every release, pulls the SHA-pinned
 images, renders the object store's scoped identities, runs strict schema-only migrations and runtime-role
 provisioning, recreates `api`, `worker` and `web`, then runs `smoke.sh`. If any step fails, it restores
@@ -250,6 +287,18 @@ MinIO with stale data.
   `BACKUP_SOURCE_MINIO_ACCESS_KEY is not set`, and a restore with it restore the database and then fail in
   `restore-objects`. `restore.sh` keeps refusing a plain backup-source secret in either spelling.
 
+## Object store: encryption at rest (operator, once; CW-AC-05)
+
+Documents are stored in the clear until the operator turns on SSE-S3: `SEAWEEDFS_SSE_KEK` (64 hex characters, from
+`openssl rand -hex 32`, escrowed offline; handed to SeaweedFS as `WEED_S3_SSE_KEK`) and then `OBJECT_STORE_REQUIRE_SSE=1`
+(the api, worker, hl7-listener and `tenant-buckets`: every write names SSE and fails when the store does not confirm it,
+every tenant bucket gets an encryption default). Neither is generated by `deploy.sh`, and `preflight.sh` refuses the flag
+without a well-formed key. `OBJECT_COPY_TARGET_REQUIRE_SSE=1` does the same for the second copy, whose host needs
+`RUSTFS_KMS_MASTER_KEY` (`replica/compose.yml`). Objects written before are re-encrypted with
+`scripts/storage/reencrypt-objects.ts` (dry run by default, resumable, checksum-verified, never deletes). The whole sequence,
+the purge of the plaintext versions and the volume vacuum are in
+[`docs/runbooks/object-store-sse-cutover.md`](../../docs/runbooks/object-store-sse-cutover.md).
+
 ## Object store: removing the retired MinIO data (operator, once)
 
 The one-time MinIO -> SeaweedFS cutover has run and its machinery is gone from `deploy.sh`. A host that went through it
@@ -303,7 +352,10 @@ docker compose --env-file .env.production -f compose.yml -f compose.object-copy.
 
 Each failed run posts `object_copy.failed` to `OPS_ALERT_WEBHOOK_URL` (counts and bucket/key ids, never content); the
 container turns unhealthy when no run has been clean for three intervals. Restore from the copy into a primary with
-`--restore` (never deletes): run `scripts/object-store-copy.ts --restore` with `SOURCE_S3_*` = the replica and
+`--restore` (never deletes, except the objects a destruction-tombstone list names and only with `--apply-tombstones`, at most
+100 per run: export it first with `scripts/storage/object-tombstones.ts` and pass `--tombstones <file>`,
+`docs/runbooks/object-destruction-copies.md`): run
+`scripts/object-store-copy.ts --restore` with `SOURCE_S3_*` = the replica and
 `TARGET_S3_*` = the primary's admin, then the `tenant-buckets` backfill (the copy carries objects, not bucket
 versioning or expiry rules). Stop `object-copy` first and keep it stopped until the restore and the per-bucket object
 counts check out (a nearly restored primary can sit under the sync's mass-delete guard, which would then delete the
@@ -338,13 +390,140 @@ same `cosign verify` / `verify-attestation` form as the Postgres-image runbook b
 change record. Never replace it with a tag-only reference. The weekly workflow rebuilds and scans the source-pinned
 toolchain without publishing or moving the production pin.
 
+**Owner steps, once per new digest** (the repository holds no digest of its own; `.env.production.example` keeps a placeholder):
+
+1. Run `Backup image build, scan and publish` from `main` (Actions → Run workflow, or `gh workflow run backup-image.yml --ref main`).
+   Only a manual `main` run publishes; the job fails closed on any HIGH/CRITICAL finding before the push, then signs and
+   attests the pushed digest and verifies both.
+2. Copy the `CHARTWARDEN_BACKUP_IMAGE=...@sha256:...` line from the run's job summary into the host's `.env.production`
+   (replacing the value, never adding a second line), after the `cosign verify` / `verify-attestation` above.
+3. `dc pull postgres backup`, then `dc up -d postgres backup` (recreates `postgres` once) and confirm a snapshot, and keep the
+   summary line and the cosign output as the change record.
+
+`deploy.sh` re-checks the signature on every deploy while the overlay is configured (a reader key in `.env.production` and
+`compose.backup.yml` beside it): `cosign verify` of the pinned reference against the fixed identity above (the OIDC issuer
+follows `CHARTWARDEN_COSIGN_ISSUER`, as for the app images), the verified digest must equal the pinned one, nothing is
+pulled or rewritten. A missing `cosign`, an unsigned or foreign-signed image or an empty or malformed value stops the
+deploy before anything is pulled and restores the previous release. Neither `CHARTWARDEN_COSIGN_IDENTITY` nor
+`CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED` reaches this check. `preflight.sh` checks the shape too
+(`ghcr.io/engrace-hospice/chartwarden-backup:18-tools-sha-*@sha256:<64 hex>`).
+
+**Rollout order.** `main` deploys on merge. The host's `.env.production` must already hold the signed, digest-pinned value
+(steps 1-3 above) and `cosign` must be installed on the host before the change that adds this check reaches `main`.
+Otherwise that deploy stops at signature verification, leaves the running containers alone, and every later deploy stops
+the same way until the pin is fixed. The same stop applies while Sigstore or GHCR cannot be reached from the host, and no
+opt-out exists for this image.
+
+**DR rebuild on a fresh host.** With the digest recorded, `dc pull postgres backup` needs only `ghcr.io` (the package is
+private: `docker login ghcr.io` with a read-only package credential the owner issues; record its holder and rotation in
+the secret inventory, OPS runbook §8.1) plus the public Sigstore endpoints
+`cosign verify` uses; it no longer needs cgr.dev, github.com or the Go module proxy to build the image. That covers the
+backup image only. The rest of the stack still pulls `valkey`, `seaweedfs` and `fluent-bit` from Docker Hub, and
+`restore.sh`'s object-store stand-in (`RESTORE_OBJECT_STORE_IMAGE`) from cgr.dev, so a DR host with only GHCR reachable is
+not yet proven.
+
+**Interim copy in the DR kit (until a DR host has pulled from GHCR once).** Keep a tarball of the image the host runs, so a
+restore does not depend on the registry being up. The image holds code only (no `.env`, no secrets, no data). None exists
+yet, the DR kit has no recorded location or holder (the owner names both), and the `docker load` side is not rehearsed on a
+second host: the owner proves it once, in a restore drill.
+
+```sh
+cd /opt/chartwarden
+img=$(sed -n 's/^CHARTWARDEN_BACKUP_IMAGE=//p' .env.production | tail -n 1)
+cosign verify "$img" --certificate-identity https://github.com/Engrace-Hospice/chartwarden/.github/workflows/backup-image.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > chartwarden-backup.cosign.json || exit 1   # nothing is saved from an unverified image
+id=$(docker image inspect --format '{{.Id}}' "$img")        # the image ID: what a load must reproduce
+docker tag "$img" "chartwarden-backup:dr-${id#sha256:}"      # a tag survives save/load; a tag@digest reference may not
+docker save -o chartwarden-backup.tar "chartwarden-backup:dr-${id#sha256:}"
+printf '%s\n' "$id" > chartwarden-backup.imageid
+sha256sum chartwarden-backup.tar > chartwarden-backup.tar.sha256
+# Store the four files with the DR kit, off the production host. Repeat when CHARTWARDEN_BACKUP_IMAGE changes.
+```
+
+Also put the image ID and the tar's SHA-256 in the change record for that digest, not only beside the tarball, so they have
+a second home. On the DR host, when GHCR is unreachable: `sha256sum -c chartwarden-backup.tar.sha256`, `docker load -i
+chartwarden-backup.tar`, check `docker image inspect --format '{{.Id}}' chartwarden-backup:dr-<id>` equals the stored
+`.imageid` and the change record, then `BACKUP_IMAGE=chartwarden-backup:dr-<id> ./backup/restore.sh latest`. This is a
+stopgap for restore only: a host running the overlay still pins the signed `CHARTWARDEN_BACKUP_IMAGE`. `restore.sh` runs
+whichever image `BACKUP_IMAGE` names and checks no signature, and the tarball carries none: where GHCR and Sigstore are
+reachable, run `cosign verify` on the pinned reference first; otherwise the stored checksum and image ID are the only
+evidence the loaded image is the one that was verified.
+
 The off-site bucket must have Object Lock with a COMPLIANCE default retention of >= 100 days (every snapshot checks
 it), a lifecycle longer than the lock, and three keys with the policies in `backup/offsite-policies/` (WAL-only key
 in `postgres`, backup key in the sidecar, read-only key for restores). `OPS_ALERT_WEBHOOK_URL` (https) is mandatory.
 `deploy.sh` never recreates `postgres`, so releases keep archiving on. Recreating `postgres` with `compose.yml` alone
-turns archiving off; the next snapshot then fails and pages. Restore into an isolated target with
+turns archiving off; the next snapshot then fails and pages. (Once the standby overlay below is enabled, recreate it with
+all three compose files: the two-file form would drop TLS, the published port and the slot bound.) Restore into an isolated target with
 `BACKUP_ENV_FILE=... ./backup/restore.sh latest`, then run the verifier it prints. Prove changes to `backup/` with
 `bun run backup:coordinated-drill` (private containers; writes `audit/restore-drill/<date>-coordinated-backup-drill.md`).
+
+The monthly drills and the "no production restore recorded" alarm are `.github/workflows/restore-drill.yml`
+(`bun run backup:replication-drill`, `bun run backup:coordinated-drill`, `bun run backup:drill-overdue`); the record an
+operator writes after the first witnessed restore starts from `audit/restore-drill/TEMPLATE-production-restore.{md,json}`.
+The operator checklist for the off-site bucket, the keys and that first restore is issue #878 and is not repeated here.
+
+## Database standby (`compose.replication.yml`, `db-replication/`, CW-CP-01)
+
+A hot standby on ANOTHER host, streaming over TLS from the primary and able to catch up from the off-site WAL archive
+(DR/BCP §5.1.1 has the design, what the drill proves and what it does not; §6.1 is the failover decision). **Nothing runs
+until an operator does the steps below; no standby exists today.** It needs the backup overlay first (it reuses its image,
+its pg-socket volume and its archiving flags), so finish "Backups and restore" and issue #878 before this.
+
+1. **Certificates**, on a machine you trust (not either host): `bash db-replication/make-certs.sh ./certs <the name or IP the
+   standby will dial>`. It writes the CA, the primary's server certificate and the standby's client certificate (CN
+   `cw_replicator`; there is NO replication password). The CA key is written OUTSIDE that directory, to the sibling
+   `./certs.ca/replication_ca.key`, so copying `./certs` to a host cannot carry it: escrow it offline and delete it from the
+   machine; it never goes to a host. Leaf certificates last 365 days: renew before they lapse (an expired one shows up as
+   `replication.standby_absent`).
+2. **Primary host**: put `replication_server_cert`, `replication_server_key`, `replication_ca` in `./secrets/` (0400, owner
+   999; the key must be owned by uid 999 with mode 0400, or Postgres refuses to start with it); set
+   `REPLICATION_PUBLISH_ADDR` and `REPLICATION_STANDBY_CIDR` (the standby host's address as a `/32`) in `.env.production`.
+   `OPS_ALERT_WEBHOOK_URL` is already mandatory. **The published port is the whole PostgreSQL listener**, so every role's
+   password login is reachable on it, not only replication. Bind `REPLICATION_PUBLISH_ADDR` to a PRIVATE address only the
+   standby can reach (a VPN such as WireGuard, or a provider-private network). If it must be a public address, restrict 5432
+   to the standby's address at the PROVIDER's firewall. The host `ufw` does NOT filter Docker-published ports (they are
+   forwarded, not input); `DOCKER-USER` chain rules do, and whoever writes them must prove them as below. Either way, before
+   step 4: from a machine that is not the standby, `nc -zv -w 5 <REPLICATION_PUBLISH_ADDR> 5432` must FAIL. Compose only
+   requires the variable to be non-empty, and the provisioner (step 4) refuses the wildcards `0.0.0.0` and `::` before it
+   changes anything, but that is after `up -d postgres` published the port: read it yourself first. A public address with
+   no provider firewall in front of it is exactly the exposure above, and nothing in the repository can see that.
+3. **Before enabling**, (a) compare the cluster's access rules with what the provisioner will add on top of them:
+   `dc exec -u postgres postgres psql -c "SELECT line_number, type, database, user_name, address, auth_method FROM pg_hba_file_rules"`;
+   the provisioner puts a block at the TOP of `pg_hba.conf` (`hostssl replication cw_replicator <the /32> cert`, then two
+   rejects) and touches nothing else, but read the rest once. (b) Prove the TLS files can be read by the postgres user, or the
+   recreate below crash-loops the live database: `docker run --rm --user 999:999 -v "$PWD/secrets:/s:ro" --entrypoint sh
+   "$CHARTWARDEN_BACKUP_IMAGE" -c 'for f in replication_server_cert replication_server_key replication_ca; do test -r /s/$f || echo "unreadable: $f"; done; test "$(stat -c %u:%a /s/replication_server_key)" = 999:400 || echo "replication_server_key must be 999:0400"'`
+   prints nothing.
+4. **Enable, in a maintenance window** (it recreates `postgres` once, with TLS on). Every later `up` of postgres must name all
+   three files: `dcr() { docker compose --env-file .env.production -f compose.yml -f compose.backup.yml -f compose.replication.yml "$@"; }`,
+   then `dcr pull postgres && dcr up -d postgres && dcr run --rm replication-provision`. If `postgres` does not become
+   healthy, `dc up -d postgres` (the two-file form) puts the previous flags back; nothing in the data changed. After step 4
+   use `dcr` instead of `dc` for postgres (`dc up -d postgres` would recreate it without TLS, the port and the slot bound;
+   drop the slot first: `SELECT pg_drop_replication_slot('cw_standby')`).
+   `scripts/__tests__/replication-compose.test.ts` fails when the overlay stops carrying the backup overlay's archiving flags.
+5. **Standby host** (first, a PRECONDITION, not a step: the standby holds a FULL COPY of the PHI database plus the off-site
+   cipher passphrase and the read-only off-site key. Its hosting provider needs a signed BAA, the data volume must be
+   encrypted at rest, and both must be on record, in the same places the production host's are tracked (the compliance
+   register rows CW-BA-01 and CW-AC-05 name the hosts and today do not name this one). Reading the standby is PHI access by
+   an operator: it has no application audit trail, so it is logged only as connections (`log_connections`) and needs a ticket.)
+   Copy `db-replication/compose.standby.yml` to `/opt/chartwarden-standby/compose.yml` (renamed: a bare `docker compose`
+   finds only `compose.yml`, and every standby command in this README and the runbook is bare) and `standby-bootstrap.sh`
+   beside it, then the secrets named in the compose header (including the READ-ONLY restore key's secret) and a `.env`, then `docker compose up -d`.
+   The bootstrap restores the latest base backup from the off-site repository, so the primary does no copy work (at
+   production size that can take longer than the monitor's 30 minutes, which is why the monitor starts after it); `docker
+   compose ps` shows `standby` `healthy` once it streams. It has no published port.
+6. **Monitor, verify, rehearse**: only once the standby streams, `dcr up -d replication-monitor` (started earlier it pages
+   `replication.standby_absent` through the whole bootstrap). `dcr exec replication-monitor bash
+   /usr/local/share/cw-replication/replication-monitor.sh check` exits 0 with no alert; stop the standby for a few minutes and
+   confirm `replication.standby_absent` arrives (that is the first time the alert reaches a human: the repository proves the
+   monitor's output, not your webhook receiver). Set `REPLICATION_HEARTBEAT_URL` (an https dead-man's switch, pinged after
+   every completed pass) so a dead monitor is noticed too. Record the first failover rehearsal (DR/BCP §8.3) next to the first
+   witnessed restore under `audit/restore-drill/`. There is no revocation list: to retire a client certificate, replace the
+   CA (`make-certs.sh` into a fresh directory), re-issue and redeploy both hosts.
+
+Prove changes to any of these files with `bun run backup:replication-drill` (private containers; it starts the overlay's real
+`postgres` command and the standby's real command, and writes `audit/restore-drill/<date>-replication-drill.md`).
 
 ## OWNER DECISION: production now enables the Oregon Medicaid gateway (GAP-146)
 
@@ -508,6 +687,18 @@ become exit 129/130/143): exit 75 is labelled "operator decision required". The 
 failing step, the exit code and the applied migration filenames. Delivery is best effort (5 s connect / 10 s total
 timeout; a failure is logged and never changes the deploy's exit status); the URL is never printed. Unset means no
 alert, and the failed `deploy` workflow run is then the only signal.
+
+**Audit-archive password (CW-MON-01 follow-up 2).** Where `AUDIT_ARCHIVE_BUCKET` is set, put
+`CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=<openssl rand -hex 24>` in `<deploy dir>/.audit-archive.env`, mode 0600 (template:
+`.audit-archive.env.example`; nothing creates it for you), **not** in `.env.production`. `compose.yml` loads that optional file
+(`required: false`, so a host with the archive off has none) into the `provision` step, which creates the archive login, and into
+the `worker`, which builds the login's URL from it; no other service receives it, and `bun run arch:compose-policy` fails if one
+could. `preflight.sh` reads the password from `.audit-archive.env` first and refuses (exit 67, nothing changed, value never printed) when
+`AUDIT_ARCHIVE_BUCKET` is set and it is absent, and, bucket or not, when it is under 16 characters, not URL-safe or a `REPLACE_` placeholder in
+the file that supplies it, or when `.audit-archive.env` exists but the deploy user cannot read it. A password still in
+`.env.production` is read as the legacy location and works, but reaches seven containers, so `preflight.sh` warns. It needs Compose 2.24 or
+newer for the optional `env_file` entry, as the `!reset` tags already in `compose.yml` do. Rotation, disabling and failure modes:
+`docs/runbooks/security-alert-review.md` section 7.
 
 ## Postgres image (`postgres/`)
 

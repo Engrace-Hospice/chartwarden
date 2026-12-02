@@ -231,6 +231,20 @@ export function createDrizzlePatientReaderStore(db: DbClient): PatientReaderStor
         one(tx, and(eq(P.organizationId, organizationId), eq(P.id, id))),
       );
     },
+    // Two columns of the one row: no name, no date of birth, no `patient_identifier` join (minimum necessary), and no merge chase.
+    // "Merged" is the redirect's own test (`merged_into_id` set), so this flag and `findById`'s survivor can never disagree.
+    existenceById(organizationId, id) {
+      return read(organizationId, async (tx) => {
+        const [row] = await tx
+          .select({ mergedIntoId: P.mergedIntoId, destroyedAt: P.destroyedAt })
+          .from(P)
+          .where(and(eq(P.organizationId, organizationId), eq(P.id, id)))
+          .limit(1);
+        return row
+          ? { merged: row.mergedIntoId !== null, destroyed: row.destroyedAt !== null }
+          : null;
+      });
+    },
   };
 }
 

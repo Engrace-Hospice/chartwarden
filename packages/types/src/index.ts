@@ -45,6 +45,7 @@ export * from "./idg-follow-up";
 export * from "./inpatient";
 export * from "./late-entry";
 export * from "./m30-alert-cadence";
+export * from "./mailing-file-destruction";
 export * from "./messaging-ack";
 export * from "./messaging-ack-broadcast";
 export * from "./messaging-ai";

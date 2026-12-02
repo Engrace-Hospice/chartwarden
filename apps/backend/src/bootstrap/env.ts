@@ -8,8 +8,14 @@
 // present and meet its strength rule, or the server throws before serving a single request. Dev/test
 // keep their safe fallbacks (the check is a no-op outside production).
 import { Buffer } from "node:buffer";
+import {
+  PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV,
+  isCidrTooWide,
+  parsePlatformConsolePolicy,
+} from "./platform-console-policy";
 import { rustBridgeEnvProblems } from "./rust-bridge/config";
 import { STRICT_KEY_LIST_PROBLEM, parseStrictKeyList } from "./strict-key-base64";
+import { inspectTrustedProxies } from "./trusted-proxies";
 
 /** Environment surface this validator reads — `process.env` in production, an injected map in tests. */
 export type EnvLike = Record<string, string | undefined>;
@@ -44,13 +50,21 @@ export function isOrgIdList(raw: string): boolean {
   return raw.split(",").every((id) => ORG_ID_SHAPE.test(id.trim()));
 }
 
-/** ADR-0110 D6 — the claims-billing add-on enforcement mode (the gate lives in ./claims-billing-gate.ts). */
+/**
+ * ADR-0110 D6 (amended, CW-AC-24) — the claims-billing gate's enforcement mode (the gate lives in ./claims-billing-gate.ts).
+ * `enforce` is the default: an unset variable refuses a new-work request and holds a queued job. `shadow` (log-only: the
+ * would-deny is recorded and the work goes ahead) and `off` (nothing evaluated) are deliberate choices, and a production
+ * boot refuses either one without a written reason in CLAIMS_BILLING_LOG_ONLY_REASON (the boot also audits the mode).
+ */
 export const CLAIMS_BILLING_ENFORCEMENT_ENV = "CLAIMS_BILLING_ENFORCEMENT";
 export const CLAIMS_BILLING_ENFORCEMENT_MODES = ["off", "shadow", "enforce"] as const;
 export type ClaimsBillingEnforcementMode = (typeof CLAIMS_BILLING_ENFORCEMENT_MODES)[number];
-export const DEFAULT_CLAIMS_BILLING_ENFORCEMENT: ClaimsBillingEnforcementMode = "shadow";
+export const DEFAULT_CLAIMS_BILLING_ENFORCEMENT: ClaimsBillingEnforcementMode = "enforce";
+export const CLAIMS_BILLING_LOG_ONLY_REASON_ENV = "CLAIMS_BILLING_LOG_ONLY_REASON";
+export const CLAIMS_BILLING_LOG_ONLY_REASON_MIN_LENGTH = 20;
+export const CLAIMS_BILLING_LOG_ONLY_REASON_MAX_LENGTH = 200;
 
-/** Parse the mode; unset → shadow; anything else than the three values throws (fail closed at boot). */
+/** Parse the mode; unset → enforce; anything else than the three values throws (fail closed at boot). */
 export function parseClaimsBillingEnforcement(
   env: Readonly<Record<string, string | undefined>>,
 ): ClaimsBillingEnforcementMode {
@@ -62,6 +76,59 @@ export function parseClaimsBillingEnforcement(
   throw new Error(
     `${CLAIMS_BILLING_ENFORCEMENT_ENV} must be one of ${CLAIMS_BILLING_ENFORCEMENT_MODES.join(", ")} (got '${raw}')`,
   );
+}
+
+// The same shapes the clearinghouse free-text screen refuses (tenant-clearinghouse/screening.ts): an SSN, or an MBI (hyphens ignored).
+const REASON_SSN_SHAPE = /(?<!\d)\d{3}[\s.-]?\d{2}[\s.-]?\d{4}(?!\d)/u;
+const REASON_MBI_SHAPE =
+  /(?<![0-9A-Z])[1-9][AC-HJ-NP-RT-Y][0-9AC-HJ-NP-RT-Y][0-9][AC-HJ-NP-RT-Y][0-9AC-HJ-NP-RT-Y][0-9][AC-HJ-NP-RT-Y]{2}[0-9]{2}(?![0-9A-Z])/iu;
+const LOOKS_LIKE_IDENTIFIER_MARKER = "[withheld: looked like a patient identifier]";
+
+function looksLikePatientIdentifier(text: string): boolean {
+  return REASON_SSN_SHAPE.test(text) || REASON_MBI_SHAPE.test(text.replace(/-/g, ""));
+}
+
+/**
+ * The operator's written reason for running the gate below `enforce`, or undefined when blank. Control characters become
+ * spaces and the text is cut one character past the maximum (so an over-long reason is still seen as over-long), and a
+ * reason shaped like an SSN or an MBI is replaced by a marker: this string ends up in an append-only audit row in every
+ * environment, not only where production refuses it (`claimsBillingLogOnlyReasonProblem`).
+ */
+export function parseClaimsBillingLogOnlyReason(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const raw = env[CLAIMS_BILLING_LOG_ONLY_REASON_ENV]
+    ?.replace(/\p{Cc}+/gu, " ")
+    .trim()
+    .slice(0, CLAIMS_BILLING_LOG_ONLY_REASON_MAX_LENGTH + 1);
+  if (!raw) return undefined;
+  return looksLikePatientIdentifier(raw) ? LOOKS_LIKE_IDENTIFIER_MARKER : raw;
+}
+
+/**
+ * Why a deployment running the gate below `enforce` is refused, or null when it is fine (`enforce` needs no reason). The
+ * reason is recorded in the boot audit row, so it names the decision and who owns the flip (a ticket id, a date), never
+ * patient data.
+ */
+export function claimsBillingLogOnlyReasonProblem(
+  mode: ClaimsBillingEnforcementMode,
+  env: Readonly<Record<string, string | undefined>>,
+): string | null {
+  if (mode === "enforce") return null;
+  const reason = parseClaimsBillingLogOnlyReason(env);
+  if (!reason) {
+    return `is required while ${CLAIMS_BILLING_ENFORCEMENT_ENV}=${mode}: say why the claims-billing gate is not enforcing (it is audited at every boot)`;
+  }
+  if (reason === LOOKS_LIKE_IDENTIFIER_MARKER) {
+    return "must not look like a patient identifier (an SSN or an MBI): it is recorded in the audit trail";
+  }
+  if (
+    reason.length < CLAIMS_BILLING_LOG_ONLY_REASON_MIN_LENGTH ||
+    reason.length > CLAIMS_BILLING_LOG_ONLY_REASON_MAX_LENGTH
+  ) {
+    return `must be ${CLAIMS_BILLING_LOG_ONLY_REASON_MIN_LENGTH}-${CLAIMS_BILLING_LOG_ONLY_REASON_MAX_LENGTH} characters`;
+  }
+  return null;
 }
 /** Claim.MD webhook intake switch: only the exact value `true` turns it on (default off until a real delivery is seen). */
 export const CLAIMMD_WEBHOOK_ENABLED_ENV = "CLAIMMD_WEBHOOK_ENABLED";
@@ -211,6 +278,29 @@ const REQUIREMENTS: readonly Requirement[] = [
       return env.PASSKEY_RP_ID?.trim().toLowerCase() === domain
         ? null
         : "PASSKEY_RP_ID must equal TENANT_BASE_DOMAIN";
+    },
+  },
+  {
+    // CW-AC-22 — optional: unset leaves the platform console reachable from any address. Set, every entry must be an IP or CIDR (never
+    // /0, a keyword or a hostname), because a list the guard cannot read refuses the whole console; and `request.ip` must be the
+    // real client, which only a valid TRUSTED_PROXY_CIDRS behind the reverse proxy gives (else it is the proxy's own address).
+    key: PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV,
+    when: (env) => Boolean(env[PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV]?.trim()),
+    rule: (value, env) => {
+      const policy = parsePlatformConsolePolicy(value);
+      if (policy.kind === "closed") {
+        return `must be a comma-separated list of IP addresses or CIDRs (no /0; outside private ranges nothing wider than a /24, or a /48 for IPv6); not usable: ${policy.invalid.join(", ")}`;
+      }
+      const trusted = inspectTrustedProxies(env.TRUSTED_PROXY_CIDRS);
+      if (!trusted.valid) {
+        return "needs a valid TRUSTED_PROXY_CIDRS: without it request.ip is the reverse proxy's own address, not the operator's";
+      }
+      // A trusted range wider than the proxy lets any client inside it write its own X-Forwarded-For, so the address the list is checked
+      // against is whatever that client says. (Private ranges such as the docker bridge's 172.16.0.0/12 pass: narrow them in the runbook.)
+      const wide = trusted.entries.filter(isCidrTooWide);
+      return wide.length === 0
+        ? null
+        : `TRUSTED_PROXY_CIDRS names ranges far wider than a proxy (${wide.join(", ")}): any client inside them could choose its own address`;
     },
   },
   {
@@ -652,6 +742,28 @@ const FORBIDDEN_IN_PRODUCTION: readonly { readonly key: string; readonly problem
 ];
 
 /**
+ * CW-AC-45 - the server-side MFA matrix is enforced unless `CHARTWARDEN_MFA_ENFORCEMENT` is exactly `false`
+ * (`resolveMfaEnforcement` in `@chartwarden/auth`; this bootstrap file may not import it, so the literals are
+ * mirrored here and `env-validation.test.ts` pins them to the source). Relaxing it in production without a recorded
+ * reason is refused at boot: a silent opt-out of the privileged-factor control is the thing this refuses.
+ */
+export const MFA_ENFORCEMENT_ENV = "CHARTWARDEN_MFA_ENFORCEMENT";
+export const MFA_RELAXATION_REASON_ENV = "CHARTWARDEN_MFA_RELAXATION_REASON";
+export const MFA_RELAXATION_REASON_MIN_LENGTH = 12;
+
+function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
+  if (env[MFA_ENFORCEMENT_ENV] !== "false") return [];
+  const reason = env[MFA_RELAXATION_REASON_ENV]?.trim() ?? "";
+  if (reason.length >= MFA_RELAXATION_REASON_MIN_LENGTH) return [];
+  return [
+    {
+      key: MFA_RELAXATION_REASON_ENV,
+      problem: `is required (at least ${MFA_RELAXATION_REASON_MIN_LENGTH} characters: the change ticket and why) when ${MFA_ENFORCEMENT_ENV}=false relaxes the second-factor matrix in production; the boot audits the relaxation as m2.auth.mfa_enforcement_relaxed`,
+    },
+  ];
+}
+
+/**
  * Collect every unmet production requirement (empty array = OK). Pure, so the rules are unit-testable
  * without mutating the process environment. Returns [] for any non-production `NODE_ENV`.
  */
@@ -661,6 +773,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
   for (const { key, problem } of FORBIDDEN_IN_PRODUCTION) {
     if (env[key]?.trim()) problems.push({ key, problem });
   }
+  problems.push(...mfaRelaxationProblems(env));
   for (const key of INTEGRATION_SWITCHES) {
     const value = env[key]?.trim().toLowerCase();
     if (value && value !== "true" && value !== "false") {
@@ -668,11 +781,17 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
     }
   }
   try {
-    parseClaimsBillingEnforcement(env);
+    const reasonProblem = claimsBillingLogOnlyReasonProblem(
+      parseClaimsBillingEnforcement(env),
+      env,
+    );
+    if (reasonProblem) {
+      problems.push({ key: CLAIMS_BILLING_LOG_ONLY_REASON_ENV, problem: reasonProblem });
+    }
   } catch {
     problems.push({
       key: CLAIMS_BILLING_ENFORCEMENT_ENV,
-      problem: `must be one of ${CLAIMS_BILLING_ENFORCEMENT_MODES.join(", ")} (or unset for shadow)`,
+      problem: `must be one of ${CLAIMS_BILLING_ENFORCEMENT_MODES.join(", ")} (or unset for enforce)`,
     });
   }
   const clearinghouseVendor = env[CLEARINGHOUSE_VENDOR_ENV]?.trim();

@@ -40,6 +40,7 @@ import {
   M37_CONTRIBUTED_PERMISSIONS,
   M38_CONTRIBUTED_PERMISSIONS,
   M39_CONTRIBUTED_PERMISSIONS,
+  M3_CONTRIBUTED_PERMISSIONS,
   M40_CONTRIBUTED_PERMISSIONS,
   M41_CONTRIBUTED_PERMISSIONS,
   M4_CONTRIBUTED_PERMISSIONS,
@@ -103,6 +104,7 @@ describe("M3-T10 catalog ↔ DB mirror — merged M3 + contributed", () => {
     expect(keys.length).toBe(
       Object.keys(PERMISSIONS).length +
         Object.keys(CONTRIBUTED_PERMISSIONS).length +
+        Object.keys(M3_CONTRIBUTED_PERMISSIONS).length +
         Object.keys(M4_CONTRIBUTED_PERMISSIONS).length +
         Object.keys(M38_CONTRIBUTED_PERMISSIONS).length +
         Object.keys(M36_CONTRIBUTED_PERMISSIONS).length +

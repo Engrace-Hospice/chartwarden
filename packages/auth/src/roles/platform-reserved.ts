@@ -15,7 +15,7 @@
 // GAP-096 adds the platform authority whose key does NOT carry the prefix: M32's `ai_safety_owner`
 // (the cross-tenant AI kill switch / lifecycle authority, §4.7). It is reserved by exact key. ADR-0112 adds a second,
 // `superadmin` (one platform-owned role that stands for `administrator`, `org_admin` and every platform role).
-import { PLATFORM_OPS_ROLE_KEYS } from "./templates";
+import { PLATFORM_DUTY_ROLE_KEYS, PLATFORM_OPS_ROLE_KEYS } from "./templates";
 
 /** Key prefix reserved to platform-owned roles. */
 export const RESERVED_PLATFORM_ROLE_PREFIX = "platform_";
@@ -53,6 +53,7 @@ export const RESERVED_PLATFORM_ROLE_KEYS = ["ai_safety_owner", SUPERADMIN_ROLE_K
  */
 export const PLATFORM_GRANTABLE_ROLE_KEYS = [
   ...PLATFORM_OPS_ROLE_KEYS,
+  ...PLATFORM_DUTY_ROLE_KEYS,
   "platform_security_owner",
   ...RESERVED_PLATFORM_ROLE_KEYS,
 ] as const;
@@ -77,6 +78,21 @@ const SUPERSEDED_ADMIN_ROLE_KEYS = ["administrator", "org_admin"] as const;
 export function expandSuperadminRoles(roles: readonly string[]): readonly string[] {
   if (!roles.includes(SUPERADMIN_ROLE_KEY)) return roles;
   return [...new Set([...roles, ...SUPERSEDED_ADMIN_ROLE_KEYS, ...PLATFORM_GRANTABLE_ROLE_KEYS])];
+}
+
+/**
+ * The role keys left once platform authority is withheld (CW-AC-22: a request from outside `PLATFORM_CONSOLE_ALLOWED_CIDRS`): every
+ * reserved platform key goes ({@link isReservedPlatformRoleKey}, so `platform_alert_audience` too). A holder of `superadmin` also loses
+ * the `administrator` and `org_admin` it was expanded into ({@link expandSuperadminRoles}): after expansion a held `org_admin` and a
+ * superadmin's are the same key, so both go (fail closed). Pure; the input is not changed.
+ */
+export function withoutPlatformRoles(roles: readonly string[]): readonly string[] {
+  const droppedWithSuperadmin: readonly string[] = roles.includes(SUPERADMIN_ROLE_KEY)
+    ? SUPERSEDED_ADMIN_ROLE_KEYS
+    : [];
+  return roles.filter(
+    (role) => !isReservedPlatformRoleKey(role) && !droppedWithSuperadmin.includes(role),
+  );
 }
 
 /** The role category reserved to platform-owned roles. */

@@ -217,9 +217,12 @@ describe("SmartInbox", () => {
         ],
       }),
     }));
-    const first = await screen.findByRole("link", { name: "Open in Messaging First request" });
+    // The sr-only title is an inline span after the link text. jsdom 31 computes its display as inline, as a browser does, so the accessible
+    // name no longer carries a space there; the space lives in the text itself, which is pinned below.
+    const first = await screen.findByRole("link", { name: /^Open in Messaging\s*First request$/ });
+    expect(first.textContent).toBe("Open in Messaging First request");
     expect(first.getAttribute("href")).toBe("/messaging?channelId=chan+1");
-    const second = screen.getByRole("link", { name: "Open in Messaging A handoff" });
+    const second = screen.getByRole("link", { name: /^Open in Messaging\s*A handoff$/ });
     expect(second.getAttribute("href")).toBe("/messaging");
     expect(screen.getAllByText("Rank")).toHaveLength(2);
   });

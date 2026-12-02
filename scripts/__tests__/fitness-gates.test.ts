@@ -5,6 +5,8 @@
 // never affect the baseline.
 
 import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -51,14 +53,29 @@ function run(
   });
 }
 const gate = (script: string, cwd: string) => run("bun", ["run", join(SCRIPTS, script)], cwd);
-// `bun --bun`: dependency-cruiser 18 refuses to start on any Node outside ^22||^24||>=26 (an odd release
-// such as 25 included), and the bin's shebang would pick up whatever Node the host has. Bun reports a
-// supported `process.version`, so the gate behaves the same on every machine and in CI (see arch:boundaries).
-const boundaries = (paths: string[], cwd: string) =>
-  run("bun", ["--bun", DEPCRUISE, ...paths, "--config", CFG], cwd);
 const expectGreen = async (result: Promise<CommandResult>) => expect((await result).status).toBe(0);
 const baselineGate = (name: string, fn: () => void | Promise<void>) =>
   it(name, fn, BASELINE_GATE_TIMEOUT_MS);
+const boundaries = async (paths: string[], cwd: string): Promise<CommandResult> => {
+  // dependency-cruiser writes its report from a Node child. Some sandboxed runners do not forward
+  // that child's piped stdout, so use its file output and read the report after it exits.
+  const tempDir = mkdtempSync(join(tmpdir(), "chartwarden-boundaries-"));
+  const reportPath = join(tempDir, "report.txt");
+  try {
+    // `bun --bun`: dependency-cruiser 18 refuses to start on any Node outside ^22||^24||>=26 (an odd
+    // release such as 25 included) and the bin's shebang would pick up whatever Node the host has. Bun
+    // reports a supported `process.version`, so the gate behaves the same everywhere (see arch:boundaries).
+    const result = await run(
+      "bun",
+      ["--bun", DEPCRUISE, ...paths, "--config", CFG, "--output-to", reportPath],
+      cwd,
+    );
+    const report = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : "";
+    return { ...result, out: `${result.out}${report}` };
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+};
 
 // check-design-tokens.ts roots itself off its OWN file location (import.meta.url), not cwd — by
 // design, so it always validates the real repo regardless of the caller's working directory. That

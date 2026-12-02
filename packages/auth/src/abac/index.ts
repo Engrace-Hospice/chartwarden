@@ -28,7 +28,9 @@ export {
   type BreakGlassAuditHook,
   type BreakGlassChecker,
   type BreakGlassGrant,
+  type BreakGlassSubjectResolver,
   type RequireAbacOptions,
+  registerBreakGlassSubject,
   requireAbac,
   requireAnyAbac,
   requireStepUp,
@@ -36,8 +38,10 @@ export {
   resetAuthorizationContract,
   resetBreakGlassAuditHook,
   resetBreakGlassChecker,
+  resetBreakGlassSubjects,
   setAbacEvaluator,
   setBreakGlassAuditHook,
   setBreakGlassChecker,
+  singleBreakGlassSubject,
 } from "./require-abac";
 export { isStepUpRecent } from "./step-up";

@@ -6,6 +6,7 @@ import { registerOrderAbacPredicates as _registerM11Abac } from "./abac-predicat
 import { type OrderWriteOutboxPort, createDbOrderBackend } from "./orders-route-service-db";
 import type { RecoveryControls } from "./orm-request/orm-recovery-dual-control";
 import type { OrmRequestedPorts } from "./orm-request/orm-requested";
+import { registerCriticalLabRoutes as _registerCriticalLabRoutes } from "./routes/critical-lab-routes";
 import { registerOrderRoutes as _registerM11Routes } from "./routes/orders-routes";
 
 export {
@@ -97,6 +98,9 @@ export function mountOrderRoutes(
   const backend = createDbOrderBackend(db, outbox, orm, recovery);
   _registerM11Abac({ resolver: backend });
   _registerM11Routes(app, { service: backend });
+  // #1136 — the quarantined critical-lab queue + resolve. Mounted only with a real outbox: a resolution must publish
+  // `m11.order.critical_lab_resolved` in its own transaction, and the no-op fallback above would drop it silently.
+  if (outbox) _registerCriticalLabRoutes(app, { db, outbox });
 }
 
 // M11-T06 — the §4.1 route inventory over an in-memory backend + the §4.7 ABAC predicates M11 owns
@@ -133,6 +137,20 @@ export {
   decideDischargeCascade,
   decideHopeSuggestion,
 } from "./consumers/index";
+// #1136 (CW-CS-01) -- resolve a quarantined (no-order) critical lab result: append-only, audited, event-emitting.
+export {
+  CRITICAL_LAB_RESOLVED_EVENT,
+  type CriticalLabResolutionDeps,
+  type CriticalLabResolutionKind,
+  type CriticalLabResolutionView,
+  type CriticalLabResultDetail,
+  type CriticalLabResultView,
+  type QuarantinedCriticalPage,
+  type ResolveCriticalLabInput,
+  getCriticalLabResult,
+  listOpenQuarantinedCriticalLabs,
+  resolveCriticalLabResult,
+} from "./critical-lab-resolution";
 // #908/#910 -- critical lab result ledger (quarantine / supersede) and its escalation tick.
 export {
   CRITICAL_LAB_NO_ORDER_RESPOND_WITHIN_MS,
@@ -229,6 +247,10 @@ export {
   type RecoveryAlertDeps,
   buildM11RecoveryAlertConsumer,
 } from "./outbox-consumers/recovery-alert";
+export {
+  type CriticalLabRouteDeps,
+  registerCriticalLabRoutes,
+} from "./routes/critical-lab-routes";
 export { type OrderRouteDeps, registerOrderRoutes } from "./routes/orders-routes";
 export {
   type CreateOrderArgs,

@@ -103,7 +103,9 @@ export function createPortalRoomCipher(keys: PortalTenantKeyProvider): PortalRoo
       if (!keys.dekForOrgVersion)
         throw new Error("tenant key provider cannot open a versioned DEK");
       const { key } = await keys.dekForOrgVersion(organizationId, version);
-      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"));
+      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+        authTagLength: 16,
+      });
       d.setAAD(Buffer.from(`m31:telehealth_visit:${column}:${organizationId}`, "utf8"));
       d.setAuthTag(Buffer.from(tag, "base64url"));
       return Buffer.concat([d.update(Buffer.from(ct, "base64url")), d.final()]).toString("utf8");
@@ -176,7 +178,9 @@ export function createPortalPhiCipher(keys: PortalTenantKeyProvider): PortalPhiC
         throw new Error("tenant key provider cannot open a versioned DEK");
       const version = Buffer.from(versionB64, "base64url").toString("utf8");
       const { key } = await keys.dekForOrgVersion(organizationId, version);
-      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"));
+      const d = createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64url"), {
+        authTagLength: 16,
+      });
       d.setAAD(phiAad(organizationId, column));
       d.setAuthTag(Buffer.from(tag, "base64url"));
       return Buffer.concat([d.update(Buffer.from(ct, "base64url")), d.final()]);

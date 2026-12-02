@@ -165,7 +165,8 @@ describe("clinical link picker", () => {
     for (let i = 0; i < MAX_DRAFT_CLINICAL_LINKS; i++) {
       await userEvent.click(screen.getByRole("button", { name: /Link record/ }));
       await userEvent.keyboard("{Enter}");
-      await screen.findByRole("option", { name: /Drug 1\b/ });
+      // "Drug 1" must not match "Drug 10".."Drug 12"; the status is an adjacent inline span, so no word boundary follows the 1.
+      await screen.findByRole("option", { name: /^Drug 1(?!\d)/ });
       await userEvent.keyboard(`${"{ArrowDown}".repeat(i)}{Enter}`);
     }
 

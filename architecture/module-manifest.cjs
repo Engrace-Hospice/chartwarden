@@ -564,6 +564,7 @@ exports.MODULES = [
       "hope_submission_item",
       "hope_submission_result_event",
       "hope_retention_review",
+      "hope_signer_licence_policy",
     ],
   },
   {
@@ -588,6 +589,7 @@ exports.MODULES = [
       "order_recovery_request",
       "order_result_review",
       "critical_lab_result",
+      "critical_lab_result_resolution",
     ],
   },
   {
@@ -720,6 +722,7 @@ exports.MODULES = [
       "bereavement_memorial_service",
       "bereavement_memorial_invitation",
       "bereavement_library_item",
+      "bereavement_mailing_file_purge_request",
       "tenant_bereavement_external_source_gate_override",
     ],
   },
@@ -874,6 +877,7 @@ exports.MODULES = [
       "intake_records_request",
       "intake_records_request_fax",
       "intake_upload_batch",
+      "object_destruction_tombstone",
       "tenant_template_overlay",
     ],
   },
