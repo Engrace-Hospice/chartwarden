@@ -1292,7 +1292,7 @@ export function TriageCallPanel(): JSX.Element {
             </Button>
           }
         >
-          {/* §5.4 — a radio-group, keyboard-navigable, `aria-required`. The set is the SERVER's. */}
+          {/* §5.4 — a radio-group, keyboard-navigable, native `required`. The set is the SERVER's. */}
           <fieldset
             style={{
               border: "none",
