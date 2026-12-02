@@ -42,12 +42,22 @@ export function stepUpDraftKey(
 }
 
 const drafts = new Map<string, DraftEnvelope>();
+const draftExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearDraft(storageKey: string): void {
+  const timer = draftExpiryTimers.get(storageKey);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    draftExpiryTimers.delete(storageKey);
+  }
+  drafts.delete(storageKey);
+}
 
 function readEnvelope(storageKey: string): DraftEnvelope | null {
   const env = drafts.get(storageKey);
   if (env === undefined) return null;
-  if (Date.now() - env.at > DRAFT_TTL_MS) {
-    drafts.delete(storageKey);
+  if (Date.now() - env.at >= DRAFT_TTL_MS) {
+    clearDraft(storageKey);
     return null;
   }
   return env;
@@ -59,14 +69,26 @@ function sweep(key: string): void {
   const scoped = key.includes(SCOPE_SEP);
   for (const k of [...drafts.keys()]) {
     const foreign = scoped && k.includes(SCOPE_SEP) && !k.startsWith(scope);
-    if (foreign || readEnvelope(k) === null) drafts.delete(k);
+    if (foreign || readEnvelope(k) === null) clearDraft(k);
   }
 }
 
 /** Keep `value` for the return from step-up, in process memory only (never Web Storage). */
 export function stashStepUpDraft(key: string | null, value: unknown): void {
   if (key === null) return;
-  drafts.set(key, { at: Date.now(), value });
+  clearDraft(key);
+  const envelope = { at: Date.now(), value };
+  drafts.set(key, envelope);
+  if (typeof window === "undefined") return;
+  const timer = setTimeout(() => {
+    if (drafts.get(key) === envelope) {
+      drafts.delete(key);
+      draftExpiryTimers.delete(key);
+    }
+  }, DRAFT_TTL_MS);
+  // In Node-based UI tests, an abandoned draft must not keep the worker alive for the full TTL.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  draftExpiryTimers.set(key, timer);
 }
 
 /** Read WITHOUT clearing (a render-safe read: StrictMode double-invokes initialisers). Null when absent,
@@ -78,7 +100,7 @@ export function peekStepUpDraft<T>(key: string | null): T | null {
 }
 
 export function clearStepUpDraft(key: string | null): void {
-  if (key !== null) drafts.delete(key);
+  if (key !== null) clearDraft(key);
 }
 
 /** The resource id of this user's pending draft for `action`, so a list screen can reopen its modal after
@@ -151,6 +173,8 @@ export function discardStepUpDrafts(owner: StepUpDraftOwner, action: string): vo
 
 /** Forget every stashed step-up draft and the return marker (sign-out, screen lock). */
 export function clearAllStepUpDrafts(): void {
+  for (const timer of draftExpiryTimers.values()) clearTimeout(timer);
+  draftExpiryTimers.clear();
   drafts.clear();
   // The shared kit keeps its own stores (a memory map and a sessionStorage entry) for the forms built on it: forget those too.
   discardKitStepUpDrafts();
