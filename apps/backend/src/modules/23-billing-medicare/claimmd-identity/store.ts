@@ -324,7 +324,9 @@ export function createClaimMdIdentityStore(input: {
           )
           .orderBy(asc(R.createdAt))
           .limit(Math.min(100, limit))
-          .for("update", { skipLocked: true });
+          // Only the resolution row is updated when the lease is acquired. Locking joined event and
+          // stream rows would require broader UPDATE grants from the platform runtime login.
+          .for("update", { of: R, skipLocked: true });
         const leased: { eventId: string; version: number; leaseToken: string }[] = [];
         for (const row of rows) {
           const [updated] = await tx

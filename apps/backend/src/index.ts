@@ -4671,8 +4671,6 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const inboxKeyRing = claimMdInboxKeyRingFromEnv(process.env);
     if (!inboxKeyRing)
       throw new Error("Claim.MD identity resolver inbox key ring is unavailable or invalid");
-    // Resolve the existing M34 tenant keyring now; candidate decryption remains lazy and candidate-scoped.
-    const tenantKeys = getTenantKeyProvider();
     const inboxCipher = createClaimMdInboxCipher(inboxKeyRing);
     registerPlatformJob(CLAIMMD_IDENTITY_JOB_ID);
     const claimMdCandidates = createClaimMdCandidateProvider({
@@ -4691,9 +4689,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       siteReader: buildFoundationSiteReader(),
       commercialSubmissionReader: readClaimMdCommercialSubmissionFacts,
       cipher: createClaimMdEvidenceCipher({
-        dekForOrg: (organizationId) => tenantKeys.dekForOrg(organizationId),
+        // M34 registers the tenant-key seam after this worker composition is built. Resolve it only
+        // when a candidate is actually decrypted, matching the other evidence-cipher bindings.
+        dekForOrg: (organizationId) => getTenantKeyProvider().dekForOrg(organizationId),
         dekForOrgVersion: (organizationId, version) =>
-          tenantKeys.dekForOrgVersion(organizationId, version),
+          getTenantKeyProvider().dekForOrgVersion(organizationId, version),
       }),
       accountReference,
       usage,

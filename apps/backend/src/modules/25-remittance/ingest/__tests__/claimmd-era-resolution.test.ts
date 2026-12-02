@@ -4,6 +4,7 @@ import {
   decideClaimMdEraOwnership,
   isVerifiedM41EraSubmissionFact,
 } from "../claimmd-era-resolution";
+import { isValidClaimMdEraAlgorithmVersion } from "../claimmd-era-store";
 
 const ORG_A = "00000000-0000-4000-8000-000000000001";
 const ORG_B = "00000000-0000-4000-8000-000000000002";
@@ -102,6 +103,12 @@ const baseFacts = () => [
 ];
 
 describe("BIL-1.4.1A parsed ERA ownership", () => {
+  it("accepts the persisted algorithm version's uppercase identifier format", () => {
+    expect(isValidClaimMdEraAlgorithmVersion("BIL141A_V1")).toBe(true);
+    expect(isValidClaimMdEraAlgorithmVersion("bil141a_v1")).toBe(false);
+    expect(isValidClaimMdEraAlgorithmVersion("_INVALID")).toBe(false);
+  });
+
   it("requires M41 owner-reader facts to agree with the immutable send evidence", () => {
     const commercial = fact({
       organizationId: ORG_A,
