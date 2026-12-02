@@ -764,7 +764,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "dependency-cruiser": "^16.10.4",
     "drizzle-kit": "^0.31.11",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.0.1",
     "openapi-typescript": "^7.13.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
