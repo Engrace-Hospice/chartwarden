@@ -107,7 +107,10 @@ describe("AlertRules", () => {
   it("names each toggle with its rule and visible state, so the accessible name contains the On/Off text", async () => {
     mount(<AlertRules />, () => json({ rules: [RULE] }));
     // The visible "On" is a separate span inside the label; the sr-only prefix completes the name (WCAG 2.5.3 Label in Name).
-    const box = await screen.findByRole("checkbox", { name: "Sfv due enabled: On" });
+    // Adjacent inline spans: jsdom 31 computes them as inline, as a browser does, so the accessible name no longer carries a space after the
+    // colon; the space lives in the label text itself, which is pinned below.
+    const box = await screen.findByRole("checkbox", { name: /^Sfv due enabled:\s*On$/ });
+    expect(box.closest("label")?.textContent).toBe("Sfv due enabled: On");
     expect((box as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText("On")).toBeTruthy();
   });

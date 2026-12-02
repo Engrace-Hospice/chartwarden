@@ -3,7 +3,7 @@
 import { ApiClientProvider, createApiClient } from "@chartwarden/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { type Mock, vi } from "vitest";
 import { ComposerIdgActionItemPicker } from "../composer-idg-action-item-picker";
 import { type Call, type Responder, makeFetch } from "./closure-test-harness";
 
@@ -101,7 +101,8 @@ export function mount(
     baseUrl: "http://localhost",
     fetch: makeFetch(routes, world.calls),
   });
-  const onChanged = props.onChanged ?? vi.fn();
+  // Annotated: the inferred `Mock<Procedure>` names a type vitest 5 does not export, which declaration emit cannot write down.
+  const onChanged: (() => void) | Mock = props.onChanged ?? vi.fn();
   const rendered = render(
     <ApiClientProvider client={client}>
       <ComposerIdgActionItemPicker
