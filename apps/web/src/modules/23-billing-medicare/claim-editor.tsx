@@ -502,7 +502,7 @@ export function ClaimEditor(): JSX.Element {
                 X12 payload digest is recorded at send time.
               </p>
               {routePreview.rendererStatus === "rendered" && routePreview.billingPreview ? (
-                <div aria-label="Rendered claim review">
+                <section aria-label="Rendered claim review">
                   <h3>Billing information in the 837I</h3>
                   <p>
                     Type of bill {routePreview.billingPreview.tob}; service period{" "}
@@ -525,7 +525,7 @@ export function ClaimEditor(): JSX.Element {
                   <p>
                     Diagnoses: {routePreview.billingPreview.diagnosisCodes.join(", ") || "None"}
                   </p>
-                </div>
+                </section>
               ) : (
                 <div>
                   <p role="alert" aria-live="polite">

@@ -8,6 +8,7 @@
 // mode is automatic.
 import { Button, Modal as SharedModal, StatusPill, t } from "@chartwarden/ui";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 import {
   CALL_STATE_TONE,
   ESCALATION_TIER_TONE,
@@ -290,8 +291,8 @@ export function Timeline({
         gap: t.space3,
       }}
     >
-      {entries.map((e, i) => (
-        <li key={`${e.label}-${e.at}-${i}`} style={{ display: "flex", gap: t.space3 }}>
+      {keyedByText(entries, (e) => `${e.label}|${e.at}`).map(({ key, item: e }) => (
+        <li key={key} style={{ display: "flex", gap: t.space3 }}>
           <span
             aria-hidden="true"
             style={{

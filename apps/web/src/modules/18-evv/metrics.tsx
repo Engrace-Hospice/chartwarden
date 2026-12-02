@@ -201,8 +201,12 @@ function EvvMetricsDashboard({ title }: { title: string }): JSX.Element {
             <LoadingSpinner />
           </div>
         ) : (
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable evidence must be keyboard-focusable (axe scrollable-region-focusable).
-          <div style={tableWrapStyle} tabIndex={0} aria-label="EVV metric evidence table">
+          <section
+            style={tableWrapStyle}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable evidence must be keyboard-focusable (axe scrollable-region-focusable).
+            tabIndex={0}
+            aria-label="EVV metric evidence table"
+          >
             <table style={tableStyle}>
               <thead>
                 <tr style={headerRowStyle}>
@@ -239,7 +243,7 @@ function EvvMetricsDashboard({ title }: { title: string }): JSX.Element {
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
         )
       }
       detail={

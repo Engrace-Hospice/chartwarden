@@ -232,16 +232,17 @@ describe("BillingNeedsAttention refused and failed sources", () => {
   });
 });
 
+function Jump(): JSX.Element {
+  const nav = useNavigate();
+  return (
+    <button type="button" onClick={() => nav("/billing/queue")}>
+      jump
+    </button>
+  );
+}
+
 describe("Work Queue opened from Billing Home", () => {
   it("follows the URL when it changes while mounted, and writes filter changes back to it", async () => {
-    function Jump(): JSX.Element {
-      const nav = useNavigate();
-      return (
-        <button type="button" onClick={() => nav("/billing/queue")}>
-          jump
-        </button>
-      );
-    }
     setup(
       { claims: [claim()], noe: [noe()] },
       <>

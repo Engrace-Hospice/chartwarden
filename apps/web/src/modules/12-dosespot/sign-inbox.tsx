@@ -279,9 +279,9 @@ export function MedicationSignInbox(): JSX.Element {
               </thead>
               <tbody>
                 {pagedRows.map((o) => (
+                  // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                   <tr
                     key={o.id}
-                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     role="button"
                     tabIndex={0}
                     onClick={() => navigate(`/medication-orders/${o.id}`)}

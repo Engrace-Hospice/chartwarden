@@ -1621,6 +1621,7 @@ function Modal({
   wide?: boolean;
 }): JSX.Element {
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a click-outside backdrop that closes the dialog; it is deliberately not a control (Escape and the Close button are the keyboard paths).
     <div
       style={modalBackdrop}
       onMouseDown={(event) => {

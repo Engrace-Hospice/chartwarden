@@ -343,7 +343,7 @@ function QueueKpis({ load }: { load: QueueLoad }): JSX.Element {
   const ready = load.status === "ready";
   const dash = (n: number | string): string | number => (ready ? n : "—");
   return (
-    <div className="wx-stat-grid" aria-label="Commercial claim summary">
+    <section className="wx-stat-grid" aria-label="Commercial claim summary">
       <KpiCard
         icon="clipboard-list"
         label="In queue"
@@ -368,7 +368,7 @@ function QueueKpis({ load }: { load: QueueLoad }): JSX.Element {
         value={dash(wholeDollars(stats.expected))}
         detail="Open claims on this page"
       />
-    </div>
+    </section>
   );
 }
 

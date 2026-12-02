@@ -1366,7 +1366,8 @@ function ClinicalContent({
         ) : null}
       </div>
 
-      <div style={summaryStrip} aria-label="Care Plan summary">
+      {/* biome-ignore lint/a11y/useSemanticElements: a named group of summary facts, not a form's field set; <fieldset> would announce a form group and its default min-width stops the strip shrinking (same reason as the kit's StatGrid). */}
+      <div style={summaryStrip} role="group" aria-label="Care Plan summary">
         <SummaryFact label="Problems" value={problemCount} />
         <SummaryFact label="Goals" value={goalCount} />
         <SummaryFact label="Interventions" value={interventionCount} />

@@ -263,9 +263,9 @@ export function EvvEvents(): JSX.Element {
               </thead>
               <tbody>
                 {pagedEvents.map((event) => (
+                  // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                   <tr
                     key={event.id}
-                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     role="button"
                     tabIndex={0}
                     onClick={() => navigate(`/evv/events/${event.id}`)}

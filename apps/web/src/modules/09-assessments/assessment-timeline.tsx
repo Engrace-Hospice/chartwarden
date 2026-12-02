@@ -355,6 +355,7 @@ export function AssessmentTimeline(): JSX.Element {
                         <span
                           style={cosignDot}
                           title="Cosignature pending"
+                          role="img"
                           aria-label="Cosignature pending"
                         />
                       ) : null}

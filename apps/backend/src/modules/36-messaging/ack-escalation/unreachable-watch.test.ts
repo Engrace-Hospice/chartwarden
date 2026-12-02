@@ -33,7 +33,9 @@ describe("unwatchedStage", () => {
       UNWATCHED_WINDOWS_MS.slice(0, i).reduce((a, b) => a + b, 0),
     );
     expect(opens.map((ms) => ms / HOUR)).toEqual([0, 1, 3, 7, 15, 31, 55, 79]);
-    opens.forEach((ms, i) => expect(unwatchedStage(ms)?.stage).toBe(i));
+    opens.forEach((ms, i) => {
+      expect(unwatchedStage(ms)?.stage).toBe(i);
+    });
     expect(UNWATCHED_TOTAL_MS / HOUR).toBe(103);
     expect(unwatchedStage(UNWATCHED_TOTAL_MS - 1)?.stage).toBe(7);
     expect(unwatchedStage(UNWATCHED_TOTAL_MS)).toBeNull();

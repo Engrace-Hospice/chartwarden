@@ -5,6 +5,7 @@ import {
   KpiCard,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   t,
   useApiClient,
@@ -273,7 +274,7 @@ export function ArDashboard(): JSX.Element {
 
         <BillingNeedsAttention />
 
-        <div className="wx-stat-grid" aria-label="Billing summary">
+        <StatGrid label="Billing summary">
           <Kpi
             icon="send"
             label="Submitted"
@@ -306,7 +307,7 @@ export function ArDashboard(): JSX.Element {
             value="Unavailable"
             hint="No canonical receivable ledger or aging basis"
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">

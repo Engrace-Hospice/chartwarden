@@ -91,11 +91,17 @@ export function IntakeWorkspace(): JSX.Element {
     }));
   }, [displayedStepId, presentation]);
 
+  const focusTask = useCallback((stepId: IntakeStepId): void => {
+    const target = workspaceRef.current?.querySelector<HTMLElement>(`#${taskTargetId(stepId)}`);
+    if (typeof target?.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
     if (!focusStepId) return;
     focusTask(focusStepId);
     setFocusStepId(null);
-  }, [focusStepId]);
+  }, [focusStepId, focusTask]);
 
   const handleActionComplete = useCallback(
     (action: string): void => {
@@ -132,12 +138,6 @@ export function IntakeWorkspace(): JSX.Element {
     setAdvancingFromReview(false);
     setSearchParams(nextStepId === currentPresentation.activeStepId ? {} : { step: nextStepId });
     setFocusStepId(nextStepId);
-  }
-
-  function focusTask(stepId: IntakeStepId): void {
-    const target = workspaceRef.current?.querySelector<HTMLElement>(`#${taskTargetId(stepId)}`);
-    if (typeof target?.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
-    target?.focus({ preventScroll: true });
   }
 
   function runPrimaryAction(): void {

@@ -587,11 +587,11 @@ describe("a result with several rows", () => {
       </ApiClientProvider>,
     );
     const dialog = screen.getByRole("dialog", { name: "Record CMS result" });
-    items.forEach((item, i) =>
+    items.forEach((item, i) => {
       fireEvent.change(within(dialog).getByLabelText(`Outcome for ${item.label}, row ${i + 1}`), {
         target: { value: "accepted" },
-      }),
-    );
+      });
+    });
     const cell = (kind: string, n: number) =>
       within(dialog).getByLabelText(
         `${kind} for ${items[n - 1]?.label}, row ${n}`,

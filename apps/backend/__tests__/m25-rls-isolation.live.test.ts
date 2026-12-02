@@ -84,7 +84,9 @@ async function evaluatorContainerFetch(
   target.hostname = "127.0.0.1";
   target.port = "3012";
   const headers = new Headers(request?.headers);
-  new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+  new Headers(init?.headers).forEach((value, key) => {
+    headers.set(key, value);
+  });
   const body =
     typeof init?.body === "string" ? init.body : request ? await request.clone().text() : null;
   const payload = JSON.stringify({

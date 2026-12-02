@@ -594,7 +594,7 @@ export function LifecycleModal({
 
         {action === "adjourn" ? (
           <>
-            <div className="wx-idg-finalize-summary" aria-label="Finalization summary">
+            <section className="wx-idg-finalize-summary" aria-label="Finalization summary">
               <div>
                 <span>Meeting</span>
                 <strong>
@@ -632,7 +632,7 @@ export function LifecycleModal({
                     : `${pending.packetCount} available`}
                 </strong>
               </div>
-            </div>
+            </section>
             <p style={meta}>
               Finalizing emits the open decisions, freezes the packets, updates each included
               patient's review date, and signs an immutable minutes snapshot. Historical attendance,

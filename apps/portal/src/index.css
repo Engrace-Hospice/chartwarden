@@ -187,11 +187,15 @@
 
   .wx-portal-shell {
     min-height: 100vh;
-    min-height: 100dvh;
     display: flex;
     flex-direction: column;
     background: var(--color-background);
     color: var(--color-on-surface);
+  }
+  @supports (min-height: 100dvh) {
+    .wx-portal-shell {
+      min-height: 100dvh;
+    }
   }
 
   .wx-portal-skip-link {
@@ -1115,7 +1119,6 @@
     position: sticky;
     top: 0;
     height: 100vh;
-    height: 100dvh;
     padding: var(--space-5) var(--space-4);
     display: flex;
     flex-direction: column;
@@ -1123,6 +1126,11 @@
     overflow-y: auto;
     border-right: 1px solid var(--color-outline-variant);
     background: var(--color-sidebar);
+  }
+  @supports (height: 100dvh) {
+    .wx-portal-sidebar {
+      height: 100dvh;
+    }
   }
 
   .wx-portal-sidebar .wx-portal-brand {
@@ -5409,7 +5417,7 @@
 /* PR6.1 — Messages: a single bounded workspace, not another vertically scrolling page.
    Route-scoped shell sizing protects every other portal screen and the Lantern tokens. */
 .wx-portal-shell--messages {
-  height: 100vh;
+  /* No separate 100vh fallback: a declaration containing var() always wins the cascade, so one never applied. */
   height: var(--wx-message-viewport-height, 100dvh);
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);

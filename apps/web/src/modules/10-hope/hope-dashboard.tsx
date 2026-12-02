@@ -303,10 +303,10 @@ export function HopeDashboard(): JSX.Element {
           </div>
         }
         table={
+          // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
           <div
             ref={focusRef}
             tabIndex={-1}
-            // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
             role="group"
             aria-label="HOPE schedules"
             aria-busy={loading}
@@ -421,6 +421,7 @@ export function HopeDashboard(): JSX.Element {
                           <td>
                             {row.status === "open" ? (
                               // The row itself navigates; a click on an action must not also do that.
+                              // biome-ignore lint/a11y/noStaticElementInteractions: swallows bubbling so a click or key on the Record/Skip buttons does not also open the row; the wrapper is not a control, the buttons are.
                               <div
                                 style={{ display: "flex", gap: "0.375rem" }}
                                 onClick={(ev) => ev.stopPropagation()}

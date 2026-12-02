@@ -47,6 +47,11 @@ const coverage: ChartPayer = {
   effectiveTo: null,
 };
 
+const useChartOf = () =>
+  screen.getByRole("button", {
+    name: /Use the chart's number in HOPE|Saving/,
+  }) as HTMLButtonElement;
+
 describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () => {
   function renderDialog(onUseChart: (value: string) => Promise<void>) {
     const POST = vi.fn(async () => ({
@@ -74,10 +79,6 @@ describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () =
     );
     return { POST };
   }
-  const useChartOf = () =>
-    screen.getByRole("button", {
-      name: /Use the chart's number in HOPE|Saving/,
-    }) as HTMLButtonElement;
   const saveTyped = () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Correct Medicare number" }), {
       target: { value: TYPED_MBI },
@@ -119,6 +120,9 @@ describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () =
   });
 });
 
+const useChartFn = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { name: /Use the chart's number in HOPE|Saving/ });
+
 describe("the reconcile dialog on the real assessment screen: a refused HOPE answer save", () => {
   useStubbedLocalStorage();
 
@@ -150,8 +154,6 @@ describe("the reconcile dialog on the real assessment screen: a refused HOPE ans
     fireEvent.click(await screen.findByRole("button", { name: "Reconcile…" }));
     return { client, dialog: screen.getByRole("dialog", { name: "Reconcile Medicare number" }) };
   }
-  const useChartFn = (dialog: HTMLElement) =>
-    within(dialog).getByRole("button", { name: /Use the chart's number in HOPE|Saving/ });
 
   it("shows the server's reason for a 422 the server explained", async () => {
     const { dialog } = await openReconcile(() => ({

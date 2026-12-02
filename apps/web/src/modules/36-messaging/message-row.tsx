@@ -245,6 +245,7 @@ function MessageRowImpl({
                 </small>
               ) : null}
               <div className="wx-message-meta">
+                {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: <time> maps to the ARIA `time` role, which is named from the author; the full date is its accessible name (edit-indicator.dom.test pins it). */}
                 <time
                   dateTime={message.createdAt}
                   title={absoluteTime(message.createdAt)}

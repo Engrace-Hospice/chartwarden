@@ -33,6 +33,20 @@ function renderAt(path: string, fetcher: (request: Request) => Promise<Response>
   return render(<PortalApp client={client} />);
 }
 
+function PatientProbe(): JSX.Element {
+  const context = usePortalPatient();
+  return (
+    <div>
+      <output>
+        {context.loading ? "Loading" : (context.summary?.patient.layLabel ?? context.error)}
+      </output>
+      <button type="button" onClick={context.retry}>
+        Retry patient information
+      </button>
+    </div>
+  );
+}
+
 describe("PR5 portal cross-screen regression checks", () => {
   it("recovers from a thrown patient-summary network failure without displaying stale PHI", async () => {
     let requests = 0;
@@ -44,23 +58,10 @@ describe("PR5 portal cross-screen regression checks", () => {
         return json({ patient: { layLabel: "Recovery patient" } });
       },
     });
-    function Probe(): JSX.Element {
-      const context = usePortalPatient();
-      return (
-        <div>
-          <output>
-            {context.loading ? "Loading" : (context.summary?.patient.layLabel ?? context.error)}
-          </output>
-          <button type="button" onClick={context.retry}>
-            Retry patient information
-          </button>
-        </div>
-      );
-    }
     render(
       <ApiClientProvider client={client}>
         <PortalPatientContext patientId={A}>
-          <Probe />
+          <PatientProbe />
         </PortalPatientContext>
       </ApiClientProvider>,
     );

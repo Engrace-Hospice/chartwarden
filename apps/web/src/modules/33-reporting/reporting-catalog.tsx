@@ -4,6 +4,7 @@ import {
   type GlyphName,
   KpiCard,
   LoadingSpinner,
+  StatGrid,
   StatusPill,
   freshIdempotencyKeyHeaders,
   t,
@@ -323,7 +324,7 @@ export function ReportingCatalog(): JSX.Element {
         </div>
       </header>
 
-      <div className="wx-stat-grid" aria-label="Headline figures">
+      <StatGrid label="Headline figures">
         <Kpi
           icon="users"
           label="Census"
@@ -357,7 +358,7 @@ export function ReportingCatalog(): JSX.Element {
           hint={paid === "error" ? "Not in your access" : paid ? `${paid.count} claims` : ""}
           color={t.success}
         />
-      </div>
+      </StatGrid>
 
       <div className="wx-reports-toolbar">
         <fieldset className="wx-seg">

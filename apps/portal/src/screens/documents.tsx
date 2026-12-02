@@ -243,7 +243,8 @@ function UploadDocumentDialog({
           </p>
         </div>
         {file ? (
-          <div className="wx-document-upload__file" aria-label="Selected file">
+          // biome-ignore lint/a11y/useSemanticElements: a named card, not a form's field set; <fieldset> would announce a form group and its default min-width breaks the card layout.
+          <div className="wx-document-upload__file" role="group" aria-label="Selected file">
             <Glyph name="file-text" size={22} aria-hidden="true" />
             <div>
               <strong>{file.name}</strong>

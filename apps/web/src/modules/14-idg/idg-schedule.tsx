@@ -4,6 +4,7 @@ import {
   Glyph,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   t,
@@ -287,7 +288,7 @@ export function IdgSchedule(): JSX.Element {
 
         <IdgSubtabs current="schedule" />
 
-        <div className="wx-stat-grid" aria-label="Schedule summary">
+        <StatGrid label="Schedule summary">
           <IdgStat
             icon="calendar"
             label="Open Meetings"
@@ -314,7 +315,7 @@ export function IdgSchedule(): JSX.Element {
             value={location ? kpis.live : "—"}
             hint="In session"
           />
-        </div>
+        </StatGrid>
 
         <IdgFilterPanel
           searchLabel="Search IDG schedule"

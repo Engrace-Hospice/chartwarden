@@ -121,7 +121,9 @@ function VisitsTabs({
         >
           <span>{tab.label}</span>
           {tab.count !== null ? (
-            <small aria-label={`${tab.count} ${tab.label.toLowerCase()}`}>{tab.count}</small>
+            <small role="img" aria-label={`${tab.count} ${tab.label.toLowerCase()}`}>
+              {tab.count}
+            </small>
           ) : null}
         </button>
       ))}
@@ -173,6 +175,7 @@ function DateBlock({ visit }: { visit: Visit }): JSX.Element {
   return (
     <div
       className="wx-portal-visit-date"
+      role="img"
       aria-label={date && time ? `${date} at ${time}` : "Visit date and time unavailable"}
     >
       <span>

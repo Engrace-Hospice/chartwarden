@@ -340,12 +340,8 @@ export function MedicaidValidationWorklist(): JSX.Element {
               />
             </div>
           ) : (
-            <div
-              style={tableWrapStyle}
-              aria-label="Validation results"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: Horizontally scrollable results need keyboard focus.
-              tabIndex={0}
-            >
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Horizontally scrollable results need keyboard focus.
+            <section style={tableWrapStyle} aria-label="Validation results" tabIndex={0}>
               <table style={{ ...tableStyle, fontSize: "0.875rem" }}>
                 <thead>
                   <tr style={headRowStyle}>
@@ -421,7 +417,7 @@ export function MedicaidValidationWorklist(): JSX.Element {
                   })}
                 </tbody>
               </table>
-            </div>
+            </section>
           )
         }
         detail={

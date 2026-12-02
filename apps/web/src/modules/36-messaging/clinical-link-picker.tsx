@@ -3,7 +3,7 @@ import type { ClinicalLinkKind } from "@chartwarden/types";
 // opens a combobox popover: first a record kind, then a record of that kind from the candidate SOURCE (a port; see
 // clinical-link-kinds.ts). Arrow keys move, Enter chooses, Escape closes and focus returns to the composer. Choosing only
 // calls `onAdd`: the link becomes a tray chip and is sent as a `clinicalLink` node. Nothing here writes to a source.
-import { Glyph, useFeatureFlag } from "@chartwarden/ui";
+import { Glyph } from "@chartwarden/ui";
 import type { FocusEvent, JSX, KeyboardEvent } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -15,23 +15,16 @@ import {
 } from "./clinical-link-kinds";
 import { useDefaultClinicalLinkSource } from "./use-clinical-link-source";
 import { MAX_DRAFT_CLINICAL_LINKS } from "./use-draft-clinical-links";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import "./clinical-links.css";
-
-/** Flag read that defaults to OFF with no provider mounted (a bare render must not throw; fail closed). */
-function useClinicalLinksFlag(): boolean {
-  try {
-    return useFeatureFlag(CLINICAL_LINKS_FLAG_KEY);
-  } catch {
-    return false;
-  }
-}
 
 /** Whether the picker may be offered, and from which source. Hidden: flag off, no patient scope, or no kind to offer. */
 export function useClinicalLinkPicker(
   patientId: string | null,
   injected?: ClinicalLinkCandidateSource,
 ) {
-  const flagOn = useClinicalLinksFlag();
+  // Defaults to OFF with no provider mounted (a bare render must not throw; fail closed).
+  const flagOn = useOptionalFeatureFlag(CLINICAL_LINKS_FLAG_KEY);
   const fallback = useDefaultClinicalLinkSource();
   const source = injected ?? fallback;
   const [open, setOpen] = useState(false);
@@ -197,7 +190,6 @@ function PickerPopover({
     <div
       id={id}
       className="wx-clinical-link-popover"
-      // biome-ignore lint/a11y/useSemanticElements: a non-modal anchored popover; <dialog> adds top-layer and backdrop semantics
       role="dialog"
       aria-label="Link a record"
       onKeyDown={onPopoverKey}
@@ -228,14 +220,7 @@ function PickerPopover({
           Try again
         </button>
       ) : null}
-      {/* biome-ignore lint/a11y/useFocusableInteractive: focus stays in the search box; arrow keys drive the active option (combobox pattern) */}
-      <div
-        className="wx-clinical-link-list"
-        id={listId}
-        // biome-ignore lint/a11y/useSemanticElements: a native select cannot render a label plus detail
-        role="listbox"
-        aria-label={label}
-      >
+      <div className="wx-clinical-link-list" id={listId} role="listbox" aria-label={label}>
         {options.map((option, index) => {
           const linked = "linked" in option && option.linked;
           return (
@@ -243,7 +228,6 @@ function PickerPopover({
               key={`${step.name}:${option.id}`}
               id={optionId(index)}
               type="button"
-              // biome-ignore lint/a11y/useSemanticElements: a native option cannot render the label and detail markup
               role="option"
               tabIndex={-1}
               aria-selected={option === active}
@@ -308,6 +292,7 @@ export function ClinicalLinkPicker({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a wrapper that only observes the bubbled focus-out to close the popover when focus leaves the picker; it is not a control.
     <div className="wx-clinical-link-picker" ref={rootRef} onBlur={onPickerBlur}>
       <button
         type="button"

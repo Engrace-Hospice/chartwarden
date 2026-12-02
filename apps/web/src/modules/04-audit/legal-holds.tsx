@@ -364,9 +364,9 @@ function HoldsTable({
         </thead>
         <tbody>
           {items.map((h) => (
+            // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
             <tr
               key={h.id}
-              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
               role="button"
               tabIndex={0}
               aria-pressed={h.id === selectedId}

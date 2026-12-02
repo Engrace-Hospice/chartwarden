@@ -1303,7 +1303,9 @@ function judge(cmd: string, ctx: BashContext, depth: number, start: readonly Cwd
     parts.map((part) => part.text),
   );
   if (flow !== null) verdicts.push(ask(flow));
-  parts.forEach((_part, index) => judgePart(index, walk, input));
+  parts.forEach((_part, index) => {
+    judgePart(index, walk, input);
+  });
   verdicts.push(...trailingVerdicts(c, walk, ctx, depth));
   variableStatements = outerStatements;
   return (

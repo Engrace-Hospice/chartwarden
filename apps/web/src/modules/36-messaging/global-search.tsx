@@ -132,10 +132,10 @@ export function GlobalSearch({ channelName, onOpenHit }: GlobalSearchProps): JSX
         <span>Search all conversations</span>
       </button>
       {open ? (
+        // biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use.
         <form
           id={panelId}
           className="wx-gsearch-panel"
-          // biome-ignore lint/a11y/useSemanticElements: role="search" on the form is the intended, widely-supported pattern.
           role="search"
           aria-label="Search all conversations"
           onKeyDown={onPanelKey}
@@ -170,7 +170,6 @@ export function GlobalSearch({ channelName, onOpenHit }: GlobalSearchProps): JSX
             Searches the conversations you can open now.
           </p>
 
-          {/* biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only. */}
           <div className="wx-gsearch-status" role="status" aria-live="polite">
             {statusText(query, state)}
           </div>

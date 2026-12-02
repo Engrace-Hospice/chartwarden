@@ -6,6 +6,7 @@ import {
   KpiCard,
   LoadingSpinner,
   SelectField,
+  StatGrid,
   StatusPill,
   TextAreaField,
   TextField,
@@ -189,7 +190,7 @@ export function WageIndexes(): JSX.Element {
           </Button>
         </form>
 
-        <div className="wx-stat-grid" aria-label="Wage index summary">
+        <StatGrid label="Wage index summary">
           <KpiCard
             icon="calendar-check"
             label="Live values"
@@ -209,7 +210,7 @@ export function WageIndexes(): JSX.Element {
             value={rows ? String(all.length - live.length) : "—"}
             detail="Corrections kept as history"
           />
-        </div>
+        </StatGrid>
 
         {loading && rows === null ? (
           <LoadingSpinner />

@@ -407,6 +407,7 @@ export function SubmissionDetail(): JSX.Element {
                 ) : null}
                 {canManage && NEVER_UPLOADED.has(row.status) ? (
                   confirmingUpload ? (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: Escape-to-cancel for the confirm pair; the wrapper (display: contents) is not a control, the two Buttons are.
                     <span
                       ref={confirmUploadRef}
                       style={{ display: "contents" }}

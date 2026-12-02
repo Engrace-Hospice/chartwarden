@@ -44,6 +44,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PatientLookupField, ReferralLookupField } from "../../shell/entity-lookups";
 import { safeIntakeReturnTo } from "../../shell/intake-return";
+import { keyedByText } from "../../shell/keyed-items";
 import {
   type Candidate,
   type CompleteResult,
@@ -672,7 +673,11 @@ export function DocLensReviewWorkspace(): JSX.Element {
                     onClick={() => setViewerPage(n)}
                   >
                     Page {n}
-                    <span className="wx-seg-count wx-nums" aria-label={`${count} fields`}>
+                    <span
+                      className="wx-seg-count wx-nums"
+                      role="img"
+                      aria-label={`${count} fields`}
+                    >
                       {count}
                     </span>
                   </button>
@@ -983,9 +988,9 @@ function PageStage({
           />
         )}
         {page
-          ? sudBoxes.map((s, i) => (
+          ? keyedByText(sudBoxes, (s) => `${s.ruleId}|${s.term}`).map(({ key, item: s }) => (
               <span
-                key={`${s.ruleId}-${i}`}
+                key={key}
                 className="wx-doclens-sud-box"
                 style={bboxPercent(s.bbox, page)}
                 title={`Possible SUD content: ${s.term}`}

@@ -505,7 +505,12 @@ export function StaffManagement(): JSX.Element {
             </div>
           ) : null}
 
-          <div style={statsGridStyle} aria-label="User summary for loaded organization roster">
+          {/* biome-ignore lint/a11y/useSemanticElements: a named group of stat tiles, not a form's field set; <fieldset> would announce a form group and its default min-width stops the grid shrinking (same reason as the kit's StatGrid). */}
+          <div
+            style={statsGridStyle}
+            role="group"
+            aria-label="User summary for loaded organization roster"
+          >
             <StatCard
               label={searchQuery ? "Active (matching)" : "Active Users"}
               value={activeCount}

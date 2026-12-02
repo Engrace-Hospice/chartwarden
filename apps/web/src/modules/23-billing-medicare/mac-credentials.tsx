@@ -33,6 +33,7 @@ import type { JSX } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
+import { keyedByText } from "../../shell/keyed-items";
 import {
   clearStepUpDraft,
   peekStepUpDraft,
@@ -587,8 +588,11 @@ function MedicareProviderRoutingPanel(): JSX.Element {
         <div role="alert">
           <strong>Legacy routing needs review</strong>
           <ul>
-            {issues.map((issue, i) => (
-              <li key={`${issue.reasonCode}-${i}`}>
+            {keyedByText(
+              issues,
+              (issue) => `${issue.reasonCode}|${issue.candidateJurisdictions.join(",")}`,
+            ).map(({ key, item: issue }) => (
+              <li key={key}>
                 {issue.reasonCode}:{" "}
                 {issue.candidateJurisdictions.join(", ") || "no jurisdiction candidate"}
               </li>

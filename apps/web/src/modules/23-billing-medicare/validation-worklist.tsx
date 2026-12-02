@@ -413,7 +413,11 @@ function ResultsTable({
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                   {r.ruleKey}
                   {regReq ? (
-                    <span title="Regulatory-required rule" aria-label="Regulatory-required rule">
+                    <span
+                      title="Regulatory-required rule"
+                      role="img"
+                      aria-label="Regulatory-required rule"
+                    >
                       <Glyph name="shield" size={13} label="regulatory-required" />
                     </span>
                   ) : null}

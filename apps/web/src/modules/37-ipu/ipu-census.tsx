@@ -14,6 +14,7 @@ import {
 } from "@chartwarden/ui";
 import type { CSSProperties, JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 
 interface CensusRow {
   unitId: string | null;
@@ -205,35 +206,41 @@ export function IpuCensus(): JSX.Element {
                 </tr>
               </thead>
               <tbody>
-                {pagedRows.map((row, index) => (
-                  <tr key={`${row.unitId ?? "arranged"}-${index}`} style={rowStyle}>
-                    <td style={tdStyle}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
-                        <span style={{ color: "var(--color-on-surface)", fontWeight: 650 }}>
-                          {row.unitId ? "Own unit" : "Arranged / external"}
-                        </span>
-                        <code className="wx-data-md" style={codeStyle}>
-                          {row.unitId ?? "no-unit-id"}
-                        </code>
-                      </div>
-                    </td>
-                    <td style={{ ...tdStyle, fontWeight: 650 }}>{formatInt(row.censusCountGip)}</td>
-                    <td style={{ ...tdStyle, fontWeight: 650 }}>{formatInt(row.censusCountIrc)}</td>
-                    <td style={tdStyle}>
-                      <StatusPill
-                        tone={rowBedDayTotal(row) > 0 ? "success" : "neutral"}
-                        label={formatInt(rowBedDayTotal(row))}
-                      />
-                    </td>
-                    <td style={tdStyle}>{formatInt(row.roomTurnoverCount)}</td>
-                    <td style={tdStyle}>
-                      <StatusPill
-                        tone={row.restraintIncidentCount > 0 ? "error" : "success"}
-                        label={formatInt(row.restraintIncidentCount)}
-                      />
-                    </td>
-                  </tr>
-                ))}
+                {keyedByText(pagedRows, (row) => row.unitId ?? "arranged").map(
+                  ({ key, item: row }) => (
+                    <tr key={key} style={rowStyle}>
+                      <td style={tdStyle}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+                          <span style={{ color: "var(--color-on-surface)", fontWeight: 650 }}>
+                            {row.unitId ? "Own unit" : "Arranged / external"}
+                          </span>
+                          <code className="wx-data-md" style={codeStyle}>
+                            {row.unitId ?? "no-unit-id"}
+                          </code>
+                        </div>
+                      </td>
+                      <td style={{ ...tdStyle, fontWeight: 650 }}>
+                        {formatInt(row.censusCountGip)}
+                      </td>
+                      <td style={{ ...tdStyle, fontWeight: 650 }}>
+                        {formatInt(row.censusCountIrc)}
+                      </td>
+                      <td style={tdStyle}>
+                        <StatusPill
+                          tone={rowBedDayTotal(row) > 0 ? "success" : "neutral"}
+                          label={formatInt(rowBedDayTotal(row))}
+                        />
+                      </td>
+                      <td style={tdStyle}>{formatInt(row.roomTurnoverCount)}</td>
+                      <td style={tdStyle}>
+                        <StatusPill
+                          tone={row.restraintIncidentCount > 0 ? "error" : "success"}
+                          label={formatInt(row.restraintIncidentCount)}
+                        />
+                      </td>
+                    </tr>
+                  ),
+                )}
               </tbody>
             </table>
             <OffsetPagination

@@ -1,6 +1,7 @@
 import { Button, LoadingSpinner, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 import { useSession } from "../../shell/session";
 
 type Module = "M23" | "M41";
@@ -466,14 +467,15 @@ export function BillingInvestigationPanel({
           <section aria-label="Audit history">
             <h3>Audit history</h3>
             <ol>
-              {(Array.isArray(detail.history) ? (detail.history as ApiData[]) : []).map(
-                (entry, index) => (
-                  <li key={`${field(entry.occurred_at)}-${index}`}>
-                    {field(entry.event_type).replaceAll("_", " ")} ·{" "}
-                    {field(entry.occurredAt || entry.occurred_at)}
-                  </li>
-                ),
-              )}
+              {keyedByText(
+                Array.isArray(detail.history) ? (detail.history as ApiData[]) : [],
+                (entry) => `${field(entry.occurred_at)}|${field(entry.event_type)}`,
+              ).map(({ key, item: entry }) => (
+                <li key={key}>
+                  {field(entry.event_type).replaceAll("_", " ")} ·{" "}
+                  {field(entry.occurredAt || entry.occurred_at)}
+                </li>
+              ))}
             </ol>
           </section>
         </>

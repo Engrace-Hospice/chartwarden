@@ -6,6 +6,7 @@ import {
   LoadingSpinner,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   t,
@@ -354,7 +355,7 @@ export function PatientMedications(): JSX.Element {
             </div>
           ) : null}
           <section className="wx-chart-section" aria-label="Medications" aria-busy={loading}>
-            <div className="wx-stat-grid" aria-label="Medication summary">
+            <StatGrid label="Medication summary">
               <StatCard icon="pill" label="Active Medications" value={kpis.active} />
               <StatCard
                 icon="alert"
@@ -369,7 +370,7 @@ export function PatientMedications(): JSX.Element {
                 value={kpis.recent}
                 hint="in last 7 days"
               />
-            </div>
+            </StatGrid>
 
             <div className="wx-list-toolbar">
               <fieldset className="wx-seg">

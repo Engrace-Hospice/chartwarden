@@ -432,7 +432,9 @@ export function databaseTarget(
   const r: Reader = { spec, found, vars: valuesByName([...assigns, ...statements]) };
   const words = args.map(wordOf);
   const positionals = scan(r, words);
-  positionals.forEach((word, index) => readPositional(word, index, r));
+  positionals.forEach((word, index) => {
+    readPositional(word, index, r);
+  });
   scanAnywhere(r, words);
   if (spec.clusterWords && words.some((w) => w.shell === "--cluster")) {
     for (const word of positionals) if (ADDRESS_PORT_WORD.test(word.shell)) addHosts(r, word.shell);

@@ -142,6 +142,7 @@ export function PendingMessageList({
       <output className="wx-sr-only" aria-live="polite">
         {current.text}
       </output>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a list wrapper that only observes bubbled focus/blur to keep focus on the neighbouring row when one is removed; it is not a control. */}
       <div
         ref={listRef}
         onFocus={(event) => {

@@ -10,6 +10,7 @@ import {
   InfoRows,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   type StatusTone,
   type operations,
@@ -737,7 +738,7 @@ export function LiveMeeting(): JSX.Element {
               )
             ) : null}
 
-            <div className="wx-stat-grid" aria-label="Meeting summary">
+            <StatGrid label="Meeting summary">
               <StatCard
                 icon="users"
                 label="Patients"
@@ -763,7 +764,7 @@ export function LiveMeeting(): JSX.Element {
                 value={actionItems.length}
                 hint={`${openActionItems} open`}
               />
-            </div>
+            </StatGrid>
 
             {/* ── Patient worklist ─────────────────────────────────────────────────── */}
             <Region title="Patient worklist">

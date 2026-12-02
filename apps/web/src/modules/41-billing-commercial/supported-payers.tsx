@@ -143,7 +143,7 @@ export function SupportedPayers(): JSX.Element {
         <CommercialTabs />
 
         <EntityGate state={entities} hasEntity={entityId !== ""} onRetry={retryEntities}>
-          <div className="wx-stat-grid" aria-label="Supported payer summary">
+          <section className="wx-stat-grid" aria-label="Supported payer summary">
             <KpiCard
               icon="building"
               label="Plans"
@@ -162,7 +162,7 @@ export function SupportedPayers(): JSX.Element {
               value={ready ? authRequired : "—"}
               detail="Plans that need pre-authorization"
             />
-          </div>
+          </section>
 
           <div className="wx-filter-panel">
             <EntityPicker state={entities} value={entityId} onChange={setEntityId} />

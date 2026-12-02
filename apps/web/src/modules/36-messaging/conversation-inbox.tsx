@@ -230,6 +230,7 @@ export function ConversationInbox({
                   {channel.mentionCount > 0 ? (
                     <span
                       className="wx-messaging-mention"
+                      role="img"
                       aria-label={`${channel.mentionCount} unread ${
                         channel.mentionCount === 1 ? "mention" : "mentions"
                       }`}

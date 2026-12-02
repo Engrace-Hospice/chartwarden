@@ -474,10 +474,10 @@ export function SubmissionWorklist(): JSX.Element {
         </div>
       }
       table={
+        // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
         <div
           ref={focusRef}
           tabIndex={-1}
-          // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
           role="group"
           aria-label="HOPE submissions"
           aria-busy={loading}
@@ -530,9 +530,9 @@ export function SubmissionWorklist(): JSX.Element {
                 </thead>
                 <tbody>
                   {pagedRows.map((s) => (
+                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     <tr
                       key={s.id}
-                      // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                       role="button"
                       tabIndex={0}
                       onClick={() => navigate(`/hope/submissions/${s.id}`)}

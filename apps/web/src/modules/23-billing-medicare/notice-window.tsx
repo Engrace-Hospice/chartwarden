@@ -33,6 +33,7 @@ import type { CSSProperties, JSX, ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
+import { keyedByText } from "../../shell/keyed-items";
 import { dollars, noeNotrStateTone, statusLabel } from "./billing-status";
 import { DdeFileAction, noticeDdeOptions } from "./dde-file-action";
 import {
@@ -656,7 +657,7 @@ function NoticeTable({
                 </td>
                 <td style={tdStyle}>
                   {r.deadline?.dueDate && isActive(r) ? (
-                    <span aria-label={`${riskLabel(r)}; due ${r.deadline.dueDate}`}>
+                    <span role="img" aria-label={`${riskLabel(r)}; due ${r.deadline.dueDate}`}>
                       {r.deadline.dueDate}
                     </span>
                   ) : (
@@ -1032,16 +1033,18 @@ function NoticeEvidenceTimeline({ record }: { record: NoticeRecord }): JSX.Eleme
         <p>No timestamped lifecycle evidence is available from the current read model.</p>
       ) : (
         <ol style={{ margin: 0, paddingLeft: "1.25rem" }}>
-          {events.map((event, index) => (
-            <li key={`${event.kind}:${event.at}:${index}`} style={{ marginBottom: "0.5rem" }}>
-              <strong>{event.safeSummary}</strong>
-              <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.8rem" }}>
-                {new Date(event.at).toLocaleString()} ·{" "}
-                {event.verification === "verified" ? "Verified evidence" : "Recorded event"}
-                {event.submissionId ? ` · Submission ${event.submissionId}` : ""}
-              </div>
-            </li>
-          ))}
+          {keyedByText(events, (event) => `${event.kind}|${event.at}`).map(
+            ({ key, item: event }) => (
+              <li key={key} style={{ marginBottom: "0.5rem" }}>
+                <strong>{event.safeSummary}</strong>
+                <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.8rem" }}>
+                  {new Date(event.at).toLocaleString()} ·{" "}
+                  {event.verification === "verified" ? "Verified evidence" : "Recorded event"}
+                  {event.submissionId ? ` · Submission ${event.submissionId}` : ""}
+                </div>
+              </li>
+            ),
+          )}
         </ol>
       )}
     </section>

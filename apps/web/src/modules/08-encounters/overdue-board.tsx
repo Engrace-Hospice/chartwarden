@@ -22,6 +22,7 @@ import {
   KpiCard,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   useApiClient,
@@ -367,7 +368,7 @@ function Summary({ board }: { board: OverdueBoardView | null }): JSX.Element {
   const counts = countByStage(board?.items ?? []);
   const value = (count: number): number | string => (board ? count : "—");
   return (
-    <div className="wx-stat-grid" aria-label="Overdue note summary">
+    <StatGrid label="Overdue note summary">
       <KpiCard
         icon="alert-circle"
         tone="danger"
@@ -389,7 +390,7 @@ function Summary({ board }: { board: OverdueBoardView | null }): JSX.Element {
         value={value(counts.atRisk)}
         detail="Close to the deadline"
       />
-    </div>
+    </StatGrid>
   );
 }
 

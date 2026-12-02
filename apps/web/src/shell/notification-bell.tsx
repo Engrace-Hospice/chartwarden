@@ -109,7 +109,6 @@ export function NotificationBell(): JSX.Element {
       </button>
 
       {open ? (
-        // biome-ignore lint/a11y/useSemanticElements: non-modal anchored popover; <dialog> adds top-layer/backdrop semantics.
         <div role="dialog" aria-label="Notifications" style={popoverStyle}>
           <div style={headerStyle}>
             <div>
@@ -177,7 +176,12 @@ export function NotificationBell(): JSX.Element {
                         <strong style={alertSummaryStyle}>{alert.summary}</strong>
 
                         {unread ? (
-                          <span aria-label="Unread" title="Unread" style={unreadDotStyle} />
+                          <span
+                            role="img"
+                            aria-label="Unread"
+                            title="Unread"
+                            style={unreadDotStyle}
+                          />
                         ) : null}
                       </span>
 

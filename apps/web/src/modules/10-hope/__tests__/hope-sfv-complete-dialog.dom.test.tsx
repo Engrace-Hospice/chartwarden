@@ -53,6 +53,42 @@ function LocationProbe(): JSX.Element {
   return <span data-testid="location">{`${pathname}${search}`}</span>;
 }
 
+interface PageProps {
+  readonly initialWordingChanged: boolean;
+  readonly post: SfvDialogApi["POST"];
+  readonly items: readonly { itemCode: string; label: string }[];
+  readonly onCancel: () => void;
+  readonly onCompleted: () => Promise<void>;
+  readonly onReread: () => void;
+  readonly onWordingChanged: () => void;
+  /** Hands the test the page's show/hide setter (the dialog's unmount is driven from outside). */
+  readonly bindSetShown: (set: (show: boolean) => void) => void;
+}
+
+/** The page owns the wording flag (the Sign dialog shares it), so the test page holds it too. */
+function Page(props: PageProps): JSX.Element {
+  const [wordingChanged, setWordingChanged] = useState(props.initialWordingChanged);
+  const [shown, setShownState] = useState(true);
+  props.bindSetShown(setShownState);
+  return shown ? (
+    <CompleteSfvDialog
+      assessment={ASSESSMENT}
+      api={{ POST: props.post }}
+      items={props.items}
+      wordingChanged={wordingChanged}
+      onWordingChanged={() => {
+        props.onWordingChanged();
+        setWordingChanged(true);
+      }}
+      onCancel={props.onCancel}
+      onCompleted={props.onCompleted}
+      onReread={props.onReread}
+    />
+  ) : (
+    <span>dialog gone</span>
+  );
+}
+
 function renderDialog(
   roles: string[],
   post: SfvDialogApi["POST"] = vi.fn(async (): Promise<Reply> => ({ data: { id: "sfv-1" } })),
@@ -63,36 +99,29 @@ function renderDialog(
   const onCompleted = vi.fn(async () => undefined);
   const onReread = vi.fn();
   const onWordingChanged = vi.fn();
-  // The page owns the wording flag (the Sign dialog shares it), so the test page holds it too.
   let setShown: (show: boolean) => void = () => undefined;
-  function Page(): JSX.Element {
-    const [wordingChanged, setWordingChanged] = useState(options.wordingChanged ?? false);
-    const [shown, setShownState] = useState(true);
-    setShown = setShownState;
-    return shown ? (
-      <CompleteSfvDialog
-        assessment={ASSESSMENT}
-        api={{ POST: post }}
-        items={items}
-        wordingChanged={wordingChanged}
-        onWordingChanged={() => {
-          onWordingChanged();
-          setWordingChanged(true);
-        }}
-        onCancel={onCancel}
-        onCompleted={onCompleted}
-        onReread={onReread}
-      />
-    ) : (
-      <span>dialog gone</span>
-    );
-  }
   render(
     <SessionProvider session={sessionWith(roles)}>
       <MemoryRouter initialEntries={["/hope/assessments/hope-1"]}>
         <LocationProbe />
         <Routes>
-          <Route path="/hope/assessments/:id" element={<Page />} />
+          <Route
+            path="/hope/assessments/:id"
+            element={
+              <Page
+                initialWordingChanged={options.wordingChanged ?? false}
+                post={post}
+                items={items}
+                onCancel={onCancel}
+                onCompleted={onCompleted}
+                onReread={onReread}
+                onWordingChanged={onWordingChanged}
+                bindSetShown={(set) => {
+                  setShown = set;
+                }}
+              />
+            }
+          />
           <Route path="/step-up" element={<span>step-up page</span>} />
         </Routes>
       </MemoryRouter>

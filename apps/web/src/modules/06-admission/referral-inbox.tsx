@@ -3,6 +3,7 @@ import {
   Glyph,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   formatDateOnly,
   interactiveRowProps,
@@ -137,7 +138,7 @@ export function ReferralInbox(): JSX.Element {
         <p className="wx-row-sub" style={{ margin: "0 0 0.5rem" }}>
           Counts reflect referrals currently loaded in this view.
         </p>
-        <div className="wx-stat-grid wx-stat-grid-5" aria-label="Loaded intake summary">
+        <StatGrid label="Loaded intake summary" className="wx-stat-grid wx-stat-grid-5">
           <Stat
             icon="file-text"
             value={counts.needsReview}
@@ -171,7 +172,7 @@ export function ReferralInbox(): JSX.Element {
             label="Completed / closed"
             hint="In loaded results"
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">

@@ -77,8 +77,8 @@ export function DetailModal<T>({
         </header>
 
         {loading ? (
-          <div aria-label={`Loading ${title} details`} style={stateContainer}>
-            <LoadingSpinner />
+          <div style={stateContainer}>
+            <LoadingSpinner label={`Loading ${title} details`} />
           </div>
         ) : failed ? (
           <div role="alert" style={errorState}>

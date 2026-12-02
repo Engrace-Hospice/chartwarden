@@ -114,7 +114,8 @@ export function PortalSignIn(): JSX.Element {
   return (
     <CenteredCardLayout brand={<PortalOnboardingBrand />} footer={<PortalOnboardingHelp />}>
       <div className="wx-portal-onboarding" data-auth-step={step}>
-        <div className="wx-portal-onboarding__method" aria-label="Sign-in method">
+        {/* biome-ignore lint/a11y/useSemanticElements: a named label group, not a form's field set; <fieldset> would announce a form group and carries default min-width. */}
+        <div className="wx-portal-onboarding__method" role="group" aria-label="Sign-in method">
           <span className={isLink ? "is-current" : ""}>Email link</span>
           <span className={!isLink ? "is-current" : ""}>Password</span>
         </div>

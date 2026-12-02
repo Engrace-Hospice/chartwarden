@@ -4,6 +4,7 @@ import {
   Glyph,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   t,
   tint,
@@ -222,7 +223,7 @@ export function MyActionItems(): JSX.Element {
           </output>
         ) : null}
 
-        <div className="wx-stat-grid" aria-label="Action item summary">
+        <StatGrid label="Action item summary">
           <IdgStat icon="clipboard-check" label="Open" value={kpis.open} hint="Not started" />
           <IdgStat
             icon="activity"
@@ -245,7 +246,7 @@ export function MyActionItems(): JSX.Element {
             hint="Finished items"
             color={t.success}
           />
-        </div>
+        </StatGrid>
 
         {kpis.overdue >= 3 ? (
           <output style={warnBannerStyle}>

@@ -332,6 +332,7 @@ function PortalMobileNav({ patientId }: { patientId: string }): JSX.Element {
   return (
     <>
       {open ? (
+        // biome-ignore lint/a11y/noStaticElementInteractions: click-outside backdrop for the sheet, not a control; the Close button and Escape are the keyboard paths.
         <div className="wx-portal-mobile-sheet-backdrop" onMouseDown={close}>
           <dialog
             className="wx-portal-mobile-sheet"

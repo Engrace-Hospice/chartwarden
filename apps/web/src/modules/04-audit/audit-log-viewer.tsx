@@ -324,9 +324,9 @@ function AuditTable({
         </thead>
         <tbody>
           {items.map((e) => (
+            // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
             <tr
               key={e.id}
-              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
               role="button"
               tabIndex={0}
               aria-pressed={e.id === selectedId}

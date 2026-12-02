@@ -14,6 +14,7 @@ import {
   type GlyphName,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   t,
@@ -219,7 +220,7 @@ export function AdmissionCensus(): JSX.Element {
 
         <AdmissionsTabs current="/admissions" />
 
-        <div className="wx-stat-grid" aria-label="Admissions summary">
+        <StatGrid label="Admissions summary">
           <Stat
             icon="file-text"
             value={kpis.total}
@@ -246,7 +247,7 @@ export function AdmissionCensus(): JSX.Element {
             hint={`${kpis.onHold} on hold · ${kpis.ended} closed`}
             color={t.success}
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">

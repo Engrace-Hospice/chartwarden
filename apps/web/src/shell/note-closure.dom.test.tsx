@@ -291,6 +291,15 @@ describe("closure status polling", () => {
   });
 });
 
+function RefreshButton(): JSX.Element {
+  const { refresh } = useNoteClosure();
+  return (
+    <button type="button" onClick={refresh}>
+      Refresh status
+    </button>
+  );
+}
+
 // GAP-002: ONE rule (shell/use-refresh-cues.ts) says what counts as the person's activity. A read the PERSON causes (opening the app,
 // pressing refresh) is an ordinary request; a read a CUE causes (the poll, returning to the tab, a gate refusal that is often the answer
 // to a wallboard's own background poll) carries the background marker, or it would count as activity and the 15-minute idle logoff would
@@ -298,15 +307,6 @@ describe("closure status polling", () => {
 describe("which closure-status reads count as user activity", () => {
   const BACKGROUND = { "x-chartwarden-background": "1" };
   const afterTheGap = (): number => Date.now() + NOTE_CLOSURE_MIN_REFRESH_GAP_MS + 1_000;
-
-  function RefreshButton(): JSX.Element {
-    const { refresh } = useNoteClosure();
-    return (
-      <button type="button" onClick={refresh}>
-        Refresh status
-      </button>
-    );
-  }
 
   function mountWithRefresh(client: ApiClient) {
     return render(

@@ -480,6 +480,26 @@ describe("Addendum draft survives the step-up round trip (GAP-027)", () => {
   });
 });
 
+function FinalizingHost({
+  read,
+  onChanged,
+}: {
+  read: Promise<void>;
+  onChanged: () => Promise<void>;
+}) {
+  const [addenda, setAddenda] = useState<readonly AddendumRow[]>([draft]);
+  return (
+    <AddendaPanel
+      encounterId="enc-1"
+      addenda={addenda}
+      onChanged={() => {
+        onChanged();
+        return read.then(() => setAddenda([{ ...draft, status: "finalized" }]));
+      }}
+    />
+  );
+}
+
 // Until the encounter has been read again the row still reads "draft", so Finalize (and Edit draft) would still be offered after a
 // finalize that landed: a second press would be refused by the server. They wait (aria-disabled, never disabled, so the pressed button
 // keeps keyboard focus), and when the read lands the buttons that go away must not take focus with them (S1 React review).
@@ -497,22 +517,12 @@ describe("the moment between finalizing an addendum and the page showing it fina
       POST,
     };
     const onChanged = vi.fn(() => read);
-    function Host() {
-      const [addenda, setAddenda] = useState<readonly AddendumRow[]>([draft]);
-      return (
-        <AddendaPanel
-          encounterId="enc-1"
-          addenda={addenda}
-          onChanged={() => {
-            onChanged();
-            return read.then(() => setAddenda([{ ...draft, status: "finalized" }]));
-          }}
-        />
-      );
-    }
-    const router = createMemoryRouter([{ path: "*", element: <Host /> }], {
-      initialEntries: ["/patients/patient-1/encounters/enc-1"],
-    });
+    const router = createMemoryRouter(
+      [{ path: "*", element: <FinalizingHost read={read} onChanged={onChanged} /> }],
+      {
+        initialEntries: ["/patients/patient-1/encounters/enc-1"],
+      },
+    );
     render(
       <ApiClientProvider client={client as never}>
         <SessionProvider session={null}>

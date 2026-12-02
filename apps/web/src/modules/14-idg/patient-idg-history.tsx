@@ -5,6 +5,7 @@ import {
   LoadingSpinner,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   type StatusTone,
   t,
@@ -480,7 +481,7 @@ export function PatientIdgHistory(): JSX.Element {
               </div>
             </div>
 
-            <div className="wx-stat-grid" aria-label="IDG summary">
+            <StatGrid label="IDG summary">
               <StatCard
                 icon="users"
                 color={t.primary}
@@ -512,7 +513,7 @@ export function PatientIdgHistory(): JSX.Element {
                   plan ? `${kpis.signed} signed · ${kpis.drafts} in draft` : "No plan of care yet"
                 }
               />
-            </div>
+            </StatGrid>
 
             {error ? (
               <div className="wx-list-state">

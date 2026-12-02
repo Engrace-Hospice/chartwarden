@@ -266,6 +266,18 @@ function ReferralMatchDestination(): JSX.Element {
   );
 }
 
+function GoNext() {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => navigate("/admissions/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")}
+    >
+      next admission
+    </button>
+  );
+}
+
 describe("Admission intake workspace", () => {
   it("renders pending readiness from the server and keeps activation disabled", async () => {
     const client = clientFor();
@@ -796,17 +808,6 @@ describe("Admission intake workspace", () => {
         return baseGet(path, init);
       }),
     } as unknown as ApiClient;
-    function GoNext() {
-      const navigate = useNavigate();
-      return (
-        <button
-          type="button"
-          onClick={() => navigate("/admissions/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")}
-        >
-          next admission
-        </button>
-      );
-    }
     render(
       <MemoryRouter initialEntries={[`/admissions/${admissionId}`]}>
         <ApiClientProvider client={wrapped}>

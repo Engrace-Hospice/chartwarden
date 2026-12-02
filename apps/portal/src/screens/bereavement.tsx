@@ -3,6 +3,7 @@ import type { JSX } from "react";
 // M31 bereavement support: M16 owns the program and resource content. M31 renders only the
 // authorized projection and the existing opt-out operation. Do not invent outreach or services.
 import { useEffect, useRef, useState } from "react";
+import { keyedByText } from "../keyed-items";
 import { usePortalPatient } from "../patient-context";
 import { BereavementLibrarySection } from "./bereavement-library";
 import { SectionError, SectionLoading } from "./bereavement-section";
@@ -296,17 +297,19 @@ function BereavementForPatient({ patientId }: { patientId: string | null }): JSX
                 />
               ) : program.items.length ? (
                 <ul className="wx-bereavement-program">
-                  {program.items.map((item, index) => (
-                    <li key={`${item.label ?? "program"}-${index}`}>
-                      <span className="wx-bereavement-program__mark" aria-hidden="true">
-                        <Glyph name="check-circle" size={18} />
-                      </span>
-                      <div>
-                        <h3>{item.label?.trim() || "Support information"}</h3>
-                        {item.detail?.trim() ? <p>{item.detail}</p> : null}
-                      </div>
-                    </li>
-                  ))}
+                  {keyedByText(program.items, (item) => `${item.label}|${item.detail}`).map(
+                    ({ key, item }) => (
+                      <li key={key}>
+                        <span className="wx-bereavement-program__mark" aria-hidden="true">
+                          <Glyph name="check-circle" size={18} />
+                        </span>
+                        <div>
+                          <h3>{item.label?.trim() || "Support information"}</h3>
+                          {item.detail?.trim() ? <p>{item.detail}</p> : null}
+                        </div>
+                      </li>
+                    ),
+                  )}
                 </ul>
               ) : (
                 <div className="wx-bereavement-empty">
@@ -341,33 +344,35 @@ function BereavementForPatient({ patientId }: { patientId: string | null }): JSX
                 />
               ) : resources.items.length ? (
                 <ul className="wx-bereavement-resources">
-                  {resources.items.map((item, index) => {
-                    const url = safeResourceUrl(item.url);
-                    const title = item.title?.trim() || "Support resource";
-                    return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: resources carry no id and titles may repeat; read-only list
-                      <li key={`${title}-${index}`} className="wx-bereavement-resource">
-                        <div className="wx-bereavement-resource__body">
-                          {item.kind ? (
-                            <span className="wx-bereavement-eyebrow">{humanize(item.kind)}</span>
+                  {keyedByText(resources.items, (item) => `${item.title?.trim()}|${item.url}`).map(
+                    ({ key, item }) => {
+                      const url = safeResourceUrl(item.url);
+                      const title = item.title?.trim() || "Support resource";
+                      return (
+                        <li key={key} className="wx-bereavement-resource">
+                          <div className="wx-bereavement-resource__body">
+                            {item.kind ? (
+                              <span className="wx-bereavement-eyebrow">{humanize(item.kind)}</span>
+                            ) : null}
+                            <h3>{title}</h3>
+                            {item.summary?.trim() ? <p>{item.summary}</p> : null}
+                          </div>
+                          {url ? (
+                            <a
+                              className="wx-bereavement-resource__link"
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Open ${title} in a new tab`}
+                            >
+                              Open resource{" "}
+                              <Glyph name="arrow-right" size={16} aria-hidden="true" />
+                            </a>
                           ) : null}
-                          <h3>{title}</h3>
-                          {item.summary?.trim() ? <p>{item.summary}</p> : null}
-                        </div>
-                        {url ? (
-                          <a
-                            className="wx-bereavement-resource__link"
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Open ${title} in a new tab`}
-                          >
-                            Open resource <Glyph name="arrow-right" size={16} aria-hidden="true" />
-                          </a>
-                        ) : null}
-                      </li>
-                    );
-                  })}
+                        </li>
+                      );
+                    },
+                  )}
                 </ul>
               ) : (
                 <div className="wx-bereavement-empty">
@@ -395,7 +400,6 @@ function BereavementForPatient({ patientId }: { patientId: string | null }): JSX
                 Outreach preferences are unavailable until your support access can be confirmed.
               </p>
             ) : optedOut ? (
-              // biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only; this status holds flow content.
               <div className="wx-bereavement-opted-out" role="status">
                 <Glyph name="check-circle" size={20} aria-hidden="true" />
                 <div>
@@ -462,7 +466,6 @@ function BereavementForPatient({ patientId }: { patientId: string | null }): JSX
                   <div className="wx-bereavement-mailings" ref={mailingsRef}>
                     <h3>Printed mailings</h3>
                     {/* The status region stays mounted so each change (stopped, resumed) is announced. */}
-                    {/* biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only; this status holds flow content. */}
                     <div role="status">
                       {mailingsStopped ? (
                         <div className="wx-bereavement-opted-out">

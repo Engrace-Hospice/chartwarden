@@ -140,6 +140,31 @@ describe("GoLivePanel: awaiting the officer", () => {
   });
 });
 
+// Reloads into `to()` when the panel asks for a refresh, so a test sees the state the prompt left behind.
+function ReloadingHost({
+  from,
+  to,
+}: {
+  from: () => WizardView;
+  to: () => WizardView;
+}): JSX.Element {
+  const [view, set] = useState(from());
+  const ctx = {
+    ...panelCtx(view, "go_live_checklist_complete"),
+    refresh: async () => set(to()),
+  };
+  return <GoLivePanel ctx={ctx} />;
+}
+
+// Hands its state setter out through `setView`, so a test can move the wizard into the next state itself.
+let setView: (v: WizardView) => void = () => undefined;
+
+function ViewHost({ initial }: { initial: WizardView }): JSX.Element {
+  const [view, set] = useState(initial);
+  setView = set;
+  return <GoLivePanel ctx={panelCtx(view, "go_live_checklist_complete")} />;
+}
+
 describe("GoLivePanel: awaiting approval", () => {
   const ready = () => wizard("awaiting_approval", { attestation: attestation() });
 
@@ -215,16 +240,8 @@ describe("GoLivePanel: awaiting approval", () => {
   ])(
     "moves focus to the outcome when $what removes the buttons that opened the prompt",
     async ({ from, to, trigger, confirm, path, outcome }) => {
-      function Host(): JSX.Element {
-        const [view, set] = useState(from());
-        const ctx = {
-          ...panelCtx(view, "go_live_checklist_complete"),
-          refresh: async () => set(to()),
-        };
-        return <GoLivePanel ctx={ctx} />;
-      }
       const client = stubClient({ GET: commercialGet, POST: { [path]: () => ok({}) } });
-      renderAt("/x", [{ path: "/x", element: <Host /> }], client);
+      renderAt("/x", [{ path: "/x", element: <ReloadingHost from={from} to={to} /> }], client);
       if (trigger === "Approve go-live") {
         await waitFor(() =>
           expect(
@@ -245,19 +262,16 @@ describe("GoLivePanel: awaiting approval", () => {
   );
 
   it("the outcome banner belongs to the state it was written for: a later state does not inherit it", async () => {
-    let setView: (v: WizardView) => void = () => undefined;
-    function Host({ initial }: { initial: WizardView }): JSX.Element {
-      const [view, set] = useState(initial);
-      setView = set;
-      return <GoLivePanel ctx={panelCtx(view, "go_live_checklist_complete")} />;
-    }
+    setView = () => undefined;
     const client = stubClient({ POST: { [REVOKE]: () => ok(wizard("awaiting_attestation")) } });
     renderAt(
       "/x",
       [
         {
           path: "/x",
-          element: <Host initial={wizard("awaiting_approval", { attestation: attestation() })} />,
+          element: (
+            <ViewHost initial={wizard("awaiting_approval", { attestation: attestation() })} />
+          ),
         },
       ],
       client,

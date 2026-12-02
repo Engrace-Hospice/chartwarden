@@ -185,10 +185,10 @@ export function HqrpComplianceDashboard(): JSX.Element {
         </div>
       }
       table={
+        // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
         <div
           ref={focusRef}
           tabIndex={-1}
-          // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
           role="group"
           aria-label="HQRP compliance"
           aria-busy={loading}

@@ -1,4 +1,4 @@
-import { Glyph, type GlyphName, KpiCard, Panel, StatusPill, t } from "@chartwarden/ui";
+import { Glyph, type GlyphName, KpiCard, Panel, StatGrid, StatusPill, t } from "@chartwarden/ui";
 // apps/web/src/modules/07-care-plan — the redesigned Care Plans tab pieces (2026-09-25, mockup
 // "Plan of Care"): page header with the plan-version card, KPI cards, goal cards, the intervention
 // list, and the right rail (Active Diagnoses, Goals Overview donut, Quick Links). Presentational only:
@@ -213,7 +213,7 @@ export function PlanStats({
   const due = review?.nextReviewDueAt ? toDate(review.nextReviewDueAt) : null;
   const days = due ? Math.ceil((due.getTime() - Date.now()) / 86_400_000) : null;
   return (
-    <div className="wx-stat-grid" aria-label="Care Plan summary">
+    <StatGrid label="Care Plan summary">
       <Kpi
         icon="target"
         color="var(--color-viz-rose)"
@@ -250,7 +250,7 @@ export function PlanStats({
                 : "Not scheduled"
         }
       />
-    </div>
+    </StatGrid>
   );
 }
 

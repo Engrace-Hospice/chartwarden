@@ -8,6 +8,7 @@ import {
   InfoRows,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   humanizeIdentifier,
   t,
@@ -476,7 +477,7 @@ export function MeetingDetail(): JSX.Element {
           </output>
         ) : null}
 
-        <div className="wx-stat-grid" aria-label="Meeting summary">
+        <StatGrid label="Meeting summary">
           <IdgStat
             icon="clipboard-list"
             label="Agenda items"
@@ -512,7 +513,7 @@ export function MeetingDetail(): JSX.Element {
               roster.length === 0 ? undefined : missingQuorum.length === 0 ? t.success : t.warning
             }
           />
-        </div>
+        </StatGrid>
 
         <LifecycleModal
           open={lifecycle !== null}
@@ -540,7 +541,6 @@ export function MeetingDetail(): JSX.Element {
           >
             <div
               role="progressbar"
-              tabIndex={0}
               aria-label="Packet build progress"
               aria-valuemin={0}
               aria-valuemax={packets.length}

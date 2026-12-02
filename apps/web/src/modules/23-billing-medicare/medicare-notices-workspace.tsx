@@ -15,6 +15,7 @@ import type { FormEvent, JSX } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
+import { keyedByText } from "../../shell/keyed-items";
 import { useSession } from "../../shell/session";
 
 type WorklistOperation = operations["getApiV1BillingMedicarenoticeworklist"];
@@ -219,8 +220,8 @@ function Readiness({ item }: { item: WorkItem }): JSX.Element {
         <section key={group.key} aria-label={group.label}>
           <h3>{group.label}</h3>
           <ul>
-            {group.checks.map((check, index) => (
-              <li key={`${check.key}:${index}`}>
+            {keyedByText(group.checks, (check) => check.key).map(({ key, item: check }) => (
+              <li key={key}>
                 <strong>{check.key.replaceAll("_", " ")}: </strong>
                 <span>{stateLabel(check.state)}</span>
                 <p>{check.message}</p>
@@ -936,12 +937,14 @@ function IssueHistory({ issueId }: { issueId: string }): JSX.Element {
         <p>Open to load history.</p>
       ) : (
         <ol>
-          {events.map((entry, index) => (
-            <li key={`${entry.eventType}:${entry.occurredAt}:${index}`}>
-              {entry.eventType.replaceAll("_", " ")} · {entry.reasonCode.replaceAll("_", " ")} ·{" "}
-              {dateLabel(entry.occurredAt)}
-            </li>
-          ))}
+          {keyedByText(events, (entry) => `${entry.eventType}|${entry.occurredAt}`).map(
+            ({ key, item: entry }) => (
+              <li key={key}>
+                {entry.eventType.replaceAll("_", " ")} · {entry.reasonCode.replaceAll("_", " ")} ·{" "}
+                {dateLabel(entry.occurredAt)}
+              </li>
+            ),
+          )}
         </ol>
       )}
     </details>

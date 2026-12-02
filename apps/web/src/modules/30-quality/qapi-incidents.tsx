@@ -17,6 +17,7 @@ import type { JSX } from "react";
 // QAPI queue: the list stays identity-free; the authorized detail panel intentionally omits patient IDs
 // and kind-specific payload because they are unnecessary for this triage surface.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 import { IncidentActions } from "./incident-actions";
 import {
   INCIDENT_SEVERITY_TONE,
@@ -331,9 +332,9 @@ export function QapiIncidents(): JSX.Element {
                   </thead>
                   <tbody>
                     {pagedIncidents.map((x) => (
+                      // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                       <tr
                         key={x.incidentId}
-                        // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                         role="button"
                         tabIndex={0}
                         onClick={() => setSelected(x)}
@@ -569,15 +570,17 @@ function IncidentDetailPanel({
                 <p style={mutedTextStyle}>No recorded transitions yet.</p>
               ) : (
                 <ol style={timelineStyle}>
-                  {detail.stateHistory.map((event, index) => (
-                    <li key={`${event.occurredAt}-${index}`}>
-                      <strong>{humanize(event.toState)}</strong>
-                      <span style={{ color: "var(--color-on-surface-variant)" }}>
-                        {" "}
-                        - {formatDateTime(event.occurredAt)}
-                      </span>
-                    </li>
-                  ))}
+                  {keyedByText(detail.stateHistory, (event) => event.occurredAt).map(
+                    ({ key, item: event }) => (
+                      <li key={key}>
+                        <strong>{humanize(event.toState)}</strong>
+                        <span style={{ color: "var(--color-on-surface-variant)" }}>
+                          {" "}
+                          - {formatDateTime(event.occurredAt)}
+                        </span>
+                      </li>
+                    ),
+                  )}
                 </ol>
               )}
             </section>

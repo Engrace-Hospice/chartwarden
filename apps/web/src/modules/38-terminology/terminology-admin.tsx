@@ -208,17 +208,7 @@ function ConceptTable({
           {results.map((c) => (
             <tr
               key={`${c.systemId}:${c.code}`}
-              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
-              role="button"
-              tabIndex={0}
-              aria-pressed={c.code === selectedCode}
               onClick={() => onSelect(c)}
-              onKeyDown={(ev) => {
-                if (ev.key === "Enter" || ev.key === " ") {
-                  ev.preventDefault();
-                  onSelect(c);
-                }
-              }}
               style={{
                 cursor: "pointer",
                 background: c.code === selectedCode ? "var(--color-primary-tint)" : undefined,
@@ -227,7 +217,10 @@ function ConceptTable({
               }}
             >
               <td className="wx-data-md" style={tdStyle}>
-                {c.code}
+                {/* The row's click handler runs for this button too (Enter / Space fire a click). */}
+                <button type="button" aria-pressed={c.code === selectedCode} style={rowButtonStyle}>
+                  {c.code}
+                </button>
               </td>
               <td style={tdStyle}>{c.display}</td>
               <td style={tdStyle}>
@@ -277,6 +270,17 @@ const tdStyle = {
   padding: "0.75rem 1rem",
   color: "var(--color-on-surface)",
   verticalAlign: "middle",
+} as const;
+
+/** The row's selection button, drawn as the cell's own text. */
+const rowButtonStyle = {
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  color: "inherit",
+  font: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
 } as const;
 
 const detailStyle = {

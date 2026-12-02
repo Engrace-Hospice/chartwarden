@@ -22,6 +22,7 @@ import {
   PatientLookupField,
   ProviderEntityLookupField,
 } from "../../shell/entity-lookups";
+import { keyedByText } from "../../shell/keyed-items";
 import { MedicaidBillingTabs } from "../../shell/medicaid-billing-tabs";
 import { assembleErrorMessage } from "./assembly-errors";
 import { humanize, kindLabel, shortId } from "./medicaid-status";
@@ -1097,11 +1098,12 @@ export function MedicaidAssemblyWizard(): JSX.Element {
                       {`Evidence-based draft billed charge: $${(preview.pricing.actualBilledChargeTotalCents / 100).toFixed(2)}. This is separate from the reimbursement estimate and is not payer-allowed or paid.`}
                     </p>
                   ) : null}
-                  {preview.pricing.segments.map((segment, index) => (
-                    <div
-                      key={`${segment.serviceFrom}-${segment.serviceTo}-${segment.serviceCategory ?? "unknown"}-${index}`}
-                      style={pricingSegmentStyle}
-                    >
+                  {keyedByText(
+                    preview.pricing.segments,
+                    (segment) =>
+                      `${segment.serviceFrom}|${segment.serviceTo}|${segment.serviceCategory ?? "unknown"}`,
+                  ).map(({ key, item: segment }) => (
+                    <div key={key} style={pricingSegmentStyle}>
                       <strong>
                         {segment.serviceCategory
                           ? segment.serviceCategory === "RHC" &&
@@ -1148,11 +1150,11 @@ export function MedicaidAssemblyWizard(): JSX.Element {
                           {`Reimbursement estimate: $${(segment.reimbursementEstimateCents / 100).toFixed(2)}`}
                         </p>
                       ) : null}
-                      {segment.chargeCeilings.map((ceiling, ceilingIndex) => (
-                        <p
-                          key={`${ceiling.method}-${ceiling.boundary}-${ceilingIndex}`}
-                          style={mutedStyle}
-                        >
+                      {keyedByText(
+                        segment.chargeCeilings,
+                        (ceiling) => `${ceiling.method}|${ceiling.boundary}`,
+                      ).map(({ key: ceilingKey, item: ceiling }) => (
+                        <p key={ceilingKey} style={mutedStyle}>
                           {`Applied ${humanize(ceiling.method)} ceiling: $${(ceiling.amountCents / 100).toFixed(2)} at ${humanize(ceiling.boundary)} scope`}
                         </p>
                       ))}

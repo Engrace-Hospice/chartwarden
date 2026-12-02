@@ -234,7 +234,7 @@ export function TpeTracker(): JSX.Element {
                   {filtered.map((r) => (
                     <tr key={r.id} style={rowStyle}>
                       <td style={cellStyle} title={r.providerEntityId}>
-                        <span aria-label={`Provider entity ${r.providerEntityId}`}>
+                        <span role="img" aria-label={`Provider entity ${r.providerEntityId}`}>
                           Provider {r.providerEntityId.slice(0, 8)}
                         </span>
                       </td>

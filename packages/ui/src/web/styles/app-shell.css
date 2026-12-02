@@ -11,13 +11,17 @@
      of .wx-main/.wx-nav scrolling internally — .wx-main's `overflow: auto` never had a bounded
      box to overflow inside of (live-browser audit #3's real root cause: the route-change
      scroll-reset fix targeted .wx-main's own scrollTop, which this bug meant was always 0).
-     100dvh falls back to 100vh in browsers that don't parse it (the second declaration is
-     simply invalid and dropped, per cascade). */
+     100dvh falls back to 100vh in browsers without dynamic viewport units (the @supports block
+     below is skipped there). */
   .wx-shell {
     display: flex;
     height: 100vh;
-    height: 100dvh;
     background: var(--color-background);
+  }
+  @supports (height: 100dvh) {
+    .wx-shell {
+      height: 100dvh;
+    }
   }
   /* Skip link (SkipLink): off-screen until it takes focus, then a pill over the top-left of the shell. */
   .wx-skip-link {

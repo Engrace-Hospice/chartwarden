@@ -276,9 +276,9 @@ export function RefillInbox(): JSX.Element {
               </thead>
               <tbody>
                 {pagedRows.map((r) => (
+                  // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                   <tr
                     key={r.id}
-                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     role="button"
                     tabIndex={0}
                     onClick={() => navigate(`/refills/${r.id}`)}

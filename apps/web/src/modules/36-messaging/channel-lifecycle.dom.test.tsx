@@ -51,6 +51,33 @@ const dialog = (props: Partial<React.ComponentProps<typeof ChannelMembersDialog>
   <ChannelMembersDialog channelId="ch-1" channelTitle="North" open onClose={() => {}} {...props} />
 );
 
+function DialogOpenerHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Members
+      </button>
+      {dialog({ open, onClose: () => setOpen(false) })}
+    </>
+  );
+}
+
+const channel = (kind: ChannelSummary["kind"]) =>
+  ({ channelId: "ch-1", kind, title: "North", archivedAt: null }) as unknown as ChannelSummary;
+
+function AnnouncementToolsHarness({ kind }: { kind: ChannelSummary["kind"] }) {
+  const tools = useAnnouncementTools(channel(kind), false, true, () => {});
+  return (
+    <>
+      <button type="button" onClick={tools.onShowMembers}>
+        open
+      </button>
+      {tools.dialogs}
+    </>
+  );
+}
+
 describe("member list states", () => {
   it("reads the member route and shows a busy skeleton until it answers", async () => {
     const api = makeClient({ members: () => new Promise(() => {}) });
@@ -110,18 +137,7 @@ describe("member list states", () => {
 
   it("closes on Escape and restores focus to the opener", async () => {
     const api = makeClient({});
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            Members
-          </button>
-          {dialog({ open, onClose: () => setOpen(false) })}
-        </>
-      );
-    }
-    render(provide(api, <Harness />));
+    render(provide(api, <DialogOpenerHarness />));
     const opener = screen.getByRole("button", { name: "Members" });
     await userEvent.click(opener);
     await screen.findByText("Nurse One");
@@ -407,25 +423,12 @@ describe("member list races", () => {
 });
 
 describe("useAnnouncementTools archive gating", () => {
-  const channel = (kind: ChannelSummary["kind"]) =>
-    ({ channelId: "ch-1", kind, title: "North", archivedAt: null }) as unknown as ChannelSummary;
-  function Harness({ kind }: { kind: ChannelSummary["kind"] }) {
-    const tools = useAnnouncementTools(channel(kind), false, true, () => {});
-    return (
-      <>
-        <button type="button" onClick={tools.onShowMembers}>
-          open
-        </button>
-        {tools.dialogs}
-      </>
-    );
-  }
   const mount = (kind: ChannelSummary["kind"], isAdmin: boolean) =>
     render(
       provide(
         makeClient({}),
         <SessionProvider session={{ isAdmin } as unknown as Session}>
-          <Harness kind={kind} />
+          <AnnouncementToolsHarness kind={kind} />
         </SessionProvider>,
       ),
     );

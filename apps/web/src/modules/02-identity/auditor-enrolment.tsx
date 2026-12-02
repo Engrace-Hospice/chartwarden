@@ -337,7 +337,7 @@ function FactorStep(props: {
             Add ChartWarden to your authenticator app with this key, then enter the 6-digit code it
             shows.
           </p>
-          <code style={keyStyle} aria-label="Authenticator setup key">
+          <code style={keyStyle} role="note" aria-label="Authenticator setup key">
             {setup.manualEntryKey}
           </code>
           <a href={setup.otpauthUri} style={linkStyle}>

@@ -139,7 +139,7 @@ export function ReviewSafeguardPanel({
         </button>
       ) : null}
 
-      <div className="wx-unified-source-stage" aria-label="Safeguard source evidence">
+      <section className="wx-unified-source-stage" aria-label="Safeguard source evidence">
         {workspace.sud.contentRedacted || sourceState === "forbidden" ? (
           <div role="alert" className="wx-unified-source-failure">
             <Glyph name="shield" size={24} />
@@ -203,7 +203,7 @@ export function ReviewSafeguardPanel({
             ) : null}
           </>
         )}
-      </div>
+      </section>
 
       {workspace.sud.status === "detected" ? (
         <div

@@ -179,7 +179,7 @@ export function CommercialAuthorizations(): JSX.Element {
         <CommercialTabs />
 
         <EntityGate state={entities} hasEntity={entityId !== ""} onRetry={retryEntities}>
-          <div className="wx-stat-grid" aria-label="Authorization summary">
+          <section className="wx-stat-grid" aria-label="Authorization summary">
             <KpiCard
               icon="clipboard-list"
               label="Authorizations"
@@ -198,7 +198,7 @@ export function CommercialAuthorizations(): JSX.Element {
               value={ready ? items.filter((a) => a.status !== "approved").length : "—"}
               detail="Final, no longer count"
             />
-          </div>
+          </section>
 
           <div className="wx-filter-panel">
             <EntityPicker

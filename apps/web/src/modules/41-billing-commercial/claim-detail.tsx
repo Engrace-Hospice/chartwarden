@@ -3,7 +3,6 @@ import {
   Button,
   ClaimsBillingNotice,
   EmptyState,
-  Glyph,
   InlineAlert,
   KpiCard,
   LoadingSpinner,
@@ -665,7 +664,7 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
           ) : null}
         </Panel>
 
-        <div className="wx-stat-grid" aria-label="Claim totals">
+        <section className="wx-stat-grid" aria-label="Claim totals">
           <KpiCard
             icon="receipt"
             label="Charge"
@@ -684,7 +683,7 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
             value={claim.tob}
             detail={filingIndicatorLabel(claim.claimFilingIndicator)}
           />
-        </div>
+        </section>
 
         <Panel title="Service lines" icon="clipboard-list" flush>
           <div className="wx-list-table-wrap">

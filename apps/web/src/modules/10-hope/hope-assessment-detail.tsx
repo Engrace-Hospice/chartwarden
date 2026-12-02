@@ -2996,6 +2996,8 @@ function ReviewPanel(props: {
 }): JSX.Element {
   const completed = props.assessment.status === "signed";
   const isHuv = props.workspace.assessment.isc === "HUV";
+  const { active, answered, skipped } = props.workspace.progress;
+  const completionPercent = active ? Math.round(((answered + skipped) / active) * 100) : 0;
   return (
     <section className="wx-hope-stack">
       <div style={reviewHero}>
@@ -3015,15 +3017,15 @@ function ReviewPanel(props: {
                 : "Resolve backend blockers, then return here to sign."}
           </p>
         </div>
-        <div style={progressRing} aria-label="Completion progress">
-          {props.workspace.progress.active
-            ? Math.round(
-                ((props.workspace.progress.answered + props.workspace.progress.skipped) /
-                  props.workspace.progress.active) *
-                  100,
-              )
-            : 0}
-          %
+        <div
+          style={progressRing}
+          role="progressbar"
+          aria-label="Completion progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={completionPercent}
+        >
+          {completionPercent}%
         </div>
       </div>
       {isHuv ? (

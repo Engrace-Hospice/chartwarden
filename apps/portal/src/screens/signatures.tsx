@@ -15,6 +15,7 @@ import {
 } from "@chartwarden/ui";
 import type { ChangeEvent, FormEvent, JSX } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keyedByText } from "../keyed-items";
 import { usePortalPatient } from "../patient-context";
 import { formatPortalVisitDate, humanize, readError } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -397,9 +398,11 @@ function SignDialog({ requestId, onClose, onDone }: DialogProps): JSX.Element {
                 <>
                   <section className="wx-signatures-document" aria-label={detail.documentTitle}>
                     {detail.documentTitle ? <h3>{detail.documentTitle}</h3> : null}
-                    {detail.documentParagraphs?.map((paragraph, index) => (
-                      <p key={`${index}-${paragraph.slice(0, 24)}`}>{paragraph}</p>
-                    ))}
+                    {keyedByText(detail.documentParagraphs ?? [], (paragraph) => paragraph).map(
+                      ({ key, item: paragraph }) => (
+                        <p key={key}>{paragraph}</p>
+                      ),
+                    )}
                   </section>
                   <p className="wx-signatures-attestation">{detail.attestationText}</p>
                   <TextField

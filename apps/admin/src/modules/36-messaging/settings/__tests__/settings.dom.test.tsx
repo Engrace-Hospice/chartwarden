@@ -234,16 +234,18 @@ describe("NotificationPreferences", () => {
   });
 });
 
+const QUIET_RANGE = { daysOfWeek: [1, 2, 3, 4, 5], start: "22:00", end: "06:00" };
+
+function QuietHoursHarness(): JSX.Element {
+  const [value, setValue] = useState<QuietHours>({
+    tz: "UTC",
+    severityOverride: "critical",
+    ranges: [QUIET_RANGE, QUIET_RANGE, QUIET_RANGE],
+  });
+  return <QuietHoursEditor value={value} disabled={false} onChange={setValue} />;
+}
+
 describe("QuietHoursEditor range removal", () => {
-  const range = { daysOfWeek: [1, 2, 3, 4, 5], start: "22:00", end: "06:00" };
-  function Harness(): JSX.Element {
-    const [value, setValue] = useState<QuietHours>({
-      tz: "UTC",
-      severityOverride: "critical",
-      ranges: [range, range, range],
-    });
-    return <QuietHoursEditor value={value} disabled={false} onChange={setValue} />;
-  }
   const remove = (n: number): void => {
     const button = screen.getByRole("button", { name: `Remove range ${n}` });
     button.focus();
@@ -251,7 +253,7 @@ describe("QuietHoursEditor range removal", () => {
   };
 
   it("keeps focus inside the editor: the removed position, then the one before it, then Add", () => {
-    render(<Harness />);
+    render(<QuietHoursHarness />);
     // Removing the last range unmounts the focused button; focus must not fall to the page.
     remove(3);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove range 2" }));

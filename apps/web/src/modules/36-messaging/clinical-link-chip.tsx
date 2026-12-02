@@ -166,8 +166,10 @@ function ResolvedChip({ kindLabel, value }: { kindLabel: string; value: Resolved
       {body}
     </Link>
   ) : (
+    // biome-ignore lint/a11y/useSemanticElements: an inline focusable chip with a summary label; <fieldset> is block-level form grouping and no other element fits.
     <span
       className="wx-clinical-link"
+      role="group"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: no safe destination, but the chip is still readable by keyboard
       tabIndex={0}
       aria-label={`Linked ${summary}${asOf ? `, ${asOf}` : ""}`}

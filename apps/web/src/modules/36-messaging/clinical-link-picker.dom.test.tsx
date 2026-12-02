@@ -235,11 +235,12 @@ describe("draftToRichBody with links", () => {
   });
 });
 
+function SourceProbe({ onSource }: { onSource: (s: ClinicalLinkCandidateSource) => void }) {
+  onSource(useDefaultClinicalLinkSource());
+  return null;
+}
+
 describe("default candidate source", () => {
-  function SourceProbe({ onSource }: { onSource: (s: ClinicalLinkCandidateSource) => void }) {
-    onSource(useDefaultClinicalLinkSource());
-    return null;
-  }
   const defaultSource = (api: unknown) => {
     let source: ClinicalLinkCandidateSource | undefined;
     render(

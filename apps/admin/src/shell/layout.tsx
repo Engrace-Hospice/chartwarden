@@ -98,6 +98,7 @@ export function AdminLayout({
       <SkipLink targetId="wx-main" />
       {navOpen ? (
         // biome-ignore lint/a11y/useKeyWithClickEvents: a dismiss backdrop, not a control.
+        // biome-ignore lint/a11y/noStaticElementInteractions: a dismiss backdrop, not a control; the nav toggle is the keyboard path.
         <div className="wx-nav-backdrop" onClick={() => setNavOpen(false)} />
       ) : null}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile nav when a (keyboard-reachable) nav link is
@@ -135,6 +136,7 @@ export function AdminLayout({
                       {entry.key === "saas.help-requests" && helpRequestCount > 0 ? (
                         <span
                           className="wx-nav-count"
+                          role="img"
                           aria-label={`${helpRequestCount} open help requests`}
                         >
                           {helpRequestCount > 99 ? "99+" : helpRequestCount}

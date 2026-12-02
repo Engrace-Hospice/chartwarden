@@ -978,13 +978,13 @@ export function EncounterRead(): JSX.Element {
                     </span>
                   </div>
 
-                  <div
+                  <ol
                     className="wx-encounter-workflow-steps"
                     style={workflowSteps}
                     aria-label="Visit documentation progress"
                   >
                     {workflowSections.map((section, index) => (
-                      <div key={section.key} style={workflowStep}>
+                      <li key={section.key} style={workflowStep}>
                         <span style={section.started ? workflowDotDone : workflowDot}>
                           {section.started ? "✓" : index + 1}
                         </span>
@@ -997,9 +997,9 @@ export function EncounterRead(): JSX.Element {
                         >
                           {section.label}
                         </span>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ol>
 
                   <p style={workflowDisclaimer}>
                     This guide helps with navigation only. Existing backend rules remain the source
@@ -2480,7 +2480,9 @@ const workflowSteps: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
   gap: "0.75rem",
-  marginTop: "1.1rem",
+  margin: "1.1rem 0 0",
+  padding: 0,
+  listStyle: "none",
 };
 
 const workflowStep: CSSProperties = {

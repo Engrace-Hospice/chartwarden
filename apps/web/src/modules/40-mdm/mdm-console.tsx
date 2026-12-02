@@ -201,17 +201,7 @@ function ResultsTable({
             return (
               <tr
                 key={r.id}
-                // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
-                role="button"
-                tabIndex={0}
-                aria-pressed={r.id === selectedId}
                 onClick={() => onSelect(r)}
-                onKeyDown={(ev) => {
-                  if (ev.key === "Enter" || ev.key === " ") {
-                    ev.preventDefault();
-                    onSelect(r);
-                  }
-                }}
                 style={{
                   cursor: "pointer",
                   background: r.id === selectedId ? "var(--color-primary-tint)" : undefined,
@@ -219,7 +209,12 @@ function ResultsTable({
                     "1px solid color-mix(in srgb, var(--color-outline-variant) 35%, transparent)",
                 }}
               >
-                <td style={tdStyle}>{r.canonical.displayName}</td>
+                <td style={tdStyle}>
+                  {/* The row's click handler runs for this button too (Enter / Space fire a click). */}
+                  <button type="button" aria-pressed={r.id === selectedId} style={rowButtonStyle}>
+                    {r.canonical.displayName}
+                  </button>
+                </td>
                 <td className="wx-data-md" style={tdStyle}>
                   {id ?? (
                     <span style={{ color: "var(--color-on-surface-variant)" }}>provisional</span>
@@ -270,6 +265,17 @@ const tdStyle = {
   padding: "0.75rem 1rem",
   color: "var(--color-on-surface)",
   verticalAlign: "middle",
+} as const;
+
+/** The row's selection button, drawn as the cell's own text. */
+const rowButtonStyle = {
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  color: "inherit",
+  font: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
 } as const;
 
 const detailStyle = {

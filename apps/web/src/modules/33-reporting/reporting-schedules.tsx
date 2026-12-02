@@ -224,9 +224,9 @@ function ScheduleTable({
         </thead>
         <tbody>
           {schedules.map((s) => (
+            // biome-ignore lint/a11y/useSemanticElements: clickable row → reveals run ledger.
             <tr
               key={s.id}
-              // biome-ignore lint/a11y/useSemanticElements: clickable row → reveals run ledger.
               role="button"
               tabIndex={0}
               aria-pressed={s.id === selectedId}

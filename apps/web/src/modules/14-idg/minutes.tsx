@@ -5,6 +5,7 @@ import {
   InfoRows,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   t,
   tint,
@@ -195,7 +196,7 @@ export function Minutes(): JSX.Element {
           </span>
         </output>
 
-        <div className="wx-stat-grid" aria-label="Minutes summary">
+        <StatGrid label="Minutes summary">
           <FrozenStat icon="users" label="Attendance" value={minutes.attendanceCount} />
           <FrozenStat icon="clipboard-check" label="Decisions" value={minutes.decisionCount} />
           <FrozenStat icon="check-circle" label="Action items" value={minutes.actionItemCount} />
@@ -226,7 +227,7 @@ export function Minutes(): JSX.Element {
               ) : null
             }
           />
-        </div>
+        </StatGrid>
 
         <Panel
           title="Sign-off record"

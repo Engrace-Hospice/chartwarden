@@ -7,6 +7,7 @@ import {
   LoadingSpinner,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   t,
   useApiClient,
@@ -177,7 +178,7 @@ export function PatientPacket(): JSX.Element {
               />
             ) : (
               <>
-                <div className="wx-stat-grid" aria-label="Packet summary">
+                <StatGrid label="Packet summary">
                   <StatCard
                     icon="file-check"
                     label="Packet"
@@ -207,7 +208,7 @@ export function PatientPacket(): JSX.Element {
                     value={actions.length}
                     hint={`${actions.filter((a) => a.status === "open" || a.status === "in_progress").length} open`}
                   />
-                </div>
+                </StatGrid>
 
                 <Panel title="Packet" icon="file-check">
                   <InfoRows

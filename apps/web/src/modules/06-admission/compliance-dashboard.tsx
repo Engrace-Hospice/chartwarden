@@ -3,6 +3,7 @@ import {
   Glyph,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   t,
   useApiClient,
@@ -105,7 +106,7 @@ export function ComplianceDashboard(): JSX.Element {
 
         <AdmissionsTabs current="/compliance/admissions" />
 
-        <div className="wx-stat-grid" aria-label="Compliance windows summary">
+        <StatGrid label="Compliance windows summary">
           <Stat
             icon="clock"
             value={open}
@@ -139,7 +140,7 @@ export function ComplianceDashboard(): JSX.Element {
             hint="After filters"
             color="var(--color-viz-violet)"
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">

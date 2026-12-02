@@ -221,7 +221,7 @@ export function HelpCenter({
   const history = useMemo(() => page?.items ?? [], [page]);
   if (loading && !page) return <LoadingSpinner />;
   return (
-    <div className="wx-form-stack" aria-label="Help and support">
+    <section className="wx-form-stack" aria-label="Help and support">
       {!compact ? <h1>Help and support</h1> : null}
       <Failure message={error} />
       {page?.current ? (
@@ -242,7 +242,7 @@ export function HelpCenter({
           </ul>
         </section>
       ) : null}
-    </div>
+    </section>
   );
 }
 

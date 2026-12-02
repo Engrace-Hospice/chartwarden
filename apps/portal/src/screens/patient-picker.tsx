@@ -1,6 +1,6 @@
 import { Glyph, InlineAlert, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { humanize, readError } from "./portal-format";
 import { PortalLoadState, PortalPage } from "./portal-page";
@@ -62,38 +62,40 @@ export function PortalPatientPicker(): JSX.Element {
     };
   }, [client, loadAttempt]);
 
+  const enter = useCallback(
+    async (patientId: string): Promise<void> => {
+      if (selectingRef.current || loading) return;
+      if (!patients.some((patient) => patient.patientId === patientId)) return;
+      selectingRef.current = true;
+      const version = generation.current;
+      setSelecting(patientId);
+      setSelectionError(null);
+      try {
+        // The server must bind the session before any patient route is rendered.
+        const res = await client.POST("/api/v1/portal/sessions/select-patient", {
+          body: { patientId },
+        });
+        if (!mounted.current || version !== generation.current) return;
+        if ("error" in res) setSelectionError(readError(res.response?.status));
+        else navigate(`/p/${encodeURIComponent(patientId)}`, { replace: true });
+      } catch {
+        if (mounted.current && version === generation.current)
+          setSelectionError("We couldn't open this care record. Please try again.");
+      } finally {
+        selectingRef.current = false;
+        if (mounted.current && version === generation.current) setSelecting(null);
+      }
+    },
+    [client, loading, navigate, patients],
+  );
+
   useEffect(() => {
     // Only the immediate post-sign-in redirect may auto-open a single authorized patient.
     // Manual visits to /patient-picker must always allow the user to stay and choose.
     if (!autoOpen || loading || error || patients.length !== 1 || autoAttempted.current) return;
     autoAttempted.current = true;
     void enter(patients[0]!.patientId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoOpen, loading, error, patients]);
-
-  async function enter(patientId: string): Promise<void> {
-    if (selectingRef.current || loading) return;
-    if (!patients.some((patient) => patient.patientId === patientId)) return;
-    selectingRef.current = true;
-    const version = generation.current;
-    setSelecting(patientId);
-    setSelectionError(null);
-    try {
-      // The server must bind the session before any patient route is rendered.
-      const res = await client.POST("/api/v1/portal/sessions/select-patient", {
-        body: { patientId },
-      });
-      if (!mounted.current || version !== generation.current) return;
-      if ("error" in res) setSelectionError(readError(res.response?.status));
-      else navigate(`/p/${encodeURIComponent(patientId)}`, { replace: true });
-    } catch {
-      if (mounted.current && version === generation.current)
-        setSelectionError("We couldn't open this care record. Please try again.");
-    } finally {
-      selectingRef.current = false;
-      if (mounted.current && version === generation.current) setSelecting(null);
-    }
-  }
+  }, [autoOpen, loading, error, patients, enter]);
 
   return (
     <PortalPage

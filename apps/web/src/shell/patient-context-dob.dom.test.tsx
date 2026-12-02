@@ -120,12 +120,12 @@ describe("patient-context DOB rendering", () => {
   });
 });
 
-describe("useChartIdentity", () => {
-  function IdentityProbe(): JSX.Element {
-    const identity = useChartIdentity("p-1");
-    return <p>{identity ? `name:${identity.patient.firstName}` : "loading"}</p>;
-  }
+function IdentityProbe(): JSX.Element {
+  const identity = useChartIdentity("p-1");
+  return <p>{identity ? `name:${identity.patient.firstName}` : "loading"}</p>;
+}
 
+describe("useChartIdentity", () => {
   it("paints the identity without waiting for coverage and allergies", async () => {
     const never = new Promise<never>(() => {});
     const client = {
@@ -143,6 +143,13 @@ describe("useChartIdentity", () => {
     expect(await screen.findByText("name:Ada")).toBeTruthy();
   });
 });
+
+function PaintProbe({ painted }: { painted: string[] }): null {
+  useLayoutEffect(() => {
+    painted.push(document.body.textContent ?? "");
+  });
+  return null;
+}
 
 describe("patient-context code status chip (ADR-0104)", () => {
   const PATH = "/api/v1/patients/{id}/code-status";
@@ -188,17 +195,11 @@ describe("patient-context code status chip (ADR-0104)", () => {
     // act() flushes effects before any assertion, so sample the DOM at layout-effect time: that is the
     // committed paint, before a passive reset effect could have run.
     const painted: string[] = [];
-    function Probe(): null {
-      useLayoutEffect(() => {
-        painted.push(document.body.textContent ?? "");
-      });
-      return null;
-    }
     const banner = (id: string) => (
       <ApiClientProvider client={client}>
         <MemoryRouter>
           <ChartBanner identity={{ ...IDENTITY, patient: { ...IDENTITY.patient, id } }} />
-          <Probe />
+          <PaintProbe painted={painted} />
         </MemoryRouter>
       </ApiClientProvider>
     );

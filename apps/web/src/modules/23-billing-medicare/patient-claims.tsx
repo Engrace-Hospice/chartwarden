@@ -7,6 +7,7 @@ import {
   OffsetPagination,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   type StatusTone,
   t,
@@ -336,7 +337,7 @@ export function PatientClaims(): JSX.Element {
               ))}
             </div>
 
-            <div className="wx-stat-grid" aria-label="Claim summary">
+            <StatGrid label="Claim summary">
               <Kpi
                 icon="file-text"
                 color={t.primary}
@@ -383,7 +384,7 @@ export function PatientClaims(): JSX.Element {
                 hint={deniedCount > 0 ? "Worked in Denials" : "No denials"}
                 accent={deniedCount > 0}
               />
-            </div>
+            </StatGrid>
 
             <div className="wx-filter-panel">
               <label className="wx-search-field">

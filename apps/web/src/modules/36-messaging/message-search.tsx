@@ -161,10 +161,10 @@ export function MessageSearch({
         <span>Search</span>
       </button>
       {open ? (
+        // biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use.
         <form
           id={panelId}
           className="wx-msg-search-panel"
-          // biome-ignore lint/a11y/useSemanticElements: role="search" on the form is the intended, widely-supported pattern.
           role="search"
           aria-label="Search this conversation"
           onKeyDown={onPanelKey}
@@ -236,7 +236,6 @@ export function MessageSearch({
             </label>
           </div>
 
-          {/* biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only; this region holds paragraphs. */}
           <div className="wx-msg-search-status" role="status">
             {inverted ? (
               <p>"After" is later than "Before". Change one of the dates.</p>

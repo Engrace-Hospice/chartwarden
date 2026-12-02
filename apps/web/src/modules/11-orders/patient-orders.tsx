@@ -7,6 +7,7 @@ import {
   Modal,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   type StatusTone,
   t,
@@ -459,7 +460,7 @@ export function PatientOrders(): JSX.Element {
               ))}
             </div>
 
-            <div className="wx-stat-grid" aria-label="Order summary">
+            <StatGrid label="Order summary">
               <StatCard
                 icon="clipboard-check"
                 color={t.primary}
@@ -490,7 +491,7 @@ export function PatientOrders(): JSX.Element {
                 label="Discontinued"
                 hint="All time"
               />
-            </div>
+            </StatGrid>
 
             <div className="wx-filter-panel">
               <label className="wx-search-field">

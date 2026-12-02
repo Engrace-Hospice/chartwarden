@@ -210,10 +210,10 @@ export function MortalityReview(): JSX.Element {
               </thead>
               <tbody>
                 {rows.map((r) => (
+                  // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                   <tr
                     key={r.reviewId}
                     aria-label={`Open review ${patientLabel(r)}`}
-                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     role="button"
                     tabIndex={0}
                     onClick={() => setSelectedId(r.reviewId)}

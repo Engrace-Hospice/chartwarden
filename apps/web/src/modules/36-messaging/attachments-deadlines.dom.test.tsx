@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AttachmentChips } from "./attachment-composer";
 import {
@@ -271,6 +272,23 @@ describe("WP 1.5 refused send that names no culprit", () => {
   });
 });
 
+function AttachHarness({ chips }: { chips: readonly AttachmentChip[] }) {
+  const attachRef = useRef<HTMLButtonElement | null>(null);
+  return (
+    <form>
+      <AttachmentChips
+        uploads={{ chips, notices: [], remove: () => {}, retry: () => {} }}
+        disabled={false}
+        attachButtonRef={attachRef as never}
+      />
+      <textarea aria-label="Message" />
+      <button type="button" disabled ref={attachRef}>
+        attach
+      </button>
+    </form>
+  );
+}
+
 describe("WP 1.5 focus after removing the last chip", () => {
   it("falls back to the textbox when the Attach button is disabled", () => {
     const chip: AttachmentChip = {
@@ -283,25 +301,9 @@ describe("WP 1.5 focus after removing the last chip", () => {
       message: null,
       attachmentId: "x",
     };
-    const attachRef = { current: null as HTMLButtonElement | null };
-    function Harness({ chips }: { chips: readonly AttachmentChip[] }) {
-      return (
-        <form>
-          <AttachmentChips
-            uploads={{ chips, notices: [], remove: () => {}, retry: () => {} }}
-            disabled={false}
-            attachButtonRef={attachRef as never}
-          />
-          <textarea aria-label="Message" />
-          <button type="button" disabled ref={attachRef}>
-            attach
-          </button>
-        </form>
-      );
-    }
-    const view = render(<Harness chips={[chip]} />);
+    const view = render(<AttachHarness chips={[chip]} />);
     fireEvent.click(screen.getByRole("button", { name: "Remove a.pdf" }));
-    view.rerender(<Harness chips={[]} />);
+    view.rerender(<AttachHarness chips={[]} />);
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message" }));
   });
 });

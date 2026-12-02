@@ -305,11 +305,10 @@ export function EntityLookupField({
           ) : null}
 
           {open ? (
+            // biome-ignore lint/a11y/noStaticElementInteractions: a wrapper that only observes the bubbled blur to close the popup when focus leaves it; it is not a control.
             <span ref={popupRef} onBlur={blur} style={popoverStyle(appearance)}>
-              {/* biome-ignore lint/a11y/useFocusableInteractive: focus stays in the combobox input; aria-activedescendant identifies the active option */}
               <span
                 id={listId}
-                // biome-ignore lint/a11y/useSemanticElements: <select>/<option> cannot hold a search field's async, richly-formatted results (ARIA 1.2 combobox popup pattern)
                 role="listbox"
                 aria-labelledby={labelId}
                 style={{ display: "block" }}
@@ -337,7 +336,6 @@ export function EntityLookupField({
                       <button
                         id={`${listId}-option-${index}`}
                         key={option.id}
-                        // biome-ignore lint/a11y/useSemanticElements: an <option> element cannot carry the description markup or the click behaviour these rows have
                         type="button"
                         role="option"
                         tabIndex={-1}

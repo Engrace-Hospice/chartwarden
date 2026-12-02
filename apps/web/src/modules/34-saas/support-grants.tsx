@@ -271,9 +271,9 @@ function GrantTable({
           {items.map((g) => {
             const state = grantState(g);
             return (
+              // biome-ignore lint/a11y/useSemanticElements: clickable row; role="button" makes the <tr> keyboard-actionable.
               <tr
                 key={g.id}
-                // biome-ignore lint/a11y/useSemanticElements: clickable row; role="button" makes the <tr> keyboard-actionable.
                 role="button"
                 tabIndex={0}
                 aria-pressed={g.id === selectedId}

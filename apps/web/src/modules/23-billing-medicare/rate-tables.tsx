@@ -6,6 +6,7 @@ import {
   KpiCard,
   LoadingSpinner,
   SelectField,
+  StatGrid,
   StatusPill,
   TextAreaField,
   TextField,
@@ -215,7 +216,7 @@ export function RateTables(): JSX.Element {
           </Button>
         </form>
 
-        <div className="wx-stat-grid" aria-label="Rate table summary">
+        <StatGrid label="Rate table summary">
           <KpiCard
             icon="calendar-check"
             label="Live version"
@@ -265,7 +266,7 @@ export function RateTables(): JSX.Element {
             value={versions ? String(forFy.length) : "—"}
             detail={`${forFy.filter((v) => v.supersededAt !== null).length} superseded`}
           />
-        </div>
+        </StatGrid>
 
         {!loadedPe ? (
           <div className="wx-list-state">

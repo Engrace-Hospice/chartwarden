@@ -1319,7 +1319,7 @@ export function TriageCallPanel(): JSX.Element {
                   type="radio"
                   name="triage-disposition"
                   value={d}
-                  aria-required="true"
+                  required
                   checked={disposition === d}
                   onChange={() => setDisposition(d)}
                 />
