@@ -2358,7 +2358,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
         const first = await sign(ctx, draft.id, RN, unattested(draft));
         const second = await sign(ctx, draft.id, RN, unattested(draft));
         // The limiter is spent by a STALE step-up too: it sits before the step-up, so a refused caller cannot probe past it.
-        const refused = await sign(ctx, draft.id, STALE(RN), signed(draft));
+        const refused = await sign(ctx, draft.id, staleOf(RN), signed(draft));
 
         expect([first.statusCode, second.statusCode]).toEqual([422, 422]);
         expect(refused.statusCode).toBe(429);
