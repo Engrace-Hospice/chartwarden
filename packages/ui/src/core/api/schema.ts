@@ -104888,6 +104888,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -104985,6 +104996,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105080,6 +105102,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105171,6 +105204,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105260,6 +105304,17 @@ export interface operations {
                                     at: string;
                                     /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                     sameDocument: boolean;
+                                };
+                                previousLapse?: {
+                                    /**
+                                     * Format: date
+                                     * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                     */
+                                    expiresOn: string;
+                                    /** Format: date-time */
+                                    reRecordedAt: string;
+                                    /** @constant */
+                                    sameDocument: true;
                                 };
                             } | null;
                             activatedAt: string | null;
@@ -105353,6 +105408,17 @@ export interface operations {
                                     at: string;
                                     /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                     sameDocument: boolean;
+                                };
+                                previousLapse?: {
+                                    /**
+                                     * Format: date
+                                     * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                     */
+                                    expiresOn: string;
+                                    /** Format: date-time */
+                                    reRecordedAt: string;
+                                    /** @constant */
+                                    sameDocument: true;
                                 };
                             } | null;
                             activatedAt: string | null;

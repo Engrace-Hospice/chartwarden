@@ -186,6 +186,7 @@ describe("the service and an end date", () => {
     const { store, service, clock } = await tenantWithConnection();
     await service.recordBaa(store, TENANT, BAA);
     await service.verifyBaa(store, OPERATOR, await pinOf(service, store));
+    await service.activate(store, TENANT);
 
     clock.at = new Date("2027-01-16T17:00:00Z"); // Eastern 2027-01-16: the day after the last day in force
     expect((await service.view(store, ORG)).baa).toMatchObject({
