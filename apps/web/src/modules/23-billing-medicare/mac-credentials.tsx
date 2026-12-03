@@ -33,6 +33,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
+import { useSession } from "../../shell/session";
 import {
   clearStepUpDraft,
   peekStepUpDraft,
@@ -126,6 +127,9 @@ function emptyDraft(): UpsertDraft {
 
 export function MacCredentials(): JSX.Element {
   const client = useApiClient();
+  const session = useSession();
+  const syntheticPreparationOnly =
+    session?.organizationStage === "onboarding" && session.syntheticBillingPreparation === true;
   const owner = useStepUpOwner();
   const returningFromCredentialStepUp = useStepUpReturn(owner, MAC_CREDENTIAL_ACTIONS);
   const credentialDraftKey = stepUpDraftKey(owner, MAC_CREDENTIAL_ACTION, ROUTING_DRAFT_RESOURCE);
@@ -180,8 +184,9 @@ export function MacCredentials(): JSX.Element {
   );
 
   useEffect(() => {
+    if (syntheticPreparationOnly) return;
     void load(null, false);
-  }, [load]);
+  }, [load, syntheticPreparationOnly]);
 
   const selected = creds.find((c) => c.credentialId === selectedId) ?? null;
   const filteredCreds = creds.filter((credential) => {
@@ -226,6 +231,20 @@ export function MacCredentials(): JSX.Element {
       version: c.version,
     });
   }, []);
+
+  if (syntheticPreparationOnly) {
+    return (
+      <>
+        <PageHeader title="Medicare provider routing">
+          <div style={{ color: t.onSurfaceVariant, fontSize: "0.875rem" }}>
+            Local synthetic claim preparation only. MAC credentials, Claim.MD payer routing and
+            enrollment settings are unavailable here; this does not permit transmission.
+          </div>
+        </PageHeader>
+        <MedicareProviderRoutingPanel />
+      </>
+    );
+  }
 
   if (loading) return <LoadingSpinner />;
   if (error) return <EmptyState title="Unavailable" description={error} />;

@@ -33,6 +33,7 @@ const screens: ScreenRegistryModule<ComponentType> = {
     standIn("t.billing.claims", "/billing/claims", "Claim workbench"),
     standIn("t.billing.claim-new", "/billing/claims/new", "Assemble claim"),
     standIn("t.billing.claim", "/billing/claims/:claimId", "Claim editor"),
+    standIn("t.billing.mac-credentials", "/billing/mac-credentials", "MAC setup"),
   ],
 };
 
@@ -97,11 +98,18 @@ describe("OnboardingScreenGate", () => {
     mountAt("/billing/claims", "onboarding");
     expect(await screen.findByText("Available after go-live")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Claim workbench" })).toBeNull();
+    cleanup();
+    mountAt("/billing/mac-credentials", "onboarding");
+    expect(await screen.findByText("Available after go-live")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "MAC setup" })).toBeNull();
   });
 
   it("shows only the server-authorized claim-preparation screens for the configured synthetic tester", async () => {
     mountAt("/billing/claims/new", "onboarding", true);
     expect(await screen.findByRole("heading", { name: "Assemble claim" })).toBeTruthy();
+    cleanup();
+    mountAt("/billing/mac-credentials", "onboarding", true);
+    expect(await screen.findByRole("heading", { name: "MAC setup" })).toBeTruthy();
     cleanup();
     mountAt("/admin/support-grants", "onboarding", true);
     expect(await screen.findByText("Available after go-live")).toBeTruthy();

@@ -47,13 +47,14 @@ describe("isOnboardingSession", () => {
 });
 
 describe("synthetic billing preparation screens", () => {
-  it("names only claim preparation and read screens", () => {
+  it("names only synthetic billing preparation and read screens", () => {
     expect(SYNTHETIC_BILLING_PREPARATION_SCREENS).toEqual([
       "/admin/staff",
       "/billing/claims",
       "/billing/claims/new",
       "/billing/claims/:claimId",
       "/billing/claims/:claimId/validation",
+      "/billing/mac-credentials",
       "/admissions",
       "/admissions/:admissionId",
     ]);
@@ -67,6 +68,7 @@ describe("synthetic billing preparation screens", () => {
     expect(isSyntheticBillingPreparationScreen("/billing/claims/new")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/validation")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/admissions")).toBe(true);
     expect(
       isSyntheticBillingPreparationScreen("/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb"),
@@ -76,6 +78,9 @@ describe("synthetic billing preparation screens", () => {
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submit")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/remittance/claimmd-era-review")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/billing/rate-tables")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials/real-account-edit")).toBe(
+      false,
+    );
   });
 });
 

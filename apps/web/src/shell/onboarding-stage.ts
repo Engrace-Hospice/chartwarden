@@ -1,13 +1,15 @@
 // apps/web/src/shell — what the shell knows about an organization that is still being onboarded, declared once for everyone who needs
 // it (the app shell's watcher, the background pollers, and the onboarding gate in modules/34-saas/wizard).
 //
-// While `organizationStage` is "onboarding" the server confines the session to an allowlist of exact `METHOD /template` pairs
-// (apps/backend/src/bootstrap/onboarding-org-gate.ts, PRE_ACTIVATION_ALLOWED_ROUTES) and answers every other route 403
-// ORGANIZATION_ONBOARDING. The screens below are the chromed screens whose own calls are all on that allowlist; add a screen here
-// only after its calls are:
+// While `organizationStage` is "onboarding" the server confines the session to exact `METHOD /template` pairs
+// (apps/backend/src/bootstrap/onboarding-org-gate.ts) and answers every other route 403 ORGANIZATION_ONBOARDING. Ordinary onboarding
+// screens call only PRE_ACTIVATION_ALLOWED_ROUTES. The separate synthetic preparation screens below rely on server-computed identity
+// flags and their own narrower server route lists; add a screen only when its rendered path calls stay inside the matching list:
 //   /admin/onboarding*      the tenant wizard (GET /tenant/onboarding and the step, org-profile, officer and go-live writes ...)
 //   /admin/account          GET /api/v1/tenant/account
 //   /admin/setup            provider entities and locations (M2 org-admin routes)
+//   /billing/mac-credentials the server-authorized synthetic billing identity sees only its Medicare provider-routing panel;
+//                           credential and Claim.MD enrollment panels are not mounted in this mode
 //   /security/passkeys      the vendor auth catch-all `/api/auth/*`: the step-up ceremony sends a person with no enrolled factor here
 //                           (StepUpCard `enrolPasskeyPath`), and without it a new compliance officer could never finish a step-up.
 // The server is the authority; this only decides what the shell offers.
@@ -31,6 +33,7 @@ export const SYNTHETIC_BILLING_PREPARATION_SCREENS: readonly string[] = [
   "/billing/claims/new",
   "/billing/claims/:claimId",
   "/billing/claims/:claimId/validation",
+  "/billing/mac-credentials",
   "/admissions",
   "/admissions/:admissionId",
 ];
