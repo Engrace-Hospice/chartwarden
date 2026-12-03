@@ -26,6 +26,7 @@ const ORG_BOUND: ActorContextResponse = {
   permissions: ["patient.read", "messaging.read"],
   organizationStage: "live",
   syntheticBillingPreparation: false,
+  syntheticClinicalPreparation: false,
 };
 
 describe("FB-T15 toSession — maps the live actor context into the shell Session", () => {
@@ -58,6 +59,7 @@ describe("FB-T15 toSession — maps the live actor context into the shell Sessio
       permissions: [],
       organizationStage: "live",
       syntheticBillingPreparation: false,
+      syntheticClinicalPreparation: false,
     });
     expect(s.organizationId).toBe("");
     expect(s.membershipId).toBeUndefined();
@@ -132,6 +134,7 @@ describe("needsOrgSelection — shell pre-org guard", () => {
       permissions: [],
       organizationStage: "live",
       syntheticBillingPreparation: false,
+      syntheticClinicalPreparation: false,
     });
     expect(needsOrgSelection(preOrg)).toBe(true);
   });

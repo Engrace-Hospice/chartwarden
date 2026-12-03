@@ -12,6 +12,8 @@ import {
 } from "@chartwarden/ui";
 import type { operations } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useState } from "react";
+import { useSession } from "../../../shell/session";
 import { statusLabel } from "../saas-status";
 import { LocationForm } from "./location-form";
 import { type StepPanelProps, isStepOpenForWork } from "./panel-props";
@@ -27,6 +29,10 @@ const LIST_LIMIT = 100;
 
 export function LocationsPanel({ step, view, held, onChanged }: StepPanelProps): JSX.Element {
   const client = useApiClient();
+  const session = useSession();
+  const syntheticBillingPreparation = session?.syntheticBillingPreparation === true;
+  const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [activationError, setActivationError] = useState(false);
   const mayManage = held.has(ONBOARDING_KEYS.orgManage);
   const lists = useLoad<{ entities: Entities; locations: Locations }>(
     `locations:${mayManage}`,
@@ -55,6 +61,41 @@ export function LocationsPanel({ step, view, held, onChanged }: StepPanelProps):
   const entities = lists.data?.entities.items ?? [];
   const locations = lists.data?.locations.items ?? [];
   const canWrite = mayManage && isStepOpenForWork(view, step);
+  const canActivateSynthetic =
+    syntheticBillingPreparation &&
+    mayManage &&
+    view.tenantStatus === "onboarding" &&
+    step.id !== null;
+  const providerById = new Map(entities.map((entity) => [entity.id, entity]));
+
+  async function activateSyntheticLocation(id: string): Promise<void> {
+    const location = locations.find((item) => item.id === id);
+    if (
+      !canActivateSynthetic ||
+      location?.status !== "created" ||
+      providerById.get(location.providerEntityId)?.status !== "active" ||
+      activatingId
+    )
+      return;
+    setActivatingId(id);
+    setActivationError(false);
+    try {
+      const { error } = await client.PATCH("/api/v1/locations/{id}", {
+        params: { path: { id } },
+        body: { status: "active" },
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
+      if (error) {
+        setActivationError(true);
+        return;
+      }
+      await Promise.all([lists.reload(true), onChanged()]);
+    } catch {
+      setActivationError(true);
+    } finally {
+      setActivatingId(null);
+    }
+  }
 
   const facts: Fact[] = [
     {
@@ -71,6 +112,19 @@ export function LocationsPanel({ step, view, held, onChanged }: StepPanelProps):
           <h3>Locations</h3>
         </div>
         <FactList facts={facts} ariaLabel="What settles this step" />
+        {syntheticBillingPreparation ? (
+          <InlineAlert tone="info">
+            Local synthetic testing only. Activating this test location does not verify real CMS
+            identity or enrollment, complete the locked M34 location step, approve organization
+            go-live, or permit payer transmission.
+          </InlineAlert>
+        ) : null}
+        {activationError ? (
+          <InlineAlert tone="error">
+            Could not activate the synthetic test location. Check that its provider is active and
+            that you have organization permissions, then retry.
+          </InlineAlert>
+        ) : null}
         {!mayManage ? <RoleCannot what="see or add locations" /> : null}
         {lists.failure ? (
           <div className="wx-form-stack">
@@ -105,7 +159,29 @@ export function LocationsPanel({ step, view, held, onChanged }: StepPanelProps):
                   <td>{l.city}</td>
                   <td>{l.state}</td>
                   <td>{l.timezone}</td>
-                  <td>{statusLabel(l.status)}</td>
+                  <td>
+                    {statusLabel(l.status)}
+                    {canActivateSynthetic &&
+                    l.status === "created" &&
+                    providerById.get(l.providerEntityId)?.status === "active" ? (
+                      <div style={{ marginTop: "0.5rem" }}>
+                        <Button
+                          size="sm"
+                          disabled={activatingId !== null}
+                          onClick={() => void activateSyntheticLocation(l.id)}
+                        >
+                          {activatingId === l.id
+                            ? "Activating…"
+                            : "Activate synthetic test location"}
+                        </Button>
+                      </div>
+                    ) : null}
+                    {canActivateSynthetic &&
+                    l.status === "created" &&
+                    providerById.get(l.providerEntityId)?.status !== "active" ? (
+                      <div className="wx-row-sub">Activate its provider entity first.</div>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
