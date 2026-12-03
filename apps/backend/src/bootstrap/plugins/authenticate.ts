@@ -18,6 +18,8 @@ import type { NoteClosureGate } from "../note-closure-gate";
 import {
   type OrganizationStageReader,
   isCreatedOnlyRoute,
+  isSyntheticBillingPreparationRoute,
+  isSyntheticBillingTestRoute,
   organizationOnboardingRefusal,
   preActivationMayCall,
 } from "../onboarding-org-gate";
@@ -326,17 +328,40 @@ export function createSessionAuthenticate(deps: SessionAuthenticateDeps): Authen
     }
     if (await deps.organizationStage.isConfined(actor.organizationId)) {
       const routeTemplate = request.routeOptions?.url;
+      const routeParams = request.params as Record<string, unknown>;
       // The billing steps are open to a `created` organization only: ask the reader just for those pairs, and a reader that cannot
       // say (no `isCreated`) answers false, so they stay refused.
-      const organizationCreated = isCreatedOnlyRoute(request.method, routeTemplate)
+      const organizationCreated = isCreatedOnlyRoute(request.method, routeTemplate, routeParams)
         ? ((await deps.organizationStage.isCreated?.(actor.organizationId)) ?? false)
+        : false;
+      const syntheticBillingTest = isSyntheticBillingTestRoute(
+        request.method,
+        routeTemplate,
+        routeParams,
+      )
+        ? ((await deps.organizationStage.isSyntheticBillingTest?.(
+            actor.organizationId,
+            actor.userId,
+          )) ?? false)
+        : false;
+      const syntheticBillingPreparation = isSyntheticBillingPreparationRoute(
+        request.method,
+        routeTemplate,
+      )
+        ? ((await deps.organizationStage.isSyntheticBillingPreparation?.(
+            actor.organizationId,
+            actor.userId,
+          )) ?? false)
         : false;
       if (
         !preActivationMayCall({
           method: request.method,
           routeTemplate,
+          routeParams,
           rawUrl: request.url,
           organizationCreated,
+          syntheticBillingTest,
+          syntheticBillingPreparation,
         })
       ) {
         throw organizationOnboardingRefusal();

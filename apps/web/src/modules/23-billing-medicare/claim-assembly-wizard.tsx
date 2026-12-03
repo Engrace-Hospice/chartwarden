@@ -1,6 +1,7 @@
 import {
   ClaimsBillingNotice,
   Glyph,
+  InlineAlert,
   PageHeader,
   useApiClient,
   useClaimsBilling,
@@ -20,6 +21,7 @@ import type { JSX, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
+import { useSession } from "../../shell/session";
 import { tobLabel } from "./billing-status";
 import { assembleErrorMessage } from "./claim-assembly-errors";
 import {
@@ -71,6 +73,10 @@ export function ClaimAssemblyWizard(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   // ADR-0110 — assembling a new claim is new claims-billing work: paused without the add-on (when enforced).
   const claimsBilling = useClaimsBilling();
+  // Only the server-derived one-user synthetic preparation lane may assemble local drafts without a tenant add-on.
+  // The server independently checks this identity on the assembly request; this value only controls presentation.
+  const syntheticPreparation = useSession()?.syntheticBillingPreparation === true;
+  const assemblyEntitlementBlocked = claimsBilling.blocked && !syntheticPreparation;
 
   useEffect(() => {
     saveDraft(DRAFT_KEY, { form });
@@ -144,7 +150,15 @@ export function ClaimAssemblyWizard(): JSX.Element {
       <PageHeader title="Assemble Claim">
         <BillingTabs />
       </PageHeader>
-      <ClaimsBillingNotice />
+      {syntheticPreparation ? (
+        <InlineAlert tone="info">
+          Synthetic local claim preparation is enabled for this test identity. It allows draft
+          assembly and validation only; it does not grant claims-billing entitlement or permit
+          submission.
+        </InlineAlert>
+      ) : (
+        <ClaimsBillingNotice />
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -250,9 +264,11 @@ export function ClaimAssemblyWizard(): JSX.Element {
             <button
               type="submit"
               style={
-                !valid || busy || claimsBilling.blocked ? disabledButtonStyle : primaryButtonStyle
+                !valid || busy || assemblyEntitlementBlocked
+                  ? disabledButtonStyle
+                  : primaryButtonStyle
               }
-              disabled={!valid || busy || claimsBilling.blocked}
+              disabled={!valid || busy || assemblyEntitlementBlocked}
               aria-describedby={
                 payerBlocked
                   ? "payer-preflight"

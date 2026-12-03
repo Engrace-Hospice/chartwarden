@@ -50,6 +50,123 @@ const STATUS_TONE: Record<Member["status"], StatusTone> = {
 const STAFF_PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 
 export function StaffManagement(): JSX.Element {
+  const session = useSession();
+  if (session?.organizationStage === "onboarding" && session.syntheticBillingPreparation) {
+    return <SyntheticClinicianSetup />;
+  }
+  return <StandardStaffManagement />;
+}
+
+function SyntheticClinicianSetup(): JSX.Element {
+  const client = useApiClient();
+  const session = useSession();
+  const toast = useToast();
+  const organizationId = session?.organizationId ?? "";
+  const permissions = session?.permissions ?? [];
+  const [roleCatalog, setRoleCatalog] = useState<RoleOption[]>([]);
+  const [rolesLoading, setRolesLoading] = useState(true);
+  const [roleError, setRoleError] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void client
+      .GET("/api/v1/roles")
+      .then(({ data, error }) => {
+        if (!active) return;
+        setRoleError(Boolean(error));
+        setRoleCatalog((data?.roles ?? []) as RoleOption[]);
+        setRolesLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setRoleError(true);
+        setRolesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  const canCreateUser = permissions.includes("user.create") && permissions.includes("role.assign");
+  const assignableMedicalDirector = roleCatalog.filter(
+    (role) =>
+      role.key === "medical_director" &&
+      role.enabled &&
+      role.permissionKeys.every((key) => permissions.includes(key)),
+  );
+
+  return (
+    <main style={{ maxWidth: "58rem", margin: "2rem auto", padding: "0 1.5rem" }}>
+      <header style={{ marginBottom: "1.25rem" }}>
+        <p style={{ color: "var(--color-primary)", fontWeight: 600, margin: 0 }}>
+          Isolated synthetic testing
+        </p>
+        <h1 style={{ margin: "0.35rem 0", fontSize: "1.875rem" }}>Clinical test user</h1>
+        <p style={{ color: "var(--color-on-surface-variant)", maxWidth: "48rem" }}>
+          This local-only setup creates one separate synthetic clinical account for signing test
+          documentation. It does not complete onboarding, verify agreements or enrollment, or enable
+          claim transmission. The billing administrator keeps a separate identity.
+        </p>
+      </header>
+      <section
+        aria-label="Synthetic clinician provisioning"
+        style={{
+          padding: "1.25rem",
+          border: "1px solid var(--color-outline-variant)",
+          borderRadius: "var(--radius-lg)",
+          background: "var(--color-surface-container)",
+        }}
+      >
+        <h2 style={{ marginTop: 0 }}>Medical Director account</h2>
+        <p style={{ color: "var(--color-on-surface-variant)" }}>
+          Use a reserved <code>@claimmd-test.example.test</code> address. The account receives only
+          the normal Medical Director role when your existing role-assignment ceiling permits it. No
+          invitation email is sent; ChartWarden shows a server-generated temporary password once.
+        </p>
+        {roleError ? (
+          <p role="alert">
+            Could not verify the available role assignments. Try again after refreshing.
+          </p>
+        ) : null}
+        {!canCreateUser ? (
+          <p role="alert">
+            This account lacks the normal user creation and role assignment permissions.
+          </p>
+        ) : null}
+        {!rolesLoading && !roleError && assignableMedicalDirector.length === 0 ? (
+          <p role="alert">
+            The Medical Director role is outside this account’s current assignment ceiling. No role
+            escalation is available through synthetic test setup.
+          </p>
+        ) : null}
+        <Button
+          tone="primary"
+          disabled={
+            !organizationId ||
+            !canCreateUser ||
+            rolesLoading ||
+            assignableMedicalDirector.length !== 1
+          }
+          onClick={() => setCreateOpen(true)}
+        >
+          Create synthetic clinician
+        </Button>
+      </section>
+      <CreateUserDialog
+        open={createOpen}
+        organizationId={organizationId}
+        roles={assignableMedicalDirector}
+        locations={[]}
+        syntheticOnly
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => toast.show("Synthetic clinical account created.", { tone: "success" })}
+      />
+    </main>
+  );
+}
+
+function StandardStaffManagement(): JSX.Element {
   const client = useApiClient();
   const toast = useToast();
   const session = useSession();

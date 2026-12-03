@@ -10,6 +10,8 @@ import { scanRoutes } from "../../../scripts/openapi/scan-routes";
 import {
   CREATED_ONLY_ROUTES,
   PRE_ACTIVATION_ALLOWED_ROUTES,
+  SYNTHETIC_BILLING_PREPARATION_ROUTES,
+  SYNTHETIC_BILLING_TEST_ROUTES,
   preActivationMayCall,
 } from "../src/bootstrap/onboarding-org-gate";
 
@@ -118,6 +120,91 @@ describe("the onboarding-org allowlist against the registered route table", () =
   it("every allowlisted entry names a route that exists", () => {
     const missing = [...PRE_ACTIVATION_ALLOWED_ROUTES].filter((entry) => !registered.has(entry));
     expect(missing).toEqual([]);
+  });
+
+  it("synthetic billing preparation routes exist and are not part of the ordinary onboarding allowlist", () => {
+    expect(
+      [...PRE_ACTIVATION_ALLOWED_ROUTES].some((entry) => SYNTHETIC_BILLING_TEST_ROUTES.has(entry)),
+    ).toBe(false);
+    const missing = [...SYNTHETIC_BILLING_TEST_ROUTES].filter((entry) => !registered.has(entry));
+    expect(missing).toEqual([]);
+    for (const entry of SYNTHETIC_BILLING_TEST_ROUTES) {
+      const [method, path] = entry.split(" ") as [string, string];
+      const routeParams = path.includes(":kind") ? { kind: "physician" } : undefined;
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          ...(routeParams ? { routeParams } : {}),
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticBillingTest: true,
+        }),
+        entry,
+      ).toBe(true);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          ...(routeParams ? { routeParams } : {}),
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticBillingTest: false,
+        }),
+        entry,
+      ).toBe(false);
+    }
+  });
+
+  it("permits direct user provisioning only to the configured synthetic billing administrator", () => {
+    const entry = "POST /api/v1/orgs/:orgId/users";
+    expect(SYNTHETIC_BILLING_PREPARATION_ROUTES.has(entry)).toBe(true);
+    expect(PRE_ACTIVATION_ALLOWED_ROUTES.has(entry)).toBe(false);
+    expect(registered.has(entry)).toBe(true);
+    expect(
+      preActivationMayCall({
+        method: "POST",
+        routeTemplate: "/api/v1/orgs/:orgId/users",
+        rawUrl: "/api/v1/orgs/example/users",
+        organizationCreated: true,
+        syntheticBillingPreparation: true,
+      }),
+    ).toBe(true);
+    expect(
+      preActivationMayCall({
+        method: "POST",
+        routeTemplate: "/api/v1/orgs/:orgId/users",
+        rawUrl: "/api/v1/orgs/example/users",
+        organizationCreated: true,
+        syntheticBillingTest: true,
+        syntheticBillingPreparation: false,
+      }),
+    ).toBe(false);
+    expect(
+      preActivationMayCall({
+        method: "POST",
+        routeTemplate: "/api/v1/orgs/:orgId/users",
+        rawUrl: "/api/v1/orgs/example/users",
+        organizationCreated: false,
+        syntheticBillingPreparation: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps Claim.MD submit, production-facing transmission, finance and administrative routes outside the synthetic allowlist", () => {
+    for (const entry of [
+      "POST /api/v1/billing/claims/:id/submit",
+      "POST /api/v1/billing/claims/:id/replace",
+      "POST /api/v1/billing/claims/:id/void",
+      "POST /api/v1/tenant/clearinghouse/activate",
+      "POST /api/v1/tenant/clearinghouse/verify",
+      "POST /api/v1/tenant/clearinghouse/baa",
+      "POST /api/v1/billing/rate-tables",
+      "POST /api/v1/billing/validation-overrides",
+      "POST /api/v1/billing/claims/:id/submit-to-payer",
+    ]) {
+      expect(SYNTHETIC_BILLING_TEST_ROUTES.has(entry), entry).toBe(false);
+    }
   });
 
   it.each([

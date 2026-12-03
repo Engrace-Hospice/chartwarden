@@ -279,6 +279,15 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
     // The shell's "is this organization still being onboarded?" signal: the authenticate hook's own cached answer. A session
     // with no organization yet is confined by nothing, so it reads `live`.
     const confined = orgId ? ((await deps.organizationStage?.isConfined(orgId)) ?? false) : false;
+    const syntheticBillingPreparation = orgId
+      ? ((await deps.organizationStage?.isSyntheticBillingPreparation?.(orgId, actor.userId)) ??
+        (await deps.organizationStage?.isSyntheticBillingTest?.(orgId, actor.userId)) ??
+        false)
+      : false;
+    const syntheticClinicalPreparation = orgId
+      ? ((await deps.organizationStage?.isSyntheticClinicalPreparation?.(orgId, actor.userId)) ??
+        false)
+      : false;
     return {
       userId: actor.userId,
       organizationId: orgId,
@@ -292,6 +301,8 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
       isAdmin: membership?.isAdmin ?? false,
       permissions,
       organizationStage: confined ? "onboarding" : "live",
+      syntheticBillingPreparation,
+      syntheticClinicalPreparation,
     };
   });
 

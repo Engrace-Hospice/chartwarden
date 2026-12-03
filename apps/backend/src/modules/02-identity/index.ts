@@ -508,6 +508,11 @@ export function mountIdentityRoutes(
     credentialAdmin?: import("@chartwarden/auth").IdentityCredentialAdmin;
     /** M3 role-id resolver; M2 keeps the structural port to preserve module boundaries. */
     provisioningRoles?: import("./credential-lifecycle").ProvisioningRoleResolver;
+    /** Synthetic billing administrator identity reader for its isolated local clinician-provisioning route. */
+    syntheticBillingPreparationAccess?: (
+      organizationId: string,
+      userId: string,
+    ) => Promise<boolean>;
   },
 ): void {
   const actors = _ctxActor();
@@ -579,7 +584,14 @@ export function mountIdentityRoutes(
         roleGuard: invite.proposedRoleGuard,
         roleAttacher: invite.roleAttacher,
         audit,
+        ...(invite.syntheticBillingPreparationAccess
+          ? { syntheticBillingPreparationAccess: invite.syntheticBillingPreparationAccess }
+          : {}),
       }),
+      ...(invite.syntheticBillingPreparationAccess
+        ? { isSyntheticBillingPreparation: invite.syntheticBillingPreparationAccess }
+        : {}),
+      ...(invite.provisioningRoles ? { provisioningRoles: invite.provisioningRoles } : {}),
     });
   }
   // §4.7 `user.deactivate` "platform_ops (any)" — the cross-org offboard the org-bounded tenant route

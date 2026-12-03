@@ -83,6 +83,7 @@ export {
   VISIT_NOTE_DRAFT_DEFAULT_GRANTS,
 } from "./visit-note-draft-grants";
 export { CARE_PLAN_DEFAULT_GRANTS, CARE_PLAN_GRANTEE_ROLE_KEYS } from "./care-plan-grants";
+export { M6_MEDICAL_DIRECTOR_READ_GRANTS } from "./m6-medical-director-read-grants";
 export {
   DISCIPLINE_PLAN_DEFAULT_GRANTS,
   DISCIPLINE_PLAN_GRANTEE_ROLE_KEYS,

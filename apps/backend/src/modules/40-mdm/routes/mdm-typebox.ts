@@ -46,6 +46,39 @@ export const GetOrCreateBodySchema = Type.Object({
   ]),
   identifierValue: Type.String({ minLength: 1, maxLength: 64 }),
   displayName: Type.Optional(Type.String({ maxLength: 200 })),
+  proposed: Type.Optional(
+    Type.Union([
+      Type.Object(
+        {
+          entityKind: Type.Literal("physician"),
+          firstName: Type.String({ minLength: 1, maxLength: 100 }),
+          lastName: Type.String({ minLength: 1, maxLength: 100 }),
+          credentials: Type.Optional(Type.String({ maxLength: 16 })),
+          isNp: Type.Optional(Type.Boolean()),
+          specialtyTaxonomy: Type.Optional(Type.String({ maxLength: 32 })),
+          licenseStates: Type.Optional(
+            Type.Array(Type.String({ minLength: 2, maxLength: 2 }), { maxItems: 20 }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Object(
+        {
+          entityKind: Type.Literal("payer"),
+          displayName: Type.String({ minLength: 1, maxLength: 200 }),
+          payerKind: Type.Union([
+            Type.Literal("medicare"),
+            Type.Literal("medicaid"),
+            Type.Literal("medicare_advantage"),
+            Type.Literal("commercial"),
+            Type.Literal("other"),
+          ]),
+          stateCode: Type.Optional(Type.String({ minLength: 2, maxLength: 2 })),
+        },
+        { additionalProperties: false },
+      ),
+    ]),
+  ),
 });
 
 // --- PATCH /:kind/:id/overlay (§4.2) — Phase-1 physician overlay fields -------------------------

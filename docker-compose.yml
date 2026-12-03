@@ -158,6 +158,13 @@ services:
     environment:
       PROCESS_ROLE: api
       NODE_ENV: development
+      # Local test-only onboarding exception. Disabled unless an operator binds one synthetic tenant and user in a private
+      # Compose override; the API rechecks the database identity, test-account binding and private database before permitting
+      # exact patient/admission/claim-preparation routes plus physician/payer MDM lookup and proposal only. These variables
+      # are intentionally absent from the worker; production-facing MDM/admin routes remain separately authorized.
+      SYNTHETIC_BILLING_TEST_ORG_ID: ${SYNTHETIC_BILLING_TEST_ORG_ID:-}
+      SYNTHETIC_BILLING_TEST_USER_ID: ${SYNTHETIC_BILLING_TEST_USER_ID:-}
+      SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID: ${SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID:-}
       MESSAGING_ENCRYPTION_KEY: ${MESSAGING_ENCRYPTION_KEY:-}
       # HOPE iQIES package header (ChartWarden as software vendor). Package generation 422s, naming each
       # missing key, until these are set in .env (see .env.example).

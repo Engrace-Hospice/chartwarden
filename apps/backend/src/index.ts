@@ -269,6 +269,11 @@ import {
 import { buildSecurityAlertSink } from "./bootstrap/security-alert-sink";
 import { siteDisplayForOrg } from "./bootstrap/site-display-for-org";
 import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolver";
+import {
+  createSyntheticBillingPreparationAccessReader,
+  createSyntheticBillingTestAccessReader,
+  syntheticBillingTestTargetFromEnv,
+} from "./bootstrap/synthetic-billing-test-access";
 import { createDrizzleSystemStatusReader } from "./bootstrap/system-status-store";
 import { createPlatformKekAdapter, loadPlatformKekRing } from "./bootstrap/tenant-kek";
 import { buildM23OverrideAuditPort } from "./m23-override-audit";
@@ -4417,10 +4422,41 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     );
   };
   const readOrganizationStatus = dbHandle ? createOrganizationStatusReader(dbHandle.db) : undefined;
+  const syntheticBillingTestTarget = syntheticBillingTestTargetFromEnv(process.env);
+  if (syntheticBillingTestTarget && !dbHandle) {
+    throw new Error(
+      "synthetic billing test access cannot start without the private application database",
+    );
+  }
+  const syntheticBillingTestAccess =
+    dbHandle && syntheticBillingTestTarget
+      ? createSyntheticBillingTestAccessReader(dbHandle.db, syntheticBillingTestTarget)
+      : undefined;
+  const syntheticBillingPreparationAccess =
+    dbHandle && syntheticBillingTestTarget
+      ? createSyntheticBillingPreparationAccessReader(dbHandle.db, syntheticBillingTestTarget)
+      : undefined;
+  const syntheticClinicalPreparationAccess =
+    dbHandle && syntheticBillingTestTarget?.clinicianUserId
+      ? createSyntheticBillingTestAccessReader(dbHandle.db, {
+          organizationId: syntheticBillingTestTarget.organizationId,
+          userId: syntheticBillingTestTarget.clinicianUserId,
+        })
+      : undefined;
   // Request confinement is briefly cached for request-path cost. The decisive worker transport check below deliberately uses the
   // authoritative reader on every resolution: process-local invalidation cannot stop another replica from using a stale active entry.
   const organizationStage = dbHandle
-    ? createOrganizationStageReader(readOrganizationStatus!)
+    ? createOrganizationStageReader(readOrganizationStatus!, {
+        ...(syntheticBillingTestAccess
+          ? { isSyntheticBillingTest: syntheticBillingTestAccess }
+          : {}),
+        ...(syntheticBillingPreparationAccess
+          ? { isSyntheticBillingPreparation: syntheticBillingPreparationAccess }
+          : {}),
+        ...(syntheticClinicalPreparationAccess
+          ? { isSyntheticClinicalPreparation: syntheticClinicalPreparationAccess }
+          : {}),
+      })
     : undefined;
   // ADR-0113 D6 - the visit-note closure gate. ONE policy cache serves the gate and `mountEncounterRoutes` (below), so a policy PUT
   // invalidates what the gate reads. The gate runs the one shared evaluator inside the caller's org context; a failure is logged with
@@ -6650,6 +6686,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               dbHandle.db,
               proposedRoleResolver,
               m3OutboxPublisher as M3OutboxPublisher,
+              syntheticBillingPreparationAccess,
             ),
             proposedRoleGuard: createProposedRoleGuard({
               lookup: createDbOrgRoleLookup(dbHandle.db),
@@ -6658,6 +6695,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             }),
             credentialAdmin: createIdentityCredentialAdmin(auth!),
             provisioningRoles: createDbProvisioningRoleResolver(dbHandle.db),
+            ...(syntheticBillingPreparationAccess ? { syntheticBillingPreparationAccess } : {}),
             validateLocations: (organizationId, locationIds) =>
               withOrgContext(dbHandle.db, { organizationId, userId: "" }, (tx) =>
                 buildFoundationSiteReader().allLocationsOpenInOrg(
@@ -7169,7 +7207,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             });
           }
           // M38 (GAP-108: the load / refresh-embeddings routes now enqueue the §4.3 jobs; /uploads presigns the platform bucket) — terminology read surface + tenant value-set extensions (FB-T01), the §4.1 value-set catalog + §7.3 remediation report + the platform-ops admin surface (GAP-063); the reader is the §7.7 `ai.full` semantic-search gate (F-091)
-          mountMdmRoutes(app, dbHandle.db); // M40 — MDM entity directory + overlay/BAA + platform-ops (FB-T02)
+          mountMdmRoutes(app, dbHandle.db, syntheticBillingPreparationAccess); // M40 — MDM entity directory + overlay/BAA + platform-ops (FB-T02)
           const m39ConsentService = mountConsentRoutes(app, dbHandle.db, {
             outbox: m39OutboxPublisher,
             cipher: createConsentInternalNotesCipher(getTenantKeyProvider()),
@@ -8376,7 +8414,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // claim stays open (read under the caller's org).
           withClaimsBillingGate(
             app,
-            m23RouteClasses((org, id) => isVoidM23Claim(dbHandle.db, org, id)),
+            m23RouteClasses(
+              (org, id) => isVoidM23Claim(dbHandle.db, org, id),
+              syntheticBillingPreparationAccess
+                ? (organizationId, userId) =>
+                    syntheticBillingPreparationAccess(organizationId, userId)
+                : undefined,
+            ),
             () =>
               mountM23Routes(app, {
                 noeExceptionReviewService: buildNoeExceptionReviewService(dbHandle.db, {
@@ -17638,6 +17682,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   realtimeHolder.assertResolved();
   m20Terminus.assertResolved();
   liveRbac.assertResolved();
+  if (syntheticBillingTestTarget) {
+    app.log.warn(
+      {
+        organizationId: syntheticBillingTestTarget.organizationId,
+        userId: syntheticBillingTestTarget.userId,
+        ...(syntheticBillingTestTarget.clinicianUserId
+          ? { clinicianUserId: syntheticBillingTestTarget.clinicianUserId }
+          : {}),
+        accountReference: process.env.CLAIMMD_ACCOUNT_REFERENCE,
+      },
+      "local synthetic billing preparation access enabled for one test user and tenant; submission and production activation remain blocked",
+    );
+  }
   app.listen({ port, host: "0.0.0.0" }).catch((err) => {
     app.log.error(err);
     process.exit(1);

@@ -24,8 +24,53 @@ export const ONBOARDING_SCREENS: readonly string[] = [
   "/security/passkeys",
 ];
 
+/** Exact local synthetic preparation screens exposed only when the server recognizes the configured test identity. */
+export const SYNTHETIC_BILLING_PREPARATION_SCREENS: readonly string[] = [
+  "/admin/staff",
+  "/billing/claims",
+  "/billing/claims/new",
+  "/billing/claims/:claimId",
+  "/billing/claims/:claimId/validation",
+  "/admissions",
+  "/admissions/:admissionId",
+];
+
+/** Patient and admission chart views for the separately configured synthetic clinician only. */
+export const SYNTHETIC_CLINICAL_PREPARATION_SCREENS: readonly string[] = [
+  "/patients",
+  "/patients/:patientId",
+  "/patients/:patientId/*",
+  "/admissions",
+  "/admissions/:admissionId",
+];
+
 export const isOnboardingScreen = (path: string): boolean =>
   ONBOARDING_SCREENS.some((screen) => path === screen || path.startsWith(`${screen}/`));
+
+function matchesDeclaredScreen(path: string, pattern: string): boolean {
+  if (path === "/admissions/new") return false;
+  const pathSegments = path.split("/");
+  const patternSegments = pattern.split("/");
+  const hasNestedWildcard = patternSegments.at(-1) === "*";
+  const fixedSegmentCount = hasNestedWildcard ? patternSegments.length - 1 : patternSegments.length;
+  if (
+    hasNestedWildcard
+      ? pathSegments.length < fixedSegmentCount
+      : pathSegments.length !== fixedSegmentCount
+  ) {
+    return false;
+  }
+  return patternSegments.slice(0, fixedSegmentCount).every((segment, index) => {
+    const value = pathSegments[index];
+    return segment.startsWith(":") ? value !== undefined && value.length > 0 : segment === value;
+  });
+}
+
+export const isSyntheticBillingPreparationScreen = (path: string): boolean =>
+  SYNTHETIC_BILLING_PREPARATION_SCREENS.some((pattern) => matchesDeclaredScreen(path, pattern));
+
+export const isSyntheticClinicalPreparationScreen = (path: string): boolean =>
+  SYNTHETIC_CLINICAL_PREPARATION_SCREENS.some((pattern) => matchesDeclaredScreen(path, pattern));
 
 /** True when the session says its organization is still onboarding. An absent stage is unknown, never "onboarding". */
 export const isOnboardingSession = (session: Pick<Session, "organizationStage"> | null): boolean =>

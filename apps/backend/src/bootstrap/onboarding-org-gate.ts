@@ -122,6 +122,93 @@ export const CREATED_ONLY_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/billing/mac-credentials/:providerEntityId/test",
 ]);
 
+/**
+ * Exact patient/admission/claim-preparation routes available only to one operator-configured synthetic test user and tenant.
+ * These are deliberately separate from PRE_ACTIVATION_ALLOWED_ROUTES: ordinary onboarding never gains clinical access, and the
+ * production-facing submit, clearinghouse activation, financial posting, and enrollment routes are not present here.
+ */
+export const SYNTHETIC_BILLING_TEST_ROUTES: ReadonlySet<string> = new Set([
+  "GET /api/v1/mdm/:kind/search",
+  "POST /api/v1/mdm/:kind/get-or-create",
+  "GET /api/v1/patients",
+  "POST /api/v1/patients",
+  "GET /api/v1/patients/:id",
+  "GET /api/v1/patients/:id/demographics",
+  "GET /api/v1/patients/:id/identifiers",
+  "POST /api/v1/patients/:id/identifiers",
+  "GET /api/v1/patients/:id/payers",
+  "POST /api/v1/patients/:id/payers",
+  "GET /api/v1/patients/:id/addresses",
+  "POST /api/v1/patients/:id/addresses",
+  "GET /api/v1/admissions",
+  "POST /api/v1/admissions",
+  "GET /api/v1/admissions/:id",
+  "GET /api/v1/admissions/:id/readiness",
+  "GET /api/v1/admissions/:id/physician-signers",
+  "GET /api/v1/admissions/:id/nor",
+  "POST /api/v1/admissions/:id/nor",
+  "GET /api/v1/patients/:patientId/admissions",
+  "GET /api/v1/patients/:patientId/election-certification",
+  "PATCH /api/v1/admissions/:id",
+  "POST /api/v1/admissions/:id/activate",
+  "POST /api/v1/admissions/:id/admission-recommendation",
+  "POST /api/v1/admissions/:id/election-statements",
+  "GET /api/v1/election-statements/:id",
+  "POST /api/v1/election-statements/:id/sign",
+  "GET /api/v1/admissions/:id/election-periods",
+  "POST /api/v1/admissions/:id/election-periods",
+  "PATCH /api/v1/election-periods/:id",
+  "POST /api/v1/election-periods/:id/cti",
+  "GET /api/v1/cti/:id",
+  "POST /api/v1/cti/:id/sign-hospice-md",
+  "POST /api/v1/cti/:id/sign-attending",
+  "GET /api/v1/admissions/:id/level-of-care",
+  "POST /api/v1/admissions/:id/level-of-care",
+  "PATCH /api/v1/level-of-care/:id",
+  "GET /api/v1/billing/claims",
+  "GET /api/v1/billing/claim-validation-summary",
+  "POST /api/v1/billing/claims/assemble",
+  "GET /api/v1/billing/claims/:id",
+  "GET /api/v1/billing/claims/:id/preparation",
+  "POST /api/v1/billing/claims/:id/validate",
+  "GET /api/v1/billing/claims/:id/lines",
+  "GET /api/v1/billing/claims/:id/state-history",
+  "GET /api/v1/billing/claims/:id/submissions",
+  "GET /api/v1/billing/claims/:id/acknowledgments",
+  "GET /api/v1/billing/rate-tables",
+  "GET /api/v1/billing/rate-tables/effective",
+  "GET /api/v1/billing/rate-tables/national-reference",
+]);
+
+/** The one provisioning operation available to the configured synthetic billing administrator, never to its clinician identity. */
+export const SYNTHETIC_BILLING_PREPARATION_ROUTES: ReadonlySet<string> = new Set([
+  "POST /api/v1/orgs/:orgId/users",
+]);
+
+/** True only for an exact method/template pair in the separate synthetic-preparation allowlist. */
+export function isSyntheticBillingTestRoute(
+  method: string,
+  routeTemplate: string | undefined,
+  routeParams?: Record<string, unknown>,
+): boolean {
+  if (routeTemplate === undefined) return false;
+  const pair = `${method.toUpperCase()} ${routeTemplate}`;
+  if (pair === "GET /api/v1/mdm/:kind/search" || pair === "POST /api/v1/mdm/:kind/get-or-create") {
+    return routeParams?.kind === "physician" || routeParams?.kind === "payer";
+  }
+  return SYNTHETIC_BILLING_TEST_ROUTES.has(pair);
+}
+
+export function isSyntheticBillingPreparationRoute(
+  method: string,
+  routeTemplate: string | undefined,
+): boolean {
+  return (
+    routeTemplate !== undefined &&
+    SYNTHETIC_BILLING_PREPARATION_ROUTES.has(`${method.toUpperCase()} ${routeTemplate}`)
+  );
+}
+
 /** Every pair a not-yet-live session may call at some stage: the confined list plus the `created`-only billing steps. */
 export const PRE_ACTIVATION_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   ...CONFINED_ROUTES,
@@ -129,10 +216,16 @@ export const PRE_ACTIVATION_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /** True when the pair is one only a `created` organization may call (the gate then asks the reader for the stage). */
-export function isCreatedOnlyRoute(method: string, routeTemplate: string | undefined): boolean {
+export function isCreatedOnlyRoute(
+  method: string,
+  routeTemplate: string | undefined,
+  routeParams?: Record<string, unknown>,
+): boolean {
   return (
     routeTemplate !== undefined &&
-    CREATED_ONLY_ROUTES.has(`${method.toUpperCase()} ${routeTemplate}`)
+    (CREATED_ONLY_ROUTES.has(`${method.toUpperCase()} ${routeTemplate}`) ||
+      isSyntheticBillingPreparationRoute(method, routeTemplate) ||
+      isSyntheticBillingTestRoute(method, routeTemplate, routeParams))
   );
 }
 
@@ -159,14 +252,26 @@ export function isCleanVendorAuthPath(rawUrl: string): boolean {
 export function preActivationMayCall(input: {
   readonly method: string;
   readonly routeTemplate: string | undefined;
+  /** Server-matched params, used only to narrow a dynamic synthetic MDM route to two kinds. */
+  readonly routeParams?: Record<string, unknown>;
   readonly rawUrl: string;
   /** True only when the organization is `created`; absent is false, so the `created`-only billing steps fail closed. */
   readonly organizationCreated?: boolean;
+  /** True only after the server-side reader validates the configured synthetic tenant AND authenticated user. */
+  readonly syntheticBillingTest?: boolean;
+  /** True only for the configured billing administrator (not the separate synthetic clinician). */
+  readonly syntheticBillingPreparation?: boolean;
 }): boolean {
-  const { routeTemplate } = input;
+  const { routeTemplate, routeParams } = input;
   if (!routeTemplate) return false;
   if (routeTemplate === VENDOR_AUTH_ROUTE_TEMPLATE) return isCleanVendorAuthPath(input.rawUrl);
   const pair = `${input.method.toUpperCase()} ${routeTemplate}`;
+  if (SYNTHETIC_BILLING_PREPARATION_ROUTES.has(pair)) {
+    return input.organizationCreated === true && input.syntheticBillingPreparation === true;
+  }
+  if (isSyntheticBillingTestRoute(input.method, routeTemplate, routeParams)) {
+    return input.organizationCreated === true && input.syntheticBillingTest === true;
+  }
   if (CREATED_ONLY_ROUTES.has(pair)) return input.organizationCreated === true;
   return CONFINED_ROUTES.includes(pair);
 }
@@ -192,6 +297,15 @@ export interface OrganizationStageReader {
    * are open to `created` alone. Optional so a reader that cannot say fails CLOSED for those pairs (the hook treats absent as false).
    */
   isCreated?(organizationId: string): Promise<boolean>;
+  /**
+   * True only for the exact operator-configured synthetic test tenant and user while the tenant remains onboarding.
+   * Missing means false. It is consulted only for SYNTHETIC_BILLING_TEST_ROUTES.
+   */
+  isSyntheticBillingTest?(organizationId: string, userId: string): Promise<boolean>;
+  /** True only for the billing-preparation user, never a separately configured clinician. */
+  isSyntheticBillingPreparation?(organizationId: string, userId: string): Promise<boolean>;
+  /** Presentation-only hint for the separately configured synthetic clinician; API permissions remain authoritative. */
+  isSyntheticClinicalPreparation?(organizationId: string, userId: string): Promise<boolean>;
 }
 
 /** The `organization.status` reader the cache wraps (M2's lifecycle writer's `getStatus`). */
@@ -208,7 +322,19 @@ const STAGE_CACHE_TTL_MS = 5_000;
  */
 export function createOrganizationStageReader(
   readStatus: OrganizationStatusRead,
-  options: { readonly ttlMs?: number; readonly now?: () => number } = {},
+  options: {
+    readonly ttlMs?: number;
+    readonly now?: () => number;
+    readonly isSyntheticBillingTest?: (organizationId: string, userId: string) => Promise<boolean>;
+    readonly isSyntheticBillingPreparation?: (
+      organizationId: string,
+      userId: string,
+    ) => Promise<boolean>;
+    readonly isSyntheticClinicalPreparation?: (
+      organizationId: string,
+      userId: string,
+    ) => Promise<boolean>;
+  } = {},
 ): OrganizationStageReader & { invalidate(organizationId: string): void } {
   const ttlMs = options.ttlMs ?? STAGE_CACHE_TTL_MS;
   const now = options.now ?? Date.now;
@@ -236,6 +362,15 @@ export function createOrganizationStageReader(
     async isCreated(organizationId) {
       return (await stageOf(organizationId)).created;
     },
+    ...(options.isSyntheticBillingTest
+      ? { isSyntheticBillingTest: options.isSyntheticBillingTest }
+      : {}),
+    ...(options.isSyntheticBillingPreparation
+      ? { isSyntheticBillingPreparation: options.isSyntheticBillingPreparation }
+      : {}),
+    ...(options.isSyntheticClinicalPreparation
+      ? { isSyntheticClinicalPreparation: options.isSyntheticClinicalPreparation }
+      : {}),
     invalidate(organizationId) {
       cache.delete(organizationId);
       generations.set(organizationId, (generations.get(organizationId) ?? 0) + 1);

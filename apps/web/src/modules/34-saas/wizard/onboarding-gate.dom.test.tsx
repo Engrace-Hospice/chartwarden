@@ -29,6 +29,10 @@ const screens: ScreenRegistryModule<ComponentType> = {
     standIn("t.setup", "/admin/setup", "Agency setup page"),
     standIn("t.grants", "/admin/support-grants", "Support grants page"),
     standIn("t.passkeys", "/security/passkeys", "Passkeys page"),
+    standIn("t.staff", "/admin/staff", "Staff management"),
+    standIn("t.billing.claims", "/billing/claims", "Claim workbench"),
+    standIn("t.billing.claim-new", "/billing/claims/new", "Assemble claim"),
+    standIn("t.billing.claim", "/billing/claims/:claimId", "Claim editor"),
   ],
 };
 
@@ -40,7 +44,11 @@ const stub = async (): Promise<Response> =>
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mountAt(path: string, organizationStage: Session["organizationStage"]) {
+function mountAt(
+  path: string,
+  organizationStage: Session["organizationStage"],
+  syntheticBillingPreparation = false,
+) {
   vi.stubGlobal("fetch", vi.fn(stub));
   const registry = createScreenRegistry();
   registry.register(systemScreens);
@@ -61,6 +69,7 @@ function mountAt(path: string, organizationStage: Session["organizationStage"]) 
         isAdmin: true,
         permissions: [],
         ...(organizationStage ? { organizationStage } : {}),
+        syntheticBillingPreparation,
       }}
     />,
   );
@@ -82,6 +91,26 @@ describe("OnboardingScreenGate", () => {
     );
     // a tab opened before go-live can reload into the open product
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
+  it("keeps billing screens closed for ordinary onboarding users", async () => {
+    mountAt("/billing/claims", "onboarding");
+    expect(await screen.findByText("Available after go-live")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Claim workbench" })).toBeNull();
+  });
+
+  it("shows only the server-authorized claim-preparation screens for the configured synthetic tester", async () => {
+    mountAt("/billing/claims/new", "onboarding", true);
+    expect(await screen.findByRole("heading", { name: "Assemble claim" })).toBeTruthy();
+    cleanup();
+    mountAt("/admin/support-grants", "onboarding", true);
+    expect(await screen.findByText("Available after go-live")).toBeTruthy();
+    cleanup();
+    mountAt("/admin/staff", "onboarding", true);
+    expect(await screen.findByRole("heading", { name: "Staff management" })).toBeTruthy();
+    cleanup();
+    mountAt("/admin/staff", "onboarding", false);
+    expect(await screen.findByText("Available after go-live")).toBeTruthy();
   });
 
   it.each([
