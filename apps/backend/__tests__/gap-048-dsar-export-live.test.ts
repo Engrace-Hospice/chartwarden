@@ -41,13 +41,15 @@ import { runWithRequestContext } from "@chartwarden/tenancy";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
-import { createDrizzlePatientReaderStore } from "../src/modules/05-patient/index";
-import { registerPatientSeams } from "../src/modules/05-patient/index";
+import {
+  createDrizzlePatientReaderStore,
+  registerPatientSeams,
+} from "../src/modules/05-patient/index";
 import {
   createInMemoryObjectStore,
+  getDocumentRenderer,
   registerDocumentSeams,
 } from "../src/modules/22-documents/index";
-import { getDocumentRenderer } from "../src/modules/22-documents/index";
 import {
   M34_OUTBOX_EVENTS,
   buildDrizzleTenantService,
@@ -313,7 +315,7 @@ describe.skipIf(!DB_URL)("GAP-048 — M34 DSAR export, LIVE Postgres", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.queue).toBe("tenant.dsar_export");
     expect(captured[0]?.payload).toMatchObject({ orgId: ORG, patientId });
-    const tenantAccountId = (captured[0]?.payload as { tenantAccountId?: string }).tenantAccountId;
+    const tenantAccountId = (captured[0]!.payload as { tenantAccountId?: string }).tenantAccountId;
     expect(tenantAccountId).toBeTruthy();
     const { rows } = await admin.query("SELECT id FROM tenant_account WHERE organization_id=$1", [
       ORG,

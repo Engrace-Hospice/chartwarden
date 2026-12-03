@@ -24,8 +24,8 @@ import {
   runNoteClosureSweep,
 } from "../src/modules/08-encounters/closure/closure-sweep";
 import type { ClosurePolicy } from "../src/modules/08-encounters/closure/policy-service";
-import { runEncounterAttentionCron } from "../src/modules/08-encounters/jobs/cron-workers";
 import type { M8WorkerDeps } from "../src/modules/08-encounters/jobs/cron-workers";
+import { runEncounterAttentionCron } from "../src/modules/08-encounters/jobs/cron-workers";
 
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_MINUTE = 60_000;

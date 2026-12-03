@@ -24,6 +24,18 @@ import {
 } from "./providers";
 import { type IdgSeamStore, createInMemoryIdgSeamStore } from "./store";
 
+// TASK-002 — the FULL Drizzle-backed store (no in-memory fallback); the composition root binds it as
+// `registerIdgSeams({ store: createDrizzleIdgSeamStore(db) })` (the M8 pattern). The formerly refused
+// `decisionsForCarePlan` (typed IdgSeamSchemaGapError, now retired) answers over
+// `idg_decision.care_plan_id` since mig 0155.
+export { createDrizzleIdgSeamStore } from "./drizzle-store";
+export {
+  MAX_FOLLOW_UP_ITEMS,
+  createIdgDecisionProvider,
+  createIdgFollowUpReader,
+  createIdgPacketProvider,
+  createIdgScheduleProvider,
+} from "./providers";
 export {
   type IdgCadenceAdherence,
   type IdgDecisionSeedRow,
@@ -33,18 +45,6 @@ export {
   type StoredIdgPacket,
   createInMemoryIdgSeamStore,
 } from "./store";
-export {
-  MAX_FOLLOW_UP_ITEMS,
-  createIdgDecisionProvider,
-  createIdgFollowUpReader,
-  createIdgPacketProvider,
-  createIdgScheduleProvider,
-} from "./providers";
-// TASK-002 — the FULL Drizzle-backed store (no in-memory fallback); the composition root binds it as
-// `registerIdgSeams({ store: createDrizzleIdgSeamStore(db) })` (the M8 pattern). The formerly refused
-// `decisionsForCarePlan` (typed IdgSeamSchemaGapError, now retired) answers over
-// `idg_decision.care_plan_id` since mig 0155.
-export { createDrizzleIdgSeamStore } from "./drizzle-store";
 
 /** Deps for M14's owned-seam registration (slice defaults to the in-memory store). */
 export interface IdgSeamDeps {

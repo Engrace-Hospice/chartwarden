@@ -135,10 +135,7 @@ export interface ShredEraserCallbackPort {
   }): Promise<void>;
   /** Finalize the M4 destruction certificate with the destruction timestamps (Phase 4, §3.5). Bound to M4's
    *  certificate-workflow `fileCertificate`. */
-  fileCertificate(input: {
-    destructionCertId: string;
-    dekDestroyedAt: Date;
-  }): Promise<void>;
+  fileCertificate(input: { destructionCertId: string; dekDestroyedAt: Date }): Promise<void>;
 }
 
 /**

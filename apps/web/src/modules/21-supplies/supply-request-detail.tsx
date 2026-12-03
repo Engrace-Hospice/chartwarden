@@ -32,8 +32,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { FormDrawer } from "../../shell/form-drawer";
 import { FormModal } from "../../shell/form-modal";
@@ -115,7 +115,9 @@ export function SupplyRequestDetailScreen(): JSX.Element {
 
 function SupplyRequestBody({
   supplyRequestId,
-}: { supplyRequestId: string | undefined }): JSX.Element {
+}: {
+  supplyRequestId: string | undefined;
+}): JSX.Element {
   const client = useApiClient();
   const [request, setRequest] = useState<RequestDetail | null>(null);
   const [loading, setLoading] = useState(true);

@@ -15,45 +15,13 @@
 // behind `ai.full` OFF, so nothing here executes a model — the routes GOVERN a platform that is not yet
 // serving inference, which is the order §2.2 requires (a capability reaches APPROVED only after the
 // governance surface that approved it exists).
-export * from "./governance/index";
-export * from "./invocation/index";
-export * from "./safety/index";
-export * from "./prompts/index";
-export * from "./seams/index";
-export * from "./routes/mount";
+
 export {
-  type M32RouteServices,
-  type M32ReadDeps,
-  type M32ReadService,
-  type M32WriteActor,
-  M32_DEFAULT_SEARCH_WINDOW_DAYS,
-  M32_PAGE_SIZES,
-  buildDrizzleM32ReadService,
-  maskInvocationForActor,
-} from "./routes/index";
-export {
-  type M32AlertPayload,
-  type M32AlertType,
-  type AiAlertPort,
-  M32_ALERT_TYPES,
-  M32_SYSTEM_LOCKED_ALERT_TYPES,
-  emitAiAlert,
-  isAiAlertSuppressible,
-} from "./alerts";
-export { M32_OUTBOX_EVENTS } from "./events-by-m32";
-export {
-  type M32PermissionKey,
-  M32_CONTRIBUTED_PERMISSIONS,
-  M32_PERMISSION_KEY_LIST,
-  M32_READ_AUDITED_PERMISSION_KEYS,
-  M32_STEP_UP_PERMISSION_KEYS,
-} from "./permission-keys";
-export {
+  AI_COMPLIANCE_READER_ROLE_KEYS,
+  AI_SAFETY_OWNER_ROLE_KEYS,
   type AiPlatformAbacDeps,
   type AiPlatformAbacResolver,
   type M32RegisteredAbacPredicate,
-  AI_COMPLIANCE_READER_ROLE_KEYS,
-  AI_SAFETY_OWNER_ROLE_KEYS,
   M32_ABAC_PREDICATES,
   buildAiPlatformAbacPredicates,
   denyStubAiPlatformAbacResolver,
@@ -63,7 +31,25 @@ export {
   type AiPlatformAbacDrizzleDeps,
   buildDrizzleAiPlatformAbacResolver,
 } from "./abac-resolver-drizzle";
-export { M32_PLATFORM_JOB_ID, wireM32Tenancy } from "./wiring";
+export {
+  type AiAlertPort,
+  type M32AlertPayload,
+  type M32AlertType,
+  M32_ALERT_TYPES,
+  M32_SYSTEM_LOCKED_ALERT_TYPES,
+  emitAiAlert,
+  isAiAlertSuppressible,
+} from "./alerts";
+// F-236 (ADR-0048) — the live AI pipeline: deployment-configured backends (Ollama / Anthropic), their
+// health sweep, the per-tenant payload cipher, token budgets, PHI-minimisation rules, the real actor
+// resolver, the DocLens output projector and the filesystem prompt reader.
+export {
+  AiBackendConfigError,
+  type AiBackendDeploymentConfig,
+  aiBackendConfigFromEnv,
+  buildConfiguredModelBackends,
+} from "./backends/config";
+export { runAiBackendHealthSweep, startAiBackendHealthSweep } from "./backends/health-sweep";
 export {
   AI_INTAKE_CAPABILITY_PREFIX,
   AI_PROVENANCE_ERASE_ZERO,
@@ -79,23 +65,63 @@ export {
   eraseAiProvenance,
   registerAiProvenanceErasers,
 } from "./erasers/ai-provenance-eraser";
-// F-236 (ADR-0048) — the live AI pipeline: deployment-configured backends (Ollama / Anthropic), their
-// health sweep, the per-tenant payload cipher, token budgets, PHI-minimisation rules, the real actor
-// resolver, the DocLens output projector and the filesystem prompt reader.
+// GAP-161 - the same-tx outbox emitter the Drizzle stores publish the 21 `m32.*` events through.
+export { type M32EventName, M32_EVENT_NAMES } from "./event-names";
 export {
-  type AiBackendDeploymentConfig,
-  AiBackendConfigError,
-  aiBackendConfigFromEnv,
-  buildConfiguredModelBackends,
-} from "./backends/config";
-export { runAiBackendHealthSweep, startAiBackendHealthSweep } from "./backends/health-sweep";
-export { buildLiveAiInvocationPipeline } from "./live-pipeline";
-export { createAiPayloadCipher, type AiPayloadKeyProvider } from "./invocation/payload-cipher";
-export { createOrganizationSettingsAiTokenBudgetResolver } from "./invocation/token-budget-settings";
+  type M32EmitSpec,
+  type M32EventEmitter,
+  type M32OutboxPublisher,
+  capabilityIdentity,
+  createM32EventEmitter,
+} from "./events";
+export { M32_OUTBOX_EVENTS } from "./events-by-m32";
+export * from "./governance/index";
 export { createRuleBasedAiChartContextValidator } from "./invocation/chart-context-rules";
+export * from "./invocation/index";
+export { type AiPayloadKeyProvider, createAiPayloadCipher } from "./invocation/payload-cipher";
+export { createOrganizationSettingsAiTokenBudgetResolver } from "./invocation/token-budget-settings";
+// GAP-161 - the §4.8 `ai:token-ledger-rollup` cron (cap alerts).
+export {
+  M32_TOKEN_ROLLUP_QUEUE,
+  M32_TOKEN_ROLLUP_SCHEDULE,
+  buildSpendReader,
+  registerM32TokenRollupWorker,
+  runTokenLedgerRollup,
+  scheduleM32TokenRollupJob,
+  tokenCapAlertFor,
+} from "./jobs/token-ledger-rollup";
+// GAP-161 - the §4.8 `ai:hallucination-triage-followup` consumer + producer.
+export {
+  M32_TRIAGE_FOLLOWUP_QUEUE,
+  type TriageFollowUpDeps,
+  type TriageFollowUpJob,
+  buildTriageFollowUpQueue,
+  registerM32TriageFollowUpWorker,
+  runTriageFollowUp,
+} from "./jobs/triage-followup-worker";
+export { buildLiveAiInvocationPipeline } from "./live-pipeline";
+export {
+  type M32PermissionKey,
+  M32_CONTRIBUTED_PERMISSIONS,
+  M32_PERMISSION_KEY_LIST,
+  M32_READ_AUDITED_PERMISSION_KEYS,
+  M32_STEP_UP_PERMISSION_KEYS,
+} from "./permission-keys";
+export * from "./prompts/index";
+export { createFilesystemAiPromptArtifactReader } from "./prompts/store";
+export {
+  type M32ReadDeps,
+  type M32ReadService,
+  type M32RouteServices,
+  type M32WriteActor,
+  M32_DEFAULT_SEARCH_WINDOW_DAYS,
+  M32_PAGE_SIZES,
+  buildDrizzleM32ReadService,
+  maskInvocationForActor,
+} from "./routes/index";
+export * from "./routes/mount";
+export * from "./safety/index";
 export { createDrizzleAiSeamActorResolver } from "./seams/actor-resolver-drizzle";
-// ADR-0095 (M36 WP 6.5): the MessagingAiPort over the governed pipeline.
-export { createMessagingAiPort } from "./seams/messaging-ai";
 export {
   DOCLENS_CLASSIFY_RESPONSE_SCHEMA,
   DOCLENS_DOCUMENT_TYPES,
@@ -108,40 +134,12 @@ export {
   projectDocLensSudDetect,
   projectDocLensVisionVerify,
 } from "./seams/doclens-projector";
+export * from "./seams/index";
+// ADR-0095 (M36 WP 6.5): the MessagingAiPort over the governed pipeline.
+export { createMessagingAiPort } from "./seams/messaging-ai";
 export {
   composeDocLensExtractPrompt,
   composeDocLensPages,
   composeDocLensVisionFieldPrompt,
 } from "./seams/published";
-export { createFilesystemAiPromptArtifactReader } from "./prompts/store";
-
-// GAP-161 - the same-tx outbox emitter the Drizzle stores publish the 21 `m32.*` events through.
-export { M32_EVENT_NAMES, type M32EventName } from "./event-names";
-export {
-  type M32EmitSpec,
-  type M32EventEmitter,
-  type M32OutboxPublisher,
-  capabilityIdentity,
-  createM32EventEmitter,
-} from "./events";
-
-// GAP-161 - the §4.8 `ai:hallucination-triage-followup` consumer + producer.
-export {
-  M32_TRIAGE_FOLLOWUP_QUEUE,
-  type TriageFollowUpDeps,
-  type TriageFollowUpJob,
-  buildTriageFollowUpQueue,
-  registerM32TriageFollowUpWorker,
-  runTriageFollowUp,
-} from "./jobs/triage-followup-worker";
-
-// GAP-161 - the §4.8 `ai:token-ledger-rollup` cron (cap alerts).
-export {
-  M32_TOKEN_ROLLUP_QUEUE,
-  M32_TOKEN_ROLLUP_SCHEDULE,
-  buildSpendReader,
-  registerM32TokenRollupWorker,
-  runTokenLedgerRollup,
-  scheduleM32TokenRollupJob,
-  tokenCapAlertFor,
-} from "./jobs/token-ledger-rollup";
+export { M32_PLATFORM_JOB_ID, wireM32Tenancy } from "./wiring";

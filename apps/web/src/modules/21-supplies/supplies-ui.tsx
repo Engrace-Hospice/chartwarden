@@ -7,8 +7,9 @@
 //
 // Zero raw hex — `t.*` / CSS-var tokens only, so `arch:design-tokens` stays green and the twilight dark
 // mode is automatic.
-import { Button, StatusPill, t } from "@chartwarden/ui";
+
 import type { StatusTone } from "@chartwarden/ui";
+import { Button, StatusPill, t } from "@chartwarden/ui";
 import type { CSSProperties, JSX, ReactNode } from "react";
 import {
   PAR_SEVERITY_GLYPH,
@@ -89,7 +90,11 @@ export function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: t.onSurfaceVariant }}>{label}</span>
@@ -142,7 +147,11 @@ export function LoadFailure({
   error,
   reloading,
   onReload,
-}: { error: LoadError; reloading: boolean; onReload: () => void }): JSX.Element {
+}: {
+  error: LoadError;
+  reloading: boolean;
+  onReload: () => void;
+}): JSX.Element {
   return (
     <div
       role="alert"
@@ -187,7 +196,11 @@ export function CheckboxField({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (v: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}): JSX.Element {
   return (
     <label
       style={{
@@ -265,7 +278,10 @@ export function Notice({
 export function SchedulePill({
   schedule,
   isControlled,
-}: { schedule: string | null | undefined; isControlled?: boolean }): JSX.Element | null {
+}: {
+  schedule: string | null | undefined;
+  isControlled?: boolean;
+}): JSX.Element | null {
   if (!schedule) {
     // A controlled line with NO schedule is a data fault the §3.1 CHECK pair forbids — surface it rather
     // than render a clean row, because a controlled line that looks unscheduled is the one nobody counts.

@@ -1,6 +1,7 @@
 // @chartwarden/medicaid-adapters — §4.6 MCO routing rule. PURE: read ctx only.
-import { fail, pass, skip } from "./types";
+
 import type { MedicaidRule } from "./types";
+import { fail, pass, skip } from "./types";
 
 /**
  * medicaid_mco_assignment_routes — if eligibility resolves to an MCO assignment, the channel resolved from

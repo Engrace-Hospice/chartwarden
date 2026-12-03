@@ -1,5 +1,6 @@
-import { Button, Glyph, NO_ANSWER, useApiClient, useAttemptKey } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { Button, Glyph, NO_ANSWER, useApiClient, useAttemptKey } from "@chartwarden/ui";
+import type { JSX } from "react";
 // M31 bereavement support — the family's memorial-service invitations (ADR-0109 D10, PR 3), with a reply form while replies are open.
 // M16 decides who is invited and when replies close (`rsvpOpen`); this section only shows the invitation and sends the family's answer.
 // No invitation (or a route this account may not use) shows nothing at all; a failure is said with a retry. A reply carries one
@@ -8,7 +9,6 @@ import type { ApiClient } from "@chartwarden/ui";
 // changed answer or guest count gets a new key. No answer is chosen for the family: a
 // reply sent without one is asked for it. The reply's answer never carries the join link, so a "yes" re-reads the invitations to show it.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { JSX } from "react";
 import { SectionError, SectionLoading } from "./bereavement-section";
 import { formatPortalInstant, readError } from "./portal-format";
 

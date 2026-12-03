@@ -62,12 +62,12 @@ import {
 } from "./claim-state-service";
 import type { DdeBeneficiaryPort } from "./dde-beneficiary";
 import { applyDdeNoticeAcceptance } from "./dde-notice-acceptance";
+import type { DdeProviderCapability } from "./dde-provider-capability";
 import {
   type QualifiedDdeOperations,
   ddeProviderCapability,
   ddeProviderCapabilityView,
 } from "./dde-provider-capability";
-import type { DdeProviderCapability } from "./dde-provider-capability";
 import {
   DDE_PROVIDER_CALL_TIMEOUT_MS,
   type PlannedOutcome,
@@ -253,11 +253,7 @@ function assertRealDate(field: string, value: string | undefined): void {
   ]);
 }
 
-function screenCodes(codes: {
-  dcn?: string;
-  rtpReasonCode?: string;
-  outcomeCode?: string;
-}): void {
+function screenCodes(codes: { dcn?: string; rtpReasonCode?: string; outcomeCode?: string }): void {
   const verdict = validateDdeCodes(codes);
   if (verdict.ok) return;
   throw new ValidationError("request validation failed", [

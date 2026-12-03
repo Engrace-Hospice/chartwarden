@@ -8,6 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/17-scheduling — Scheduling (M17 §5.1, Track B / ADR-0030; 2026-09-25 redesign,
 // mockup "Scheduling"). The org calendar: a Day / Week / Month / List view of the visits in range
 // (GET /visits from–to), a staff legend that filters the grid, the selected visit's details below it,
@@ -18,7 +19,6 @@ import {
 // they are not drawn; the notes live on the linked encounter. The server enforces every scope
 // (ADR-0030 — no authz on the frontend; an out-of-scope visit is simply absent).
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { PURPOSES, VISIT_TONE, purposeLabel, stateLabel } from "./scheduling-status";

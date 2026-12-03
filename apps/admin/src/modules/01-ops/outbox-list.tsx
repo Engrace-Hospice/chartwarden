@@ -11,6 +11,7 @@ import {
   useRequestGuard,
   useSelectionParam,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/01-ops — Outbox status (`/admin/ops/outbox`, WX-PR-020/OPS-004). The M1
 // operator recovery view over `outbox_event` (apps/backend/src/bootstrap/routes/ops-outbox.ts) —
 // read-only: the dispatcher already retries on its own backoff clock, so this is for diagnosing
@@ -19,7 +20,6 @@ import {
 // The redesign's list + right drawer: a row opens the event in the drawer, kept in `?event=<id>` so the filter
 // survives and an event can be linked to (the old detail route, `/admin/ops/outbox/:id`, redirects here).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { OutboxEventDrawer } from "./outbox-detail";
 import { type OutboxStatus, outboxStatusTone } from "./outbox-status";

@@ -911,7 +911,7 @@ describe("mounting", () => {
     for (const url of audited) {
       const route = find("GET", url);
       expect(route, url).toBeDefined();
-      expect((route?.config as { auditRead?: { list?: boolean } }).auditRead?.list).toBe(true);
+      expect((route!.config as { auditRead?: { list?: boolean } }).auditRead?.list).toBe(true);
     }
     expect(
       ((find("GET", "/api/v1/tenant/help-requests")?.config ?? {}) as { auditRead?: unknown })

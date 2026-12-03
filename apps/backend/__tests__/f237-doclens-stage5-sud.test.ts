@@ -516,7 +516,7 @@ describe("F-237 — images through the adapters", () => {
       },
       { contractRef: "z", verifiedAt: "2026-01-01", expiresAt: "2099-01-01" } as never,
     );
-    expect((calls[0]?.messages as unknown[])[0]).toEqual({
+    expect((calls[0]!.messages as unknown[])[0]).toEqual({
       role: "user",
       content: [
         { type: "image", source: { type: "base64", media_type: "image/png", data: IMG } },
@@ -673,7 +673,7 @@ describe("F-237 — the stage-5 seam through the REAL pipeline", () => {
     });
     expect(r).toMatchObject({ available: true, verdict: "pass", observedValue: "Penicillin" });
     expect(sent.map((s) => s.backend)).toEqual(["local-qwen2.5-vl-7b-instruct"]);
-    const messages = (sent[0]?.body as { messages: Array<Record<string, unknown>> }).messages;
+    const messages = (sent[0]!.body as { messages: Array<Record<string, unknown>> }).messages;
     expect(messages[0]).toEqual({ role: "system", content: "REVIEWED VISION PROMPT" });
     expect(messages[1]).toEqual({
       role: "user",

@@ -116,10 +116,10 @@ describe.skipIf(!DB_URL)("M37 lifecycle crons — LIVE Postgres (batch 11)", () 
     published.filter((p) => p.eventName === name && (org ? p.organizationId === org : true));
 
   const uuid = (n: number) => `99999999-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const FACILITY = (org: string) =>
+  const facilityOf = (org: string) =>
     org === ORG_A ? "77777777-7777-4777-8777-000000000001" : "77777777-7777-4777-8777-000000000002";
 
-  async function seedUnit(org: string, facility: string = FACILITY(org)): Promise<string> {
+  async function seedUnit(org: string, facility: string = facilityOf(org)): Promise<string> {
     return (
       await admin.query(
         "INSERT INTO inpatient_unit (organization_id,facility_id,display_name,bed_count) VALUES ($1,$2,'U',8) RETURNING id",

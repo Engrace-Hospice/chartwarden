@@ -1,8 +1,8 @@
 import { Button, Glyph, Modal, safeReturnTo } from "@chartwarden/ui";
+import type { JSX } from "react";
 // Optional passkey onboarding prompt. Mandatory MFA policy is enforced before the app shell; this
 // only suggests enrollment to an authenticated user who does not already have a passkey.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   dismissPasskeyPromptForLogin,

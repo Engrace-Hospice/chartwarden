@@ -68,7 +68,7 @@ case "$*" in
     if [ -n "\${STUB_SLEEP:-}" ]; then touch "$STUB_STATE/hanging"; sleep "$STUB_SLEEP"; fi
     exit "\${STUB_PROVISION_EXIT:-0}" ;;
   *"--force-recreate api worker web docling-worker"*) exit "\${STUB_UP_EXIT:-0}" ;;
-  *"volume ls"*) [ -z "\${STUB_MINIO_VOLUME:-}" ] || echo "\$STUB_MINIO_VOLUME" ;;
+  *"volume ls"*) [ -z "\${STUB_MINIO_VOLUME:-}" ] || echo "$STUB_MINIO_VOLUME" ;;
   *"up -d --no-deps"*"fluent-bit"*) exit "\${STUB_FLUENT_UP_EXIT:-0}" ;;
   *"ps -q fluent-bit"*) [ -n "\${STUB_FLUENT_NO_CONTAINER:-}" ] || echo cid-fluent ;;
   *"inspect"*)

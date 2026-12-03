@@ -17,18 +17,18 @@ import { registerShiftRoutes } from "./shifts.routes";
 import { registerTriageCallRoutes } from "./triage-calls.routes";
 import { registerVendorSessionRoutes } from "./vendor-sessions.routes";
 
-export { registerTriageCallRoutes, type TriageCallRouteDeps } from "./triage-calls.routes";
-export { registerEscalationRoutes, type EscalationRouteDeps } from "./escalations.routes";
-export { registerShiftRoutes, type ShiftRouteDeps } from "./shifts.routes";
-export { registerProtocolRoutes, type ProtocolRouteDeps } from "./protocols.routes";
-export { registerPortalTriageRoutes, type PortalRouteDeps } from "./portal.routes";
+export { type EscalationRouteDeps, registerEscalationRoutes } from "./escalations.routes";
+export { type PortalRouteDeps, registerPortalTriageRoutes } from "./portal.routes";
+export { type ProtocolRouteDeps, registerProtocolRoutes } from "./protocols.routes";
+export { type ShiftRouteDeps, registerShiftRoutes } from "./shifts.routes";
+export { type TriageCallRouteDeps, registerTriageCallRoutes } from "./triage-calls.routes";
+export { buildDrizzleVendorSessionBindReader } from "./vendor-session-reader-drizzle";
 export {
-  registerVendorSessionRoutes,
   type VendorBindingFacts,
   type VendorSessionBindReader,
   type VendorSessionRouteDeps,
+  registerVendorSessionRoutes,
 } from "./vendor-sessions.routes";
-export { buildDrizzleVendorSessionBindReader } from "./vendor-session-reader-drizzle";
 
 /** Mount every M19 §4.1 route plugin over the Drizzle-backed READ + WRITE services. */
 export function mountM19Routes(app: FastifyInstance, services: M19RouteServices): void {

@@ -6,7 +6,29 @@
 // `step_up_recent` predicate consumes, and the supporting ports + slice adapters. M2-T06
 // adds the `/api/v1/*` identity route inventory. M2-T07 (./seams) registers M2's published
 // cross-module seams (SessionContextResolver + AuditorSessionMinter, §4.7) into the M1 registry.
-export { type IdentitySeamDeps, registerIdentitySeams } from "./seams";
+
+export { createFuneralDisclosureRecorder } from "./audit/funeral-disclosure";
+export {
+  STEP_UP_AUDIT_EVENTS,
+  type StepUpSource,
+  auditStepUpCompleted,
+  auditStepUpFailed,
+  auditStepUpLockout,
+} from "./audit/step-up-audit";
+export {
+  type AuditorEnrolment,
+  type AuditorEnrolmentDeps,
+  type EnrolmentActor,
+  type EnrolmentResult,
+  type EnrolmentState,
+  createAuditorEnrolment,
+  enrolmentRefusalError,
+} from "./auditor-enrolment";
+export {
+  type AuditorLinkEmailTransport,
+  buildAuditorRedeemUrl,
+  createAuditorLinkEmailDelivery,
+} from "./auditor-link-delivery";
 export {
   consumeAuditorMagicLink,
   revokeAuditorMagicLinksForEngagement,
@@ -18,35 +40,23 @@ export {
   auditorRefusalError,
   redeemAuditorLink,
 } from "./auditor-redemption";
+export { type AuditorTerms, CURRENT_AUDITOR_TERMS, isCurrentTerms } from "./auditor-terms";
+// GAP-043 — the §3.7 per-membership NAMED APPROVAL AUTHORITY surface: the `ElevatedApprovalReader` seam
+// M27's §4.7 approver predicate reads, and the grant/revoke service its admin routes drive.
 export {
-  type AuditorEnrolment,
-  type AuditorEnrolmentDeps,
-  type EnrolmentActor,
-  type EnrolmentResult,
-  type EnrolmentState,
-  createAuditorEnrolment,
-  enrolmentRefusalError,
-} from "./auditor-enrolment";
-export { CURRENT_AUDITOR_TERMS, type AuditorTerms, isCurrentTerms } from "./auditor-terms";
-export {
-  type AuditorEnrolmentRouteDeps,
-  registerAuditorEnrolmentRoutes,
-} from "./routes/auditor-enrolment";
-export {
-  type AuditorLinkEmailTransport,
-  buildAuditorRedeemUrl,
-  createAuditorLinkEmailDelivery,
-} from "./auditor-link-delivery";
-export {
-  type AttemptLimiter,
-  type AuditorRedeemRouteDeps,
-  AuditorRedeemRequestSchema,
-  AuditorRedeemResponseSchema,
-  registerAuditorRedeemRoutes,
-} from "./routes/auditor-redeem";
+  COST_REPORT_APPROVAL_KIND,
+  ELEVATED_APPROVAL_KINDS,
+  type ElevatedApprovalGrantView,
+  type ElevatedApprovalKind,
+  type ElevatedApprovalService,
+  type ElevatedApprovalStore,
+  type SeedElevatedApproval,
+  createDrizzleElevatedApprovalStore,
+  createElevatedApprovalReader,
+  createElevatedApprovalService,
+  createInMemoryElevatedApprovalStore,
+} from "./elevated-approvals";
 export { M2_OUTBOX_EVENTS } from "./events-by-m2";
-export { createFuneralDisclosureRecorder } from "./audit/funeral-disclosure";
-export { type UnlockGuard, createUnlockGuard } from "./unlock-guard";
 // F-142 (#248) — M2's first outbox consumer: the §2.6/D7 M39 `m39.consent.revoked` → portal-session
 // termination cascade (`portal_access` only; see the file's own header for why `family_caregiver_access`
 // stays unbound). Exported for composition-root wiring + the live test.
@@ -55,21 +65,6 @@ export {
   M2_CONSENT_REVOKED_CONSUMER,
   buildM2ConsentRevokedConsumer,
 } from "./outbox-consumers/m39-consent-revoked";
-// GAP-043 — the §3.7 per-membership NAMED APPROVAL AUTHORITY surface: the `ElevatedApprovalReader` seam
-// M27's §4.7 approver predicate reads, and the grant/revoke service its admin routes drive.
-export {
-  type ElevatedApprovalGrantView,
-  type ElevatedApprovalKind,
-  type ElevatedApprovalService,
-  type ElevatedApprovalStore,
-  type SeedElevatedApproval,
-  COST_REPORT_APPROVAL_KIND,
-  ELEVATED_APPROVAL_KINDS,
-  createDrizzleElevatedApprovalStore,
-  createElevatedApprovalReader,
-  createElevatedApprovalService,
-  createInMemoryElevatedApprovalStore,
-} from "./elevated-approvals";
 export {
   type ResolvedStepUpPolicy,
   type SessionStepUpState,
@@ -82,12 +77,28 @@ export {
   tightenStepUpPolicy,
 } from "./policy/step-up-resolver";
 export {
-  STEP_UP_AUDIT_EVENTS,
-  type StepUpSource,
-  auditStepUpCompleted,
-  auditStepUpFailed,
-  auditStepUpLockout,
-} from "./audit/step-up-audit";
+  type AuditorEnrolmentRouteDeps,
+  registerAuditorEnrolmentRoutes,
+} from "./routes/auditor-enrolment";
+export {
+  type AttemptLimiter,
+  AuditorRedeemRequestSchema,
+  AuditorRedeemResponseSchema,
+  type AuditorRedeemRouteDeps,
+  registerAuditorRedeemRoutes,
+} from "./routes/auditor-redeem";
+export { registerSessionStepUpRoutes } from "./routes/session-step-up";
+export { type IdentitySeamDeps, registerIdentitySeams } from "./seams";
+// M2 §4.4 — the PRODUCTION step-up adapters + the mount. `registerSessionStepUpRoutes` existed with
+// slice adapters and exactly one caller (its own test), so `session.last_step_up_at` was written by
+// nothing in production and every step-up gate on the platform answered "not fresh" forever.
+export {
+  createContextSessionResolver,
+  createDbMfaEnrollmentReader,
+  createDbMfaVerifier,
+  createDbSessionStepUpWriter,
+  createDbStepUpSessionResolver,
+} from "./step-up-adapters-db";
 export {
   type AuthenticatedSession,
   type MfaEnrollmentReader,
@@ -105,18 +116,7 @@ export {
   createInMemorySessionStepUpWriter,
   createInMemoryStepUpChallengeStore,
 } from "./step-up-ports";
-export { registerSessionStepUpRoutes } from "./routes/session-step-up";
-
-// M2 §4.4 — the PRODUCTION step-up adapters + the mount. `registerSessionStepUpRoutes` existed with
-// slice adapters and exactly one caller (its own test), so `session.last_step_up_at` was written by
-// nothing in production and every step-up gate on the platform answered "not fresh" forever.
-export {
-  createContextSessionResolver,
-  createDbMfaEnrollmentReader,
-  createDbMfaVerifier,
-  createDbSessionStepUpWriter,
-  createDbStepUpSessionResolver,
-} from "./step-up-adapters-db";
+export { type UnlockGuard, createUnlockGuard } from "./unlock-guard";
 
 /**
  * Mount the step-up routes with the production adapters.
@@ -168,6 +168,7 @@ export type {
   DeviceAttestationVerdict,
   DeviceAttestationVerifier,
 } from "./device-attestation-ports";
+export { createDbDeviceAttestationStore } from "./device-attestation-store-db";
 export {
   DEVICE_ENROLLMENT_SECRET_ENV,
   attestationMacPayload,
@@ -175,7 +176,6 @@ export {
   orgEnrollmentKey,
   posturePolicyFailure,
 } from "./device-attestation-verifier";
-export { createDbDeviceAttestationStore } from "./device-attestation-store-db";
 export {
   type DeviceAttestationRouteDeps,
   registerDeviceAttestationRoutes,
@@ -227,6 +227,46 @@ export function createInMemoryDeviceAttestationChallengeStore(): _DeviceAttestat
   };
 }
 export {
+  M2_ABAC_PREDICATES,
+  USER_LIFECYCLE_PLATFORM_ROLE_KEYS,
+  registerM2AbacPredicates,
+  userLifecyclePlatformOpsPredicate,
+} from "./abac-predicates";
+export {
+  IDENTITY_AUDIT_EVENTS,
+  auditCollaboratorInvited,
+  auditCollaboratorSessionStarted,
+  auditInvitationRescinded,
+  auditMembershipAccepted,
+  auditMembershipRevoked,
+  auditMembershipStatusChanged,
+  auditUserDeactivated,
+  auditUserInvited,
+} from "./audit/identity-audit";
+export {
+  SESSION_LINK_AUDIT_EVENTS,
+  auditLinkRedeemed,
+  auditLinkRedemptionRefused,
+  auditPortalSessionEstablished,
+  auditPortalSessionRefused,
+} from "./audit/session-link-audit";
+export {
+  type DbCollaboratorLinkStoreDeps,
+  type LinkPatientSitePort,
+  createDbCollaboratorLinkStore,
+  hashLinkToken,
+  mintLinkToken,
+  organizationOfLinkToken,
+} from "./collaborator-link-store-db";
+export {
+  type CredentialLifecycleStore,
+  type ProvisioningRoleResolver,
+  type UserProvisioningService,
+  createDbCredentialLifecycleStore,
+  createUserProvisioningService,
+  generateTemporaryPassword,
+} from "./credential-lifecycle";
+export {
   type LoginMfaCompletedContext,
   type LoginMfaCompletedDeps,
   onLoginMfaCompleted,
@@ -244,70 +284,27 @@ export {
   type InvitationListItem,
   type InvitationStore,
   LinkError,
-  type MintedInvitation,
   type MembershipRecord,
   type MembershipRepository,
   type MembershipStatus,
   type MembershipView,
+  type MintedInvitation,
   type OrgBinding,
+  type ProposedRoleGuard,
   type SessionWriter,
   type UserDirectory,
+  type UserIdentityReader,
   createContextActorResolver,
   createFixedActorResolver,
   createInMemoryCollaboratorLinkStore,
   createInMemoryInvitationStore,
-  createOrgScopedAuditExecutor,
   createInMemoryMembershipRepository,
   createInMemorySessionWriter,
   createInMemoryUserDirectory,
   createInMemoryUserIdentityReader,
-  type ProposedRoleGuard,
-  type UserIdentityReader,
+  createOrgScopedAuditExecutor,
 } from "./identity-ports";
-export {
-  IDENTITY_AUDIT_EVENTS,
-  auditCollaboratorInvited,
-  auditCollaboratorSessionStarted,
-  auditInvitationRescinded,
-  auditMembershipAccepted,
-  auditMembershipRevoked,
-  auditMembershipStatusChanged,
-  auditUserDeactivated,
-  auditUserInvited,
-} from "./audit/identity-audit";
-export { registerIdentityRoutes } from "./routes/identity-routes";
-export {
-  createDbCredentialLifecycleStore,
-  createUserProvisioningService,
-  generateTemporaryPassword,
-  type CredentialLifecycleStore,
-  type ProvisioningRoleResolver,
-  type UserProvisioningService,
-} from "./credential-lifecycle";
-export { registerCredentialRoutes, type CredentialRouteDeps } from "./routes/credential-routes";
-export { registerLinkRoutes } from "./routes/link-routes";
-export {
-  type DbCollaboratorLinkStoreDeps,
-  type LinkPatientSitePort,
-  createDbCollaboratorLinkStore,
-  hashLinkToken,
-  mintLinkToken,
-  organizationOfLinkToken,
-} from "./collaborator-link-store-db";
 export { createLinkDelivery } from "./link-delivery";
-export {
-  type PortalSignInAccountRow,
-  type PortalSignInStore,
-  createPortalSignInStore,
-} from "./portal-sign-in-store";
-export {
-  SESSION_LINK_AUDIT_EVENTS,
-  auditLinkRedeemed,
-  auditLinkRedemptionRefused,
-  auditPortalSessionEstablished,
-  auditPortalSessionRefused,
-} from "./audit/session-link-audit";
-export { createDbMembershipRepository } from "./membership-repository";
 // Org-explicit BATCHED staff display read (name only), injected into other modules' route layers as a port at the
 // composition root (e.g. M14's finalized-minutes "Finalized by") — consumers import no identity code/schema.
 export {
@@ -316,6 +313,7 @@ export {
   membershipDisplayForOrg,
   toMembershipDisplayLabel,
 } from "./membership-display-for-org";
+export { createDbMembershipRepository } from "./membership-repository";
 // §11 D19 (#205 hard half) — the real org activate/suspend/close capability + its one ABAC predicate.
 export {
   type OrganizationActivationGuard,
@@ -329,11 +327,13 @@ export {
   createDrizzleOrganizationStatusReader,
 } from "./organization-lifecycle";
 export {
-  M2_ABAC_PREDICATES,
-  USER_LIFECYCLE_PLATFORM_ROLE_KEYS,
-  registerM2AbacPredicates,
-  userLifecyclePlatformOpsPredicate,
-} from "./abac-predicates";
+  type PortalSignInAccountRow,
+  type PortalSignInStore,
+  createPortalSignInStore,
+} from "./portal-sign-in-store";
+export { type CredentialRouteDeps, registerCredentialRoutes } from "./routes/credential-routes";
+export { registerIdentityRoutes } from "./routes/identity-routes";
+export { registerLinkRoutes } from "./routes/link-routes";
 export { registerOrganizationLifecycleRoutes } from "./routes/organization-lifecycle-routes";
 export {
   type PlatformUserRouteDeps,
@@ -694,19 +694,13 @@ export {
   createInMemoryIdentityEraserStore,
   registerIdentityErasers,
 } from "./erasers/identity-eraser";
-
-export { createValkeyStepUpChallengeStore } from "./step-up-challenge-valkey";
+export { type OrgDataWritten, createOrgDataWriteScope } from "./org-data-write-scope";
 
 export { createPortalInviteeUserPort } from "./portal-invitee-user";
-
-// GAP-115 — the org-admin surface's published types (the cipher port the composition root binds).
-export type { OrgDataWriteScope, TaxIdCipherPort } from "./routes/org-admin-routes";
-export { type OrgDataWritten, createOrgDataWriteScope } from "./org-data-write-scope";
-export { createTaxIdCipher } from "./tax-id-cipher";
-export type { TaxIdCipher, TaxIdKeyProvider } from "./tax-id-cipher";
-export { validateOverrideInput } from "./step-up-override-admin";
 // ADR-0049 Phase 4 — the unauthenticated tenant-discovery routes + their database lookups (migration 1148).
 export { createDbPublicTenantLookups, createUserMayUseTenantHost } from "./public-tenant-db";
+// GAP-115 — the org-admin surface's published types (the cipher port the composition root binds).
+export type { OrgDataWriteScope, TaxIdCipherPort } from "./routes/org-admin-routes";
 export {
   FindMyOrganizationRequestSchema,
   FindMyOrganizationResponseSchema,
@@ -714,3 +708,7 @@ export {
   type PublicTenantRouteDeps,
   registerPublicTenantRoutes,
 } from "./routes/public-tenant-routes";
+export { createValkeyStepUpChallengeStore } from "./step-up-challenge-valkey";
+export { validateOverrideInput } from "./step-up-override-admin";
+export type { TaxIdCipher, TaxIdKeyProvider } from "./tax-id-cipher";
+export { createTaxIdCipher } from "./tax-id-cipher";

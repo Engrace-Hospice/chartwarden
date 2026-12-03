@@ -4,8 +4,8 @@
 // adapter is not wired into that record and yields only a Part A active/inactive answer (no hospice section), so the
 // card says so rather than implying it. Nothing is invented. A failed or forbidden read says so; it never blocks the DDE work.
 import { InlineAlert, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import type { HetsHospicePeriodsView } from "../06-admission/hets-model";
 import { fmtDateTime } from "./dde-queue-model";
 

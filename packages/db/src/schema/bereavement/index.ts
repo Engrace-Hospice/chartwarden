@@ -33,22 +33,22 @@
 // Enums + the eight unpartitioned tables land in migration 0100; the partitioned contact log in 0101; RLS,
 // grants, the M4 write-audit triggers (D11 denylists) and the risk-score immutability trigger in 0102.
 
-export * from "./bereavement-plans"; // bereavement_plan
 export * from "./bereaved-contacts"; // bereaved_contact
-export * from "./bereavement-risk-scores"; // bereavement_risk_score
-export * from "./bereavement-outreach"; // bereavement_outreach
-export * from "./bereavement-contact-log"; // bereavement_contact_log (PARTITIONED, monthly by contact_at)
 export * from "./bereavement-anniversary-reminders"; // bereavement_anniversary_reminder
-export * from "./bereavement-plan-closures"; // bereavement_plan_closure
-export * from "./bereavement-opt-outs"; // bereavement_opt_out
-export * from "./tenant-external-source-gate-overrides"; // tenant_bereavement_external_source_gate_override
-export * from "./bereavement-idg-risk-flags"; // bereavement_idg_risk_flag
-export * from "./bereavement-cop-opt-out-credits"; // bereavement_cop_opt_out_credit (F-206, #248)
 export * from "./bereavement-assessment-tasks"; // bereavement_assessment_task (ADR-0109 D3, migration 1342)
-export * from "./bereavement-risk-assessment-drafts"; // bereavement_risk_assessment_draft (ADR-0109 D5, migration 1343)
-export * from "./bereavement-physician-letters"; // bereavement_physician_letter (ADR-0109 D6, migration 1345)
-export * from "./bereavement-mailings"; // bereavement_mailing_config / _run / _item (ADR-0109 D10, migration 1374)
-export * from "./bereavement-support-groups"; // bereavement_support_group / _session / _enrollment / _attendance (ADR-0109 D10, migration 1390)
-export * from "./bereavement-memorials"; // bereavement_memorial_service / _invitation (ADR-0109 D10, migration 1391)
+export * from "./bereavement-contact-log"; // bereavement_contact_log (PARTITIONED, monthly by contact_at)
+export * from "./bereavement-cop-opt-out-credits"; // bereavement_cop_opt_out_credit (F-206, #248)
+export * from "./bereavement-idg-risk-flags"; // bereavement_idg_risk_flag
 export * from "./bereavement-library"; // bereavement_library_item (ADR-0109 D10, migration 1393)
 export * from "./bereavement-mailing-file-purge-requests"; // bereavement_mailing_file_purge_request (CW-BR-10 follow-up, migration 1593)
+export * from "./bereavement-mailings"; // bereavement_mailing_config / _run / _item (ADR-0109 D10, migration 1374)
+export * from "./bereavement-memorials"; // bereavement_memorial_service / _invitation (ADR-0109 D10, migration 1391)
+export * from "./bereavement-opt-outs"; // bereavement_opt_out
+export * from "./bereavement-outreach"; // bereavement_outreach
+export * from "./bereavement-physician-letters"; // bereavement_physician_letter (ADR-0109 D6, migration 1345)
+export * from "./bereavement-plan-closures"; // bereavement_plan_closure
+export * from "./bereavement-plans"; // bereavement_plan
+export * from "./bereavement-risk-assessment-drafts"; // bereavement_risk_assessment_draft (ADR-0109 D5, migration 1343)
+export * from "./bereavement-risk-scores"; // bereavement_risk_score
+export * from "./bereavement-support-groups"; // bereavement_support_group / _session / _enrollment / _attendance (ADR-0109 D10, migration 1390)
+export * from "./tenant-external-source-gate-overrides"; // tenant_bereavement_external_source_gate_override

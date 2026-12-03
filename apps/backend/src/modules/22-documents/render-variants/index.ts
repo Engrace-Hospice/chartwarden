@@ -8,74 +8,73 @@
 // into the composition root, not forward-declared. M22 deps stay [1, 5] regardless — every source-module
 // event is read as a STRING literal + every cross-module seam is reached OPAQUELY via getSeam, so this
 // directory adds no producer import and no dependency-cruiser edge.
+
 export {
-  // §7.16 SUD-redacted placeholder
-  SUD_REDACTED_PLACEHOLDER,
-  SUD_REDACTION_BANNER,
-  SUD_RETENTION_CLASS,
-  redactSudValue,
-  // §7.12 / §7.13 / §7.15 render variants
-  planEvvVerificationRender,
-  planEncounterRender,
-  planLabResultsRender,
-  type RenderVariantResult,
-  type EvvVerificationPayload,
-  type EncounterRenderPayload,
-  type LabResultValue,
-  type LabResultsRenderPayload,
-} from "./render-variants";
-export {
-  // §7.5 W5 Statement of Disagreement
-  SOD_AMENDMENT_TAG,
-  StatementOfDisagreementError,
-  planStatementOfDisagreement,
-  type AmendmentDeniedPayload,
-  type SodAttachmentPlan,
-  type SodRenderContent,
-} from "./statement-of-disagreement";
-export {
-  // §7.15 / §7.16 lab back-ref consumer (pure decider) + the M29 DTO → render-payload mapping (F-171)
-  M22_LAB_RESULTS_CONSUMER,
-  M22_LAB_RESULTS_EVENT,
-  buildLabResultsRenderPayload,
-  decideLabBackref,
-  type LabBackrefAction,
-  type LabBackrefFacts,
-  type LabObservationSeamDtoPort,
-  type LabObservationSeamValuePort,
-  type LabResultsRequestPayload,
-} from "./lab-backref-consumer";
-export {
+  type LabBackrefBinding,
+  type LabBackrefConsumerDeps,
+  type LabBackrefRenderedEmit,
+  type LabObservationReaderPort,
   // §7.15 lab back-ref LIVE binding (F-171) — M29's real `LabObservationReader.getByObservationId` seam
   LabObservationUnresolvedError,
   M22_LAB_RESULTS_BINDING,
   M22_LAB_RESULTS_BINDING_DEFERRED,
   buildM22LabBackrefConsumer,
   resolveLabResultsPayload,
-  type LabBackrefBinding,
-  type LabBackrefConsumerDeps,
-  type LabBackrefRenderedEmit,
-  type LabObservationReaderPort,
 } from "./lab-backref-bindings";
 export {
-  // F-171 (#248) — patient medication-list render variant (pure)
-  planMedicationListRender,
-  type PatientMedicationListEntry,
-  type PatientMedicationListRenderPayload,
-} from "./render-variants";
+  type LabBackrefAction,
+  type LabBackrefFacts,
+  type LabObservationSeamDtoPort,
+  type LabObservationSeamValuePort,
+  type LabResultsRequestPayload,
+  // §7.15 / §7.16 lab back-ref consumer (pure decider) + the M29 DTO → render-payload mapping (F-171)
+  M22_LAB_RESULTS_CONSUMER,
+  M22_LAB_RESULTS_EVENT,
+  buildLabResultsRenderPayload,
+  decideLabBackref,
+} from "./lab-backref-consumer";
+export {
+  // F-171 (#248) — the LIVE medication-list render binding
+  MalformedMedicationListRequestError,
+  type MedicationListConsumerDeps,
+  buildM22MedicationListConsumer,
+  resolveActiveMedicationsForPatient,
+} from "./medication-list-bindings";
 export {
   // F-171 (#248) — the medication-list render pipeline (pure decider)
   M22_MEDICATION_LIST_CONSUMER,
   M22_MEDICATION_LIST_EVENT,
-  decideMedicationListRender,
   type MedicationListAction,
   type MedicationListChangedPayload,
   type MedicationListFacts,
+  decideMedicationListRender,
 } from "./medication-list-consumer";
 export {
-  // F-171 (#248) — the LIVE medication-list render binding
-  MalformedMedicationListRequestError,
-  buildM22MedicationListConsumer,
-  resolveActiveMedicationsForPatient,
-  type MedicationListConsumerDeps,
-} from "./medication-list-bindings";
+  type EncounterRenderPayload,
+  type EvvVerificationPayload,
+  type LabResultValue,
+  type LabResultsRenderPayload,
+  type PatientMedicationListEntry,
+  type PatientMedicationListRenderPayload,
+  type RenderVariantResult,
+  // §7.16 SUD-redacted placeholder
+  SUD_REDACTED_PLACEHOLDER,
+  SUD_REDACTION_BANNER,
+  SUD_RETENTION_CLASS,
+  planEncounterRender,
+  // §7.12 / §7.13 / §7.15 render variants
+  planEvvVerificationRender,
+  planLabResultsRender,
+  // F-171 (#248) — patient medication-list render variant (pure)
+  planMedicationListRender,
+  redactSudValue,
+} from "./render-variants";
+export {
+  type AmendmentDeniedPayload,
+  // §7.5 W5 Statement of Disagreement
+  SOD_AMENDMENT_TAG,
+  type SodAttachmentPlan,
+  type SodRenderContent,
+  StatementOfDisagreementError,
+  planStatementOfDisagreement,
+} from "./statement-of-disagreement";

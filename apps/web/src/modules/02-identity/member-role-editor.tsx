@@ -5,6 +5,7 @@ import {
   isStepUpRequired,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/02-identity — Per-member role editor (TASK-030).
 // Embedded inline (expandable row) in Staff Management. Grant/revoke a role on ONE membership over the
 // M3 role-assignment routes (GET/POST /memberships/:id/roles, DELETE /memberships/:id/roles/:rid, GET
@@ -13,7 +14,6 @@ import {
 // today is always this manual step. The server remains authoritative: `role.assign` gates both routes,
 // and M3's anti-escalation check refuses granting a permission the acting admin doesn't itself hold.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 interface RoleOption {
   roleId: string;

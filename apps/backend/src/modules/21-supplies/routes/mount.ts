@@ -14,10 +14,10 @@ import type { M21RouteServices } from "./index";
 import { registerSupplyOperationsRoutes } from "./operations.routes";
 import { registerSupplyRequestRoutes } from "./supply-requests.routes";
 
-export { registerSupplyRequestRoutes, type SupplyRequestRouteDeps } from "./supply-requests.routes";
-export { registerSupplyCatalogRoutes, type CatalogRouteDeps } from "./catalog.routes";
-export { registerComfortKitRoutes, type ComfortKitRouteDeps } from "./comfort-kits.routes";
-export { registerSupplyOperationsRoutes, type OperationsRouteDeps } from "./operations.routes";
+export { type CatalogRouteDeps, registerSupplyCatalogRoutes } from "./catalog.routes";
+export { type ComfortKitRouteDeps, registerComfortKitRoutes } from "./comfort-kits.routes";
+export { type OperationsRouteDeps, registerSupplyOperationsRoutes } from "./operations.routes";
+export { type SupplyRequestRouteDeps, registerSupplyRequestRoutes } from "./supply-requests.routes";
 
 /** Mount every M21 §4.1 route plugin over the Drizzle-backed (or in-memory) read + write services. */
 export function mountM21Routes(app: FastifyInstance, services: M21RouteServices): void {

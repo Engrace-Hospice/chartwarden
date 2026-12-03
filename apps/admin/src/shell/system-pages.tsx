@@ -6,8 +6,7 @@ import { Button, CenteredStatusLayout, Glyph, useCorrelationId } from "@chartwar
 // PHI-free, always a forward action. Registered chromeless — `*` is the global not-found catch-all,
 // so a bad URL never falls through to React Router's raw default error UI. The forward action is the kit
 // Button (the console's new-style chrome), not a bare link.
-import type { JSX } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 
 function GoHome(): JSX.Element {

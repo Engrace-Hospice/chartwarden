@@ -4,8 +4,8 @@
 // link exists here: the fixed notices say a message never changes a medication.
 import { MEDICATION_QUESTION_TEXT_MAX } from "@chartwarden/types";
 import { Button, Modal, useApiClient } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ClinicalLinkCandidate } from "./clinical-link-kinds";
 import {

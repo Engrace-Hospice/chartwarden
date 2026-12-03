@@ -35,8 +35,8 @@ import {
   newVerificationCode,
 } from "../external-share/external-share-secrets";
 import type { HintOutboxPort } from "../message-hint-events";
-import { type MessageBodyCipher, insertEncryptedMessage } from "../messaging-write-core";
 import type { Tx } from "../messaging-write-core";
+import { type MessageBodyCipher, insertEncryptedMessage } from "../messaging-write-core";
 import { decodeStoredBody } from "../rich-body-codec";
 import { type FamilyFlagReader, UUID_RE, invalid, validateMessageText } from "./family-common";
 import { publishFamilyEvent } from "./family-events";

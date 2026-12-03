@@ -6,6 +6,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — the §2.7 refill decision (#91).
 //
 // The Refill Inbox and its detail are a QUEUE and a DETAIL for a decision neither of them could make.
@@ -18,7 +19,6 @@ import {
 // pre-check, because the cap that applies depends on the SOURCE ORDER's schedule and the server is
 // the one holding it.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { approveRefill, denyRefill } from "./medications-api";
 
 /** How the decision reaches the pharmacy. The server's own vocabulary. */

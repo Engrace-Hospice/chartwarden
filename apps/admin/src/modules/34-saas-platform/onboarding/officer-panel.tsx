@@ -11,8 +11,8 @@ import {
   useApiClient,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import type { PanelContext } from "./panel-types";
 import { PendingAttestationWarning } from "./pending-attestation-warning";
 import { RecordSaveDialog } from "./record-save-dialog";

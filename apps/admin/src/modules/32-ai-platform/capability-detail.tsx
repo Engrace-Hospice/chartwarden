@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   Modal,
@@ -10,7 +11,7 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.2 capability detail
 // (`/admin/ai-platform/capabilities/:capabilityId`, `ai.capability.read`). Six tabs: Overview,
 // Lifecycle, Calibration, Prompts, Invocations, Drift.
@@ -25,7 +26,6 @@ import type { operations } from "@chartwarden/ui";
 // therefore surfaces the fields and lets the server be the authority — a client-side checklist that
 // disagreed with it would either block a legal transition or promise an illegal one.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { InvocationSearch } from "./invocations";
 import { EDGE_APPROVAL_KIND, lifecycleTone, riskTierTone } from "./status";

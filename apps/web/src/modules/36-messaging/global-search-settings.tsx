@@ -12,8 +12,8 @@ import {
   isStepUpRequired,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 import "./global-search-settings.css";

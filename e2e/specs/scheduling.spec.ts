@@ -49,8 +49,9 @@
 // the constraint lives on a PARTITIONED table, so its name carries a partition suffix, and the registry
 // is exact-match by design ("a name is not a specification"). CI reseeds before the suite; locally,
 // re-run `bun run db:seed:scenario-field-ops` — or expect the 500 on a second pass.
-import { expect, test } from "@playwright/test";
+
 import type { Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 

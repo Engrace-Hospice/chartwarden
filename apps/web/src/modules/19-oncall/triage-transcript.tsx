@@ -16,8 +16,8 @@
 // screen that decrypted on mount would write an access row every time somebody mis-clicked a link, and an
 // audit trail of accidents is one nobody can read for intent.
 import { Button, EmptyState, PageHeader, Panel, useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { type TriageTranscriptView, errorMessage, getTranscript } from "./oncall-api";
 import { dateTime, shortId } from "./oncall-status";

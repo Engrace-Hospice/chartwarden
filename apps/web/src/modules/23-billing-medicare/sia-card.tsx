@@ -5,8 +5,9 @@
 // month's claim: a banner says Medicare adjusts that claim and there is nothing to submit here. Read-only; all figures come from
 // the server's newest `sia_calculation` revision (`pricing.sia`). Built from the shared kit (Card / InfoRows / DataTable /
 // StatusPill / InlineAlert), no inline-styled tables.
-import { Card, DataTable, InfoRows, InlineAlert, StatusPill } from "@chartwarden/ui";
+
 import type { DataTableColumn } from "@chartwarden/ui";
+import { Card, DataTable, InfoRows, InlineAlert, StatusPill } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { dollars } from "./billing-status";
@@ -76,7 +77,10 @@ const visitColumns = (patientId: string | undefined): readonly DataTableColumn<S
 function VisitTable({
   visits,
   patientId,
-}: { visits: readonly SiaVisit[]; patientId: string | undefined }): JSX.Element | null {
+}: {
+  visits: readonly SiaVisit[];
+  patientId: string | undefined;
+}): JSX.Element | null {
   if (visits.length === 0) return null;
   // The reason a visit did not count is the point of this table, so it wraps (see `.wx-sia-visits` in index.css) instead of
   // being ellipsised like a list-screen cell.
@@ -94,7 +98,9 @@ function VisitTable({
 
 function PriorClaimBanner({
   advisory,
-}: { advisory: NonNullable<SiaPricing["priorClaimAdvisory"]> }): JSX.Element {
+}: {
+  advisory: NonNullable<SiaPricing["priorClaimAdvisory"]>;
+}): JSX.Element {
   return (
     <InlineAlert tone="info">
       {PRIOR_CLAIM_NOTE} The prior month's days in the window ({span(advisory.from, advisory.to)})
@@ -109,7 +115,10 @@ function PriorClaimBanner({
 function UnitsBody({
   sia,
   patientId,
-}: { sia: SiaPricing; patientId: string | undefined }): JSX.Element {
+}: {
+  sia: SiaPricing;
+  patientId: string | undefined;
+}): JSX.Element {
   const { paidUnits, eligibleUnits, truncatedUnits, chcHourlyRateCents } = sia;
   const priced =
     paidUnits !== null &&
@@ -179,7 +188,10 @@ function LegacyBody({ sia }: { sia: SiaPricing }): JSX.Element {
 export function SiaCard({
   sia,
   patientId,
-}: { sia: SiaPricing | null; patientId?: string }): JSX.Element {
+}: {
+  sia: SiaPricing | null;
+  patientId?: string;
+}): JSX.Element {
   // The per-visit table (six columns, the reason text wraps) needs the whole pricing row: sharing it with the per-diem card
   // left the table wider than the card, so the Result and Why columns sat out of view behind a hidden horizontal scroll.
   const hasVisitTable = sia !== null && sia.basis === "units_v2" && sia.visits.length > 0;

@@ -465,19 +465,7 @@ describe.each([
   ],
 ] as const)(
   "%s: record the date the tenant filed outside ChartWarden",
-  (
-    _k,
-    id,
-    make,
-    table,
-    method,
-    earliest,
-    eventName,
-    idKey,
-    aggregateKind,
-    cancelMethod,
-    cancelArgs,
-  ) => {
+  (_k, id, make, table, method, earliest, eventName, idKey, aggregateKind, cancelMethod, cancelArgs) => {
     const record = (service: unknown, who: unknown, filedOn: string, noticeId: string = id) =>
       (service as Record<string, (a: never, i: string, b: { filedOn: string }) => Promise<Row>>)[
         method

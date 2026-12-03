@@ -6,6 +6,7 @@
 //
 // Every export is PURE. The stores, the §4.8 workers and the M36 alert publishes live in
 // `apps/backend/src/modules/32-ai-platform/safety`.
-export * from "./kill-switch";
-export * from "./hallucination-triage";
+
 export * from "./evaluation-run";
+export * from "./hallucination-triage";
+export * from "./kill-switch";

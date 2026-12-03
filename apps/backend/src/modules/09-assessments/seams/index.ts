@@ -11,14 +11,14 @@ import { getSeam, registerSeam } from "../../../bootstrap/index";
 import { createLatestAssessmentProvider, createScaleSeriesProvider } from "./providers";
 import { type AssessmentReaderStore, createInMemoryAssessmentReaderStore } from "./store";
 
+export { AssessmentSeamDataGapError, createDrizzleAssessmentReaderStore } from "./drizzle-store";
+export { createLatestAssessmentProvider, createScaleSeriesProvider } from "./providers";
 export {
   type AssessmentReaderSeed,
   type AssessmentReaderStore,
   type SeededSeriesPoint,
   createInMemoryAssessmentReaderStore,
 } from "./store";
-export { createLatestAssessmentProvider, createScaleSeriesProvider } from "./providers";
-export { AssessmentSeamDataGapError, createDrizzleAssessmentReaderStore } from "./drizzle-store";
 
 /** Deps for M9's owned-seam registration (slice defaults to the in-memory store). */
 export interface AssessmentSeamDeps {

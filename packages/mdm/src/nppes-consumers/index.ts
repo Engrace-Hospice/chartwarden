@@ -3,16 +3,16 @@
 // `provider_deactivated` events. M29 is Wave H, so the backend registration is a deny-stub
 // forward-seam; this logic is real + tested now, ready to wire when M29 lands.
 export {
-  decideProviderSynced,
-  decideProviderDeactivated,
-  handleProviderSynced,
-  handleProviderDeactivated,
-  type NppesCanonicalPhysician,
-  type NppesProviderSnapshot,
-  type M29ProviderSyncedPayload,
   type M29ProviderDeactivatedPayload,
-  type NppesProvenance,
-  type ProviderSyncedDecision,
-  type ProviderDeactivatedOutcome,
+  type M29ProviderSyncedPayload,
+  type NppesCanonicalPhysician,
   type NppesConsumerPorts,
+  type NppesProvenance,
+  type NppesProviderSnapshot,
+  type ProviderDeactivatedOutcome,
+  type ProviderSyncedDecision,
+  decideProviderDeactivated,
+  decideProviderSynced,
+  handleProviderDeactivated,
+  handleProviderSynced,
 } from "./apply";

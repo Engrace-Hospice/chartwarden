@@ -4,8 +4,8 @@
 // recipient rule plus `messaging.urgent.receive`; nothing here reads an order or prescribing permission.
 import { type MessagingRouteService, derivePatient } from "@chartwarden/messaging";
 import { URGENT_CLINICAL_FLAG_KEY, URGENT_RECEIVE_PERMISSION } from "@chartwarden/types";
-import { HANDOFF_RECIPIENT_PERMISSIONS, recipientEligible } from "../handoffs/handoff-eligibility";
 import type { EligibilityPorts } from "../handoffs/handoff-eligibility";
+import { HANDOFF_RECIPIENT_PERMISSIONS, recipientEligible } from "../handoffs/handoff-eligibility";
 import type { HintOutboxPort } from "../message-hint-events";
 import { cacheFlagRead } from "../presence/binding";
 import { SBAR_FLAG_KEY } from "../sbar/binding";

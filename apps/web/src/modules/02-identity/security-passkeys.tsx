@@ -10,12 +10,12 @@ import {
   WorkQueueLayout,
   safeReturnTo,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/02-identity — Passkey enrollment & management (M2 Auth, ADR-0034 follow-up).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "passkey enrollment". An authenticated user registers a
 // WebAuthn passkey (authClient.passkey.addPasskey) and lists/removes them. The WebAuthn ceremony is
 // browser-only (a real authenticator) — not CI-testable — so this is build-/e2e-verified.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { markPasskeyEnrolledDuringPage } from "../../shell/passkey-prompt-state";
 import { useSession } from "../../shell/session";

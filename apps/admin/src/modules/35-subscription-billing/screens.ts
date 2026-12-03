@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/admin/src/modules/35-subscription-billing — M35 §5.2 platform-ops screen registration (ADR-0030).
 // The ChartWarden-staff subscription-billing screens (the fourteen §5.2 screens plus price plans) contributed into the M34 admin shell. Each
 // `requiredPermission` is a REAL §4.7 M35 `billing_admin.*` key the matching /api/admin route gates on
@@ -6,7 +7,6 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // gates nav visibility. M34 owns the apps/admin shell; M35 owns this slice and registers into it at
 // composition (apps/admin/src/main.tsx), never importing the shell's internals — the frontend seam analogue.
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 // Route-level code splitting (#849): each screen is its own chunk; the shell wraps routes in <Suspense>.
 const Dunning = lazy(() => import("./dunning").then((m) => ({ default: m.Dunning })));

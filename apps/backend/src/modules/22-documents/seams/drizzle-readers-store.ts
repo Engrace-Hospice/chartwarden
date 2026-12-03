@@ -17,13 +17,13 @@
 // the second wall, never used to switch tenants.
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext, withOrgContextFromRequest } from "@chartwarden/tenancy";
-import { DegradedError } from "@chartwarden/types";
 import type {
   DocumentAggregateType,
   DocumentDigest,
   IntakeMetrics,
   ProvenanceRecord,
 } from "@chartwarden/types";
+import { DegradedError } from "@chartwarden/types";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { StaffMintAccessLogPort } from "../routes/signed-url-service";
 import type { OrgDocumentAccessPort } from "./org-document-access";

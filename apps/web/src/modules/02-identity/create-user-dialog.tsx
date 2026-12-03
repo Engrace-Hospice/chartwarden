@@ -1,6 +1,6 @@
 import { Button, Modal, ReverifyLink, useApiClient, useToast } from "@chartwarden/ui";
-import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clearStepUpDraft, stashStepUpDraft, takeStepUpDraft } from "../../shell/step-up-redirect";
 import type { LocationOption, ProvisionedUser, RoleOption } from "./user-management-api";
 import { provisionUser } from "./user-management-api";
@@ -447,7 +447,11 @@ function CheckChoice({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (checked: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}): JSX.Element {
   return (
     <label style={choiceStyle}>
       <input

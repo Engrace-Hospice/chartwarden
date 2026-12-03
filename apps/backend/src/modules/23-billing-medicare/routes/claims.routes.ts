@@ -71,8 +71,7 @@ import {
   targetClaimId,
   targetProviderFromBody,
 } from "./guards";
-import type { M23ReadRouteService } from "./read-service";
-import type { ClaimLineView } from "./read-service";
+import type { ClaimLineView, M23ReadRouteService } from "./read-service";
 import type {
   AssembledClaimLineInput,
   ClaimSubmissionRoutingBinding,

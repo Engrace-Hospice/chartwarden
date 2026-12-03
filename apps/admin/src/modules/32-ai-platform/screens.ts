@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/admin/src/modules/32-ai-platform — M32 §5.1 AI Safety Owner console registration (ADR-0030,
 // GAP-049). The eight platform-ops screens contributed into the M34 admin shell.
 //
@@ -15,7 +16,6 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // to a chunk that is over budget before this slice exists. Code-splitting the console keeps it out of the
 // initial payload entirely — an operator who never opens AI Platform never downloads it.
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 const CapabilitiesList = lazy(() =>
   import("./capabilities-list").then((m) => ({ default: m.CapabilitiesList })),

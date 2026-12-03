@@ -202,6 +202,6 @@ export type NewCommercialPayerPlan = typeof commercialPayerPlan.$inferInsert;
 export type CommercialPayerRoute = typeof commercialPayerRoute.$inferSelect;
 export type CommercialContractRate = typeof commercialContractRate.$inferSelect;
 
+export * from "./acknowledgment";
 export * from "./claims";
 export * from "./submission";
-export * from "./acknowledgment";

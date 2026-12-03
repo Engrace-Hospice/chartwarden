@@ -6,6 +6,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/14-idg — the §2.2/§2.7/D8/§7.8 write ceremonies that are not the decision
 // recorder (#91): attendance check-in, agenda add, action-item assignment, the meeting lifecycle
 // transitions, and the §7.8 minutes amendment request.
@@ -21,7 +22,6 @@ import {
 // `x-step-up` header this route used to trust), so this dialog cannot make a session fresh: it states
 // what is about to be committed, sends the request, and renders a 412 as the re-authentication prompt.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CareTeamStaffLookupField } from "../../shell/entity-lookups";
 import {
@@ -594,7 +594,7 @@ export function LifecycleModal({
 
         {action === "adjourn" ? (
           <>
-            <div className="wx-idg-finalize-summary" aria-label="Finalization summary">
+            <section className="wx-idg-finalize-summary" aria-label="Finalization summary">
               <div>
                 <span>Meeting</span>
                 <strong>
@@ -632,7 +632,7 @@ export function LifecycleModal({
                     : `${pending.packetCount} available`}
                 </strong>
               </div>
-            </div>
+            </section>
             <p style={meta}>
               Finalizing emits the open decisions, freezes the packets, updates each included
               patient's review date, and signs an immutable minutes snapshot. Historical attendance,

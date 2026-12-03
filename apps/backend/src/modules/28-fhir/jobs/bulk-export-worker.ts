@@ -1,4 +1,5 @@
 import type { DbClient } from "@chartwarden/db";
+import type { OperationOutcome } from "@chartwarden/fhir";
 // apps/backend/src/modules/28-fhir/jobs/bulk-export-worker.ts — the `fhir.bulk-export` worker (GAP-084, §4.8,
 // W-FHIR-04). Before this existed `POST /$export` inserted an `accepted` row that nothing ever picked up, and
 // the poll answered `output: []` forever.
@@ -33,7 +34,6 @@ import {
   computeBulkExportCompletion,
   planBulkExportArtifact,
 } from "@chartwarden/fhir";
-import type { OperationOutcome } from "@chartwarden/fhir";
 import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
 import { runWithRequestContext } from "@chartwarden/tenancy";
 import type { FhirBulkExportJobId, FhirClientId } from "@chartwarden/types";

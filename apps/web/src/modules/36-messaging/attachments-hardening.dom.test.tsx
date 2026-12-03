@@ -112,16 +112,18 @@ describe("WP 1.5 recheck after a refused send", () => {
   it("keeps polling a scanning file through a 403 instead of failing it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorizedWith(ATTACHMENT_ID)
           : path === STORE_PATHS.complete
             ? completed("scanning")
-            : undefined,
-      GET: (path) =>
-        path === STORE_PATHS.status
+            : undefined;
+      },
+      GET(path) {
+        return path === STORE_PATHS.status
           ? { data: undefined, error: { error: {} }, response: { status: 403 } }
-          : undefined,
+          : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(inList().getByText("Scanning…")).toBeTruthy());
@@ -135,12 +137,13 @@ describe("WP 1.5 recheck after a refused send", () => {
 describe("WP 1.5 chip live region", () => {
   it("announces only the changed chip, not the whole list", async () => {
     const { view } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorizedWith(ATTACHMENT_ID)
           : path === STORE_PATHS.complete
             ? completed("available")
-            : undefined,
+            : undefined;
+      },
     });
     const region = view.container.querySelector("output.sr-only");
     expect(region?.getAttribute("aria-atomic")).toBe("false");
@@ -221,12 +224,13 @@ describe("WP 1.5 upload queue", () => {
 describe("WP 1.5 thread identity changes", () => {
   it("keeps the draft and chips when the anchor message changes, and re-reads around it", async () => {
     const { api, view, tree } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorizedWith(ATTACHMENT_ID)
           : path === STORE_PATHS.complete
             ? completed("scanning")
-            : undefined,
+            : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(inList().getByText("Scanning…")).toBeTruthy());
@@ -274,8 +278,8 @@ describe("WP 1.5 thread identity changes", () => {
   it("still delivers an in-flight send's reply after the anchor changes mid-send", async () => {
     let reply!: () => void;
     const { view, tree } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.messages
+      POST(path) {
+        return path === STORE_PATHS.messages
           ? new Promise((resolve) => {
               reply = () =>
                 resolve({
@@ -288,7 +292,8 @@ describe("WP 1.5 thread identity changes", () => {
                   response: { status: 200 },
                 });
             })
-          : undefined,
+          : undefined;
+      },
     });
     await screen.findByTestId("attachment-input");
     setDraft("hello there");
@@ -307,7 +312,9 @@ describe("WP 1.5 thread identity changes", () => {
 
   it("drops uploads and aborts their requests when the channel becomes archived", async () => {
     const { api, view, tree } = mountThread({
-      POST: (path) => (path === STORE_PATHS.uploads ? new Promise(() => {}) : undefined),
+      POST(path) {
+        return path === STORE_PATHS.uploads ? new Promise(() => {}) : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(calls(api, STORE_PATHS.uploads)).toHaveLength(1));

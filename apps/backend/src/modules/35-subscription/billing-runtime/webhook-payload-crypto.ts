@@ -11,8 +11,8 @@ import {
   parseWebhookPayloadKey as parseSharedKey,
 } from "@chartwarden/shared";
 
-export { WebhookPayloadKeyError };
 export type { WebhookPayloadCipher };
+export { WebhookPayloadKeyError };
 
 /** Parse a base64 32-byte key, or throw (a wrong-length key must never silently weaken the cipher). */
 export function parseWebhookPayloadKey(base64Key: string): Buffer {

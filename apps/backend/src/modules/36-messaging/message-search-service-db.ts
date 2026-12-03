@@ -1,4 +1,5 @@
 import { type DbClient, schema } from "@chartwarden/db";
+import type { MessageBodyKind } from "@chartwarden/messaging";
 import {
   type MessageSearchInput,
   type MessageSearchResult,
@@ -10,7 +11,6 @@ import {
   normalizeSearchText,
   searchPageSize,
 } from "@chartwarden/messaging";
-import type { MessageBodyKind } from "@chartwarden/messaging";
 // apps/backend/src/modules/36-messaging/message-search-service-db.ts - WP 2.7a in-conversation search over Drizzle.
 //
 // DESIGN (02 section 6, option A): bodies are sealed under the tenant DEK, so there is no index. A request walks ONE

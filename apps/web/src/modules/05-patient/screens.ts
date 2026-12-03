@@ -1,7 +1,8 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/05-patient — M5 screen registration (Track A, ADR-0030).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const GlobalSearchResults = lazy(() =>
   import("./global-search").then((m) => ({ default: m.GlobalSearchResults })),
 );

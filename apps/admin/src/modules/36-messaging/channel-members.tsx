@@ -9,12 +9,12 @@ import {
   useApiClient,
   useRestoreFocus,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/admin/src/modules/36-messaging — Channel members (`/admin/messaging/channels/:id/members`, M36 spec §4.1).
 // List, add (POST) and remove (DELETE) members of one channel, with role + source shown per row. The server is the
 // authority on who may manage members (`messaging.manage_members` plus channel-scoped authority); a 403 on the list
 // or on a write is shown as no-access, never hidden.
 import { useCallback, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useParams } from "react-router-dom";
 import {
   type ChannelMember,

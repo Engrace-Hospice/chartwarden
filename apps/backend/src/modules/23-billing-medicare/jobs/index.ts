@@ -7,16 +7,56 @@
 // construction + processor logic (`m23-jobs.ts`). The composition root imports `registerM23DomainWorkers` /
 // `registerM23LaunchWorkers` / `registerM23CronWorkers` / `scheduleM23Jobs` / `buildM23WorkerDeps` from here at
 // boot. Nothing runs at import.
+
 export {
-  M23_CRON_QUEUES,
-  type M23CronQueueName,
-  M23_IDEMPOTENCY_KEYS,
-  M23_JOB_SCHEDULES,
-  type M23QueueName,
-  type M23QueueParam,
-  M23_QUEUE_PARAMS,
-  M23_QUEUES,
-} from "./queues";
+  buildClaimPayerRouteStatus,
+  buildClearinghouseContextPort,
+  claimAccountReferenceFor,
+} from "./clearinghouse-context";
+export type { ClearinghouseContextPort, M23TransportDeps } from "./clearinghouse-submission";
+export { buildDirectMacGateway, buildSubmissionControlNumberReader } from "./direct-mac-gateway";
+export type {
+  DirectMacGatewayOperationState,
+  DirectMacGatewayReceiptStage,
+  DirectMacGatewayReceiptV1,
+  DirectMacNoticeAcknowledgmentProvenanceV1,
+  DirectMacNoticeGatewayCapabilitiesV1,
+  DirectMacNoticeGatewayCapabilityClass,
+  DirectMacNoticeGatewayConformanceAttestation,
+  DirectMacNoticeGatewayErrorCode,
+  DirectMacNoticeGatewayHttpPort,
+  DirectMacNoticeGatewayLookupV1,
+  DirectMacNoticeGatewayReadiness,
+  DirectMacNoticeGatewayRequestV1,
+  DirectMacNoticeGatewayResponseV1,
+  DirectMacNoticeReadinessEvidence,
+  QualifiedDirectMacNoticeGateway,
+  VersionedDirectMacNoticeGatewayClient,
+} from "./direct-mac-notice-gateway-contract";
+export {
+  DIRECT_MAC_NOTICE_GATEWAY_CONFORMANCE_SUITE,
+  DIRECT_MAC_NOTICE_GATEWAY_CONTRACT_VERSION,
+  DIRECT_MAC_NOTICE_GATEWAY_PATHS,
+  DirectMacNoticeGatewayError,
+  buildDirectMacNoticeGatewayRequest,
+  buildQualifiedDirectMacNoticeDispatchAdapter,
+  classifyDirectMacNoticeGatewayCapability,
+  createVersionedDirectMacNoticeGatewayClient,
+  directMacNoticeGatewayReadiness,
+  parseDirectMacNoticeAcknowledgmentProvenance,
+  parseDirectMacNoticeGatewayCapabilities,
+  parseDirectMacNoticeGatewayResponse,
+  qualifyDirectMacNoticeGateway,
+} from "./direct-mac-notice-gateway-contract";
+export {
+  ELIGIBILITY_FRESHNESS_DAYS,
+  type HetsEligibilityPortDeps,
+  type HetsProviderPort,
+  type M23HetsConfig,
+  buildHetsEligibilityPort,
+  createM23HetsTransport,
+  m23HetsConfigFromEnv,
+} from "./hets-eligibility";
 export {
   migrateLegacyValidationRunJobs,
   sweepLegacyValidationRunQueue,
@@ -30,10 +70,9 @@ export {
   type HetsEligibilityPort,
   type HetsEligibilityResult,
   type HetsHospiceHistory,
-  eligibilityParsedPayload,
   type JobEnqueuePort,
-  type M23WorkerDeps,
   type M23ClaimSubmissionWorkerDeps,
+  type M23WorkerDeps,
   type MacJurisdictionListPort,
   type MacPortalPort,
   type NoeSubmitJob,
@@ -48,64 +87,25 @@ export {
   type WorkerOutboxInput,
   type WorkerOutboxPort,
   type X12ClientPort,
-  buildM23WorkerDeps,
-  buildM23SubmissionQueuePort,
   buildM23RevalidateEnqueuePort,
+  buildM23SubmissionQueuePort,
+  buildM23WorkerDeps,
+  eligibilityParsedPayload,
+  registerM23ClaimSubmissionWorkers,
   registerM23CronWorkers,
   registerM23DomainWorkers,
-  registerM23ClaimSubmissionWorkers,
-  registerM23NoticeSubmissionWorkers,
-  registerM23TransportAckWorkers,
-  registerM23LegacyAckWorkers,
-  registerM23PortalHealthWorker,
   registerM23LaunchWorkers,
+  registerM23LegacyAckWorkers,
+  registerM23NoticeSubmissionWorkers,
+  registerM23PortalHealthWorker,
+  registerM23TransportAckWorkers,
   registerM23WatchCronWorkers,
   scheduleM23Jobs,
   scheduleM23LaunchJobs,
-  scheduleM23WatchJobs,
   scheduleM23TransportAckJobs,
+  scheduleM23WatchJobs,
   unboundWorkerPort,
 } from "./m23-jobs";
-export {
-  buildClaimPayerRouteStatus,
-  buildClearinghouseContextPort,
-  claimAccountReferenceFor,
-} from "./clearinghouse-context";
-export { buildDirectMacGateway, buildSubmissionControlNumberReader } from "./direct-mac-gateway";
-export {
-  DIRECT_MAC_NOTICE_GATEWAY_CONFORMANCE_SUITE,
-  DIRECT_MAC_NOTICE_GATEWAY_CONTRACT_VERSION,
-  DIRECT_MAC_NOTICE_GATEWAY_PATHS,
-  classifyDirectMacNoticeGatewayCapability,
-  DirectMacNoticeGatewayError,
-  buildDirectMacNoticeGatewayRequest,
-  buildQualifiedDirectMacNoticeDispatchAdapter,
-  createVersionedDirectMacNoticeGatewayClient,
-  directMacNoticeGatewayReadiness,
-  parseDirectMacNoticeAcknowledgmentProvenance,
-  parseDirectMacNoticeGatewayCapabilities,
-  parseDirectMacNoticeGatewayResponse,
-  qualifyDirectMacNoticeGateway,
-} from "./direct-mac-notice-gateway-contract";
-export type {
-  DirectMacGatewayOperationState,
-  DirectMacNoticeGatewayCapabilityClass,
-  DirectMacGatewayReceiptStage,
-  DirectMacGatewayReceiptV1,
-  DirectMacNoticeAcknowledgmentProvenanceV1,
-  DirectMacNoticeGatewayCapabilitiesV1,
-  DirectMacNoticeGatewayConformanceAttestation,
-  DirectMacNoticeGatewayErrorCode,
-  DirectMacNoticeGatewayHttpPort,
-  DirectMacNoticeGatewayLookupV1,
-  DirectMacNoticeGatewayReadiness,
-  DirectMacNoticeReadinessEvidence,
-  DirectMacNoticeGatewayRequestV1,
-  DirectMacNoticeGatewayResponseV1,
-  QualifiedDirectMacNoticeGateway,
-  VersionedDirectMacNoticeGatewayClient,
-} from "./direct-mac-notice-gateway-contract";
-export type { ClearinghouseContextPort, M23TransportDeps } from "./clearinghouse-submission";
 export {
   buildClaimValidationRunner,
   buildM23ValidationRunner,
@@ -122,11 +122,12 @@ export {
   buildMacJurisdictionLister,
 } from "./mac-jurisdictions";
 export {
-  ELIGIBILITY_FRESHNESS_DAYS,
-  type HetsEligibilityPortDeps,
-  type HetsProviderPort,
-  type M23HetsConfig,
-  buildHetsEligibilityPort,
-  createM23HetsTransport,
-  m23HetsConfigFromEnv,
-} from "./hets-eligibility";
+  type M23CronQueueName,
+  type M23QueueName,
+  type M23QueueParam,
+  M23_CRON_QUEUES,
+  M23_IDEMPOTENCY_KEYS,
+  M23_JOB_SCHEDULES,
+  M23_QUEUES,
+  M23_QUEUE_PARAMS,
+} from "./queues";

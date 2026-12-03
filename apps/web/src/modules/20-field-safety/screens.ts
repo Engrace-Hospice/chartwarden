@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/20-field-safety — M20 Field Safety screen registration (Track B / ADR-0030, §5.1).
 // The read + write surface over the live /api/v1/safety backend (30 routes, M20-T06).
 //
@@ -33,7 +34,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // PATH SHAPE: mounted at the shell root (`/safety/...`, `/me/safety/...`) per the
 // M15/M16/M17/M18/M19/M21 convention, rather than under §5.1's sketched `/app/` prefix.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const CheckInLedgerScreen = lazy(() =>
   import("./check-in-ledger").then((m) => ({ default: m.CheckInLedgerScreen })),
 );

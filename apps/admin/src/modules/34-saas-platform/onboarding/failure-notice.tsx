@@ -2,8 +2,8 @@
 // kind calls for (Re-verify, go to the step to finish first, a reference to quote when it is not their doing). The notice itself is
 // @chartwarden/ui's `WriteFailureNotice`; this gives it the operator's go-live check wording and the console's step route.
 import { type OpsFailure, WriteFailureNotice } from "@chartwarden/ui";
-import { createContext, useContext } from "react";
 import type { JSX } from "react";
+import { createContext, useContext } from "react";
 import { Link } from "react-router-dom";
 import { guardFailureLines } from "./wizard-errors";
 

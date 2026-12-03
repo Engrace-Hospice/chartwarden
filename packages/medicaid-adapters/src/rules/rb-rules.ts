@@ -1,6 +1,7 @@
 // @chartwarden/medicaid-adapters — §4.6 Room & Board rules (42 CFR §418.302/.310/.318). PURE: read ctx only.
-import { fail, pass, skip } from "./types";
+
 import type { MedicaidRule } from "./types";
+import { fail, pass, skip } from "./types";
 
 /** Non-overridable gate: a revalidation worker without current M24/M6 reads cannot restore R&B claims to READY. */
 export const medicaidRbClaimSnapshotVerified: MedicaidRule = {

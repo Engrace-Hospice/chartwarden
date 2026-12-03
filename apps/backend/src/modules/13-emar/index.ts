@@ -96,101 +96,43 @@ export function buildPortalCaregiverAttestationPort(
   };
 }
 
-export {
-  type EmarMedicationOrderPort,
-  type EmarWriteOutboxPort,
-  createDbEmarBackend,
-} from "./emar-route-service-db";
-export {
-  type ComfortKitAdministrationTimeline,
-  type DoseScheduleRow,
-  type DoseScheduleSeedRow,
-  type EmarSeamDeps,
-  type EmarSeamSeed,
-  type EmarSeamStore,
-  type IvContinuousSessionRow,
-  type PrnEffectivenessRow,
-  type PrnEffectivenessSeedRow,
-  type ReconciliationTimelinessAnchor,
-  IDG_MISSED_DOSES_MAX_PATIENTS,
-  type IdgMissedDoseEvent,
-  createDrizzleEmarSeamStore,
-  createInMemoryEmarSeamStore,
-  createMedicationAdministrationProvider,
-  idgMissedDosesForOrg,
-  IV_SESSION_ACTIVITY_MAX_ORDERS,
-  type IvSessionActivity,
-  ivActivityOf,
-  ivSessionActivityForOrg,
-  missedDoseSeverity,
-  createReconciliationProvider,
-  getMedicationAdministrationProvider,
-  getReconciliationProvider,
-  registerEmarSeams,
-} from "./seams/index";
-// M13-T09 — the M31 caregiver-attested-portal forward seam (deny-stub; §2.9 D10). Forward declaration only;
-// no registry wiring, no dependsOn edge (mirrors M12's M28 FHIR-publisher deny-stub).
-export {
-  type CaregiverPortalSessionResolution,
-  type CaregiverPortalSessionResolver,
-  denyStubCaregiverPortalSessionResolver,
-} from "./seams/index";
 // M13-T08 — the four §4.7 ABAC predicates M13 owns (`administering_clinician_eligible` /
 // `controlled_substance_witness_eligible` / `caregiver_attested_review_required` /
 // `reconciliation_authoring_eligible`). The §4.6 permission keys M13 contributes to M3 live in @chartwarden/auth
 // (M13_CONTRIBUTED_PERMISSIONS).
 export {
+  ADMINISTERING_ELIGIBLE_DISCIPLINES,
   type CaregiverReviewAbacFacts,
   type EmarAbacDeps,
   type EmarAbacResolver,
-  type WitnessAbacFacts,
-  ADMINISTERING_ELIGIBLE_DISCIPLINES,
   M13_ABAC_PREDICATES,
   RECONCILIATION_AUTHORING_DISCIPLINES,
+  type WitnessAbacFacts,
   actorDisciplinesOf,
   buildEmarAbacPredicates,
   registerEmarAbacPredicates,
 } from "./abac-predicates";
-// M13-T08 — the §4.1 route inventory over an in-memory backend + the route service contract (in-mem slice;
-// Drizzle in prod under withOrgContext so RLS backstops).
-export { type EmarRouteDeps, registerEmarRoutes } from "./routes/emar-routes";
-export {
-  type AdministrationPolicyView,
-  type AdministrationView,
-  type DeploymentView,
-  type EmarOrderSeed,
-  type EmarPatientSeed,
-  type EmarRouteSeed,
-  type EmarRouteService,
-  type IvSessionView,
-  type MissedDoseView,
-  type RecordAdministrationArgs,
-  type RecordCaregiverAttestedArgs,
-  type RecordedEmarEvent,
-  type ReconciliationDecisionView,
-  type ScheduledDoseView,
-  type WorksheetView,
-  createInMemoryEmarBackend,
-} from "./routes/service";
-// M13-T08 — the §4.4 outbox contract (the full `m13.*` taxonomy; check-fitness-gaps.ts scans events-by-m13.ts
-// for naming + ownership + declared consumers).
-export { M13_OUTBOX_EVENTS } from "./events-by-m13";
 // M13-T08 — the §4.5 outbox subscriptions: M12 medication-order materialize/cancel + the four M6 reconciliation
 // triggers + the discharge cascade + M21 comfort-kit deploy/return + M22 PDF back-ref + M9 PRN-overdue signal.
 // Pure reconciliation-trigger decider + the event → consumer binding registry; consumed event names are string
 // literals (no dependsOn edge).
 export {
-  M6_RECONCILIATION_TRIGGER_KIND,
   M13_OUTBOX_SUBSCRIPTIONS,
+  M6_RECONCILIATION_TRIGGER_KIND,
   decideReconciliationTrigger,
 } from "./consumers/index";
+export {
+  type EmarMedicationOrderPort,
+  type EmarWriteOutboxPort,
+  createDbEmarBackend,
+} from "./emar-route-service-db";
 // M13-T10 — the `emar_record` destruction-cert eraser (§7.7). Registered over the Phase-0 deny-stub via the
 // composition root's wireModuleErasers() (apps/backend/src/index.ts).
 export {
   type EmarEraseCounts,
   type EmarEraseOptions,
-  type EmarEraserDeps,
   type EmarEraseStore,
+  type EmarEraserDeps,
   type InMemoryEmarEraseSeed,
   createDrizzleEmarEraseStore,
   createEmarEraser,
@@ -198,32 +140,27 @@ export {
   eraseEmarRecord,
   registerEmarErasers,
 } from "./erasers/emar-eraser";
-// M13-T10 — the M22 eMAR/reconciliation-PDF (Wave F) + M28 FHIR `MedicationAdministration` (Wave H) forward
-// seams (DENY-STUBS). No M1 seam-registry entry, no `dependsOn` edge — M13 only shapes the payloads the
-// consumers will pull when they lock; the deny-stubs fail closed until then.
+// M13-T08 — the §4.4 outbox contract (the full `m13.*` taxonomy; check-fitness-gaps.ts scans events-by-m13.ts
+// for naming + ownership + declared consumers).
+export { M13_OUTBOX_EVENTS } from "./events-by-m13";
+// GAP-038/039/040 — the §4.8 crons (extend-schedule, missed-dose-sweep, reconciliation-due-warning,
+// kit-return-overdue, prn-reassessment-overdue, purge-offline-queue) + their platform-tenancy registration.
 export {
-  type AdministrationPdfKind,
-  type AdministrationPdfRenderer,
-  type AdministrationPdfRenderPayload,
-  type AdministrationPdfResult,
-  denyStubAdministrationPdfRenderer,
-} from "./seams/m22-administration-pdf";
-export {
-  type FhirMedicationAdministrationPublisher,
-  type FhirMedicationAdministrationPublishResult,
-  denyStubFhirMedicationAdministrationPublisher,
-} from "./seams/m28-fhir-medication-administration";
-export {
-  M13_DOCUMENT_BACKREF_CONSUMER,
-  buildM13DocumentBackrefConsumer,
-} from "./outbox-consumers/m22-document-rendered";
-// F-152 (#248) — the §2.8 D17 medication-reconciliation worksheet open, bound live for the first time.
-export {
-  type AdmissionAnchor,
-  type ReconciliationTriggerDeps,
-  M13_RECONCILIATION_TRIGGER_CONSUMER,
-  buildM13ReconciliationTriggerConsumer,
-} from "./outbox-consumers/m6-reconciliation-triggers";
+  type M13ActiveOrgListPort,
+  type M13CronDeps,
+  M13_CRON_QUEUES,
+  MISSED_DOSE_SWEEP_LOOKBACK_HOURS,
+  OFFLINE_QUEUE_RETENTION_DAYS,
+  buildM13CronRunners,
+  registerM13CronWorkers,
+  runExtendScheduleForOrg,
+  runKitReturnOverdueForOrg,
+  runMissedDoseSweepForOrg,
+  runPrnReassessmentOverdueForOrg,
+  runPurgeOfflineQueueForOrg,
+  runReconciliationDueWarningForOrg,
+  scheduleM13Jobs,
+} from "./jobs/index";
 // F-155 (#248) — the §2.5/§2.7 D14 admission-discharge cascade (cancel future doses, flag comfort kits
 // for return), bound live for the first time.
 export {
@@ -232,13 +169,20 @@ export {
   M13_ADMISSION_DISCHARGED_CASCADE_CONSUMER,
   buildM13AdmissionDischargedCascadeConsumer,
 } from "./outbox-consumers/m6-admission-discharged-cascade";
+// F-152 (#248) — the §2.8 D17 medication-reconciliation worksheet open, bound live for the first time.
+export {
+  type AdmissionAnchor,
+  M13_RECONCILIATION_TRIGGER_CONSUMER,
+  type ReconciliationTriggerDeps,
+  buildM13ReconciliationTriggerConsumer,
+} from "./outbox-consumers/m6-reconciliation-triggers";
 // F-166 (#248) — the §2.3 D2 scheduled-dose materializer + order-discontinue cascade, bound live for the
 // first time.
 export {
+  M13_MATERIALIZE_SCHEDULE_CONSUMER,
   type MaterializeScheduleAdmissionAnchor,
   type MaterializeScheduleConsumerDeps,
   type MaterializeScheduleOrderContext,
-  M13_MATERIALIZE_SCHEDULE_CONSUMER,
   buildM13MaterializeScheduleConsumer,
 } from "./outbox-consumers/m12-medication-order-active";
 export {
@@ -260,32 +204,85 @@ export {
   buildM13ComfortKitReplenishedConsumer,
 } from "./outbox-consumers/m21-comfort-kit-replenished";
 export {
+  type ComfortKitReturnReconciliationConsumerDeps,
+  M13_COMFORT_KIT_RETURN_RECONCILIATION_CONSUMER,
+  buildM13ComfortKitReturnReconciliationConsumer,
+} from "./outbox-consumers/m21-comfort-kit-return-reconciliation";
+export {
   type ComfortKitReturnedConsumerDeps,
   M13_COMFORT_KIT_RETURNED_CONSUMER,
   buildM13ComfortKitReturnedConsumer,
 } from "./outbox-consumers/m21-comfort-kit-returned";
 export {
-  type ComfortKitReturnReconciliationConsumerDeps,
-  M13_COMFORT_KIT_RETURN_RECONCILIATION_CONSUMER,
-  buildM13ComfortKitReturnReconciliationConsumer,
-} from "./outbox-consumers/m21-comfort-kit-return-reconciliation";
-
-// GAP-038/039/040 — the §4.8 crons (extend-schedule, missed-dose-sweep, reconciliation-due-warning,
-// kit-return-overdue, prn-reassessment-overdue, purge-offline-queue) + their platform-tenancy registration.
+  M13_DOCUMENT_BACKREF_CONSUMER,
+  buildM13DocumentBackrefConsumer,
+} from "./outbox-consumers/m22-document-rendered";
+// M13-T08 — the §4.1 route inventory over an in-memory backend + the route service contract (in-mem slice;
+// Drizzle in prod under withOrgContext so RLS backstops).
+export { type EmarRouteDeps, registerEmarRoutes } from "./routes/emar-routes";
 export {
-  M13_CRON_QUEUES,
-  MISSED_DOSE_SWEEP_LOOKBACK_HOURS,
-  OFFLINE_QUEUE_RETENTION_DAYS,
-  type M13ActiveOrgListPort,
-  type M13CronDeps,
-  buildM13CronRunners,
-  registerM13CronWorkers,
-  runExtendScheduleForOrg,
-  runKitReturnOverdueForOrg,
-  runMissedDoseSweepForOrg,
-  runPrnReassessmentOverdueForOrg,
-  runPurgeOfflineQueueForOrg,
-  runReconciliationDueWarningForOrg,
-  scheduleM13Jobs,
-} from "./jobs/index";
+  type AdministrationPolicyView,
+  type AdministrationView,
+  type DeploymentView,
+  type EmarOrderSeed,
+  type EmarPatientSeed,
+  type EmarRouteSeed,
+  type EmarRouteService,
+  type IvSessionView,
+  type MissedDoseView,
+  type ReconciliationDecisionView,
+  type RecordAdministrationArgs,
+  type RecordCaregiverAttestedArgs,
+  type RecordedEmarEvent,
+  type ScheduledDoseView,
+  type WorksheetView,
+  createInMemoryEmarBackend,
+} from "./routes/service";
+// M13-T09 — the M31 caregiver-attested-portal forward seam (deny-stub; §2.9 D10). Forward declaration only;
+// no registry wiring, no dependsOn edge (mirrors M12's M28 FHIR-publisher deny-stub).
+export {
+  type CaregiverPortalSessionResolution,
+  type CaregiverPortalSessionResolver,
+  type ComfortKitAdministrationTimeline,
+  type DoseScheduleRow,
+  type DoseScheduleSeedRow,
+  type EmarSeamDeps,
+  type EmarSeamSeed,
+  type EmarSeamStore,
+  IDG_MISSED_DOSES_MAX_PATIENTS,
+  IV_SESSION_ACTIVITY_MAX_ORDERS,
+  type IdgMissedDoseEvent,
+  type IvContinuousSessionRow,
+  type IvSessionActivity,
+  type PrnEffectivenessRow,
+  type PrnEffectivenessSeedRow,
+  type ReconciliationTimelinessAnchor,
+  createDrizzleEmarSeamStore,
+  createInMemoryEmarSeamStore,
+  createMedicationAdministrationProvider,
+  createReconciliationProvider,
+  denyStubCaregiverPortalSessionResolver,
+  getMedicationAdministrationProvider,
+  getReconciliationProvider,
+  idgMissedDosesForOrg,
+  ivActivityOf,
+  ivSessionActivityForOrg,
+  missedDoseSeverity,
+  registerEmarSeams,
+} from "./seams/index";
+// M13-T10 — the M22 eMAR/reconciliation-PDF (Wave F) + M28 FHIR `MedicationAdministration` (Wave H) forward
+// seams (DENY-STUBS). No M1 seam-registry entry, no `dependsOn` edge — M13 only shapes the payloads the
+// consumers will pull when they lock; the deny-stubs fail closed until then.
+export {
+  type AdministrationPdfKind,
+  type AdministrationPdfRenderPayload,
+  type AdministrationPdfRenderer,
+  type AdministrationPdfResult,
+  denyStubAdministrationPdfRenderer,
+} from "./seams/m22-administration-pdf";
+export {
+  type FhirMedicationAdministrationPublishResult,
+  type FhirMedicationAdministrationPublisher,
+  denyStubFhirMedicationAdministrationPublisher,
+} from "./seams/m28-fhir-medication-administration";
 export { M13_PLATFORM_JOB_ID, wireM13Tenancy } from "./wiring";

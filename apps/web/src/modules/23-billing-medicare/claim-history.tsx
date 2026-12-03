@@ -3,8 +3,8 @@
 // /submissions and /acknowledgments timelines. Each section loads and fails on its own, so one unavailable read is said
 // so and never looks like "no history".
 import { EmptyState, LoadingSpinner, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { AcknowledgmentsTable, type ClaimAcknowledgment } from "./acknowledgments-timeline";
 import { type ClaimSubmission, SubmissionsTable } from "./submissions-timeline";
 

@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // The overview's "Transition status" and onboarding buttons rendered with no handler: suspend / resume and the platform
 // onboarding wizard were unreachable from the console. Going live is not a status change: the wizard's two-party approval.

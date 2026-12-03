@@ -10,8 +10,8 @@ import { type DbClient, schema } from "@chartwarden/db";
 import type { RecordedWound } from "@chartwarden/hearthnote";
 import { VOCAB_VERSION } from "@chartwarden/narrative-vocab";
 import { describe, expect, it } from "vitest";
-import { createDbEncounterRouteService } from "../src/modules/08-encounters/index";
 import type { HearthnoteCiphers } from "../src/modules/08-encounters/index";
+import { createDbEncounterRouteService } from "../src/modules/08-encounters/index";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ENC_ID = "a0000000-0000-4000-8000-000000000001";

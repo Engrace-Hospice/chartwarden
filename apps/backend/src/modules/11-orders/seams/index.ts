@@ -14,6 +14,11 @@ import type { OrderMdmValidator, OrderTerminologyValidator } from "../routes/ser
 import { createOrderProvider, createOrderSignatureProvider } from "./providers";
 import { type OrderSeamStore, createInMemoryOrderSeamStore } from "./store";
 
+// The production Drizzle-backed store (reads + the polymorphic signature writes over M11's tables under
+// the consumer's RLS context) — injected via `registerOrderSeams({ store })` from the composition root's
+// db branch (the M8 `createDrizzleEncounterReaderStore` pattern).
+export { createDrizzleOrderSeamStore, orderPatientAndKindForOrg } from "./drizzle-store";
+export { createOrderProvider, createOrderSignatureProvider } from "./providers";
 export {
   type InsertCosignatureInput,
   type InsertDiscontinuationInput,
@@ -25,11 +30,6 @@ export {
   type VerbalTimeliness,
   createInMemoryOrderSeamStore,
 } from "./store";
-export { createOrderProvider, createOrderSignatureProvider } from "./providers";
-// The production Drizzle-backed store (reads + the polymorphic signature writes over M11's tables under
-// the consumer's RLS context) — injected via `registerOrderSeams({ store })` from the composition root's
-// db branch (the M8 `createDrizzleEncounterReaderStore` pattern).
-export { createDrizzleOrderSeamStore, orderPatientAndKindForOrg } from "./drizzle-store";
 
 /** Deps for M11's owned-seam registration (slice defaults to the in-memory store). */
 export interface OrderSeamDeps {

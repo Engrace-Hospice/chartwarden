@@ -6,6 +6,20 @@ import type { DbClient } from "@chartwarden/db";
 // `getSeam("AlertEmitter")` is an opaque rich-seam (`unknown` in the registry), so the consumer casts
 // to its own view — the M36 `getAlertEmitter()` precedent.
 import type { AlertEmitter } from "@chartwarden/messaging";
+import type {
+  BundleExpirySweepPorts,
+  DekRotateWorkerPorts,
+  DsarDocumentUploadRequest,
+  DsarExportJobInput,
+  DsarExportWorkerPorts,
+  OnboardingAdvancePorts,
+  ProvisionWorkerPorts,
+  ShredDestructivePort,
+  ShredEraserCallbackPort,
+  ShredWorkerPorts,
+  TenantExportJobBody,
+  TenantExportWorkerPorts,
+} from "@chartwarden/saas-tenant-platform";
 // apps/backend/src/modules/34-saas-tenant-platform/jobs/saas-jobs.ts — M34 Phase 2D LIVE BullMQ wiring
 // for the §4.3 jobs. The thin, infra-touching adapter that turns the @chartwarden/saas-tenant-platform pure
 // workers (catalog in ./index.ts) into running BullMQ `Worker`s + the four cron-schedule `Queue`s. All job
@@ -37,23 +51,9 @@ import {
   TenantAccountRepository,
   TenantExportRepository,
   TenantKeyRingRepository,
+  listTenantExportShards,
   transitionTenant,
 } from "@chartwarden/saas-tenant-platform";
-import type {
-  BundleExpirySweepPorts,
-  DekRotateWorkerPorts,
-  DsarDocumentUploadRequest,
-  DsarExportJobInput,
-  DsarExportWorkerPorts,
-  OnboardingAdvancePorts,
-  ProvisionWorkerPorts,
-  ShredDestructivePort,
-  ShredEraserCallbackPort,
-  ShredWorkerPorts,
-  TenantExportJobBody,
-  TenantExportWorkerPorts,
-} from "@chartwarden/saas-tenant-platform";
-import { listTenantExportShards } from "@chartwarden/saas-tenant-platform";
 import {
   type PlatformBypassAuditor,
   withOrgContext,

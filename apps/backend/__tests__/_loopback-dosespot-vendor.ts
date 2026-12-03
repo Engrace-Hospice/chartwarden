@@ -13,8 +13,9 @@
 //
 // The fixture host is `*.invalid` (RFC 6761: it never resolves) and `loopbackFetch` rewrites every request to 127.0.0.1, refusing
 // any host it was not told about, so a test can never reach a real DoseSpot host through it.
-import { createServer } from "node:http";
+
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
+import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import type { DoseSpotFetch } from "@chartwarden/dosespot";
 

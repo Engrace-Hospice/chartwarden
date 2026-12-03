@@ -10,8 +10,8 @@
 // diagnosis, payer or treatment program is printed - the band must not reveal program participation.
 import { formatMrn } from "@chartwarden/types";
 import { Button, Modal, SelectField, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { renderWristbandBarcodes } from "./wristband-barcode";
 
 type Status = {

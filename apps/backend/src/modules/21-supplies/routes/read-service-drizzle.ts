@@ -27,8 +27,8 @@ import {
 // single row (a caller with an id has no window, and inventing one would 404 last month's kit).
 import { parStockSeverity } from "@chartwarden/supplies";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { NotFoundError } from "@chartwarden/types";
 import type { ComfortKitDispatchedContentPayload, DeaPerpetualLogEntry } from "@chartwarden/types";
+import { NotFoundError } from "@chartwarden/types";
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type {
   CatalogFilters,

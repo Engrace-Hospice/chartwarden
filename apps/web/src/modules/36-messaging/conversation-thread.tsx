@@ -1,6 +1,6 @@
 import { BACKGROUND_REQUEST_HEADERS, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JSX, KeyboardEvent, RefObject, UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AckRequestsProvider } from "./ack-request-card";
 import { AiSummaryPanel } from "./ai-summary-panel";
 import { sendBlockedReason } from "./attachment-utils";
@@ -45,8 +45,8 @@ import { useDraftClinicalLinks } from "./use-draft-clinical-links";
 import { INITIAL_READ_VIEW, type ReadView, useJumpToMessage } from "./use-jump-to-message";
 import { useLatestPolling } from "./use-latest-polling";
 import { useMentionPicker } from "./use-mention-picker";
-import { sentMessageRow, useMessageSender } from "./use-message-sender";
 import type { SentMessage } from "./use-message-sender";
+import { sentMessageRow, useMessageSender } from "./use-message-sender";
 import { type Outbox, useBindOutboxThread, useOutbox } from "./use-outbox";
 import { usePatientHeader } from "./use-patient-header";
 import { usePresence } from "./use-presence";

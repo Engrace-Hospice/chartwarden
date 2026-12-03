@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   CenteredStatusLayout,
@@ -20,8 +21,6 @@ import {
   useToast,
 } from "@chartwarden/ui";
 
-import type { paths } from "@chartwarden/ui";
-
 // apps/web/src/modules/05-patient — Patient Chart (M5, Track A).
 
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_PATIENT_CHART.md — "Use Patient Workspace."
@@ -34,8 +33,8 @@ import type { paths } from "@chartwarden/ui";
 
 // GET /api/v1/patients/:id (+ /demographics, /identifiers) via the typed client.
 
+import type { FormEvent, JSX, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-
 import {
   type BlockerFunction,
   Link,
@@ -44,10 +43,13 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-
-import type { FormEvent, JSX, ReactNode } from "react";
-
+import { isCareTeamRole } from "../../shell/care-team-roles";
+import { ChartModuleRail, type ChartSection } from "../../shell/chart-module-rail";
+import { CareTeamStaffLookupField } from "../../shell/entity-lookups";
+import { useOpenPatientConversation } from "../../shell/open-patient-conversation";
+import { useSession } from "../../shell/session";
 import { ClinicalRail, ClinicalTab, ReadNotice, useClinicalData } from "./patient-clinical";
+import { PatientCodeStatusTab } from "./patient-code-status";
 import {
   Avatar,
   OverviewRail,
@@ -55,13 +57,6 @@ import {
   PatientChartHeader,
   usePatientChartData,
 } from "./patient-overview";
-
-import { isCareTeamRole } from "../../shell/care-team-roles";
-import { ChartModuleRail, type ChartSection } from "../../shell/chart-module-rail";
-import { CareTeamStaffLookupField } from "../../shell/entity-lookups";
-import { useOpenPatientConversation } from "../../shell/open-patient-conversation";
-import { useSession } from "../../shell/session";
-import { PatientCodeStatusTab } from "./patient-code-status";
 
 interface PatientSummary {
   id: string;
@@ -293,13 +288,7 @@ function PatientChartReady({
 
 // A mono identifier rendered as a tonal pill (§3.1 mono face on a No-Line surface-container chip).
 
-function MonoChip({
-  children,
-  title,
-}: {
-  children: ReactNode;
-  title?: string;
-}): JSX.Element {
+function MonoChip({ children, title }: { children: ReactNode; title?: string }): JSX.Element {
   return (
     <span
       title={title}
@@ -344,13 +333,7 @@ const MESSAGE_BTN = {
 
 // §6.2 Lantern Card: surface-lowest + radius-xl + shadow-soft (No-Line), Fraunces card title.
 
-function Card({
-  title,
-  children,
-}: {
-  title: ReactNode;
-  children: ReactNode;
-}): JSX.Element {
+function Card({ title, children }: { title: ReactNode; children: ReactNode }): JSX.Element {
   return (
     <section className="wx-patient-card" style={{ ...cardSurface, padding: "1.25rem 1.5rem" }}>
       <h2
@@ -493,13 +476,7 @@ function DetailItem({
   );
 }
 
-function EmptyPanel({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}): JSX.Element {
+function EmptyPanel({ title, description }: { title: string; description: string }): JSX.Element {
   return (
     <div style={emptyPanel}>
       <div style={emptyPanelIcon} aria-hidden="true">

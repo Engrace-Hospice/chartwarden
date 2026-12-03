@@ -7,7 +7,7 @@
 // posture — references the auth package directly, no drift).
 import { type M32ContributedPermissionKey, M32_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
-export { M32_CONTRIBUTED_PERMISSIONS, type M32ContributedPermissionKey } from "@chartwarden/auth";
+export { type M32ContributedPermissionKey, M32_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
 /** Union of every §4.6 permission key M32 owns. */
 export type M32PermissionKey = M32ContributedPermissionKey;

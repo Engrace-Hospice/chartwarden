@@ -10,12 +10,12 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/05-patient — the Privacy Officer's work queue (M5 §5.1 "Privacy flags", reached
 // per patient at /patients/:id/privacy). Lists patients whose privacy-flag snapshot carries a restriction
 // or is stale, filterable by origin (`?origin=`) — e.g. a WardenLens detection no reviewer has resolved.
 // Reads GET /api/v1/privacy/restricted-patients (`privacy.admin`; the SERVER is the only enforcer).
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ORIGIN_LABEL,

@@ -8,6 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/39-consent — M39 CONSENT RECORD MANAGER (§5.1, Track B / ADR-0030).
 // Spec: docs/design/screens/compliance/CHARTWARDEN_UI_CONSENT_RECORD_MANAGER.md — "Use Patient Workspace."
 //
@@ -19,7 +20,6 @@ import {
 // `consent-detail.tsx`) over the real WX-PR-009 Drizzle lifecycle, so this row links out to them
 // instead of naming the writes as unavailable.
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CONSENT_STATUS_TONE, humanize, readErrorMessage, toneOf } from "./consent-status";
 

@@ -4,11 +4,12 @@
 //
 // Everything here is PURE — injected facts in, a new state plus a declarative side-effect list out. The
 // route layer (M20-T06) and the §4.8 workers execute the effects inside one transaction.
-export * from "./errors";
+
+export * from "./check-in-overdue";
+export * from "./coverage-gap";
 export * from "./effects";
+export * from "./errors";
+export * from "./location-stream";
 export * from "./policy";
 export * from "./sos-alert";
 export * from "./sos-escalator";
-export * from "./check-in-overdue";
-export * from "./location-stream";
-export * from "./coverage-gap";

@@ -17,10 +17,10 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // Phase 4 Admission HOPE workspace. The backend owns CMS spec, applicability, validation, SFV,
 // readiness, and signing; this screen renders that state and sends canonical set/clear answer patches.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AmendmentDialog } from "./hope-amendment-dialog";
 import {
@@ -2996,6 +2996,8 @@ function ReviewPanel(props: {
 }): JSX.Element {
   const completed = props.assessment.status === "signed";
   const isHuv = props.workspace.assessment.isc === "HUV";
+  const { active, answered, skipped } = props.workspace.progress;
+  const completionPercent = active ? Math.round(((answered + skipped) / active) * 100) : 0;
   return (
     <section className="wx-hope-stack">
       <div style={reviewHero}>
@@ -3015,15 +3017,15 @@ function ReviewPanel(props: {
                 : "Resolve backend blockers, then return here to sign."}
           </p>
         </div>
-        <div style={progressRing} aria-label="Completion progress">
-          {props.workspace.progress.active
-            ? Math.round(
-                ((props.workspace.progress.answered + props.workspace.progress.skipped) /
-                  props.workspace.progress.active) *
-                  100,
-              )
-            : 0}
-          %
+        <div
+          style={progressRing}
+          role="progressbar"
+          aria-label="Completion progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={completionPercent}
+        >
+          {completionPercent}%
         </div>
       </div>
       {isHuv ? (
@@ -3691,11 +3693,7 @@ function LegacyTimepointView({
   );
 }
 
-function SourceBadge({
-  source,
-}: {
-  source: AnswerSource | null;
-}): JSX.Element | null {
+function SourceBadge({ source }: { source: AnswerSource | null }): JSX.Element | null {
   if (!source || source === "user") return null;
   const label: Record<Exclude<AnswerSource, "user">, string> = {
     patient_prefill: "From patient chart",

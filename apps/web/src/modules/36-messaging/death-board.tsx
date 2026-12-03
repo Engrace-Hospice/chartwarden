@@ -15,8 +15,8 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useRef, useState } from "react";
 import { LoadGate, formatTime, useFailureText } from "./export-common";
 import { useOnlineStatus } from "./offline-banner";
 import { useDeathBoardActions, useDeathBoards } from "./use-death-board";

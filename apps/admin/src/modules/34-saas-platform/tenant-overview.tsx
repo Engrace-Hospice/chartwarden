@@ -11,6 +11,7 @@ import {
   useRequestGuard,
   useToast,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/admin/src/modules/34-saas-platform — M34 SaaS Tenant Platform, the §5.2 single-page-of-truth (R2).
 // Spec §5.2 (`/tenants/:orgSlug`) — the tenant overview: a context header (identity + lifecycle pill +
 // action menu) over the FIVE cards. Backed by GET /api/v1/platform/tenants/{orgSlug} (TenantOverview)
@@ -19,7 +20,6 @@ import {
 // paired with the Guardrail CeremonyModal confirm-by-typing ceremony (§5.2 Card 1 / §5.3 / §6 D10).
 // The redesign frame: a page head (identity + lifecycle pill + shred) over the five flat cards.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { InvitationCard } from "./invitation-card";
 import { ContractSummary, type PlatformContract } from "./onboarding/plan-contract-panel";
@@ -389,7 +389,11 @@ function Card({
   title,
   cta,
   children,
-}: { title: ReactNode; cta?: ReactNode; children: ReactNode }): JSX.Element {
+}: {
+  title: ReactNode;
+  cta?: ReactNode;
+  children: ReactNode;
+}): JSX.Element {
   return (
     <section className="wx-drawer-card">
       <div className="wx-drawer-card-head">
@@ -405,7 +409,10 @@ function Card({
 function LifecycleCard({
   tenant,
   onTransition,
-}: { tenant: TenantOverview; onTransition: () => void }): JSX.Element {
+}: {
+  tenant: TenantOverview;
+  onTransition: () => void;
+}): JSX.Element {
   const ev = tenant.latestStatusEvent;
   return (
     <Card
@@ -443,7 +450,10 @@ function LifecycleCard({
 function OnboardingCard({
   tenant,
   onOpen,
-}: { tenant: TenantOverview; onOpen: (stepKey?: string) => void }): JSX.Element {
+}: {
+  tenant: TenantOverview;
+  onOpen: (stepKey?: string) => void;
+}): JSX.Element {
   const progress = tenant.onboardingProgress;
   const done = progress?.doneCount ?? tenant.onboarding.doneTasks;
   const total = progress?.totalCount ?? tenant.onboarding.totalTasks;
@@ -561,7 +571,10 @@ function ContractBody({ orgSlug }: { orgSlug: string }): JSX.Element {
 function KeyRingCard({
   tenant,
   onRotate,
-}: { tenant: TenantOverview; onRotate: () => void }): JSX.Element {
+}: {
+  tenant: TenantOverview;
+  onRotate: () => void;
+}): JSX.Element {
   const kr = tenant.keyRing;
   const destroyed = Boolean(kr?.destroyedAt);
   return (

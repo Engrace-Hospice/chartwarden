@@ -22,9 +22,9 @@
 // An invocation id is 1:1 with "this named patient's chart went to a vendor at this hour", which §8.2's
 // isolation test asks to be unprobeable — so a denied per-row read answers 404 (guards.ts rule 2). The
 // SEARCH is a collection over the caller's own org and discloses nothing by existing, so it answers 403.
-import type { FastifyInstance } from "fastify";
 
 import { NotFoundError } from "@chartwarden/types";
+import type { FastifyInstance } from "fastify";
 
 import { actorOf } from "./actor";
 import { ABAC_INVOCATION_ROW, ABAC_INVOCATION_SEARCH, P } from "./guards";

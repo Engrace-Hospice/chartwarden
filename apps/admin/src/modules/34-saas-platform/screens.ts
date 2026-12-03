@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/admin/src/modules/34-saas-platform — M34 platform-ops control-plane screens (§5.1),
 // migrated from apps/web/src/modules/34-saas/screens.ts's "Platform" navGroup entries. These belong
 // in the dedicated admin console, not the tenant web app (a live-browser audit finding: the tenant
@@ -10,7 +11,6 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // /admin/onboarding, /admin/support-grants screens stayed in apps/web (a different navGroup there,
 // "Admin" — org-scoped, not platform-ops).
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 // Route-level code splitting (#849): each screen is its own chunk; the shell wraps routes in <Suspense>.
 const BaaRegister = lazy(() => import("./baa-register").then((m) => ({ default: m.BaaRegister })));

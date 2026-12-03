@@ -1,9 +1,9 @@
 import { Glyph, type GlyphName, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // @chartwarden/portal — the Family Care Dashboard (patient home). The shell owns persistent patient identity and
 // navigation; this screen loads the next visit, a medication preview and the latest messages independently, so
 // each card resolves its own loading / error / empty state.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePortalPatient } from "../patient-context";
 import { firstNameOf, greetingFor, isOwnRecord, patientNameOf } from "../portal-relationship";

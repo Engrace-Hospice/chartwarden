@@ -39,9 +39,9 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createInMemoryObjectStore,
+  getDocumentRenderer,
   registerDocumentSeams,
 } from "../src/modules/22-documents/index";
-import { getDocumentRenderer } from "../src/modules/22-documents/index";
 import { deriveTenantBucket } from "../src/modules/22-documents/lifecycle/storage";
 import {
   buildDrizzleTenantService,
@@ -326,6 +326,6 @@ describe.skipIf(!DB_URL)("GAP-094 — M34 tenant export, LIVE Postgres", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.queue).toBe("tenant.export");
     expect(captured[0]?.payload).toMatchObject({ orgId: ORG });
-    expect((captured[0]?.payload as { jobId?: string }).jobId).toBeTruthy();
+    expect((captured[0]!.payload as { jobId?: string }).jobId).toBeTruthy();
   });
 });

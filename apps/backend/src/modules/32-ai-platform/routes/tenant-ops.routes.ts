@@ -20,9 +20,9 @@
 // `token-cap.ts` pins the rule that an absent bound is not an unbounded one, and the forecast carries it
 // forward: `softCap`, `hardCap` and `projectedBreach` are all `null` when M2 states no budget. A green
 // "no breach projected" tile minted from a missing configuration is the failure mode this avoids.
-import type { FastifyInstance } from "fastify";
 
 import { NotFoundError } from "@chartwarden/types";
+import type { FastifyInstance } from "fastify";
 
 import type { AiRoutingOverrideStore } from "../invocation/store";
 import { actorOf, writeActorOf } from "./actor";

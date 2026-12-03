@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/32-ai-platform — M32 §5.2–§5.4 tenant screen registration (Track A, ADR-0030,
 // GAP-049). The three TENANT-facing AI-platform surfaces: the Compliance Officer view, the tenant
 // admin's opt-in board and routing panel, and the clinician's personal opt-out.
@@ -9,7 +10,6 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // visibility. `ai.tenant_opt_in` (the WRITE key) guards both tenant-admin screens, because both exist to
 // perform that write — a read-only visitor has nothing to do on either.
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 const ComplianceAiView = lazy(() =>
   import("./compliance-ai").then((m) => ({ default: m.ComplianceAiView })),

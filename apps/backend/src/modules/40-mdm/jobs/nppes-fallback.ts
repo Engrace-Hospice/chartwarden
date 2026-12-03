@@ -25,8 +25,7 @@ import {
   runNppesNightlyDelta,
   runNppesWeeklyFull,
 } from "@chartwarden/mdm";
-import { and, asc, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { and, asc, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import {
   type M40ActiveOrgPort,
   type M40AlertPort,

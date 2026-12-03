@@ -71,6 +71,7 @@ export type AccessPurpose = NonNullable<
 
 /** The outcome of one write (shared with the verified upload ceremony in `@chartwarden/ui`). */
 export type { WriteResult } from "@chartwarden/ui";
+
 const failure = writeFailure;
 
 // ── the verified upload ────────────────────────────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/22-documents — M22 Document Management screen registration (Track B, ADR-0030, M22-T10).
 // The §5.1 read surfaces that have a backing M22 read route on the generated client: DOC.Explorer (tenant-wide
 // document browse + filter), DOC.VersionHistory (the per-document version chain), INTAKE.BatchDetail (the
@@ -51,7 +52,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 //   • `POST /documents/:id/export-phi-bundle` — the §164.524 right-of-access bulk export. A
 //     step-up-gated disclosure action that belongs on a disclosure surface, not on a browse screen.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const DocumentExplorer = lazy(() =>
   import("./document-explorer").then((m) => ({ default: m.DocumentExplorer })),
 );

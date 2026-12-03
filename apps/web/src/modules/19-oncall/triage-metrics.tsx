@@ -36,8 +36,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   type CurrentOnCallView,
@@ -308,7 +308,11 @@ function MetricTile({
   label,
   value,
   danger,
-}: { label: string; value: string | number; danger?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: string | number;
+  danger?: boolean;
+}): JSX.Element {
   return (
     <div style={metricTileStyle}>
       <span style={metricLabelStyle}>{label}</span>

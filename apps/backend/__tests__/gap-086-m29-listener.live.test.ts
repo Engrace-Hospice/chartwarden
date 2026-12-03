@@ -20,6 +20,7 @@ import type { PatientIdentity, PatientReader } from "@chartwarden/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
+import type { ParseWorkerDeps } from "../src/modules/29-external-interfaces/index";
 import {
   M29_OUTBOX_EVENTS,
   createDrizzleM29Store,
@@ -27,7 +28,6 @@ import {
   runParseSweepForOrg,
   startListenerProcess,
 } from "../src/modules/29-external-interfaces/index";
-import type { ParseWorkerDeps } from "../src/modules/29-external-interfaces/index";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { ackCode, createTlsFixtures, freePort, hasOpenssl, sendMllp } from "./_m29-tls-fixtures";
 

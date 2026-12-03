@@ -1,11 +1,12 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/33-reporting — M33 Reporting & Analytics screen registration (R2, ADR-0030).
 // The read surface (§5.1 screen inventory). Each `requiredPermission` is the REAL §4.6 M33 key the
 // matching list/read route gates on (apps/backend/src/modules/33-reporting/permission-keys.ts) — the
 // server stays the authoritative enforcer; this only gates nav visibility. Reporting screens sit under
 // the "Reports" navGroup; the platform/compliance MV-admin console under "Platform".
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const DashboardRender = lazy(() =>
   import("./dashboard-render").then((m) => ({ default: m.DashboardRender })),
 );

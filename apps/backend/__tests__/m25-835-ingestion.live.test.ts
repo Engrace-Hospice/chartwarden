@@ -39,8 +39,8 @@ import { type DbClient, createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type {
   ParsedRemittanceAdvice,
-  X12WorkerResult,
   X12835WorkerClient,
+  X12WorkerResult,
 } from "@chartwarden/x12-835-client";
 import { createX12835Client, degraded835 } from "@chartwarden/x12-835-client";
 import type { ClearinghouseContext } from "@chartwarden/x12-837-client";

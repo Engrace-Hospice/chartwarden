@@ -14,13 +14,13 @@ import type { M35RouteService } from "./service";
 import { type TenantRouteDeps, registerTenantRoutes } from "./tenant.routes";
 import { type WebhookRouteDeps, registerWebhookRoutes } from "./webhooks.routes";
 
-export { registerTenantRoutes, type TenantRouteDeps } from "./tenant.routes";
-export { registerAdminRoutes, type AdminRouteDeps } from "./admin.routes";
+export { type AdminRouteDeps, registerAdminRoutes } from "./admin.routes";
+export { type TenantRouteDeps, registerTenantRoutes } from "./tenant.routes";
 export {
-  registerWebhookRoutes,
-  type WebhookRouteDeps,
   type M35WebhookIngest,
   type M35WebhookResultKind,
+  type WebhookRouteDeps,
+  registerWebhookRoutes,
 } from "./webhooks.routes";
 
 /** The deps `mountM35Routes` binds: the Drizzle route service + the webhook ingest handler. */

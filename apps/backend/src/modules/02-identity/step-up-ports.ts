@@ -39,10 +39,7 @@ export interface SessionResolver {
 
 /** Reads whether a user has a given step-up factor enrolled + active. */
 export interface MfaEnrollmentReader {
-  hasFactor(input: {
-    userId: string;
-    factor: StepUpQualifyingFactor;
-  }): Promise<boolean> | boolean;
+  hasFactor(input: { userId: string; factor: StepUpQualifyingFactor }): Promise<boolean> | boolean;
 }
 
 /** Verifies a step-up challenge response (WebAuthn assertion or TOTP code). */

@@ -2,8 +2,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { PasskeyOnboardingPrompt } from "../passkey-onboarding-prompt";
 
 const { listUserPasskeys } = vi.hoisted(() => ({ listUserPasskeys: vi.fn() }));

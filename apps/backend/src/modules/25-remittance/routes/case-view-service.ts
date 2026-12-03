@@ -8,6 +8,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { NotFoundError } from "@chartwarden/types";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import type { AppealTier } from "../domain";
 import {
   type TimelineItem,
   nextDeadline,
@@ -16,7 +17,6 @@ import {
   sortTimeline,
   windowUnconfirmed,
 } from "../domain";
-import type { AppealTier } from "../domain";
 import type { M25ReadActor } from "./actor";
 import { medicaidClaimFactsPort } from "./medicaid-claim-facts";
 import { viewRecordedDeadline } from "./recorded-deadline-view";

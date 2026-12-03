@@ -1,6 +1,8 @@
 // apps/admin/src/modules/32-ai-platform — shared presentational bits for the §5.1 AI Safety Owner
 // console (GAP-049), in the 2026-09-25 redesign's list chrome: the `wx-*` classes from
 // packages/ui/src/web/styles/list-chrome.css plus the @chartwarden/ui kit — no inline styles, no raw colour.
+
+import type { GlyphName } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -9,7 +11,6 @@ import {
   StatusPill,
   type StatusTone,
 } from "@chartwarden/ui";
-import type { GlyphName } from "@chartwarden/ui";
 import type { JSX, ReactNode } from "react";
 
 /** The redesign's page title block (`wx-page-head`) with optional right-hand actions. */
@@ -17,7 +18,11 @@ export function PageHead({
   title,
   description,
   children,
-}: { title: ReactNode; description: ReactNode; children?: ReactNode }): JSX.Element {
+}: {
+  title: ReactNode;
+  description: ReactNode;
+  children?: ReactNode;
+}): JSX.Element {
   return (
     <header className="wx-page-head">
       <div>
@@ -47,7 +52,10 @@ export function LoadingState({ label }: { label: string }): JSX.Element {
 export function ErrorState({
   message,
   onRetry,
-}: { message: string; onRetry: () => void }): JSX.Element {
+}: {
+  message: string;
+  onRetry: () => void;
+}): JSX.Element {
   return (
     <div className="wx-list-state">
       <InlineAlert tone="error">{message}</InlineAlert>
@@ -63,7 +71,11 @@ export function EmptyListState({
   title,
   description,
   glyph = "check-circle",
-}: { title: string; description?: string; glyph?: GlyphName }): JSX.Element {
+}: {
+  title: string;
+  description?: string;
+  glyph?: GlyphName;
+}): JSX.Element {
   return (
     <div className="wx-list-state">
       <Glyph name={glyph} size={24} />
@@ -87,7 +99,11 @@ export function StandingNotice({
   tone,
   urgent = tone === "critical" || tone === "error",
   children,
-}: { tone: StatusTone; urgent?: boolean; children: ReactNode }): JSX.Element {
+}: {
+  tone: StatusTone;
+  urgent?: boolean;
+  children: ReactNode;
+}): JSX.Element {
   // A plain role="note" is never announced. Urgent notices interrupt (alert); the rest are polite (status).
   // Deliberately a <div>, not an <output>, and it must not sit inside another live region.
   return (

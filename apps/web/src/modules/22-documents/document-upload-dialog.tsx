@@ -7,6 +7,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/22-documents — the staff document upload dialog (#91).
 //
 // THE STAFF APP HAD NO FILE INPUT. `grep -rn 'type="file"' apps/web/src apps/admin/src
@@ -26,7 +27,6 @@ import {
 //     are a courtesy so the user is not made to wait for a round trip, never the enforcement point;
 //   • the 15-minute reservation TTL, and the §164.528 accounting a later signed URL writes.
 import { useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   ACCEPTED_UPLOAD_MIME,
   type AggregateType,

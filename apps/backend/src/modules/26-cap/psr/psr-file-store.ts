@@ -19,11 +19,7 @@ export interface PsrKeyProvider {
 
 /** The raw tenant-bucket object client (MinIO in production). */
 export interface PsrObjectClient {
-  putObject(args: {
-    organizationId: string;
-    objectKey: string;
-    bytes: Uint8Array;
-  }): Promise<void>;
+  putObject(args: { organizationId: string; objectKey: string; bytes: Uint8Array }): Promise<void>;
   getObject(args: { organizationId: string; objectKey: string }): Promise<Uint8Array>;
 }
 

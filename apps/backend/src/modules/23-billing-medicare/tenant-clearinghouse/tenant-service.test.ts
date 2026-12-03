@@ -60,7 +60,7 @@ describe("buildDrizzleTenantClearinghouseRouteService hooks", () => {
     expect(settleFailures).toEqual([]);
     expect(auditFailures).toHaveLength(1);
     expect(auditFailures[0]).toMatchObject({ organizationId: ORG });
-    expect((auditFailures[0]?.cause as Error).message).toBe("audit store down");
+    expect((auditFailures[0]!.cause as Error).message).toBe("audit store down");
   });
 
   it("a failed post-commit settle goes to logError, never the audit hook, and the change still succeeds", async () => {

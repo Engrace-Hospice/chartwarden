@@ -1,11 +1,11 @@
 import { Glyph, Panel, PatientWorkspaceLayout, t } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/22-documents — the patient chart's Documents tab (M22, Track B / ADR-0030;
 // 2026-09-25 redesign, mockup "Documents"). The chart banner and module rail around the patient document
 // library, with a right rail that summarizes the patient and checks which of the hospice's key documents
 // have an uploaded copy. That check reads only this library: an election or consent signed
 // electronically on the admission is tracked there, so the panel says "no upload", not "missing".
 import { useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import { type DocumentRow, PatientDocumentWorkspace } from "../../shell/document-workflows";

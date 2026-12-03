@@ -7,6 +7,7 @@ import {
   useApiClient,
   useClaimsBilling,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the PATH section of the denial work panel (hospice ADR/TPE/QIC PRD, milestone
 // 3): which route the denial takes (an appeal, or a reopening the MAC handles itself), which rule decided it, and the
 // reopening once there is one. The route is computed by the server from the organization's dated rules plus a
@@ -14,7 +15,6 @@ import {
 // for a confirmed MAC rule. Until an 835 mapping is confirmed the MAC's own reason code (for example 56900) is typed
 // in here, which is what the rule matches.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ButtonRow, ErrorAlert, Facts, Hint, NoticeAlert } from "./action-ui";
 import {
   type DenialRouteView,

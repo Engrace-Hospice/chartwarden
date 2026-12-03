@@ -1,4 +1,5 @@
 import { Button, StatusPill, t, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the PLAN VERSION SIGN CEREMONY (§5.1 #4, Track B).
 //
 // One slot of the D11 quorum that was SEALED when the version was finalized. Two server contracts the
@@ -11,7 +12,6 @@ import { Button, StatusPill, t, useApiClient } from "@chartwarden/ui";
 // CHHA acknowledgment vs signature is the aide-POC distinction (§3.5): an acknowledgment slot is sent with
 // `isAcknowledgment: true` and attests receipt/understanding, not clinical authorship.
 import { useState } from "react";
-import type { JSX } from "react";
 import {
   type RequiredSignerSlot,
   type SignatureView,

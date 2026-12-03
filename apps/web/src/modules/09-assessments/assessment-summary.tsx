@@ -6,6 +6,7 @@ import {
   PageHeader,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/09-assessments — Assessment-summary view (M9 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CLINICAL_ASSESSMENTS_SUITE.md — "Use Patient Workspace + Documentation Workspace."
 // The latest value across all scales for a patient — a card per scale with its newest score + interpretation +
@@ -14,7 +15,6 @@ import {
 // erasers/.. and m22-summary-pdf.ts deny-stub). Reads GET /api/v1/patients/:patientId/assessments/summary via the
 // typed client; the server enforces every scope (ADR-0030 — no authz on the frontend). Imports only leaves (@chartwarden/ui).
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 
 interface SummaryCard {

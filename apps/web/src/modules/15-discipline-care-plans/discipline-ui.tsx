@@ -4,8 +4,8 @@
 // modal chrome and a few layout constants. Zero raw hex — `t.*` / CSS-var tokens only, so
 // `arch:design-tokens` stays green and the twilight dark mode is automatic.
 import { Button, Modal as SharedModal, t } from "@chartwarden/ui";
-import { useEffect } from "react";
 import type { CSSProperties, JSX, MouseEvent, ReactNode } from "react";
+import { useEffect } from "react";
 
 /**
  * Keeps clinical tables usable at narrow widths without forcing the whole patient workspace to overflow.
@@ -134,7 +134,11 @@ export function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: t.onSurfaceVariant }}>{label}</span>
@@ -220,7 +224,10 @@ export function Modal({
 export function Notice({
   tone = "info",
   children,
-}: { tone?: "info" | "warning" | "error" | "success"; children: ReactNode }): JSX.Element {
+}: {
+  tone?: "info" | "warning" | "error" | "success";
+  children: ReactNode;
+}): JSX.Element {
   const color =
     tone === "error"
       ? t.error

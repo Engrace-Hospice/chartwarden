@@ -6,7 +6,9 @@ import type { PatientSummary } from "./compose-model";
 
 export function ComposePatientBanner({
   patient,
-}: { readonly patient: PatientSummary | null }): JSX.Element {
+}: {
+  readonly patient: PatientSummary | null;
+}): JSX.Element {
   return patient ? (
     <PatientBanner
       name={`${patient.firstName} ${patient.lastName}`}

@@ -13,8 +13,8 @@
 // navigation to the created admission rather than settling for "some structured error came back".
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT, PLATFORM_OPS_ACCOUNT, PRESCRIBER_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs, signOut } from "../fixtures/helpers";
 

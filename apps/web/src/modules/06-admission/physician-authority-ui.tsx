@@ -16,8 +16,8 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 export type PhysicianSignerCapacity =
   | "medical_director"

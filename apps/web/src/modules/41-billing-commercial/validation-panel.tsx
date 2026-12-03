@@ -12,8 +12,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { clearDraft, loadDraft, saveDraft } from "../../shell/ceremony-drafts";
 import { authFailureRedirect } from "../23-billing-medicare/write-workflow";

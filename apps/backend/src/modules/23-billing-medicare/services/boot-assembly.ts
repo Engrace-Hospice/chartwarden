@@ -7,6 +7,27 @@ import {
   type repositories,
 } from "@chartwarden/billing";
 import { ChartWardenError } from "@chartwarden/types";
+import type { ProviderCcnPort } from "../routes/write-service";
+import { buildM23CapProjectionAdapter } from "./cap-projection-adapter";
+import { type ClaimAssemblyService, buildClaimAssemblyService } from "./claim-assembly";
+import {
+  type M18ComplianceStatesReader,
+  type M6ClaimRangeReader,
+  type M7ClaimDiagnosesReader,
+  type M8BillableEncountersReader,
+  type M8EncounterVisitIdsReader,
+  type M8SignedEncountersReader,
+  buildM23AdmissionRangeAdapters,
+  buildM23BillableEncountersAdapter,
+  buildM23ClinicalParticipantsAdapter,
+  buildM23DiagnosesAdapter,
+  buildM23EvvComplianceAdapter,
+  buildM23MdmProviderEntityAdapter,
+  buildM23PatientPayerAdapter,
+  buildM23ReferenceDataAdapter,
+  buildM23SignedEncountersAdapter,
+  buildM23TerminologyAdapter,
+} from "./claim-assembly-seam-adapters";
 // apps/backend/src/modules/23-billing-medicare/services/boot-assembly.ts — the boot-time CLAIM-ASSEMBLY
 // service the composition root binds into `mountM23Routes` (route #1 `POST /claims/assemble`).
 //
@@ -110,28 +131,6 @@ import { ChartWardenError } from "@chartwarden/types";
 // (503) only when an assemble request actually reaches it — boot stays green, and the route never
 // silently fabricates a claim from absent clinical facts.
 import { type ClaimZipPorts, buildHospiceCbsaReader } from "./claim-cbsa";
-
-import type { ProviderCcnPort } from "../routes/write-service";
-import { buildM23CapProjectionAdapter } from "./cap-projection-adapter";
-import { type ClaimAssemblyService, buildClaimAssemblyService } from "./claim-assembly";
-import {
-  type M6ClaimRangeReader,
-  type M7ClaimDiagnosesReader,
-  type M8BillableEncountersReader,
-  type M8EncounterVisitIdsReader,
-  type M8SignedEncountersReader,
-  type M18ComplianceStatesReader,
-  buildM23AdmissionRangeAdapters,
-  buildM23BillableEncountersAdapter,
-  buildM23ClinicalParticipantsAdapter,
-  buildM23DiagnosesAdapter,
-  buildM23EvvComplianceAdapter,
-  buildM23MdmProviderEntityAdapter,
-  buildM23PatientPayerAdapter,
-  buildM23ReferenceDataAdapter,
-  buildM23SignedEncountersAdapter,
-  buildM23TerminologyAdapter,
-} from "./claim-assembly-seam-adapters";
 import type { PlaceOfServicePorts } from "./place-of-service-resolver";
 
 type BillingDb = repositories.BillingDb;

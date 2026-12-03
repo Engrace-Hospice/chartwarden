@@ -11,13 +11,13 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/25-remittance — M25, the DENIAL TAXONOMY overlay (R2, §5 / D5 / M25-F09). Look up a
 // CARC and see the merged view: the M38 platform floor (category + default plain-language — READ-ONLY, the
 // regulatory floor tenants can NEVER edit) plus the per-tenant overlay (plain-language override + suggested
 // action + owner role + severity). The edit surface is `taxonomy.edit`-gated server-side. Lantern:
 // WorkQueueLayout + §6.6 severity pill; CSS-var tokens only.
 import { useCallback, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { humanize } from "./remittance-status";
 
 interface TaxonomyView {

@@ -30,8 +30,8 @@ import {
 import type { ConsentEvaluator, ConsentTypeKey } from "@chartwarden/consent";
 import type { CarePlanSignerRole } from "@chartwarden/types";
 import { getSeam } from "../../bootstrap/index";
-import { IDG_COORDINATOR_ROLE, canAuthorInterventionDiscipline } from "./authoring/index";
 import type { AuthoringDisciplineScope } from "./authoring/index";
+import { IDG_COORDINATOR_ROLE, canAuthorInterventionDiscipline } from "./authoring/index";
 import type { CarePlanAbacResolver } from "./routes/service";
 
 /** The §6 predicate names M7 owns (registered into M3). Single-owner across the platform registry. */

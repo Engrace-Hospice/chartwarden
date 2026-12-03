@@ -12,8 +12,8 @@ import {
   useAttemptKey,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { EligibilityPanel } from "./dde-eligibility-panel";

@@ -42,6 +42,9 @@ export function parseSource(system: LoadableSystemId, bytes: Uint8Array): Parsed
   }
 }
 
+export { parseHcpcsFixedWidth } from "./hcpcs";
+export { icd10cmOrderEntries } from "./icd10cm";
+export { toNdc11 } from "./ndc";
 export {
   parseCvx,
   parseHcpcs,
@@ -54,6 +57,3 @@ export {
   parseSnomed,
   parseX12CodeListHtml,
 };
-export { icd10cmOrderEntries } from "./icd10cm";
-export { toNdc11 } from "./ndc";
-export { parseHcpcsFixedWidth } from "./hcpcs";

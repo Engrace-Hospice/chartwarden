@@ -1,10 +1,10 @@
 import { Button, CenteredCardLayout, TextField, useApiClient } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — `app.<base>` landing (ADR-0049 Phase 4). A person who does not know their
 // organization's address enters their email; the backend mails the sign-in link of each organization they belong to.
 // Same no-enumeration rule as forgot-password.tsx: the confirmation is identical whatever the outcome (a miss, a
 // rate limit, a network failure), so nothing here reveals whether an address belongs to an organization.
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { BrandLockup } from "./brand-lockup";
 
 const MUTED = { margin: 0, color: "var(--color-on-surface-variant)" } as const;

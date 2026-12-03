@@ -8,8 +8,8 @@ import { and, eq } from "drizzle-orm";
 import { createDbChannelFactsLookup } from "../medication-questions/deps";
 import { createMentionActorNameResolver } from "../mention-non-member-service-db";
 import { isActiveMessagingUser } from "../messaging-route-service-db";
-import { createSeamPart2ChannelGate } from "../part2-channel-gate";
 import type { Part2ChannelGate } from "../part2-channel-gate";
+import { createSeamPart2ChannelGate } from "../part2-channel-gate";
 import { type UrgentBinding, type UrgentBindingInput, buildUrgentBinding } from "./binding";
 
 export type UrgentDepsInput = Omit<

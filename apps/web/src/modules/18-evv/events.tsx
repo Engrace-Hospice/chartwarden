@@ -9,11 +9,11 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — EVV Event Ledger (M18 §5.1 `/app/evv/events`, Track B / ADR-0030).
 // A searchable, caseload-scoped capture ledger. Coordinates are NEVER shown here (D10 — evv.read_coords
 // is a separate path). Server query params keep clinician / patient / visit narrowing authoritative.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { EVV_QUALITY_TONE, stateLabel } from "./evv-shared";
 import { EvvWorkspaceNav } from "./workspace-nav";
@@ -263,9 +263,9 @@ export function EvvEvents(): JSX.Element {
               </thead>
               <tbody>
                 {pagedEvents.map((event) => (
+                  // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                   <tr
                     key={event.id}
-                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     role="button"
                     tabIndex={0}
                     onClick={() => navigate(`/evv/events/${event.id}`)}

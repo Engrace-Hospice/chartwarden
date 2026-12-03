@@ -6,12 +6,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/26-cap — M26, the PLATFORM CONSTANTS ADMIN (R2, §5.1.7). Platform-admin-only: the
 // CMS-published per-cap-year aggregate cap amounts (D3). Publish/amend are server-authoritative platform-admin
 // mutations (amend only before first tenant use); this read surface gates nav visibility only (ADR-0030). It
 // renders only in the platform-admin shell. Lantern: WorkQueueLayout + No-Line table + §6.6 StatusPill.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { money, shortDate } from "./cap-status";
 
 interface Constant {

@@ -7,8 +7,9 @@
 // No-Line (§10) — region edges are tonal surface shifts or a ghost border at ≤15% opacity, never
 // an opaque 1px rule; type voices (§3) — Fraunces for human moments (titles, names, KPI labels),
 // Inter for the work (data, numerals with tabular-nums), IBM Plex Mono for identifiers/codes.
-import { useEffect, useRef } from "react";
+
 import type { JSX, ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "../components/button";
 import { Glyph, type GlyphName } from "../system/glyphs";
 import { ghostBorder, t } from "../theme/tokens";
@@ -271,7 +272,10 @@ export function FilterBar({
 export function LeftNavRail({
   children,
   ariaLabel = "Section navigation",
-}: { children: ReactNode; ariaLabel?: string }): JSX.Element {
+}: {
+  children: ReactNode;
+  ariaLabel?: string;
+}): JSX.Element {
   return (
     <nav
       className="wx-left-rail"

@@ -323,7 +323,7 @@ describe("a database-backed resolver (slice 4)", () => {
     return { c, calls: t.calls };
   }
 
-  const STATUS_OK: Responder = () => ({
+  const statusOk: Responder = () => ({
     status: 200,
     body: { Items: [{ PrescriptionId: 77, Status: "eRxSent" }] },
   });
@@ -581,7 +581,7 @@ describe("a database-backed resolver (slice 4)", () => {
     const s = swappable(cfg(1));
     const { c, calls } = clientOver(s.r, {
       "POST /connect/token": TOKEN_OK,
-      "GET /api/patients/501/prescriptions": STATUS_OK,
+      "GET /api/patients/501/prescriptions": statusOk,
     });
     await c.getPrescriptionStatus(ORG, "501", "77");
     s.set(null);
@@ -599,7 +599,7 @@ describe("a database-backed resolver (slice 4)", () => {
         status: 200,
         body: { access_token: `tok-${++n}`, expires_in: 3600 },
       }),
-      "GET /api/patients/501/prescriptions": STATUS_OK,
+      "GET /api/patients/501/prescriptions": statusOk,
     });
     await c.getPrescriptionStatus(ORG, "501", "77");
     await c.getPrescriptionStatus(ORG, "501", "77");
@@ -620,7 +620,7 @@ describe("a database-backed resolver (slice 4)", () => {
     const { c } = clientOver(s.r, {
       "POST /connect/token": TOKEN_OK,
       "POST /api/clinicians": () => ({ status: 200, body: { Id: 700 } }),
-      "GET /api/patients/501/prescriptions": STATUS_OK,
+      "GET /api/patients/501/prescriptions": statusOk,
     });
     await c.enrollPrescriber(ORG, {
       membershipId: "m1",

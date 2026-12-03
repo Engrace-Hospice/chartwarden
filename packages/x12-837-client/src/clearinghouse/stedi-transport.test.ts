@@ -13,8 +13,8 @@ import {
   settleGuard,
 } from "./stedi-transport";
 import { identityOf, scopeKey } from "./submission-identity";
-import { CH, RETRYABLE_CODES } from "./types";
 import type { ClearinghouseContext, ClearinghouseSubmission } from "./types";
+import { CH, RETRYABLE_CODES } from "./types";
 
 const fixture = (name: string): string =>
   readFileSync(join(__dirname, "__fixtures__", `stedi-${name}.x12`), "utf8");

@@ -1,6 +1,6 @@
 import { LoadingSpinner, StatusPill, type operations, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 
 type SessionPage =
   operations["getApiV1TenantSupportsessions"]["responses"][200]["content"]["application/json"];

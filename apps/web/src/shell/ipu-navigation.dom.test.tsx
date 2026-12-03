@@ -1,5 +1,5 @@
-import { ApiClientProvider, FeatureFlagProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, FeatureFlagProvider } from "@chartwarden/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { filterIpuNavigation, useIpuNavigationAvailability } from "./ipu-navigation";

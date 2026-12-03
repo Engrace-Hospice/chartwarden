@@ -43,8 +43,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { importHopeSpec } from "../../../scripts/db/import-hope-spec";
-import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/index";
-import { buildServer } from "../src/bootstrap/index";
+import { __resetSeamsForTest, buildServer, registerSeam } from "../src/bootstrap/index";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { registerPatientSeams } from "../src/modules/05-patient/index";
 import {

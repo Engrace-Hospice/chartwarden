@@ -16,16 +16,9 @@ import {
   BREAK_GLASS_REASON_CODES,
   type BreakGlassReasonCode,
 } from "@chartwarden/types";
-import {
-  Button,
-  Modal,
-  SelectField,
-  TextAreaField,
-  TextField,
-  useFeatureFlag,
-} from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button, Modal, SelectField, TextAreaField, TextField } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -40,6 +33,7 @@ import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return"
 import * as W from "./break-glass-wording";
 import { useOnlineStatus } from "./offline-banner";
 import { type BreakGlassActions, useBreakGlassActions } from "./use-break-glass";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 
 /** The step-up action the request demands (the server's BREAK_GLASS_INVOKE_STEP_UP_KEY). */
 export const REQUEST_ACTION = BREAK_GLASS_INVOKE_STEP_UP_KEY;
@@ -80,14 +74,6 @@ function readDraft(owner: StepUpDraftOwner, channelId: string): RequestDraft | n
     };
   }
   return null;
-}
-
-function useFlag(key: string): boolean {
-  try {
-    return useFeatureFlag(key);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
 }
 
 /** Whole minutes for the draft, or null when it is not a valid duration. */
@@ -292,7 +278,7 @@ export function BreakGlassRequest({
   readonly onNotNeeded: () => void;
 }): JSX.Element | null {
   const session = useSession();
-  const flagOn = useFlag(BREAK_GLASS_FLAG_KEY);
+  const flagOn = useOptionalFeatureFlag(BREAK_GLASS_FLAG_KEY);
   const actions = useBreakGlassActions();
   const owner = useStepUpOwner();
   const returning = useStepUpReturn(owner, REQUEST_ACTIONS);

@@ -50,13 +50,13 @@ import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/
 import { buildDrizzleQicService } from "../src/modules/25-remittance/routes/qic-service";
 import { buildDrizzleReopeningService } from "../src/modules/25-remittance/routes/reopening-service";
 import {
-  buildDrizzleSubmissionService,
-  recordFilingAttempt,
-} from "../src/modules/25-remittance/routes/submission-service";
-import {
   SubmissionViewSchema,
   registerSubmissionRoutes,
 } from "../src/modules/25-remittance/routes/submission.routes";
+import {
+  buildDrizzleSubmissionService,
+  recordFilingAttempt,
+} from "../src/modules/25-remittance/routes/submission-service";
 import { buildDrizzleM25WriteService } from "../src/modules/25-remittance/routes/write-service-drizzle";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 
@@ -128,8 +128,8 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     roles: ["billing_manager"],
     stepUpRecent: true,
   });
-  const A = () => actorOf(memberA);
-  const B = () => actorOf(memberB, ORG, userC);
+  const actorA = () => actorOf(memberA);
+  const b = () => actorOf(memberB, ORG, userC);
   const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const refused = async (p: Promise<unknown>) =>
     p.then(
@@ -205,12 +205,12 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
   });
   const submittedAppeal = async (): Promise<string> => {
     const id = await seedAppeal();
-    await write().submitAppeal(A(), id, appealFields(), await ver("appeal_case", id));
+    await write().submitAppeal(actorA(), id, appealFields(), await ver("appeal_case", id));
     return id;
   };
 
   async function adrInReview(): Promise<string> {
-    const { id } = await adrSvc().createAdr(A(), {
+    const { id } = await adrSvc().createAdr(actorA(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
@@ -218,18 +218,18 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
       adrReference: "ADR-REF-1",
     });
     const v = () => ver("adr_case", id);
-    await adrSvc().transitionAdr(A(), id, "in_assembly", await v());
+    await adrSvc().transitionAdr(actorA(), id, "in_assembly", await v());
     await adrSvc().attachAdrDocument(
-      A(),
+      actorA(),
       id,
       { documentId: docF2f, checklistKey: "plan_of_care" },
       await v(),
     );
     for (const key of ADR_CHECKLIST_KEYS) {
-      await adrSvc().setAdrChecklistItem(A(), id, key, "ready", await v());
+      await adrSvc().setAdrChecklistItem(actorA(), id, key, "ready", await v());
     }
-    await adrSvc().transitionAdr(A(), id, "in_review", await v());
-    await adrSvc().signOffAdr(B(), id, await v());
+    await adrSvc().transitionAdr(actorA(), id, "in_review", await v());
+    await adrSvc().signOffAdr(b(), id, await v());
     return id;
   }
   async function reopeningDraft(): Promise<string> {
@@ -244,9 +244,14 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
   /** A reconsideration submitted, acknowledged and 70 days past the QIC's receipt, so escalation is available. */
   async function lateReconsideration(): Promise<string> {
     const id = await seedAppeal({ tier: "reconsideration" });
-    await qic().setCitedEvidence(A(), id, { items: [], none: true }, await ver("appeal_case", id));
+    await qic().setCitedEvidence(
+      actorA(),
+      id,
+      { items: [], none: true },
+      await ver("appeal_case", id),
+    );
     await write().submitAppeal(
-      A(),
+      actorA(),
       id,
       appealFields({
         reconsideration: {
@@ -262,8 +267,13 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
       "UPDATE appeal_case SET submitted_at = now() - interval '200 days' WHERE id = $1",
       [id],
     );
-    await write().ackAppeal(A(), id, await ver("appeal_case", id));
-    await qic().recordQicClock(A(), id, { receivedOn: daysAgo(70) }, await ver("appeal_case", id));
+    await write().ackAppeal(actorA(), id, await ver("appeal_case", id));
+    await qic().recordQicClock(
+      actorA(),
+      id,
+      { receivedOn: daysAgo(70) },
+      await ver("appeal_case", id),
+    );
     return id;
   }
 
@@ -450,7 +460,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
       const id = await adrInReview();
       const filedAt = new Date(Date.now() - 60_000).toISOString();
       await adrSvc().submitAdr(
-        B(),
+        b(),
         id,
         {
           channel: "esmd",
@@ -485,7 +495,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     it("a reopening request leaves one acknowledged attempt that mirrors the case", async () => {
       const id = await reopeningDraft();
       await reopenSvc().submitReopening(
-        A(),
+        actorA(),
         id,
         {
           formName: "CGS 56900 reopening request",
@@ -511,7 +521,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
       const id = await lateReconsideration();
       const requestedAt = new Date(Date.now() - 60_000).toISOString();
       await qic().requestEscalation(
-        A(),
+        actorA(),
         id,
         { channel: "fax", confirmationRef: "FAX-CONF-77", requestedAt },
         await ver("appeal_case", id),
@@ -552,7 +562,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     it("a late good-cause appeal submit also leaves a needs_manual attempt", async () => {
       const id = await seedAppeal({ deadline: "2026-01-01T00:00:00Z" });
       await write().submitAppealLateGoodCause(
-        A(),
+        actorA(),
         id,
         {
           ...appealFields(),
@@ -568,7 +578,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
       const id = await seedAppeal();
       const err = await refused(
         write().submitAppeal(
-          A(),
+          actorA(),
           id,
           appealFields({ attachedDocumentIds: [docOtherTenant] }),
           await ver("appeal_case", id),
@@ -679,7 +689,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     it("works the same for ADR and reopening subjects, and not across subjects", async () => {
       const adr = await adrInReview();
       await adrSvc().submitAdr(
-        B(),
+        b(),
         adr,
         {
           channel: "mail",
@@ -753,7 +763,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
         (await cancelCall("appeals", id, prep.id, prep.version, { stepUp: false })).statusCode,
       ).toBe(403);
       expect(
-        await refused(sub().cancelAttempt(A(), "appeal", id, prep.id, "short", prep.version)),
+        await refused(sub().cancelAttempt(actorA(), "appeal", id, prep.id, "short", prep.version)),
       ).toMatchObject({ code: "REASON_REQUIRED", statusCode: 409 });
       const res = await cancelCall("appeals", id, prep.id, prep.version);
       expect(res.statusCode).toBe(200);
@@ -770,7 +780,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     it("never cancels an acknowledged attempt", async () => {
       const adr = await adrInReview();
       await adrSvc().submitAdr(
-        B(),
+        b(),
         adr,
         {
           channel: "mail",
@@ -792,8 +802,8 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
         who: [ORG_B, userB, memberB],
       });
       expect(other.statusCode).toBe(404);
-      const noScope = { ...A(), providerEntityScope: [] as string[] };
-      const elsewhere = { ...A(), providerEntityScope: [randomUUID()] };
+      const noScope = { ...actorA(), providerEntityScope: [] as string[] };
+      const elsewhere = { ...actorA(), providerEntityScope: [randomUUID()] };
       for (const actor of [noScope, elsewhere]) {
         expect(
           await refused(
@@ -810,7 +820,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
       expect((await attempts("appeal_case_id", id)).find((r) => r.id === prep.id)?.status).toBe(
         "prepared",
       );
-      const inScope = { ...A(), providerEntityScope: [providerEntityId] };
+      const inScope = { ...actorA(), providerEntityScope: [providerEntityId] };
       expect((await sub().getSubmission(inScope, "appeal", id)).attempts.length).toBeGreaterThan(0);
     });
 
@@ -849,7 +859,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     it("leaves the case's own filing columns untouched when a receipt is amended (the case is authoritative)", async () => {
       const adr = await adrInReview();
       await adrSvc().submitAdr(
-        B(),
+        b(),
         adr,
         {
           channel: "mail",
@@ -1055,9 +1065,9 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
     it("loses patient attribution only for a missing claim: a real source failure surfaces", async () => {
       const id = await submittedAppeal();
       await admin.query("UPDATE appeal_case SET claim_id=$2 WHERE id=$1", [id, randomUUID()]);
-      expect((await sub().getSubmission(A(), "appeal", id)).patientId).toBeNull();
+      expect((await sub().getSubmission(actorA(), "appeal", id)).patientId).toBeNull();
       const unbound = buildDrizzleSubmissionService(handle.db);
-      expect(await refused(unbound.getSubmission(A(), "appeal", id))).toMatchObject({
+      expect(await refused(unbound.getSubmission(actorA(), "appeal", id))).toMatchObject({
         code: "SEAM_UNBOUND",
         statusCode: 503,
       });
@@ -1069,7 +1079,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
         "UPDATE appeal_case SET state='submitted', submitted_at=now() WHERE id=$1",
         [id],
       );
-      const view = await sub().getSubmission(A(), "appeal", id);
+      const view = await sub().getSubmission(actorA(), "appeal", id);
       expect(view).toMatchObject({ noAttemptRecord: true, proofMissing: false, attempts: [] });
     });
 
@@ -1200,7 +1210,7 @@ describe.skipIf(!DB_URL)("M25 submission attempts (milestone 6a) - LIVE Postgres
         [withdrawn, closed, live],
       );
       await write().withdrawAppeal(
-        A(),
+        actorA(),
         withdrawn,
         { reason: "Withdrawn: the claim was paid on review, nothing left to appeal." },
         await ver("appeal_case", withdrawn),

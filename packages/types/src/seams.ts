@@ -118,8 +118,8 @@ import type {
 // each producer module's published seam contract; Phase 0 ships the minimal shape the
 // bootstrap registry needs to compile and self-validate.
 import type { StepUpFactor } from "./policy/step-up-policy";
-import type { EmergencyServiceJurisdictionReader } from "./safety";
 import type {
+  EmergencyServiceJurisdictionReader,
   SafetyCheckInProvider,
   SafetyContextReader,
   SafetyDashboardProvider,
@@ -542,10 +542,7 @@ export interface CaseloadProvider {
     patientId: string;
   }): Promise<boolean>;
   /** Every patient id on `userId`'s caseload right now (for §7.5 list-narrowing). */
-  caseloadPatientIds(input: {
-    organizationId: string;
-    userId: string;
-  }): Promise<readonly string[]>;
+  caseloadPatientIds(input: { organizationId: string; userId: string }): Promise<readonly string[]>;
 }
 
 /**
@@ -689,10 +686,7 @@ export interface SupervisorReader {
  */
 export interface CareTeamProvider {
   /** Every user id with an OPEN patient_assignment for `patientId` right now. */
-  careTeamMembers(input: {
-    organizationId: string;
-    patientId: string;
-  }): Promise<readonly string[]>;
+  careTeamMembers(input: { organizationId: string; patientId: string }): Promise<readonly string[]>;
   /**
    * The patient's RN CASE MANAGER — the user id on the open `primary_rn` assignment, or null when the
    * patient has none (GAP-022). A role-filtered form of {@link careTeamMembers}, not a synonym for it:

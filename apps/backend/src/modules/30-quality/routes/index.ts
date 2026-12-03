@@ -25,24 +25,6 @@ import type { PatientScopeResolver } from "./scope-resolver";
 import { registerSraRoutes } from "./sra.routes";
 import type { M30WriteRouteService } from "./write-service";
 
-export { registerMeasuresRoutes, type MeasureRouteDeps } from "./measures.routes";
-export { registerCahpsRoutes, type CahpsRouteDeps } from "./cahps.routes";
-export { registerRiskRegisterRoutes, type RiskRegisterRouteDeps } from "./risk-register.routes";
-export { registerQapiRoutes, type QapiRouteDeps } from "./qapi.routes";
-export { registerSraRoutes, type SraRouteDeps } from "./sra.routes";
-export { registerCopRoutes, type CopRouteDeps } from "./cop.routes";
-export { registerIncidentRoutes, type IncidentRouteDeps } from "./incidents.routes";
-export { registerMortalityRoutes, type MortalityRouteDeps } from "./mortality.routes";
-export { registerInfectionRoutes, type InfectionRouteDeps } from "./infection.routes";
-
-export {
-  type CursorKeyset,
-  type CursorPage,
-  paginate,
-  pageSizeOf,
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-} from "./pagination";
 export {
   type M30ReadActor,
   type M30WriteActor,
@@ -51,15 +33,31 @@ export {
   m30SystemWriteActor,
   writeActorOf,
 } from "./actor";
-
-export type { M30ReadRouteService } from "./read-service";
-export type { PatientScopeResolver } from "./scope-resolver";
+export { type CahpsRouteDeps, registerCahpsRoutes } from "./cahps.routes";
+export { type CopRouteDeps, registerCopRoutes } from "./cop.routes";
+export { type IncidentRouteDeps, registerIncidentRoutes } from "./incidents.routes";
+export { type InfectionRouteDeps, registerInfectionRoutes } from "./infection.routes";
+export { type MeasureRouteDeps, registerMeasuresRoutes } from "./measures.routes";
+export { type MortalityRouteDeps, registerMortalityRoutes } from "./mortality.routes";
+export {
+  type CursorKeyset,
+  type CursorPage,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  pageSizeOf,
+  paginate,
+} from "./pagination";
 export type { QualityPatientScope } from "./patient-scope";
-export type { M30WriteRouteService } from "./write-service";
+export { type QapiRouteDeps, registerQapiRoutes } from "./qapi.routes";
+export type { M30ReadRouteService } from "./read-service";
 export {
   type M30ReadServicePorts,
   buildDrizzleM30ReadService,
 } from "./read-service-drizzle";
+export { type RiskRegisterRouteDeps, registerRiskRegisterRoutes } from "./risk-register.routes";
+export type { PatientScopeResolver } from "./scope-resolver";
+export { type SraRouteDeps, registerSraRoutes } from "./sra.routes";
+export type { M30WriteRouteService } from "./write-service";
 export {
   type M30WriteServicePorts,
   type ProviderEntityPort,

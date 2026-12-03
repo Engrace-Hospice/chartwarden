@@ -1,7 +1,7 @@
 import { requirePermission } from "@chartwarden/auth";
 import type { PreHandler } from "@chartwarden/shared/route-kit";
-import { NotFoundError, URGENT_SEND_PERMISSION, UnauthorizedError } from "@chartwarden/types";
 import type { RichBody } from "@chartwarden/types";
+import { NotFoundError, URGENT_SEND_PERMISSION, UnauthorizedError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { UrgentActorRef, UrgentService, ValidateLinks } from "../urgent/urgent-service";
 // apps/backend/src/modules/36-messaging/routes/urgent-routes.ts - WP 4.1 "Urgent clinical" (ADR-0068).

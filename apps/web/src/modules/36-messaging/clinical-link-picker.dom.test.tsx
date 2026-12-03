@@ -40,7 +40,10 @@ function sourceOf(
 function Harness({
   source,
   patientId = "p-1",
-}: { source: ClinicalLinkCandidateSource; patientId?: string | null }) {
+}: {
+  source: ClinicalLinkCandidateSource;
+  patientId?: string | null;
+}) {
   const picker = useClinicalLinkPicker(patientId, source);
   const tray = useDraftClinicalLinks();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -233,11 +236,12 @@ describe("draftToRichBody with links", () => {
   });
 });
 
+function SourceProbe({ onSource }: { onSource: (s: ClinicalLinkCandidateSource) => void }) {
+  onSource(useDefaultClinicalLinkSource());
+  return null;
+}
+
 describe("default candidate source", () => {
-  function SourceProbe({ onSource }: { onSource: (s: ClinicalLinkCandidateSource) => void }) {
-    onSource(useDefaultClinicalLinkSource());
-    return null;
-  }
   const defaultSource = (api: unknown) => {
     let source: ClinicalLinkCandidateSource | undefined;
     render(

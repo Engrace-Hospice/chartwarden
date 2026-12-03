@@ -16,27 +16,25 @@ import { ManualCahpsAdapter } from "./manual/adapter";
 import { PressGaneyCahpsAdapter } from "./press_ganey/adapter";
 import { ShpCahpsAdapter } from "./shp/adapter";
 
-// Concrete adapter classes (also exported for direct construction / testing).
-export { ShpCahpsAdapter } from "./shp/adapter";
-export { ManualCahpsAdapter } from "./manual/adapter";
-export { PressGaneyCahpsAdapter } from "./press_ganey/adapter";
 export { DeytaCahpsAdapter } from "./deyta/adapter";
 export { HealthcarefirstCahpsAdapter } from "./healthcarefirst/adapter";
-
-// SHP building blocks (CSV render, aggregate parse, signed intake client) — exported for reuse/tests.
-export { renderShpDecedentCsv, shpExportFilename, SHP_DECEDENT_COLUMNS } from "./shp/export";
-export { parseShpAggregate } from "./shp/result";
-export { ShpClient, signShpRequest, SHP_INTAKE_URL } from "./shp/client";
-export type { ShpClientConfig, ShpHttpPort, ShpSignedRequest, ShpHttpResponse } from "./shp/client";
-
+export { ManualCahpsAdapter } from "./manual/adapter";
 // Manual CSV column schemas + helpers.
 export {
   MANUAL_DECEDENT_COLUMNS,
   MANUAL_RESULT_COLUMNS,
+  csvField,
   parseCsv,
   renderCsv,
-  csvField,
 } from "./manual/csv_format";
+export { PressGaneyCahpsAdapter } from "./press_ganey/adapter";
+// Concrete adapter classes (also exported for direct construction / testing).
+export { ShpCahpsAdapter } from "./shp/adapter";
+export type { ShpClientConfig, ShpHttpPort, ShpHttpResponse, ShpSignedRequest } from "./shp/client";
+export { SHP_INTAKE_URL, ShpClient, signShpRequest } from "./shp/client";
+// SHP building blocks (CSV render, aggregate parse, signed intake client) — exported for reuse/tests.
+export { SHP_DECEDENT_COLUMNS, renderShpDecedentCsv, shpExportFilename } from "./shp/export";
+export { parseShpAggregate } from "./shp/result";
 
 /**
  * The `vendor_adapter_id → factory` resolution map (§4.5). Total over {@link CahpsVendorAdapterId} so every

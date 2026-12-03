@@ -47,6 +47,7 @@ import {
 } from "./readers-store";
 import { createDocumentRenderer } from "./renderer";
 import { createDocumentStorageProvider } from "./storage-provider";
+
 export {
   createDrizzleDocumentReaderStore,
   createDrizzleOrgDocumentAccessPort,
@@ -58,12 +59,12 @@ export { RENDER_SYSTEM_MEMBERSHIP_ID, createDrizzleDocumentSeamStore } from "./d
 // The PRODUCTION MinIO/S3 ObjectStorePort (dependency-free SigV4 over fetch + node:crypto) — binds
 // over the refusing adapter when the OBJECT_STORE_* env contract is present (composition-root decision).
 export {
+  DEFAULT_PRESIGN_TTL_SECONDS,
   type ListedObjectVersion,
   type ParsedVersionList,
   type S3ObjectStoreConfig,
   type S3ObjectStoreDeps,
   type TenantStorageEnsureResult,
-  DEFAULT_PRESIGN_TTL_SECONDS,
   createS3ObjectStore,
   createS3TenantStorageProvisioner,
   parseListObjectVersionsXml,
@@ -77,6 +78,7 @@ export {
   sigV4StringToSign,
   sigV4UriEncode,
 } from "./s3-object-store";
+
 import {
   type DocumentSeamStore,
   type ObjectStorePort,
@@ -84,6 +86,46 @@ import {
   createInMemoryObjectStore,
 } from "./store";
 
+export {
+  type OrgDocumentAccessDeps,
+  type OrgDocumentAccessPort,
+  type OrgDocumentFacts,
+  REFUSING_ORG_DOCUMENT_ACCESS_PORT,
+  createOrgDocumentAccessProvider,
+} from "./org-document-access";
+export {
+  createDocumentReader,
+  createExtractionProvenanceReader,
+  createIntakeMetricsProvider,
+  createPortalDocumentReader,
+  createRenderedDocumentProvider,
+} from "./readers";
+export {
+  type DocumentReaderSeed,
+  type DocumentReaderStore,
+  type PortalAccessLogEntry,
+  type PortalAccessLogPort,
+  type PortalConsentPort,
+  type RenderedAggregateRow,
+  createInMemoryDocumentReaderStore,
+  createInMemoryPortalAccessLog,
+  createInMemoryPortalConsentPort,
+  createSudConsentEvaluatorPortalConsentPort,
+} from "./readers-store";
+export {
+  type DocumentRendererDeps,
+  type NowClock,
+  PLATFORM_TEMPLATE_TABLE,
+  type RenderPayloadCore,
+  type ShortIdFn,
+  type TemplateDescriptor,
+  UnknownTemplateError,
+  createDocumentRenderer,
+} from "./renderer";
+export {
+  type DocumentStorageProviderDeps,
+  createDocumentStorageProvider,
+} from "./storage-provider";
 export {
   type DocumentSeamSeed,
   type DocumentSeamStore,
@@ -93,46 +135,6 @@ export {
   createInMemoryDocumentSeamStore,
   createInMemoryObjectStore,
 } from "./store";
-export {
-  type DocumentRendererDeps,
-  type NowClock,
-  type RenderPayloadCore,
-  type ShortIdFn,
-  type TemplateDescriptor,
-  PLATFORM_TEMPLATE_TABLE,
-  UnknownTemplateError,
-  createDocumentRenderer,
-} from "./renderer";
-export {
-  type DocumentStorageProviderDeps,
-  createDocumentStorageProvider,
-} from "./storage-provider";
-export {
-  type OrgDocumentAccessDeps,
-  type OrgDocumentAccessPort,
-  type OrgDocumentFacts,
-  REFUSING_ORG_DOCUMENT_ACCESS_PORT,
-  createOrgDocumentAccessProvider,
-} from "./org-document-access";
-export {
-  type DocumentReaderSeed,
-  type DocumentReaderStore,
-  type PortalConsentPort,
-  type RenderedAggregateRow,
-  createInMemoryDocumentReaderStore,
-  type PortalAccessLogEntry,
-  type PortalAccessLogPort,
-  createInMemoryPortalAccessLog,
-  createInMemoryPortalConsentPort,
-  createSudConsentEvaluatorPortalConsentPort,
-} from "./readers-store";
-export {
-  createDocumentReader,
-  createExtractionProvenanceReader,
-  createIntakeMetricsProvider,
-  createPortalDocumentReader,
-  createRenderedDocumentProvider,
-} from "./readers";
 
 /** Deps for M22's seam registration (slice defaults to the in-memory store + in-memory object store). */
 export interface DocumentSeamDeps {

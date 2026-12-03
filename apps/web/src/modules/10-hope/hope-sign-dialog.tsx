@@ -1,8 +1,8 @@
 // apps/web/src/modules/10-hope — the dialog that signs a HOPE timepoint (R-05).
 import { HOPE_SIGN_ATTESTATION_STATEMENT } from "@chartwarden/types";
 import { Modal } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { HopeAttestation } from "./hope-attestation";
 import {
   actionRow,

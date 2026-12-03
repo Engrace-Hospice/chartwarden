@@ -8,15 +8,16 @@
 // layer (M8-T09) composes `computeLateEntryTier` into the finalize transition's `set_late_entry_tier`
 // effect, `checkLateEntryOverrideSatisfied` into the sign gate (§2.3 check 5), and the override deciders
 // behind routes 15/16.
-export {
-  LATE_ENTRY_TIER_DAY_CEILINGS,
-  computeLateEntryTier,
-  daysLate,
-  lateEntryBanner,
-} from "./tiers";
+
 export {
   checkLateEntryOverrideSatisfied,
   decideAdministrativeLateOverride,
   decideSignificantLateOverride,
   requiresLateEntryOverride,
 } from "./override";
+export {
+  LATE_ENTRY_TIER_DAY_CEILINGS,
+  computeLateEntryTier,
+  daysLate,
+  lateEntryBanner,
+} from "./tiers";

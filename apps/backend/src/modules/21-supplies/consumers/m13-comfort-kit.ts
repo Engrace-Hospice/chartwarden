@@ -35,8 +35,7 @@ import type {
   OutboxEventId,
   SupplyRequestId,
 } from "@chartwarden/types";
-import { computeReturnDueAt } from "../lifecycle/index";
-import { SupplyStateError } from "../lifecycle/index";
+import { SupplyStateError, computeReturnDueAt } from "../lifecycle/index";
 
 // ── the four subscribed M13 event names + their payloads (§4.5.1) ────────────────────────────────────
 

@@ -10,13 +10,14 @@
 //   • server-authoritative — the response lines are HIPPS-derived; any client-supplied line data is ignored.
 //   • one logical unit — claim + claim_line[] + per_diem_rate_calculation (+ optional sia_calculation) + the initial
 //     validation_run + the creation history row + the `m23.claim.draft_created` outbox emit all land together.
+
+import type { Rule } from "@chartwarden/billing";
 import * as billing from "@chartwarden/billing";
 import { BillingRuleRegistry, type ClaimAssemblySeams, pass } from "@chartwarden/billing";
-import type { Rule } from "@chartwarden/billing";
 import { ChartWardenError } from "@chartwarden/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildClaimAssemblyService } from "../services/claim-assembly";
 import type { ClaimAssemblyActor } from "../services/claim-assembly";
+import { buildClaimAssemblyService } from "../services/claim-assembly";
 import { computeClaimSia } from "../services/claim-assembly-facts";
 import type { FakeStore } from "./_billing-repo-fakes";
 import { makeFakeDb } from "./_billing-repo-fakes";

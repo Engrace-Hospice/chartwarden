@@ -7,6 +7,7 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/22-documents — DOC.VersionHistory (M22 §5.1, Track B / ADR-0030).
 // Spec: §5.1 "DOC.VersionHistory" — the per-document version chain with author/version metadata and a
 // signed-URL preview per version.
@@ -20,7 +21,6 @@ import {
 // owns authz + legal-hold (ADR-0030); reads GET /api/v1/documents/:id (header) + GET
 // /api/v1/documents/:id/versions (cursor-paginated chain) via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { clearStepUpDraft, findStepUpDraftResourceId } from "../../shell/step-up-redirect";
 import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return";

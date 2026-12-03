@@ -71,7 +71,7 @@ describe("the widest valid CMS code in a submission_rejected finding", () => {
   it("the catalog constrains ruleId to a non-empty string only (no pattern, no length): nothing a valid token can violate", () => {
     const entry = CATALOG.get("m10.hope.submission_rejected");
     const finding = (
-      entry?.payloadSchema as unknown as {
+      entry!.payloadSchema as unknown as {
         properties: { findings: { items: { properties: { ruleId: Record<string, unknown> } } } };
       }
     ).properties.findings.items.properties.ruleId;

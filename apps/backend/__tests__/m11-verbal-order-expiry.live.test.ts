@@ -336,7 +336,7 @@ describe.skipIf(!DB_URL)("M11 verbal-order-expiry timer (F-verbal-timer), LIVE P
     const events = await eventsFor(orderId);
     const expired = events.find((e) => e.type === "m11.order.verbal_expired_unsigned");
     expect(expired).toBeDefined();
-    expect((expired?.payload as { targetKind: string }).targetKind).toBe("order");
+    expect((expired!.payload as { targetKind: string }).targetKind).toBe("order");
 
     // M12's consumer is bound to the same event name but skips a non-medication-order target.
     await expect(dispatcher.tick()).resolves.toBeDefined();
@@ -366,7 +366,7 @@ describe.skipIf(!DB_URL)("M11 verbal-order-expiry timer (F-verbal-timer), LIVE P
 
     const events = await eventsFor(orderId);
     const expired = events.find((e) => e.type === "m11.order.verbal_expired_unsigned");
-    expect((expired?.payload as { targetKind: string }).targetKind).toBe("medication_order");
+    expect((expired!.payload as { targetKind: string }).targetKind).toBe("medication_order");
 
     await dispatcher.tick();
     expect((await medOrderRow(orderId))?.status).toBe("expired_unsigned");

@@ -1,5 +1,5 @@
-import { ApiClientProvider, createApiClient } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, createApiClient } from "@chartwarden/ui";
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -31,10 +31,7 @@ import { RequiredPasswordChange } from "../required-password-change";
 import { SignIn } from "../sign-in";
 
 function authClientFor(
-  options: {
-    passwordChangeRequired?: boolean;
-    postError?: unknown;
-  } = {},
+  options: { passwordChangeRequired?: boolean; postError?: unknown } = {},
 ): ApiClient {
   return {
     GET: vi.fn(async () => ({

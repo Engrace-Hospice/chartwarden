@@ -6,8 +6,8 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
@@ -402,7 +402,10 @@ function isClaimMdTenantHealth(value: unknown): value is ClaimMdTenantHealth {
 function ClaimMdTenantOperationalHealth({
   providerId,
   allowed,
-}: { providerId: string; allowed: boolean }): JSX.Element {
+}: {
+  providerId: string;
+  allowed: boolean;
+}): JSX.Element {
   const client = useApiClient();
   const [data, setData] = useState<ClaimMdTenantHealth | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error" | "denied">("loading");
@@ -517,7 +520,11 @@ function Metric({
   label,
   value,
   detail,
-}: { label: string; value: string; detail: string }): JSX.Element {
+}: {
+  label: string;
+  value: string;
+  detail: string;
+}): JSX.Element {
   return (
     <div
       style={{

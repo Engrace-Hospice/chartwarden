@@ -367,29 +367,29 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
   return app;
 }
 
-export * from "./seams/registry";
-export * from "./seams/providers";
-export * from "./step-up";
-export * from "./erasers/registry";
+export * from "./env";
 export * from "./erasers/providers";
+export * from "./erasers/registry";
 export * from "./in-memory-ledger";
-export * from "./plugins/request-context";
+export type * from "./interfaces";
+export * from "./platform-console-allowlist";
+export * from "./plugins/authenticate";
 export * from "./plugins/csrf";
 export * from "./plugins/error-handler";
-export * from "./plugins/security";
 export * from "./plugins/idempotency";
+export * from "./plugins/request-context";
+export * from "./plugins/security";
 // The M1 deny-stub guards (requireSession/requireRole/requirePermission/requireAbac) were a
 // forward-seam until M3 landed; M3-T10 flipped every route to the REAL @chartwarden/auth contract,
 // so the deny-stub is retired (no `./plugins/guards` re-export).
 export * from "./routes/health";
 export * from "./routes/system";
-export * from "./plugins/authenticate";
-export * from "./tenant-host";
-export * from "./platform-console-allowlist";
-export * from "./tenant-host-resolver-db";
-export * from "./env";
-export type * from "./interfaces";
+export * from "./rust-bridge/index";
+export * from "./seams/providers";
+export * from "./seams/registry";
+export * from "./step-up";
 export * from "./tenant-app-origin";
 export * from "./tenant-app-origin-db";
+export * from "./tenant-host";
+export * from "./tenant-host-resolver-db";
 export * from "./tenant-session-class";
-export * from "./rust-bridge/index";

@@ -9,6 +9,6 @@
 //   - pdf-renderer-request.ts — emit `m33.scheduled_report.render_requested` (format=pdf; ≤5000-row gate)
 //   - xlsx-renderer-request.ts — emit `m33.scheduled_report.render_requested` (format=xlsx; no row gate)
 export * from "./csv-stream";
-export * from "./render-request";
 export * from "./pdf-renderer-request";
+export * from "./render-request";
 export * from "./xlsx-renderer-request";

@@ -17,22 +17,22 @@
 // the pure rule engine (`validation/validate-hope-assessment.ts`) that returns one finding per CMS
 // violation (errors block iQIES submission; warnings are advisory). Still pure, `@chartwarden/types`-only.
 
-export * from "./rfa";
-export * from "./seams";
-export * from "./errors";
-export * from "./scheduling/time";
-export * from "./scheduling/alert-cadence";
-export * from "./scheduling/window-calculator";
-export * from "./scheduling/schedule-plan";
-export * from "./triggers/j2051";
-export * from "./sfv/sfv";
-export * from "./recording/discipline";
-export * from "./recording/timepoint-gate";
-export * from "./sections/required-items";
-export * from "./validation/findings";
-export * from "./validation/value-set-oracle";
-export * from "./validation/validate-hope-assessment";
-export * from "./attention";
-export * from "./validation/assessment-input";
 // M10-T06 — the §4.9 / §4.9.1 M36 typed-alert builders + the out-of-band PHI-strip projection.
 export * from "./alerts";
+export * from "./attention";
+export * from "./errors";
+export * from "./recording/discipline";
+export * from "./recording/timepoint-gate";
+export * from "./rfa";
+export * from "./scheduling/alert-cadence";
+export * from "./scheduling/schedule-plan";
+export * from "./scheduling/time";
+export * from "./scheduling/window-calculator";
+export * from "./seams";
+export * from "./sections/required-items";
+export * from "./sfv/sfv";
+export * from "./triggers/j2051";
+export * from "./validation/assessment-input";
+export * from "./validation/findings";
+export * from "./validation/validate-hope-assessment";
+export * from "./validation/value-set-oracle";

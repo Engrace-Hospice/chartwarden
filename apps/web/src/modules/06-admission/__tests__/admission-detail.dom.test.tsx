@@ -1,11 +1,11 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { AdmissionDetail, type InitialEvidenceUpload } from "../admission-detail";
 
 const session: Session = {
@@ -263,6 +263,18 @@ function ReferralMatchDestination(): JSX.Element {
       <h1>Referral patient matching</h1>
       <span>{location.search}</span>
     </>
+  );
+}
+
+function GoNext() {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => navigate("/admissions/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")}
+    >
+      next admission
+    </button>
   );
 }
 
@@ -796,17 +808,6 @@ describe("Admission intake workspace", () => {
         return baseGet(path, init);
       }),
     } as unknown as ApiClient;
-    function GoNext() {
-      const navigate = useNavigate();
-      return (
-        <button
-          type="button"
-          onClick={() => navigate("/admissions/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")}
-        >
-          next admission
-        </button>
-      );
-    }
     render(
       <MemoryRouter initialEntries={[`/admissions/${admissionId}`]}>
         <ApiClientProvider client={wrapped}>

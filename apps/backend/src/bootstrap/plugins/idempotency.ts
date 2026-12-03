@@ -16,6 +16,7 @@
 // IDEMPOTENCY_CONFLICT (a record written under another server key, i.e. after a secret rotation, is a 409
 // IDEMPOTENCY_KEY_STALE); a concurrent duplicate still in flight is a 409 IDEMPOTENCY_IN_FLIGHT.
 import { createHmac, randomBytes } from "node:crypto";
+import type { CommitTracker } from "@chartwarden/db";
 // A concurrent duplicate uses its own code so a client keeps its key and retries instead of renewing it while the first
 // request is still writing.
 //
@@ -64,7 +65,6 @@ import {
   runOutsideCommitTracker,
   runWithCommitTracker,
 } from "@chartwarden/db";
-import type { CommitTracker } from "@chartwarden/db";
 import {
   type IdempotencyRecord,
   type IdempotencyStore,

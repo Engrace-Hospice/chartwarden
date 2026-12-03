@@ -37,17 +37,17 @@
 // overdue alert + payload-erase schedule); and the HMAC-signed opaque cursor (`r4/search/signed-cursor`,
 // §D13/W-FHIR-10) that makes a `Bundle.link` `next` token unforgeable and non-replayable cross-tenant.
 
-export * from "./lifecycle";
-export * from "./auth/scopes";
-export * from "./auth/backend-services";
+export * from "./ai-block";
 export * from "./auth/api-key";
+export * from "./auth/backend-services";
+export * from "./auth/scopes";
 export * from "./auth/session";
 export * from "./capability/statement";
-export * from "./rate-limit/sliding-window";
 export * from "./domain/validation";
+export * from "./egress/consent-gate";
 export * from "./interfaces/mapper";
 export * from "./interfaces/search-translator";
-export * from "./r4";
-export * from "./egress/consent-gate";
-export * from "./ai-block";
+export * from "./lifecycle";
 export * from "./outbox-events";
+export * from "./r4";
+export * from "./rate-limit/sliding-window";

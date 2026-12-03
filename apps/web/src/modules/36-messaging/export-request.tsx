@@ -9,9 +9,9 @@ import {
   MESSAGING_EXPORT_REQUEST_STEP_UP_KEY,
   type MessagingExportScopeKind,
 } from "@chartwarden/types";
-import { Button, Modal, TextAreaField, TextField, useFeatureFlag } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button, Modal, TextAreaField, TextField } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -23,10 +23,11 @@ import {
   stepUpRedirectFor,
 } from "../../shell/step-up-redirect";
 import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return";
-import { conflictText } from "./export-wording";
 import * as W from "./export-wording";
+import { conflictText } from "./export-wording";
 import { useOnlineStatus } from "./offline-banner";
 import { type ExportActions, useExportActions } from "./use-export";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import "./export.css";
 
 export const REQUEST_ACTION = MESSAGING_EXPORT_REQUEST_STEP_UP_KEY;
@@ -66,14 +67,6 @@ function readDraft(owner: StepUpDraftOwner): Draft | null {
     };
   }
   return null;
-}
-
-function useFlag(key: string): boolean {
-  try {
-    return useFeatureFlag(key);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
 }
 
 /** The first thing wrong with the draft, as a sentence, or null when it can be sent. Exported for the unit of validation. */
@@ -285,7 +278,7 @@ export function ExportRequest({
   readonly onRequested: () => void;
 }): JSX.Element | null {
   const session = useSession();
-  const flagOn = useFlag(MESSAGING_EXPORT_FLAG_KEY);
+  const flagOn = useOptionalFeatureFlag(MESSAGING_EXPORT_FLAG_KEY); // no provider mounted: fail closed
   const actions = useExportActions();
   const owner = useStepUpOwner();
   const returning = useStepUpReturn(owner, REQUEST_ACTIONS);

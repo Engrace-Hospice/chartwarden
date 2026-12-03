@@ -1,10 +1,10 @@
 import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the AUDIT REQUEST work rail (milestone 7a-1): the request, its linked claims
 // (added through the shared claim lookup), its recorded deadlines (each typed from a notice, with a source note), and
 // the state moves. The authority kind is a label only. A request with no recorded deadline says so loudly; the app
 // never supplies a due date. The server owns every rule and its refusal is shown verbatim.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ClaimLookupField } from "../../shell/entity-lookups";
 import {
   ActionRail,

@@ -12,8 +12,8 @@ import {
   LoadingSpinner,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BreakGlassRequest } from "./break-glass-request";
 import * as W from "./break-glass-wording";
 import type { Message } from "./messaging-types";

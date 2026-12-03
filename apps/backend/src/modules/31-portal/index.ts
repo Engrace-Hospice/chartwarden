@@ -13,28 +13,41 @@
 // M5 §164.526 §7.9), ./seams (the seven §4.3 published reader seams + the §4.4 consumed contract + boot
 // registration), and ./eraser (the §3.7/D15 destruction core). All PURE cores over injected ports; the
 // routes / permissions / ABAC / outbox consumers + the composition-root seam/eraser wiring land in T07.
-export * from "./lifecycle/index";
-export * from "./read-surfaces/index";
-export * from "./telehealth/index";
-export * from "./write-paths/index";
-export * from "./seams/index";
-export * from "./sign-in";
-export * from "./eraser";
-// M31-T07 — the §4.1 route surface, the §4.6 permission keys, and the six §4.7 ABAC predicates.
-export * from "./permission-keys";
+
 export {
+  M31_ABAC_PREDICATES,
   type PortalAbacDeps,
   type PortalAbacResolver,
-  M31_ABAC_PREDICATES,
   buildPortalAbacPredicates,
   denyStubPortalAbacResolver,
   registerPortalAbacPredicates,
   seamPortalAbacPorts,
 } from "./abac-predicates";
+export * from "./eraser";
 export {
+  type M31EventEmitter,
+  type M31OutboxPublisher,
+  bindM31EventEmitter,
+  createM31EventEmitter,
+} from "./events";
+// GAP-159 - the 22-event outbox catalog + the emitter every emit site shares.
+export { M31_OUTBOX_EVENTS } from "./events-by-m31";
+export * from "./lifecycle/index";
+// M31-T07 — the §4.1 route surface, the §4.6 permission keys, and the six §4.7 ABAC predicates.
+export * from "./permission-keys";
+export { type PortalPhiCipher, createPortalPhiCipher } from "./portal-crypto";
+// GAP-092 — account and grant provisioning, encrypted upload staging, notification preferences.
+export {
+  type PortalProvisioning,
+  type PortalProvisioningDeps,
+  createPortalProvisioning,
+} from "./provisioning";
+export { createPortalConsentPort, createPortalInvitationDelivery } from "./provisioning/adapters";
+export * from "./read-surfaces/index";
+export {
+  type PortalAmendmentIntakePort,
   type PortalReasonCipher,
   type PortalRoomCipher,
-  type PortalAmendmentIntakePort,
   type PortalRouteDeps,
   type PortalStore,
   type PortalTenantKeyProvider,
@@ -45,26 +58,12 @@ export {
   createPortalRoomCipher,
 } from "./routes/index";
 export { mountM31Routes } from "./routes/mount";
-// GAP-051 - the config-driven Daily.co binding for the telehealth routes.
-export { buildDailyTelehealthAdapter } from "./telehealth/vendor-adapter";
-// GAP-092 — account and grant provisioning, encrypted upload staging, notification preferences.
-export {
-  type PortalProvisioning,
-  type PortalProvisioningDeps,
-  createPortalProvisioning,
-} from "./provisioning";
-export { createPortalConsentPort, createPortalInvitationDelivery } from "./provisioning/adapters";
-export { createPortalPhiCipher, type PortalPhiCipher } from "./portal-crypto";
-
-// GAP-159 - the 22-event outbox catalog + the emitter every emit site shares.
-export { M31_OUTBOX_EVENTS } from "./events-by-m31";
-export {
-  type M31EventEmitter,
-  type M31OutboxPublisher,
-  bindM31EventEmitter,
-  createM31EventEmitter,
-} from "./events";
-
+export { buildStaffSignatureStore } from "./routes/signature-staff-store";
 // ADR-0107 - the portal signature-request store the composition root binds.
 export { buildPortalSignatureStore } from "./routes/signature-store";
-export { buildStaffSignatureStore } from "./routes/signature-staff-store";
+export * from "./seams/index";
+export * from "./sign-in";
+export * from "./telehealth/index";
+// GAP-051 - the config-driven Daily.co binding for the telehealth routes.
+export { buildDailyTelehealthAdapter } from "./telehealth/vendor-adapter";
+export * from "./write-paths/index";

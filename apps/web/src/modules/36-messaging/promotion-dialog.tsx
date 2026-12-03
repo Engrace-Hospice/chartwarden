@@ -2,8 +2,8 @@
 // the server derives the patient from the channel. Server refusals land next to the choice; the notice that nothing
 // enters the chart stays on screen.
 import { Button, Modal } from "@chartwarden/ui";
-import { useId, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useId, useRef, useState } from "react";
 import {
   CHOOSE_TARGET_TEXT,
   PROMOTION_NOTICE,

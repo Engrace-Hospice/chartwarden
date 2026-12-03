@@ -7,7 +7,7 @@
 // the auth package directly, no drift).
 import { type M15ContributedPermissionKey, M15_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
-export { M15_CONTRIBUTED_PERMISSIONS, type M15ContributedPermissionKey } from "@chartwarden/auth";
+export { type M15ContributedPermissionKey, M15_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
 /** Union of every §4.4 permission key M15 owns. */
 export type M15PermissionKey = M15ContributedPermissionKey;

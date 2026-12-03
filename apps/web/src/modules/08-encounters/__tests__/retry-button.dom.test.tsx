@@ -37,6 +37,37 @@ describe("the retry of the composer's draft strip", () => {
   });
 });
 
+interface RetryHostProps {
+  readonly loaded: DraftLoad;
+  readonly addendumName: string;
+  /** Hands the test the way to make the next read fail again. */
+  readonly bindFailAgain: (fail: () => void) => void;
+}
+
+function RetryHost({ loaded, addendumName, bindFailAgain }: RetryHostProps) {
+  const [load, setLoad] = useState<DraftLoad>({ status: "unavailable" });
+  bindFailAgain(() => setLoad({ status: "unavailable" }));
+  const draft: NoteDraft = {
+    load,
+    busySectionId: null,
+    notes: {},
+    refreshing: false,
+    reload: async () => {
+      setLoad(loaded);
+      return loaded;
+    },
+    resolve: vi.fn(async () => false),
+  };
+  return (
+    <AmendmentReview
+      addendumId="add-1"
+      addendumName={addendumName}
+      sectionIds={["pain"]}
+      draft={draft}
+    />
+  );
+}
+
 describe("the retry of an amendment's review", () => {
   const unavailable = (
     refreshing: boolean,
@@ -99,30 +130,15 @@ describe("the retry of an amendment's review", () => {
       },
     };
     let failAgain: () => void = () => undefined;
-    function Host() {
-      const [load, setLoad] = useState<DraftLoad>({ status: "unavailable" });
-      failAgain = () => setLoad({ status: "unavailable" });
-      const draft: NoteDraft = {
-        load,
-        busySectionId: null,
-        notes: {},
-        refreshing: false,
-        reload: async () => {
-          setLoad(loaded);
-          return loaded;
-        },
-        resolve: vi.fn(async () => false),
-      };
-      return (
-        <AmendmentReview
-          addendumId="add-1"
-          addendumName={named}
-          sectionIds={["pain"]}
-          draft={draft}
-        />
-      );
-    }
-    render(<Host />);
+    render(
+      <RetryHost
+        loaded={loaded}
+        addendumName={named}
+        bindFailAgain={(fail) => {
+          failAgain = fail;
+        }}
+      />,
+    );
     const region = screen.getByRole("region", { name: /^Amended sections/ });
     // The region's own status (its last child), not the retry's, which goes with it.
     const status = region.lastElementChild as HTMLOutputElement;

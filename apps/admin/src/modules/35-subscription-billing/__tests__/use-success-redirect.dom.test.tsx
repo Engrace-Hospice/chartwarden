@@ -36,6 +36,25 @@ function wrapper({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
+// The unmount test calls finish after its screen is gone, so the screen hands it out through here.
+let finishFromScreen: (to: string, message: string) => void = () => undefined;
+
+function Screen(): JSX.Element {
+  finishFromScreen = useSuccessRedirect().finish;
+  return <Probe />;
+}
+
+function Host({ show }: { show: boolean }): JSX.Element {
+  return (
+    <ToastProvider>
+      <MemoryRouter initialEntries={["/form"]}>
+        {show ? <Screen /> : null}
+        <Where />
+      </MemoryRouter>
+    </ToastProvider>
+  );
+}
+
 describe("useSuccessRedirect", () => {
   it("locks, toasts and replace-navigates once, even when finish is called twice, under StrictMode", () => {
     const { result } = renderHook(() => useSuccessRedirect(), { wrapper });
@@ -52,24 +71,10 @@ describe("useSuccessRedirect", () => {
   });
 
   it("toasts but does not navigate when the page unmounted before the write landed", () => {
-    let finish: (to: string, message: string) => void = () => undefined;
-    function Screen(): JSX.Element {
-      finish = useSuccessRedirect().finish;
-      return <Probe />;
-    }
-    function Host({ show }: { show: boolean }): JSX.Element {
-      return (
-        <ToastProvider>
-          <MemoryRouter initialEntries={["/form"]}>
-            {show ? <Screen /> : null}
-            <Where />
-          </MemoryRouter>
-        </ToastProvider>
-      );
-    }
+    finishFromScreen = () => undefined;
     const { rerender } = render(<Host show />);
     rerender(<Host show={false} />);
-    act(() => finish("/next", "Saved after leaving."));
+    act(() => finishFromScreen("/next", "Saved after leaving."));
     expect(screen.getByTestId("where").textContent).toBe("POP /form");
     expect(screen.getByText("Saved after leaving.")).toBeTruthy();
   });

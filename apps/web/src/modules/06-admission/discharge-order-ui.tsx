@@ -21,8 +21,8 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { usDate } from "./election-addendum-format";
 import {
   AuthoritySection,
@@ -237,7 +237,9 @@ const REASON_LABEL: Record<string, string> = {
 /** The read view on the admission: renders nothing until the admission has a discharge. */
 export function DischargeOrderSection({
   admissionId,
-}: { admissionId: string }): JSX.Element | null {
+}: {
+  admissionId: string;
+}): JSX.Element | null {
   const client = useApiClient();
   const [data, setData] = useState<DischargeOrderRead | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);

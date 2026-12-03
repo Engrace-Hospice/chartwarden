@@ -8,13 +8,13 @@ import {
   UnstyledList,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/shell — Organization Select (M1/M34, ADR-0030). Ported from
 // apps/web/src/modules/02-identity/organization-select.tsx: a multi-org platform-ops user picks the
 // org that binds the session. Backed by the real M2 routes GET /api/v1/auth/memberships +
 // POST /api/v1/auth/select-organization via the generated client. Laid out like the console's sign-in and
 // step-up cards (brand lockup above the card); each organization is a `wx-drawer-card` row (the list table's min-width does not fit the card).
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { BrandLockup } from "./brand-lockup";
 

@@ -1,4 +1,5 @@
 import { Button, localInputToIso, nowLocalInput, t, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the "Record supervisory visit" modal (§5.1 #5, route 15).
 //
 // A PHONE-only supervision (no source encounter) is recorded for survey discoverability but does NOT re-arm the
@@ -12,7 +13,6 @@ import { Button, localInputToIso, nowLocalInput, t, useApiClient } from "@chartw
 // selectable. When the roster cannot be loaded the modal says so, offers a retry and refuses to submit rather than
 // falling back to free-text membership ids.
 import { useState } from "react";
-import type { JSX } from "react";
 import type { AideRoster, AideRosterMember } from "./aide-roster";
 import { type PlanDetail, errorMessage, writeHeaders } from "./discipline-api";
 import { shortId } from "./discipline-status";

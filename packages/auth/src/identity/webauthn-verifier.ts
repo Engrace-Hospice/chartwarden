@@ -11,13 +11,14 @@
 // (no credential, malformed/forged assertion) ARE unit-tested here. Credential I/O goes through an
 // injected PasskeyCredentialStore port so the crypto stays testable without a DB; the Drizzle store over
 // the M1-owned `passkey` table is below.
-import { schema } from "@chartwarden/db";
+
 import type { DbClient } from "@chartwarden/db";
-import { verifyAuthenticationResponse } from "@simplewebauthn/server";
+import { schema } from "@chartwarden/db";
 import type {
   AuthenticationResponseJSON,
   AuthenticatorTransportFuture,
 } from "@simplewebauthn/server";
+import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import { and, eq } from "drizzle-orm";
 
 /** A stored passkey credential, as the verifier needs it (base64url public key + signature counter). */

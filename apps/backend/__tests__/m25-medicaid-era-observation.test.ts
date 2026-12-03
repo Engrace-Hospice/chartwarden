@@ -89,6 +89,10 @@ function evaluateSyntheticObservation(
           return { classification: "zero_payment_review" as const, claimIndex: index };
         case "insufficient_data":
           return { classification: "inconsistent_review" as const, claimIndex: index };
+        default: {
+          const unhandled: never = claim.status;
+          throw new Error(`unhandled claim status: ${String(unhandled)}`);
+        }
       }
     }),
     balance: review.balance.status,

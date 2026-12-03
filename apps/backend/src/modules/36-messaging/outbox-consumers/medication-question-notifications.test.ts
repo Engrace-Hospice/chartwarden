@@ -79,7 +79,7 @@ describe("M36 medication-question notifications consumer", () => {
   it("falls back to a per-event id when the event stamp is unreadable", async () => {
     const { emit, consumer } = setup();
     await consumer.handle(event({ at: "garbage", messageId: "m-9" }, "e9"));
-    expect((emit.mock.calls[0]?.[1] as { correlationId: string }).correlationId).toBe(
+    expect((emit.mock.calls[0]![1] as { correlationId: string }).correlationId).toBe(
       "medication-question:m-9:e9",
     );
   });

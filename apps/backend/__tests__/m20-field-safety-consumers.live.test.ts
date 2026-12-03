@@ -40,11 +40,10 @@ import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ensurePolicyVersionForConsumer } from "../src/modules/20-field-safety/consumers/schedule-store";
-
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { registerSchedulingSeams } from "../src/modules/17-scheduling/index";
 import { createDrizzleSchedulingSeamStore } from "../src/modules/17-scheduling/seams/drizzle-store";
+import { ensurePolicyVersionForConsumer } from "../src/modules/20-field-safety/consumers/schedule-store";
 import {
   M20_OUTBOX_EVENTS,
   buildDrizzleSafetySeamStore,

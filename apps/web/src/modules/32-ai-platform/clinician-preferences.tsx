@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -7,7 +8,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/32-ai-platform — M32 §5.4 clinician personal AI opt-out
 // (`/me/ai-preferences`, `ai.clinician_opt_out.read`). GAP-049.
 //
@@ -26,7 +27,6 @@ import type { operations } from "@chartwarden/ui";
 // derived from the presence of an ACTIVE opt-out row (one whose `revertedAt` is null), never from a
 // stored "on" flag that would have to be backfilled for every existing clinician.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 
 type CapabilityPage =
   operations["getApiV1AiCapabilities"]["responses"][200]["content"]["application/json"];

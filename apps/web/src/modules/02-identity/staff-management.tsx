@@ -12,11 +12,11 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Staff Management (M2, Track A).
 // Modernized UI/UX refactor for ChartWarden Healthcare / Compliance Administration Portal.
 // Preserves all existing business logic, auth checks, server-authoritative API calls, and permission rules.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { findStepUpDraftResourceId, stepUpDraftKey } from "../../shell/step-up-redirect";
@@ -521,7 +521,12 @@ export function StaffManagement(): JSX.Element {
             </div>
           ) : null}
 
-          <div style={statsGridStyle} aria-label="User summary for loaded organization roster">
+          {/* biome-ignore lint/a11y/useSemanticElements: a named group of stat tiles, not a form's field set; <fieldset> would announce a form group and its default min-width stops the grid shrinking (same reason as the kit's StatGrid). */}
+          <div
+            style={statsGridStyle}
+            role="group"
+            aria-label="User summary for loaded organization roster"
+          >
             <StatCard
               label={searchQuery ? "Active (matching)" : "Active Users"}
               value={activeCount}

@@ -4,9 +4,9 @@ import {
   CH,
   type ClearinghouseBinding,
   type ClearinghouseContext,
+  NOT_WIRED_TRANSPORT,
+  clearinghouseUsageFromEnv,
 } from "@chartwarden/x12-837-client";
-import { NOT_WIRED_TRANSPORT } from "@chartwarden/x12-837-client";
-import { clearinghouseUsageFromEnv } from "@chartwarden/x12-837-client";
 import { InMemoryClearinghouse } from "@chartwarden/x12-837-client/testing";
 import { describe, expect, it, vi } from "vitest";
 import {

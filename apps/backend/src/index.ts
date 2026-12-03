@@ -5,6 +5,7 @@ import {
   createDbAuditChainReader,
   createDbAuditQuery,
 } from "@chartwarden/audit";
+import type { RbacEngineHandle, SessionContextStore } from "@chartwarden/auth";
 // @chartwarden/backend — Fastify host entry + COMPOSITION ROOT (not in any module codePath, so
 // exempt from the module-boundary import rules — it may import every module's init). It builds
 // the server, runs the seam/eraser boot gate, and registers each Phase-1 module's real seams
@@ -34,7 +35,6 @@ import {
   resolveMfaEnforcement,
   resolveWebTrustedOrigins,
 } from "@chartwarden/auth";
-import type { RbacEngineHandle, SessionContextStore } from "@chartwarden/auth";
 import type { ClaimReader } from "@chartwarden/billing";
 import { type DbClient, createDbClient, schema } from "@chartwarden/db";
 // F-172 (#248) — the M35 `patient_pseudonym_key` platform-singleton KEK ring (distinct secret from
@@ -73,6 +73,17 @@ import {
   withOrgContext,
   withPlatformContext,
 } from "@chartwarden/tenancy";
+import type {
+  AdmissionStatusReader,
+  ChartPromotionSourceReader,
+  MessagingAiPort,
+  OrgId,
+  PatientAddressReader,
+  PatientCoverageReader,
+  PatientId,
+  PatientReader,
+  ScaleType,
+} from "@chartwarden/types";
 import {
   ACK_ESCALATION_REQUIRED_ROLE,
   ALARM_INGEST_IP_BUDGET_PER_MINUTE,
@@ -86,17 +97,6 @@ import {
   RETENTION_DESTRUCTION_EXECUTE_ENV,
   RETENTION_DESTRUCTION_FLAG_KEY,
   retentionDestructionModeOf,
-} from "@chartwarden/types";
-import type {
-  AdmissionStatusReader,
-  ChartPromotionSourceReader,
-  MessagingAiPort,
-  OrgId,
-  PatientAddressReader,
-  PatientCoverageReader,
-  PatientId,
-  PatientReader,
-  ScaleType,
 } from "@chartwarden/types";
 import { createX12835Client } from "@chartwarden/x12-835-client";
 import {
@@ -346,6 +346,7 @@ const READINESS_PROBE_BUCKET = "chartwarden-readiness";
 const READINESS_PROBE_KEY = ".probe";
 /** AC-05 — SECURITY_HARDENING §22.1: 5 signup intents per IP per hour on the public surface. */
 const PUBLIC_SIGNUP_HOURLY_LIMIT = 5;
+
 // M24 (WX-PR-011) — the per-state adapter registry + the Oregon launch-gateway (real+fake transport). Lives
 // in @chartwarden/medicaid-adapters (M24's `dependsOn` PURE-domain leaf), not the backend module barrel — mirrors
 // how the M23 X12/MAC gateway lives inside the backend module instead (the one placement difference is that
@@ -534,6 +535,7 @@ import {
   M5_AMENDMENT_SLA_PLATFORM_JOB_ID,
   M5_OUTBOX_EVENTS,
   M5_SNAPSHOT_REBUILD_PLATFORM_JOB_ID,
+  buildM29ProposalApplierConsumer,
   buildM5AdmissionDischargedConsumer,
   buildM5AdmissionSitingConsumer,
   buildM5ConsentPrivacyConsumer,
@@ -545,7 +547,6 @@ import {
   buildM5ReferralClosedConsumer,
   buildM5VisitAssignedConsumer,
   buildM5VisitUnassignedConsumer,
-  buildM29ProposalApplierConsumer,
   countActivePatientsWithoutGeocode,
   createCaseloadStoreWithShiftCache,
   createDbPortalAmendmentIntake,
@@ -2166,36 +2167,34 @@ import {
   type CommercialOutboxPort,
   type M41RemittanceOutboxPort,
   M41_OUTBOX_EVENTS,
+  M41_PLATFORM_JOB_ID,
+  buildCommercial837iRenderer,
   buildCommercialAuthorizationService,
   buildCommercialClaimAssemblyService,
   buildCommercialClaimLifecycleService,
   buildCommercialClaimReadService,
+  buildCommercialContextPort,
+  buildCommercialRenderPorts,
+  buildCommercialSubmissionService,
+  buildDrizzleEligibilityStore,
   buildEnrollmentReportService,
   buildM41EnrollmentReportConsumer,
   buildM41RemittanceConsumer,
   countQueuedCommercialSubmissions,
   countQueuedCommercialSubmissionsOn,
-  hasNonVoidCommercialClaimForPatientPayer,
-  registerCommercialAckQuarantineRoutes,
-  registerCommercialBillingRoutes,
-  registerM41AbacPredicates,
-  registerM41PublishedSeams,
-} from "./modules/41-billing-commercial/index";
-import {
-  M41_PLATFORM_JOB_ID,
-  buildCommercial837iRenderer,
-  buildCommercialContextPort,
-  buildCommercialRenderPorts,
-  buildCommercialSubmissionService,
-  buildDrizzleEligibilityStore,
   createCommercialAdminService,
   createDrainReadiness,
   createDrizzleAckCursorStore as createDrizzleM41AckCursorStore,
   createEligibilityService,
   createScheduleProbe,
   createSharedDrainReadiness,
+  hasNonVoidCommercialClaimForPatientPayer,
   mountM41Routes,
+  registerCommercialAckQuarantineRoutes,
+  registerCommercialBillingRoutes,
+  registerM41AbacPredicates,
   registerM41AckWorker,
+  registerM41PublishedSeams,
   registerM41QuarantinePruneWorker,
   registerM41SubmissionWorker,
   scheduleM41AckJobs,
@@ -2209,8 +2208,8 @@ import { applyCommercialClaimMdReceipt } from "./modules/41-billing-commercial/s
 import { readClaimMdCommercialSubmissionFacts } from "./modules/41-billing-commercial/services/claimmd-submission-reader";
 import { readM41HistoricalEraCandidates } from "./modules/41-billing-commercial/services/historical-era-candidates";
 
-export { buildServer };
 export * from "./bootstrap/index";
+export { buildServer };
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════
 // M6–M14 / M17 / M18 / M22 — THE CLINICAL CORE IS LIVE OVER DRIZZLE.
@@ -4406,7 +4405,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const warnOnceWhenNoticesCannotSend = ({
     organizationId,
     vendor,
-  }: { readonly organizationId: string; readonly vendor: string }): void => {
+  }: {
+    readonly organizationId: string;
+    readonly vendor: string;
+  }): void => {
     if (vendor !== "claimmd") return;
     if (noticeUploadWarnedOrgs.has(organizationId)) return;
     noticeUploadWarnedOrgs.add(organizationId);
@@ -10471,7 +10473,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             onSecondFactorVerified: async ({
               sessionId,
               factor,
-            }: { sessionId: string; factor: "totp" | "webauthn" }) =>
+            }: {
+              sessionId: string;
+              factor: "totp" | "webauthn";
+            }) =>
               createDbSessionStepUpWriter(dbHandle.db).recordStepUp({
                 sessionId,
                 factor,
@@ -10722,11 +10727,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m34DsarExportDeps = m34DsarObjectStore
       ? {
           objectStore: {
-            putObject: (args: {
-              organizationId: string;
-              objectKey: string;
-              bytes: Uint8Array;
-            }) =>
+            putObject: (args: { organizationId: string; objectKey: string; bytes: Uint8Array }) =>
               m34DsarObjectStore.putObject({
                 bucket: deriveTenantBucket(args.organizationId),
                 objectKey: args.objectKey,
@@ -10747,11 +10748,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m34TenantExportDeps = m34DsarObjectStore
       ? {
           objectStore: {
-            putObject: (args: {
-              organizationId: string;
-              objectKey: string;
-              bytes: Uint8Array;
-            }) =>
+            putObject: (args: { organizationId: string; objectKey: string; bytes: Uint8Array }) =>
               m34DsarObjectStore.putObject({
                 bucket: deriveTenantBucket(args.organizationId),
                 objectKey: args.objectKey,
@@ -10759,11 +10756,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               }),
           },
           render: {
-            render: (args: {
-              organizationId: string;
-              aggregateId: string;
-              bundleSha256: string;
-            }) =>
+            render: (args: { organizationId: string; aggregateId: string; bundleSha256: string }) =>
               getDocumentRenderer().render(
                 { orgId: args.organizationId },
                 "tenant_export_cover_letter",

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AttachmentChips } from "./attachment-composer";
 import {
@@ -143,10 +144,11 @@ describe("WP 1.5 request deadlines", () => {
       .mockReturnValueOnce(null)
       .mockReturnValue(tab as unknown as Window);
     mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.access
+      GET(path) {
+        return path === STORE_PATHS.access
           ? { data: { url: "https://objects.example.test/f?sig=1" }, error: undefined }
-          : listWithFile(path),
+          : listWithFile(path);
+      },
     });
     const button = await screen.findByRole("button", { name: "Open plan.pdf in a new tab" });
     fireEvent.click(button);
@@ -161,7 +163,7 @@ describe("WP 1.5 request deadlines", () => {
 describe("WP 1.5 refused send that names no culprit", () => {
   const refused = (statusReply: (init: Record<string, unknown>) => unknown) =>
     mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path === STORE_PATHS.uploads) return authorizedWith(ATTACHMENT_ID);
         if (path === STORE_PATHS.complete) return completed("available");
         if (path === STORE_PATHS.messages) return envelope("ATTACHMENT_NOT_BINDABLE", "x", 422);
@@ -238,13 +240,13 @@ describe("WP 1.5 refused send that names no culprit", () => {
     });
     let statusReads = 0;
     mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path === STORE_PATHS.uploads) return authorizedWith(ATTACHMENT_ID);
         if (path === STORE_PATHS.complete) return completed("scanning");
         if (path === STORE_PATHS.messages) return envelope("ATTACHMENT_NOT_BINDABLE", "x", 422);
         return undefined;
       },
-      GET: (path) => {
+      GET(path) {
         if (path !== STORE_PATHS.status) return undefined;
         statusReads += 1;
         // Read 1 is the recheck (held open, then "blocked"); read 2 is the poll that makes the chip Ready.
@@ -270,6 +272,23 @@ describe("WP 1.5 refused send that names no culprit", () => {
   });
 });
 
+function AttachHarness({ chips }: { chips: readonly AttachmentChip[] }) {
+  const attachRef = useRef<HTMLButtonElement | null>(null);
+  return (
+    <form>
+      <AttachmentChips
+        uploads={{ chips, notices: [], remove: () => {}, retry: () => {} }}
+        disabled={false}
+        attachButtonRef={attachRef as never}
+      />
+      <textarea aria-label="Message" />
+      <button type="button" disabled ref={attachRef}>
+        attach
+      </button>
+    </form>
+  );
+}
+
 describe("WP 1.5 focus after removing the last chip", () => {
   it("falls back to the textbox when the Attach button is disabled", () => {
     const chip: AttachmentChip = {
@@ -282,25 +301,9 @@ describe("WP 1.5 focus after removing the last chip", () => {
       message: null,
       attachmentId: "x",
     };
-    const attachRef = { current: null as HTMLButtonElement | null };
-    function Harness({ chips }: { chips: readonly AttachmentChip[] }) {
-      return (
-        <form>
-          <AttachmentChips
-            uploads={{ chips, notices: [], remove: () => {}, retry: () => {} }}
-            disabled={false}
-            attachButtonRef={attachRef as never}
-          />
-          <textarea aria-label="Message" />
-          <button type="button" disabled ref={attachRef}>
-            attach
-          </button>
-        </form>
-      );
-    }
-    const view = render(<Harness chips={[chip]} />);
+    const view = render(<AttachHarness chips={[chip]} />);
     fireEvent.click(screen.getByRole("button", { name: "Remove a.pdf" }));
-    view.rerender(<Harness chips={[]} />);
+    view.rerender(<AttachHarness chips={[]} />);
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message" }));
   });
 });

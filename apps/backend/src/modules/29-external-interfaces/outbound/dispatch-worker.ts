@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { type DbClient, schema } from "@chartwarden/db";
 import { CONSUMER_USER_ID, Uuid } from "@chartwarden/shared/route-kit";
+import { withOrgContext } from "@chartwarden/tenancy";
+import type { OrmRequestedPayload } from "@chartwarden/types";
 // apps/backend/src/modules/29-external-interfaces/outbound/dispatch-worker.ts — the M29-T08 outbound
 // dispatch worker (F-175/#248): the REAL, live path from `m11.order.hl7_orm_requested` to an MLLP wire send
 // and back. Every core this file orchestrates (`dispatch-planner.ts`, `ack-correlation.ts`,
@@ -38,10 +41,6 @@ import { CONSUMER_USER_ID, Uuid } from "@chartwarden/shared/route-kit";
 // correlating row) have nothing to trigger on, so `logAuditIntent` below structurally logs them instead of
 // fabricating a call to an M4 write-API this codebase does not have.
 import { Value } from "@sinclair/typebox/value";
-
-import { type DbClient, schema } from "@chartwarden/db";
-import { withOrgContext } from "@chartwarden/tenancy";
-import type { OrmRequestedPayload } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 

@@ -8,12 +8,12 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/04-audit — Audit Integrity Report (GAP-003, M4 spec §4.2/§10.4).
 // Single-panel view over the real route GET /api/v1/audit/integrity/report via the generated typed
 // client. `backupSampling`/`sealChain` are honestly omitted server-side until their jobs are wired
 // (see apps/backend/.../routes/audit-integrity.ts) — the UI reflects that, it does not fabricate them.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 interface IntegrityReport {
   appendOnly: { grantsVerified: boolean; lastChecked: string };

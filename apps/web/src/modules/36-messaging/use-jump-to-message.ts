@@ -5,8 +5,9 @@
 // What a read should do is a REQUEST (`ReadView`), captured by the read when it is issued. A new request replaces the
 // object, so a read already in flight can tell it is stale (its view is no longer the current one), discards itself and
 // lets the queued re-read carry the new request. Flags consumed by "whichever read finishes first" cannot do that.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
 import type { MutableRefObject, RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Message } from "./messaging-types";
 
 const NOTICE_MS = 4_000;

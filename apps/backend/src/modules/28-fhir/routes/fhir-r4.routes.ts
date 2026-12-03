@@ -1,4 +1,3 @@
-import { isSupportedScope } from "@chartwarden/fhir";
 // apps/backend/src/modules/28-fhir/routes/fhir-r4.routes.ts — §4.1 R1-R22: the FHIR-spec HTTP surface.
 //
 // These routes authenticate with a SMART bearer token (NOT a ChartWarden session), so they do NOT compose the
@@ -27,6 +26,7 @@ import { isSupportedScope } from "@chartwarden/fhir";
 //     the body is assembled, so `resultCount` is what actually crossed. A read that 403s or 404s
 //     disclosed nothing and is deliberately not accounted for.
 import type { OperationOutcome } from "@chartwarden/fhir";
+import { isSupportedScope } from "@chartwarden/fhir";
 import {
   FHIR_FORWARD_SEAM_RESOURCES,
   FHIR_SESSION_TTL_MINUTES,

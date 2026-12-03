@@ -2,10 +2,10 @@
 // Pure key builders the read path and invalidation path share so they never drift.
 export {
   MDM_CACHE_TTL_SECONDS,
-  resolvedEntityKey,
-  canonicalKeyPrefix,
-  canonicalChangedChannel,
-  overlayChangedChannel,
   asOfMinuteBucket,
   baaStatusKey,
+  canonicalChangedChannel,
+  canonicalKeyPrefix,
+  overlayChangedChannel,
+  resolvedEntityKey,
 } from "./keys";

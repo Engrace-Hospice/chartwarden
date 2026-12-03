@@ -1,4 +1,5 @@
 import type { ModuleEventContribution, ModuleToken } from "@chartwarden/types";
+import type { TSchema } from "@sinclair/typebox";
 // apps/backend/src/modules/13-emar/events-by-m13.ts — Module 13's outbox-event contributions
 // (M13-T08, spec §4.4). The full `m13.*` taxonomy keyed on M13's own tables, under the `m13.` namespace
 // (M01 D8 outbox_event_catalog / M03 D9 / M04 D9). check-fitness-gaps.ts scans this file for naming
@@ -14,7 +15,6 @@ import type { ModuleEventContribution, ModuleToken } from "@chartwarden/types";
 // ships, the consumer attaches when that module lands. M13 never calls those modules' routes; it only emits
 // the typed outbox event (§1.1: "Outbox publication is the only cross-module communication M13 performs").
 import { Type } from "@sinclair/typebox";
-import type { TSchema } from "@sinclair/typebox";
 
 const id = Type.String({ minLength: 1 });
 const isoInstant = Type.String({ minLength: 1 });

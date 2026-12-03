@@ -6,6 +6,7 @@
 //
 // No routes and no seams: §4.1's REST catalog is M32-T07's and the §4.2 published seams are M32-T06's.
 // This is the function they will both call.
+
+export * from "./service";
 export * from "./store";
 export * from "./store-drizzle";
-export * from "./service";

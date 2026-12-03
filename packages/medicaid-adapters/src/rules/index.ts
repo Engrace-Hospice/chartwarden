@@ -2,12 +2,11 @@
 // REGISTRY + runner, and the platform-default rules assembled into a freshly-built default registry.
 // Blocking rules are either regulatoryRequired or non-overridable platformRequired safety gates; the cap rule is
 // `warn` until M26 locks. PURE DOMAIN throughout — no Fastify, Drizzle, BullMQ, getSeam, clock, PHI.
-export * from "./types";
+
 export * from "./_registry";
+export * from "./types";
 
 import { MedicaidRuleRegistry } from "./_registry";
-import type { MedicaidRule } from "./types";
-
 import {
   medicaidMedicareClaimLinkageSupported,
   medicaidPayerRatePolicySnapshotVerified,
@@ -34,27 +33,28 @@ import {
   medicaidStateSpecificDocumentation,
   medicaidStateSpecificModifiersValid,
 } from "./state-specific-rules";
+import type { MedicaidRule } from "./types";
 
 export {
-  medicaidPayerResponsibilityResolved,
-  medicaidMedicareClaimLinkageSupported,
+  medicaidCapCoherence,
   medicaidEligibilityActive,
   medicaidEligibilityFreshness30d,
-  medicaidRecipientIdFormat,
-  medicaidMcoAssignmentRoutes,
-  medicaidRbArrangementRequiredForNfResident,
-  medicaidHospiceClaimSnapshotVerified,
-  medicaidRbClaimSnapshotVerified,
-  medicaidRbDayLocCoherence,
-  medicaidRbContractEffectiveForServiceDate,
-  medicarePrimaryRequiredForDual,
-  medicaidRateSchedulePresentForServiceDate,
-  medicaidPayerRatePolicySnapshotVerified,
-  medicaidHospiceInstitutionalFormatQualified,
-  medicaidStateSpecificModifiersValid,
-  medicaidStateSpecificDocumentation,
   medicaidEvvBracketCoherence,
-  medicaidCapCoherence,
+  medicaidHospiceClaimSnapshotVerified,
+  medicaidHospiceInstitutionalFormatQualified,
+  medicaidMcoAssignmentRoutes,
+  medicaidMedicareClaimLinkageSupported,
+  medicaidPayerRatePolicySnapshotVerified,
+  medicaidPayerResponsibilityResolved,
+  medicaidRateSchedulePresentForServiceDate,
+  medicaidRbArrangementRequiredForNfResident,
+  medicaidRbClaimSnapshotVerified,
+  medicaidRbContractEffectiveForServiceDate,
+  medicaidRbDayLocCoherence,
+  medicaidRecipientIdFormat,
+  medicaidStateSpecificDocumentation,
+  medicaidStateSpecificModifiersValid,
+  medicarePrimaryRequiredForDual,
 };
 
 /** Platform-default Medicaid validation rules in §4.6 order (frozen tuple). */

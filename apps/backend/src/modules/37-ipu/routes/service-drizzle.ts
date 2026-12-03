@@ -51,6 +51,7 @@ import { STAFF_MEMBER_REFUSAL_MESSAGE, resolveIpuStaffMembership } from "./staff
 
 // Re-exported for existing importers; the definitions live in ipu-trust-gates (see the note there).
 export type { AdmissionDischargeReader, RestraintOrderReader, VisitorConsentGate };
+
 import type {
   AdvanceBodyReleaseBody,
   ApplyRestraintBody,

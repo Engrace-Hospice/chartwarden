@@ -17,8 +17,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { OPS, P, operatorOf } from "./onboarding-data-routes";
 import type { OnboardingDataService } from "./onboarding-data-service";
-import { splitReason } from "./onboarding-data-typebox";
-import { OnboardingReasonSchema } from "./onboarding-data-typebox";
+import { OnboardingReasonSchema, splitReason } from "./onboarding-data-typebox";
 import {
   OnboardingDoseSpotEnrollRequest,
   OnboardingDoseSpotMembershipParamsSchema,

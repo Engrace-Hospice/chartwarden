@@ -316,7 +316,10 @@ describe("createServerUploadService: the put and the commit while the caller hol
         destroyAllVersions: async ({
           objectKey,
           signal,
-        }: { objectKey: string; signal?: AbortSignal }) => {
+        }: {
+          objectKey: string;
+          signal?: AbortSignal;
+        }) => {
           destroyed.push(objectKey);
           destroySignals.push(signal);
         },

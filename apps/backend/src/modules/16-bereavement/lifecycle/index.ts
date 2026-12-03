@@ -18,16 +18,17 @@
 //   • ./cascades  §2.6 — the D9 patient-flag flip, the M39 consent-revocation cascade, the D6 roster close
 //   • ./validation §2.5 — the guards that belong to paths which do not move state (D18 gate, `If-Match`)
 //   • ./errors    the §2.5 / §4.2 code → status catalog on the M1 `ChartWardenError` envelope
+
+export * from "./assessment-task";
+export * from "./cascades";
+export * from "./contact";
+export * from "./early-close";
 export * from "./effects";
 export * from "./errors";
-export * from "./plan";
-export * from "./contact";
 export * from "./outreach";
-export * from "./schedule";
-export * from "./assessment-task";
-export * from "./pre-death-draft";
-export * from "./physician-letter";
-export * from "./cascades";
-export * from "./validation";
-export * from "./early-close";
 export * from "./outreach-encounter";
+export * from "./physician-letter";
+export * from "./plan";
+export * from "./pre-death-draft";
+export * from "./schedule";
+export * from "./validation";

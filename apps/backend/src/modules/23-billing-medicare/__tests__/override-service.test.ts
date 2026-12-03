@@ -1,6 +1,6 @@
+import type { Rule } from "@chartwarden/billing";
 import * as billing from "@chartwarden/billing";
 import { BillingRuleRegistry, fail } from "@chartwarden/billing";
-import type { Rule } from "@chartwarden/billing";
 // apps/backend/src/modules/23-billing-medicare/__tests__/override-service.test.ts — the §10 task-29 / §4.5 /
 // §4.7 validation-OVERRIDE service tests (D5 / D13 / D14). The override is the human compliance act that lets
 // a claim proceed past a FAILING validation result; the service enforces four fail-closed gates in order:
@@ -10,8 +10,8 @@ import type { Rule } from "@chartwarden/billing";
 // `regulatoryRequired` / `overrideRoleRequired` metadata the role gate keys on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingWriteActor, WriteOutboxPort } from "../services/claim-state-service";
-import { buildOverrideService } from "../services/override-service";
 import type { OverrideAuditPort, OverrideServicePorts } from "../services/override-service";
+import { buildOverrideService } from "../services/override-service";
 import type { FakeStore } from "./_billing-repo-fakes";
 import { makeFakeDb } from "./_billing-repo-fakes";
 

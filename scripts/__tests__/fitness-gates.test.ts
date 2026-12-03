@@ -62,9 +62,12 @@ const boundaries = async (paths: string[], cwd: string): Promise<CommandResult> 
   const tempDir = mkdtempSync(join(tmpdir(), "chartwarden-boundaries-"));
   const reportPath = join(tempDir, "report.txt");
   try {
+    // `bun --bun`: dependency-cruiser 18 refuses to start on any Node outside ^22||^24||>=26 (an odd
+    // release such as 25 included) and the bin's shebang would pick up whatever Node the host has. Bun
+    // reports a supported `process.version`, so the gate behaves the same everywhere (see arch:boundaries).
     const result = await run(
-      DEPCRUISE,
-      [...paths, "--config", CFG, "--output-to", reportPath],
+      "bun",
+      ["--bun", DEPCRUISE, ...paths, "--config", CFG, "--output-to", reportPath],
       cwd,
     );
     const report = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : "";

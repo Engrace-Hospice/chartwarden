@@ -3,8 +3,8 @@
 // allowed_actions. A restricted, gone or unavailable item shows fixed wording and cannot be selected for acceptance.
 import type { HandoffDto, HandoffItemDto } from "@chartwarden/types";
 import { Button, LoadingSpinner, Modal, StatusPill } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CHOOSE_ACCEPT_TEXT,
   HANDOFF_NOTICE,

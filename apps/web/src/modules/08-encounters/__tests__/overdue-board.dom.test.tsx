@@ -272,7 +272,7 @@ describe("granting an override", () => {
     expect(within(drawer).getByLabelText(/^Reason/)).toBeTruthy();
 
     const [grant, revoke] = writes(calls);
-    expect((grant?.body as { hours: number }).hours).toBe(2);
+    expect((grant!.body as { hours: number }).hours).toBe(2);
     expect(revoke?.path).toBe(`/api/v1/encounters/closure-overrides/${OVERRIDE_ID}/revoke`);
     expect(idempotencyKey(revoke)).toBeTruthy();
   });
@@ -421,7 +421,7 @@ describe("step-up", () => {
     submitGrant(back);
     await within(back).findByText(/is not blocked until/);
     expect(writes(calls)).toHaveLength(2);
-    expect((writes(calls)[1]?.body as { hours: number }).hours).toBe(6);
+    expect((writes(calls)[1]!.body as { hours: number }).hours).toBe(6);
     expect(stepUpDraftKeys().length).toBe(0);
   });
 

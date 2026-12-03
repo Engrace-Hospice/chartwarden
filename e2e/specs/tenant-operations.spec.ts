@@ -1,7 +1,8 @@
 // e2e/specs/tenant-operations.spec.ts — critical workflow 2/6: tenant operations (TEST-001).
 // Staff roster (/admin/staff — Users) is gated on `member.manage` at the route boundary.
-import { expect, test } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT, CLINICIAN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 

@@ -7,10 +7,10 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/01-ops — one outbox event in the Outbox screen's right drawer (WX-PR-020/OPS-004), opened by
 // `?event=<id>`; the old detail route `/admin/ops/outbox/:id` redirects there.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { type OutboxStatus, outboxStatusTone } from "./outbox-status";
 
 interface OutboxEvent {
@@ -34,7 +34,10 @@ function when(iso: string | null): string {
 export function OutboxEventDrawer({
   id,
   onClose,
-}: { id: string; onClose: () => void }): JSX.Element {
+}: {
+  id: string;
+  onClose: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const drawer = useDrawerA11y<HTMLElement>(onClose);
   const [event, setEvent] = useState<OutboxEvent | null>(null);

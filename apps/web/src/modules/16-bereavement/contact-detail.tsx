@@ -23,8 +23,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   type BereavementLogKind,
@@ -116,7 +116,10 @@ export function BereavedContactDetail(): JSX.Element {
 function ContactForPlan({
   planId,
   contactId,
-}: { planId: string | undefined; contactId: string | undefined }): JSX.Element {
+}: {
+  planId: string | undefined;
+  contactId: string | undefined;
+}): JSX.Element {
   const client = useApiClient();
   const [plan, setPlan] = useState<PlanDetail | null>(null);
   // `loading` is the FIRST load only: after an action the page stays up with its data (no unmount, no lost focus or typing).
@@ -474,7 +477,11 @@ function CarePlanGoals({
   contact,
   onSaved,
   onStale,
-}: { contact: ContactRow; onSaved: () => void; onStale: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onSaved: () => void;
+  onStale: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const recorded = contact.careGoals;
   const [goals, setGoals] = useState<string[]>([...(recorded ?? [])]);
@@ -572,7 +579,10 @@ function CarePlanGoals({
 function ContactSchedule({
   schedule,
   onRetry,
-}: { schedule: Schedule | null; onRetry: () => void }): JSX.Element {
+}: {
+  schedule: Schedule | null;
+  onRetry: () => void;
+}): JSX.Element {
   if (schedule === null || schedule.kind === "error") {
     return (
       <div style={{ display: "flex", gap: t.space2, alignItems: "center", flexWrap: "wrap" }}>
@@ -631,7 +641,11 @@ function ConfirmModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [consentRecordId, setConsentRecordId] = useState(contact.consentRecordId ?? "");
   const [busy, setBusy] = useState(false);
@@ -684,7 +698,11 @@ function OptOutModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [optOutKind, setOptOutKind] = useState(DEFAULT_OPT_OUT_KIND);
   const [channelKinds, setChannelKinds] = useState<string[]>([]);
@@ -779,7 +797,11 @@ function RescindModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -825,7 +847,11 @@ function DeceasedModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [deceasedAt, setDeceasedAt] = useState("");
   const [deathSource, setDeathSource] = useState("");
@@ -888,7 +914,11 @@ function UnreachableModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -939,7 +969,11 @@ function LogDirectModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [kind, setKind] = useState(DEFAULT_NON_ENCOUNTER_KIND);
   const [outcome, setOutcome] = useState(DEFAULT_LOG_OUTCOME);
@@ -1022,7 +1056,11 @@ function ChannelsModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [allowed, setAllowed] = useState<string[]>([...contact.allowedOutreachKinds]);
   const [language, setLanguage] = useState(contact.preferredLanguageIso639);

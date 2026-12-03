@@ -61,7 +61,10 @@ export function buildKit(opts: KitOptions = {}) {
     allowedUserIds: async ({
       patientId,
       userIds,
-    }: { patientId: string; userIds: readonly string[] }) => {
+    }: {
+      patientId: string;
+      userIds: readonly string[];
+    }) => {
       if (opts.part2Throws) throw new Error("privacy flag unreadable");
       return new Set(
         userIds.filter((u) => !(opts.part2Denied ?? []).includes(`${u}:${patientId}`)),

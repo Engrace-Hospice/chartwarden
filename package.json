@@ -509,7 +509,7 @@
     "test:audit-actor-default:live": "vitest run apps/backend/__tests__/gap-111-audit-actor-default.live.test.ts",
     "scaffold": "bun run scripts/scaffold-from-manifest.ts",
     "scaffold:check": "bun run scripts/scaffold-from-manifest.ts --check",
-    "arch:boundaries": "depcruise apps packages --config architecture/.dependency-cruiser.cjs",
+    "arch:boundaries": "bun --bun depcruise apps packages --config architecture/.dependency-cruiser.cjs",
     "arch:tables": "bun run scripts/check-table-ownership.ts",
     "arch:tenancy": "bun run scripts/check-tenancy.ts",
     "arch:ddl": "bun run scripts/check-ddl-legality.ts",
@@ -538,7 +538,7 @@
     "test:golden:m22": "vitest run apps/backend/__tests__/m22-forms-golden.test.ts",
     "arch:context-attributes": "bun run scripts/check-context-attributes.ts",
     "arch:route-reachability": "bun run scripts/check-route-reachability.ts",
-    "arch:graph": "depcruise apps packages --config architecture/.dependency-cruiser.cjs --output-type dot | dot -T svg > docs/architecture-graph.svg",
+    "arch:graph": "bun --bun depcruise apps packages --config architecture/.dependency-cruiser.cjs --output-type dot | dot -T svg > docs/architecture-graph.svg",
     "arch:gaps": "bun run scripts/check-fitness-gaps.ts",
     "arch:ai-governance": "bun run scripts/check-ai-governance.ts",
     "arch:ai-messaging-readonly": "bun run scripts/check-ai-messaging-readonly.ts",
@@ -754,7 +754,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "~4.12.1",
-    "@biomejs/biome": "^1.9.4",
+    "@biomejs/biome": "^2.6.9",
     "@playwright/test": "^1.65.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -762,7 +762,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.20.7",
     "@vitejs/plugin-react": "^4.3.4",
-    "dependency-cruiser": "^16.10.4",
+    "dependency-cruiser": "^18.9.0",
     "drizzle-kit": "^0.31.11",
     "jsdom": "^31.0.1",
     "openapi-typescript": "^7.13.0",
@@ -800,6 +800,6 @@
     "browserslist": "^4.29.1",
     "baseline-browser-mapping": "^2.11.37",
     "@simplewebauthn/server": "^13.3.3",
-    "engine.io": "^8.23.1"
+    "engine.io": "^6.6.13"
   }
 }

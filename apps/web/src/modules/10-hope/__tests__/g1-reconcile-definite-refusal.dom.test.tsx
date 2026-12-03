@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,6 +47,11 @@ const coverage: ChartPayer = {
   effectiveTo: null,
 };
 
+const useChartOf = () =>
+  screen.getByRole("button", {
+    name: /Use the chart's number in HOPE|Saving/,
+  }) as HTMLButtonElement;
+
 describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () => {
   function renderDialog(onUseChart: (value: string) => Promise<void>) {
     const POST = vi.fn(async () => ({
@@ -73,10 +79,6 @@ describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () =
     );
     return { POST };
   }
-  const useChart = () =>
-    screen.getByRole("button", {
-      name: /Use the chart's number in HOPE|Saving/,
-    }) as HTMLButtonElement;
   const saveTyped = () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Correct Medicare number" }), {
       target: { value: TYPED_MBI },
@@ -88,13 +90,13 @@ describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () =
     renderDialog(async () => {
       throw new HopeAnswerNotSavedError(REASON);
     });
-    fireEvent.click(useChart());
+    fireEvent.click(useChartOf());
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(REASON);
     expect(alert.textContent).not.toContain("Could not confirm");
     expect(screen.queryByText(/HOPE now uses/)).toBeNull();
     expect(document.activeElement).toBe(alert);
-    expect(useChart().disabled).toBe(false);
+    expect(useChartOf().disabled).toBe(false);
   });
 
   it("shows the reason for a definite refusal of a typed number, and writes nothing to the chart", async () => {
@@ -113,10 +115,13 @@ describe("ChartReconcileDialog: how a rejected HOPE answer save is worded", () =
     renderDialog(async () => {
       throw reason();
     });
-    fireEvent.click(useChart());
+    fireEvent.click(useChartOf());
     expect((await screen.findByRole("alert")).textContent).toContain(UNCONFIRMED);
   });
 });
+
+const useChartFn = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { name: /Use the chart's number in HOPE|Saving/ });
 
 describe("the reconcile dialog on the real assessment screen: a refused HOPE answer save", () => {
   useStubbedLocalStorage();
@@ -149,8 +154,6 @@ describe("the reconcile dialog on the real assessment screen: a refused HOPE ans
     fireEvent.click(await screen.findByRole("button", { name: "Reconcile…" }));
     return { client, dialog: screen.getByRole("dialog", { name: "Reconcile Medicare number" }) };
   }
-  const useChart = (dialog: HTMLElement) =>
-    within(dialog).getByRole("button", { name: /Use the chart's number in HOPE|Saving/ });
 
   it("shows the server's reason for a 422 the server explained", async () => {
     const { dialog } = await openReconcile(() => ({
@@ -158,7 +161,7 @@ describe("the reconcile dialog on the real assessment screen: a refused HOPE ans
       error: { error: { code: "VALIDATION_FAILED", message: REASON } },
       response: new Response(null, { status: 422 }),
     }));
-    fireEvent.click(useChart(dialog));
+    fireEvent.click(useChartFn(dialog));
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain(REASON);
     expect(alert.textContent).not.toContain("Could not confirm");
@@ -171,7 +174,7 @@ describe("the reconcile dialog on the real assessment screen: a refused HOPE ans
       error: { error: { code: "CONFLICT", message: "version is stale" } },
       response: new Response(null, { status: 409 }),
     }));
-    fireEvent.click(useChart(dialog));
+    fireEvent.click(useChartFn(dialog));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(CONFLICT_FIELD_ERROR);
   });
 
@@ -210,7 +213,7 @@ describe("the reconcile dialog on the real assessment screen: a refused HOPE ans
     "still says it could not confirm for %s, and never shows the server's raw text",
     async (_name, patch) => {
       const { dialog } = await openReconcile(patch);
-      fireEvent.click(useChart(dialog));
+      fireEvent.click(useChartFn(dialog));
       const alert = await within(dialog).findByRole("alert");
       expect(alert.textContent).toContain(UNCONFIRMED);
       expect(alert.textContent).not.toContain("stack trace");
@@ -227,9 +230,9 @@ describe("the reconcile dialog on the real assessment screen: a refused HOPE ans
       ok({ assessmentId: "hope-1", version: 5, answers: [] }),
     ];
     const { client, dialog } = await openReconcile(() => replies.shift());
-    fireEvent.click(useChart(dialog));
+    fireEvent.click(useChartFn(dialog));
     await within(dialog).findByRole("alert");
-    fireEvent.click(useChart(dialog));
+    fireEvent.click(useChartFn(dialog));
     expect(
       await within(dialog).findByText("HOPE now uses the chart's Medicare number."),
     ).toBeTruthy();

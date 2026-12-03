@@ -15,13 +15,13 @@ import {
 } from "./handlers";
 import { M26_SUBSCRIPTION_MAP, M26_UPSTREAM_SUBSCRIPTIONS } from "./subscription-map";
 
-export { M26_SUBSCRIPTION_MAP, M26_UPSTREAM_SUBSCRIPTIONS } from "./subscription-map";
 export type {
-  CapConsumerStore,
   AccrualLineToRecord,
+  CapConsumerStore,
   InpatientDayToRecord,
   InpatientDaysReversal,
 } from "./handlers";
+export { M26_SUBSCRIPTION_MAP, M26_UPSTREAM_SUBSCRIPTIONS } from "./subscription-map";
 
 export interface M26ConsumeReport {
   readonly handled: boolean;

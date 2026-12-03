@@ -5,9 +5,8 @@
 // it. So the tests below assert the edges the diagram DOES have, and — the part that actually catches
 // regressions — the plausible ones it does NOT.
 
-import { describe, expect, it } from "vitest";
-
 import { AI_CAPABILITY_LIFECYCLE_STATES } from "@chartwarden/types";
+import { describe, expect, it } from "vitest";
 import {
   AI_LIFECYCLE_INITIAL_STATE,
   AI_LIFECYCLE_TRANSITIONS,

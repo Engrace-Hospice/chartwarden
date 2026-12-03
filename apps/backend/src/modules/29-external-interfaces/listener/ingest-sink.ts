@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { type DbClient, schema } from "@chartwarden/db";
 // apps/backend/src/modules/29-external-interfaces/listener/ingest-sink.ts — GAP-086. The REAL `MllpIngestSink`
 // (§4.11.3 steps 3-6): the Drizzle implementation that persists one `hl7_message_inbound` row per received frame.
 //
@@ -19,8 +20,6 @@ import { createHash, randomUUID } from "node:crypto";
 // transaction-scoped advisory lock serialises two simultaneous copies of one MSH-10, and the second sees the first's
 // committed row.
 import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
-
-import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, sql } from "drizzle-orm";
 

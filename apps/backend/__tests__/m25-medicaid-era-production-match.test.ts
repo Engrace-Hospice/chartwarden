@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { CLEAN_BODY, wrap835 } from "../../../packages/x12-835-client/__tests__/fixtures-835";
+import type { MedicaidEraClaimCandidate } from "../src/modules/25-remittance/domain/medicaid-era-trusted-review";
 import {
   type MedicaidEraMatchStatus,
   assessMedicaidEraReview,
   matchMedicaidEraClaim,
   resolveMedicaidEraAttribution,
 } from "../src/modules/25-remittance/domain/medicaid-era-trusted-review";
-import type { MedicaidEraClaimCandidate } from "../src/modules/25-remittance/domain/medicaid-era-trusted-review";
 import {
   header,
   parseProduction,

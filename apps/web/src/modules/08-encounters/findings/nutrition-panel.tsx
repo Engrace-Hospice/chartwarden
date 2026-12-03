@@ -6,8 +6,8 @@
 // is stored as absent. One Save sends all five, because the PUT replaces the stored record. The share of meals is checked here only so a
 // typo is caught beside the field; the server still decides what is accepted. A signed note (the `disabled` prop, or a 409) is read-only.
 import { SelectField, TextField } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { type PanelStatusListener, useReportPanelStatus } from "../../../shell/panel-status";
 import {
   type NutritionBody,

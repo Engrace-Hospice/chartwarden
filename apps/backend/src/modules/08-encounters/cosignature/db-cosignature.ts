@@ -9,8 +9,8 @@
 // second finds the request already `signed`: 409 `ILLEGAL_TRANSITION`, never a unique-index error. The two tables carry the same columns (pinned by
 // visit-note-draft-migration-pins.test.ts), which is why one set of statements serves both.
 import { type DbClient, schema } from "@chartwarden/db";
-import { NotFoundError } from "@chartwarden/types";
 import type { EncounterDiscipline, LocalDate } from "@chartwarden/types";
+import { NotFoundError } from "@chartwarden/types";
 import { type SQL, and, eq } from "drizzle-orm";
 import { transitionEncounter } from "../lifecycle/encounter";
 import { EncounterStateError } from "../lifecycle/errors";

@@ -10,6 +10,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/39-consent — M39 CONSENT EXPIRATION & RENEWAL (§5.1, Track B / ADR-0030).
 // Spec: docs/design/screens/compliance/CHARTWARDEN_UI_CONSENT_EXPIRATION_RENEWAL.md — "Use Patient Workspace."
 //
@@ -22,7 +23,6 @@ import {
 // to distrust one of them. `daysUntilExpiry` is computed SERVER-side; the browser never re-derives it from
 // a clock it cannot vouch for.
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useParams } from "react-router-dom";
 import { expiryBand, expiryTone, humanize, readErrorMessage } from "./consent-status";
 

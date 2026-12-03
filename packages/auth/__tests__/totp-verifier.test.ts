@@ -18,8 +18,8 @@ import { randomBytes } from "node:crypto";
 import { createOTP } from "@better-auth/utils/otp";
 import { symmetricEncrypt } from "better-auth/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createTotpStepUpVerifier } from "../src/identity/totp-verifier";
 import type { TotpEnrolmentStore } from "../src/identity/totp-verifier";
+import { createTotpStepUpVerifier } from "../src/identity/totp-verifier";
 import { seal } from "../src/identity/two-factor-crypto";
 
 const USER = "user_1";

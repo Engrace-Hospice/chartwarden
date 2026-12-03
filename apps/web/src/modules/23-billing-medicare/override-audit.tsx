@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the OVERRIDE AUDIT (R2, §5.1 #20 /
 // §4.6 `billing.validation.read_override`). The compliance read-out of every validation-override applied
 // across the org's claims: which rule was overridden, by whom (membership), the role applied, the recorded
@@ -24,7 +25,6 @@ import {
 // so a CSV export of the visible rows is offered. Lantern: WorkQueueLayout + FilterBar, No-Line table (§6.7),
 // mono identifiers, tabular-nums, CSS-var tokens only; tones resolve through billing-status.ts (§6.6).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { statusLabel, validationSeverityTone } from "./billing-status";
 
 interface ClaimSummary {

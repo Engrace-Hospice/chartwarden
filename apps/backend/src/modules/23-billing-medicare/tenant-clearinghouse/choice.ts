@@ -30,13 +30,13 @@ import {
   parseClearinghouseVendor,
 } from "@chartwarden/x12-837-client";
 import { eq } from "drizzle-orm";
+import { CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS_ENV, isOrgIdList } from "../../../bootstrap/env";
 import { baaEnded } from "./baa";
 import type { ConfigRow } from "./config-store";
 import type { PlatformFallback } from "./service";
 
-import { CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS_ENV, isOrgIdList } from "../../../bootstrap/env";
-
 export { CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS_ENV };
+
 const FALLBACK_VENDORS: ReadonlySet<string> = new Set([
   "stedi",
   "claimmd",

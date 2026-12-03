@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — Geofence Policy (M18 §5.1 `/app/evv/geofence-policy`, Track B / ADR-0030).
 // Tenant tighten-only defaults sit above the 200m / 50m platform floor; per-address overrides stay
 // coordinate-free.
@@ -22,7 +23,6 @@ import {
 // and does not enforce it, so a floor this build has stale numbers for cannot lock someone out of a legal
 // edit (ADR-0030 — no frontend authz).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import type { GeofencePolicyView as PolicyWire } from "./evv-api";
 import { PerAddressOverrideModal, TenantPolicyModal } from "./evv-modals";
 import { EvvWorkspaceNav } from "./workspace-nav";

@@ -10,8 +10,8 @@
 // The picks live in the SCREEN (it owns the unsaved-changes guard and survives its own reloads), so this form is controlled:
 // `aideId` / `rnId` are the effective choices (the plan's binding until the RN picks someone else).
 import { Button, useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import type { AideRoster, AideRosterMember } from "./aide-roster";
 import { type PlanDetail, assignAideTeam, errorMessage } from "./discipline-api";
 import { shortId } from "./discipline-status";

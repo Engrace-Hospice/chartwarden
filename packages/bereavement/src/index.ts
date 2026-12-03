@@ -29,8 +29,8 @@
 //
 // PURE — no IO, `@chartwarden/types`-only.
 
-export * from "./policy";
-export * from "./outreach-kinds";
 export * from "./cadence";
-export * from "./risk";
 export * from "./gate";
+export * from "./outreach-kinds";
+export * from "./policy";
+export * from "./risk";

@@ -7,6 +7,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the SUBMISSIONS TIMELINE (R2, §5.1 #8).
 // All `claim_submission` dispatch attempts for one claim: attempt index, outcome (§6.6 pill), the MinIO
 // presigned generated-file link, and the per-attempt correlation id (CorrelationIdBadge). Reads
@@ -16,7 +17,6 @@ import {
 // billing-status.ts (§6.6). NOTE: the openapi marks the body as `never`, so the result payload is cast — the
 // server stays the authoritative shape.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { statusLabel, submissionStatusLabel, submissionStatusTone } from "./billing-status";
 
 export interface ClaimSubmission {

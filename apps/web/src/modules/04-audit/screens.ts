@@ -1,7 +1,8 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/04-audit — M4 screen registration (Track A, ADR-0030).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AuditLogViewer = lazy(() =>
   import("./audit-log-viewer").then((m) => ({ default: m.AuditLogViewer })),
 );

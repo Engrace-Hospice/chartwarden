@@ -31,19 +31,21 @@ import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap
 import { registerSeam } from "../src/bootstrap/seams/registry";
 import { buildPatientAddressReader } from "../src/modules/05-patient/address-reader";
 import {
+  M6_OUTBOX_EVENTS,
   createAdmissionStatusReader,
   createDeathDischargeReader,
   createDrizzleAdmissionReaderStore,
 } from "../src/modules/06-admission/index";
-import { M6_OUTBOX_EVENTS } from "../src/modules/06-admission/index";
 import {
   M11_OUTBOX_EVENTS,
   type OrderWriteOutboxPort,
   createDbOrderBackend,
 } from "../src/modules/11-orders/index";
 import { SYSTEM_ORDER_ACTOR } from "../src/modules/11-orders/routes/service";
-import { createOrderProvider } from "../src/modules/11-orders/seams/index";
-import { createDrizzleOrderSeamStore } from "../src/modules/11-orders/seams/index";
+import {
+  createDrizzleOrderSeamStore,
+  createOrderProvider,
+} from "../src/modules/11-orders/seams/index";
 import {
   M21_OUTBOX_EVENTS,
   buildM21SupplyFulfillmentIntakeConsumer,

@@ -27,8 +27,7 @@
  *   CHARTWARDEN_TEST_DATABASE_URL=postgres://… bun run test:m24:remittance-feedback:live
  * For a local PG without pgvector: also set CHARTWARDEN_TEST_NO_PGVECTOR=1.
  */
-import { createHash } from "node:crypto";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient, schema } from "@chartwarden/db";

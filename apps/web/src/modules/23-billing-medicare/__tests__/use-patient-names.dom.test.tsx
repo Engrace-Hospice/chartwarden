@@ -2,8 +2,8 @@ import type { ApiClient } from "@chartwarden/ui";
 // usePatientNames: names are never stranded by StrictMode's mount/unmount/mount, by a change of ids mid-fetch, or by a
 // failed lookup (retried on a later render).
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
 import type { ReactNode } from "react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PATIENT_NAME_BACKOFF_MS,

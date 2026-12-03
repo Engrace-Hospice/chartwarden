@@ -2,8 +2,8 @@
 // platform administrators only (#761, ADR-0103 D2). The route is gated server-side on the platform key; the screen
 // only avoids asking when the session lacks it. No credentials exist in the answer.
 import { useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "../../shell/session";
 import { type ProviderStatus, providerStatusText } from "./dde-provider-model";
 

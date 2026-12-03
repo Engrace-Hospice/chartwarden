@@ -21,5 +21,5 @@
 
 export * from "./catalog";
 export * from "./kinds";
-export * from "./seams";
 export * from "./lifecycle";
+export * from "./seams";

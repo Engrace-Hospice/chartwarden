@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — EVV Devices (M18 §5.1 `/app/evv/devices/pending`, Track B / ADR-0030).
 // Spec: docs/design/screens — "Use Work Queue". The team device roster (devices awaiting approval surface
 // first): one row per `evv_device` with platform / model / integrity status.
@@ -22,7 +23,6 @@ import {
 // lifecycle and RLS (ADR-0030 — no frontend authz); a status this build does not recognise keeps its actions
 // rather than losing them to a stale frontend. Reads GET /api/v1/evv/devices via the typed client.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { type DeviceView, deviceActions } from "./evv-api";
 import { type DeviceAction, DeviceActionModal } from "./evv-modals";
 import { EVV_DEVICE_TONE, stateLabel } from "./evv-shared";
@@ -40,7 +40,10 @@ interface DeviceRow {
 export function EvvDeviceRoster({
   title,
   initialStatus = "",
-}: { title: string; initialStatus?: string }): JSX.Element {
+}: {
+  title: string;
+  initialStatus?: string;
+}): JSX.Element {
   const client = useApiClient();
   const isMine = title.toLowerCase().startsWith("my");
   const [items, setItems] = useState<DeviceRow[]>([]);
@@ -330,7 +333,10 @@ export function EvvDeviceRoster({
 function DeviceRowActions({
   row,
   onPick,
-}: { row: DeviceRow; onPick: (action: DeviceAction) => void }): JSX.Element {
+}: {
+  row: DeviceRow;
+  onPick: (action: DeviceAction) => void;
+}): JSX.Element {
   const can = deviceActions(row.status);
   const buttons: Array<[DeviceAction, string]> = [];
   if (can.approve) buttons.push(["approve", "Approve"]);

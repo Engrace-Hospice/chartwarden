@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -9,12 +10,13 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
+import { keyedByText } from "../../shell/keyed-items";
 import { useSession } from "../../shell/session";
+import type { PresentedAdjustment, PresentedClaimObservation } from "./medicaid-era-presentation";
 import {
   decisionLabel,
   formatCents,
@@ -23,7 +25,6 @@ import {
   reasonExplanation,
   workflowLabel,
 } from "./medicaid-era-presentation";
-import type { PresentedAdjustment, PresentedClaimObservation } from "./medicaid-era-presentation";
 import "./medicaid-era-reviews.css";
 
 type ReviewPage =
@@ -169,7 +170,11 @@ function Header({
   title,
   description,
   actions,
-}: { title: string; description: string; actions?: ReactNode }): JSX.Element {
+}: {
+  title: string;
+  description: string;
+  actions?: ReactNode;
+}): JSX.Element {
   return (
     <PageHeader title={title} actions={actions}>
       <p className="mer-page-description">{description}</p>
@@ -922,15 +927,17 @@ function ReviewDetailScreen({ reviewId }: { reviewId: string }): JSX.Element {
                 </p>
               ) : (
                 <div className="mer-claim-list">
-                  {parsed.claims.map((claim, index) => (
-                    <ClaimObservation
-                      key={`${claim.reasonCode}-${index}`}
-                      claim={claim}
-                      index={index}
-                      canReadClaim={canReadClaim}
-                      multiClaim={parsed.claims.length > 1}
-                    />
-                  ))}
+                  {keyedByText(parsed.claims, (claim) => claim.reasonCode).map(
+                    ({ key, item: claim, index }) => (
+                      <ClaimObservation
+                        key={key}
+                        claim={claim}
+                        index={index}
+                        canReadClaim={canReadClaim}
+                        multiClaim={parsed.claims.length > 1}
+                      />
+                    ),
+                  )}
                 </div>
               )}
               <p className="mer-financial-disclaimer">
@@ -1069,8 +1076,10 @@ function ReviewDetailScreen({ reviewId }: { reviewId: string }): JSX.Element {
                         free-text clinical or financial notes.
                       </p>
                     </div>
+                    {/* biome-ignore lint/a11y/useSemanticElements: a named button group, not a form field set; <fieldset> would add a legend, border and min-width that break the flex-wrap action row. */}
                     <div
                       className="mer-disposition-actions"
+                      role="group"
                       aria-label="Investigation status actions"
                     >
                       {availableDispositions(detail.workflowState).map((action) => (
@@ -1119,9 +1128,11 @@ function ReviewDetailScreen({ reviewId }: { reviewId: string }): JSX.Element {
             <p className="mer-muted">No investigation history is available.</p>
           ) : (
             <ol className="mer-timeline" aria-label="Assessment and investigation history">
-              {history.map((event, index) => (
-                <HistoryEvent key={`${event.version}-${event.action}-${index}`} event={event} />
-              ))}
+              {keyedByText(history, (event) => `${event.version}|${event.action}`).map(
+                ({ key, item: event }) => (
+                  <HistoryEvent key={key} event={event} />
+                ),
+              )}
             </ol>
           )}
         </section>

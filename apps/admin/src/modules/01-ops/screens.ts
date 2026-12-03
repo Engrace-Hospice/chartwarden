@@ -1,11 +1,11 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/admin/src/modules/01-ops — WX-PR-020 (OPS-004) operator recovery screens, registered into the
 // M34 admin shell (the same registration pattern as apps/admin/src/modules/35-subscription-billing).
 // `requiredPermission: "member.manage"` reuses the SAME admin-only bar Staff Management gates on — a
 // pragmatic choice for a first, single-surface ops slice rather than minting a new `ops.*` permission
 // category (see the backend route's own comment, apps/backend/src/bootstrap/routes/ops-outbox.ts).
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 // Route-level code splitting (#849): each screen is its own chunk; the shell wraps routes in <Suspense>.
 const OutboxEventRedirect = lazy(() =>

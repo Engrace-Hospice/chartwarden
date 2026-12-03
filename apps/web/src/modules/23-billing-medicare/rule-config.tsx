@@ -14,9 +14,10 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { statusLabel, validationSeverityTone } from "./billing-status";
+
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the RULE-CONFIG OVERLAY editor (R2,
 // §5.1 admin / §4.1 #18-21). The tenant validation-rule overlay library: the platform §11.A registry
 // snapshot + the tenant overlays, presented as a selectable rule list (left rail) over a per-rule editor
@@ -308,7 +309,10 @@ function RuleRail({
 function RuleDetail({
   rule,
   onChanged,
-}: { rule: RuleConfigView; onChanged: () => void }): JSX.Element {
+}: {
+  rule: RuleConfigView;
+  onChanged: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [severity, setSeverity] = useState<Severity>(rule.severity);
   const [enabled, setEnabled] = useState<boolean>(rule.enabled);
@@ -526,7 +530,10 @@ function RuleDetail({
 function AddCustomRule({
   onCancel,
   onCreated,
-}: { onCancel: () => void; onCreated: () => void }): JSX.Element {
+}: {
+  onCancel: () => void;
+  onCreated: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [ruleKey, setRuleKey] = useState("");
   const [severity, setSeverity] = useState<Severity>("warn");

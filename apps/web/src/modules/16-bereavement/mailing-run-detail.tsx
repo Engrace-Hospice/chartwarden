@@ -35,8 +35,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
@@ -103,7 +103,9 @@ type WriteResult = { run: MailingRun | null; error: unknown; status: number };
 
 export function MailingRunDetail({
   pollMs = GENERATING_POLL_MS,
-}: { pollMs?: number }): JSX.Element | null {
+}: {
+  pollMs?: number;
+}): JSX.Element | null {
   const { runId } = useParams<{ runId: string }>();
   // Keyed by run: a route-param change remounts, so one run's page is never shown under another's id.
   return <RunPage key={runId ?? "none"} runId={runId ?? ""} pollMs={pollMs} />;

@@ -4,7 +4,8 @@
 // (./kinds), the §10 mandatory external-report determination (./mandatory_reporter), the §2.2 lifecycle
 // machine + its failure-code catalog (./machine), and the §4.10 auto-incident creation from upstream
 // events (./auto_creator). No Fastify, no DB, no IO — these are pure functions, types, and constants.
-export * from "./kinds";
-export * from "./mandatory_reporter";
-export * from "./machine";
+
 export * from "./auto_creator";
+export * from "./kinds";
+export * from "./machine";
+export * from "./mandatory_reporter";

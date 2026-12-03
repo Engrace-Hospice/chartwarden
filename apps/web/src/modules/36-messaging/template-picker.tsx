@@ -3,8 +3,8 @@
 // Escape to close and hand focus back to the composer. Choosing a reply only calls `onInsert(body)`: the composer puts
 // the text in the draft, the user may edit it, and what is sent is an ordinary message (nothing links it to the reply).
 import { Glyph } from "@chartwarden/ui";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FocusEvent, JSX, KeyboardEvent, RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Locale, translate } from "./i18n/catalog";
 import { pickTemplateText } from "./i18n/template-translations";
 import { EnTag, Txt, currentLocale } from "./i18n/use-messaging-locale";
@@ -169,6 +169,7 @@ export function TemplatePicker({
   const statusLang = translate(locale, "picker.count.other").lang;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a wrapper that only observes the bubbled focus-out to close the popover when focus leaves the picker; it is not a control.
     <div className="wx-template-picker" ref={rootRef} onBlur={onPickerBlur}>
       <button
         type="button"
@@ -186,7 +187,6 @@ export function TemplatePicker({
         <div
           id={popoverId}
           className="wx-template-popover"
-          // biome-ignore lint/a11y/useSemanticElements: a non-modal anchored popover; <dialog> adds top-layer and backdrop semantics
           role="dialog"
           aria-label={tr("picker.toggle")}
           lang={trLang("picker.toggle")}
@@ -219,11 +219,9 @@ export function TemplatePicker({
               <Txt k="picker.retry" locale={locale} />
             </button>
           ) : null}
-          {/* biome-ignore lint/a11y/useFocusableInteractive: focus stays in the search box; arrow keys drive the active option (combobox pattern) */}
           <div
             className="wx-template-list"
             id={listId}
-            // biome-ignore lint/a11y/useSemanticElements: a native select cannot render the title, scope and preview of each reply
             role="listbox"
             lang={trLang("picker.toggle")}
             aria-label={tr("picker.toggle")}
@@ -232,7 +230,6 @@ export function TemplatePicker({
               <button
                 id={`${listId}-sbar`}
                 type="button"
-                // biome-ignore lint/a11y/useSemanticElements: a native option cannot render the title and description markup
                 role="option"
                 tabIndex={-1}
                 aria-selected={sbarActive}
@@ -251,7 +248,6 @@ export function TemplatePicker({
                   key={reply.id}
                   id={optionId(reply)}
                   type="button"
-                  // biome-ignore lint/a11y/useSemanticElements: a native option cannot render the title, scope and preview markup
                   role="option"
                   tabIndex={-1}
                   aria-selected={reply.id === active?.id}

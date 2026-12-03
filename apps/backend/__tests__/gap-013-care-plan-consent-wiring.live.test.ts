@@ -870,7 +870,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
     const AUTHOR = ["discipline_plan.read", "discipline_plan.author"];
     // A real uuid: the M4 write-audit trigger and the read-audit row cast the acting user to uuid.
     const MSW_USER = "44444444-4444-4444-8444-444444444444";
-    const MSW_AUTH = () => ({
+    const mswAuth = () => ({
       "x-test-user": MSW_USER,
       "x-test-org": org,
       "x-test-membership": "33333333-3333-4333-8333-333333333333",
@@ -880,7 +880,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
       await seedTenant();
       const { planId, plainGoalId, sudGoalId } = await seedDisciplinePlan();
       const app = bootM15({ grants: { [MSW_USER]: AUTHOR } });
-      const AUTH = { ...MSW_AUTH(), "x-test-roles": "msw" };
+      const AUTH = { ...mswAuth(), "x-test-roles": "msw" };
 
       const read = await app.inject({
         method: "GET",
@@ -921,7 +921,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
         grants: { [MSW_USER]: AUTHOR },
         consents: [activeConsent("42_cfr_part_2_release")],
       });
-      const AUTH = { ...MSW_AUTH(), "x-test-roles": "msw" };
+      const AUTH = { ...mswAuth(), "x-test-roles": "msw" };
 
       const read = await app.inject({
         method: "GET",
@@ -975,7 +975,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
           method: "POST",
           url: `/api/v1/discipline-plans/${planId}/goals`,
           headers: {
-            ...MSW_AUTH(),
+            ...mswAuth(),
             "x-test-membership": actor.membership,
             "x-test-roles": actor.roles,
           },
@@ -999,7 +999,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
           method: "POST",
           url: `/api/v1/discipline-plans/${planId}/interventions`,
           headers: {
-            ...MSW_AUTH(),
+            ...mswAuth(),
             "x-test-membership": actor.membership,
             "x-test-roles": actor.roles,
           },
@@ -1094,7 +1094,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
             method: "GET",
             url: `/api/v1/discipline-plans/${planId}`,
             headers: {
-              ...MSW_AUTH(),
+              ...mswAuth(),
               "x-test-membership": OTHER_MEMBERSHIP,
               "x-test-roles": roles,
             },
@@ -1234,7 +1234,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
         const res = await without.inject({
           method: "GET",
           url,
-          headers: { ...MSW_AUTH(), "x-test-roles": "msw" },
+          headers: { ...mswAuth(), "x-test-roles": "msw" },
         });
         expect(res.statusCode).toBe(200);
         // Only the detail carries the sealed snapshot; the list is metadata and must not leak either way.
@@ -1250,7 +1250,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
         const res = await withRelease.inject({
           method: "GET",
           url,
-          headers: { ...MSW_AUTH(), "x-test-roles": "msw" },
+          headers: { ...mswAuth(), "x-test-roles": "msw" },
         });
         expect(res.statusCode).toBe(200);
         if (url.endsWith(versionId)) expect(res.body).toContain(SUD_GOAL_TEXT);
@@ -1294,7 +1294,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
       const res = await app.inject({
         method: "GET",
         url: `/api/v1/ops/outbox/${eventId}`,
-        headers: MSW_AUTH(),
+        headers: mswAuth(),
       });
       expect(res.statusCode).toBe(200);
       expect(res.body).not.toContain("SYNTHETIC-PART2-TEXT");
@@ -1319,7 +1319,7 @@ describe.skipIf(!DB_URL)("GAP-013 — M7 care-plan consent wiring — LIVE Postg
       });
       __resetSeamsForTest(); // the evaluator the routes resolve at call time is gone
       registerSeam("CaseloadProvider", { isInCaseload: async () => true } as never);
-      const AUTH = { ...MSW_AUTH(), "x-test-roles": "msw" };
+      const AUTH = { ...mswAuth(), "x-test-roles": "msw" };
       const read = await app.inject({
         method: "GET",
         url: `/api/v1/discipline-plans/${planId}`,

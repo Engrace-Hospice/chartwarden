@@ -8,8 +8,8 @@ import {
   type OnCallDirectoryRole,
 } from "@chartwarden/types";
 import { Button, EmptyState, LoadingSpinner, PageHeader, StatusPill } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ONCALL_BREADCRUMB,
@@ -81,7 +81,10 @@ function Tiers({ coverage }: { readonly coverage: OnCallCoverageDto }): JSX.Elem
 function Body({
   view,
   retry,
-}: { readonly view: OnCallView; readonly retry: () => void }): JSX.Element {
+}: {
+  readonly view: OnCallView;
+  readonly retry: () => void;
+}): JSX.Element {
   if (view.status === "loading") return <LoadingSpinner />;
   if (view.status === "denied") {
     const text =

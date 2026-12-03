@@ -1,10 +1,10 @@
 import { Button, SelectField, StatusPill, TextField, useApiClient } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/25-remittance — one beneficiary-filed appeal in the right rail (milestone 13a). ChartWarden records it;
 // it computes no deadline and files nothing. Dates are typed from notices (the recorded-deadline list below); the outcome is
 // a label that is never acted on. A stale or refused save keeps what was typed, reloads the record and says so. Closing the
 // record or recording that the beneficiary withdrew asks for a confirmation first: neither can be undone.
 import { useId, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import {
   BlockedReason,
   ButtonRow,

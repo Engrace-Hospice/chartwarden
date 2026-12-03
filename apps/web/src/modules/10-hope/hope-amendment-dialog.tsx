@@ -11,8 +11,8 @@
 // The discipline is the caller's own (the server refuses an attribution that is not one of the acting user's roles, 403
 // M10_DISCIPLINE_NOT_PERMITTED): one is preselected, two or more make the clinician choose, none blocks the write.
 import { Modal } from "@chartwarden/ui";
-import { useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useState } from "react";
 import type { SfvAuthorDiscipline } from "./hope-api";
 import { AuthorDisciplineField } from "./hope-author-discipline-field";
 import {

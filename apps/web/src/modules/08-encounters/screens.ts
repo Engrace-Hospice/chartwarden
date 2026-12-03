@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/08-encounters — M8 screen registration (Track B, ADR-0030).
 // The §5 Encounters screens that have a backing M8 read route on the generated client: the
 // patient-scoped Encounter Read (§5.2 — now also hosting the Sign/Acknowledge/Cosign-sign/Supervisor-
@@ -19,7 +20,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 //   • Layer-2 (`hearthnote/enhance` + the modification decisions) — the §2.6 D5 AI ladder is its own
 //     ceremony with its own governance surface, not part of authoring the deterministic note.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const CosignatureQueue = lazy(() =>
   import("./cosignature-queue").then((m) => ({ default: m.CosignatureQueue })),
 );

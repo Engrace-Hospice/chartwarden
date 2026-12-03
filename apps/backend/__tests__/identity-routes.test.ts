@@ -630,7 +630,7 @@ describe("M2-T06 identity route inventory", () => {
       expect(res.body).not.toContain("token");
       const row = auditSink.rows.find((r) => r.eventType === "m2.user.invited");
       expect(row?.retentionClass).toBe("compliance");
-      expect((row?.after as { email: string }).email).toBe("[REDACTED]"); // denylist applied
+      expect((row!.after as { email: string }).email).toBe("[REDACTED]"); // denylist applied
       await app.close();
     });
 

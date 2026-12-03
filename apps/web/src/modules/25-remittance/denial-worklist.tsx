@@ -11,12 +11,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — M25, the DENIAL WORKLIST (R2, §5 / §1.1). The operational heart: the
 // CARC/RARC denial cases with their plain-language action, assignee, aging bucket, and dollar value. Reads
 // are org-scoped + provider-scoped server-side (RLS + provider_entity_scope); the server is the only authz
 // point (ADR-0030). Lantern: WorkQueueLayout + FilterBar + No-Line table + §6.6 aging/category/state pills.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
 import { findStepUpDraftResourceId } from "../../shell/step-up-redirect";

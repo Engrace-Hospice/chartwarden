@@ -17,11 +17,17 @@
 // unaffected (no RTO pressure). Its sole external surface — the terminology source feeds (CMS
 // ICD-10, NLM/UMLS SNOMED, Regenstrief LOINC, RxNorm) — is row #23 of `CHARTWARDEN_INTEGRATIONS_v0_1`
 // (inbound, scheduled, no PHI, platform license creds, `packages/terminology-loader`, Tier 4).
+
 export {
-  type TerminologySeamDeps,
-  registerTerminologySeams,
-  getTerminologyProvider,
-} from "./seams";
+  M38_ABAC_PREDICATES,
+  buildTerminologyAbacPredicates,
+  registerTerminologyAbacPredicates,
+} from "./abac-predicates";
+export {
+  ATTRIBUTION_HEADER,
+  type AttributionResolver,
+  createAttributionResolver,
+} from "./attribution";
 // M38-T10 — the REAL `terminology_tenant_extensions` eraser (registered over the deny-stub by the
 // composition root): D8 tenant offboarding deletes the org's value-set extensions; platform tables
 // (reference data) are never touched.
@@ -33,61 +39,54 @@ export {
   createTerminologyEraser,
   registerTerminologyErasers,
 } from "./erasers/terminology-eraser";
-// M38-T06 — the §4.1–4.2 route inventory behind `requirePermission` on the §4.4 keys; the
-// add-only tenant value-set extension is the only tenant write (§7.4 canonical lockdown).
-// M38-T09 adds the §7.7 `ai.full` semantic-search gate (`TerminologyFeatureFlagReader`/`AI_FULL_FLAG`).
-export {
-  type TerminologyRouteDeps,
-  type TerminologyFeatureFlagReader,
-  AI_FULL_FLAG,
-  registerTerminologyRoutes,
-} from "./routes/terminology-routes";
-
-// FB-T01 — the production Drizzle `TerminologyStore` (over the M38 tables) + the composition-root
-// route mount. The store backs both the published `TerminologyProvider` seam (injected in
-// `registerTerminologySeams`) and the consumer-facing route inventory below.
-export { createDbTerminologyStore } from "./terminology-store-db";
-
+// GAP-108 — the §4.3 worker layer (nine BullMQ workers over `packages/terminology-loader`), the licence-attribution
+// resolver, and the structural ports the composition root binds (job producer, platform-bucket signer).
+export * from "./jobs";
+export type { PlatformUploadSigner, TerminologyJobProducer } from "./jobs-ports";
 // GAP-063 — the six §4.1 routes that had no registration anywhere: the value-set catalog, the §7.3
 // tenant remediation report, and the four platform-ops `/api/v1/admin/terminology/*` routes. The
 // admin write door is migration 0206's `terminology_loader` SECURITY DEFINER pair (`chartwarden_app` has
 // no canonical write grant, §7.4), and the platform-only conjunct is M38's own ABAC predicate.
 export {
-  type TerminologyOpsStore,
-  type TerminologyOpsSeed,
-  type ValueSetCatalogEntry,
-  type TerminologyLoadHistoryEntry,
   type TenantExtensionGovernanceRow,
+  type TerminologyLoadHistoryEntry,
+  type TerminologyOpsSeed,
+  type TerminologyOpsStore,
+  type ValueSetCatalogEntry,
   createInMemoryTerminologyOpsStore,
 } from "./ops-store";
-export { createDbTerminologyOpsStore } from "./terminology-ops-store-db";
-export {
-  type AdminTerminologyRouteDeps,
-  registerAdminTerminologyRoutes,
-} from "./routes/admin-terminology-routes";
 export {
   type CodeUsageProducer,
+  REMEDIATION_COVERED_RECORD_TYPES,
   type RemediationResponse,
   carePlanCodeUsageProducer,
   createRemediationService,
   defaultRemediationSince,
   recommendedActionFor,
-  REMEDIATION_COVERED_RECORD_TYPES,
 } from "./remediation-service";
-// GAP-108 — the §4.3 worker layer (nine BullMQ workers over `packages/terminology-loader`), the licence-attribution
-// resolver, and the structural ports the composition root binds (job producer, platform-bucket signer).
-export * from "./jobs";
 export {
-  type AttributionResolver,
-  ATTRIBUTION_HEADER,
-  createAttributionResolver,
-} from "./attribution";
-export type { PlatformUploadSigner, TerminologyJobProducer } from "./jobs-ports";
+  type AdminTerminologyRouteDeps,
+  registerAdminTerminologyRoutes,
+} from "./routes/admin-terminology-routes";
+// M38-T06 — the §4.1–4.2 route inventory behind `requirePermission` on the §4.4 keys; the
+// add-only tenant value-set extension is the only tenant write (§7.4 canonical lockdown).
+// M38-T09 adds the §7.7 `ai.full` semantic-search gate (`TerminologyFeatureFlagReader`/`AI_FULL_FLAG`).
 export {
-  M38_ABAC_PREDICATES,
-  buildTerminologyAbacPredicates,
-  registerTerminologyAbacPredicates,
-} from "./abac-predicates";
+  AI_FULL_FLAG,
+  type TerminologyFeatureFlagReader,
+  type TerminologyRouteDeps,
+  registerTerminologyRoutes,
+} from "./routes/terminology-routes";
+export {
+  type TerminologySeamDeps,
+  getTerminologyProvider,
+  registerTerminologySeams,
+} from "./seams";
+export { createDbTerminologyOpsStore } from "./terminology-ops-store-db";
+// FB-T01 — the production Drizzle `TerminologyStore` (over the M38 tables) + the composition-root
+// route mount. The store backs both the published `TerminologyProvider` seam (injected in
+// `registerTerminologySeams`) and the consumer-facing route inventory below.
+export { createDbTerminologyStore } from "./terminology-store-db";
 
 import type { DbClient } from "@chartwarden/db";
 import { createTerminologyProvider } from "@chartwarden/terminology";

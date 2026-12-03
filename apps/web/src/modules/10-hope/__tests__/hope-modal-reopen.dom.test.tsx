@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,27 +39,47 @@ const refused = {
 };
 const client = { GET: vi.fn(), POST: vi.fn(async () => refused) } as unknown as ApiClient;
 
-describe("the action dialog, opened again after a refusal", () => {
-  function Host(): JSX.Element {
-    const [open, setOpen] = useState(false);
-    return (
-      <ApiClientProvider client={client}>
-        <button type="button" onClick={() => setOpen(true)}>
-          Open dialog
-        </button>
-        <HopeActionModal
-          open={open}
-          action="cancel-package"
-          targetId="submission-1"
-          onClose={() => setOpen(false)}
-          onDone={vi.fn()}
-        />
-      </ApiClientProvider>
-    );
-  }
+function ActionDialogHost(): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <ApiClientProvider client={client}>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open dialog
+      </button>
+      <HopeActionModal
+        open={open}
+        action="cancel-package"
+        targetId="submission-1"
+        onClose={() => setOpen(false)}
+        onDone={vi.fn()}
+      />
+    </ApiClientProvider>
+  );
+}
 
+const ITEMS = [{ assessmentId: "a-1", label: "Admission, Ada Lovelace" }];
+
+function CmsResultDialogHost(): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <ApiClientProvider client={client}>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open dialog
+      </button>
+      <RecordCmsResultModal
+        open={open}
+        submissionId="submission-1"
+        items={ITEMS}
+        onClose={() => setOpen(false)}
+        onDone={vi.fn()}
+      />
+    </ApiClientProvider>
+  );
+}
+
+describe("the action dialog, opened again after a refusal", () => {
   it("never paints the last refusal, nor keeps the reason that was chosen", async () => {
-    render(<Host />);
+    render(<ActionDialogHost />);
     fireEvent.click(screen.getByRole("button", { name: "Open dialog" }));
     let dialog = screen.getByRole("dialog", { name: "Cancel HOPE package" });
     const reason = within(dialog).getByLabelText(/Reason/) as HTMLSelectElement;
@@ -82,27 +103,8 @@ describe("the action dialog, opened again after a refusal", () => {
 });
 
 describe("the CMS result dialog, opened again after a discard", () => {
-  const ITEMS = [{ assessmentId: "a-1", label: "Admission, Ada Lovelace" }];
-  function Host(): JSX.Element {
-    const [open, setOpen] = useState(false);
-    return (
-      <ApiClientProvider client={client}>
-        <button type="button" onClick={() => setOpen(true)}>
-          Open dialog
-        </button>
-        <RecordCmsResultModal
-          open={open}
-          submissionId="submission-1"
-          items={ITEMS}
-          onClose={() => setOpen(false)}
-          onDone={vi.fn()}
-        />
-      </ApiClientProvider>
-    );
-  }
-
   it("never paints the discard question, and starts from a blank form", () => {
-    render(<Host />);
+    render(<CmsResultDialogHost />);
     fireEvent.click(screen.getByRole("button", { name: "Open dialog" }));
     let dialog = screen.getByRole("dialog", { name: "Record CMS result" });
     fireEvent.change(within(dialog).getByLabelText("Report reference (optional)"), {

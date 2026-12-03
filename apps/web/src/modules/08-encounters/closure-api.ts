@@ -9,8 +9,9 @@
 //
 // A write whose reply is lost may or may not have landed: the grant runs under the screen's `useAttemptKey` so its retry carries the
 // same key (docs/DEVELOPMENT.md "Idempotency keys in the UI"). A call that throws (offline) is status 0, never an exception.
-import { BACKGROUND_REQUEST_HEADERS, type OpsFailure, describeOpsError } from "@chartwarden/ui";
+
 import type { ApiClient, AttemptKey, operations } from "@chartwarden/ui";
+import { BACKGROUND_REQUEST_HEADERS, type OpsFailure, describeOpsError } from "@chartwarden/ui";
 
 /** The `application/json` payload of an openapi-fetch response/request-body slot. */
 type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;

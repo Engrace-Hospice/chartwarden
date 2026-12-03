@@ -9,6 +9,25 @@
 // F-103 — the first OUTBOX consumer in this directory. Everything below it is the seam-reading layer the
 // header describes; `./m6-admission-activated` is the §1.1 D10 plan-stub bootstrap, and the only path by
 // which a `discipline_care_plan` row has ever been created.
+
+export {
+  DISCIPLINE_PLAN_UPDATE_KIND,
+  IDG_AUTHORING_DISCIPLINE,
+  type IdgApplyAction,
+  type IdgApplyFacts,
+  type IdgRefusalReason,
+  type ParsedDisciplineMutation,
+  type PlanCandidate,
+  type PlannedDisciplineMutation,
+  choosePlanForDecision,
+  decideDisciplinePlanDecision,
+} from "./apply-idg-decision";
+export {
+  type ParentElementRefs,
+  assertParentElements,
+  elementsAudienceFor,
+  relevantIpocElements,
+} from "./care-plan-elements";
 export {
   type AdmissionActivatedFacts,
   type AdmissionSitingResolver,
@@ -28,38 +47,20 @@ export {
   parseAdmissionDischarged,
 } from "./m6-admission-discharged";
 export {
-  assertParentElements,
-  elementsAudienceFor,
-  relevantIpocElements,
-  type ParentElementRefs,
-} from "./care-plan-elements";
-export {
-  ENCOUNTER_LOOKBACK_DAYS,
-  isAssessmentEncounterValid,
-  isSupervisoryEncounterValid,
-  type AssessmentEncounterRef,
-  type SupervisoryEncounterRef,
-} from "./signed-encounters";
-export {
-  resolveVolunteerVisitCandidates,
-  type VolunteerServedPatient,
-} from "./volunteer-visits";
-export {
-  DISCIPLINE_PLAN_UPDATE_KIND,
-  IDG_AUTHORING_DISCIPLINE,
-  type IdgApplyAction,
-  type IdgApplyFacts,
-  type IdgRefusalReason,
-  type ParsedDisciplineMutation,
-  type PlanCandidate,
-  type PlannedDisciplineMutation,
-  choosePlanForDecision,
-  decideDisciplinePlanDecision,
-} from "./apply-idg-decision";
-export {
   type ActiveProblemIdsResolver,
   type DisciplinePlanIdgDecisionDeps,
   M15_IDG_DECISION_CONSUMER,
   buildM15IdgDecisionConsumer,
   parseDisciplinePlanDecision,
 } from "./m14-idg-decision-recorded";
+export {
+  type AssessmentEncounterRef,
+  ENCOUNTER_LOOKBACK_DAYS,
+  type SupervisoryEncounterRef,
+  isAssessmentEncounterValid,
+  isSupervisoryEncounterValid,
+} from "./signed-encounters";
+export {
+  type VolunteerServedPatient,
+  resolveVolunteerVisitCandidates,
+} from "./volunteer-visits";

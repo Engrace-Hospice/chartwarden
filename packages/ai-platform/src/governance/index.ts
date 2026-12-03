@@ -9,9 +9,10 @@
 //
 // Every export is PURE. The Drizzle stores and the services that sequence them live in
 // `apps/backend/src/modules/32-ai-platform/governance`.
-export * from "./errors";
-export * from "./capability-lifecycle";
+
 export * from "./calibration";
-export * from "./tenant-opt-in";
-export * from "./clinician-opt-out";
 export * from "./capability-access";
+export * from "./capability-lifecycle";
+export * from "./clinician-opt-out";
+export * from "./errors";
+export * from "./tenant-opt-in";

@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -14,7 +15,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/admin/src/modules/34-saas-platform — M34 SaaS Tenant Platform, the MARQUEE platform-ops inventory (R2).
 // Spec §5.1 (`/tenants` row) — the cross-tenant inventory with status filter, legal-name search, and a
 // "New tenant" CTA. Backed by GET /api/v1/platform/tenants (cursor-paginated CursorPage<TenantSummary>)
@@ -23,7 +24,6 @@ import type { paths } from "@chartwarden/ui";
 // `?tenant=<orgSlug>`; the drawer links on to the full §5.2 overview at `/tenants/:orgSlug`.
 // Status pills resolve through the shared §6.6 tone map (saas-status.ts).
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { GO_LIVE_STEP_KEY } from "./onboarding/wizard-model";
 import { lifecycleTone, statusLabel } from "./saas-status";

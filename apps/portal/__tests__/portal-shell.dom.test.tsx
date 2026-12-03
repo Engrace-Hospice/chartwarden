@@ -32,6 +32,11 @@ function stubClient(label = "Alex Morgan") {
   });
 }
 
+function PatientProbe(): JSX.Element {
+  const patient = usePortalPatient();
+  return <output>{patient.loading ? "Loading patient" : patient.summary?.patient.layLabel}</output>;
+}
+
 describe("portal authenticated shell", () => {
   it("keeps the sign-in route chromeless", () => {
     window.history.pushState({}, "", "/portal/");
@@ -104,16 +109,10 @@ describe("portal authenticated shell", () => {
         });
       },
     });
-    function Probe(): JSX.Element {
-      const patient = usePortalPatient();
-      return (
-        <output>{patient.loading ? "Loading patient" : patient.summary?.patient.layLabel}</output>
-      );
-    }
     const view = render(
       <ApiClientProvider client={client}>
         <PortalPatientContext patientId="patient-a">
-          <Probe />
+          <PatientProbe />
         </PortalPatientContext>
       </ApiClientProvider>,
     );
@@ -121,7 +120,7 @@ describe("portal authenticated shell", () => {
     view.rerender(
       <ApiClientProvider client={client}>
         <PortalPatientContext patientId="patient-b">
-          <Probe />
+          <PatientProbe />
         </PortalPatientContext>
       </ApiClientProvider>,
     );

@@ -2,8 +2,9 @@
 // claim carries because of how its stay ended (services/claim-attention.ts), the TOB re-derivation they use
 // (claim-discharge.ts `rederivedTypeOfBill`), and the Drizzle read service's `attention` decoration + list
 // filter over the in-memory repositories (the M6 stay-end facts arrive through the injected port).
-import { rederivedTypeOfBill } from "@chartwarden/billing";
+
 import * as billing from "@chartwarden/billing";
+import { rederivedTypeOfBill } from "@chartwarden/billing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildDrizzleM23ReadService } from "../routes/read-service-drizzle";
 import { type ClaimStayEndFactsRow, claimAttention } from "../services/claim-attention";

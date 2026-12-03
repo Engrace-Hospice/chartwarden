@@ -1,9 +1,10 @@
 import { Button, Glyph, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // M31 portal care-plan summary: M7 owns the care plan and the backend exposes only a
 // patient-authorized, PHI-minimised projection. This screen never infers goal completion,
 // care status or the contents of server-redacted details.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
+import { keyedByText } from "../keyed-items";
 import { usePortalPatient } from "../patient-context";
 import { readError } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -71,13 +72,7 @@ function PlanSkeleton(): JSX.Element {
   );
 }
 
-function PlanError({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}): JSX.Element {
+function PlanError({ message, onRetry }: { message: string; onRetry: () => void }): JSX.Element {
   return (
     <div className="wx-care-plan-error" role="alert">
       <span className="wx-care-plan-state-icon" aria-hidden="true">
@@ -129,13 +124,7 @@ function RestrictedContentNotice(): JSX.Element {
   );
 }
 
-function CareAreaCard({
-  problem,
-  index,
-}: {
-  problem: CareProblem;
-  index: number;
-}): JSX.Element {
+function CareAreaCard({ problem, index }: { problem: CareProblem; index: number }): JSX.Element {
   const hasDetails = problem.goals.length > 0 || problem.focus.length > 0;
   return (
     <li className="wx-care-plan-area">
@@ -156,9 +145,9 @@ function CareAreaCard({
                 <Glyph name="target" size={17} aria-hidden="true" /> Care goals
               </h4>
               <ul>
-                {problem.goals.map((goal, goalIndex) => (
+                {keyedByText(problem.goals, (goal) => goal).map(({ key, item: goal }) => (
                   // No individual goal IDs in the read-only lay-summary response.
-                  <li key={`${goalIndex}-${goal}`}>
+                  <li key={key}>
                     <span className="wx-care-plan-goal-mark" aria-hidden="true" />
                     <span>{goal}</span>
                   </li>
@@ -175,8 +164,8 @@ function CareAreaCard({
                 <Glyph name="heart" size={17} aria-hidden="true" /> Areas of focus
               </h4>
               <ul>
-                {problem.focus.map((item, focusIndex) => (
-                  <li key={`${focusIndex}-${item}`}>{item}</li>
+                {keyedByText(problem.focus, (item) => item).map(({ key, item }) => (
+                  <li key={key}>{item}</li>
                 ))}
               </ul>
             </section>
@@ -218,13 +207,11 @@ function CarePlanContent({ summary }: { summary: CareSummary }): JSX.Element {
               </span>
             </div>
             <ol className="wx-care-plan-area-list" aria-label="Care areas">
-              {summary.problems.map((problem, index) => (
-                <CareAreaCard
-                  key={`${problem.problemId}-${index}`}
-                  problem={problem}
-                  index={index}
-                />
-              ))}
+              {keyedByText(summary.problems, (problem) => problem.problemId).map(
+                ({ key, item: problem, index }) => (
+                  <CareAreaCard key={key} problem={problem} index={index} />
+                ),
+              )}
             </ol>
           </section>
           <aside className="wx-care-plan-guide" aria-labelledby="wx-care-plan-guide-title">
@@ -255,11 +242,7 @@ export function PortalCarePlanView(): JSX.Element {
   return <CarePlanForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function CarePlanForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function CarePlanForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const [resource, setResource] = useState<CareResource>(loading);
   const [attempt, setAttempt] = useState(0);

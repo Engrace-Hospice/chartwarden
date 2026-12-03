@@ -7,8 +7,9 @@
 // - A PINNED action (an If-Match on a record the operator read) passes `record`, the facts being acted on; when the record changed
 //   since it was read it passes `stale`, which says so and re-words the confirm button. The caller re-reads the record and passes the
 //   fresh one; nothing is retried on the operator's behalf.
-import { useEffect, useId, useRef, useState } from "react";
+
 import type { JSX, ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type ReasonRule, checkReason, normalizeReason } from "../../core/ops-write/reason";
 import { Modal } from "../system/modal";
 import { Button } from "./button";

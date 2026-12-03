@@ -19,12 +19,12 @@ import {
 } from "./protocol-policy";
 import type { ListenerRegistryPort, SupervisorFeedDescriptor } from "./supervisor";
 
-export * from "./supervisor";
-export * from "./connection";
-export * from "./mllp-framing";
 export * from "./ack";
 export * from "./circuit-breaker";
+export * from "./connection";
+export * from "./mllp-framing";
 export * from "./protocol-policy";
+export * from "./supervisor";
 
 /** The per-feed mTLS material (decrypted from `external_feed_credential.secret_cipher` via M2 envelope KMS
  *  by the injected loader — the plaintext PEMs never persist). */

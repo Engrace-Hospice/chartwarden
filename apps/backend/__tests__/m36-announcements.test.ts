@@ -25,8 +25,10 @@ import {
   CHANNEL_VISIBILITY_PREDICATE,
   registerMessagingRoutes,
 } from "../src/modules/36-messaging/index";
-import { CHANNEL_VISIBILITY_READ_PREDICATE } from "../src/modules/36-messaging/routes/messaging-routes";
-import { channelMemberAdminPredicate } from "../src/modules/36-messaging/routes/messaging-routes";
+import {
+  CHANNEL_VISIBILITY_READ_PREDICATE,
+  channelMemberAdminPredicate,
+} from "../src/modules/36-messaging/routes/messaging-routes";
 
 function headerAuth(request: FastifyRequest): void {
   const user = request.headers["x-test-user"];

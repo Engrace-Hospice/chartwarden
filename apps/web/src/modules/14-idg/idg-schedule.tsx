@@ -4,11 +4,13 @@ import {
   Glyph,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/14-idg — IDG Schedule (per-location) (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md. 2026-09 "Lantern Clinical 2.0" redesign:
 // the org-level page anatomy shared with Billing / Admissions (idg-page-kit.tsx): page head, sub-page tabs,
@@ -25,7 +27,6 @@ import {
 // coordinator is an id on the read; names resolve from GET /orgs/{id}/care-team-staff (short-id fallback).
 // Reads GET /api/v1/idg/schedule + GET /api/v1/locations via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -287,7 +288,7 @@ export function IdgSchedule(): JSX.Element {
 
         <IdgSubtabs current="schedule" />
 
-        <div className="wx-stat-grid" aria-label="Schedule summary">
+        <StatGrid label="Schedule summary">
           <IdgStat
             icon="calendar"
             label="Open Meetings"
@@ -314,7 +315,7 @@ export function IdgSchedule(): JSX.Element {
             value={location ? kpis.live : "—"}
             hint="In session"
           />
-        </div>
+        </StatGrid>
 
         <IdgFilterPanel
           searchLabel="Search IDG schedule"

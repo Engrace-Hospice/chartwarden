@@ -654,7 +654,7 @@ describe("M3-T08 authorization route inventory", () => {
       await expect(guard(probe(TARGET_PATIENT))).resolves.toBeUndefined(); // allowed under glass
       const access = auditSink.rows.find((r) => r.eventType === "m3.breakglass.access");
       expect(access?.severity).toBe("critical");
-      expect((access?.context as { breakGlassEventId: string }).breakGlassEventId).toBe(eventId);
+      expect((access!.context as { breakGlassEventId: string }).breakGlassEventId).toBe(eventId);
 
       // A patient NOT covered by the glass stays denied (deny by default).
       await expect(guard(probe(OTHER_PATIENT))).rejects.toMatchObject({ statusCode: 403 });
@@ -815,7 +815,7 @@ describe("M3-T08 authorization route inventory", () => {
       const refused = auditSink.rows.find((r) => r.eventType === "m3.breakglass.cosign_refused");
       expect(refused?.severity).toBe("critical");
       expect(refused?.outcome).toBe("denied");
-      expect((refused?.context as { reason: string }).reason).toBe("self_cosign");
+      expect((refused!.context as { reason: string }).reason).toBe("self_cosign");
       expect(auditSink.rows.some((r) => r.eventType === "m3.breakglass.cosigned")).toBe(false);
       await app.close();
     });
@@ -912,7 +912,7 @@ describe("M3-T08 authorization route inventory", () => {
       expect(auditorSessions.mints().some((m) => m.engagementId === engagementId)).toBe(true);
       // The auditor email is redacted in the audit trail (PHI field denylist).
       const enrolled = auditSink.rows.find((r) => r.eventType === "m3.engagement.auditor_enrolled");
-      expect((enrolled?.after as { email: string }).email).toBe("[REDACTED]");
+      expect((enrolled!.after as { email: string }).email).toBe("[REDACTED]");
 
       const summary = await app.inject({
         method: "GET",

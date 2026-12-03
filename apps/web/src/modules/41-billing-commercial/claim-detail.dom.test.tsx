@@ -182,7 +182,7 @@ describe("CommercialClaimDetail", () => {
       expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/override"))).toBe(true),
     );
     const post = calls.find((c) => c.method === "POST");
-    expect((post?.body as { reason: string }).reason).toContain("payer confirmed");
+    expect((post!.body as { reason: string }).reason).toContain("payer confirmed");
   });
 
   it("hides the lifecycle and override controls without the write grants", async () => {

@@ -66,13 +66,13 @@ export function createPortalProvisioning(deps: PortalProvisioningDeps): PortalPr
   };
 }
 
-export * from "./types";
-export { createPortalPreferences, toPreferencesView, type PortalPreferences } from "./preferences";
-export { createPortalUploads, type PortalUploads } from "./uploads";
 export {
+  type PortalInvitations,
   createPortalInvitations,
   hashInvitationToken,
   mintInvitationToken,
   overlayForProposedScope,
-  type PortalInvitations,
 } from "./invitations";
+export { type PortalPreferences, createPortalPreferences, toPreferencesView } from "./preferences";
+export * from "./types";
+export { type PortalUploads, createPortalUploads } from "./uploads";

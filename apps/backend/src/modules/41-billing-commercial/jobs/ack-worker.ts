@@ -55,7 +55,6 @@ import { reportUnboundWithWork } from "./unbound-alert";
 // the apply core lives in ack-apply.ts and the held-event replay in ack-held-replay.ts; this file keeps the public surface
 export {
   ACK_POLL_MAX_AGE_DAYS,
-  applyAckEvent,
   type AckCursorKey,
   type AckCursorState,
   type AckCursorStore,
@@ -63,6 +62,7 @@ export {
   type ApplyOutcome,
   type ApplyResult,
   type QuarantineReason,
+  applyAckEvent,
 } from "./ack-apply";
 export {
   abandonForeignHeldEvents,
