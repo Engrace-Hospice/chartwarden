@@ -180,9 +180,11 @@ export const SYNTHETIC_BILLING_TEST_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/billing/rate-tables/national-reference",
 ]);
 
-/** The one provisioning operation available to the configured synthetic billing administrator, never to its clinician identity. */
+/** Narrow local preparation operations available only to the configured synthetic billing administrator. */
 export const SYNTHETIC_BILLING_PREPARATION_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/orgs/:orgId/users",
+  "GET /api/v1/billing/medicare-provider-routing/:providerEntityId",
+  "POST /api/v1/billing/medicare-provider-routing",
 ]);
 
 /** True only for an exact method/template pair in the separate synthetic-preparation allowlist. */

@@ -80,6 +80,13 @@ const sign = async (expected: number, keys: string[]) => {
 afterEach(() => cleanup());
 
 describe("MAC credential Idempotency-Key (#821)", () => {
+  it("shows the current HH&H contractor for the historical J6 enum value", async () => {
+    mount([]);
+    const options = await screen.findAllByRole("option", { name: "HH&H · J6 (Wellpoint)" });
+    expect(options.length).toBe(2);
+    expect(options.every((option) => option.getAttribute("value") === "ngs_j6")).toBe(true);
+  });
+
   it("reuses the key when the first save threw", async () => {
     const keys = mount(["throw"]);
     await fillForm();

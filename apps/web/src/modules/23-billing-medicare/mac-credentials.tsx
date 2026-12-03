@@ -1523,7 +1523,8 @@ function Desc({ children }: { children: JSX.Element | string }): JSX.Element {
 }
 
 const MAC_LABELS: Record<string, string> = {
-  ngs_j6: "NGS · J6",
+  // The persisted enum key is historical; CMS currently lists Wellpoint for HH&H J6.
+  ngs_j6: "HH&H · J6 (Wellpoint)",
   ngs_jk: "NGS · JK",
   cgs_j15: "CGS · J15",
   palmetto_jj: "Palmetto · JJ",

@@ -156,39 +156,43 @@ describe("the onboarding-org allowlist against the registered route table", () =
     }
   });
 
-  it("permits direct user provisioning only to the configured synthetic billing administrator", () => {
-    const entry = "POST /api/v1/orgs/:orgId/users";
-    expect(SYNTHETIC_BILLING_PREPARATION_ROUTES.has(entry)).toBe(true);
-    expect(PRE_ACTIVATION_ALLOWED_ROUTES.has(entry)).toBe(false);
-    expect(registered.has(entry)).toBe(true);
-    expect(
-      preActivationMayCall({
-        method: "POST",
-        routeTemplate: "/api/v1/orgs/:orgId/users",
-        rawUrl: "/api/v1/orgs/example/users",
-        organizationCreated: true,
-        syntheticBillingPreparation: true,
-      }),
-    ).toBe(true);
-    expect(
-      preActivationMayCall({
-        method: "POST",
-        routeTemplate: "/api/v1/orgs/:orgId/users",
-        rawUrl: "/api/v1/orgs/example/users",
-        organizationCreated: true,
-        syntheticBillingTest: true,
-        syntheticBillingPreparation: false,
-      }),
-    ).toBe(false);
-    expect(
-      preActivationMayCall({
-        method: "POST",
-        routeTemplate: "/api/v1/orgs/:orgId/users",
-        rawUrl: "/api/v1/orgs/example/users",
-        organizationCreated: false,
-        syntheticBillingPreparation: true,
-      }),
-    ).toBe(false);
+  it("permits only narrow preparation routes to the configured synthetic billing administrator", () => {
+    for (const entry of SYNTHETIC_BILLING_PREPARATION_ROUTES) {
+      expect(PRE_ACTIVATION_ALLOWED_ROUTES.has(entry), entry).toBe(false);
+      expect(registered.has(entry), entry).toBe(true);
+      const [method, template] = entry.split(" ") as [string, string];
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: template,
+          rawUrl: template,
+          organizationCreated: true,
+          syntheticBillingPreparation: true,
+        }),
+        entry,
+      ).toBe(true);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: template,
+          rawUrl: template,
+          organizationCreated: true,
+          syntheticBillingTest: true,
+          syntheticBillingPreparation: false,
+        }),
+        entry,
+      ).toBe(false);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: template,
+          rawUrl: template,
+          organizationCreated: false,
+          syntheticBillingPreparation: true,
+        }),
+        entry,
+      ).toBe(false);
+    }
   });
 
   it("keeps Claim.MD submit, production-facing transmission, finance and administrative routes outside the synthetic allowlist", () => {
