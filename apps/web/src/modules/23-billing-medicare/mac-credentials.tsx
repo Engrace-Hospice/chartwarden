@@ -241,7 +241,7 @@ export function MacCredentials(): JSX.Element {
             enrollment settings are unavailable here; this does not permit transmission.
           </div>
         </PageHeader>
-        <MedicareProviderRoutingPanel />
+        <MedicareProviderRoutingPanel syntheticPreparationOnly />
       </>
     );
   }
@@ -389,7 +389,11 @@ interface MedicareRoutingItem {
   setReason: string;
 }
 
-function MedicareProviderRoutingPanel(): JSX.Element {
+function MedicareProviderRoutingPanel({
+  syntheticPreparationOnly = false,
+}: {
+  syntheticPreparationOnly?: boolean;
+}): JSX.Element {
   const client = useApiClient();
   const attempt = useAttemptKey();
   const navigate = useNavigate();
@@ -661,7 +665,11 @@ function MedicareProviderRoutingPanel(): JSX.Element {
             approval.
           </span>
         }
-        legalText="I confirm this Medicare jurisdiction and effective period are supported by provider billing records."
+        legalText={
+          syntheticPreparationOnly
+            ? "I confirm this local synthetic route matches the synthetic provider location and the public CMS MAC jurisdiction listing. It is not evidence of actual enrollment, payer authorization, or permission to transmit."
+            : "I confirm this Medicare jurisdiction and effective period are supported by provider billing records."
+        }
         signer={{ name: "You", role: "Billing administrator" }}
         stepUp={{ label: "Re-enter your password to continue", type: "password" }}
         commitLabel="Confirm & save"
