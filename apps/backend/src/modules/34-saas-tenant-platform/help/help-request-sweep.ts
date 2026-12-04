@@ -10,6 +10,7 @@ import { schema } from "@chartwarden/db";
 // registry in the composition root (never inside platform-sweeps-worker.ts). Even an empty tick writes the platform bypass-audit
 // row for entering the cross-tenant context; the request updates themselves remain set-based and idempotent.
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { HelpRequestRunner } from "./help-request-store";
 
 /** This module's BullMQ queue for the help-request sweep (`arch:queue-names` keeps every queue name to one owner). */
@@ -70,7 +71,8 @@ export async function scheduleM34HelpRequestSweepJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(HELP_REQUEST_SWEEP_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: HELP_REQUEST_SWEEP_SCHEDULE }, removeOnComplete: true },

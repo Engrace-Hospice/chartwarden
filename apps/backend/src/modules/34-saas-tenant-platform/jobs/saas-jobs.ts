@@ -62,6 +62,7 @@ import {
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { sql } from "drizzle-orm";
 import { getSeam } from "../../../bootstrap/index";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { acceptBaseUrlForOrg, mintInvitationToken } from "../invitation-token";
 import { createTenantShredEraserCallback } from "../shred-eraser-adapter";
 import { assertM34ShredPreflight } from "../shred-preflight";
@@ -1213,22 +1214,26 @@ export async function scheduleM34Jobs(connection: ConnectionOptions): Promise<Qu
   const baaExpiry = new Queue(M34_QUEUES.baaExpirySweep, { connection });
   const supportClose = new Queue(M34_QUEUES.supportSessionCloseSweep, { connection });
   const dsarSla = new Queue(M34_QUEUES.dsarSlaEscalationSweep, { connection });
-  await bundleExpiry.add(
+  await upsertRepeatingJob(
+    bundleExpiry,
     "scheduled",
     {},
     { repeat: { pattern: M34_JOB_SCHEDULES.bundleExpirySweep }, removeOnComplete: true },
   );
-  await baaExpiry.add(
+  await upsertRepeatingJob(
+    baaExpiry,
     "scheduled",
     {},
     { repeat: { pattern: M34_JOB_SCHEDULES.baaExpirySweep }, removeOnComplete: true },
   );
-  await supportClose.add(
+  await upsertRepeatingJob(
+    supportClose,
     "scheduled",
     {},
     { repeat: { pattern: M34_JOB_SCHEDULES.supportSessionCloseSweep }, removeOnComplete: true },
   );
-  await dsarSla.add(
+  await upsertRepeatingJob(
+    dsarSla,
     "scheduled",
     {},
     { repeat: { pattern: M34_JOB_SCHEDULES.dsarSlaEscalationSweep }, removeOnComplete: true },
