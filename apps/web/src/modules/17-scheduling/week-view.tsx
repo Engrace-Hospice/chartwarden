@@ -38,7 +38,7 @@ export function SchedulingWeek(): JSX.Element {
       setLoading(false);
       return;
     }
-    setVisits(((data?.visits ?? []) as VisitRow[]) ?? []);
+    setVisits((data?.visits ?? []) as VisitRow[]);
     setLoading(false);
   }, [client, weekStart, membership]);
 

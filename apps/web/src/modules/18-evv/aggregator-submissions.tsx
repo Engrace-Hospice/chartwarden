@@ -79,7 +79,7 @@ export function EvvAggregatorSubmissions(): JSX.Element {
       setLoading(false);
       return;
     }
-    setRows(((data ?? []) as SubmissionRow[]) ?? []);
+    setRows((data ?? []) as SubmissionRow[]);
     setLoading(false);
   }, [client, stateCode, status]);
 

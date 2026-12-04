@@ -80,7 +80,7 @@
     "dev": "bun run dev:backend & bun run dev:web",
     "build": "bun scripts/build-project-graph.ts",
     "typecheck": "bun run build && bun run typecheck:tests",
-    "clean": "tsc -b --clean",
+    "clean": "node node_modules/typescript/bin/tsc -b --clean",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "vitest run",
@@ -761,12 +761,13 @@
     "@testing-library/user-event": "^14.6.13",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.20.7",
+    "@typescript/typescript6": "^6.0.2",
     "@vitejs/plugin-react": "^4.3.4",
     "dependency-cruiser": "^18.9.0",
     "drizzle-kit": "^0.31.11",
     "jsdom": "^31.0.1",
     "openapi-typescript": "^7.13.0",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
@@ -801,5 +802,9 @@
     "baseline-browser-mapping": "^2.11.37",
     "@simplewebauthn/server": "^13.3.3",
     "engine.io": "^6.6.13"
+  },
+  "patchedDependencies": {
+    "openapi-typescript@7.13.0": "patches/openapi-typescript@7.13.0.patch",
+    "dependency-cruiser@18.9.0": "patches/dependency-cruiser@18.9.0.patch"
   }
 }

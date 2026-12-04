@@ -63,7 +63,7 @@ export function EvvEvents(): JSX.Element {
       setLoading(false);
       return;
     }
-    setEvents(((data ?? []) as EvvEventRow[]) ?? []);
+    setEvents((data ?? []) as EvvEventRow[]);
     setLoading(false);
   }, [client, clinician, patient, visit]);
 

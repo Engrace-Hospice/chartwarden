@@ -29,7 +29,7 @@ All four are green on a clean checkout, and CI (`.github/workflows/ci.yml`) runs
 
 | Command | What it does |
 |---|---|
-| `bun run build` / `typecheck` | `tsc -b` the whole graph; `clean` removes build output. |
+| `bun run build` / `typecheck` | `tsc -b` the whole graph; `clean` removes build output. The compiler is TypeScript 7 (native), run by path (`scripts/tsc-bin.ts`): a bare `tsc` or `bunx tsc` can resolve to the TypeScript 6 copy beside it. 7.x has no stable JS API, so scripts and tests that parse code import `@typescript/typescript6`, and `patches/` points `openapi-typescript` and `dependency-cruiser` at the same copy (dependency-cruiser 18.9 supports 7.1+, not 7.0.x, and silently cruises zero modules without it). Delete a patch when its tool supports TypeScript 7.x. |
 | `bun run scaffold` | (Re)generate the tree from the manifest (idempotent; never overwrites hand-authored files). |
 | `bun run arch:parity` | `scaffold --check` — fails on tree↔manifest drift or orphan packages. |
 | `bun run arch:boundaries` | dependency-cruiser: module import boundaries, leaves, vendor-adapter + helper-table rules. Runs under `bun --bun`: dependency-cruiser 18 exits at start-up on a host Node outside `^22 \|\| ^24 \|\| >=26` (Node 25 included), and Bun reports a supported version on every machine (`scripts/__tests__/tooling-runtime.test.ts`). |

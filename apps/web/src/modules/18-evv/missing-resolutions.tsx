@@ -68,7 +68,7 @@ export function EvvMissingResolutions(): JSX.Element {
       setLoading(false);
       return;
     }
-    setRows(((data ?? []) as ResolutionRow[]) ?? []);
+    setRows((data ?? []) as ResolutionRow[]);
     setLoading(false);
   }, [client, status]);
 

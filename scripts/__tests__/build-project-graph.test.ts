@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { type BuildSpawn, runProjectBuild } from "../build-project-graph";
+import { resolveTscBin } from "../tsc-bin";
 
 describe("build project graph", () => {
   it("builds packages first in batches of six, then applications separately", () => {
@@ -27,6 +28,7 @@ describe("build project graph", () => {
       ["-b", "./scripts"],
     ]);
     for (const call of spawn.mock.calls) {
+      expect(call[0]).toBe(resolveTscBin());
       expect(call[2].env.NODE_OPTIONS).toBe("--trace-warnings --max-old-space-size=6144");
     }
     expect(log).toHaveBeenCalledTimes(4);

@@ -66,7 +66,7 @@ export function EvvDeviceRoster({
       setLoading(false);
       return;
     }
-    setItems(((data ?? []) as DeviceRow[]) ?? []);
+    setItems((data ?? []) as DeviceRow[]);
     setLoading(false);
   }, [client]);
 
