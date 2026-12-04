@@ -1183,6 +1183,7 @@ CVE response:
 - Outbound HTTP from app zone restricted by firewall to known vendors
 - No “fetch any URL” features
 - Internal services not reachable from app zone except via service mesh
+- A host the app tier dials that a tenant or partner supplies (the M29 outbound MLLP feed host, the M28 SMART `jwks_uri`) is checked in code against the shared destination policy (`packages/shared/src/net/destination-policy.ts`): link-local / cloud-metadata destinations are always refused; loopback is refused (M28 always, M29 in production); and RFC1918 / CGNAT / ULA ranges are refused for a public partner endpoint (M28; M29 allows them for private-VPN receivers). The name is resolved once, every answer is checked, and the socket dials only a checked address, so a changed DNS answer cannot re-aim it; a JWKS fetch also refuses redirects and caps the response size.
 
 ### 9.6 Frontend / Client Security
 

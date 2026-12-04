@@ -2070,6 +2070,13 @@ controls:
       - file: deploy/production/web-security-headers.conf
       - file: scripts/__tests__/web-nginx-headers.test.ts
       - file: apps/backend/src/modules/29-external-interfaces/__tests__/m29-cert-pin-and-destination-policy.test.ts
+      # #1254: the SMART JWKS fetch dials a partner-supplied uri, so it refuses a non-public destination (loopback,
+      # RFC1918, link-local, cloud metadata, by literal or by resolved name) before any connect and dials only an
+      # address it checked, over node:tls. Proven on a real socket on production's Bun (test:outbound-wire:bun). The
+      # classification is the M29 policy lifted into packages/shared, with private ranges refused.
+      - file: apps/backend/__tests__/outbound-m28-jwks-wire.test.ts
+      - script: test:outbound-wire:bun
+      - file: packages/shared/__tests__/destination-policy.test.ts
       # the object-store second copy refuses a plain http:// target
       - file: scripts/__tests__/object-store-copy.test.ts
       # #1138: the documented edge TLS policy is one committed nginx snippet. arch:tls-policy holds it equal to SECURITY_HARDENING

@@ -9767,7 +9767,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // for the same reason: on a single-replica deployment one replica IS the cluster.
           mountM28Routes(app, {
             store: createDrizzleFhirGatewayStore(dbHandle.db, { outbox: m28OutboxPublisher }),
-            jwks: createHttpFhirJwksFetcher(),
+            // #1254 — a refused destination reaches the mint only as "jwks_uri could not be resolved", so the
+            // operator gets the reason here: a fixed label and the partner's JWKS host, never a response body.
+            jwks: createHttpFhirJwksFetcher({
+              onRefused: (refusal, host) =>
+                app.log.warn({ refusal, host }, "M28 JWKS fetch refused: not a public destination"),
+            }),
             replay: rateLimitRedisClient
               ? createRedisFhirReplayGuard(rateLimitRedisClient)
               : createInMemoryFhirReplayGuard(),

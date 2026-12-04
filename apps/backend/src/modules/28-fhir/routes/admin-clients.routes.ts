@@ -17,6 +17,7 @@ import type { FastifyInstance } from "fastify";
 import type { FhirBaaStatusView } from "../seams/index";
 import { assertBaaInForceForClient, parseIpAllowlist, withBaaStatus } from "./client-baa-ops";
 import { ABAC_CLIENT_ORG, ABAC_IN_ORG, P } from "./guards";
+import { jwksUriRefusal } from "./jwks-destination";
 import {
   ApproveClientBody,
   ClientIdParams,
@@ -95,6 +96,17 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
             field: "jwksUri",
             code: "REQUIRED",
             message: "jwksUri is required for SMART Backend Services",
+          },
+        ]);
+      }
+      // #1254: the API tier fetches this uri, so it must name a PUBLIC host (the fetch re-checks it).
+      const jwksRefusal = body.jwksUri ? jwksUriRefusal(body.jwksUri) : null;
+      if (jwksRefusal) {
+        throw new ValidationError("jwksUri must name a public host", [
+          {
+            field: "jwksUri",
+            code: "JWKS_URI_NOT_PUBLIC",
+            message: `the jwks host is not a public address (${jwksRefusal})`,
           },
         ]);
       }

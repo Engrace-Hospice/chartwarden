@@ -1213,3 +1213,61 @@ describe("M28-fhir-inject — admin: BAA operability (GAP-083 follow-up)", () =>
     await Promise.all([inForce.app.close(), off.app.close(), down.app.close()]);
   });
 });
+
+// ── #1254 — a `jwksUri` must name a PUBLIC host (the registration half of the blind-SSRF fix) ──────
+// The API tier fetches a SMART client's `jwksUri`; the fetch resolves and re-checks the destination on the wire
+// (outbound-m28-jwks-wire.test.ts), and registration refuses an obviously internal host as typed (a literal
+// address, localhost, a metadata name) so the admin learns at once, not at the first mint. It does not resolve
+// names: DNS can change after registration and the fetch is the control.
+describe("M28-fhir-inject — admin: jwksUri destination policy (#1254)", () => {
+  const proposal = (jwksUri: string) => ({
+    name: "Partner Backend Svc",
+    type: "smart_backend_services",
+    jwksUri,
+    allowedScopes: ["system/Patient.read"],
+    tier: "tier-2",
+    baaContractReference: "baa-ref-001",
+  });
+  const register = async (jwksUri: string) => {
+    const { app, store } = makeServer();
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/fhir/clients",
+        headers: SUPER,
+        payload: proposal(jwksUri),
+      });
+      const registered = (await store.listClients(ORG, {})).filter(
+        (c) => c.name === "Partner Backend Svc",
+      );
+      return { res, registered };
+    } finally {
+      await app.close();
+    }
+  };
+
+  it.each([
+    ["a loopback literal", "https://127.0.0.1/jwks.json"],
+    ["an IPv6 loopback literal", "https://[::1]/jwks.json"],
+    ["localhost", "https://localhost/jwks.json"],
+    ["a decimal-integer loopback", "https://2130706433/jwks.json"],
+    ["an RFC1918 10/8 literal", "https://10.0.0.5/jwks.json"],
+    ["an RFC1918 192.168/16 literal", "https://192.168.1.10/jwks.json"],
+    ["the link-local metadata address", "https://169.254.169.254/latest/meta-data"],
+    ["a metadata hostname", "https://metadata.google.internal/computeMetadata/v1/"],
+  ])("refuses %s with 422 JWKS_URI_NOT_PUBLIC and registers nothing", async (_label, uri) => {
+    const { res, registered } = await register(uri);
+
+    expect(res.statusCode).toBe(422);
+    expect(JSON.stringify(res.json())).toContain("JWKS_URI_NOT_PUBLIC");
+    expect(registered).toHaveLength(0);
+  });
+
+  it("registers a client whose jwksUri names a public host (no DNS is consulted)", async () => {
+    const { res, registered } = await register("https://jwks.partner.test/keys");
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json().client.status).toBe("pending_approval");
+    expect(registered).toHaveLength(1);
+  });
+});
