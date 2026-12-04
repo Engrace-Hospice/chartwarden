@@ -40,7 +40,7 @@ export function SchedulingDay(): JSX.Element {
       setLoading(false);
       return;
     }
-    setVisits(((data?.visits ?? []) as VisitRow[]) ?? []);
+    setVisits((data?.visits ?? []) as VisitRow[]);
     setLoading(false);
   }, [client, date, membership]);
 
