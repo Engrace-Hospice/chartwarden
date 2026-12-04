@@ -6,6 +6,7 @@
 // to `onScanError`). Only an org-level failure (e.g. the DB) fails the tick, via the same fan-out the integrity jobs use.
 import { MESSAGING_JOB_SCHEDULES, MESSAGING_QUEUES } from "@chartwarden/messaging";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type M36IntegrityWorkerDeps, fanOutOrgs } from "../jobs/integrity-workers";
 import { REAP_TICK_BUDGET_MS, SCAN_TICK_BUDGET_MS } from "./attachment-policy";
 import { fairShareMs, rotateOrgs } from "./attachment-scan-gate";
@@ -126,7 +127,8 @@ export async function scheduleM36AttachmentScanJobs(
   connection: ConnectionOptions,
 ): Promise<Queue[]> {
   const queue = new Queue(MESSAGING_QUEUES.attachmentScan, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: MESSAGING_JOB_SCHEDULES.attachmentScan }, removeOnComplete: true },

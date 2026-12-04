@@ -11,6 +11,7 @@ import {
   type OutOfBandTransportChannel,
 } from "@chartwarden/messaging";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type DeliverySweepDeps, runDeliverySweep } from "./delivery-sweep";
 
 const QUEUE_BY_CHANNEL = {
@@ -60,7 +61,8 @@ export async function scheduleM36DeliveryJobs(connection: ConnectionOptions): Pr
   for (const channel of CHANNELS) {
     const name = QUEUE_BY_CHANNEL[channel];
     const queue = new Queue(name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       TICK_JOB_NAME,
       {},
       {
