@@ -422,6 +422,7 @@ import {
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
+import { upsertRepeatingJob } from "./bootstrap/queue-scheduler";
 import {
   type RealtimeHandle,
   createRealtimeEmitter,
@@ -11414,7 +11415,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       const partitionRotateQueue = new Queue(PARTITION_ROTATION_QUEUE, {
         connection: queueConnection,
       });
-      await partitionRotateQueue.add(
+      await upsertRepeatingJob(
+        partitionRotateQueue,
         "scheduled",
         {},
         { repeat: { pattern: PARTITION_ROTATION_CRON }, removeOnComplete: true },
@@ -11470,7 +11472,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     try {
       const auditArchiveQueue = new Queue(AUDIT_ARCHIVE_QUEUE, { connection: queueConnection });
-      await auditArchiveQueue.add(
+      await upsertRepeatingJob(
+        auditArchiveQueue,
         "scheduled",
         {},
         {
