@@ -6,6 +6,7 @@
 // other tenant got its tick.
 import type { DbClient } from "@chartwarden/db";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { EmarWriteOutboxPort } from "../emar-route-service-db";
 import {
   runKitReturnOverdueForOrg,
@@ -128,7 +129,8 @@ export async function scheduleM13Jobs(connection: ConnectionOptions): Promise<Qu
     const name: M13CronQueueName = M13_CRON_QUEUES[key];
     const params = M13_CRON_QUEUE_PARAMS[key];
     const queue = new Queue(name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {
