@@ -81,9 +81,19 @@ SEAWEEDFS_ADMIN_ACCESS_KEY=$ADMIN_KEY SEAWEEDFS_ADMIN_SECRET_KEY=$ADMIN_SECRET \
 # 0600 by design (it holds secrets); the test store runs as root, but a rootless/Linux CI bind mount keeps the mode.
 chmod 0644 "$CONFIG_DIR/s3.json"
 
-# Fluent Bit reaches the suite's sink on the host. host-gateway makes host.docker.internal resolve on Linux too.
+# Fluent Bit reaches the suite's sink on the host as host.docker.internal. On a Linux engine, `host-gateway` is the
+# DEFAULT bridge's gateway (172.17.0.1) while Fluent Bit is on this custom network, and on the CI runner that connection
+# timed out (a drop, not a refusal: the host's INPUT rules did not admit it). Name the gateway of the network Fluent Bit
+# is attached to instead, the route a container on a user-defined network is meant to take to the host. If the host
+# firewall admits only some bridge interfaces, it must also admit this network's bridge on the sink port: no script here
+# changes a host firewall. Docker Desktop's VM gateway is not the host, so it keeps host-gateway.
+if [ "$(uname -s)" = "Linux" ] && ! docker info --format '{{.OperatingSystem}}' | grep -q "Docker Desktop"; then
+  SINK_ADDRESS="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$NET")"
+else
+  SINK_ADDRESS=host-gateway
+fi
 docker run -d --name "$FLUENT" --network "$NET" --network-alias fluent-bit \
-  --add-host=host.docker.internal:host-gateway \
+  --add-host="host.docker.internal:$SINK_ADDRESS" \
   -e AUDIT_SINK_HOST=host.docker.internal -e AUDIT_SINK_PORT="$SINK_PORT" -e AUDIT_SINK_PATH=/audit \
   -e AUDIT_SINK_TOKEN=conformance-audit-token-not-real \
   -v "$REPO/deploy/production/object-store/fluent-bit.yaml:/fluent-bit/etc/fluent-bit.yaml:ro" \
