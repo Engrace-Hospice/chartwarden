@@ -1480,7 +1480,8 @@ describe.skipIf(!DB_URL)(
             : "http://127.0.0.1:39125";
           const apiEnvironment = {
             NODE_ENV: "test",
-            PORT: "3000",
+            // The container publishes its fixed 3000 on apiPort; a host process binds apiPort itself.
+            PORT: useRuntimeContainer ? "3000" : String(apiPort),
             DATABASE_URL: apiDatabaseUrl,
             BETTER_AUTH_SECRET: TEST_BETTER_AUTH_SECRET,
             BETTER_AUTH_URL: useRuntimeContainer
@@ -1490,7 +1491,11 @@ describe.skipIf(!DB_URL)(
             M25_EVALUATOR_ENABLED: "true",
             M25_EVALUATOR_URL: apiEvaluatorUrl,
             M25_EVALUATOR_SIGNING_KEY_ID: "synthetic-l6d",
-            M25_EVALUATOR_SIGNING_KEY_FILE: "/run/secrets/private",
+            // The container mounts the key at /run/secrets/private; a host API process
+            // reads the same file straight from the runtime directory.
+            M25_EVALUATOR_SIGNING_KEY_FILE: useRuntimeContainer
+              ? "/run/secrets/private"
+              : join(runtimeDirectory, "private"),
             ...(useBrowserJourney ? { M25_TEST_CLAIMMD_KEYRING_FILE: "/run/secrets/keyring" } : {}),
           };
           const apiChild = useRuntimeContainer
