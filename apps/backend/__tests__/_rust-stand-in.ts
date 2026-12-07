@@ -310,7 +310,6 @@ export function nodeUnixFetch(
         path: `${url.pathname}${url.search}`,
         method: init.method ?? "GET",
         headers: init.headers as Record<string, string>,
-        ...(init.signal ? { signal: init.signal } : {}),
       },
       (res) => {
         const headers = new Headers();
@@ -325,6 +324,21 @@ export function nodeUnixFetch(
       },
     );
     req.on("error", reject);
+    const { signal } = init;
+    if (signal) {
+      // Bun 1.3.5 ignores the `signal` request option on a Unix socket, and its `req.destroy(err)` on a request that has
+      // no response yet emits no 'error', so a peer that never answers was never cut off (the client's timeout never
+      // fired). Settle the promise ourselves, then destroy the request (which also ends a stalled response body on Node).
+      const abort = () => {
+        reject(signal.reason);
+        req.destroy(signal.reason as Error);
+      };
+      if (signal.aborted) abort();
+      else {
+        signal.addEventListener("abort", abort, { once: true });
+        req.once("close", () => signal.removeEventListener("abort", abort));
+      }
+    }
     req.end();
   });
 }
