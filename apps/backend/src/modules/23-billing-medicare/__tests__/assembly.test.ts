@@ -1085,6 +1085,8 @@ describe("CMS ch. 11 §30.3 — every visit by hospice staff is its own dated, 1
     discipline: "rn",
     encounterType: "routine_visit",
     durationMinutes: 45,
+    modality: "in_person" as const,
+    modalityConfirmed: true,
     ...over,
   });
 
@@ -1228,6 +1230,7 @@ describe("CMS ch. 11 §30.3 — every visit by hospice staff is its own dated, 1
             discipline: "msw",
             encounterType: "telephonic",
             durationMinutes: 20,
+            modality: "telephonic" as const,
           }),
         ],
       },
@@ -1756,6 +1759,8 @@ describe("the line-reading default rules accept an assembled claim that carries 
             discipline: "rn",
             encounterType: "routine_visit",
             durationMinutes: 45,
+            modality: "in_person",
+            modalityConfirmed: true,
           },
         ],
       },
