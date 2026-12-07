@@ -13,10 +13,11 @@
 //   risk-register-refresh.ts — `m30.risk_register_refresh` (§7.9 / D13; REFRESH MV CONCURRENTLY + reproject)
 //   crons.ts                 — the four §4.8 crons (nightly recompute / cahps monthly sample / risk refresh /
 //                              sra reminders) — pure decision cores + platform-scoped active-org fan-out
+
+export * from "./cahps-export";
+export * from "./crons";
+export * from "./measure-recompute";
+export * from "./outbreak-detection";
 export * from "./params";
 export * from "./ports";
-export * from "./measure-recompute";
-export * from "./cahps-export";
-export * from "./outbreak-detection";
 export * from "./risk-register-refresh";
-export * from "./crons";

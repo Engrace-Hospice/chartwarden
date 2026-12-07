@@ -38,10 +38,7 @@ const summary = (over: Partial<ClinicalLinkSummary> = {}): ClinicalLinkSummary =
   ...over,
 });
 
-function fakes(opts: {
-  result?: ClinicalLinkSummary | null | "throw";
-  allow?: boolean | "crash";
-}) {
+function fakes(opts: { result?: ClinicalLinkSummary | null | "throw"; allow?: boolean | "crash" }) {
   const calls = { summary: 0, permits: 0, failures: [] as ClinicalLinkKind[] };
   const ports: ClinicalLinkSourcePorts = {
     summary: async () => {

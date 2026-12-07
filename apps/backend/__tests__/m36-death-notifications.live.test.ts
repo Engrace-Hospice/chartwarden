@@ -417,7 +417,7 @@ describe.skipIf(!DB_URL)("M36 death-notification cascade - LIVE Postgres", () =>
         (a) => (a.payload as { recipientUserId?: string }).recipientUserId === attending,
       );
       expect(mine.length).toBeGreaterThan(0);
-      expect((mine[0]?.payload as { message: string }).message).toBe(
+      expect((mine[0]!.payload as { message: string }).message).toBe(
         DEATH_NOTIFICATION_TEXT.notice,
       );
       const delivered = await kit.one(

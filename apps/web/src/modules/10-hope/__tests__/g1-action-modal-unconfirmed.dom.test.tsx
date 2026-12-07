@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HopeActionModal } from "../hope-action-modal";
 import type { HopeAction } from "../hope-action-modal";
+import { HopeActionModal } from "../hope-action-modal";
 
 // Group g1: a write whose outcome could not be confirmed (no answer, a timeout, an empty or faulting 5xx) may still have been applied, and
 // its words tell the clinician to check the record. The page behind the dialog is therefore re-read (`onConflict`), for every action

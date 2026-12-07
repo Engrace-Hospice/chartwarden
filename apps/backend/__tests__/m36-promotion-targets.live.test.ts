@@ -420,7 +420,7 @@ describe.skipIf(!DB_URL)(
           source_body_sha256: await storedSha(p.messageId),
         });
         expect(new Date(attributed?.source_sent_at as string).toISOString()).toBe(
-          (req?.source_sent_at as Date).toISOString(),
+          (req!.source_sent_at as Date).toISOString(),
         );
         // Before signing the proposal is still open and nothing was decided.
         expect(req?.status).toBe("proposed");

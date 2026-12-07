@@ -6,6 +6,7 @@ import {
   KpiCard,
   LoadingSpinner,
   SelectField,
+  StatGrid,
   StatusPill,
   TextAreaField,
   TextField,
@@ -15,6 +16,7 @@ import {
   useAttemptKey,
   useDrawerA11y,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — HOSPICE WAGE INDEX (M23 F-211; GAP-125). The tenant-entered CMS hospice
 // wage index `POST /claims/assemble` prices from, per CCN + federal fiscal year. Built on the Hospice Rates screen's
 // layout (rate-tables.tsx: the billing tab bar, a filter panel, KPI tiles, the flat list table and the right-hand
@@ -32,7 +34,6 @@ import {
 // The platform-shared CMS file load (`POST /api/v1/admin/billing/wage-indexes/load`) is a platform-admin action: it
 // lives in the Platform-Ops console (apps/admin/src/modules/23-billing-medicare/wage-index-load.tsx), not here.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
 import { fiscalYearLabel, fiscalYearStartingOf } from "./rate-reference";
@@ -189,7 +190,7 @@ export function WageIndexes(): JSX.Element {
           </Button>
         </form>
 
-        <div className="wx-stat-grid" aria-label="Wage index summary">
+        <StatGrid label="Wage index summary">
           <KpiCard
             icon="calendar-check"
             label="Live values"
@@ -209,7 +210,7 @@ export function WageIndexes(): JSX.Element {
             value={rows ? String(all.length - live.length) : "—"}
             detail="Corrections kept as history"
           />
-        </div>
+        </StatGrid>
 
         {loading && rows === null ? (
           <LoadingSpinner />

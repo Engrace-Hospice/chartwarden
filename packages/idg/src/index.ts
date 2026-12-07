@@ -14,6 +14,6 @@
 // `@chartwarden/emar` precedent) rather than the `@chartwarden/domain` leaf because it reads the local
 // `DISCIPLINE_VIEW_POLICY` / quorum constants.
 
-export * from "./policy";
 export * from "./lifecycle";
 export * from "./packet";
+export * from "./policy";

@@ -1,7 +1,8 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/38-terminology — M38 screen registration (Track A, ADR-0030).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const TerminologyAdmin = lazy(() =>
   import("./terminology-admin").then((m) => ({ default: m.TerminologyAdmin })),
 );

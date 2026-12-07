@@ -23,8 +23,8 @@
 import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { ONCALL_COVERAGE_LOOKAHEAD_HOURS } from "@chartwarden/types";
 import type { IsoInstant } from "@chartwarden/types";
+import { ONCALL_COVERAGE_LOOKAHEAD_HOURS } from "@chartwarden/types";
 import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import type { FoundationSiteReader } from "../../../bootstrap/foundation-site-reader";
 import { firstRnCoverageGap } from "../roster/coverage-gap";

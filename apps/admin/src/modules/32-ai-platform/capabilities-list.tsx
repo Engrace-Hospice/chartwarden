@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   StatusPill,
@@ -6,7 +7,7 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.1 capability registry overview
 // (`/admin/ai-platform/capabilities`, `ai.capability.read`). The AI Safety Owner's front door: every
 // registered capability with its lifecycle state, risk tier, active backend and re-approval clock.
@@ -20,7 +21,6 @@ import type { operations } from "@chartwarden/ui";
 // over the invocation search, each row opens its detail screen, whose Invocations tab is exactly that
 // query pre-filtered. Adding the two counts to the list response is a backend change, not a UI one.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { lifecycleTone, riskTierTone } from "./status";
 import { EmptyListState, ErrorState, LoadingState, PageHead, cap, formatDate } from "./ui";

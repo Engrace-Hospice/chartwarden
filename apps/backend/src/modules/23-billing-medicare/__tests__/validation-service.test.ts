@@ -1,6 +1,6 @@
+import type { Rule, ValidationContext } from "@chartwarden/billing";
 import * as billing from "@chartwarden/billing";
 import { BillingRuleRegistry, fail, pass } from "@chartwarden/billing";
-import type { Rule, ValidationContext } from "@chartwarden/billing";
 // apps/backend/src/modules/23-billing-medicare/__tests__/validation-service.test.ts — the §10 task-28 / §4.5
 // pre-submission VALIDATION service tests (D1 / §2.6). The service walks an injected ValidationContextPort
 // once, runs the FROZEN rule registry, persists ONE validation_run + its validation_result rows, and drives
@@ -12,11 +12,11 @@ import type { Rule, ValidationContext } from "@chartwarden/billing";
 // drives `validation_failed`; an AI actor is rejected fail-closed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingWriteActor, ClaimStateService } from "../services/claim-state-service";
-import { buildClaimValidationService } from "../services/claim-validation-service";
 import type {
   ClaimValidationServicePorts,
   ValidationContextPort,
 } from "../services/claim-validation-service";
+import { buildClaimValidationService } from "../services/claim-validation-service";
 import type { FakeStore } from "./_billing-repo-fakes";
 import { makeFakeDb } from "./_billing-repo-fakes";
 

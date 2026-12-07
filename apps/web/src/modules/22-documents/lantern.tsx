@@ -17,7 +17,10 @@ import type { CSSProperties, JSX, ReactNode } from "react";
 export function StatusPill({
   tone,
   children,
-}: { tone: StatusTone; children: ReactNode }): JSX.Element {
+}: {
+  tone: StatusTone;
+  children: ReactNode;
+}): JSX.Element {
   return <UiStatusPill label={children} tone={tone} />;
 }
 
@@ -28,7 +31,10 @@ export { lifecycleTone } from "../../shell/document-lifecycle-tone";
 export function Card({
   children,
   style,
-}: { children: ReactNode; style?: CSSProperties }): JSX.Element {
+}: {
+  children: ReactNode;
+  style?: CSSProperties;
+}): JSX.Element {
   return (
     <section
       style={{

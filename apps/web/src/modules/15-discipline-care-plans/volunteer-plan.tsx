@@ -1,4 +1,5 @@
 import { Button, Panel, StatusPill, t, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the VOLUNTEER PLAN VIEW + ASSIGNMENT MODAL (§5.1 #9/#10).
 //
 // The 42 CFR §418.78 surface over the shared plan spine, plus the coordinator's assignment ledger and the
@@ -11,7 +12,6 @@ import { Button, Panel, StatusPill, t, useApiClient } from "@chartwarden/ui";
 // disable the button: it swaps the ceremony for the audited override path with its ≥40-character reason.
 // A frontend that simply greyed the button out would make the spec's audited override unreachable.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { MembershipLookupField } from "../../shell/entity-lookups";
 import {
   type AssignmentView,
@@ -41,7 +41,11 @@ function AssignmentModal({
   plan,
   onClose,
   onCreated,
-}: { plan: PlanDetail; onClose: () => void; onCreated: () => void }): JSX.Element {
+}: {
+  plan: PlanDetail;
+  onClose: () => void;
+  onCreated: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [volunteerMembershipId, setVolunteer] = useState("");
   const [activities, setActivities] = useState("");
@@ -188,7 +192,10 @@ function AssignmentModal({
 function AssignmentLedger({
   plan,
   reload,
-}: { plan: PlanDetail; reload: () => Promise<void> }): JSX.Element {
+}: {
+  plan: PlanDetail;
+  reload: () => Promise<void>;
+}): JSX.Element {
   const client = useApiClient();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);

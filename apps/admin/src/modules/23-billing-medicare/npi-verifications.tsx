@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -14,7 +15,7 @@ import {
   useApiClient,
   useIdempotencyKeeper,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/23-billing-medicare — PLATFORM NPI VERIFICATION (ADR-0053 amendment 2026-11-05, precondition 2).
 // A tenant can register any valid NPI on its provider entity; the Claim.MD webhook sweep routes a vendor enrollment
 // report only to an entity whose CURRENT NPI platform staff verified here. Changing the NPI stops it routing.
@@ -25,7 +26,6 @@ import type { operations } from "@chartwarden/ui";
 // Writes need `billing.rule_config.platform_admin`, a platform-ops role, a fresh step-up and an Idempotency-Key. A stale
 // session gets STEP_UP_REQUIRED and a Re-verify link; nothing typed here is worth stashing for that round trip.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 type Row =
   operations["getApiV1AdminBillingNpiverifications"]["responses"][200]["content"]["application/json"][number];

@@ -1,11 +1,11 @@
-import { EntityLookupField, useApiClient } from "@chartwarden/ui";
 import type {
   EntityLookupFieldProps,
   EntityLookupLoadInput,
   EntityLookupLoadResult,
 } from "@chartwarden/ui";
-import { useCallback } from "react";
+import { EntityLookupField, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useCallback } from "react";
 
 type Props = Omit<EntityLookupFieldProps, "loadOptions">;
 

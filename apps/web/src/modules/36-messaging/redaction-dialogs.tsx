@@ -8,8 +8,8 @@ import {
   type MessageRedactionDto,
 } from "@chartwarden/types";
 import { Button, Modal, TextAreaField, TextField } from "@chartwarden/ui";
-import { useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useId, useRef, useState } from "react";
 import { clearStepUpDraft, stashStepUpDraft } from "../../shell/step-up-redirect";
 import { useAlive, useStepUpNavigation } from "./legal-hold-dialogs";
 import * as W from "./redaction-wording";

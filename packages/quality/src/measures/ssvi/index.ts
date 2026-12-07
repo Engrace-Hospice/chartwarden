@@ -20,8 +20,6 @@ import {
 } from "./thresholds";
 
 export * from "./availability";
-export * from "./thresholds";
-export * from "./point_result";
 export * from "./day_reductions";
 export * from "./metric_01_no_chc_or_gip";
 export * from "./metric_02_rhc_days_in_nursing_facility";
@@ -32,6 +30,8 @@ export * from "./metric_06_skilled_nursing_minutes_rhc";
 export * from "./metric_07_weekend_rhc_days_with_skilled_visit";
 export * from "./metric_08_live_discharge_readmit_within_7_days";
 export * from "./metric_09_non_hospice_spending";
+export * from "./point_result";
+export * from "./thresholds";
 
 /** The nine metric keys in CMS order, with their measure codes. */
 export const SSVI_METRIC_MEASURE_CODES: ReadonlyArray<readonly [SsviMetricKey, string]> = [

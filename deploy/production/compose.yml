@@ -273,7 +273,15 @@ services:
     pull_policy: always
     mem_limit: 256m
     cpus: 1
-    env_file: .env.production
+    # CW-MON-01 follow-up 2 (migration 1582): .audit-archive.env carries CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, the audit.archive job's own
+    # login. It is read by this service and the worker ONLY (arch:compose-policy): .env.production reaches seven containers, so the
+    # password must not live there, and it is deliberately not an `environment:` interpolation either (that would read it from
+    # .env.production). OPTIONAL (`required: false`): no file = this run neither creates nor rotates the login (an existing login keeps
+    # working until the provisioner runs with CHARTWARDEN_AUDIT_ARCHIVE_REVOKE=true); needed only where AUDIT_ARCHIVE_BUCKET is set.
+    env_file:
+      - .env.production
+      - path: .audit-archive.env
+        required: false
     command: ["bun", "run", "scripts/db/provision-runtime-roles.ts"]
     environment:
       PROVISION_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
@@ -418,7 +426,14 @@ services:
     cpus: 2
     mem_reservation: 512m
     restart: unless-stopped
-    env_file: .env.production
+    # CW-MON-01 follow-up 2 (migration 1582): the audit.archive job runs on its own login, never on the platform pool. The worker builds that
+    # login's URL itself (auditArchiveDatabaseUrl: DATABASE_URL's host and database, the archive login, this password) from
+    # CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD in .audit-archive.env, which only this service and `provision` load (arch:compose-policy).
+    # No file = no credential: with AUDIT_ARCHIVE_BUCKET set the boot warns and the job fails loudly.
+    env_file:
+      - .env.production
+      - path: .audit-archive.env
+        required: false
     command: ["bun", "run", "apps/backend/src/worker.ts"]
     environment:
       WORKER_PORT: "3001"

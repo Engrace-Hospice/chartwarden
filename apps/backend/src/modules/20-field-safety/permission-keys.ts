@@ -7,7 +7,7 @@
 // posture — references the auth package directly, no drift).
 import { type M20ContributedPermissionKey, M20_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
-export { M20_CONTRIBUTED_PERMISSIONS, type M20ContributedPermissionKey } from "@chartwarden/auth";
+export { type M20ContributedPermissionKey, M20_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
 /** Union of every §4.6 permission key M20 owns. */
 export type M20PermissionKey = M20ContributedPermissionKey;

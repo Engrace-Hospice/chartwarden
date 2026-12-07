@@ -1,8 +1,8 @@
 import { Glyph, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // @chartwarden/portal — patient-facing visit chronology. Upcoming and history remain backend-defined
 // categories and load independently; route ids never authorize reads, and obsolete patient responses are discarded.
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   formatPortalVisitDate,
@@ -121,7 +121,9 @@ function VisitsTabs({
         >
           <span>{tab.label}</span>
           {tab.count !== null ? (
-            <small aria-label={`${tab.count} ${tab.label.toLowerCase()}`}>{tab.count}</small>
+            <small role="img" aria-label={`${tab.count} ${tab.label.toLowerCase()}`}>
+              {tab.count}
+            </small>
           ) : null}
         </button>
       ))}
@@ -132,7 +134,10 @@ function VisitsTabs({
 function VisitsSkeleton({
   label,
   prominent = false,
-}: { label: string; prominent?: boolean }): JSX.Element {
+}: {
+  label: string;
+  prominent?: boolean;
+}): JSX.Element {
   return (
     <output
       className={`wx-portal-visits-skeleton${prominent ? " is-prominent" : ""}`}
@@ -170,6 +175,7 @@ function DateBlock({ visit }: { visit: Visit }): JSX.Element {
   return (
     <div
       className="wx-portal-visit-date"
+      role="img"
       aria-label={date && time ? `${date} at ${time}` : "Visit date and time unavailable"}
     >
       <span>

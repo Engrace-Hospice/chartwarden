@@ -3,8 +3,8 @@
 // row shows no patient and no actions; a row changes only when the server's answer replaces the list.
 import type { ReviewAction, ReviewItemDto } from "@chartwarden/types";
 import { Button, EmptyState, LoadingSpinner, StatusPill } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ReviewResolveDialog } from "./review-resolve-dialog";
 import {
   CLOSED_TEXT,

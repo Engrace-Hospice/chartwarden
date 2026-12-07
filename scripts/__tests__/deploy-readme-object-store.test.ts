@@ -114,9 +114,10 @@ describe("deploy/production/README.md documents the object-store contract", () =
     // The temporary alias window for the digest-pinned backup image (CW-CP-01).
     expect(controls).toContain("TEMPORARY ALIAS");
     expect(controls).toContain("CHARTWARDEN_BACKUP_IMAGE is repinned");
-    // CW-AC-05 names the retained volume; CW-AU-01 cites the receiver test and states its known limit.
+    // CW-AC-05 names the retained volume (a sentence of its own since the SSE-S3 rewrite, so it starts with a capital: the phrase is
+    // matched without its leading article); CW-AU-01 cites the receiver test and states its known limit.
     expect(controls).toContain(
-      "a plaintext copy of every document remains in the retired MinIO volume",
+      "plaintext copy of every document remains in the retired MinIO volume",
     );
     expect(controls).toContain(
       "apps/backend/src/modules/22-documents/access-log/minio-access-log.test.ts",

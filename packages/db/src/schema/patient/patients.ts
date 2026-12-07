@@ -52,6 +52,9 @@ export const patients = pgTable(
     mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => patients.id, {
       onDelete: "restrict",
     }),
+    // CW-AC-54 follow-up: set once by M5's `clinical_record` eraser when it tombstones the row (the row stays for FK integrity and its
+    // status does not say it was erased). NULL = never destroyed. Write-once (trigger `trg_patient_destroyed_at_write_once`, migration 1586).
+    destroyedAt: timestamp("destroyed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

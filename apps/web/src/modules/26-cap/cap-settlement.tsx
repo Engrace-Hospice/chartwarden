@@ -11,6 +11,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/26-cap — M26, the SETTLEMENT WORKSHEET (R2, §5.1.6). The final cap calculation for the
 // period in settlement: final paid, final cap, overage/underage, and the owed direction. Resolves the period
 // currently in_settlement (or the latest), then reads its worksheet. Propose/finalize are server-authoritative
@@ -18,7 +19,6 @@ import {
 // written attestation); the server still decides every permission / ABAC / step-up rule.
 // Lantern: WorkQueueLayout + summary rows + §6.6 StatusPill; CSS-var tokens only.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { CapActionDialog, sendCapMutation } from "./cap-actions";
 import {
   PERIOD_STATUS_TONE,

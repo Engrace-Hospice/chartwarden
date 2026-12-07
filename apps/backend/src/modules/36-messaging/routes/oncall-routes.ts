@@ -80,7 +80,7 @@ export function registerOnCallRoutes(
 ): void {
   const ONCALL = requirePermission("messaging.oncall.read") as PreHandler;
   // A malformed query is a 422 BEFORE the patient gate sees it (the predicate must never get a non-uuid).
-  const VALID_QUERY: PreHandler = async (request) => {
+  const validQuery: PreHandler = async (request) => {
     parse(OnCallCoverageQuerySchema, request.query);
   };
   const [PATIENT_SCOPE, PATIENT_EXISTS] = buildPatientGate(
@@ -90,7 +90,7 @@ export function registerOnCallRoutes(
   app.get(
     "/api/v1/messaging/oncall/coverage",
     {
-      preHandler: [guards.read, ONCALL, VALID_QUERY, PATIENT_SCOPE, PATIENT_EXISTS],
+      preHandler: [guards.read, ONCALL, validQuery, PATIENT_SCOPE, PATIENT_EXISTS],
       schema: { response: { 200: OnCallCoverageResponseSchema } },
       config: {
         auditRead: {

@@ -1,7 +1,8 @@
 // The patient chart's "Needs attention" panel: the work queue narrowed to one patient. It must ask every source for
 // that patient only, say so when a source failed (never "nothing waiting"), and drop the last patient's rows on a switch.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";

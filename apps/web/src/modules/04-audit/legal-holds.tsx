@@ -13,11 +13,11 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/04-audit — Legal Holds (GAP-003, M4 spec §4.2/§10.6).
 // List + apply + release, over the real routes GET/POST /api/v1/legal-holds,
 // POST /api/v1/legal-holds/:id/release via the generated typed client. Imports only leaves.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   type StepUpDraftOwner,
@@ -364,9 +364,9 @@ function HoldsTable({
         </thead>
         <tbody>
           {items.map((h) => (
+            // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
             <tr
               key={h.id}
-              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
               role="button"
               tabIndex={0}
               aria-pressed={h.id === selectedId}

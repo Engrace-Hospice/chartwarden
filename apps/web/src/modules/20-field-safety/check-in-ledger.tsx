@@ -13,8 +13,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   type SafetyCheckInView,
@@ -440,7 +440,11 @@ function DetailField({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={primaryCellStyle}>
       <span style={detailLabelStyle}>{label}</span>

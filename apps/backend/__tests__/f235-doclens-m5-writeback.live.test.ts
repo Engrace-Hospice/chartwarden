@@ -368,7 +368,7 @@ describe.skipIf(!DB_URL)("F-235 — DocLens → M5 demographics writeback — LI
 
     const updated = await outboxRows(ORG_A, "m5.patient.updated");
     expect(updated).toHaveLength(1);
-    expect((updated[0]?.payload.changed as string[]).sort()).toEqual(
+    expect((updated[0]!.payload.changed as string[]).sort()).toEqual(
       ["address", "email", "phoneHome", "preferredName"].sort(),
     );
     const replies = await outboxRows(ORG_A, "m5.patient.draft_created_from_extraction");

@@ -77,7 +77,7 @@ import {
 import { __resetClearinghouseAlertMemoryForTest } from "../src/modules/23-billing-medicare/jobs/clearinghouse-unbound-hold";
 import { holdBeforeRun } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import {
-  buildDrizzleOrgMacJurisdictionReader,
+  buildDrizzleOrgMacCredentialReader,
   buildMacFeedConfiguredReader,
 } from "../src/modules/23-billing-medicare/jobs/mac-jurisdictions";
 import { M23_QUEUES } from "../src/modules/23-billing-medicare/jobs/queues";
@@ -501,7 +501,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         orgSeed: buildOrgSeedFactsReader(tenantPool.db),
         orgAdminCount: buildOrgAdminCountReader(tenantPool.db),
         macFeedConfigured: buildMacFeedConfiguredReader(
-          buildDrizzleOrgMacJurisdictionReader(tenantPool.db),
+          buildDrizzleOrgMacCredentialReader(tenantPool.db),
         ),
         clearinghouseSettled: async (orgId) => {
           const choice = await getSeam("TenantClearinghouseReader").choiceForOrg(orgId);
@@ -2373,7 +2373,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         [org],
       );
     // One vendor account per organization (migration 1434): each org gets its own synthetic key.
-    const VENDOR_KEY = (slug: string) => `fake-claimmd-key-${slug}#live-1`;
+    const vendorKey = (slug: string) => `fake-claimmd-key-${slug}#live-1`;
     const inForce = (org: string) => modeInForce(tenantPool.db, org);
 
     it("refuses a LIVE tenant's own switch out of outside while it has a contract (409), and changes nothing", async () => {
@@ -2385,7 +2385,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         "PUT",
         ORG_I,
         "",
-        { vendor: "claimmd", mode: "production", secret: VENDOR_KEY("ch-i") },
+        { vendor: "claimmd", mode: "production", secret: vendorKey("ch-i") },
         { "if-match": String(version) },
       );
 
@@ -2403,7 +2403,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         "PUT",
         ORG_K,
         "",
-        { vendor: "claimmd", mode: "production", secret: VENDOR_KEY("ch-k") },
+        { vendor: "claimmd", mode: "production", secret: vendorKey("ch-k") },
         { "if-match": String(version) },
       );
       expect(res.statusCode, res.body).toBe(200);
@@ -2442,7 +2442,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         "PUT",
         "ch-j",
         "",
-        { vendor: "claimmd", mode: "production", secret: VENDOR_KEY("ch-j"), reason: REASON },
+        { vendor: "claimmd", mode: "production", secret: vendorKey("ch-j"), reason: REASON },
         { "if-match": String(version) },
       );
       expect(res.statusCode, res.body).toBe(422);
@@ -2493,7 +2493,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
       const body = {
         vendor: "claimmd",
         mode: "production",
-        secret: VENDOR_KEY("ch-j"),
+        secret: vendorKey("ch-j"),
         billingServiceMode: "managed_billing",
         reason: REASON,
       };
@@ -2511,7 +2511,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
     const switchBody = (billingServiceMode: string, slug: string) => ({
       vendor: "claimmd",
       mode: "production",
-      secret: VENDOR_KEY(slug),
+      secret: vendorKey(slug),
       billingServiceMode,
     });
     const dataServiceOver = (port: OnboardingClearinghousePort) =>
@@ -2563,7 +2563,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         {
           vendor: "claimmd",
           mode: "production",
-          secret: VENDOR_KEY("ch-j"),
+          secret: vendorKey("ch-j"),
           billingServiceMode: "managed_billing",
           reason: REASON,
         },
@@ -2580,7 +2580,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
       });
       expect(last?.context.reason).toBe(REASON);
       // the credential never reached the pricing side or any audit row
-      expect(JSON.stringify(await modeAudits(ORG_J))).not.toContain(VENDOR_KEY("ch-j"));
+      expect(JSON.stringify(await modeAudits(ORG_J))).not.toContain(vendorKey("ch-j"));
     });
 
     const firstOfNextMonth = async () =>
@@ -2632,7 +2632,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         "PUT",
         "ch-i",
         "",
-        { vendor: "claimmd", mode: "test", secret: VENDOR_KEY("ch-i"), reason: REASON },
+        { vendor: "claimmd", mode: "test", secret: vendorKey("ch-i"), reason: REASON },
         { "if-match": String((await configOf("ch-i")).version) },
       );
       expect(plain.statusCode, plain.body).toBe(409);
@@ -2669,7 +2669,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         "PUT",
         ORG_N,
         "",
-        { vendor: "claimmd", mode: "production", secret: VENDOR_KEY("ch-n") },
+        { vendor: "claimmd", mode: "production", secret: vendorKey("ch-n") },
         { "if-match": String(version) },
       );
       expect(own.statusCode, own.body).toBe(409);
@@ -2808,7 +2808,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         {
           vendor: "claimmd",
           mode: "production",
-          secret: `${VENDOR_KEY("ch-j")}-rotated`,
+          secret: `${vendorKey("ch-j")}-rotated`,
           billingServiceMode: "none",
           reason: REASON,
         },

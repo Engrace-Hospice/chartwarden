@@ -2,11 +2,11 @@
 // catalogued event; M23's own consumer raises the M36 alert to the tenant and a platform-ops notice. Ids and dates only.
 import { Value } from "@sinclair/typebox/value";
 import { describe, expect, it } from "vitest";
-import { buildOutboxRoutingPlan } from "../../../bootstrap/outbox-dispatcher";
 import type {
   DispatchableOutboxEvent,
   OutboxConsumerBinding,
 } from "../../../bootstrap/outbox-dispatcher";
+import { buildOutboxRoutingPlan } from "../../../bootstrap/outbox-dispatcher";
 import { buildBootOutboxCatalog } from "../../../bootstrap/outbox-persister";
 import { M23_OUTBOX_EVENTS } from "../events-by-m23";
 import {

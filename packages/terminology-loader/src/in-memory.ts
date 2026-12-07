@@ -31,9 +31,7 @@ let seq = 0;
 
 /** Build an in-memory {@link LoaderStorePort}. */
 export function createInMemoryLoaderStore(
-  seed: {
-    readonly licenseSources?: Partial<Record<LoadableSystemId, string>>;
-  } = {},
+  seed: { readonly licenseSources?: Partial<Record<LoadableSystemId, string>> } = {},
 ): InMemoryLoaderStore {
   const versions = new Map<string, LoaderVersion>();
   const staging = new Map<string, { concept: StagedRow[]; deprecation: StagedRow[] }>();

@@ -10,6 +10,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the AIDE POC EDITOR (§5.1 #3, Track B / ADR-0030).
 //
 // The RN Case Manager's authoring surface for the 42 CFR §418.76(b) aide task list: the interventions that
@@ -27,7 +28,6 @@ import {
 // The screen wears the same chart shell as every sibling M15 screen (patient banner, Patient Summary rail,
 // chart module rail), in its loading / error / empty states too.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

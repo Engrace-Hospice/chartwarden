@@ -6,13 +6,13 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the DENIAL WORK PANEL (GAP-074): assign / start / escalate / resolve /
 // close / close-with-write-off / reopen / open an appeal, over the live /api/v1/denials/{id}/* routes. The
 // server owns every decision (ADR-0030): the panel reads the case fresh (so the If-Match version is the one
 // the server holds NOW), offers only the edges the §2.4 denial state ladder has an arc for from the case's
 // own `state`, and shows every 403/404/409/422 refusal verbatim. The reason floors are the server's.
 import { useCallback, useEffect, useId, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

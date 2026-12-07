@@ -1,10 +1,10 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // 42 CFR 418.25(a) admission recommendation + 42 CFR 418.26(b) discharge order UI.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
   AdmissionRecommendationDrawer,
@@ -135,6 +135,22 @@ describe("admission recommendation (418.25(a))", () => {
   });
 });
 
+function DischargeOrderHarness(): JSX.Element {
+  const [draft, setDraft] = useState(emptyDischargeOrder());
+  return (
+    <>
+      <DischargeOrderFields
+        admissionId={ADM}
+        reason="no_longer_terminal"
+        dischargeDate="2026-10-10"
+        value={draft}
+        onChange={setDraft}
+      />
+      <output data-testid="body">{JSON.stringify(dischargeOrderBody(draft) ?? null)}</output>
+    </>
+  );
+}
+
 describe("discharge order (418.26(b))", () => {
   it("is required at filing only for live discharges on/after 2026-10-01", () => {
     expect(dischargeOrderRequiredAtFiling("moved_out_of_service_area", "2026-10-01")).toBe(true);
@@ -144,22 +160,7 @@ describe("discharge order (418.26(b))", () => {
   });
 
   it("captures the signer + text into the route-39 body", async () => {
-    function Harness(): JSX.Element {
-      const [draft, setDraft] = useState(emptyDischargeOrder());
-      return (
-        <>
-          <DischargeOrderFields
-            admissionId={ADM}
-            reason="no_longer_terminal"
-            dischargeDate="2026-10-10"
-            value={draft}
-            onChange={setDraft}
-          />
-          <output data-testid="body">{JSON.stringify(dischargeOrderBody(draft) ?? null)}</output>
-        </>
-      );
-    }
-    wrap(clientFor(), <Harness />);
+    wrap(clientFor(), <DischargeOrderHarness />);
     expect(screen.getByText("Required")).toBeTruthy();
     const picker = (await screen.findByLabelText(/Ordering physician/)) as HTMLSelectElement;
     await waitFor(() => expect(picker.disabled).toBe(false));

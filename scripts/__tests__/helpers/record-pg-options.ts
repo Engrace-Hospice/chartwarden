@@ -206,6 +206,19 @@ function versionOf(binary: string): string | undefined {
   return /\b(\d+\.\d+(?:\.\d+)?)\b/.exec(`${result.stdout}${result.stderr}`)?.[1];
 }
 
+/** Full version of the selected recorded-major binary, or of any matching client found on the search paths. */
+export function installedToolVersion(tool: string): string | undefined {
+  const expected = findBinary(tool);
+  if (expected !== undefined) return versionOf(expected);
+
+  const directories = [...(process.env.PATH ?? "").split(delimiter), ...EXTRA_BIN_DIRECTORIES];
+  const binary = directories
+    .filter((directory) => directory !== "")
+    .map((directory) => join(directory, tool))
+    .find((path) => existsSync(path) && versionOf(path) !== undefined);
+  return binary === undefined ? undefined : versionOf(binary);
+}
+
 // -------------------------------------------------------------------------------------------------------------------- help
 
 interface HelpOption {

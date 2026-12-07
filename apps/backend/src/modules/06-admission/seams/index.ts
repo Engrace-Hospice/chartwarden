@@ -42,6 +42,13 @@ import {
 } from "./readers";
 import { type AdmissionReaderStore, createInMemoryAdmissionReaderStore } from "./store";
 
+export { createAdmissionOnsetReader } from "./admission-onset-reader";
+// M23 claim list / detail — the batched, admission-keyed stay-end facts ("needs attention" flags).
+export {
+  CLAIM_STAY_END_BATCH_MAX,
+  type ClaimStayEndFacts,
+  claimStayEndFactsForOrg,
+} from "./claim-stay-end-store";
 export {
   type ComplianceWindowCountsProvider,
   type ComplianceWindowRateCounts,
@@ -50,61 +57,32 @@ export {
 } from "./compliance-window-counts-provider";
 export { createDeathDischargeReader } from "./death-discharge-reader";
 export { createDischargeReader } from "./discharge-reader";
-export { createLevelOfCarePeriodReader } from "./level-of-care-period-reader";
-export { createPatientSitingReader } from "./patient-siting-reader";
-export { createAdmissionOnsetReader } from "./admission-onset-reader";
 export {
   type ActiveAdmissionDraftContext,
+  type ActiveAdmissionSitingContext,
   type AdmissionSchedulingContext,
-  type ElectionPeriodContext,
+  AdmissionSeamDataGapError,
   type ClaimAssemblyRangeContext,
   type ClaimRangeAdmission,
   type ClaimRangeCertification,
   type ClaimRangeElectionPeriod,
   type ClaimRangeFaceToFace,
   type ClaimRangeLevelOfCarePeriod,
-  type ActiveAdmissionSitingContext,
+  type ElectionPeriodContext,
+  type IdgActiveAdmission,
   type IdgPacketInclusionCandidate,
-  AdmissionSeamDataGapError,
   activeAdmissionDraftContextForPatient,
   activeAdmissionSitingForPatientForOrg,
   admissionIsActiveForOrg,
   admissionSchedulingContextForOrg,
-  electionPeriodContextForOrg,
   claimAssemblyRangeContextForOrg,
   createDrizzleAdmissionReaderStore,
   createReferralReader,
+  electionPeriodContextForOrg,
+  idgActiveAdmissionsForOrg,
   idgCurrentLevelOfCareForOrg,
   idgPacketInclusionForOrg,
-  idgActiveAdmissionsForOrg,
-  type IdgActiveAdmission,
 } from "./drizzle-store";
-// M23 transfer notice (TOB 8xC) — the org-explicit transfer-in facts the receiving hospice's notice needs.
-export {
-  type TransferInNoticeContext,
-  transferInNoticeContextForOrg,
-} from "./transfer-in-notice-context";
-export {
-  type M6AuthoritativeNoticeFacts,
-  type M6MedicareNoticeSource,
-  type M6NoticeSourceCode,
-  M6NoticeSourceError,
-  buildM6MedicareNoticeSource,
-} from "./medicare-notice-source";
-// M23 claim list / detail — the batched, admission-keyed stay-end facts ("needs attention" flags).
-export {
-  CLAIM_STAY_END_BATCH_MAX,
-  type ClaimStayEndFacts,
-  claimStayEndFactsForOrg,
-} from "./claim-stay-end-store";
-// M14 IDG screens — the org-explicit, BATCHED per-patient recert/F2F window read (M6's own pure window math).
-export {
-  type IdgRecertF2fStatus,
-  type IdgRecertWindow,
-  IDG_RECERT_WINDOWS_MAX_PATIENTS,
-  idgRecertWindowsForOrg,
-  projectIdgRecertWindow,
-} from "./idg-recert-windows-for-org";
 // M14 IDG packet `flaggedEvents` — the org-explicit, BATCHED hospital/ER event read (ADT-derived windows).
 export {
   IDG_HOSPITAL_EVENTS_MAX_PATIENTS,
@@ -112,6 +90,23 @@ export {
   idgHospitalEventsForOrg,
   projectHospitalEvent,
 } from "./idg-hospital-events-for-org";
+// M14 IDG screens — the org-explicit, BATCHED per-patient recert/F2F window read (M6's own pure window math).
+export {
+  IDG_RECERT_WINDOWS_MAX_PATIENTS,
+  type IdgRecertF2fStatus,
+  type IdgRecertWindow,
+  idgRecertWindowsForOrg,
+  projectIdgRecertWindow,
+} from "./idg-recert-windows-for-org";
+export { createLevelOfCarePeriodReader } from "./level-of-care-period-reader";
+export {
+  type M6AuthoritativeNoticeFacts,
+  type M6MedicareNoticeSource,
+  type M6NoticeSourceCode,
+  M6NoticeSourceError,
+  buildM6MedicareNoticeSource,
+} from "./medicare-notice-source";
+export { createPatientSitingReader } from "./patient-siting-reader";
 // M31 post-discharge grace sweep (F-222) — the org-explicit, BATCHED "discharged alive, past cutoff, not re-admitted" read.
 export {
   PORTAL_DISCHARGE_GRACE_MAX_PATIENTS,
@@ -119,15 +114,6 @@ export {
   isPastGraceAndNotReadmitted,
   portalDischargedPastGraceForOrg,
 } from "./portal-discharge-grace-for-org";
-export {
-  type AdmissionReaderStore,
-  type AdmissionReaderSeed,
-  type ElectionPeriodRecord,
-  createInMemoryAdmissionReaderStore,
-  toActiveElectionPeriod,
-  toCensusEntry,
-  toElectionPeriodSummary,
-} from "./store";
 export {
   AdmissionNotFoundError,
   createAdmissionCensusReader,
@@ -137,6 +123,20 @@ export {
   createFaceToFaceReader,
   createLevelOfCareReader,
 } from "./readers";
+export {
+  type AdmissionReaderSeed,
+  type AdmissionReaderStore,
+  type ElectionPeriodRecord,
+  createInMemoryAdmissionReaderStore,
+  toActiveElectionPeriod,
+  toCensusEntry,
+  toElectionPeriodSummary,
+} from "./store";
+// M23 transfer notice (TOB 8xC) — the org-explicit transfer-in facts the receiving hospice's notice needs.
+export {
+  type TransferInNoticeContext,
+  transferInNoticeContextForOrg,
+} from "./transfer-in-notice-context";
 
 /** Deps for M6's reader-seam registration (slice defaults to the in-memory store). */
 export interface AdmissionSeamDeps {

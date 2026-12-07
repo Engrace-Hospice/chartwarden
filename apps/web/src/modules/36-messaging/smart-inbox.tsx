@@ -47,7 +47,10 @@ const openPath = (item: SmartInboxItemDto): string =>
 function Problem({
   text,
   retry,
-}: { readonly text: string; readonly retry?: (() => void) | undefined }): JSX.Element {
+}: {
+  readonly text: string;
+  readonly retry?: (() => void) | undefined;
+}): JSX.Element {
   return (
     <div className="wx-inbox-problem" role="alert">
       <p>{text}</p>
@@ -120,7 +123,10 @@ function Groups({ inbox }: { readonly inbox: SmartInboxResponse }): JSX.Element 
 function Body({
   view,
   retry,
-}: { readonly view: SmartInboxView; readonly retry: () => void }): JSX.Element {
+}: {
+  readonly view: SmartInboxView;
+  readonly retry: () => void;
+}): JSX.Element {
   if (view.status === "loading") return <LoadingSpinner />;
   if (view.status === "denied") {
     return <Problem text={view.code === 401 ? INBOX_SIGN_IN : INBOX_DENIED} />;

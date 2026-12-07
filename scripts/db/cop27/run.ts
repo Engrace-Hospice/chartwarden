@@ -27,13 +27,13 @@ export class ScenarioRun {
     step: string,
     find: () => Promise<T | null>,
     create: () => Promise<T>,
-    describe: (value: T) => string = () => "",
+    describeValue: (value: T) => string = () => "",
   ): Promise<T> {
     let value: T;
     try {
       const found = await find();
       if (found !== null) {
-        this.report.record(this.scenario, step, "exists", describe(found));
+        this.report.record(this.scenario, step, "exists", describeValue(found));
         return found;
       }
       if (!this.apply) {
@@ -45,7 +45,7 @@ export class ScenarioRun {
       if (!(err instanceof StopScenario)) this.report.recordError(this.scenario, step, err);
       throw new StopScenario();
     }
-    this.report.record(this.scenario, step, "ok", describe(value));
+    this.report.record(this.scenario, step, "ok", describeValue(value));
     return value;
   }
 
@@ -54,10 +54,10 @@ export class ScenarioRun {
     step: string,
     find: () => Promise<T | null>,
     create: () => Promise<T>,
-    describe: (value: T) => string = () => "",
+    describeValue: (value: T) => string = () => "",
   ): Promise<T | null> {
     try {
-      return await this.ensure(step, find, create, describe);
+      return await this.ensure(step, find, create, describeValue);
     } catch (err) {
       if (err instanceof StopScenario) return null;
       throw err;

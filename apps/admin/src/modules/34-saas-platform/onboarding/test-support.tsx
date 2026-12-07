@@ -98,12 +98,12 @@ export const OVERVIEW = {
 
 // The stub API client is @chartwarden/ui's (the tenant wizard's suites share it): dispatches on method + typed path, records every call.
 export {
-  ok,
-  refused,
-  stubClient,
   type StubClient,
   type StubHandler as Handler,
   type StubHandlers as Handlers,
+  ok,
+  refused,
+  stubClient,
 } from "@chartwarden/ui/testing";
 
 /** Where a panel mounts on the operator's return from a successful Re-verify: the only visit a stashed draft is restored on. */

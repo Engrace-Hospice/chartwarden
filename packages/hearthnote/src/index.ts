@@ -7,7 +7,8 @@
 // (`runEncounterComplianceGate`, check 1); it is not re-implemented here. No IO, no vendor SDK. `draft/` is
 // the pure visit-note draft compiler (S1, ADR-0114). The only dependencies are the leaf
 // `@chartwarden/narrative-vocab` corpus and `@chartwarden/types`.
-export * from "./templates/index";
+
 export * from "./assembly/index";
-export * from "./layer2/index";
 export * from "./draft/index";
+export * from "./layer2/index";
+export * from "./templates/index";

@@ -29,6 +29,7 @@ import {
   type SupportSessionServiceDeps,
   createSupportGrantOperations,
 } from "@chartwarden/saas-tenant-platform";
+import { type PatientReader, isLivePatient } from "@chartwarden/types";
 import { eq } from "drizzle-orm";
 
 /** The catalog-validating outbox publisher shape (the same one the platform sweeps are handed). */
@@ -56,6 +57,18 @@ export interface SupportPortAlerts {
       correlationId: string;
     },
   ): Promise<unknown>;
+}
+
+/**
+ * The `patientBelongsToOrganization` port over M5's id-only existence read (#1205): the organisation's own patient, and not one M5's eraser has
+ * destroyed (a merged-away id still belongs, as `findById` always resolved it). The reader is resolved per call, so a late-wired seam is picked up,
+ * and an unbound deny-stub throws, which refuses the grant, never "belongs".
+ */
+export function patientBelongsToOrganizationOver(
+  reader: () => Pick<PatientReader, "existenceById">,
+): (organizationId: string, patientId: string) => Promise<boolean> {
+  return async (organizationId, patientId) =>
+    isLivePatient(await reader().existenceById({ organizationId, id: patientId }));
 }
 
 export interface SupportSessionPortDeps {

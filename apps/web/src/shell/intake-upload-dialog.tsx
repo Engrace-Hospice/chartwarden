@@ -3,6 +3,8 @@
 // Records tab (filed against that referral) and the Intake review queue (an unfiled fax: the cover sheet's
 // records-request code files it, or a reviewer does with Move document). Lives in the shell because M6
 // (Records tab) may not import M22's web module.
+
+import type { ApiClient } from "@chartwarden/ui";
 import {
   Button,
   Modal,
@@ -11,11 +13,10 @@ import {
   freshIdempotencyKeyHeaders,
   t,
 } from "@chartwarden/ui";
-import type { ApiClient } from "@chartwarden/ui";
-import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, Dispatch, JSX, SetStateAction } from "react";
-import { verifiedUpload } from "./document-workflows";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { SourceChannel as DocumentSourceChannel } from "./document-workflows";
+import { verifiedUpload } from "./document-workflows";
 
 /** The three ways records arrive, as the intake batch + the filed document name them. */
 const CHANNELS = [

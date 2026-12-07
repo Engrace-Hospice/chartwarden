@@ -71,8 +71,9 @@
 // either without them. So the spec enrols a virtual passkey and steps up before the SFV (the step-up
 // window is 300 s, far longer than the seconds between the SFV and the signature), and ticks the
 // attestation in both dialogs — the same shape as `idg.spec.ts`'s adjournment ceremony.
-import { expect, test } from "@playwright/test";
+
 import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import {
   enrolPasskey,

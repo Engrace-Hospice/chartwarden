@@ -4,32 +4,31 @@
 // `notification_template` and resolves recipients via its own registry, never importing a producer.
 
 export {
-  type NotificationTemplateRow,
-  type TenantTemplateOverlayRow,
-  type EffectiveNotificationTemplate,
-  type RenderedTemplate,
-  TemplateOverlayMismatchError,
-  MissingTemplateVariableError,
-  resolveTemplate,
-  renderTemplate,
-} from "./template-render";
-
-export {
-  type CompositionResolverPorts,
-  COMPOSITION_RESOLVER_ROLE_KEYS,
-  COMPOSITION_RESOLVER_NAMES,
-  registerCompositionResolvers,
-} from "./resolvers";
-
-export {
-  type CrossModuleCompositionInput,
   type ComposedDispatchRequest,
-  type CrossModuleCompositionResult,
   type CrossModuleComposerPorts,
-  type RecordedComposedDispatch,
+  type CrossModuleCompositionInput,
+  type CrossModuleCompositionResult,
   type InMemoryComposerOptions,
+  type RecordedComposedDispatch,
   UnknownNotificationTemplateError,
   UnregisteredComposedPayloadError,
   composeAndDispatch,
   createInMemoryCrossModuleComposer,
 } from "./compose-cross-module";
+
+export {
+  COMPOSITION_RESOLVER_NAMES,
+  COMPOSITION_RESOLVER_ROLE_KEYS,
+  type CompositionResolverPorts,
+  registerCompositionResolvers,
+} from "./resolvers";
+export {
+  type EffectiveNotificationTemplate,
+  MissingTemplateVariableError,
+  type NotificationTemplateRow,
+  type RenderedTemplate,
+  TemplateOverlayMismatchError,
+  type TenantTemplateOverlayRow,
+  renderTemplate,
+  resolveTemplate,
+} from "./template-render";

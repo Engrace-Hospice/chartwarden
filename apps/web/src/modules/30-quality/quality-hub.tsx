@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -11,7 +12,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/30-quality — M30 QUALITY HUB (§5.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_HQRP_QUALITY.md — Quality Hub (KPI strip + CoP strip).
 //
@@ -23,7 +24,6 @@ import type { paths } from "@chartwarden/ui";
 // "not meeting target". A measure below the CMS reportable-denominator floor has NO verdict; counting it
 // as a miss would invent one, and counting it as a pass would hide one.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import {
   COP_STATUS_TONE,
   DOMAIN_LABEL,

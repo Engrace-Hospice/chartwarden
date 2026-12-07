@@ -314,6 +314,7 @@ describe.skipIf(!DB_URL)("GAP-007 membership_role.scope — LIVE Postgres", () =
         effectivePermissions: createFixedPermissionResolver(perms).resolver,
         audit: createInMemoryAuditExecutor().executor,
         cosignPolicy: async () => false,
+        patientExists: async () => true, // CW-AC-03: not what this suite tests (the patient-existence refusal has its own)
       });
       return app;
     }

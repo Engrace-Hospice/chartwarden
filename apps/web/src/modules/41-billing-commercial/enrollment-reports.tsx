@@ -5,8 +5,8 @@
 // the user's own submit (with its step-up) records anything, and the report is closed `applied` after that. Dismiss closes it.
 // Only the vendor's one bounded status word is shown, never its free text.
 import { Button, InlineAlert, useApiClient, useToast } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { type EnrollmentReportView, enrollmentReportLine } from "./commercial-model";
 
 export type ReportsLoad =

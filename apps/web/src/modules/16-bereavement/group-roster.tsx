@@ -3,8 +3,8 @@
 // the key it is never requested, and a 403 renders nothing. A volunteer gets the reduced projection: no relationship and no plan, shown as
 // "Not shown to you", never guessed.
 import { Button, LoadingSpinner, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useCallback } from "react";
 import type { JSX } from "react";
+import { useCallback } from "react";
 import { Link } from "react-router-dom";
 import { humanize } from "./bereavement-status";
 import { ErrorText, linkStyle, tdNum, thNum } from "./bereavement-ui";

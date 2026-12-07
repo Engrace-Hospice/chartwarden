@@ -72,7 +72,7 @@ describe("clamd INSTREAM adapter", () => {
             else socket.end(reply);
           }
         });
-      }).listen(0, "127.0.0.1", () => resolve((server?.address() as { port: number }).port));
+      }).listen(0, "127.0.0.1", () => resolve((server!.address() as { port: number }).port));
     });
 
   it("returns clean on OK and infected on FOUND", async () => {

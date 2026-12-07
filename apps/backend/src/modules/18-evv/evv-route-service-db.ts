@@ -81,6 +81,7 @@ interface CaptureBinding {
   readonly authority: EvvCaptureAuthority;
   readonly claimedDeviceId: string | undefined;
 }
+
 import { classifyCapture } from "./capture-classification";
 import { decideCaptureGeofence } from "./capture-geofence";
 import {

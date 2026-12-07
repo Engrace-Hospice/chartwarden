@@ -21,7 +21,7 @@ import {
   toneOf,
 } from "../../shell/wire-format";
 
-export { toneOf, humanize, shortDate, dateTime, shortId, daysUntil, dueLabel };
+export { dateTime, daysUntil, dueLabel, humanize, shortDate, shortId, toneOf };
 
 /** `bereavement_plan_status` (§3.2) — the §2.2 plan root. Every `closed_*` is terminal, so neutral: a
  *  completed 13-month program and an early close are both "done", and the CLOSURE REASON (not the status

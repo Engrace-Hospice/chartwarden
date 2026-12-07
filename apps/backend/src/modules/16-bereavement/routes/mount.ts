@@ -18,22 +18,22 @@ import { registerBereavementOutreachRoutes } from "./outreach.routes";
 import { registerBereavementPhysicianLetterRoutes } from "./physician-letter.routes";
 import { registerBereavementPlanRoutes } from "./plans.routes";
 
-export { registerBereavementPlanRoutes, type PlanRouteDeps } from "./plans.routes";
-export { registerBereavedContactRoutes, type ContactRouteDeps } from "./contacts.routes";
 export {
-  registerBereavementAssessmentDraftRoutes,
   type DraftRouteDeps,
+  registerBereavementAssessmentDraftRoutes,
 } from "./assessment-draft.routes";
-export { registerBereavementOutreachRoutes, type OutreachRouteDeps } from "./outreach.routes";
+export { type ContactRouteDeps, registerBereavedContactRoutes } from "./contacts.routes";
+export { type DashboardRouteDeps, registerBereavementDashboardRoutes } from "./dashboard.routes";
+export { type GroupRouteDeps, registerBereavementGroupRoutes } from "./group.routes";
+export { type LibraryRouteDeps, registerBereavementLibraryRoutes } from "./library.routes";
+export { type MailingRouteDeps, registerBereavementMailingRoutes } from "./mailing.routes";
+export { type MemorialRouteDeps, registerBereavementMemorialRoutes } from "./memorial.routes";
+export { type OutreachRouteDeps, registerBereavementOutreachRoutes } from "./outreach.routes";
 export {
-  registerBereavementPhysicianLetterRoutes,
   type LetterRouteDeps,
+  registerBereavementPhysicianLetterRoutes,
 } from "./physician-letter.routes";
-export { registerBereavementDashboardRoutes, type DashboardRouteDeps } from "./dashboard.routes";
-export { registerBereavementMailingRoutes, type MailingRouteDeps } from "./mailing.routes";
-export { registerBereavementGroupRoutes, type GroupRouteDeps } from "./group.routes";
-export { registerBereavementMemorialRoutes, type MemorialRouteDeps } from "./memorial.routes";
-export { registerBereavementLibraryRoutes, type LibraryRouteDeps } from "./library.routes";
+export { type PlanRouteDeps, registerBereavementPlanRoutes } from "./plans.routes";
 
 /** Mount every M16 §4.1 route plugin over the Drizzle-backed (or in-memory) read + write services. */
 export function mountM16Routes(app: FastifyInstance, services: M16RouteServices): void {

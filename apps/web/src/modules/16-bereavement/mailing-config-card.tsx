@@ -6,10 +6,9 @@
 // discards the unsaved edits, so it is never done for the reader. While the write is in flight every control is inert and the
 // button shows it; an unsaved edit is flagged, can be discarded, and the browser warns before the tab is closed over it. The card reports
 // "unsaved" or "saving" to the settings page, which holds the one in-app navigation blocker (a router supports one blocker at a time).
-import { Button, Panel, StatusPill, t, useAttemptKey } from "@chartwarden/ui";
-import { useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
+import { Button, Panel, StatusPill, t, useApiClient, useAttemptKey } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type BereavementRelationshipCode,
   type MailingConfig,

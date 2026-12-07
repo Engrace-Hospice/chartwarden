@@ -5,10 +5,10 @@
 // in ./registry (M3-T07).
 export {
   type AbacPredicate,
-  type DeviceAttestation,
-  type PredicateRegistry,
   DEVICE_ATTESTATION_ATTRIBUTE,
+  type DeviceAttestation,
   M3_INTRINSIC_PREDICATES,
+  type PredicateRegistry,
   abacRegistry,
   createPredicateRegistry,
   deviceAttestationValid,
@@ -19,17 +19,18 @@ export {
   registerPredicateIdempotent,
   resetAbacRegistry,
 } from "./registry";
-export { isStepUpRecent } from "./step-up";
 export {
   type AbacContext,
   type AbacEvaluator,
   type AbacTarget,
+  BREAK_GLASS_ATTRIBUTE,
   type BreakGlassAccess,
   type BreakGlassAuditHook,
   type BreakGlassChecker,
   type BreakGlassGrant,
+  type BreakGlassSubjectResolver,
   type RequireAbacOptions,
-  BREAK_GLASS_ATTRIBUTE,
+  registerBreakGlassSubject,
   requireAbac,
   requireAnyAbac,
   requireStepUp,
@@ -37,7 +38,10 @@ export {
   resetAuthorizationContract,
   resetBreakGlassAuditHook,
   resetBreakGlassChecker,
+  resetBreakGlassSubjects,
   setAbacEvaluator,
   setBreakGlassAuditHook,
   setBreakGlassChecker,
+  singleBreakGlassSubject,
 } from "./require-abac";
+export { isStepUpRecent } from "./step-up";

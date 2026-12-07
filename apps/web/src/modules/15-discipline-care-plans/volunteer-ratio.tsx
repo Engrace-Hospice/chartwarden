@@ -9,6 +9,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the 5% VOLUNTEER TIME-COST RATIO (§5.1 #12, Track B).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_VOLUNTEER_MANAGEMENT.md — Hours & 5% Ratio.
 //
@@ -24,7 +25,6 @@ import {
 // A zero denominator is treated the same way for the same reason: a provider entity with no recorded
 // patient-care hours has no ratio to fail.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { MembershipLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { type HourRatioView, errorMessage, getHourRatio, writeHeaders } from "./discipline-api";
 import { RATIO_STATUS_TONE, hours, humanize, pct, toneOf } from "./discipline-status";

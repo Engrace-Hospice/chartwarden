@@ -1,19 +1,10 @@
 // apps/web/src/shell — M1 app-shell barrel (ADR-0030).
-export { AppShell } from "./app";
-export type { AppShellProps } from "./app";
-export { AppLayout, HomeScreen } from "./layout";
-export { createScreenRegistry } from "./screen-registry";
-export type { WebScreen, WebScreenDescriptor, WebScreenModule } from "./screen-registry";
-export { ActorSessionProvider, SessionProvider, useSession, useSessionState } from "./session";
-export type {
-  ActorSessionProviderProps,
-  Session,
-  SessionProviderProps,
-  SessionState,
-  SessionStatus,
-} from "./session";
-export { canSeeScreen, guardChromedRoute, isScreenDenied, toSession } from "./actor-session";
+
 export type { ActorContextResponse, RouteGuardOutcome } from "./actor-session";
+export { canSeeScreen, guardChromedRoute, isScreenDenied, toSession } from "./actor-session";
+export type { AppShellProps } from "./app";
+export { AppShell } from "./app";
+export type { GlobalResponseSignal } from "./global-response-signal";
 export {
   handleObservedResponse,
   mayCarryTenantRefusal,
@@ -22,15 +13,25 @@ export {
   signalForStatus,
   tenantSignalFromResponse,
 } from "./global-response-signal";
-export type { GlobalResponseSignal } from "./global-response-signal";
+export { AppLayout, HomeScreen } from "./layout";
+export type { WebScreen, WebScreenDescriptor, WebScreenModule } from "./screen-registry";
+export { createScreenRegistry } from "./screen-registry";
+export type {
+  ActorSessionProviderProps,
+  Session,
+  SessionProviderProps,
+  SessionState,
+  SessionStatus,
+} from "./session";
+export { ActorSessionProvider, SessionProvider, useSession, useSessionState } from "./session";
 export {
-  systemScreens,
-  NotFound,
   Forbidden,
-  ServerError,
-  Offline,
   Maintenance,
+  NotFound,
+  Offline,
+  ServerError,
   SessionExpired,
   Suspended,
   TenantUnavailable,
+  systemScreens,
 } from "./system-pages";

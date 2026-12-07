@@ -1,5 +1,5 @@
-import { expect } from "vitest";
 import type { vi } from "vitest";
+import { expect } from "vitest";
 
 type Mock = ReturnType<typeof vi.fn>;
 type Init = { params?: { header?: Record<string, string> } };

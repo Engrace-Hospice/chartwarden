@@ -1,3 +1,5 @@
+import { assessBinding, assessProfile } from "../channel-security/contract";
+import { EPISODE_ALERT_ELIGIBILITY_CHANNEL } from "../channel-security/episode-alert-channel-profiles";
 import { readBoundedResponseText } from "../http/read-bounded-response-text";
 import { parseSafeHttpsBaseUrl } from "../http/url-safety";
 import { type LocalFakeHttpClient, isLocalFakeHttpClient } from "../testing/local-fake-http-client";
@@ -47,9 +49,11 @@ const ELIGIBILITY_PATH = "/eligibility"; // UNVERIFIED
 const REQUEST_TIMEOUT_MS = 30_000;
 const MBI_SHAPE = /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{3}-?[A-Za-z0-9]{4}$/;
 const MAX_BODY_BYTES = 1_000_000;
-// No vendor contract or approved API origin has been verified. These are code-owned gates, never environment flags.
+// No vendor contract has been verified. This is a code-owned gate, never an environment flag. It covers the PAYLOAD
+// MAPPING (path, auth header, request and response fields), which is unknown. The CHANNEL's security (approved origin, TLS
+// floor, auth method, credential sealing, allowlist, audit) is a separate, also code-owned gate: the transmission-security
+// profile in ../channel-security/episode-alert-channel-profiles, unqualified today. Both must pass before anything is sent.
 const ELIGIBILITY_WIRE_VERIFIED = false;
-const APPROVED_API_ORIGIN: string | null = null;
 /** Statuses that mean "you may not use this" (credential or plan), not "try again". */
 const NOT_PROVISIONED_STATUSES: ReadonlySet<number> = new Set([401, 402, 403]);
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 404, 422]);
@@ -65,9 +69,10 @@ export interface EpisodeAlertTransportOptions {
 
 /** Builds the transport from the platform environment, reading only EPISODE_ALERT_API_KEY and _BASE_URL. */
 export function createEpisodeAlertTransportFromEnv(env: EnvMap): EpisodeAlertTransport {
-  if (!ELIGIBILITY_WIRE_VERIFIED || APPROVED_API_ORIGIN === null) {
+  const channelRefusals = assessProfile(EPISODE_ALERT_ELIGIBILITY_CHANNEL);
+  if (!ELIGIBILITY_WIRE_VERIFIED || channelRefusals.length > 0) {
     throw new Error(
-      "Episode Alert eligibility cannot be bound: its vendor wire and approved API destination are unverified (see issue #758)",
+      `Episode Alert eligibility cannot be bound: its vendor wire and approved API destination are unverified (see issue #758); payload mapping verified: ${ELIGIBILITY_WIRE_VERIFIED}; transmission-security refusals: ${channelRefusals.join(", ") || "none"}`,
     );
   }
   const apiKey = env[EPISODE_ALERT_API_KEY_ENV]?.trim();
@@ -80,8 +85,8 @@ export function createEpisodeAlertTransportFromEnv(env: EnvMap): EpisodeAlertTra
       `${EPISODE_ALERT_BASE_URL_ENV} is required for Episode Alert (from the vendor's signup docs)`,
     );
   }
-  const url = parseSafeHttpsBaseUrl(baseUrl, EPISODE_ALERT_BASE_URL_ENV);
-  if (url.origin !== APPROVED_API_ORIGIN) {
+  parseSafeHttpsBaseUrl(baseUrl, EPISODE_ALERT_BASE_URL_ENV);
+  if (assessBinding(EPISODE_ALERT_ELIGIBILITY_CHANNEL, baseUrl).length > 0) {
     throw new Error(`${EPISODE_ALERT_BASE_URL_ENV} is not an approved Episode Alert API origin`);
   }
   return new EpisodeAlertTransport({ apiKey, baseUrl });
@@ -132,8 +137,7 @@ export class EpisodeAlertTransport implements ClearinghouseTransport {
     if (
       this.localTestClient === null &&
       (!ELIGIBILITY_WIRE_VERIFIED ||
-        APPROVED_API_ORIGIN === null ||
-        new URL(this.baseUrl).origin !== APPROVED_API_ORIGIN)
+        assessBinding(EPISODE_ALERT_ELIGIBILITY_CHANNEL, this.baseUrl).length > 0)
     ) {
       return degraded(
         CH.NOT_WIRED,

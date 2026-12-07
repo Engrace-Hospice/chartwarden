@@ -2,8 +2,8 @@
 // `requiredPermission` is the real key the routes gate on (commercial_billing.read, created by migration 1265); the server stays
 // the authoritative enforcer, this gates nav visibility only. The lane sits under "Billing" beside Medicare and Medicaid.
 import type { ScreenRegistryModule } from "@chartwarden/types";
-import { lazy } from "react";
 import type { ComponentType } from "react";
+import { lazy } from "react";
 
 const CommercialClaimQueue = lazy(() =>
   import("./claim-queue").then((m) => ({ default: m.CommercialClaimQueue })),

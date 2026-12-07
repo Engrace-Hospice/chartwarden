@@ -91,6 +91,135 @@ describe("GAP-050 M33 cron adapter — the §2.3 five-minute cadence floor", () 
   });
 });
 
+// The schedules a tenant can actually submit (`scheduledReportCreate.cronExpression` only admits digits and
+// `* / , - space`) — `0 6 * * *` is the one every M33 suite uses. The expected instants were computed with
+// cron-parser 4.9.0 and are pinned here unchanged under 5.x, so the common shapes did not move. That is
+// NOT every shape: the block after this table pins the few that 5.x reads differently.
+describe("GAP-050 M33 cron adapter — common schedules keep their next-run times across cron-parser 5", () => {
+  const NY = "America/New_York";
+  it.each([
+    // [label, expression, tz, after, first fire, second fire]
+    [
+      "daily 06:00",
+      "0 6 * * *",
+      NY,
+      "2026-01-15T12:00:00.000Z",
+      "2026-01-16T11:00:00.000Z",
+      "2026-01-17T11:00:00.000Z",
+    ],
+    [
+      "weekdays 09:00 (Fri → Mon)",
+      "0 9 * * 1-5",
+      NY,
+      "2026-01-16T15:00:00.000Z",
+      "2026-01-19T14:00:00.000Z",
+      "2026-01-20T14:00:00.000Z",
+    ],
+    [
+      "1st of the month",
+      "0 9 1 * *",
+      NY,
+      "2026-01-15T12:00:00.000Z",
+      "2026-02-01T14:00:00.000Z",
+      "2026-03-01T14:00:00.000Z",
+    ],
+    [
+      "1st and 15th (list)",
+      "0 9 1,15 * *",
+      NY,
+      "2026-01-15T14:00:00.000Z",
+      "2026-02-01T14:00:00.000Z",
+      "2026-02-15T14:00:00.000Z",
+    ],
+    [
+      "day-of-month range 15-31",
+      "0 9 15-31 * *",
+      "UTC",
+      "2026-02-20T12:00:00.000Z",
+      "2026-02-21T09:00:00.000Z",
+      "2026-02-22T09:00:00.000Z",
+    ],
+    [
+      "day-of-month range OR day-of-week (1-7 or Monday)",
+      "0 9 1-7 * 1",
+      NY,
+      "2026-01-08T15:00:00.000Z",
+      "2026-01-12T14:00:00.000Z",
+      "2026-01-19T14:00:00.000Z",
+    ],
+    [
+      "31st skips the 30-day months",
+      "0 6 31 * *",
+      NY,
+      "2026-01-31T12:00:00.000Z",
+      "2026-03-31T10:00:00.000Z",
+      "2026-05-31T10:00:00.000Z",
+    ],
+    [
+      "Feb 29 waits for the leap year",
+      "0 6 29 2 *",
+      NY,
+      "2026-03-01T00:00:00.000Z",
+      "2028-02-29T11:00:00.000Z",
+      "2032-02-29T11:00:00.000Z",
+    ],
+    [
+      "quarterly 03:00 on the 1st",
+      "0 3 1 1,4,7,10 *",
+      NY,
+      "2026-04-01T12:00:00.000Z",
+      "2026-07-01T07:00:00.000Z",
+      "2026-10-01T07:00:00.000Z",
+    ],
+    [
+      "02:30 across the spring-forward gap",
+      "30 2 * * *",
+      NY,
+      "2026-03-07T12:00:00.000Z",
+      "2026-03-08T07:30:00.000Z",
+      "2026-03-09T06:30:00.000Z",
+    ],
+  ] as const)("%s", (_label, expression, tz, after, first, second) => {
+    const fires = twoFires(expression, tz, at(after));
+    expect(fires.first.toISOString()).toBe(first);
+    expect(fires.second.toISOString()).toBe(second);
+  });
+});
+
+// Shapes the tenant schema admits that cron-parser 5.x reads differently from 4.9.0. Pinned so a later bump
+// shows the difference instead of hiding it. A schedule saved under 4.x in one of these shapes changes the
+// next time its next_run_at is computed (resume, update): check existing report_schedule.cron_expression
+// rows for them before deploying.
+describe("GAP-050 M33 cron adapter — shapes cron-parser 5 reads differently from 4.9.0", () => {
+  const NY = "America/New_York";
+  const after = "2026-03-07T12:00:00.000Z"; // a Saturday
+
+  // 4.9.0 treated a full-range day-of-month or day-of-week field as unrestricted, so the other field alone
+  // decided (weekdays; the 1st; the 15th). 5.x treats it as restricted, so the two fields OR into "every day".
+  it.each([
+    ["*/1 in day-of-month with weekdays (4.9.0: Mon-Fri only)", "0 9 */1 * 1-5"],
+    ["1-31 in day-of-month with weekdays (4.9.0: Mon-Fri only)", "0 9 1-31 * 1-5"],
+    ["1-7 in day-of-week with the 1st (4.9.0: the 1st only)", "0 9 1 * 1-7"],
+    ["0-7 in day-of-week with the 15th (4.9.0: the 15th only)", "0 9 15 * 0-7"],
+  ] as const)("fires every day: %s", (_label, expression) => {
+    const { first, second } = twoFires(expression, NY, at(after));
+    expect(first.toISOString()).toBe("2026-03-07T14:00:00.000Z"); // Saturday 09:00 EST
+    expect(second.toISOString()).toBe("2026-03-08T13:00:00.000Z"); // Sunday 09:00 EDT
+  });
+
+  // 4.9.0 accepted a duplicated token and ignored the repeat; 5.x refuses it, so it is a 422 on
+  // create/update/resume rather than a schedule.
+  it.each([
+    ["Sunday as both 0 and 7", "0 9 * * 0,7"],
+    ["a repeated minute", "0,0 9 * * *"],
+    ["a repeated hour", "0 9,9 * * *"],
+  ] as const)("refuses %s", (_label, expression) => {
+    expect(() => LIVE_CRON.nextRunAfter(expression, NY, at(after))).toThrow(
+      CronExpressionInvalidError,
+    );
+  });
+});
+
 describe("GAP-050 M33 cron adapter — refusals are 422s, never a 5xx", () => {
   it("REJECTS a blank expression, which cron-parser silently reads as '* * * * *'", () => {
     // The hazard this guard exists for: `resumeSchedule` computes only the FIRST fire and never asserts

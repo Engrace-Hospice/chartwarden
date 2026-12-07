@@ -8,7 +8,7 @@
 // below are OUR contract's (webhook script-status field names are explicitly PROVISIONAL, payloads.ts), the
 // signature is computed with OUR `computeWebhookSignature`, and no real vendor sample was ever consulted —
 // none exists in this repository. Never import this from `src/`; it must not be reachable from production.
-import { computeWebhookSignature } from "@chartwarden/dosespot";
+
 import type {
   DoseSpotClient,
   DoseSpotEpcsSessionResponse,
@@ -24,6 +24,7 @@ import type {
   DoseSpotRxBenefitPayload,
   DoseSpotRxBenefitResponse,
 } from "@chartwarden/dosespot";
+import { computeWebhookSignature } from "@chartwarden/dosespot";
 
 export interface FakeDoseSpotVendorScript {
   /** The DoseSpot-side patient id `upsertPatient` answers with. */

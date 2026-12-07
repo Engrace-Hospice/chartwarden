@@ -33,8 +33,9 @@ describe("context-free group creation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Group name" }), {
       target: { value: "Weekend team" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Nurse One rn" }));
-    fireEvent.click(screen.getByRole("button", { name: "Nurse Two rn" }));
+    // The name and the role sit in adjacent inline spans; jsdom 31 joins them as a browser does, with no space between.
+    fireEvent.click(await screen.findByRole("button", { name: /^Nurse One\s*rn$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Nurse Two\s*rn$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create group" }));
 
     await waitFor(() =>

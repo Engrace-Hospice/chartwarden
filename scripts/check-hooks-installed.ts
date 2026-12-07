@@ -23,7 +23,7 @@
  * no `.git` it skips quietly, so an image build that runs `bun install` keeps working.
  */
 import { spawnSync } from "node:child_process";
-import { constants, accessSync, existsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const HOOKS_DIR = ".githooks";

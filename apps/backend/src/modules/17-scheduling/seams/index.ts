@@ -28,25 +28,6 @@ import {
 import { type SchedulingSeamStore, createInMemorySchedulingSeamStore } from "./store";
 
 export {
-  type PortalVisitSeedRow,
-  type RouteEfficiencySeedRow,
-  type SchedulingMetricsCounts,
-  type SchedulingRouteEfficiency,
-  type SchedulingSeamSeed,
-  type SchedulingSeamStore,
-  createInMemorySchedulingSeamStore,
-} from "./store";
-export {
-  createPortalVisitReader,
-  createVisitAssignmentReader,
-  createVisitMetricsProvider,
-  createVisitReader,
-} from "./providers";
-export {
-  SchedulingOnCallRosterUnavailableError,
-  createDrizzleSchedulingSeamStore,
-} from "./drizzle-store";
-export {
   type CredentialDiscipline,
   type CredentialRecord,
   type CredentialRecordStatus,
@@ -59,11 +40,30 @@ export {
 } from "./credentials";
 export { createDrizzleCredentialStore } from "./credentials-drizzle-store";
 export {
+  SchedulingOnCallRosterUnavailableError,
+  createDrizzleSchedulingSeamStore,
+} from "./drizzle-store";
+export {
   type CreateOnCallRotationInput,
   type OnCallRotationStore,
   type OnCallRotationView,
   createDrizzleOnCallRotationStore,
 } from "./oncall-rotation-store";
+export {
+  createPortalVisitReader,
+  createVisitAssignmentReader,
+  createVisitMetricsProvider,
+  createVisitReader,
+} from "./providers";
+export {
+  type PortalVisitSeedRow,
+  type RouteEfficiencySeedRow,
+  type SchedulingMetricsCounts,
+  type SchedulingRouteEfficiency,
+  type SchedulingSeamSeed,
+  type SchedulingSeamStore,
+  createInMemorySchedulingSeamStore,
+} from "./store";
 
 /** Deps for M17's owned-seam registration (slice defaults to the in-memory store). */
 export interface SchedulingSeamDeps {

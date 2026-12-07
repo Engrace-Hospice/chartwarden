@@ -8,19 +8,19 @@
 // panel carries the anchor the cosignature queue links to: opened from there it is scrolled to and focused. It shows the names of the amended
 // sections and the author's reason, never any section text, so a Part 2 section is never rendered here.
 import { Button, t, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { type AddendumRow, loadAddendumCosignature } from "./addenda-api";
 import { CosignCeremonyModals } from "./cosign-ceremony-modals";
+import type { CosignStep } from "./cosign-model";
 import {
   amendmentCosignAnchor,
   cosignAbility,
   cosignActionsFor,
   cosignRequestWords,
 } from "./cosign-model";
-import type { CosignStep } from "./cosign-model";
 import { humanizeSection } from "./sign-draft-notice";
 import { useCosignCeremony } from "./use-cosign-ceremony";
 import { useIsMounted } from "./use-is-mounted";

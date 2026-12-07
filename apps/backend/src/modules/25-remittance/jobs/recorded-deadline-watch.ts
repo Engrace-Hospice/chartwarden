@@ -3,8 +3,9 @@
 // court notice, a RAC / UPIC request letter) alerts at the T-30/14/7/1 boundaries it crosses, ONCE per boundary: the
 // cron records the boundary it alerted (`markAlerted`) so a nightly tick never repeats itself. A past date never
 // alerts. Folded into the existing appeal-deadline cron (no new queue). The payload is ids and counts only.
-import { selectWatchDue } from "../domain";
+
 import type { WatchDeadlineRow } from "../domain";
+import { selectWatchDue } from "../domain";
 import type { AlertEmission } from "./m25-jobs";
 
 export interface RecordedDeadlineWatchRow extends WatchDeadlineRow {

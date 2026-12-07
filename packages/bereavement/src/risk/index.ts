@@ -7,7 +7,8 @@
 //                 the M9 PPS trajectory and the M16 roster, with `false` vs `unknown` kept honest;
 //   · ./layer2    M16-T04 — the `ai.full` eligibility ladder in front of the M32 narrative, and the merge
 //                 that structurally forbids the narrative from moving the deterministic tier.
-export * from "./rubric";
+
 export * from "./evidence";
 export * from "./layer2";
 export * from "./manual-factors";
+export * from "./rubric";

@@ -19,8 +19,8 @@
 // `inOrg` (M3) and `caseload_or_scope` (M5) are RE-USED base predicates owned + registered by their modules.
 import { requireAbac, requireAnyAbac, requirePermission, requireStepUp } from "@chartwarden/auth";
 import { canonicalRuleKey } from "@chartwarden/billing";
-import { ROUTE_FORMATS } from "@chartwarden/shared/route-kit";
 import type { PreHandler } from "@chartwarden/shared/route-kit";
+import { ROUTE_FORMATS } from "@chartwarden/shared/route-kit";
 import { ForbiddenError } from "@chartwarden/types";
 
 /** A structural request shape carrying the ABAC target sources (params/query/body); GuardRequest is assignable. */

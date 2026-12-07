@@ -8,8 +8,9 @@
 // the shape lives here in a leaf (NOT the banned packages/foundation, ADR-0005 D4), and M36's
 // aggregator (packages/messaging) needs no dependsOn edge on any producer. check-fitness-gaps.ts
 // enforces the same `mN.<resource>.<verb>` ownership the outbox catalog uses.
-import { Type } from "@sinclair/typebox";
+
 import type { Static, TSchema } from "@sinclair/typebox";
+import { Type } from "@sinclair/typebox";
 import type { ModuleToken } from "./outbox";
 
 /**

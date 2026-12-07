@@ -30,10 +30,10 @@ import type { DocLensIntakeEnqueue } from "../src/modules/22-documents/extractio
 //
 // The pure pipeline is exercised directly from @chartwarden/intake-extraction (no infra). The route 503 gate is
 // exercised through the FULL M1 middleware chain via Fastify `inject` + the REAL Authorization Contract.
-import { mountDocumentRoutes } from "../src/modules/22-documents/index";
 import {
   type DocumentFeatureFlagReader,
   createDocLensPipelineService,
+  mountDocumentRoutes,
   registerDocLensExtractionRoutes,
 } from "../src/modules/22-documents/index";
 

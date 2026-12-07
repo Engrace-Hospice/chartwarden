@@ -9,6 +9,7 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the SURVEYOR READ VIEW (R2, §5.1 #21,
 // route /admin/billing-audit, navGroup "Admin"). A read-only, denylist-aware projection of a single claim's
 // compliance trail for an auditor/surveyor: the claim state timeline, validation runs (+ applied overrides),
@@ -25,7 +26,6 @@ import {
 // gracefully. Lantern: AdminSplitLayout (claim list | projection), No-Line tables (§6.7), CSS-var tokens only;
 // state/outcome tones resolve through billing-status.ts (§6.6).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import {
   ackOutcomeTone,
   claimStateTone,
@@ -276,7 +276,10 @@ export function SurveyorReadView(): JSX.Element {
 function ClaimProjection({
   claim,
   projection,
-}: { claim: ClaimSummary; projection: Projection }): JSX.Element {
+}: {
+  claim: ClaimSummary;
+  projection: Projection;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>

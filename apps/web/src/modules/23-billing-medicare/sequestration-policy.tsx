@@ -12,9 +12,10 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
+
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the SEQUESTRATION POLICY timeline (R2,
 // §5.1 admin / §4.1 #32-33, D11). The per-ProviderEntity sequestration-percentage timeline: enter a
 // provider entity, read the effective-dated policy rows (GET /billing/sequestration-policies?providerEntityId=)
@@ -247,7 +248,10 @@ export function SequestrationPolicy(): JSX.Element {
 function PolicyTimeline({
   policies,
   activeId,
-}: { policies: SequestrationPolicyView[]; activeId: string | null }): JSX.Element {
+}: {
+  policies: SequestrationPolicyView[];
+  activeId: string | null;
+}): JSX.Element {
   return (
     <div style={{ width: "100%", overflowX: "auto", padding: "0 1.5rem 1.5rem" }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
@@ -311,7 +315,10 @@ function PolicyTimeline({
 function ForwardDatePanel({
   providerEntityId,
   onForwardDated,
-}: { providerEntityId: string | null; onForwardDated: () => void }): JSX.Element {
+}: {
+  providerEntityId: string | null;
+  onForwardDated: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [percentage, setPercentage] = useState("2");
   const attempt = useAttemptKey();

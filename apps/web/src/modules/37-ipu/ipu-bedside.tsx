@@ -10,6 +10,7 @@ import {
   type StatusTone,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/37-ipu — the IPU bedside pane (§5; #91). `/ipu/admissions/:id`.
 //
 // One admission, and everything about it that a shift working the unit has to act on: the restraints
@@ -31,7 +32,6 @@ import {
 // WHAT THE SERVER OWNS (ADR-0030 — no frontend authz): every write here is refused or allowed
 // server-side. The action sets narrow which BUTTON a row shows; an unrecognised state keeps its actions.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import {
   type AdmissionView,

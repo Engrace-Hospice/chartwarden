@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/35-subscription — M35 Subscription Billing tenant screen registration (§5.1, ADR-0030).
 // The eight tenant-facing §5.1 screens (org_admin / billing_admin / accounts_receivable). Each
 // `requiredPermission` is a REAL §4.7 M35 tenant key the matching list/read route gates on
@@ -13,7 +14,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // `/subscription/*` (a "Subscription" navGroup), keeping them cleanly separate from the clinical revenue
 // cycle.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const BillingOverview = lazy(() =>
   import("./billing-overview").then((m) => ({ default: m.BillingOverview })),
 );

@@ -30,8 +30,8 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { HospiceCoverageBadge } from "../../shell/hospice-coverage";
 import {

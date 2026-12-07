@@ -6,12 +6,12 @@
 // the live transport, the Drizzle stores, and the mirror applier). No vendor SDK is imported anywhere in
 // this tree — the whole package stays inside the VENDOR_ADAPTERS boundary by construction.
 
-export * from "./types";
-export * from "./redactor";
-export * from "./idempotency";
-export * from "./webhook-verifier";
 export * from "./client";
 export * from "./dispatcher";
-export * from "./webhook-handler";
-export * from "./payment-method-verifier";
 export * from "./http-transport";
+export * from "./idempotency";
+export * from "./payment-method-verifier";
+export * from "./redactor";
+export * from "./types";
+export * from "./webhook-handler";
+export * from "./webhook-verifier";

@@ -2,53 +2,54 @@
 // `{ readService, writeService }` deps each route plugin takes, plus the Drizzle-backed builders the
 // composition root binds (the M27 routes/index.ts precedent). The read + write surfaces share no method
 // name, so each plugin binds the two services directly.
-export type { M25ReadService } from "./read-service";
-export type { M25WriteService, WriteOutboxPort, OutboxEmission } from "./write-service";
+
 export {
-  buildDrizzleM25ReadService,
-  type TerminologyLookupPort,
-} from "./read-service-drizzle";
-export { buildDrizzleM25WriteService } from "./write-service-drizzle";
-export { buildDrizzleAdrService, type AdrService } from "./adr-service";
-export {
-  buildDrizzleAdrReadinessService,
   type AdrReadinessService,
+  buildDrizzleAdrReadinessService,
 } from "./adr-readiness-service";
+export { type AdrService, buildDrizzleAdrService } from "./adr-service";
 export {
-  buildDrizzleDenialRouteService,
-  type DenialRouteService,
-} from "./denial-route-service";
-export { buildDrizzlePlaybookService, type PlaybookService } from "./playbook-service";
-export {
-  buildMedicalReviewReportService,
-  type MedicalReviewReportService,
-} from "./medical-review-report-service";
-export { buildDrizzleReopeningService, type ReopeningService } from "./reopening-service";
-export { buildDrizzleTpeService, type TpeService } from "./tpe-service";
-export { buildDrizzleQicService, type QicService } from "./qic-service";
-export {
-  buildDrizzleAuditRequestService,
   type AuditRequestService,
+  buildDrizzleAuditRequestService,
 } from "./audit-request-service";
-export { buildDrizzleLaterTierService, type LaterTierService } from "./later-tier-service";
-export { buildDrizzleCaseViewService, type CaseViewService } from "./case-view-service";
 export {
-  buildDrizzlePayerAppealPathService,
+  type BeneficiaryAppealService,
+  buildDrizzleBeneficiaryAppealService,
+} from "./beneficiary-appeal-service";
+export { type CaseViewService, buildDrizzleCaseViewService } from "./case-view-service";
+export {
+  type DenialRouteService,
+  buildDrizzleDenialRouteService,
+} from "./denial-route-service";
+export { type LaterTierService, buildDrizzleLaterTierService } from "./later-tier-service";
+export {
+  type MedicalReviewReportService,
+  buildMedicalReviewReportService,
+} from "./medical-review-report-service";
+export {
   type PayerAppealPathService,
+  buildDrizzlePayerAppealPathService,
 } from "./payer-appeal-path-service";
-export { buildDrizzlePayerAppealService, type PayerAppealService } from "./payer-appeal-service";
+export { type PayerAppealService, buildDrizzlePayerAppealService } from "./payer-appeal-service";
+export { type PlaybookService, buildDrizzlePlaybookService } from "./playbook-service";
+export { type QicService, buildDrizzleQicService } from "./qic-service";
+export type { M25ReadService } from "./read-service";
 export {
-  buildDrizzleRepresentativeService,
+  type TerminologyLookupPort,
+  buildDrizzleM25ReadService,
+} from "./read-service-drizzle";
+export { type ReopeningService, buildDrizzleReopeningService } from "./reopening-service";
+export {
   type RepresentativeService,
+  buildDrizzleRepresentativeService,
 } from "./representative-service";
 export {
-  buildDrizzleBeneficiaryAppealService,
-  type BeneficiaryAppealService,
-} from "./beneficiary-appeal-service";
-export {
-  buildDrizzleSubmissionService,
   type SubmissionService,
+  buildDrizzleSubmissionService,
 } from "./submission-service";
+export { type TpeService, buildDrizzleTpeService } from "./tpe-service";
+export type { M25WriteService, OutboxEmission, WriteOutboxPort } from "./write-service";
+export { buildDrizzleM25WriteService } from "./write-service-drizzle";
 
 import type { ClaimMdEraReviewService } from "../ingest/claimmd-era-review";
 import type { ReturnTypeMedicaidEraReviewWorkflow } from "../ingest/medicaid-era-review-service";

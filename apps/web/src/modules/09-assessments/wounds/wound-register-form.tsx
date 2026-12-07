@@ -2,6 +2,8 @@
 // registered once and observed at every visit after, so this form carries no measurement. The site is a CODE from the
 // site list plus a side, never typed text; the side choices follow the site (a sacrum is midline, a heel is left, right
 // or both), which is the rule the server refuses a mismatch under.
+
+import type { FieldErrors, OpsFailure } from "@chartwarden/ui";
 import {
   Button,
   SelectField,
@@ -11,7 +13,6 @@ import {
   isValid,
   useApiClient,
 } from "@chartwarden/ui";
-import type { FieldErrors, OpsFailure } from "@chartwarden/ui";
 import { type FormEvent, type JSX, useRef, useState } from "react";
 import {
   ACQUIRED_LABELS,

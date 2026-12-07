@@ -3,8 +3,9 @@
 // against `db:reset` reseeding AND, as WX-PR-017's live CSRF verification found, against RLS/org
 // scope — a patient id from a stale fixture or a different org 404s. Discovering the id through the
 // currently signed-in session's own UI sidesteps both problems by construction.
-import { expect } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 /** Opens the first row in the Patients · Census list and returns its chart's patient id. */
 export async function openFirstPatientChart(page: Page): Promise<string> {

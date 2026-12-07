@@ -6,10 +6,11 @@
 //
 // Zero raw hex — `t.*` / CSS-var tokens only, so `arch:design-tokens` stays green and the twilight dark
 // mode is automatic.
-import { Button, Modal as SharedModal, StatusPill, t } from "@chartwarden/ui";
+
 import type { StatusTone } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Modal as SharedModal, StatusPill, t } from "@chartwarden/ui";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FormDrawer } from "../../shell/form-drawer";
 import { RISK_TIER_GLYPH, RISK_TIER_TONE, humanize, toneOf } from "./bereavement-status";
 
@@ -130,7 +131,11 @@ export function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: t.onSurfaceVariant }}>{label}</span>
@@ -175,7 +180,11 @@ export function CheckboxField({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (v: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}): JSX.Element {
   return (
     <label
       style={{
@@ -289,7 +298,10 @@ export function FormShell({
 export function StatusLine({
   message,
   tone = "success",
-}: { message: string; tone?: "info" | "warning" | "error" | "success" }): JSX.Element {
+}: {
+  message: string;
+  tone?: "info" | "warning" | "error" | "success";
+}): JSX.Element {
   return (
     <div aria-live="polite" style={message ? undefined : visuallyHidden}>
       {message ? <Notice tone={tone}>{message}</Notice> : null}
@@ -392,7 +404,9 @@ export function RiskTierPill({ tier }: { tier?: string | null | undefined }): JS
 /** A count chip row — the two dashboards' distribution rollups (COUNTS, never a rate). */
 export function CountGrid({
   entries,
-}: { entries: readonly { label: string; value: number; tone?: StatusTone }[] }): JSX.Element {
+}: {
+  entries: readonly { label: string; value: number; tone?: StatusTone }[];
+}): JSX.Element {
   return (
     <div
       style={{

@@ -28,7 +28,7 @@ function setup(post: ReturnType<typeof vi.fn>) {
   return renderHook(() => useAckReassign("party", "req-1", run as never), { wrapper });
 }
 const keyOf = (post: ReturnType<typeof vi.fn>, i: number) =>
-  (post.mock.calls[i]?.[1] as { params: { header: Record<string, string> } }).params.header[
+  (post.mock.calls[i]![1] as { params: { header: Record<string, string> } }).params.header[
     "Idempotency-Key"
   ];
 

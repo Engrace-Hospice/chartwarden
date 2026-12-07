@@ -7,8 +7,8 @@
 // below it is supplementary, labelled with who verified it and when, and is only ever a number a human reads
 // and dials - the platform never dials a PSAP.
 import { Panel, t, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   type SosPsapView,
   type SosTerminusView,

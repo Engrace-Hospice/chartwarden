@@ -5,6 +5,7 @@ import {
   PatientWorkspaceLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — medication-history reconciliation (M12 §4.1/§6.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Patient Workspace + Work Queue"
 // (medication reconciliation). The MedHx pulled from DoseSpot is shown as a worksheet: drug + source. Each
@@ -13,7 +14,6 @@ import {
 // caseload ABAC + SUD redaction (ADR-0030 — no frontend authz). Reads GET /api/v1/patients/:patientId/
 // medications/history via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { stateLabel } from "./medication-status";
 

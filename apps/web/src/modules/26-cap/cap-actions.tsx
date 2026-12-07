@@ -1,4 +1,5 @@
 import { Button, Modal, TextAreaField } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/26-cap — GAP-079: the write half of the M26 screens. Every cap mutation (settlement
 // propose / finalize, period close / reopen, PS&R variance resolve, threshold-event acknowledge) is the same
 // shape — a confirm dialog, an optional required reason, one request, a refusal rendered in place — so they
@@ -6,7 +7,6 @@ import { Button, Modal, TextAreaField } from "@chartwarden/ui";
 // permission, ABAC and step-up rule (cap.*.manage / cap_period_* predicates / STEP_UP): this file only turns a
 // `STEP_UP_REQUIRED` refusal into the existing `/step-up?returnTo=` ceremony and shows any other refusal.
 import { useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 

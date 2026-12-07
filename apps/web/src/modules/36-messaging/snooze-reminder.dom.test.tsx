@@ -57,7 +57,9 @@ describe("SnoozeControl", () => {
 
   it("renders nothing while the tenant has the feature off (404)", async () => {
     const { GET, container } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ({ error: {}, response: { status: 404 } }),
+      GET() {
+        return { error: {}, response: { status: 404 } };
+      },
     });
     await waitFor(() => expect(GET).toHaveBeenCalled());
     expect(container.textContent).toBe("");
@@ -65,7 +67,9 @@ describe("SnoozeControl", () => {
 
   it("offers no snooze button for an urgent or response-required conversation, and explains why", async () => {
     const { PUT } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ready({ snoozable: false }),
+      GET() {
+        return ready({ snoozable: false });
+      },
     });
     expect(await screen.findByText(SNOOZE_UNSNOOZABLE_SHORT, { exact: false })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /snooze/i })).toBeNull();
@@ -83,8 +87,12 @@ describe("SnoozeControl", () => {
   it("snoozes with the chosen length and an Idempotency-Key, announces it, and hands focus to the control", async () => {
     const until = iso(240 * 60_000);
     const { PUT } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ready(),
-      PUT: () => ({ data: { channel_id: "c1", snoozed_until: until, snoozable: true } }),
+      GET() {
+        return ready();
+      },
+      PUT() {
+        return { data: { channel_id: "c1", snoozed_until: until, snoozable: true } };
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Snooze" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -106,8 +114,12 @@ describe("SnoozeControl", () => {
   it("a typed refusal closes the dialog, keeps the words on screen and moves focus to the note (GET now says not snoozable)", async () => {
     const answers = [ready(), ready({ snoozable: false })];
     const { GET } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => answers.shift() ?? ready({ snoozable: false }),
-      PUT: () => refusal(409, "SNOOZE_URGENT_NOT_ALLOWED"),
+      GET() {
+        return answers.shift() ?? ready({ snoozable: false });
+      },
+      PUT() {
+        return refusal(409, "SNOOZE_URGENT_NOT_ALLOWED");
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Snooze" }));
     await userEvent.click(screen.getByRole("button", { name: "1 hour" }));
@@ -160,8 +172,12 @@ describe("SnoozeControl", () => {
   it("a failed re-read keeps the last good view (the control is not unmounted by a reload)", async () => {
     const answers: unknown[] = [ready(), { error: {}, response: { status: 500 } }];
     mount(<SnoozeControl channelId="c1" />, {
-      GET: () => answers.shift() ?? { error: {}, response: { status: 500 } },
-      PUT: () => refusal(422, "SNOOZE_DURATION_INVALID"),
+      GET() {
+        return answers.shift() ?? { error: {}, response: { status: 500 } };
+      },
+      PUT() {
+        return refusal(422, "SNOOZE_DURATION_INVALID");
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Snooze" }));
     await userEvent.click(screen.getByRole("button", { name: "1 hour" }));
@@ -179,7 +195,9 @@ describe("SnoozeControl", () => {
       { data: { channel_id: "c1", snoozed_until: iso(3_600_000), snoozable: true } },
     ];
     const { PUT } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ready(),
+      GET() {
+        return ready();
+      },
       PUT: (_p, init) => {
         keysSeen.push(init.params.header["Idempotency-Key"]);
         return answers.shift();
@@ -211,15 +229,21 @@ describe("SnoozeControl", () => {
 
   it("a snooze that has already run out reads as not snoozed; an active one can be ended", async () => {
     const expired = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ready({ snoozed_until: iso(-60_000) }),
+      GET() {
+        return ready({ snoozed_until: iso(-60_000) });
+      },
     });
     expect(await screen.findByRole("button", { name: "Snooze" })).toBeTruthy();
     expect(screen.queryByText(/Snoozed until/)).toBeNull();
     expired.unmount();
 
     const { DELETE } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ready({ snoozed_until: iso(3_600_000) }),
-      DELETE: () => ({ data: { cleared: true } }),
+      GET() {
+        return ready({ snoozed_until: iso(3_600_000) });
+      },
+      DELETE() {
+        return { data: { cleared: true } };
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: "End snooze" }));
     await waitFor(() => expect(DELETE).toHaveBeenCalledTimes(1));
@@ -228,7 +252,11 @@ describe("SnoozeControl", () => {
   });
 
   it("closes with Escape and returns focus; makes one read", async () => {
-    const { GET } = mount(<SnoozeControl channelId="c1" />, { GET: () => ready() });
+    const { GET } = mount(<SnoozeControl channelId="c1" />, {
+      GET() {
+        return ready();
+      },
+    });
     const trigger = await screen.findByRole("button", { name: "Snooze" });
     await userEvent.click(trigger);
     await screen.findByRole("dialog");
@@ -239,13 +267,17 @@ describe("SnoozeControl", () => {
 
   it("a failed read renders nothing (fail closed, no stray retry control in the header)", async () => {
     const { GET, container } = mount(<SnoozeControl channelId="c1" />, {
-      GET: () => ({ error: {}, response: { status: 500 } }),
+      GET() {
+        return { error: {}, response: { status: 500 } };
+      },
     });
     await waitFor(() => expect(GET).toHaveBeenCalledTimes(1));
     expect(container.textContent).toBe("");
     // Not the snooze shape either (a harness that answers every path alike): nothing is shown.
     const odd = mount(<SnoozeControl channelId="c2" />, {
-      GET: () => ({ data: { messages: [] } }),
+      GET() {
+        return { data: { messages: [] } };
+      },
     });
     await waitFor(() => expect(odd.GET).toHaveBeenCalledTimes(1));
     expect(odd.container.textContent).toBe("");
@@ -257,7 +289,9 @@ describe("MessageReminderButton", () => {
 
   it("renders nothing while reminders are off (404) and makes one list read", async () => {
     const { GET, container } = mount(<MessageReminderButton messageId="m1" />, {
-      GET: () => ({ error: {}, response: { status: 404 } }),
+      GET() {
+        return { error: {}, response: { status: 404 } };
+      },
     });
     await waitFor(() => expect(GET).toHaveBeenCalledWith(REMINDERS_PATH));
     expect(container.textContent).toBe("");
@@ -265,10 +299,14 @@ describe("MessageReminderButton", () => {
 
   it("sets a reminder at the chosen time with an Idempotency-Key, announces it, and re-reads the list", async () => {
     const { PUT, GET } = mount(<MessageReminderButton messageId="m1" authorName="Nora" />, {
-      GET: () => list(),
-      PUT: () => ({
-        data: { id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) },
-      }),
+      GET() {
+        return list();
+      },
+      PUT() {
+        return {
+          data: { id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) },
+        };
+      },
     });
     const trigger = await screen.findByRole("button", { name: "Remind me, message from Nora" });
     await userEvent.click(trigger);
@@ -292,9 +330,12 @@ describe("MessageReminderButton", () => {
 
   it("shows an existing reminder and cancels it", async () => {
     const { DELETE } = mount(<MessageReminderButton messageId="m1" authorName="Nora" />, {
-      GET: () =>
-        list([{ id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) }]),
-      DELETE: () => ({ data: { cleared: true } }),
+      GET() {
+        return list([{ id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) }]);
+      },
+      DELETE() {
+        return { data: { cleared: true } };
+      },
     });
     expect(await screen.findByText(/^Reminder [A-Z][a-z]{2} \d/)).toBeTruthy();
     await userEvent.click(
@@ -306,8 +347,12 @@ describe("MessageReminderButton", () => {
 
   it("says in words why a reminder was refused", async () => {
     mount(<MessageReminderButton messageId="m1" />, {
-      GET: () => list(),
-      PUT: () => refusal(409, "REMINDER_URGENT_NOT_ALLOWED"),
+      GET() {
+        return list();
+      },
+      PUT() {
+        return refusal(409, "REMINDER_URGENT_NOT_ALLOWED");
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: /Remind me/ }));
     await userEvent.click(screen.getByRole("button", { name: "In 3 hours" }));
@@ -320,7 +365,9 @@ describe("MessageReminderButton", () => {
     const keysSeen: string[] = [];
     const answers: unknown[] = [refusal(500, "X"), "throw", refusal(409, "X")];
     const { PUT } = mount(<MessageReminderButton messageId="m1" />, {
-      GET: () => list(),
+      GET() {
+        return list();
+      },
       PUT: (_p, init) => {
         keysSeen.push(init.params.header["Idempotency-Key"]);
         const next = answers.shift();
@@ -364,10 +411,14 @@ describe("MessageReminderButton: a failed re-read after a successful write", () 
       { error: {}, response: { status: 500 } },
     ];
     mount(<MessageReminderButton messageId="m1" authorName="Nora" />, {
-      GET: () => answers.shift() ?? { error: {}, response: { status: 500 } },
-      PUT: () => ({
-        data: { id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) },
-      }),
+      GET() {
+        return answers.shift() ?? { error: {}, response: { status: 500 } };
+      },
+      PUT() {
+        return {
+          data: { id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) },
+        };
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: /Remind me/ }));
     await userEvent.click(screen.getByRole("button", { name: "In 1 hour" }));
@@ -384,10 +435,14 @@ describe("MessageReminderButton: optimistic fallback", () => {
       { error: {}, response: { status: 500 } },
     ];
     mount(<MessageReminderButton messageId="m1" authorName="Nora" />, {
-      GET: () => answers.shift() ?? { error: {}, response: { status: 500 } },
-      PUT: () => ({
-        data: { id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) },
-      }),
+      GET() {
+        return answers.shift() ?? { error: {}, response: { status: 500 } };
+      },
+      PUT() {
+        return {
+          data: { id: "r1", channel_id: "c1", message_id: "m1", remind_at: iso(3_600_000) },
+        };
+      },
     });
     await userEvent.click(await screen.findByRole("button", { name: /Remind me/ }));
     await userEvent.click(screen.getByRole("button", { name: "In 1 hour" }));
@@ -418,10 +473,11 @@ describe("where the controls appear (real renders)", () => {
         />
       </MemoryRouter>,
       {
-        GET: (path) =>
-          path === REMINDERS_PATH
+        GET(path) {
+          return path === REMINDERS_PATH
             ? { data: { reminders: [], max_pending: 25 } }
-            : { error: {}, response: { status: 404 } },
+            : { error: {}, response: { status: 404 } };
+        },
       },
     );
 
@@ -461,7 +517,11 @@ describe("where the controls appear (real renders)", () => {
           onToggleContext={() => undefined}
         />
       </MemoryRouter>,
-      { GET: () => ({ data: { channel_id: "c-9", snoozed_until: null, snoozable: true } }) },
+      {
+        GET() {
+          return { data: { channel_id: "c-9", snoozed_until: null, snoozable: true } };
+        },
+      },
     );
     expect(await screen.findByRole("button", { name: "Snooze" })).toBeTruthy();
     expect(GET).toHaveBeenCalledWith(SNOOZE_PATH, { params: { path: { id: "c-9" } } });

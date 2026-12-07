@@ -10,11 +10,11 @@
   },
   "types": "./src/index.ts",
   "dependencies": {
-    "openapi-fetch": "^0.13.0",
+    "openapi-fetch": "^0.17.0",
     "react": "^18.3.1",
     "react-router-dom": "^7.18.2"
   },
   "devDependencies": {
-    "@types/react": "^18.3.0"
+    "@types/react": "^18.3.32"
   }
 }

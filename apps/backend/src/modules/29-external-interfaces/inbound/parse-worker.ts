@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { type DbClient, schema } from "@chartwarden/db";
 // apps/backend/src/modules/29-external-interfaces/inbound/parse-worker.ts — GAP-086. The inbound PARSE / PROCESSING worker:
 // it consumes the `hl7_message_inbound` rows the MLLP listener persisted (`parse_status='in_progress'`) and runs each through
 // the pure M29 pipeline that already existed but had no caller — projection → patient cascade → proposal / lab attach.
@@ -30,8 +31,6 @@ import { createHash, randomUUID } from "node:crypto";
 //
 // Everything cross-module is an injected PORT (patient reader, order reader, terminology, consent, org settings, outbox).
 import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
-
-import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { PatientReader } from "@chartwarden/types";
 import { and, asc, eq, notInArray } from "drizzle-orm";

@@ -44,7 +44,10 @@ function client(): ApiClient {
 function Harness({
   alert,
   navigate,
-}: { alert: AlertInboxItem; navigate: NavigateFunction }): JSX.Element {
+}: {
+  alert: AlertInboxItem;
+  navigate: NavigateFunction;
+}): JSX.Element {
   const { activateAlert, markRead } = useAlertInbox();
   return (
     <>

@@ -393,9 +393,9 @@ export function createInMemoryAiSafetyStores(seed: InMemoryAiSafetySeed = {}): {
 
 /** Re-exported so a test seeding the safety stores needs one import. */
 export type {
+  AiEvaluationRunDecision,
   AiEvaluationRunSnapshot,
   AiKillSwitchActorKind,
   AiKillSwitchReason,
   AiKillSwitchRowSnapshot,
-  AiEvaluationRunDecision,
 };

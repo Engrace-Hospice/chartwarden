@@ -12,8 +12,8 @@ import {
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
 import { cleanup, render, screen } from "@testing-library/react";
-import { StrictMode } from "react";
 import type { ReactElement } from "react";
+import { StrictMode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

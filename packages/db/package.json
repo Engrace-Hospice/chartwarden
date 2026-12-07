@@ -11,10 +11,10 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@chartwarden/shared": "workspace:*",
-    "drizzle-orm": "^0.45.2",
-    "pg": "^8.13.1"
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/pg": "^8.11.10"
+    "@types/pg": "^8.23.1"
   }
 }

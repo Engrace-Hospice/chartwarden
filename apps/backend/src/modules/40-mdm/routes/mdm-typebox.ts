@@ -1,4 +1,3 @@
-import { MDM_ENTITY_KINDS } from "@chartwarden/mdm";
 import type {
   BaaRegisterEntry as ServiceBaaRegisterEntry,
   MdmEntityKind as ServiceMdmEntityKind,
@@ -6,6 +5,7 @@ import type {
   MergeRequestRow as ServiceMergeRequestRow,
   NppesSyncRun as ServiceNppesSyncRun,
 } from "@chartwarden/mdm";
+import { MDM_ENTITY_KINDS } from "@chartwarden/mdm";
 import { pageLimit, parse } from "@chartwarden/shared/route-kit";
 // apps/backend/src/modules/40-mdm/routes/mdm-typebox.ts — M40-T07 TypeBox route schemas for the
 // MDM API surface (M40 spec §4.1–4.2). Named `mdm-typebox` (not `*schema*`) so the table-ownership

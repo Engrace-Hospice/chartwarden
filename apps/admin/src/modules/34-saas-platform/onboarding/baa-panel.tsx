@@ -17,8 +17,8 @@ import {
   useApiClient,
   useStepUpDraft,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BaaDocumentField } from "./baa-document-field";
 import { FailureNotice } from "./failure-notice";
 import type { PanelContext } from "./panel-types";

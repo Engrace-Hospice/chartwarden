@@ -6,8 +6,8 @@ import {
   clearIdempotencyKeys,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "../auth-http";
 import { patientIdOf, validateNext } from "../session-guard";
@@ -193,7 +193,6 @@ export function PortalSignedIn(): JSX.Element {
     <CenteredCardLayout brand={<PortalOnboardingBrand />} footer={<PortalOnboardingHelp />}>
       <div className="wx-portal-onboarding wx-portal-onboarding--accounts">
         {phase.kind === "working" ? (
-          // biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only; this status holds flow content.
           <div role="status" className="wx-portal-onboarding__busy">
             <span className="wx-portal-onboarding__busy-icon" aria-hidden="true">
               <Glyph name="shield-check" size={26} />
@@ -211,7 +210,12 @@ export function PortalSignedIn(): JSX.Element {
               title="Choose your care team"
               description="Select the hospice organization whose portal you'd like to open."
             />
-            <div className="wx-portal-account-choices" aria-label="Available portal accounts">
+            {/* biome-ignore lint/a11y/useSemanticElements: a named list of choice buttons, not a form's field set; <fieldset> would announce a form group and carries default min-width. */}
+            <div
+              className="wx-portal-account-choices"
+              role="group"
+              aria-label="Available portal accounts"
+            >
               {phase.choices.map((choice) => (
                 <button
                   key={choice.portalAccountId}

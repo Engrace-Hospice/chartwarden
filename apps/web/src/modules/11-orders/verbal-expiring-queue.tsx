@@ -11,6 +11,7 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/11-orders — verbal-expiring queue (M11 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ORDERS.md — "Use Work Queue" (verbal-order workflow). The RN's
 // queue of verbal_pending orders inside the 48h signature window (42 CFR 418.104(b)), sorted by deadline.
@@ -18,7 +19,6 @@ import {
 // rows are flagged red (the server flips them to expired_unsigned — this is a UX cue only, ADR-0030, no
 // frontend authz). Reads GET /api/v1/orders/verbal-expiring via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { type OrderAction, OrderActionModal } from "./order-action-modal";
 import { stateLabel } from "./orders-status";

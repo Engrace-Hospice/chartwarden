@@ -42,7 +42,10 @@ export const PortalPageContainer = PortalPage;
 export function PortalCard({
   heading,
   children,
-}: { heading?: string; children: ReactNode }): JSX.Element {
+}: {
+  heading?: string;
+  children: ReactNode;
+}): JSX.Element {
   return (
     <Card>
       {heading ? <h2 className="wx-portal-card__heading">{heading}</h2> : null}

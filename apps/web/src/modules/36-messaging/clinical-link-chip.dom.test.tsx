@@ -158,7 +158,7 @@ describe("ClinicalLinkChip", () => {
     const get = vi.fn().mockReturnValue(new Promise(() => {}));
     const view = mount(get);
     await waitFor(() => expect(get).toHaveBeenCalled());
-    const signal = (get.mock.calls[0]?.[1] as { signal: AbortSignal }).signal;
+    const signal = (get.mock.calls[0]![1] as { signal: AbortSignal }).signal;
     expect(signal.aborted).toBe(false);
 
     view.unmount();

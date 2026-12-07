@@ -1,5 +1,4 @@
 import { pageLimit, pageQuery, parse } from "@chartwarden/shared/route-kit";
-import { CODE_SYSTEM_IDS } from "@chartwarden/terminology";
 import type {
   CodeSystemId,
   DeprecationMappingResponse as ServiceDeprecationMapping,
@@ -8,6 +7,7 @@ import type {
   ResolvedConcept as ServiceResolvedConcept,
   ValidateResult as ServiceValidateResult,
 } from "@chartwarden/terminology";
+import { CODE_SYSTEM_IDS } from "@chartwarden/terminology";
 // apps/backend/src/modules/38-terminology/routes/terminology-typebox.ts — M38-T06 complete
 // TypeBox route schemas for the terminology API surface (M38 spec §4.1–4.2). Named
 // `terminology-typebox` (not `*schema*`) so the table-ownership import heuristic never mistakes

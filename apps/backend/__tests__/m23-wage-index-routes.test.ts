@@ -15,9 +15,9 @@ import { NotFoundError } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
+import { registerWageIndexRoutes } from "../src/modules/23-billing-medicare/routes/wage-index.routes";
 import type { WageIndexRouteService } from "../src/modules/23-billing-medicare/routes/wage-index-service";
 import type { WageIndexView } from "../src/modules/23-billing-medicare/routes/wage-index-typebox";
-import { registerWageIndexRoutes } from "../src/modules/23-billing-medicare/routes/wage-index.routes";
 
 const ORG = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
 const WI = "12121212-1212-4212-8212-121212121212";

@@ -13,8 +13,8 @@ import {
   freshIdempotencyKeyHeaders,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 // apps/web/src/modules/24-billing-medicaid — M24, the STATE TRADING PARTNER CREDENTIALS (R2, §5.1 #16). The
 // org admin's per-ProviderEntity per-state channel configuration: trading-partner id, channel, MCO scope,
 // active window, and a sandbox connectivity test. Secrets are WRITE-ONLY — the read surface returns only
@@ -439,6 +439,7 @@ function SecretFlag({ label, present }: { label: string; present: boolean }): JS
   return (
     <span
       title={`${label}: ${present ? "configured" : "not configured"}`}
+      role="img"
       aria-label={`${label} ${present ? "configured" : "not configured"}`}
       style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem", fontSize: "0.75rem" }}
     >

@@ -5,6 +5,7 @@ import { useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markStepUpReturn, peekStepUpDraft, stepUpDraftKeys } from "../../shell/step-up-redirect";
 import type { EnrollmentView } from "./commercial-model";
+import type { Responder } from "./commercial-test-harness";
 import {
   type Call,
   ENROLLMENT_ID,
@@ -13,7 +14,6 @@ import {
   enrollmentRow,
   mountScreen,
 } from "./commercial-test-harness";
-import type { Responder } from "./commercial-test-harness";
 import { EnrollmentForm, type EnrollmentFormMode } from "./enrollment-form";
 
 const COLLECTION = "POST /api/v1/billing/commercial/enrollments";

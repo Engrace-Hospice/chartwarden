@@ -17,26 +17,24 @@ export const CAP_YEAR_END_MONTH = 9 as const; // September
 /** The platform-floor inpatient-cap percentage (GIP+IRC ≤ 20% of total Medicare hospice days). */
 export const INPATIENT_CAP_PCT = 0.2 as const;
 
-// ── kernels ────────────────────────────────────────────────────────────────────────────────────────
-export * from "./money";
+export * from "./abac";
+export * from "./alerts";
 export * from "./cap-year";
-
-// ── pure domain ──────────────────────────────────────────────────────────────────────────────────
-export * from "./domain/types";
-export * from "./domain/bands";
-export * from "./domain/projection";
-export * from "./domain/methodology";
-export * from "./domain/inpatient";
-export * from "./domain/settlement";
-export * from "./domain/lifecycle";
-export * from "./domain/psr";
-export * from "./domain/cost-report-aggregate";
-
 // ── contracts + catalogs ───────────────────────────────────────────────────────────────────────────
 export * as contracts from "./contracts";
-export * from "./seams";
-export * from "./events";
-export * from "./alerts";
-export * from "./permissions";
-export * from "./abac";
+export * from "./domain/bands";
+export * from "./domain/cost-report-aggregate";
+export * from "./domain/inpatient";
+export * from "./domain/lifecycle";
+export * from "./domain/methodology";
+export * from "./domain/projection";
+export * from "./domain/psr";
+export * from "./domain/settlement";
+// ── pure domain ──────────────────────────────────────────────────────────────────────────────────
+export * from "./domain/types";
 export * from "./eraser";
+export * from "./events";
+// ── kernels ────────────────────────────────────────────────────────────────────────────────────────
+export * from "./money";
+export * from "./permissions";
+export * from "./seams";

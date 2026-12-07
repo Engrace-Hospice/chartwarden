@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The clinical detail drawers share useDrawerA11y: focus moves in on open, Escape closes, focus returns to the opener.
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AuthorityDrawer } from "../physician-authority-ui";
 

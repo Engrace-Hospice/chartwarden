@@ -192,7 +192,7 @@ describe("bindGateModeAudit (the boot)", () => {
       await bindGateModeAudit(failing, bound(mode, nodeEnv), (m, e) => errors.push([m, e]));
       expect(errors, `${mode} ${nodeEnv}`).toHaveLength(1);
       expect(errors[0]?.[0]).toBe("claims-billing gate mode audit row not written");
-      expect((errors[0]?.[1] as Error).message).toBe("audit down");
+      expect((errors[0]![1] as Error).message).toBe("audit down");
     }
   });
 });

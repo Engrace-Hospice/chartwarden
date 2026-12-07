@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/18-evv — M18 EVV screen registration (Track B, ADR-0030, M18-T07).
 // The §5.1 EVV screens: the org-wide EVV Dashboard + Metrics (the EvvMetricsProvider seam), the
 // coordinate-free Event Ledger + single Event Detail, the Missing-EVV Resolution queue, the per-state
@@ -30,7 +31,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // posture to report, so there is nothing for a web screen to do. Device SELF-registration is the same
 // flow. The M31 portal arrival view is M31's surface, not this one.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const EvvAggregatorSubmissions = lazy(() =>
   import("./aggregator-submissions").then((m) => ({ default: m.EvvAggregatorSubmissions })),
 );

@@ -1,7 +1,8 @@
 // WP 2.11 degraded-realtime state (06-ux-design §4). Shown only after the socket has been up and then dropped; a
 // deployment where realtime is off (or never connected) already polls by design and must not show a warning.
-import { useState } from "react";
+
 import type { JSX } from "react";
+import { useState } from "react";
 import "./realtime-chip.css";
 
 /** True once `connected` has been seen true and is now false. */

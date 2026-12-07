@@ -4,9 +4,9 @@
 
 export { createTerminologyProvider } from "./provider";
 export {
-  createInMemoryTerminologyStore,
-  type TerminologyStore,
-  type TenantExtensionInput,
   type CodeSystemMeta,
   type InMemoryTerminologySeed,
+  type TenantExtensionInput,
+  type TerminologyStore,
+  createInMemoryTerminologyStore,
 } from "./store";

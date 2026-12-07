@@ -18,22 +18,9 @@ import { getSeam, registerSeam } from "../../../bootstrap/index";
 import { createMedicationAdministrationProvider, createReconciliationProvider } from "./providers";
 import { type EmarSeamStore, createInMemoryEmarSeamStore } from "./store";
 
-export {
-  type ComfortKitAdministrationTimeline,
-  type DoseScheduleRow,
-  type DoseScheduleSeedRow,
-  type EmarSeamSeed,
-  type EmarSeamStore,
-  type IvContinuousSessionRow,
-  type PrnEffectivenessRow,
-  type PrnEffectivenessSeedRow,
-  type ReconciliationTimelinessAnchor,
-  createInMemoryEmarSeamStore,
-} from "./store";
-export {
-  createMedicationAdministrationProvider,
-  createReconciliationProvider,
-} from "./providers";
+// TASK-002 — the FULL production Drizzle-backed store (per-consumer reads under the ambient request RLS
+// context; the two org-aggregate measure reads self-scope on their explicit organizationId).
+export { createDrizzleEmarSeamStore } from "./drizzle-store";
 // M14 IDG packet `flaggedEvents` — the org-explicit, BATCHED missed-dose read.
 export {
   IDG_MISSED_DOSES_MAX_PATIENTS,
@@ -48,9 +35,6 @@ export {
   ivActivityOf,
   ivSessionActivityForOrg,
 } from "./iv-session-activity-for-org";
-// TASK-002 — the FULL production Drizzle-backed store (per-consumer reads under the ambient request RLS
-// context; the two org-aggregate measure reads self-scope on their explicit organizationId).
-export { createDrizzleEmarSeamStore } from "./drizzle-store";
 // M13-T09 — the M31 caregiver-attested-portal FORWARD seam (deny-stub; §2.9 D10). M31's authenticated portal
 // session resolver is not built (later wave); M13 declares the contract + ships a fail-closed deny-stub. NOT
 // wired into the M1 registry and adds NO dependsOn edge (the M12 M28-publisher deny-stub precedent).
@@ -59,6 +43,22 @@ export {
   type CaregiverPortalSessionResolver,
   denyStubCaregiverPortalSessionResolver,
 } from "./m31-caregiver-attested-portal";
+export {
+  createMedicationAdministrationProvider,
+  createReconciliationProvider,
+} from "./providers";
+export {
+  type ComfortKitAdministrationTimeline,
+  type DoseScheduleRow,
+  type DoseScheduleSeedRow,
+  type EmarSeamSeed,
+  type EmarSeamStore,
+  type IvContinuousSessionRow,
+  type PrnEffectivenessRow,
+  type PrnEffectivenessSeedRow,
+  type ReconciliationTimelinessAnchor,
+  createInMemoryEmarSeamStore,
+} from "./store";
 
 /** Deps for M13's owned-seam registration (slice defaults to the in-memory store). */
 export interface EmarSeamDeps {

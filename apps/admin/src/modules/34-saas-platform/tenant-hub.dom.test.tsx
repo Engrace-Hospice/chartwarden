@@ -2,8 +2,9 @@
 // The tenant hub (the overview): where a tenant stands, and the one next thing to do. For an onboarding tenant that is "continue
 // onboarding" (or, when the compliance officer has attested, "approve go-live"); the contract is a lazy card because each read of a
 // tenant's pricing is audited; a DEK rotation says why. The tenant's slug comes from the route, not from the browser address.
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";

@@ -12,9 +12,10 @@ import {
   StatusPill,
   TextAreaField,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { keyedByText } from "../../shell/keyed-items";
 import { useSession } from "../../shell/session";
 import * as W from "./break-glass-wording";
 import { useOnlineStatus } from "./offline-banner";
@@ -242,11 +243,13 @@ function DetailBody({
         <p className="wx-break-glass-detail">{W.READS_NONE}</p>
       ) : (
         <ul className="wx-break-glass-reads" aria-label={W.READS_HEADING}>
-          {detail.reads.map((r, i) => (
-            <li key={`${r.readAt}-${i}`}>
-              {W.readLine(W.READ_KIND_LABELS[r.readKind], r.itemCount)} · {formatTime(r.readAt)}
-            </li>
-          ))}
+          {keyedByText(detail.reads, (r) => `${r.readAt}|${r.readKind}|${r.itemCount}`).map(
+            ({ key, item: r }) => (
+              <li key={key}>
+                {W.readLine(W.READ_KIND_LABELS[r.readKind], r.itemCount)} · {formatTime(r.readAt)}
+              </li>
+            ),
+          )}
         </ul>
       )}
       {detail.status === "reviewed" ? (

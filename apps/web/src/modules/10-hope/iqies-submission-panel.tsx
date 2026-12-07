@@ -2,8 +2,8 @@
 // it (status badge -> batch page) or "Not yet packaged" (-> worklist, where the package is generated).
 // A failed lookup renders nothing: this is a convenience link, never a reason to break the record.
 import { StatusPill, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { readSucceeded, withRequestTimeout } from "./hope-api";
 import { SUBMISSION_TONE, stateLabel } from "./hope-status";
@@ -15,7 +15,9 @@ interface BatchRef {
 
 export function IqiesSubmissionPanel({
   assessmentId,
-}: { assessmentId: string }): JSX.Element | null {
+}: {
+  assessmentId: string;
+}): JSX.Element | null {
   const client = useApiClient();
   // undefined = loading or failed (render nothing); null = no batch yet.
   const [latest, setLatest] = useState<BatchRef | null | undefined>(undefined);
@@ -47,8 +49,8 @@ export function IqiesSubmissionPanel({
 
   if (latest === undefined) return null;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names an info row.
     <div
-      // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names an info row.
       role="group"
       aria-label="iQIES submission"
       style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}

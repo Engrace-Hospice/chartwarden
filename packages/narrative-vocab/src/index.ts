@@ -9,32 +9,31 @@ import { VOCABULARY } from "./vocabulary";
 
 export { DRAFT_VOCAB_CODES } from "./draft-entries";
 export { IDG_DECISION_KIND_LABELS } from "./idg-follow-up-entries";
-
+export {
+  NARRATIVE_VOCAB_RELEASES,
+  type NarrativeVocabRelease,
+  UnregisteredNarrativeVocabRelease,
+  activeNarrativeVocabRelease,
+  narrativeVocabReleaseById,
+} from "./releases";
+export {
+  MAX_TEXT_SLOT_LENGTH,
+  type SelectionIssue,
+  type SelectionIssueCode,
+  type SelectionTreeInput,
+  entrySlots,
+  validateSelectionTree,
+} from "./slots";
 export type { SlotSpec, VocabBodySystem, VocabCategory, VocabEntry } from "./types";
 export {
   CORPUS_CLINICAL_REVIEW,
+  type ClinicalReviewStatus,
+  type CorpusReviewState,
   FALL_FOLLOWUP_CODE,
   VOCABULARY,
   VOCAB_VERSION,
   effectiveReviewStatus,
-  type ClinicalReviewStatus,
-  type CorpusReviewState,
 } from "./vocabulary";
-export {
-  MAX_TEXT_SLOT_LENGTH,
-  entrySlots,
-  validateSelectionTree,
-  type SelectionIssue,
-  type SelectionIssueCode,
-  type SelectionTreeInput,
-} from "./slots";
-export {
-  NARRATIVE_VOCAB_RELEASES,
-  UnregisteredNarrativeVocabRelease,
-  activeNarrativeVocabRelease,
-  narrativeVocabReleaseById,
-  type NarrativeVocabRelease,
-} from "./releases";
 
 /** Code → entry index for O(1) resolution at assembly time (built once, frozen). */
 export const VOCAB_BY_CODE: ReadonlyMap<string, VocabEntry> = new Map(

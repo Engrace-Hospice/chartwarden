@@ -18,8 +18,8 @@ import {
   TextField,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import type {
   AddendumItem,
   AddendumVersion,

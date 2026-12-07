@@ -100,6 +100,35 @@ export const PATIENT_IDENTIFIER_RULES: {
 /** The CMS MBI alphabet (§2.2): digits + A–Z minus the visually-ambiguous S/L/O/I/B/Z. */
 export const MBI_ALLOWED_LETTERS = "ACDEFGHJKMNPQRTUVWXY";
 
+// ── §3.7 write-audit denylist (CW-AC-06) ────────────────────────────────────────────────────────
+
+/**
+ * The `patient` columns the write-audit trigger (`audit_phi_write_patient()`, migration 1592) replaces with the change
+ * marker in both images: the legal name and every demographic that identifies a person. The audit row records THAT the
+ * patient changed (and, on an update, which of these moved: `context.changed_scrubbed_columns`), never the value.
+ * `scripts/check-audit-denylist-sync.ts` holds this list equal to the trigger's column array, and requires every entry
+ * to be on the audit read API's field denylist too (rows written before 1592 still hold the raw values at rest).
+ * Only `patient` is listed: the child tables keep their own scrub lists in their migrations.
+ */
+export const M5_AUDIT_DENYLIST = {
+  patient: [
+    "legal_first_name",
+    "legal_middle_name",
+    "legal_last_name",
+    "legal_name_suffix",
+    "mrn",
+    "dob",
+    "sex_assigned_at_birth",
+    "gender_identity_code",
+    "sexual_orientation_code",
+    "pronouns_code",
+    "marital_status_code",
+    "race_codes",
+    "ethnicity_codes",
+    "deceased_date",
+  ],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+
 // ── §4.6 outbox event names (the `m5.*` namespace the dispatcher validates) ─────────────────────
 
 /** The 16 §4.6 patient outbox topics, in the `m5.patient.*` subscriber-facing form. */
@@ -176,10 +205,40 @@ export interface PatientIdentity {
 }
 
 /**
+ * What `PatientReader.existenceById` answers for a patient row of the organization: two booleans and
+ * nothing that identifies the patient (minimum necessary: a consumer that only needs to know the
+ * patient is there never loads a name, a date of birth or an identifier).
+ *
+ * The answer is about the row of the id asked, never its merge survivor: `merged` says the id was
+ * retired by a merge (the survivor is the live chart), `destroyed` says M5's eraser ran on it under a
+ * destruction certificate (`patient.destroyed_at`; the row stays as a tombstone for referential
+ * integrity, and its `status` is not a marker: an erased patient reads `discharged`, `deceased` or
+ * `merged` like any other).
+ */
+export interface PatientExistence {
+  readonly merged: boolean;
+  readonly destroyed: boolean;
+}
+
+/**
+ * A patient row that is there and has not been erased: what a consumer that only needs "is there such a patient?" asks of
+ * `PatientReader.existenceById`. A merged-away id still counts (its survivor is the live chart, as `findById` always resolved it; this read
+ * does not follow the redirect, so a survivor that was erased later is not seen here); a consumer that must refuse a retired id (a record
+ * filed under it would be invisible to reads keyed on the survivor) reads `merged` itself.
+ */
+export function isLivePatient(found: PatientExistence | null): boolean {
+  return found !== null && !found.destroyed;
+}
+
+/**
  * The §4.8 PatientReader seam — the typed read interface M29's T-29.05 patient-match cascade
  * consumes. Merge-redirect is resolved TRANSPARENTLY by the seam (a merged patient resolves to its
  * survivor, ≤ 3 hops); `PatientIdentity.mergedIntoId` is exposed only for chain traversal. Per-call
  * p95 ≤ 200ms SLO (D11). M5 registers the real impl over the M1 deny-stub at boot (M5-T08).
+ *
+ * `existenceById` is the id-only read for a consumer that needs to know whether a patient is there
+ * (and not erased) before it writes a record that names the id. It is an org-scoped read behind RLS:
+ * another tenant's patient and an absent id both answer `null`. It does not follow a merge redirect.
  */
 export interface PatientReader {
   findByMrn(input: { organizationId: string; mrn: string }): Promise<PatientIdentity | null>;
@@ -207,6 +266,7 @@ export interface PatientReader {
     dateOfBirth: string;
   }): Promise<readonly PatientIdentity[]>;
   findById(input: { organizationId: string; id: string }): Promise<PatientIdentity | null>;
+  existenceById(input: { organizationId: string; id: string }): Promise<PatientExistence | null>;
 }
 
 export interface PatientHopeAdmissionPrefillFacts {

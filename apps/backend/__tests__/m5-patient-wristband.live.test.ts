@@ -29,6 +29,7 @@ import {
 import { type DbClient, createDbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { OFFLINE_WRISTBAND_MAX_AGE_MS } from "@chartwarden/types";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -36,8 +37,15 @@ import { buildServer } from "../src/bootstrap/index";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { createDbIdempotencyStore } from "../src/bootstrap/plugins/idempotency-store-db";
 import { recordDeathFromDischarge } from "../src/modules/05-patient/deceased-db";
-import { createDrizzlePatientEraseStore } from "../src/modules/05-patient/erasers/patient-eraser";
-import { M5_OUTBOX_EVENTS } from "../src/modules/05-patient/index";
+import {
+  createDrizzlePatientEraseStore,
+  erasePatientClinicalRecord,
+} from "../src/modules/05-patient/erasers/patient-eraser";
+import {
+  M5_OUTBOX_EVENTS,
+  createDrizzlePatientReaderStore,
+  createPatientReader,
+} from "../src/modules/05-patient/index";
 import { mergePatients } from "../src/modules/05-patient/merges-db";
 import { registerPatientWristbandRoutes } from "../src/modules/05-patient/routes/wristband-routes";
 import { buildPatientWristbandVerifier } from "../src/modules/05-patient/wristband-verifier";
@@ -588,5 +596,174 @@ describe.skipIf(!DB_URL)("GAP-020 patient wristband -- LIVE Postgres", () => {
     );
     expect(events.rowCount).toBe(1);
     expect(events.rows[0].resource_id).toBe(patientA);
+  });
+
+  // CW-AC-54 follow-up (#1205): M5's eraser keeps the `patient` row as a tombstone, so "the row is there" no longer means "there is a patient".
+  // `patient.destroyed_at` (migration 1586) is the marker the eraser sets, and `PatientReader.existenceById` reads it id-only. The real eraser
+  // runs as a real `chartwarden_destruction` login; the reader runs as the NOBYPASSRLS app role; the superuser only seeds and inspects.
+  describe("the destroyed marker and M5's id-only existence read", () => {
+    const DESTROYER_LOGIN = "m5_destroyer";
+    const DESTROYER_PASSWORD = "m5_destroyer_pw";
+    let destroyer: ReturnType<typeof createDbClient>;
+    const PG_CHECK_VIOLATION = "23514";
+    const GHOST = "44444444-4444-4444-8444-4444444444ff"; // a well-formed uuid that names no patient anywhere
+
+    beforeAll(async () => {
+      await admin.query(
+        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${DESTROYER_LOGIN}') THEN
+         CREATE ROLE ${DESTROYER_LOGIN} LOGIN PASSWORD '${DESTROYER_PASSWORD}'; END IF; END $$;`,
+      );
+      // Re-granted every run: the roles are dropped and recreated, which silently ends an earlier membership.
+      await admin.query(`GRANT chartwarden_destruction TO ${DESTROYER_LOGIN}`);
+      const url = new URL(DB_URL as string);
+      url.username = DESTROYER_LOGIN;
+      url.password = DESTROYER_PASSWORD;
+      destroyer = createDbClient({ connectionString: url.toString() });
+    });
+    afterAll(async () => {
+      await destroyer?.close();
+    });
+
+    const reader = () => createPatientReader(createDrizzlePatientReaderStore(handle.db));
+    const erase = (org: string, patientId: string) =>
+      erasePatientClinicalRecord(org, patientId, createDrizzlePatientEraseStore(destroyer.db));
+    const row = async (id: string) =>
+      (
+        await admin.query(
+          "SELECT status::text AS status, destroyed_at FROM patient WHERE id = $1",
+          [id],
+        )
+      ).rows[0] as { status: string; destroyed_at: Date | null };
+    /** An UPDATE of `patient.destroyed_at` as the NOBYPASSRLS app role, inside the organisation's own tenant context. */
+    const appSetsMarker = (org: string, id: string, value: Date | null) =>
+      withOrgContext(handle.db, { organizationId: org, userId: "" }, (tx) =>
+        (tx as unknown as DbClient)
+          .update(schema.patients)
+          .set({ destroyedAt: value })
+          .where(eq(schema.patients.id, id)),
+      );
+
+    it("sets destroyed_at when the eraser runs as the destruction login, keeps the first instant on a rerun, and audits the stamp", async () => {
+      expect((await row(patientA)).destroyed_at).toBeNull();
+      await erase(ORG_A, patientA);
+      const first = await row(patientA);
+      expect(first.destroyed_at).toBeInstanceOf(Date);
+      expect(first.status).toBe("discharged"); // the status flip is NOT the marker: an ordinary discharged patient reads the same
+      await erase(ORG_A, patientA);
+      expect((await row(patientA)).destroyed_at?.getTime()).toBe(first.destroyed_at?.getTime());
+      // the existing patient write-audit trigger snapshots the stamp (it is on the row's `after` image)
+      const audited = await admin.query(
+        `SELECT after->>'destroyed_at' AS destroyed_at FROM audit_event
+          WHERE organization_id=$1 AND event_type='patient.update' AND resource_id=$2
+          ORDER BY created_at DESC LIMIT 1`,
+        [ORG_A, patientA],
+      );
+      expect(audited.rows[0]?.destroyed_at).not.toBeNull();
+    });
+
+    it("existenceById as the app role: live, erased, erased while deceased, merged (not redirected), absent, the other tenant's, and an uppercase id", async () => {
+      const live = patientB;
+      const erased = await newPatient(ORG_A);
+      const deceased = await newPatient(ORG_A);
+      await admin.query(
+        "UPDATE patient SET status='deceased', deceased_date='2026-10-01' WHERE id=$1",
+        [deceased],
+      );
+      await erase(ORG_A, erased);
+      await erase(ORG_A, deceased);
+      expect((await row(deceased)).status).toBe("deceased"); // the tombstone keeps it: only the marker says erased
+      const retired = await newPatient(ORG_A);
+      await admin.query("UPDATE patient SET status='merged', merged_into_id=$2 WHERE id=$1", [
+        retired,
+        live,
+      ]);
+      const otherTenants = await newPatient(ORG_B);
+
+      const r = reader();
+      const exists = (org: string, id: string) => r.existenceById({ organizationId: org, id });
+      await expect(exists(ORG_A, live)).resolves.toEqual({ merged: false, destroyed: false });
+      await expect(exists(ORG_A, erased)).resolves.toEqual({ merged: false, destroyed: true });
+      await expect(exists(ORG_A, deceased)).resolves.toEqual({ merged: false, destroyed: true });
+      // the id asked, not its survivor: findById answers with the survivor, existenceById says merged
+      await expect(exists(ORG_A, retired)).resolves.toEqual({ merged: true, destroyed: false });
+      expect((await r.findById({ organizationId: ORG_A, id: retired }))?.id).toBe(live);
+      // an uppercase uuid (the route accepts one, Postgres returns lowercase) finds the same rows
+      await expect(exists(ORG_A, live.toUpperCase())).resolves.toEqual({
+        merged: false,
+        destroyed: false,
+      });
+      await expect(exists(ORG_A, erased.toUpperCase())).resolves.toEqual({
+        merged: false,
+        destroyed: true,
+      });
+      await expect(exists(ORG_A, retired.toUpperCase())).resolves.toEqual({
+        merged: true,
+        destroyed: false,
+      });
+      // absent and another tenant's patient answer alike, whichever way round
+      await expect(exists(ORG_A, GHOST)).resolves.toBeNull();
+      await expect(exists(ORG_A, otherTenants)).resolves.toBeNull();
+      await expect(exists(ORG_B, live)).resolves.toBeNull();
+      await expect(exists(ORG_B, otherTenants)).resolves.toEqual({
+        merged: false,
+        destroyed: false,
+      });
+    });
+
+    it("loads no identity: the read still works with the identifier table closed to the app role", async () => {
+      // `findById` reads `patient_identifier` (external MRNs, SSN last4); `existenceById` is two columns of `patient` and must not need it.
+      await admin.query("REVOKE SELECT ON patient_identifier FROM chartwarden_app");
+      try {
+        await expect(
+          reader().findById({ organizationId: ORG_A, id: patientB }),
+        ).rejects.toMatchObject(
+          { cause: { code: "42501" } }, // insufficient_privilege on patient_identifier
+        );
+        await expect(
+          reader().existenceById({ organizationId: ORG_A, id: patientB }),
+        ).resolves.toEqual({ merged: false, destroyed: false });
+      } finally {
+        await admin.query("GRANT SELECT ON patient_identifier TO chartwarden_app");
+      }
+    });
+
+    it("only the destruction role may set the marker, and nobody may change or clear it", async () => {
+      // a live patient: the app role (any role holding UPDATE on `patient`) cannot mark it destroyed
+      await expect(appSetsMarker(ORG_A, patientB, new Date())).rejects.toMatchObject({
+        cause: { code: PG_CHECK_VIOLATION },
+      });
+      expect((await row(patientB)).destroyed_at).toBeNull();
+      // the erased patient: neither the app role, the destruction login nor a superuser can clear or move it
+      await erase(ORG_A, patientA);
+      const stamp = (await row(patientA)).destroyed_at as Date;
+      await expect(appSetsMarker(ORG_A, patientA, null)).rejects.toMatchObject({
+        cause: { code: PG_CHECK_VIOLATION },
+      });
+      await expect(
+        appSetsMarker(ORG_A, patientA, new Date(stamp.getTime() + 1000)),
+      ).rejects.toMatchObject({
+        cause: { code: PG_CHECK_VIOLATION },
+      });
+      await expect(
+        withOrgContext(destroyer.db, { organizationId: ORG_A, userId: "" }, (tx) =>
+          (tx as unknown as DbClient)
+            .update(schema.patients)
+            .set({ destroyedAt: null })
+            .where(eq(schema.patients.id, patientA)),
+        ),
+      ).rejects.toMatchObject({ cause: { code: PG_CHECK_VIOLATION } });
+      await expect(
+        admin.query("UPDATE patient SET destroyed_at = NULL WHERE id = $1", [patientA]),
+      ).rejects.toMatchObject({ code: PG_CHECK_VIOLATION });
+      expect((await row(patientA)).destroyed_at?.getTime()).toBe(stamp.getTime());
+      // an ordinary update of the erased row, which leaves the marker as it is, is not a change to it
+      await withOrgContext(handle.db, { organizationId: ORG_A, userId: "" }, (tx) =>
+        (tx as unknown as DbClient)
+          .update(schema.patients)
+          .set({ updatedAt: new Date() })
+          .where(eq(schema.patients.id, patientA)),
+      );
+      expect((await row(patientA)).destroyed_at?.getTime()).toBe(stamp.getTime());
+    });
   });
 });

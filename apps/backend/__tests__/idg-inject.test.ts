@@ -158,6 +158,9 @@ function makeServer(
   for (const [name, predicate] of Object.entries(buildIdgAbacPredicates({ resolver: backend }))) {
     reg.register(name, predicate);
   }
+  // The patient IDG History read is gated by the shared per-chart scope (M7's `caseload_or_scope`, registered at boot,
+  // CW-AC-03); this server's caseload covers every patient, so the shared predicate admits every patient too.
+  reg.register("caseload_or_scope", () => true);
   registerAbacRegistry(reg);
 
   const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
@@ -858,211 +861,214 @@ describe("M14-idg-inject — F-028: the D13 step-up is server-verified, not clie
 });
 
 describe("M14-idg-inject — known limitation: server-generated sub-resource ids are not uuid-shaped", () => {
-  it("IdParamsSchema requires `format: 'uuid'`; the in-memory backend's `nextId()` mints " +
-    "`<prefix>-00000001`-style ids for attendance/agenda/decision/action-item/minutes/recurring-policy — " +
-    "so a fully-permissioned actor's follow-on PATCH/DELETE/POST 422s on the `id` param before the handler " +
-    "runs, even with a well-formed body. This asserts the REAL current behavior (not a fabricated pass); " +
-    "the production Drizzle backend mints real UUIDs so this does not reach prod. The POST calls that mint " +
-    "these ids (routes #2, and #10/#15/#18/#21 already proven 2xx above) genuinely succeed — only the " +
-    "follow-on id-keyed call fails.", async () => {
-    const { app } = makeServer([
-      {
-        id: MEETING_KL,
-        organizationId: ORG,
-        locationId: LOC,
-        status: "live",
-        scheduledStart: NOW,
-        scheduledEnd: NOW,
-        includedPatientIds: [PATIENT],
-      },
-    ]);
-
-    // route #2 (genuine 201) → route #3 (blocked, 422 on `id`).
-    const policy = await app.inject({
-      method: "POST",
-      url: "/api/v1/idg/recurring-policies",
-      headers: SUPER,
-      payload: { locationId: LOC, cadenceDays: 14 },
-    });
-    expect(policy.statusCode).toBe(201);
-    const policyId = policy.json().id as string;
-    const policyPatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/recurring-policies/${policyId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-1", "if-match": "0" },
-      payload: { locationId: LOC, cadenceDays: 7 },
-    });
-    expect(policyPatch.statusCode).toBe(422);
-    expect(policyPatch.json().error.details[0].field).toBe("id");
-
-    // quorum attendance (unblocks the decisions route below).
-    const rn = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
-      headers: SUPER,
-      payload: { membershipId: RN_MSHIP, discipline: "rn_case_manager" },
-    });
-    const attendanceId = rn.json().id as string;
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
-      headers: SUPER,
-      payload: { membershipId: MSW_MSHIP, discipline: "msw" },
-    });
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
-      headers: SUPER,
-      payload: { membershipId: CHAP_MSHIP, discipline: "chaplain" },
-    });
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
-      headers: SUPER,
-      payload: { membershipId: PHYS_MSHIP, discipline: "hospice_physician" },
-    });
-
-    // route #11 / #12 — blocked, 422 on `id`.
-    const attPatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/attendance/${attendanceId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-2", "if-match": "0" },
-      payload: { status: "tardy" },
-    });
-    expect(attPatch.statusCode).toBe(422);
-    const attDelete = await app.inject({
-      method: "DELETE",
-      url: `/api/v1/idg/attendance/${attendanceId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-3", "if-match": "0" },
-    });
-    expect(attDelete.statusCode).toBe(422);
-
-    // route #15 (genuine 201) → route #16 / #17 (blocked, 422 on `id`).
-    const agenda = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/agenda`,
-      headers: SUPER,
-      payload: { kind: "patient_review", patientId: PATIENT },
-    });
-    const agendaId = agenda.json().id as string;
-    const agendaPatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/agenda/${agendaId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-4", "if-match": "0" },
-      payload: { noteText: "revised" },
-    });
-    expect(agendaPatch.statusCode).toBe(422);
-    const agendaDelete = await app.inject({
-      method: "DELETE",
-      url: `/api/v1/idg/agenda/${agendaId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-5", "if-match": "0" },
-    });
-    expect(agendaDelete.statusCode).toBe(422);
-
-    // route #18 (genuine 201) → route #19 / #20 (blocked, 422 on `id`).
-    const decision = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/decisions`,
-      headers: SUPER,
-      payload: {
-        patientId: PATIENT,
-        payload: {
-          kind: "referral",
-          referralKind: "social_services",
-          referralTargetMdmId: null,
-          rationaleText: "IDG requested a social-services referral.",
+  it(
+    "IdParamsSchema requires `format: 'uuid'`; the in-memory backend's `nextId()` mints " +
+      "`<prefix>-00000001`-style ids for attendance/agenda/decision/action-item/minutes/recurring-policy — " +
+      "so a fully-permissioned actor's follow-on PATCH/DELETE/POST 422s on the `id` param before the handler " +
+      "runs, even with a well-formed body. This asserts the REAL current behavior (not a fabricated pass); " +
+      "the production Drizzle backend mints real UUIDs so this does not reach prod. The POST calls that mint " +
+      "these ids (routes #2, and #10/#15/#18/#21 already proven 2xx above) genuinely succeed — only the " +
+      "follow-on id-keyed call fails.",
+    async () => {
+      const { app } = makeServer([
+        {
+          id: MEETING_KL,
+          organizationId: ORG,
+          locationId: LOC,
+          status: "live",
+          scheduledStart: NOW,
+          scheduledEnd: NOW,
+          includedPatientIds: [PATIENT],
         },
-      },
-    });
-    const decisionId = decision.json().id as string;
-    const decisionPatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/decisions/${decisionId}`,
-      headers: { ...SUPER, "if-match": "0", "idempotency-key": "idem-dp" },
-      payload: { payload: { kind: "team_note", noteText: "Updated team note." } },
-    });
-    expect(decisionPatch.statusCode).toBe(422);
-    // Since 5c07d4ad7 the child-scope guard (which validates `:id`) runs BEFORE the If-Match precondition on every
-    // id-keyed route, so with this non-uuid id an absent/malformed If-Match is the same 422 on `id`; the 428/400
-    // preconditions are proven on uuid-keyed routes (idg-discipline-notes.test.ts).
-    const noIfMatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/decisions/${decisionId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-6" },
-      payload: { payload: { kind: "team_note", noteText: "Updated team note." } },
-    });
-    expect(noIfMatch.statusCode).toBe(422);
-    const badIfMatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/decisions/${decisionId}`,
-      headers: { ...SUPER, "if-match": "abc", "idempotency-key": "idem-bad" },
-      payload: { payload: { kind: "team_note", noteText: "Updated team note." } },
-    });
-    expect(badIfMatch.statusCode).toBe(422);
-    const decisionSupersede = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/decisions/${decisionId}/supersede`,
-      headers: SUPER,
-      payload: {},
-    });
-    expect(decisionSupersede.statusCode).toBe(422);
+      ]);
 
-    // route #21 (genuine 201) → route #22 / #23 (blocked, 422 on `id`).
-    const actionItem = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/action-items`,
-      headers: SUPER,
-      payload: {
-        patientId: PATIENT,
-        assignedToMembershipId: RN_MSHIP,
-        dueDate: "2026-07-01T00:00:00.000Z",
-      },
-    });
-    const actionItemId = actionItem.json().id as string;
-    const actionItemPatch = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/idg/action-items/${actionItemId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-7", "if-match": "0" },
-      payload: { status: "in_progress" },
-    });
-    expect(actionItemPatch.statusCode).toBe(422);
-    const actionItemDelete = await app.inject({
-      method: "DELETE",
-      url: `/api/v1/idg/action-items/${actionItemId}`,
-      headers: { ...SUPER, "idempotency-key": "idem-8", "if-match": "0" },
-    });
-    expect(actionItemDelete.statusCode).toBe(422);
+      // route #2 (genuine 201) → route #3 (blocked, 422 on `id`).
+      const policy = await app.inject({
+        method: "POST",
+        url: "/api/v1/idg/recurring-policies",
+        headers: SUPER,
+        payload: { locationId: LOC, cadenceDays: 14 },
+      });
+      expect(policy.statusCode).toBe(201);
+      const policyId = policy.json().id as string;
+      const policyPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/recurring-policies/${policyId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-1", "if-match": "0" },
+        payload: { locationId: LOC, cadenceDays: 7 },
+      });
+      expect(policyPatch.statusCode).toBe(422);
+      expect(policyPatch.json().error.details[0].field).toBe("id");
 
-    // adjourn to finalize the minutes, then route #26 (blocked, 422 on `id`).
-    const adjourn = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/adjourn`,
-      headers: SUPER_FRESH,
-      payload: {},
-    });
-    expect(adjourn.statusCode).toBe(200);
-    const minutes = await app.inject({
-      method: "GET",
-      url: `/api/v1/idg/meetings/${MEETING_KL}/minutes`,
-      headers: SUPER,
-    });
-    expect(minutes.json().status).toBe("final");
-    const minutesId = minutes.json().id as string;
-    const amendment = await app.inject({
-      method: "POST",
-      url: `/api/v1/idg/minutes/${minutesId}/amendments`,
-      headers: SUPER,
-      payload: { amendmentReason: "correction needed" },
-    });
-    expect(amendment.statusCode).toBe(422);
-    expect(amendment.json().error.details[0].field).toBe("id");
+      // quorum attendance (unblocks the decisions route below).
+      const rn = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
+        headers: SUPER,
+        payload: { membershipId: RN_MSHIP, discipline: "rn_case_manager" },
+      });
+      const attendanceId = rn.json().id as string;
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
+        headers: SUPER,
+        payload: { membershipId: MSW_MSHIP, discipline: "msw" },
+      });
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
+        headers: SUPER,
+        payload: { membershipId: CHAP_MSHIP, discipline: "chaplain" },
+      });
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/attendance`,
+        headers: SUPER,
+        payload: { membershipId: PHYS_MSHIP, discipline: "hospice_physician" },
+      });
 
-    await app.close();
-  });
+      // route #11 / #12 — blocked, 422 on `id`.
+      const attPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/attendance/${attendanceId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-2", "if-match": "0" },
+        payload: { status: "tardy" },
+      });
+      expect(attPatch.statusCode).toBe(422);
+      const attDelete = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/idg/attendance/${attendanceId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-3", "if-match": "0" },
+      });
+      expect(attDelete.statusCode).toBe(422);
+
+      // route #15 (genuine 201) → route #16 / #17 (blocked, 422 on `id`).
+      const agenda = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/agenda`,
+        headers: SUPER,
+        payload: { kind: "patient_review", patientId: PATIENT },
+      });
+      const agendaId = agenda.json().id as string;
+      const agendaPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/agenda/${agendaId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-4", "if-match": "0" },
+        payload: { noteText: "revised" },
+      });
+      expect(agendaPatch.statusCode).toBe(422);
+      const agendaDelete = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/idg/agenda/${agendaId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-5", "if-match": "0" },
+      });
+      expect(agendaDelete.statusCode).toBe(422);
+
+      // route #18 (genuine 201) → route #19 / #20 (blocked, 422 on `id`).
+      const decision = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/decisions`,
+        headers: SUPER,
+        payload: {
+          patientId: PATIENT,
+          payload: {
+            kind: "referral",
+            referralKind: "social_services",
+            referralTargetMdmId: null,
+            rationaleText: "IDG requested a social-services referral.",
+          },
+        },
+      });
+      const decisionId = decision.json().id as string;
+      const decisionPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/decisions/${decisionId}`,
+        headers: { ...SUPER, "if-match": "0", "idempotency-key": "idem-dp" },
+        payload: { payload: { kind: "team_note", noteText: "Updated team note." } },
+      });
+      expect(decisionPatch.statusCode).toBe(422);
+      // Since 5c07d4ad7 the child-scope guard (which validates `:id`) runs BEFORE the If-Match precondition on every
+      // id-keyed route, so with this non-uuid id an absent/malformed If-Match is the same 422 on `id`; the 428/400
+      // preconditions are proven on uuid-keyed routes (idg-discipline-notes.test.ts).
+      const noIfMatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/decisions/${decisionId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-6" },
+        payload: { payload: { kind: "team_note", noteText: "Updated team note." } },
+      });
+      expect(noIfMatch.statusCode).toBe(422);
+      const badIfMatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/decisions/${decisionId}`,
+        headers: { ...SUPER, "if-match": "abc", "idempotency-key": "idem-bad" },
+        payload: { payload: { kind: "team_note", noteText: "Updated team note." } },
+      });
+      expect(badIfMatch.statusCode).toBe(422);
+      const decisionSupersede = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/decisions/${decisionId}/supersede`,
+        headers: SUPER,
+        payload: {},
+      });
+      expect(decisionSupersede.statusCode).toBe(422);
+
+      // route #21 (genuine 201) → route #22 / #23 (blocked, 422 on `id`).
+      const actionItem = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/action-items`,
+        headers: SUPER,
+        payload: {
+          patientId: PATIENT,
+          assignedToMembershipId: RN_MSHIP,
+          dueDate: "2026-07-01T00:00:00.000Z",
+        },
+      });
+      const actionItemId = actionItem.json().id as string;
+      const actionItemPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/idg/action-items/${actionItemId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-7", "if-match": "0" },
+        payload: { status: "in_progress" },
+      });
+      expect(actionItemPatch.statusCode).toBe(422);
+      const actionItemDelete = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/idg/action-items/${actionItemId}`,
+        headers: { ...SUPER, "idempotency-key": "idem-8", "if-match": "0" },
+      });
+      expect(actionItemDelete.statusCode).toBe(422);
+
+      // adjourn to finalize the minutes, then route #26 (blocked, 422 on `id`).
+      const adjourn = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/adjourn`,
+        headers: SUPER_FRESH,
+        payload: {},
+      });
+      expect(adjourn.statusCode).toBe(200);
+      const minutes = await app.inject({
+        method: "GET",
+        url: `/api/v1/idg/meetings/${MEETING_KL}/minutes`,
+        headers: SUPER,
+      });
+      expect(minutes.json().status).toBe("final");
+      const minutesId = minutes.json().id as string;
+      const amendment = await app.inject({
+        method: "POST",
+        url: `/api/v1/idg/minutes/${minutesId}/amendments`,
+        headers: SUPER,
+        payload: { amendmentReason: "correction needed" },
+      });
+      expect(amendment.statusCode).toBe(422);
+      expect(amendment.json().error.details[0].field).toBe("id");
+
+      await app.close();
+    },
+  );
 });
 
 describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from-roles, flagged coordinator attestation", () => {
-  const LIVE = (): IdgMeetingSeed[] => [
+  const live = (): IdgMeetingSeed[] => [
     {
       id: MEETING_LIVE,
       organizationId: ORG,
@@ -1086,7 +1092,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
     });
 
   it("a non-coordinator may check in ONLY themself, as a discipline their own roles confer", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const h = attendeeHeaders(ATT_RN, "rn");
     const ok = await post(app, h, { membershipId: ATT_RN, discipline: "rn_case_manager" });
     expect(ok.statusCode).toBe(201);
@@ -1101,7 +1107,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
 
   it("refuses a non-coordinator recording someone else (403 ATTENDANCE_SELF_ONLY), before any role lookup", async () => {
     const lookups: string[][] = [];
-    const { app } = makeServer(LIVE(), {
+    const { app } = makeServer(live(), {
       membershipRoles: {
         async roleKeysForMemberships(_o, ids) {
           lookups.push([...ids]);
@@ -1120,7 +1126,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("refuses a discipline the caller's roles do not confer (422 DISCIPLINE_NOT_HELD) and an unknown one (422 UNKNOWN_DISCIPLINE)", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const h = attendeeHeaders(ATT_RN, "rn");
     const notHeld = await post(app, h, { membershipId: ATT_RN, discipline: "chaplain" });
     expect(notHeld.statusCode).toBe(422);
@@ -1132,7 +1138,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("a non-coordinator cannot attest (403 ATTESTATION_REQUIRES_COORDINATOR)", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const res = await post(app, attendeeHeaders(ATT_RN, "rn"), {
       membershipId: ATT_RN,
       discipline: "chaplain",
@@ -1144,7 +1150,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("a coordinator records another member as a HELD discipline (validated), and refuses an unheld one without attestation", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const ok = await post(app, SUPER, { membershipId: MSW_MSHIP, discipline: "msw" });
     expect(ok.statusCode).toBe(201);
     expect(ok.json().disciplineAttested).toBe(false);
@@ -1156,7 +1162,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("a coordinator's explicit attestation of an unheld discipline is stored FLAGGED; a member unknown to the org is refused", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const attested = await post(app, SUPER, {
       membershipId: MSW_MSHIP,
       discipline: "chaplain",
@@ -1181,7 +1187,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("fails CLOSED (503) when another member's roles cannot be resolved — no port bound, or the port throws", async () => {
-    const throwing = makeServer(LIVE(), {
+    const throwing = makeServer(live(), {
       membershipRoles: {
         async roleKeysForMemberships() {
           throw new Error("m3 down");
@@ -1195,7 +1201,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("an admin attends as `administrator`, which never satisfies quorum", async () => {
-    const { app, backend } = makeServer(LIVE());
+    const { app, backend } = makeServer(live());
     const res = await post(app, attendeeHeaders(ATT_ADMIN, "org_admin"), {
       membershipId: ATT_ADMIN,
       discipline: "administrator",
@@ -1208,7 +1214,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("GET attendance-eligibility: a caller sees their own held disciplines; naming another member needs a coordinator", async () => {
-    const { app } = makeServer(LIVE());
+    const { app } = makeServer(live());
     const url = `/api/v1/idg/meetings/${MEETING_LIVE}/attendance-eligibility`;
     const own = await app.inject({
       method: "GET",
@@ -1245,7 +1251,7 @@ describe("M14-idg-inject — attendance trust (0286): self-only, discipline-from
   });
 
   it("grandfathered rows (no recorder, not attested) still count toward quorum exactly as before", async () => {
-    const { app, backend } = makeServer(LIVE());
+    const { app, backend } = makeServer(live());
     // The service-level write (what pre-0286 callers and seeds did) carries no recorder and no attestation flag.
     const legacy = await backend.recordAttendance(ORG, "coord_1", MEETING_LIVE, {
       membershipId: RN_MSHIP,

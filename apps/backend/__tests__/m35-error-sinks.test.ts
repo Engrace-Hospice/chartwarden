@@ -12,9 +12,9 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "@typescript/typescript6";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import pino from "pino";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { buildLoggerOptions } from "../src/bootstrap/plugins/logger";
 import { runM35Fanout } from "../src/modules/35-subscription/billing-runtime/jobs";

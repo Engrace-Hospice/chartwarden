@@ -1,5 +1,6 @@
-import { StatusPill, TableScroll, useApiClient, useRequestGuard } from "@chartwarden/ui";
 import type { operations } from "@chartwarden/ui";
+import { StatusPill, TableScroll, useApiClient, useRequestGuard } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.7 evaluation runs (`/admin/ai-platform/evaluations`,
 // `ai.capability.read`). D10's evidence ledger: which run backs which lifecycle gate.
 //
@@ -17,7 +18,6 @@ import type { operations } from "@chartwarden/ui";
 // starting one, so a "Trigger run" button here would be a lie about what the platform does. The
 // sample-level table has no route at all.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { evalTone } from "./status";
 import { EmptyListState, ErrorState, LoadingState, PageHead, cap, formatDate } from "./ui";

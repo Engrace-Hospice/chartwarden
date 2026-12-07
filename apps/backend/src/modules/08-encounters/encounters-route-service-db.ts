@@ -105,8 +105,8 @@ import { assertMayAmendSectionsOf } from "./drafting/amendment-author";
 import { cosignerForAmendment } from "./drafting/amendment-cosigner";
 import { createAmendmentFlow } from "./drafting/amendment-flow";
 import { defaultDraftPorts } from "./drafting/default-ports";
-import { assertResolved, confirmedSectionIds } from "./drafting/note-draft";
 import type { NoteDraft } from "./drafting/note-draft";
+import { assertResolved, confirmedSectionIds } from "./drafting/note-draft";
 import { createNoteDraftFlow } from "./drafting/note-draft-flow";
 import { readPinnedNote } from "./drafting/pinned-note";
 import { isVisitNoteDraftEnabled } from "./drafting/policy-service";
@@ -161,7 +161,6 @@ import {
   isStaleEdit,
   nextNarrativeEdit,
 } from "./routes/narrative-edit";
-import { toVitalsView } from "./routes/service";
 import type {
   CarePlanLinkView,
   EncounterAbacFacts,
@@ -170,7 +169,12 @@ import type {
   EncounterView,
   SelectionSectionInput,
 } from "./routes/service";
-import { assembleSelections, assertSelectionsValid, buildTemplateMenu } from "./routes/service";
+import {
+  assembleSelections,
+  assertSelectionsValid,
+  buildTemplateMenu,
+  toVitalsView,
+} from "./routes/service";
 import {
   getCarePlanReader,
   getCareTeamProvider,

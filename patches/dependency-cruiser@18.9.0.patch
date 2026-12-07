@@ -1,0 +1,11 @@
+diff --git a/src/utl/typescript-facade.mjs b/src/utl/typescript-facade.mjs
+index 845ef05e449054da3d1f5d6f352d8981329e3ab0..94a6e6b93d14fe192fd0fe6faf9a5c96a9abbb98 100644
+--- a/src/utl/typescript-facade.mjs
++++ b/src/utl/typescript-facade.mjs
+@@ -234,5 +234,5 @@ async function getFacade(pTypeScript) {
+  * @type {ITypeScriptFacade|false}
+  */
+ export default await getFacade(
+-	await tryImport("typescript", meta.supportedTranspilers.typescript),
++	await tryImport("@typescript/typescript6", meta.supportedTranspilers.typescript),
+ );

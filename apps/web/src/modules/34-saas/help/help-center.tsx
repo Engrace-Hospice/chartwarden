@@ -7,8 +7,8 @@ import {
   useApiClient,
   useOpsWrite,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../../../shell/session";
 import { FailureNotice } from "../wizard/failure-notice";
@@ -76,7 +76,10 @@ function Failure({ message }: { message: string | null }): JSX.Element | null {
 function RequestForm({
   onSaved,
   topic,
-}: { onSaved: () => Promise<void>; topic?: string }): JSX.Element {
+}: {
+  onSaved: () => Promise<void>;
+  topic?: string;
+}): JSX.Element {
   const client = useApiClient();
   const write = useOpsWrite(HELP_COPY);
   const [message, setMessage] = useState("");
@@ -126,7 +129,10 @@ function RequestForm({
 function CurrentRequest({
   request,
   reload,
-}: { request: HelpRequest; reload: () => Promise<void> }): JSX.Element {
+}: {
+  request: HelpRequest;
+  reload: () => Promise<void>;
+}): JSX.Element {
   const client = useApiClient();
   const session = useSession();
   const approve = useOpsWrite(HELP_COPY);
@@ -205,14 +211,17 @@ function CurrentRequest({
 export function HelpCenter({
   topic,
   compact = false,
-}: { topic?: string; compact?: boolean }): JSX.Element {
+}: {
+  topic?: string;
+  compact?: boolean;
+}): JSX.Element {
   const [search] = useSearchParams();
   const requestedTopic = topic ?? search.get("topic") ?? undefined;
   const { page, loading, error, reload } = useHelpRequests();
   const history = useMemo(() => page?.items ?? [], [page]);
   if (loading && !page) return <LoadingSpinner />;
   return (
-    <div className="wx-form-stack" aria-label="Help and support">
+    <section className="wx-form-stack" aria-label="Help and support">
       {!compact ? <h1>Help and support</h1> : null}
       <Failure message={error} />
       {page?.current ? (
@@ -233,7 +242,7 @@ export function HelpCenter({
           </ul>
         </section>
       ) : null}
-    </div>
+    </section>
   );
 }
 

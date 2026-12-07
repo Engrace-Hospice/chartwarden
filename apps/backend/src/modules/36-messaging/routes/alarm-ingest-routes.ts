@@ -56,7 +56,7 @@ export function registerAlarmIngestRoutes(app: FastifyInstance, deps: AlarmInges
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
 
   /** Off => the uniform 404, before the step-up is asked for. */
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOn: PreHandler = async (request) => {
     if (!(await service.isEnabled(staffOf(request).organizationId)))
       throw new NotFoundError("alarm source");
   };
@@ -79,7 +79,7 @@ export function registerAlarmIngestRoutes(app: FastifyInstance, deps: AlarmInges
   app.post(
     "/api/v1/messaging/alarm-sources",
     {
-      preHandler: [MANAGE, FLAG_ON, MANAGE_STEP_UP],
+      preHandler: [MANAGE, flagOn, MANAGE_STEP_UP],
       schema: { response: { 201: AlarmSourceCredentialResponseSchema } },
     },
     async (request, reply) => {
@@ -93,7 +93,7 @@ export function registerAlarmIngestRoutes(app: FastifyInstance, deps: AlarmInges
   app.post(
     "/api/v1/messaging/alarm-sources/:id/rotate-secret",
     {
-      preHandler: [requireUuidParams("id"), MANAGE, FLAG_ON, MANAGE_STEP_UP],
+      preHandler: [requireUuidParams("id"), MANAGE, flagOn, MANAGE_STEP_UP],
       schema: { response: { 200: AlarmSourceCredentialResponseSchema } },
     },
     async (request, reply) => {

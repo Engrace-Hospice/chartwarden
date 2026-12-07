@@ -14,8 +14,8 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
@@ -258,7 +258,7 @@ export function CommercialEnrollments(): JSX.Element {
         <CommercialTabs />
 
         <EntityGate state={entities} hasEntity={entityId !== ""} onRetry={retryEntities}>
-          <div className="wx-stat-grid" aria-label="Enrollment summary">
+          <section className="wx-stat-grid" aria-label="Enrollment summary">
             <KpiCard
               icon="clipboard-list"
               label="Enrollments"
@@ -271,7 +271,7 @@ export function CommercialEnrollments(): JSX.Element {
               value={ready ? items.filter(inEffect).length : "—"}
               detail="Enrolled and in effect today"
             />
-          </div>
+          </section>
 
           <div className="wx-filter-panel">
             <EntityPicker state={entities} value={entityId} onChange={changeEntity} />

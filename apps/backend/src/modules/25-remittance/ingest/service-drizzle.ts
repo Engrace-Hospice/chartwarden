@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 // implementation of {@link M25IngestService} (see ./service.ts for the full design rationale).
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
+import type { ParsedClaim835, ParsedRemittanceAdvice } from "@chartwarden/x12-835-client";
 import {
   parseX12EnvelopeHeader,
   parseX12TransactionSetControlNumbers,
 } from "@chartwarden/x12-835-client";
-import type { ParsedClaim835, ParsedRemittanceAdvice } from "@chartwarden/x12-835-client";
 import { isValidNpi } from "@chartwarden/x12-837-client";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
+import type { DenialCategory } from "../domain";
 import {
   autoMatch,
   classifyPostingOutcome,
@@ -17,7 +18,6 @@ import {
   explicitIdentityAgrees,
   routeAdjustment,
 } from "../domain";
-import type { DenialCategory } from "../domain";
 import { decimalDollarsToCents } from "../domain/era-match-review";
 import type { WriteOutboxPort } from "../routes/write-service";
 import { adviceEnvelopeIdentityColumns } from "./advice-envelope-identity";

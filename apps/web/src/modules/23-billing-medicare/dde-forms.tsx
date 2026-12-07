@@ -2,8 +2,8 @@
 // "record what came back". Real <form> elements (Enter submits, fields are named), controlled by drafts the rail
 // holds so a step-up round trip can restore them. Notes are capped and MBI-shaped text is refused client-side too.
 import { Button, SelectField, TextAreaField, TextField } from "@chartwarden/ui";
-import { type FormEvent, useState } from "react";
 import type { JSX } from "react";
+import { type FormEvent, useState } from "react";
 import {
   type DdeItem,
   NOTES_MAX,

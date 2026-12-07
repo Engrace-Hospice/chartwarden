@@ -1,6 +1,5 @@
 import type { RichBody } from "@chartwarden/types";
-import { sanitizeRichBody } from "@chartwarden/types";
-import { STRUCTURAL_CORPUS, XSS_CORPUS } from "@chartwarden/types";
+import { STRUCTURAL_CORPUS, XSS_CORPUS, sanitizeRichBody } from "@chartwarden/types";
 import { type ApiClient, ApiClientProvider } from "@chartwarden/ui";
 // M36 WP 2.1 - the safe renderer under the XSS corpus (jsdom). Every payload is rendered as message text, a code
 // block, a link target, a mention label and an attachment filename; none may produce an executable DOM: no script,

@@ -5,11 +5,13 @@ import {
   LoadingSpinner,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   type StatusTone,
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/14-idg — the patient chart's IDG tab (2026-09-25 redesign, mockup "IDG").
 // Spec: docs/modules/CHARTWARDEN_MODULE_14_IDG — the per-patient slice of the interdisciplinary group.
 // KPI cards, the patient's IDG team (M5 care-team assignments), the upcoming meeting, the meetings this
@@ -20,7 +22,6 @@ import {
 // attendance, video links and a standing agenda are not modeled, so they are not drawn. The server owns
 // every state (ADR-0030, no frontend authz).
 import { useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { isCareTeamRole } from "../../shell/care-team-roles";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
@@ -480,7 +481,7 @@ export function PatientIdgHistory(): JSX.Element {
               </div>
             </div>
 
-            <div className="wx-stat-grid" aria-label="IDG summary">
+            <StatGrid label="IDG summary">
               <StatCard
                 icon="users"
                 color={t.primary}
@@ -512,7 +513,7 @@ export function PatientIdgHistory(): JSX.Element {
                   plan ? `${kpis.signed} signed · ${kpis.drafts} in draft` : "No plan of care yet"
                 }
               />
-            </div>
+            </StatGrid>
 
             {error ? (
               <div className="wx-list-state">

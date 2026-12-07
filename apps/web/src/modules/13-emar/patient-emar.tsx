@@ -13,6 +13,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/13-emar — patient eMAR (M13 §4.1/§6.1 #1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Patient Workspace + MAR Grid".
 // Matched to the P1 Pencil frame (chartwarden-P1-clinical.pen `ANbhv`): a Patient Workspace (banner + module
@@ -45,7 +46,6 @@ import {
 // is labelled with its lifecycle status so the clinician can see what they are giving against; the
 // SERVER's §2.9 D6 gate is the enforcement. See ADMINISTRABLE_ORDER_STATUSES in emar-api.ts.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import { type AdministerIntent, AdministerModal } from "./administer-modal";

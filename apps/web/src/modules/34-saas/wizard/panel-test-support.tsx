@@ -17,17 +17,16 @@ import {
   type TenantWizardView,
 } from "./panel-props";
 
-export * from "./panel-fixtures";
-
 // The stub API client is @chartwarden/ui's (every wizard suite shares it): dispatches on method + typed path, records every call.
 export {
+  type StubClient,
   idempotencyKeyOf,
   ifMatchOf,
   ok,
   refused,
   stubClient,
-  type StubClient,
 } from "@chartwarden/ui/testing";
+export * from "./panel-fixtures";
 
 export const BILLING_KEYS = [
   "billing.clearinghouse.read",

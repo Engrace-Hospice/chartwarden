@@ -39,14 +39,14 @@ import { registerM23PublishedSeams } from "../src/modules/23-billing-medicare/co
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
 import { buildDrizzleAuditRequestService } from "../src/modules/25-remittance/routes/audit-request-service";
-import { buildDrizzleBeneficiaryAppealService } from "../src/modules/25-remittance/routes/beneficiary-appeal-service";
 import { registerBeneficiaryAppealRoutes } from "../src/modules/25-remittance/routes/beneficiary-appeal.routes";
-import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
+import { buildDrizzleBeneficiaryAppealService } from "../src/modules/25-remittance/routes/beneficiary-appeal-service";
 import { registerCaseViewRoutes } from "../src/modules/25-remittance/routes/case-view.routes";
+import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
 import { buildSeamLinkedDocumentPort } from "../src/modules/25-remittance/routes/linked-document";
-import { buildDrizzleRepresentativeService } from "../src/modules/25-remittance/routes/representative-service";
 import { registerRepresentativeRoutes } from "../src/modules/25-remittance/routes/representative.routes";
+import { buildDrizzleRepresentativeService } from "../src/modules/25-remittance/routes/representative-service";
 import { type M7Fixture, ORG, ORG_B, daysAgo, daysAhead, setupM7Fixture } from "./_m25-m7-fixture";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,10 +84,10 @@ describe.skipIf(!DB_URL)(
         providerZones,
         sources: buildSeamAppealSourcePorts(),
       });
-    const A = () => fx.actor();
-    const R = () => ({ ...fx.actor(), userId: userR, membershipId: memberR });
-    const S = () => ({ ...fx.actor(), userId: userS, membershipId: memberS });
-    const B = () => fx.actor(ORG_B);
+    const actorA = () => fx.actor();
+    const actorR = () => ({ ...fx.actor(), userId: userR, membershipId: memberR });
+    const s = () => ({ ...fx.actor(), userId: userS, membershipId: memberS });
+    const actorB = () => fx.actor(ORG_B);
     const apptRow = async (id: string) =>
       (await fx.admin.query("SELECT * FROM representative_appointment WHERE id=$1", [id])).rows[0];
     const count = async (table: string) =>
@@ -134,7 +134,7 @@ describe.skipIf(!DB_URL)(
     async function formVersion(
       elements: string[] = ["Fixture element one", "Fixture element two"],
     ) {
-      const f = await rep().createFormVersion(A(), {
+      const f = await rep().createFormVersion(actorA(), {
         label: `Fixture form ${randomUUID().slice(0, 6)}`,
         formIdentifier: "as entered",
         editionText: "as entered",
@@ -155,7 +155,7 @@ describe.skipIf(!DB_URL)(
     });
     /** A draft recorded by `actor` (default the billing user) from claim1, with its document and every element confirmed. */
     async function readyDraft(
-      actor: ReturnType<typeof A> = A(),
+      actor: ReturnType<typeof actorA> = actorA(),
       over: Record<string, unknown> = {},
     ): Promise<string> {
       const fv = await formVersion();
@@ -251,7 +251,7 @@ describe.skipIf(!DB_URL)(
       registerCaseViewRoutes(app, { caseViewService: buildDrizzleCaseViewService(fx.handle.db) });
       return app;
     }
-    const WRITE = (version?: number) => ({
+    const write = (version?: number) => ({
       "idempotency-key": randomUUID(),
       ...(version === undefined ? {} : { "if-match": String(version) }),
     });
@@ -413,16 +413,20 @@ describe.skipIf(!DB_URL)(
 
     // ── form versions: nothing seeded ────────────────────────────────────────────────────────────────────
     it("seeds no form version; a version needs a source note, is frozen once written and retires; a draft cannot use a retired version", async () => {
-      expect((await rep().listFormVersions(B())).items).toEqual([]);
+      expect((await rep().listFormVersions(actorB())).items).toEqual([]);
       expect(
         (
           await fx.refused(
-            rep().createFormVersion(A(), { label: "L", sourceNote: " ", requiredElements: [] }),
+            rep().createFormVersion(actorA(), {
+              label: "L",
+              sourceNote: " ",
+              requiredElements: [],
+            }),
           )
         )?.code,
       ).toBe("FORM_SOURCE_NOTE_REQUIRED");
       const fvId = await formVersion();
-      const listed = (await rep().listFormVersions(A())).items.find((f) => f.id === fvId);
+      const listed = (await rep().listFormVersions(actorA())).items.find((f) => f.id === fvId);
       expect(listed).toMatchObject({
         sourceNote: "fixture source",
         requiredElements: ["Fixture element one", "Fixture element two"],
@@ -439,14 +443,14 @@ describe.skipIf(!DB_URL)(
         ),
       );
       expect(msg).toMatch(/M25_REP_FORM_FROZEN/);
-      const retired = await rep().retireFormVersion(A(), fvId, listed?.version as number);
+      const retired = await rep().retireFormVersion(actorA(), fvId, listed?.version as number);
       expect(retired.version).toBe(2);
       expect(
-        (await fx.refused(rep().createDraft(A(), fx.claim1, draftBody(fvId) as never)))?.code,
+        (await fx.refused(rep().createDraft(actorA(), fx.claim1, draftBody(fvId) as never)))?.code,
       ).toBe("FORM_VERSION_UNAVAILABLE");
       // another tenant's version is invisible
       expect(
-        (await fx.refused(rep().createDraft(A(), fx.claim1, draftBody(randomUUID()) as never)))
+        (await fx.refused(rep().createDraft(actorA(), fx.claim1, draftBody(randomUUID()) as never)))
           ?.code,
       ).toBe("FORM_VERSION_UNAVAILABLE");
     });
@@ -454,7 +458,7 @@ describe.skipIf(!DB_URL)(
     // ── an appointment: recorded from a claim ───────────────────────────────────────────────────────────
     it("records a draft from a claim: patient and provider entity come from the claim; free text rejects a Medicare number; the instrument rules hold", async () => {
       const fv = await formVersion();
-      const created = await rep().createDraft(A(), fx.claim1, draftBody(fv) as never);
+      const created = await rep().createDraft(actorA(), fx.claim1, draftBody(fv) as never);
       const row = await apptRow(created.id);
       expect(row).toMatchObject({
         patient_id: patient1,
@@ -475,7 +479,7 @@ describe.skipIf(!DB_URL)(
       ]) {
         const refusal = await fx.refused(
           rep().createDraft(
-            A(),
+            actorA(),
             fx.claim1,
             draftBody(fv, {
               validThroughOn: daysAhead(30),
@@ -490,7 +494,7 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             rep().createDraft(
-              A(),
+              actorA(),
               fx.claim1,
               draftBody(fv, { representativeKind: "hospice_staff" }) as never,
             ),
@@ -498,7 +502,7 @@ describe.skipIf(!DB_URL)(
         )?.code,
       ).toBe("APPOINTMENT_KIND_INVALID");
       // another written instrument needs its note and carries no element list
-      const other = await rep().createDraft(A(), fx.claim1, {
+      const other = await rep().createDraft(actorA(), fx.claim1, {
         instrumentKind: "other_written_instrument",
         instrumentNote: "signed letter",
         representativeName: "Fixture Person",
@@ -507,7 +511,7 @@ describe.skipIf(!DB_URL)(
       expect((await apptRow(other.id)).elements_confirmed).toEqual([]);
       // a validity end needs its source note; never computed
       const withEnd = await rep().createDraft(
-        A(),
+        actorA(),
         fx.claim1,
         draftBody(fv, {
           validThroughOn: daysAhead(100),
@@ -519,14 +523,14 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             rep().createDraft(
-              A(),
+              actorA(),
               fx.claim1,
               draftBody(fv, { validThroughOn: daysAhead(100) }) as never,
             ),
           )
         )?.code,
       ).toBe("APPOINTMENT_VALIDITY_PAIR_REQUIRED");
-      const noEnd = await rep().getAppointment(A(), created.id);
+      const noEnd = await rep().getAppointment(actorA(), created.id);
       expect(noEnd).toMatchObject({ validThroughOn: null, status: "draft", patientId: patient1 });
     });
 
@@ -543,10 +547,10 @@ describe.skipIf(!DB_URL)(
       ).toBe(404);
       expect((await fx.refused(ben().listForClaim(outOfScope, fx.claim1)))?.statusCode).toBe(404);
       const id = await readyDraft();
-      expect(await rep().getAppointment(B(), id)).toBeNull();
-      expect((await fx.refused(rep().listForClaim(B(), fx.claim1)))?.statusCode).toBe(404);
+      expect(await rep().getAppointment(actorB(), id)).toBeNull();
+      expect((await fx.refused(rep().listForClaim(actorB(), fx.claim1)))?.statusCode).toBe(404);
       expect(
-        (await fx.refused(rep().revoke(B(), id, { revokedOn: daysAgo(0), note: "n" }, 1)))
+        (await fx.refused(rep().revoke(actorB(), id, { revokedOn: daysAgo(0), note: "n" }, 1)))
           ?.statusCode,
       ).toBe(404);
       const rows = await fx.asApp(
@@ -559,7 +563,7 @@ describe.skipIf(!DB_URL)(
     // ── documents: the M22 active-version check ─────────────────────────────────────────────────────────
     it("validates the signed document against M22 before linking and persists the validated version id", async () => {
       const fv = await formVersion();
-      const created = await rep().createDraft(A(), fx.claim1, draftBody(fv) as never);
+      const created = await rep().createDraft(actorA(), fx.claim1, draftBody(fv) as never);
       let v = created.version;
       const good = await seedDoc(patient1);
       const other = await seedDoc(patient1b);
@@ -569,7 +573,7 @@ describe.skipIf(!DB_URL)(
       const refuse = (d: { documentId: string; versionId: string }) =>
         fx.refused(
           rep().attachDocument(
-            A(),
+            actorA(),
             created.id,
             { documentId: d.documentId, documentVersionId: d.versionId },
             v,
@@ -584,7 +588,7 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             rep().attachDocument(
-              A(),
+              actorA(),
               created.id,
               { documentId: randomUUID(), documentVersionId: randomUUID() },
               v,
@@ -604,7 +608,7 @@ describe.skipIf(!DB_URL)(
       expect((await apptRow(created.id)).document_id).toBeNull();
       v = (
         await rep().attachDocument(
-          A(),
+          actorA(),
           created.id,
           { documentId: good.documentId, documentVersionId: good.versionId },
           v,
@@ -617,14 +621,14 @@ describe.skipIf(!DB_URL)(
       // a version superseded after attaching blocks activation until a person re-attaches the current one
       v = (
         await rep().confirmElements(
-          A(),
+          actorA(),
           created.id,
           ["Fixture element one", "Fixture element two"],
           v,
         )
       ).version;
       await addVersion(good.documentId, "2");
-      expect((await fx.refused(rep().activate(R(), created.id, v)))?.code).toBe(
+      expect((await fx.refused(rep().activate(actorR(), created.id, v)))?.code).toBe(
         "DOCUMENT_VERSION_UNAVAILABLE",
       );
     });
@@ -632,39 +636,39 @@ describe.skipIf(!DB_URL)(
     // ── activation: a second person, atomically ─────────────────────────────────────────────────────────
     it("refuses activation without a document, with a missing element, and by the recorder (service and database); no row changes on refusal", async () => {
       const fv = await formVersion();
-      const created = await rep().createDraft(A(), fx.claim1, draftBody(fv) as never);
-      expect((await fx.refused(rep().activate(R(), created.id, created.version)))?.code).toBe(
+      const created = await rep().createDraft(actorA(), fx.claim1, draftBody(fv) as never);
+      expect((await fx.refused(rep().activate(actorR(), created.id, created.version)))?.code).toBe(
         "APPOINTMENT_NO_DOCUMENT",
       );
       const doc = await seedDoc(patient1);
       let v = (
         await rep().attachDocument(
-          A(),
+          actorA(),
           created.id,
           { documentId: doc.documentId, documentVersionId: doc.versionId },
           created.version,
         )
       ).version;
-      expect((await fx.refused(rep().activate(R(), created.id, v)))?.code).toBe(
+      expect((await fx.refused(rep().activate(actorR(), created.id, v)))?.code).toBe(
         "APPOINTMENT_ELEMENTS_INCOMPLETE",
       );
-      v = (await rep().confirmElements(A(), created.id, ["Fixture element one"], v)).version;
-      expect((await fx.refused(rep().activate(R(), created.id, v)))?.code).toBe(
+      v = (await rep().confirmElements(actorA(), created.id, ["Fixture element one"], v)).version;
+      expect((await fx.refused(rep().activate(actorR(), created.id, v)))?.code).toBe(
         "APPOINTMENT_ELEMENTS_INCOMPLETE",
       );
       v = (
         await rep().confirmElements(
-          A(),
+          actorA(),
           created.id,
           ["Fixture element one", "Fixture element two"],
           v,
         )
       ).version;
       expect(
-        (await fx.refused(rep().confirmElements(A(), created.id, ["nonsense"], v)))?.code,
+        (await fx.refused(rep().confirmElements(actorA(), created.id, ["nonsense"], v)))?.code,
       ).toBe("ELEMENT_UNKNOWN");
       // the recorder cannot activate it
-      expect((await fx.refused(rep().activate(A(), created.id, v)))?.code).toBe(
+      expect((await fx.refused(rep().activate(actorA(), created.id, v)))?.code).toBe(
         "APPOINTMENT_ACTIVATOR_IS_RECORDER",
       );
       // nor can SQL: the trigger decides it atomically on the UPDATE, whatever the application checked
@@ -680,7 +684,7 @@ describe.skipIf(!DB_URL)(
         );
       expect(await sqlActivate(fx.memberA)).toMatch(/M25_REP_VERIFIER/);
       expect(await sqlActivate(randomUUID())).toMatch(/not an active member of this organization/);
-      const bare = await rep().createDraft(A(), fx.claim1, draftBody(fv) as never);
+      const bare = await rep().createDraft(actorA(), fx.claim1, draftBody(fv) as never);
       expect(await sqlActivate(memberR, bare.id)).toMatch(/M25_REP_NO_DOCUMENT/);
       expect((await apptRow(created.id)).state).toBe("draft");
       // the same PERSON under another membership row is not a second person (compare users, not membership ids)
@@ -690,7 +694,7 @@ describe.skipIf(!DB_URL)(
           [userR, ORG],
         )
       ).rows[0].id as string;
-      const bySamePerson = await readyDraft(R());
+      const bySamePerson = await readyDraft(actorR());
       await fx.admin.query(
         "UPDATE representative_appointment SET recorded_by_membership_id=$2 WHERE id=$1",
         [bySamePerson, oldSeat],
@@ -701,7 +705,7 @@ describe.skipIf(!DB_URL)(
       ).rows[0].id as string;
       expect(await sqlActivate(revokedVerifier)).toMatch(/not an active member/);
       // a second person activates
-      const ok = await rep().activate(R(), created.id, v);
+      const ok = await rep().activate(actorR(), created.id, v);
       expect(ok.version).toBe(v + 1);
       expect(await apptRow(created.id)).toMatchObject({
         state: "active",
@@ -728,7 +732,7 @@ describe.skipIf(!DB_URL)(
       );
       const v = await ver(id);
       const results = await Promise.allSettled([
-        rep().activate(R(), id, v),
+        rep().activate(actorR(), id, v),
         fx.asApp((tx) =>
           tx.execute(
             sql.raw(
@@ -796,7 +800,7 @@ describe.skipIf(!DB_URL)(
       expect((await apptRow(id)).state).toBe("draft");
       // the honest path still works: the stamp moves only through an edit
       const v = await ver(id);
-      await rep().activate(S(), id, v);
+      await rep().activate(s(), id, v);
       expect((await apptRow(id)).state).toBe("active");
     });
 
@@ -836,16 +840,21 @@ describe.skipIf(!DB_URL)(
 
     it("the activator must not be the last editor of the evidence: B edits, attaches and ticks, then B cannot activate but C can", async () => {
       const fv = await formVersion();
-      const created = await rep().createDraft(A(), fx.claim1, draftBody(fv) as never);
+      const created = await rep().createDraft(actorA(), fx.claim1, draftBody(fv) as never);
       expect((await apptRow(created.id)).last_edited_by_membership_id).toBe(fx.memberA);
       let v = (
-        await rep().updateDraft(R(), created.id, { relationshipLabel: "niece" }, created.version)
+        await rep().updateDraft(
+          actorR(),
+          created.id,
+          { relationshipLabel: "niece" },
+          created.version,
+        )
       ).version;
       expect((await apptRow(created.id)).last_edited_by_membership_id).toBe(memberR);
       const doc = await seedDoc(patient1);
       v = (
         await rep().attachDocument(
-          S(),
+          s(),
           created.id,
           { documentId: doc.documentId, documentVersionId: doc.versionId },
           v,
@@ -854,7 +863,7 @@ describe.skipIf(!DB_URL)(
       expect((await apptRow(created.id)).last_edited_by_membership_id).toBe(memberS);
       v = (
         await rep().confirmElements(
-          R(),
+          actorR(),
           created.id,
           ["Fixture element one", "Fixture element two"],
           v,
@@ -862,7 +871,7 @@ describe.skipIf(!DB_URL)(
       ).version;
       expect((await apptRow(created.id)).last_edited_by_membership_id).toBe(memberR);
       // B (R) ticked last, so B may not activate: service and database
-      expect((await fx.refused(rep().activate(R(), created.id, v)))?.code).toBe(
+      expect((await fx.refused(rep().activate(actorR(), created.id, v)))?.code).toBe(
         "APPOINTMENT_ACTIVATOR_IS_EDITOR",
       );
       const msg = await fx.dbMessage(
@@ -902,18 +911,18 @@ describe.skipIf(!DB_URL)(
         [created.id, memberR],
       );
       // C (S) neither recorded nor last edited it
-      const ok = await rep().activate(S(), created.id, v);
+      const ok = await rep().activate(s(), created.id, v);
       expect(ok.validityEndPassed).toBe(false);
       expect((await apptRow(created.id)).state).toBe("active");
     });
 
     it("freezes an active appointment except for revocation, which the recorder may do; a revoked one never changes", async () => {
       const id = await readyDraft();
-      await rep().activate(R(), id, await ver(id));
+      await rep().activate(actorR(), id, await ver(id));
       expect(
         (
           await fx.refused(
-            rep().updateDraft(A(), id, { representativeName: "Changed" }, await ver(id)),
+            rep().updateDraft(actorA(), id, { representativeName: "Changed" }, await ver(id)),
           )
         )?.code,
       ).toBe("APPOINTMENT_NOT_DRAFT");
@@ -930,20 +939,20 @@ describe.skipIf(!DB_URL)(
       expect(
         (
           await fx.refused(
-            rep().revoke(A(), id, { revokedOn: daysAgo(0), note: MBI }, await ver(id)),
+            rep().revoke(actorA(), id, { revokedOn: daysAgo(0), note: MBI }, await ver(id)),
           )
         )?.code,
       ).toBe("APPOINTMENT_MBI_IN_FREE_TEXT");
       expect(
         (
           await fx.refused(
-            rep().revoke(A(), id, { revokedOn: daysAhead(2), note: "n" }, await ver(id)),
+            rep().revoke(actorA(), id, { revokedOn: daysAhead(2), note: "n" }, await ver(id)),
           )
         )?.code,
       ).toBe("APPOINTMENT_REVOKED_ON_INVALID");
       // the recorder (not the activator) revokes: revocation is never blocked by a second person
       await rep().revoke(
-        A(),
+        actorA(),
         id,
         { revokedOn: daysAgo(0), note: "revocation letter received" },
         await ver(id),
@@ -955,7 +964,7 @@ describe.skipIf(!DB_URL)(
       expect(
         (
           await fx.refused(
-            rep().revoke(A(), id, { revokedOn: daysAgo(0), note: "again" }, await ver(id)),
+            rep().revoke(actorA(), id, { revokedOn: daysAgo(0), note: "again" }, await ver(id)),
           )
         )?.code,
       ).toBe("APPOINTMENT_NOT_REVOCABLE");
@@ -970,7 +979,7 @@ describe.skipIf(!DB_URL)(
       // a draft can be discarded by revoking it
       const draft = await readyDraft();
       await rep().revoke(
-        A(),
+        actorA(),
         draft,
         { revokedOn: daysAgo(0), note: "entered in error" },
         await ver(draft),
@@ -979,13 +988,13 @@ describe.skipIf(!DB_URL)(
     });
 
     it("derives a passed typed validity end as a flag and never changes the stored state; an absent end stays absent", async () => {
-      const id = await readyDraft(A(), {
+      const id = await readyDraft(actorA(), {
         validThroughOn: daysAgo(10),
         validitySourceNote: "signed form, section 3",
       });
-      const activated = await rep().activate(R(), id, await ver(id));
+      const activated = await rep().activate(actorR(), id, await ver(id));
       expect(activated.validityEndPassed).toBe(true); // a warning, not a block
-      const view = await rep().getAppointment(A(), id);
+      const view = await rep().getAppointment(actorA(), id);
       expect(view).toMatchObject({
         state: "active",
         status: "validity_end_passed_as_recorded",
@@ -993,8 +1002,8 @@ describe.skipIf(!DB_URL)(
       });
       expect((await apptRow(id)).state).toBe("active");
       const none = await readyDraft();
-      await rep().activate(R(), none, await ver(none));
-      expect(await rep().getAppointment(A(), none)).toMatchObject({
+      await rep().activate(actorR(), none, await ver(none));
+      expect(await rep().getAppointment(actorA(), none)).toMatchObject({
         status: "active",
         validThroughOn: null,
       });
@@ -1002,14 +1011,14 @@ describe.skipIf(!DB_URL)(
 
     // ── the routes: permission, idempotency, If-Match, step-up, read audit ──────────────────────────────
     it("gates the routes on their keys; activation needs the verify key AND a step-up, and the recorder is refused with a typed 409", async () => {
-      const id = await readyDraft(R());
+      const id = await readyDraft(actorR());
       const v = await ver(id);
       // the verify key alone, no step-up
       const noStepUp = makeApp(["representative.read", "representative.verify"]);
       const a = await noStepUp.inject({
         method: "POST",
         url: `/api/v1/representative-appointments/${id}/activate`,
-        headers: WRITE(v),
+        headers: write(v),
       });
       expect(a.statusCode).toBe(403);
       expect((a.json() as { error: { code: string } }).error.code).toBe("STEP_UP_REQUIRED");
@@ -1021,7 +1030,7 @@ describe.skipIf(!DB_URL)(
           await manageOnly.inject({
             method: "POST",
             url: `/api/v1/representative-appointments/${id}/activate`,
-            headers: WRITE(v),
+            headers: write(v),
           })
         ).statusCode,
       ).toBe(403);
@@ -1030,7 +1039,7 @@ describe.skipIf(!DB_URL)(
           await manageOnly.inject({
             method: "POST",
             url: `/api/v1/representative-appointments/${id}/revoke`,
-            headers: WRITE(v),
+            headers: write(v),
             payload: { revokedOn: daysAgo(0), note: "n" },
           })
         ).statusCode,
@@ -1047,24 +1056,24 @@ describe.skipIf(!DB_URL)(
       const stale = await verify.inject({
         method: "POST",
         url: `/api/v1/representative-appointments/${id}/activate`,
-        headers: WRITE(v + 5),
+        headers: write(v + 5),
       });
       expect(stale.statusCode).toBe(409);
       expect((stale.json() as { error: { code: string } }).error.code).toBe("STALE_VERSION");
       const ok = await verify.inject({
         method: "POST",
         url: `/api/v1/representative-appointments/${id}/activate`,
-        headers: WRITE(v),
+        headers: write(v),
       });
       expect(ok.statusCode).toBe(200);
       await verify.close();
       // the recorder through the route
-      const mine = await readyDraft(A());
+      const mine = await readyDraft(actorA());
       const self = makeApp(["representative.verify"], { stepUp: true });
       const refused = await self.inject({
         method: "POST",
         url: `/api/v1/representative-appointments/${mine}/activate`,
-        headers: WRITE(await ver(mine)),
+        headers: write(await ver(mine)),
       });
       expect(refused.statusCode).toBe(409);
       expect((refused.json() as { error: { code: string } }).error.code).toBe(
@@ -1075,8 +1084,8 @@ describe.skipIf(!DB_URL)(
 
     it("emits a read-audit event with a resource id on every PHI read and writes none for the config list", async () => {
       const fv = await formVersion();
-      const created = await rep().createDraft(A(), fx.claim1, draftBody(fv) as never);
-      const appeal = await ben().create(A(), fx.claim1, intake() as never);
+      const created = await rep().createDraft(actorA(), fx.claim1, draftBody(fv) as never);
+      const appeal = await ben().create(actorA(), fx.claim1, intake() as never);
       await fx.admin.query(
         "DELETE FROM audit_event WHERE organization_id=$1 AND event_type IN ('claim_representative_appointments.viewed','representative_appointment.viewed','claim_beneficiary_appeals.viewed','beneficiary_appeal.viewed','claim_case_view.viewed')",
         [ORG],
@@ -1117,8 +1126,9 @@ describe.skipIf(!DB_URL)(
 
     it("an auditor-style read-only principal (none of the new keys) cannot read any of it", async () => {
       const app = makeApp(["audit.read", "appeal.read"]);
-      const id = (await rep().createDraft(A(), fx.claim1, draftBody(await formVersion()) as never))
-        .id;
+      const id = (
+        await rep().createDraft(actorA(), fx.claim1, draftBody(await formVersion()) as never)
+      ).id;
       for (const url of [
         `/api/v1/claims/${fx.claim1}/representative-appointments`,
         `/api/v1/representative-appointments/${id}`,
@@ -1167,19 +1177,19 @@ describe.skipIf(!DB_URL)(
         )
       ).rows[0];
       const id = await readyDraft();
-      await rep().activate(R(), id, await ver(id));
+      await rep().activate(actorR(), id, await ver(id));
       const ba = await ben().create(
-        A(),
+        actorA(),
         fx.claim1,
         intake({ filerKind: "representative", representativeAppointmentId: id }) as never,
       );
-      await ben().move(A(), ba.id, "support", {}, ba.version);
+      await ben().move(actorA(), ba.id, "support", {}, ba.version);
       await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "beneficiary_appeal", id: ba.id },
         { label: "Reply", dueOn: daysAhead(20), sourceNote: "notice p.1" },
       );
-      await rep().revoke(A(), id, { revokedOn: daysAgo(0), note: "withdrawn" }, await ver(id));
+      await rep().revoke(actorA(), id, { revokedOn: daysAgo(0), note: "withdrawn" }, await ver(id));
       expect(await snapshot()).toEqual(before);
       expect(
         (
@@ -1198,7 +1208,7 @@ describe.skipIf(!DB_URL)(
         pe: fx.pe1,
         tier: "redetermination",
       });
-      const created = await ben().create(A(), fx.claim1, intake() as never);
+      const created = await ben().create(actorA(), fx.claim1, intake() as never);
       expect(
         await fx.admin.query("SELECT * FROM beneficiary_appeal WHERE id=$1", [created.id]),
       ).toMatchObject({
@@ -1225,32 +1235,35 @@ describe.skipIf(!DB_URL)(
           .state,
       ).toBe("draft");
       // the record has no deadline column of its own and shows the prompt
-      const view = await ben().get(A(), created.id);
+      const view = await ben().get(actorA(), created.id);
       expect(view?.deadlines).toEqual([]);
       // validation
       expect(
         (
           await fx.refused(
-            ben().create(A(), fx.claim1, intake({ sourceNote: `heard ${MBI}` }) as never),
+            ben().create(actorA(), fx.claim1, intake({ sourceNote: `heard ${MBI}` }) as never),
           )
         )?.code,
       ).toBe("BENEFICIARY_MBI_IN_FREE_TEXT");
       expect(
         (
           await fx.refused(
-            ben().create(A(), fx.claim1, intake({ tierLabel: "first_level" }) as never),
+            ben().create(actorA(), fx.claim1, intake({ tierLabel: "first_level" }) as never),
           )
         )?.code,
       ).toBe("BENEFICIARY_TIER_INVALID");
       expect(
-        (await fx.refused(ben().create(A(), fx.claim1, intake({ filedOn: daysAhead(3) }) as never)))
-          ?.code,
+        (
+          await fx.refused(
+            ben().create(actorA(), fx.claim1, intake({ filedOn: daysAhead(3) }) as never),
+          )
+        )?.code,
       ).toBe("BENEFICIARY_DATE_IN_FUTURE");
       expect(
         (
           await fx.refused(
             ben().create(
-              A(),
+              actorA(),
               fx.claim1,
               intake({ representativeAppointmentId: randomUUID() }) as never,
             ),
@@ -1258,10 +1271,13 @@ describe.skipIf(!DB_URL)(
         )?.code,
       ).toBe("BENEFICIARY_APPOINTMENT_NEEDS_REPRESENTATIVE_FILER");
       // cross-tenant: org B cannot see or edit it
-      expect(await ben().get(B(), created.id)).toBeNull();
+      expect(await ben().get(actorB(), created.id)).toBeNull();
       expect(
-        (await fx.refused(ben().update(B(), created.id, { tierLabel: "alj" }, created.version)))
-          ?.statusCode,
+        (
+          await fx.refused(
+            ben().update(actorB(), created.id, { tierLabel: "alj" }, created.version),
+          )
+        )?.statusCode,
       ).toBe(404);
     });
 
@@ -1270,7 +1286,7 @@ describe.skipIf(!DB_URL)(
       const denialOther = await fx.mkDenial(fx.claim1b, fx.pe1);
       const apptOtherPatient = await (async () => {
         const created = await rep().createDraft(
-          A(),
+          actorA(),
           fx.claim1b,
           draftBody(await formVersion()) as never,
         );
@@ -1282,7 +1298,7 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             ben().create(
-              A(),
+              actorA(),
               fx.claim1,
               intake({
                 filerKind: "representative",
@@ -1292,11 +1308,11 @@ describe.skipIf(!DB_URL)(
           )
         )?.code,
       ).toBe("APPOINTMENT_NOT_ACTIVE");
-      await rep().activate(R(), apptSame, await ver(apptSame));
+      await rep().activate(actorR(), apptSame, await ver(apptSame));
       expect(
         (
           await fx.refused(
-            ben().create(A(), fx.claim1, intake({ denialCaseId: denialOther }) as never),
+            ben().create(actorA(), fx.claim1, intake({ denialCaseId: denialOther }) as never),
           )
         )?.statusCode,
       ).toBe(404);
@@ -1304,7 +1320,7 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             ben().create(
-              A(),
+              actorA(),
               fx.claim1,
               intake({
                 filerKind: "representative",
@@ -1315,7 +1331,7 @@ describe.skipIf(!DB_URL)(
         )?.code,
       ).toBe("APPOINTMENT_PATIENT_MISMATCH");
       const ok = await ben().create(
-        A(),
+        actorA(),
         fx.claim1,
         intake({
           filerKind: "representative",
@@ -1323,7 +1339,7 @@ describe.skipIf(!DB_URL)(
           representativeAppointmentId: apptSame,
         }) as never,
       );
-      expect(await ben().get(A(), ok.id)).toMatchObject({
+      expect(await ben().get(actorA(), ok.id)).toMatchObject({
         denialCaseId: denialSame,
         representativeAppointmentId: apptSame,
       });
@@ -1339,7 +1355,7 @@ describe.skipIf(!DB_URL)(
       );
       expect(msg).toMatch(/M25_BENEFICIARY_APPEAL_DENIAL/);
       const draftAppt = (
-        await rep().createDraft(A(), fx.claim1, draftBody(await formVersion()) as never)
+        await rep().createDraft(actorA(), fx.claim1, draftBody(await formVersion()) as never)
       ).id;
       const stateMsg = await fx.dbMessage(
         fx.asApp((tx) =>
@@ -1359,17 +1375,18 @@ describe.skipIf(!DB_URL)(
     });
 
     it("walks the states, freezes a closed record, and a decided record needs an outcome label", async () => {
-      const created = await ben().create(A(), fx.claim1, intake() as never);
+      const created = await ben().create(actorA(), fx.claim1, intake() as never);
       let v = created.version;
-      expect((await fx.refused(ben().move(A(), created.id, "decide", {}, v)))?.code).toBe(
+      expect((await fx.refused(ben().move(actorA(), created.id, "decide", {}, v)))?.code).toBe(
         "BENEFICIARY_OUTCOME_REQUIRED",
       );
       expect(
-        (await fx.refused(ben().move(A(), created.id, "decide", { outcomeLabel: "other" }, v)))
+        (await fx.refused(ben().move(actorA(), created.id, "decide", { outcomeLabel: "other" }, v)))
           ?.code,
       ).toBe("BENEFICIARY_OUTCOME_NOTE_REQUIRED");
-      v = (await ben().move(A(), created.id, "support", {}, v)).version;
-      v = (await ben().move(A(), created.id, "decide", { outcomeLabel: "unfavorable" }, v)).version;
+      v = (await ben().move(actorA(), created.id, "support", {}, v)).version;
+      v = (await ben().move(actorA(), created.id, "decide", { outcomeLabel: "unfavorable" }, v))
+        .version;
       // an unfavorable label spawns nothing
       expect(
         (
@@ -1379,13 +1396,13 @@ describe.skipIf(!DB_URL)(
           )
         ).rows[0].n,
       ).toBe(0);
-      expect((await fx.refused(ben().move(A(), created.id, "support", {}, v)))?.code).toBe(
+      expect((await fx.refused(ben().move(actorA(), created.id, "support", {}, v)))?.code).toBe(
         "INVALID_STATE",
       );
-      v = (await ben().move(A(), created.id, "close", {}, v)).version;
-      expect((await fx.refused(ben().update(A(), created.id, { tierLabel: "alj" }, v)))?.code).toBe(
-        "BENEFICIARY_APPEAL_TERMINAL",
-      );
+      v = (await ben().move(actorA(), created.id, "close", {}, v)).version;
+      expect(
+        (await fx.refused(ben().update(actorA(), created.id, { tierLabel: "alj" }, v)))?.code,
+      ).toBe("BENEFICIARY_APPEAL_TERMINAL");
       const frozen = await fx.dbMessage(
         fx.asApp((tx) =>
           tx.execute(
@@ -1398,7 +1415,7 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             tier().createDeadline(
-              A(),
+              actorA(),
               { kind: "beneficiary_appeal", id: created.id },
               { label: "x", dueOn: daysAhead(5), sourceNote: "n" },
             ),
@@ -1408,11 +1425,11 @@ describe.skipIf(!DB_URL)(
     });
 
     it("validates beneficiary-appeal documents against the claim's patient and admission, persists the version id, and detaches", async () => {
-      const created = await ben().create(A(), fx.claim1, intake() as never);
+      const created = await ben().create(actorA(), fx.claim1, intake() as never);
       let v = created.version;
       const attach = (d: { documentId: string; versionId: string }) =>
         ben().attachDocument(
-          A(),
+          actorA(),
           created.id,
           { documentId: d.documentId, documentVersionId: d.versionId },
           v,
@@ -1438,24 +1455,24 @@ describe.skipIf(!DB_URL)(
         { document_id: sameAdmission.documentId, document_version_id: sameAdmission.versionId },
         { document_id: noAdmission.documentId, document_version_id: noAdmission.versionId },
       ]);
-      await ben().detachDocument(A(), created.id, noAdmission.documentId, v);
-      expect((await ben().get(A(), created.id))?.documents).toHaveLength(1);
+      await ben().detachDocument(actorA(), created.id, noAdmission.documentId, v);
+      expect((await ben().get(actorA(), created.id))?.documents).toHaveLength(1);
     });
 
     // ── recorded deadlines ──────────────────────────────────────────────────────────────────────────────
     it("a recorded deadline on a beneficiary appeal alerts once per boundary with an ids-only payload and never for a past date; the one-subject check holds", async () => {
       const created = await ben().create(
-        A(),
+        actorA(),
         fx.claim1,
         intake({ sourceNote: "private family detail" }) as never,
       );
       const subject = { kind: "beneficiary_appeal" as const, id: created.id };
-      const soon = await tier().createDeadline(A(), subject, {
+      const soon = await tier().createDeadline(actorA(), subject, {
         label: "Private label",
         dueOn: daysAhead(6),
         sourceNote: "notice p.2",
       });
-      const past = await tier().createDeadline(A(), subject, {
+      const past = await tier().createDeadline(actorA(), subject, {
         label: "Past",
         dueOn: daysAgo(0),
         sourceNote: "notice",
@@ -1476,11 +1493,11 @@ describe.skipIf(!DB_URL)(
       expect(recordedAlerts(first, past.id)).toEqual([]);
       expect(recordedAlerts(await cron(), soon.id)).toEqual([]);
       // the deadline shows on the appeal view as recorded, typed, with its source
-      const view = await ben().get(A(), created.id);
+      const view = await ben().get(actorA(), created.id);
       expect(view?.deadlines.map((d) => d.id)).toContain(soon.id);
       // a closed appeal's deadlines are not watched
       let v = created.version;
-      v = (await ben().move(A(), created.id, "close", {}, v)).version;
+      v = (await ben().move(actorA(), created.id, "close", {}, v)).version;
       const later = () => new Date(Date.now() + 6 * 864e5);
       expect(recordedAlerts(await cron(later), soon.id)).toEqual([]);
       // exactly one subject: none, two, or four are refused by the database
@@ -1516,7 +1533,7 @@ describe.skipIf(!DB_URL)(
       expect(
         (
           await fx.refused(
-            tier().createDeadline(B(), subject, {
+            tier().createDeadline(actorB(), subject, {
               label: "x",
               dueOn: daysAhead(5),
               sourceNote: "n",
@@ -1543,13 +1560,13 @@ describe.skipIf(!DB_URL)(
       const audit = (
         await buildDrizzleAuditRequestService(fx.handle.db, {
           sources: buildSeamAppealSourcePorts(),
-        }).createAuditRequest(A(), {
+        }).createAuditRequest(actorA(), {
           authorityKind: "upic",
           receivedOn: daysAgo(1),
           claimIds: [fx.claim1],
         } as never)
       ).id;
-      const beneficiary = (await ben().create(A(), fx.claim1, intake() as never)).id;
+      const beneficiary = (await ben().create(actorA(), fx.claim1, intake() as never)).id;
       for (const [column, id] of [
         ["appeal_case_id", appeal],
         ["payer_appeal_case_id", payer],
@@ -1576,7 +1593,7 @@ describe.skipIf(!DB_URL)(
       const claim = fx.claim1b;
       const hospice = await fx.mkAppeal({ claimId: claim, pe: fx.pe1, tier: "redetermination" });
       const viewOf = async () =>
-        buildDrizzleCaseViewService(fx.handle.db).getCaseView(A(), claim, {
+        buildDrizzleCaseViewService(fx.handle.db).getCaseView(actorA(), claim, {
           includeAdr: false,
           includeReopening: false,
           includeAudits: false,
@@ -1584,11 +1601,15 @@ describe.skipIf(!DB_URL)(
         });
       const flagOf = async (id: string) =>
         (await viewOf()).items.find((i) => i.id === id)?.flags?.representativeStatus;
-      const none = await ben().create(A(), claim, intake({ filerKind: "representative" }) as never);
-      const family = await ben().create(A(), claim, intake() as never);
+      const none = await ben().create(
+        actorA(),
+        claim,
+        intake({ filerKind: "representative" }) as never,
+      );
+      const family = await ben().create(actorA(), claim, intake() as never);
       const fv = await formVersion();
       const appt = await rep().createDraft(
-        A(),
+        actorA(),
         claim,
         draftBody(fv, { validThroughOn: daysAgo(2), validitySourceNote: "signed form" }) as never,
       );
@@ -1597,7 +1618,7 @@ describe.skipIf(!DB_URL)(
         (
           await fx.refused(
             ben().create(
-              A(),
+              actorA(),
               claim,
               intake({
                 filerKind: "representative",
@@ -1610,18 +1631,23 @@ describe.skipIf(!DB_URL)(
       const doc = await seedDoc(patient1b);
       let v = (
         await rep().attachDocument(
-          A(),
+          actorA(),
           appt.id,
           { documentId: doc.documentId, documentVersionId: doc.versionId },
           appt.version,
         )
       ).version;
       v = (
-        await rep().confirmElements(A(), appt.id, ["Fixture element one", "Fixture element two"], v)
+        await rep().confirmElements(
+          actorA(),
+          appt.id,
+          ["Fixture element one", "Fixture element two"],
+          v,
+        )
       ).version;
-      await rep().activate(R(), appt.id, v);
+      await rep().activate(actorR(), appt.id, v);
       const linked = await ben().create(
-        A(),
+        actorA(),
         claim,
         intake({ filerKind: "representative", representativeAppointmentId: appt.id }) as never,
       );
@@ -1642,7 +1668,7 @@ describe.skipIf(!DB_URL)(
       expect(await flagOf(linked.id)).toBe("validity_end_passed_as_recorded");
       expect((await apptRow(appt.id)).state).toBe("active");
       await rep().revoke(
-        A(),
+        actorA(),
         appt.id,
         { revokedOn: daysAgo(0), note: "revocation received" },
         await ver(appt.id),
@@ -1650,7 +1676,7 @@ describe.skipIf(!DB_URL)(
       expect(await flagOf(linked.id)).toBe("revoked");
       // a deadline typed from a notice shows as the next recorded deadline
       const d = await tier().createDeadline(
-        A(),
+        actorA(),
         { kind: "beneficiary_appeal", id: none.id },
         { label: "Reply due", dueOn: daysAhead(15), sourceNote: "notice" },
       );
@@ -1661,7 +1687,7 @@ describe.skipIf(!DB_URL)(
         deadlineSource: "recorded",
       });
       // without the read key the beneficiary appeals are left out, never widened
-      const narrow = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(A(), claim, {
+      const narrow = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(actorA(), claim, {
         includeAdr: false,
         includeReopening: false,
         includeAudits: false,
@@ -1670,34 +1696,34 @@ describe.skipIf(!DB_URL)(
     });
 
     it("rolls a failed document attach back and keeps typed values editable on a 409 stale version", async () => {
-      const created = await ben().create(A(), fx.claim1, intake() as never);
+      const created = await ben().create(actorA(), fx.claim1, intake() as never);
       const app = makeApp(ALL_KEYS);
       const stale = await app.inject({
         method: "PATCH",
         url: `/api/v1/beneficiary-appeals/${created.id}`,
-        headers: WRITE(created.version + 3),
+        headers: write(created.version + 3),
         payload: { sourceNote: "typed value" },
       });
       expect(stale.statusCode).toBe(409);
       const fresh = await app.inject({
         method: "PATCH",
         url: `/api/v1/beneficiary-appeals/${created.id}`,
-        headers: WRITE(await bver(created.id)),
+        headers: write(await bver(created.id)),
         payload: { sourceNote: "typed value", externalReference: null },
       });
       expect(fresh.statusCode).toBe(200);
-      expect(await ben().get(A(), created.id)).toMatchObject({
+      expect(await ben().get(actorA(), created.id)).toMatchObject({
         sourceNote: "typed value",
         externalReference: null,
       });
       const badDoc = await app.inject({
         method: "POST",
         url: `/api/v1/beneficiary-appeals/${created.id}/documents`,
-        headers: WRITE(await bver(created.id)),
+        headers: write(await bver(created.id)),
         payload: { documentId: randomUUID(), documentVersionId: randomUUID() },
       });
       expect(badDoc.statusCode).toBe(422);
-      expect((await ben().get(A(), created.id))?.documents).toEqual([]);
+      expect((await ben().get(actorA(), created.id))?.documents).toEqual([]);
       await app.close();
     });
   },

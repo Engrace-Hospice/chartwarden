@@ -52,35 +52,39 @@ const cosigner: Session = {
 afterEach(cleanup);
 
 /** The page: the in-place read lands after a delay and replaces the addendum with what the step made of it. */
+function Page({ start, after }: { start: AddendumRow; after: AddendumRow }) {
+  const [addenda, setAddenda] = useState<readonly AddendumRow[]>([start]);
+  return (
+    <>
+      <input type="search" aria-label="Global search" />
+      <AddendaPanel
+        encounterId="enc-1"
+        addenda={addenda}
+        noteAuthorId="mem-note"
+        onChanged={() =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              setAddenda([after]);
+              resolve();
+            }, READ_DELAY_MS),
+          )
+        }
+      />
+    </>
+  );
+}
+
 function mount(start: AddendumRow, after: AddendumRow, session: Session, requestStatus?: string) {
   const POST = vi.fn(async () => ({ data: { status: "ok" } }));
   const GET = vi.fn(async (path: string) =>
     path === COSIGN ? { data: { status: requestStatus ?? null } } : { data: { promotions: [] } },
   );
-  function Page() {
-    const [addenda, setAddenda] = useState<readonly AddendumRow[]>([start]);
-    return (
-      <>
-        <input type="search" aria-label="Global search" />
-        <AddendaPanel
-          encounterId="enc-1"
-          addenda={addenda}
-          noteAuthorId="mem-note"
-          onChanged={() =>
-            new Promise<void>((resolve) =>
-              setTimeout(() => {
-                setAddenda([after]);
-                resolve();
-              }, READ_DELAY_MS),
-            )
-          }
-        />
-      </>
-    );
-  }
-  const router = createMemoryRouter([{ path: "*", element: <Page /> }], {
-    initialEntries: ["/patients/patient-1/encounters/enc-1"],
-  });
+  const router = createMemoryRouter(
+    [{ path: "*", element: <Page start={start} after={after} /> }],
+    {
+      initialEntries: ["/patients/patient-1/encounters/enc-1"],
+    },
+  );
   render(
     <ApiClientProvider client={{ GET, POST, PUT: vi.fn(), PATCH: vi.fn() } as never}>
       <SessionProvider session={session}>

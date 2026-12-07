@@ -29,13 +29,17 @@ import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetSeamsForTest, buildServer } from "../src/bootstrap/index";
 import { createInMemoryRateLimitStore } from "../src/bootstrap/plugins/rate-limit-store";
-import { createRouteRateLimit } from "../src/bootstrap/plugins/route-rate-limit";
+import {
+  allRouteRateLimits,
+  createRouteRateLimit,
+} from "../src/bootstrap/plugins/route-rate-limit";
 import { registerIdentitySeams } from "../src/modules/02-identity/index";
 import { registerAuthorizationAbacPredicates } from "../src/modules/03-authorization/abac-predicates";
 import {
   type HopeRouteDeps,
   buildHopeAbacPredicates,
   createInMemoryHopeBackend,
+  hopeRecordScopeOf,
   registerHopeRoutes,
 } from "../src/modules/10-hope/index";
 
@@ -155,6 +159,7 @@ function makeServer(
     unavailableAdmissions?: readonly string[];
     /** The per-actor limiter the composition root binds on the SFV completion route (none by default). */
     sfvCompletionRateLimit?: HopeRouteDeps["sfvCompletionRateLimit"];
+    signRateLimit?: HopeRouteDeps["signRateLimit"];
   } = {},
 ) {
   const backend = createInMemoryHopeBackend({
@@ -359,6 +364,7 @@ function makeServer(
     service: backend,
     // Required by the route options: a no-op unless a case brings a limiter.
     sfvCompletionRateLimit: options.sfvCompletionRateLimit ?? (async () => undefined),
+    signRateLimit: options.signRateLimit ?? (async () => undefined),
     caseloadPatientIds: async () => {
       if (options.caseloadFails) throw new Error("caseload seam unavailable");
       return options.caseload ?? [PATIENT];
@@ -2187,7 +2193,7 @@ describe("R-01 — recordSfv is bound to the URL admission", () => {
 
 // ── R-05 — signing is an attested, step-up-gated, AI-blocked act (POST /sign AND the SFV route) ───────────
 describe("R-05 — HOPE record signature needs an attestation, a fresh step-up and a human", () => {
-  const STALE = (headers: Record<string, string>) => ({ ...headers, "x-test-step-up": "false" });
+  const staleOf = (headers: Record<string, string>) => ({ ...headers, "x-test-step-up": "false" });
   const codeOf = (res: { json(): { error?: { code?: string } } }) => res.json().error?.code;
   const draftOf = async (ctx: ReturnType<typeof makeServer>) => {
     const rec = await ctx.app.inject({
@@ -2258,7 +2264,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       const ctx = makeServer();
       const draft = await draftOf(ctx);
       const payload = { ifVersion: draft.version, attestationConfirmed: true };
-      const stale = await sign(ctx, draft.id, STALE(RN), payload);
+      const stale = await sign(ctx, draft.id, staleOf(RN), payload);
       expect(stale.statusCode).toBe(403);
       expect(codeOf(stale)).toBe("STEP_UP_REQUIRED");
       expect((await ctx.backend.getAssessment(ORG, draft.id)).status).toBe("draft");
@@ -2270,7 +2276,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       const ctx = makeServer();
       const draft = await draftOf(ctx);
       setBreakGlassChecker(() => ({ eventId: "bg-1" }));
-      const res = await sign(ctx, draft.id, STALE(RN), {
+      const res = await sign(ctx, draft.id, staleOf(RN), {
         ifVersion: draft.version,
         attestationConfirmed: true,
       });
@@ -2283,7 +2289,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
     it("a caller denied by discipline is never told to step up", async () => {
       const ctx = makeServer();
       const draft = await draftOf(ctx);
-      const wrongDiscipline = await sign(ctx, draft.id, STALE(LPN), {
+      const wrongDiscipline = await sign(ctx, draft.id, staleOf(LPN), {
         ifVersion: draft.version,
         attestationConfirmed: true,
       });
@@ -2297,7 +2303,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       const ctx = makeServer({ isInCaseload: async () => inCaseload });
       const draft = await draftOf(ctx);
       inCaseload = false;
-      const res = await sign(ctx, draft.id, STALE(RN), {
+      const res = await sign(ctx, draft.id, staleOf(RN), {
         ifVersion: draft.version,
         attestationConfirmed: true,
       });
@@ -2319,6 +2325,124 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       expect((await ctx.backend.getAssessment(ORG, draft.id)).status).toBe("draft");
       await ctx.app.close();
     });
+
+    // CW-AC-46 follow-up: the dedicated limiter (per signer, per record) the composition root builds with `allRouteRateLimits`.
+    describe("the sign limiter", () => {
+      const ATTEMPTS_PER_RECORD = 2;
+      const limiterOf = (perUser: number, perRecordUser = ATTEMPTS_PER_RECORD) => {
+        const store = createInMemoryRateLimitStore();
+        return allRouteRateLimits(
+          createRouteRateLimit({
+            store,
+            limit: { perUser, perOrg: 1000, windowMs: 60_000, failMode: "open" },
+            keyPrefix: "test-sign",
+          }),
+          createRouteRateLimit({
+            store,
+            limit: { perUser: perRecordUser, perOrg: 1000, windowMs: 60_000, failMode: "open" },
+            keyPrefix: "test-sign-record",
+            scopeOf: (request) => hopeRecordScopeOf(request.params),
+          }),
+        );
+      };
+      const unattested = (draft: { version: number }) => ({ ifVersion: draft.version });
+      const signed = (draft: { version: number }) => ({
+        ifVersion: draft.version,
+        attestationConfirmed: true,
+      });
+
+      it("answers within the limit as without it, then refuses 429 with Retry-After before the service, the step-up and any write", async () => {
+        const ctx = makeServer({ signRateLimit: limiterOf(ATTEMPTS_PER_RECORD) });
+        const draft = await draftOf(ctx);
+        const signTimepoint = vi.spyOn(ctx.backend, "signTimepoint");
+        const first = await sign(ctx, draft.id, RN, unattested(draft));
+        const second = await sign(ctx, draft.id, RN, unattested(draft));
+        // The limiter is spent by a STALE step-up too: it sits before the step-up, so a refused caller cannot probe past it.
+        const refused = await sign(ctx, draft.id, staleOf(RN), signed(draft));
+
+        expect([first.statusCode, second.statusCode]).toEqual([422, 422]);
+        expect(refused.statusCode).toBe(429);
+        expect(codeOf(refused)).toBe("RATE_LIMITED");
+        expect(refused.headers["retry-after"]).toBe("60");
+        expect(signTimepoint).not.toHaveBeenCalled();
+        expect((await ctx.backend.getAssessment(ORG, draft.id)).status).toBe("draft");
+        await ctx.app.close();
+      });
+
+      it("counts one record under one key whatever spelling of its id the caller sends (upper case, braces, no hyphens)", async () => {
+        const ctx = makeServer({ signRateLimit: limiterOf(100) });
+        const draft = await draftOf(ctx);
+        const spellings = [
+          draft.id.toUpperCase(),
+          encodeURIComponent(`{${draft.id}}`),
+          draft.id.replace(/-/g, ""),
+        ];
+        const statuses: number[] = [];
+        for (const spelled of spellings)
+          statuses.push((await sign(ctx, spelled, RN, unattested(draft))).statusCode);
+
+        // The budget is 2 for ONE record: the third spelling is the third request, not the first of a fresh bucket.
+        expect(statuses).toEqual([422, 422, 429]);
+        await ctx.app.close();
+      });
+
+      it("a signer who spent the budget of one record can still sign another record", async () => {
+        const ctx = makeServer({ signRateLimit: limiterOf(100) });
+        const first = await draftOf(ctx);
+        const otherRecord = await ctx.app.inject({
+          method: "POST",
+          url: `/api/v1/admissions/${ADMISSION}/hope/timepoints`,
+          headers: RN,
+          payload: huv1Body({ rfaKind: "01_admission" }),
+        });
+        expect(otherRecord.statusCode).toBe(201);
+        const second = otherRecord.json() as { id: string; version: number };
+        for (let i = 0; i < ATTEMPTS_PER_RECORD; i++)
+          await sign(ctx, first.id, RN, unattested(first));
+
+        expect((await sign(ctx, first.id, RN, signed(first))).statusCode).toBe(429);
+        expect((await sign(ctx, second.id, RN, signed(second))).statusCode).toBe(200);
+        await ctx.app.close();
+      });
+
+      it("the per-signer bucket counts across records: one session sweeping records is refused though no record's own budget is spent", async () => {
+        const PER_SIGNER = 2;
+        const ctx = makeServer({ signRateLimit: limiterOf(PER_SIGNER, 100) });
+        const first = await draftOf(ctx);
+        const otherRecord = await ctx.app.inject({
+          method: "POST",
+          url: `/api/v1/admissions/${ADMISSION}/hope/timepoints`,
+          headers: RN,
+          payload: huv1Body({ rfaKind: "01_admission" }),
+        });
+        const second = otherRecord.json() as { id: string; version: number };
+        await sign(ctx, first.id, RN, unattested(first));
+        await sign(ctx, second.id, RN, unattested(second));
+
+        expect((await sign(ctx, first.id, RN, signed(first))).statusCode).toBe(429);
+        expect((await sign(ctx, second.id, RN, signed(second))).statusCode).toBe(429);
+        await ctx.app.close();
+      });
+
+      it("sits after the scope guard: a caller refused by caseload (404) never spends the budget", async () => {
+        let inCaseload = true;
+        const ctx = makeServer({
+          isInCaseload: async () => inCaseload,
+          signRateLimit: limiterOf(1, 1),
+        });
+        const draft = await draftOf(ctx);
+        inCaseload = false;
+        const statuses = [
+          (await sign(ctx, draft.id, RN, signed(draft))).statusCode,
+          (await sign(ctx, draft.id, RN, signed(draft))).statusCode,
+        ];
+        expect(statuses).toEqual([404, 404]);
+
+        inCaseload = true;
+        expect((await sign(ctx, draft.id, RN, signed(draft))).statusCode).toBe(200);
+        await ctx.app.close();
+      });
+    });
   });
 
   describe("POST /admissions/:admissionId/hope/sfv (the second signing path)", () => {
@@ -2338,7 +2462,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
 
     it("a stale step-up is 403 STEP_UP_REQUIRED and the SFV stays open; a fresh step-up completes", async () => {
       const ctx = sfvServer();
-      const stale = await postSfv(ctx, STALE(RN), sfvBody());
+      const stale = await postSfv(ctx, staleOf(RN), sfvBody());
       expect(stale.statusCode).toBe(403);
       expect(codeOf(stale)).toBe("STEP_UP_REQUIRED");
       expect((await ctx.backend.getSfv(ORG, SFV_OPEN_P1)).status).toBe("open");
@@ -2349,7 +2473,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
     it("an active break-glass grant does not satisfy the step-up", async () => {
       const ctx = sfvServer();
       setBreakGlassChecker(() => ({ eventId: "bg-1" }));
-      const res = await postSfv(ctx, STALE(RN), sfvBody());
+      const res = await postSfv(ctx, staleOf(RN), sfvBody());
       expect(res.statusCode).toBe(403);
       expect(codeOf(res)).toBe("STEP_UP_REQUIRED");
       expect((await ctx.backend.getSfv(ORG, SFV_OPEN_P1)).status).toBe("open");
@@ -2358,12 +2482,12 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
 
     it("a caller denied by discipline or by caseload is never told to step up", async () => {
       const ctx = sfvServer();
-      const wrongDiscipline = await postSfv(ctx, STALE(MEDICAL_DIRECTOR), sfvBody());
+      const wrongDiscipline = await postSfv(ctx, staleOf(MEDICAL_DIRECTOR), sfvBody());
       expect(wrongDiscipline.statusCode).toBe(403);
       expect(codeOf(wrongDiscipline)).not.toBe("STEP_UP_REQUIRED");
       await ctx.app.close();
       const outside = makeServer({ openSfvForPatientOne: true, isInCaseload: async () => false });
-      const outOfScope = await postSfv(outside, STALE(RN), sfvBody());
+      const outOfScope = await postSfv(outside, staleOf(RN), sfvBody());
       expect(outOfScope.statusCode).toBe(404);
       expect(codeOf(outOfScope)).not.toBe("STEP_UP_REQUIRED");
       await outside.app.close();

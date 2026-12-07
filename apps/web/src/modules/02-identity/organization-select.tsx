@@ -5,13 +5,13 @@ import {
   LoadingSpinner,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/02-identity — Organization Select (M2 Auth, Track A).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "Organization select" (/login/organization).
 // A multi-org user picks the org that binds the session (one-time). Backed by the real M2 routes
 // GET /api/v1/auth/memberships + POST /api/v1/auth/select-organization via the generated client.
 // Imports only leaves (@chartwarden/ui) + react-router — never the backend or the shell internals.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { takePendingNotificationLink } from "../../shell/pending-deep-link";
 import { authClient } from "./auth-client";
 import { BrandLockup } from "./brand-lockup";

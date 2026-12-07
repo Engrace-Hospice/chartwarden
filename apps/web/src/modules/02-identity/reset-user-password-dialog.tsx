@@ -1,6 +1,6 @@
 import { Button, Modal, ReverifyLink, useApiClient, useToast } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useState } from "react";
 import type { MemberView } from "./user-management-api";
 import { resetUserPassword } from "./user-management-api";
 

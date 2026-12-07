@@ -11,11 +11,11 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/27-cost-report — the VALIDATION worklist (R2, §5 / §11.B). Pick a report → its
 // validation runs with the per-run pass/fail/warn/skip roll-up (the cost-report version of the M23 claim
 // worklist). Read-only; the server is the only authz point (ADR-0030).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   ReportPicker,
   cellStyle,

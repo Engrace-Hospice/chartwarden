@@ -6,8 +6,8 @@
 import { PAIN_ASSESSMENT_CODES as C } from "@chartwarden/types";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDraftEditors } from "../compose/draft-editors";
 import { StatementMenu } from "../compose/statement-menu";

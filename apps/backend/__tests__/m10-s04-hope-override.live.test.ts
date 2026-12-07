@@ -43,8 +43,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { importHopeSpec } from "../../../scripts/db/import-hope-spec";
-import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/index";
-import { buildServer } from "../src/bootstrap/index";
+import { __resetSeamsForTest, buildServer, registerSeam } from "../src/bootstrap/index";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { registerPatientSeams } from "../src/modules/05-patient/index";
 import {
@@ -58,6 +57,7 @@ import {
   createDbHopeBackend,
   registerHopeRoutes,
 } from "../src/modules/10-hope/index";
+import { registerLicencedHopeSigners } from "./_hope-signer-licence";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -331,6 +331,8 @@ describe.skipIf(!DB_URL)("S04 HOPE deadline override + iQIES hand-off — LIVE P
       createAdmissionStatusReader(createDrizzleAdmissionReaderStore(handle.db)),
     );
     registerPatientSeams({ db: handle.db });
+    // CW-AC-46: signing reads the signer's licences (the licence itself: m10-hope-signer-licence.live).
+    registerLicencedHopeSigners();
     const grant = (userId: string, permissionKeys: string[]) => ({
       orgId: ORG,
       userId,
@@ -369,6 +371,7 @@ describe.skipIf(!DB_URL)("S04 HOPE deadline override + iQIES hand-off — LIVE P
       caseloadPatientIds: async () => [],
       // The SFV route's per-actor limiter is a composition-root concern (unit-tested in hope-routes.test.ts): no-op here.
       sfvCompletionRateLimit: async () => undefined,
+      signRateLimit: async () => undefined,
     });
     await app.ready();
   });

@@ -27,11 +27,11 @@ import {
   planReviewClockSweep,
 } from "./index";
 import type {
+  Idg10HopeContextPort,
+  Idg12MedicationHistoryPort,
   Idg6PacketPort,
   Idg6RecertWindowPort,
   Idg7PacketPort,
-  Idg10HopeContextPort,
-  Idg12MedicationHistoryPort,
   IdgFlaggedEventSourcePort,
 } from "./packet-build";
 import { runOnDemandPacketBuild, runPacketBuildCron } from "./packet-build";

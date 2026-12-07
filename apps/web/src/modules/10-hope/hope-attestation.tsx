@@ -11,8 +11,9 @@
 //     dead end. A caller with typed input stashes it first (`hope-sfv-draft.ts`).
 // Every other refusal is shown with the server's own words (`serverMessageOf` in `hope-api.ts`).
 // Whether the attestation is VALID is the server's call; the checkbox only makes the signer say it.
-import { useCallback, useId } from "react";
+
 import type { JSX } from "react";
+import { useCallback, useId } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 

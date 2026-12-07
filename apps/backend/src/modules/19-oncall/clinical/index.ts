@@ -6,11 +6,11 @@
 // refill context the disposition is chosen against). All three go through the M1 seam registry or an outbox
 // event name; none imports another module's schema.
 export {
+  CREATE_ENCOUNTER_EFFECT,
   type TriageEncounterCallFacts,
   type TriageEncounterLinkOutcome,
   type TriageEncounterLinkPort,
   type TriageEncounterPlan,
-  CREATE_ENCOUNTER_EFFECT,
   encounterDisciplineFor,
   linkTriageEncounter,
   planTriageEncounter,
@@ -18,11 +18,27 @@ export {
 export {
   type EncounterSignedPorts,
   type M8EncounterSignedPayload,
-  type TriageDocumentedPlan,
   M8_ENCOUNTER_SIGNED_EVENT,
+  type TriageDocumentedPlan,
   decideEncounterSigned,
   planTriageDocumentation,
 } from "./m8-encounter-signed";
+export {
+  type PrnAuthorizationTarget,
+  type TriageMedicationContext,
+  type TriageMedicationSlice,
+  type TriageMedicationSummary,
+  type TriageRefillSummary,
+  readTriageMedicationContext,
+  redactSudMedications,
+  validatePrnAuthorizationTarget,
+} from "./medication-context";
+export {
+  SUMMARIZABLE_DISPOSITIONS,
+  SUMMARY_READY_STATES,
+  type TriageSummaryContent,
+  triageSummaryContent,
+} from "./triage-summary";
 export {
   type TriageVerbalOrderReceipt,
   type TriageVerbalOrderRequest,
@@ -36,19 +52,3 @@ export {
   recordTriageVerbalOrder,
   verbalOrderLinkEffect,
 } from "./verbal-order";
-export {
-  SUMMARIZABLE_DISPOSITIONS,
-  SUMMARY_READY_STATES,
-  type TriageSummaryContent,
-  triageSummaryContent,
-} from "./triage-summary";
-export {
-  type PrnAuthorizationTarget,
-  type TriageMedicationContext,
-  type TriageMedicationSlice,
-  type TriageMedicationSummary,
-  type TriageRefillSummary,
-  readTriageMedicationContext,
-  redactSudMedications,
-  validatePrnAuthorizationTarget,
-} from "./medication-context";

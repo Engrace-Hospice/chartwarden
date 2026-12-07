@@ -1,6 +1,38 @@
 // apps/backend/src/modules/19-oncall/routes/index.ts — M19 route-service surface barrel.
 // The split `{ readService, writeService }` deps each route plugin takes, plus the Drizzle-backed builders
 // the composition root binds (the M15/M16/M21/M24/M25/M26 routes/index.ts precedent).
+
+export {
+  type M19ReadActor,
+  type M19WriteActor,
+  actorOf,
+  disciplineOf,
+  isPortalActor,
+  isVendorActor,
+  writeActorOf,
+} from "./actor";
+export {
+  CALLER_OWNED_EFFECT_KINDS,
+  type EffectContext,
+  type EffectPatch,
+  MissingOutboxPayloadError,
+  type StateHistoryInsert,
+  type StateHistoryPort,
+  UnknownTriageEffectError,
+  runEffects,
+} from "./effects-runner";
+export {
+  ABAC_CALL_ACTOR,
+  ABAC_CASELOAD_OR_SCOPE,
+  ABAC_ESCALATION_RECIPIENT,
+  ABAC_ESCALATION_SCOPE,
+  ABAC_IN_ORG,
+  ABAC_ONCALL_ELIGIBLE,
+  ABAC_PORTAL_CONSENT,
+  P,
+  STEP_UP,
+} from "./guards";
+export { M19_PAGE_SIZES } from "./page-sizes";
 export type {
   CurrentOnCallView,
   EscalationFilters,
@@ -26,14 +58,6 @@ export type {
   VendorBindingView,
   VendorTriageCallView,
 } from "./read-service";
-export type {
-  AlertPort,
-  M19WriteService,
-  OpenTriageCallResult,
-  OutboxEmission,
-  AnswerWriteResult,
-  WriteOutboxPort,
-} from "./write-service";
 export {
   type M19ReadDeps,
   type TranscriptCipherPort,
@@ -41,42 +65,19 @@ export {
   denyStubTranscriptCipherPort,
   layDispositionSummary,
 } from "./read-service-drizzle";
+export type {
+  AlertPort,
+  AnswerWriteResult,
+  M19WriteService,
+  OpenTriageCallResult,
+  OutboxEmission,
+  WriteOutboxPort,
+} from "./write-service";
 export {
   type M19WriteDeps,
   type TriageCipherPort,
   buildDrizzleM19WriteService,
 } from "./write-service-drizzle";
-export {
-  type M19ReadActor,
-  type M19WriteActor,
-  actorOf,
-  disciplineOf,
-  isPortalActor,
-  isVendorActor,
-  writeActorOf,
-} from "./actor";
-export { M19_PAGE_SIZES } from "./page-sizes";
-export {
-  type EffectContext,
-  type EffectPatch,
-  type StateHistoryInsert,
-  type StateHistoryPort,
-  CALLER_OWNED_EFFECT_KINDS,
-  MissingOutboxPayloadError,
-  UnknownTriageEffectError,
-  runEffects,
-} from "./effects-runner";
-export {
-  ABAC_CALL_ACTOR,
-  ABAC_CASELOAD_OR_SCOPE,
-  ABAC_ESCALATION_RECIPIENT,
-  ABAC_ESCALATION_SCOPE,
-  ABAC_IN_ORG,
-  ABAC_ONCALL_ELIGIBLE,
-  ABAC_PORTAL_CONSENT,
-  P,
-  STEP_UP,
-} from "./guards";
 
 import type { M19ReadService } from "./read-service";
 import type { TriageCallRouteDeps } from "./triage-calls.routes";

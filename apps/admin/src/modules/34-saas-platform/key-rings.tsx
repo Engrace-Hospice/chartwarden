@@ -11,6 +11,7 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/34-saas — Key Rings dashboard (M34 Phase-3, §4.1 platform-ops; §3.5 DEK
 // lifecycle). Spec: docs/modules/... §5.1 screen inventory. The READ-ONLY per-tenant DEK-metadata
 // dashboard (GET /api/v1/platform/tenants/{orgSlug}/key-ring — ciphertext is NEVER exposed) + the
@@ -19,7 +20,6 @@ import {
 // a time. Live-wired over the typed client; imports only @chartwarden/ui leaves + the Foundation map.
 // Laid out in the redesign's page frame (wx-page-head, a lookup row, the metadata as flat cards).
 import { useCallback, useRef, useState } from "react";
-import type { JSX } from "react";
 import { KEY_RING_TONE, cap } from "./saas-status";
 
 // §3.5 metadata-only view (the DEK ciphertext is never returned). A destroyed DEK (`destroyedAt` set)
@@ -202,7 +202,11 @@ function KeyRingDashboard({
   ring,
   destroyed,
   onRotate,
-}: { ring: KeyRingMetadataView; destroyed: boolean; onRotate: () => void }): JSX.Element {
+}: {
+  ring: KeyRingMetadataView;
+  destroyed: boolean;
+  onRotate: () => void;
+}): JSX.Element {
   const status = deriveStatus(ring);
   return (
     <div className="wx-form-stack">

@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // A tenant in `provisioning` used to stay stale in the list until a manual reload, and its overview said nothing
 // about the job. The list refreshes itself while any tenant is provisioning, and the overview shows the

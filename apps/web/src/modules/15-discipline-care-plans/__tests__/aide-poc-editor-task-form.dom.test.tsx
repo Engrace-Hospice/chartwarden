@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // apps/web/src/modules/15-discipline-care-plans — the Aide POC editor's task and goal forms.
 //   • Adding a task or goal as the RN must author as the `rn` discipline: the server's discipline matrix for an
@@ -10,8 +10,8 @@ import type { ApiClient } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { AidePocEditor } from "../aide-poc-editor";
 
 const PATIENT = "patient-1";

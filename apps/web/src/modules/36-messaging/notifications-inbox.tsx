@@ -11,6 +11,7 @@ import {
   WorkQueueLayout,
   humanizeIdentifier,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/36-messaging — Notifications & Tasks / Worklist (M36, Track A).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_NOTIFICATIONS_TASKS.md — "Use Work Queue."
 // Matched to the P0 Pencil frame (chartwarden-P0-foundation.pen `mK4co`): a Fraunces title, a pill
@@ -20,7 +21,6 @@ import {
 // caller's communication-task list (WP 3.4; says so plainly while the tenant has tasks off) and Mentions is
 // the structured-mention subset of the alert inbox.
 import { useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   type AlertInboxItem,

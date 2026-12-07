@@ -12,9 +12,9 @@
 import { describe, expect, it } from "vitest";
 import {
   CONTRIBUTED_PERMISSIONS,
-  M4_CONTRIBUTED_PERMISSIONS,
   M36_CONTRIBUTED_PERMISSIONS,
   M38_CONTRIBUTED_PERMISSIONS,
+  M4_CONTRIBUTED_PERMISSIONS,
   PERMISSIONS,
   allPermissionMirrorRows,
   m36ContributedPermissionMirrorRows,

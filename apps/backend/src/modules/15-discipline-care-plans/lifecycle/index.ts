@@ -10,51 +10,12 @@
 // optimistic-locked (§2.5 `If-Match`) transaction. No IO, no cross-module schema import: the M7 care-plan
 // facts and the M8 signed-encounter facts are resolved through the boot-registered seams in
 // `../consumers` and passed in as plain values. Mirrors the M7 `lifecycle/` precedent (§2.2.2 IS M7 D1).
-export {
-  DisciplinePlanStateError,
-  M15_ERROR_STATUS,
-  require_,
-  type M15ErrorCode,
-} from "./errors";
-export { result, type DisciplinePlanSideEffect, type TransitionResult } from "./effects";
-export {
-  DISCIPLINE_PLAN_GRAPH,
-  bootstrapDisciplinePlan,
-  isBootstrappedOnAdmissionActivated,
-  transitionDisciplinePlan,
-  type DisciplinePlanBootstrap,
-  type DisciplinePlanDischargeReason,
-  type DisciplinePlanEvent,
-  type DisciplinePlanLifecycleState,
-  type DisciplinePlanTransition,
-} from "./plan";
-export {
-  DISCIPLINE_VERSION_GRAPH,
-  openDisciplinePlanVersion,
-  transitionDisciplinePlanVersion,
-  type DisciplinePlanVersionEvent,
-  type DisciplinePlanVersionState,
-  type DisciplinePlanVersionTransition,
-  type FinalizeReadiness,
-} from "./version";
-export {
-  checkQuorumSatisfied,
-  actorHoldsSignerRole,
-  heldSignerRoleKey,
-  decideRecordSignature,
-  isQuorumMet,
-  resolveRequiredSignerSet,
-  resolveTightenedSignerSet,
-  roleSatisfiesSlot,
-  type DisciplineSignatureDecision,
-} from "./required-signer-set";
+
+export { type DisciplinePlanSideEffect, type TransitionResult, result } from "./effects";
 export {
   DISCIPLINE_ASSESSMENT_GRAPH,
   DISCIPLINE_GOAL_GRAPH,
   DISCIPLINE_INTERVENTION_GRAPH,
-  transitionDisciplineAssessment,
-  transitionDisciplineGoal,
-  transitionDisciplineIntervention,
   type DisciplineAssessmentEvent,
   type DisciplineAssessmentLifecycleState,
   type DisciplineAssessmentTransition,
@@ -64,8 +25,48 @@ export {
   type DisciplineInterventionEvent,
   type DisciplineInterventionLifecycleState,
   type DisciplineInterventionTransition,
+  transitionDisciplineAssessment,
+  transitionDisciplineGoal,
+  transitionDisciplineIntervention,
 } from "./elements";
 export {
+  DisciplinePlanStateError,
+  type M15ErrorCode,
+  M15_ERROR_STATUS,
+  require_,
+} from "./errors";
+export {
+  type InitialClockFacts,
+  type InitialClockState,
+  evaluateInitialClock,
+  isInitialClockSatisfied,
+} from "./initial-clock";
+export {
+  DISCIPLINE_PLAN_GRAPH,
+  type DisciplinePlanBootstrap,
+  type DisciplinePlanDischargeReason,
+  type DisciplinePlanEvent,
+  type DisciplinePlanLifecycleState,
+  type DisciplinePlanTransition,
+  bootstrapDisciplinePlan,
+  isBootstrappedOnAdmissionActivated,
+  transitionDisciplinePlan,
+} from "./plan";
+export {
+  type DisciplineSignatureDecision,
+  actorHoldsSignerRole,
+  checkQuorumSatisfied,
+  decideRecordSignature,
+  heldSignerRoleKey,
+  isQuorumMet,
+  resolveRequiredSignerSet,
+  resolveTightenedSignerSet,
+  roleSatisfiesSlot,
+} from "./required-signer-set";
+export {
+  type SupervisoryClockFacts,
+  type SupervisoryVisitDecision,
+  type SupervisoryVisitFacts,
   advancesSupervisoryClock,
   computeNextSupervisoryDueAt,
   decideRecordSupervisoryVisit,
@@ -73,16 +74,7 @@ export {
   evaluateSupervisoryCadence,
   hoursOverdue,
   isSupervisoryGateEngaged,
-  type SupervisoryClockFacts,
-  type SupervisoryVisitDecision,
-  type SupervisoryVisitFacts,
 } from "./supervisory";
-export {
-  evaluateInitialClock,
-  isInitialClockSatisfied,
-  type InitialClockFacts,
-  type InitialClockState,
-} from "./initial-clock";
 export {
   TEXT_MINIMUMS,
   checkAuthoringDiscipline,
@@ -92,10 +84,19 @@ export {
   checkInterventionFrequency,
   checkOptimisticConcurrency,
   checkOptionalParentElement,
-  checkPlanKindAuthoringScope,
   checkParentProblem,
+  checkPlanKindAuthoringScope,
   checkPlanWritable,
   checkSnapshotUnsealed,
   checkVolunteerOutOfScopeAcknowledged,
   isVerbatimGoalSource,
 } from "./validation";
+export {
+  DISCIPLINE_VERSION_GRAPH,
+  type DisciplinePlanVersionEvent,
+  type DisciplinePlanVersionState,
+  type DisciplinePlanVersionTransition,
+  type FinalizeReadiness,
+  openDisciplinePlanVersion,
+  transitionDisciplinePlanVersion,
+} from "./version";

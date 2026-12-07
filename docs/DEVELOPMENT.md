@@ -29,10 +29,10 @@ All four are green on a clean checkout, and CI (`.github/workflows/ci.yml`) runs
 
 | Command | What it does |
 |---|---|
-| `bun run build` / `typecheck` | `tsc -b` the whole graph; `clean` removes build output. |
+| `bun run build` / `typecheck` | `tsc -b` the whole graph; `clean` removes build output. The compiler is TypeScript 7 (native), run by path (`scripts/tsc-bin.ts`): a bare `tsc` or `bunx tsc` can resolve to the TypeScript 6 copy beside it. 7.x has no stable JS API, so scripts and tests that parse code import `@typescript/typescript6`, and `patches/` points `openapi-typescript` and `dependency-cruiser` at the same copy (dependency-cruiser 18.9 supports 7.1+, not 7.0.x, and silently cruises zero modules without it). Delete a patch when its tool supports TypeScript 7.x. |
 | `bun run scaffold` | (Re)generate the tree from the manifest (idempotent; never overwrites hand-authored files). |
 | `bun run arch:parity` | `scaffold --check` — fails on tree↔manifest drift or orphan packages. |
-| `bun run arch:boundaries` | dependency-cruiser: module import boundaries, leaves, vendor-adapter + helper-table rules. |
+| `bun run arch:boundaries` | dependency-cruiser: module import boundaries, leaves, vendor-adapter + helper-table rules. Runs under `bun --bun`: dependency-cruiser 18 exits at start-up on a host Node outside `^22 \|\| ^24 \|\| >=26` (Node 25 included), and Bun reports a supported version on every machine (`scripts/__tests__/tooling-runtime.test.ts`). |
 | `bun run arch:tables` | table ownership — no cross-module schema access. |
 | `bun run arch:tenancy` | three-column rule, canonical `app.org_id`, no dangerous RLS shapes. RLS policy predicates are judged on the migrations' **net effect** (replayed in apply order), and the rule's audit/key-ring exemptions are scoped to a single statement — never a policy body. |
 | `bun run arch:ddl` | PostgreSQL DDL legality (partition keys, CHECK subqueries, duplicate enums). |
@@ -53,6 +53,16 @@ All four are green on a clean checkout, and CI (`.github/workflows/ci.yml`) runs
 > make the corpus *less* consistent, and would force backslash-escaping the moment a statement
 > contains a literal (SQL quotes values with single quotes). The rationale lives here because
 > `biome.json` is strict JSON and cannot carry a comment.
+
+> **Biome 2 (#1272).** `files.includes` pins the file types Biome 1.9.4 checked (JS/TS/JSON/CSS);
+> Biome 2 would otherwise take YAML and SVG too and put `.github/workflows/` and the compose files
+> under the formatter. `organizeImports` keeps v1's specifier order (`identifierOrder:
+> "lexicographic"`); what still moved is `import type` before `import` from one source and merged
+> duplicate imports. `noComponentHookFactories` reads any capitalised function bound inside another
+> function as a component, so name test and route helpers in camelCase (`actorA`, not `A`) and write
+> openapi-fetch mock clients as `GET() {…}`, not `GET: () => …`. A branch cut before the Biome 2
+> bump needs one `bun run lint:fix` after rebasing. Biome 2 ignores a `biome-ignore` comment placed
+> between a JSX element's attributes: put it above the opening tag.
 
 
 ### Local demo data (`bun run db:reset`)

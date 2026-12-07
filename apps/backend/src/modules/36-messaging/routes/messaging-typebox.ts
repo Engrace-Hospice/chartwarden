@@ -1,4 +1,3 @@
-import { CHANNEL_KINDS } from "@chartwarden/messaging";
 import type {
   AlertInboxItem as ServiceAlertInboxItem,
   AlertRuleView as ServiceAlertRuleView,
@@ -10,6 +9,7 @@ import type {
   NotificationPreferencesView as ServiceNotificationPreferencesView,
   ResolvedMessage as ServiceResolvedMessage,
 } from "@chartwarden/messaging";
+import { CHANNEL_KINDS } from "@chartwarden/messaging";
 import { Uuid, pageQuery, parse } from "@chartwarden/shared/route-kit";
 import { MENTION_KINDS, MESSAGE_REACTION_KEYS } from "@chartwarden/types";
 // apps/backend/src/modules/36-messaging/routes/messaging-typebox.ts — M36-T07 complete TypeBox

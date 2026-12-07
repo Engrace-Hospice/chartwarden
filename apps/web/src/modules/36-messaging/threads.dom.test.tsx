@@ -172,10 +172,11 @@ describe("WP 2.2 reply affordances and the thread panel", () => {
   it("opens an empty thread for a message nobody has replied to", async () => {
     const solo = message("solo-1");
     const { api } = mount({
-      GET: (path) =>
-        path === LIST
+      GET(path) {
+        return path === LIST
           ? { data: { messages: [solo] }, error: undefined }
-          : { data: { root: solo, replies: [], patientId: null }, error: undefined },
+          : { data: { root: solo, replies: [], patientId: null }, error: undefined };
+      },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Reply in thread to Other Nurse" }));
     const dialog = await screen.findByRole("complementary", { name: "Thread" });
@@ -267,10 +268,11 @@ describe("WP 2.2 reply affordances and the thread panel", () => {
 
   it("an unreadable thread is 'unavailable', with no reply box (the answer for a thread that never existed)", async () => {
     const { handlers } = threadWorld({
-      GET: (path) =>
-        path === THREAD
+      GET(path) {
+        return path === THREAD
           ? { data: undefined, error: { error: { code: "NOT_FOUND" } }, response: { status: 404 } }
-          : undefined,
+          : undefined;
+      },
     });
     mount(handlers);
     fireEvent.click(await screen.findByRole("button", { name: "Open thread, 2 replies" }));
@@ -282,7 +284,9 @@ describe("WP 2.2 reply affordances and the thread panel", () => {
   it("a tombstone offers no Reply, but its replies stay reachable", async () => {
     const gone = message("gone-1", { body: "", replyCount: 1 });
     mount({
-      GET: (path) => (path === LIST ? { data: { messages: [gone] }, error: undefined } : undefined),
+      GET(path) {
+        return path === LIST ? { data: { messages: [gone] }, error: undefined } : undefined;
+      },
     });
     await screen.findByText("Message deleted");
     expect(screen.queryByRole("button", { name: /^Reply in thread/ })).toBeNull();
@@ -479,8 +483,8 @@ describe("WP 2.2 panel behaviour (H2, H3, M1-M7, M10, M11)", () => {
     const world = threadWorld();
     mount({
       ...world.handlers,
-      POST: () =>
-        sent.then(() => ({
+      POST() {
+        return sent.then(() => ({
           data: {
             messageId: "new-reply",
             channelId: "dm-1",
@@ -488,7 +492,8 @@ describe("WP 2.2 panel behaviour (H2, H3, M1-M7, M10, M11)", () => {
           },
           error: undefined,
           response: { status: 201 },
-        })),
+        }));
+      },
     });
     await openRoot();
     const box = (await screen.findByLabelText("Reply in thread")) as HTMLTextAreaElement;
@@ -645,7 +650,7 @@ describe("WP 2.2 panel behaviour (H2, H3, M1-M7, M10, M11)", () => {
     let hold: Promise<void> | null = null;
     let release = () => {};
     const world = threadWorld({
-      GET: (path) => {
+      GET(path) {
         if (path !== LIST) return undefined;
         const data = {
           data: { messages: [message("root-1", { replyCount: serverReplies })] },
@@ -656,7 +661,7 @@ describe("WP 2.2 panel behaviour (H2, H3, M1-M7, M10, M11)", () => {
     });
     const { api, view, tree } = mount({
       ...world.handlers,
-      POST: (path) => {
+      POST(path) {
         if (path === LIST) serverReplies += 1;
         return undefined;
       },
@@ -860,18 +865,19 @@ describe("WP 2.2 second review round", () => {
       finish = resolve;
     });
     const world = threadWorld({
-      GET: (path) =>
-        path === LIST
+      GET(path) {
+        return path === LIST
           ? {
               data: { messages: [message("root-1", { replyCount: serverReplies })] },
               error: undefined,
             }
-          : undefined,
+          : undefined;
+      },
     });
     mount({
       ...world.handlers,
-      POST: (path) =>
-        path !== LIST
+      POST(path) {
+        return path !== LIST
           ? undefined
           : gate.then(() => {
               serverReplies += 1;
@@ -884,7 +890,8 @@ describe("WP 2.2 second review round", () => {
                 error: undefined,
                 response: { status: 201 },
               };
-            }),
+            });
+      },
     });
     await openRoot();
     const box = (await screen.findByLabelText("Reply in thread")) as HTMLTextAreaElement;
@@ -1072,7 +1079,7 @@ describe("WP 2.2 final round: in-flight sends, polling safeguards", () => {
     });
     const hold = { reads: null as Promise<void> | null };
     const world = threadWorld({
-      GET: (path) => {
+      GET(path) {
         if (path !== LIST) return undefined;
         const data = {
           data: { messages: [message("root-1", { replyCount: serverReplies })] },
@@ -1083,8 +1090,8 @@ describe("WP 2.2 final round: in-flight sends, polling safeguards", () => {
     });
     const m = mount({
       ...world.handlers,
-      POST: (path) =>
-        path !== LIST
+      POST(path) {
+        return path !== LIST
           ? undefined
           : gate.then(() => {
               serverReplies += 1;
@@ -1097,7 +1104,8 @@ describe("WP 2.2 final round: in-flight sends, polling safeguards", () => {
                 error: undefined,
                 response: { status: 201 },
               };
-            }),
+            });
+      },
     });
     const posts = () => m.api.POST.mock.calls.filter(([p]) => p === LIST).length;
     return { ...m, finish: () => act(async () => finish()), hold, posts };
@@ -1160,10 +1168,11 @@ describe("WP 2.2 final round: in-flight sends, polling safeguards", () => {
     const world = threadWorld();
     mount({
       ...world.handlers,
-      POST: (path) =>
-        path === LIST
+      POST(path) {
+        return path === LIST
           ? { data: undefined, error: { error: { message: "boom" } }, response: { status: 500 } }
-          : undefined,
+          : undefined;
+      },
     });
     await openRoot();
     await startSend("try again");

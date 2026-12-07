@@ -22,8 +22,8 @@ import {
   type StatusTone,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   clearStepUpDraft,

@@ -35,67 +35,28 @@
 // TASK-003/ARCH-007: `createDrizzleMessagingEraseStore` is the production store the composition
 // root injects via `deps.store` (bind `soleTenantUserIds` from a platform-context membership
 // enumerator; note the `presence` DELETE-grant caveat in its header).
+
+// FB-T14 — M36-owned TRANSACTIONAL email transport (password reset / magic-link delivery). The
+// composition root binds the auth `EmailTransport` seam to this, so auth links dispatch through M36
+// (DR/INT #14, Postmark = M36) — no `dependsOn` edge (the bridge lives in the composition root).
 export {
-  type DrizzleMessagingEraseDeps,
-  type MessagingEraserDeps,
-  createDrizzleMessagingEraseStore,
-  registerMessagingErasers,
-  createMessagingEraser,
-} from "./erasers/messaging-eraser";
-export {
-  type MessagingSeamDeps,
-  registerMessagingSeams,
-  getAlertEmitter,
-  getMessagingProvider,
-  getEscalationRouter,
-} from "./seams";
+  EmailDeliveryError,
+  type OutboundEmail,
+  POSTMARK_LINK_DELIVERY_MAX_DURATION_MS,
+  type TransactionalEmailTransport,
+  createConsoleTransactionalEmailTransport,
+  createNoopTransactionalEmailTransport,
+  createPostmarkTransactionalEmailTransport,
+  postmarkConfigAttempted,
+  resolvePostmarkConfig,
+  selectTransactionalEmailTransport,
+} from "@chartwarden/messaging";
 // WP 4.9 (ADR-0076) — the per-organisation numbers behind the ops gauges and threshold notice (counts only).
 export { createDbAckQueueStatsReader } from "./ack-requests/ack-queue-stats-db";
-// §8.1.2 / #205 — M36's one cross-module outbox event. See events-by-m36.ts's header for why it
-// has no producer yet.
-export { M36_OUTBOX_EVENTS } from "./events-by-m36";
-// M36-T07 — the §4.1–4.2 route inventory behind `requirePermission`/`requireAbac` on the §4.5
-// keys, composed over the injected `MessagingRouteService`; plus the `channel_visibility` ABAC
-// predicate (§4.5) the channel-scoped routes gate on.
-export {
-  type MessagingRouteDeps,
-  CHANNEL_MEMBER_ADMIN_PREDICATE,
-  CHANNEL_VISIBILITY_PREDICATE,
-  CHANNEL_VISIBILITY_READ_PREDICATE,
-  registerMessagingAbacPredicates,
-  registerMessagingRoutes,
-} from "./routes/messaging-routes";
-// M36-T08 — the §4.9 inbound vendor webhook routes (Twilio sms/voice status, Postmark event)
-// behind the two-layer signature defense; the verified callback reconciles `notification_delivery`.
-export {
-  type MessagingWebhookDeps,
-  type MessagingWebhookService,
-  type VendorDeliveryUpdate,
-  registerMessagingWebhookRoutes,
-} from "./routes/webhook-routes";
-
-// FB-T04/FB-T05 — the production Drizzle route-service adapter (over the M36 tables) + the
-// composition-root route mount. `createDbMessagingRouteService` backs the §4.1–4.2 READ + WRITE
-// surface live (channel list / detail / thread envelope decrypt / alert inbox / preferences / alert
-// rules + send / edit / delete / receipts / DM / member admin / announce / preference + endpoint /
-// alert-rule override). The staff-messaging + notifications-inbox screens read/write live through these.
-export { createRealtimeAuditWriter } from "./audit/realtime-audit";
-export {
-  createDbMessagingRouteService,
-  type MessagingOutboxPort,
-} from "./messaging-route-service-db";
-export {
-  ADMIN_PLATFORM_PREDICATE as M36_ADMIN_PLATFORM_PREDICATE,
-  type AdminAlertDeliveriesDeps,
-  AlertDeliveriesQuerySchema,
-  AlertDeliveriesResponseSchema,
-  buildAdminAlertDeliveriesDeps,
-  registerAdminAlertDeliveriesRoutes,
-  registerMessagingAdminPredicates,
-} from "./routes/admin-alert-deliveries-routes";
-// FB-T05 — the production Drizzle `MessagingProvider` seam (§4.6): the cross-module channel/message
-// CRUD surface, registered into the M1 registry over the deny-stub so `validateSeams()` sees it real.
-export { createDbMessagingProvider } from "./messaging-provider-db";
+export type { AlertCorrelationReader } from "./alert-correlation-reader";
+// ADR-0113 D5 — "which of these alerts already exist?" (a producer sweep's batched pre-filter; M36 owns the `alert` table).
+export { createDbAlertCorrelationReader } from "./alert-correlation-reader";
+export type { MembershipsHoldingPermissionPort } from "./alert-emitter-drizzle";
 // GAP-096 — the production Drizzle `AlertEmitterPorts` + the `AlertEmitter` they compose over (the
 // M36-T04 resolution/fan-out engine, real for the first time in the composition root).
 export {
@@ -105,19 +66,32 @@ export {
   createDrizzleMembershipUserLookup,
   createDrizzleRoleSetMembersReader,
 } from "./alert-emitter-drizzle";
-export type { MembershipsHoldingPermissionPort } from "./alert-emitter-drizzle";
-// ADR-0113 D5 — "which of these alerts already exist?" (a producer sweep's batched pre-filter; M36 owns the `alert` table).
-export { createDbAlertCorrelationReader } from "./alert-correlation-reader";
-export type { AlertCorrelationReader } from "./alert-correlation-reader";
-export { buildM36ClinicalAlertConsumer } from "./outbox-consumers/clinical-alerts";
-// M14 §2.7/D8 — the carry-forward COMPLIANCE alert: `m14.action_item.carry_forward` (the count crossing 3) ->
-// the critical typed alert `m14.action_item.carry_forward.compliance`, once per action item.
+// GAP-096 — boot-populate alert_rule's platform-default rows (BYPASSRLS-only; see file header).
+export { wireAlertRuleSeed } from "./alert-rule-seed-persister";
+// FB-T04/FB-T05 — the production Drizzle route-service adapter (over the M36 tables) + the
+// composition-root route mount. `createDbMessagingRouteService` backs the §4.1–4.2 READ + WRITE
+// surface live (channel list / detail / thread envelope decrypt / alert inbox / preferences / alert
+// rules + send / edit / delete / receipts / DM / member admin / announce / preference + endpoint /
+// alert-rule override). The staff-messaging + notifications-inbox screens read/write live through these.
+export { createRealtimeAuditWriter } from "./audit/realtime-audit";
 export {
-  IDG_CARRY_FORWARD_COMPLIANCE_CONSUMER,
-  IDG_CARRY_FORWARD_COMPLIANCE_PAYLOAD_TYPE,
-  buildIdgCarryForwardComplianceConsumer,
-  carryForwardComplianceCorrelationId,
-} from "./outbox-consumers/idg-carry-forward-compliance";
+  type DrizzleMessagingEraseDeps,
+  type MessagingEraserDeps,
+  createDrizzleMessagingEraseStore,
+  createMessagingEraser,
+  registerMessagingErasers,
+} from "./erasers/messaging-eraser";
+// §8.1.2 / #205 — M36's one cross-module outbox event. See events-by-m36.ts's header for why it
+// has no producer yet.
+export { M36_OUTBOX_EVENTS } from "./events-by-m36";
+// FB-T05 — the production Drizzle `MessagingProvider` seam (§4.6): the cross-module channel/message
+// CRUD surface, registered into the M1 registry over the deny-stub so `validateSeams()` sees it real.
+export { createDbMessagingProvider } from "./messaging-provider-db";
+export {
+  type MessagingOutboxPort,
+  createDbMessagingRouteService,
+} from "./messaging-route-service-db";
+export { buildM36ClinicalAlertConsumer } from "./outbox-consumers/clinical-alerts";
 // M14 §4.10 — the remaining typed IDG alerts (packets ready / action item assigned / non-quorate decision /
 // review-clock escalation / review-floor override): one M36 consumer each over a shared shape.
 export {
@@ -129,23 +103,49 @@ export {
   idgReviewClockCorrelationId,
   idgReviewFloorOverrideCorrelationId,
 } from "./outbox-consumers/idg-alerts";
-// GAP-096 — boot-populate alert_rule's platform-default rows (BYPASSRLS-only; see file header).
-export { wireAlertRuleSeed } from "./alert-rule-seed-persister";
-// FB-T14 — M36-owned TRANSACTIONAL email transport (password reset / magic-link delivery). The
-// composition root binds the auth `EmailTransport` seam to this, so auth links dispatch through M36
-// (DR/INT #14, Postmark = M36) — no `dependsOn` edge (the bridge lives in the composition root).
+// M14 §2.7/D8 — the carry-forward COMPLIANCE alert: `m14.action_item.carry_forward` (the count crossing 3) ->
+// the critical typed alert `m14.action_item.carry_forward.compliance`, once per action item.
 export {
-  selectTransactionalEmailTransport,
-  createConsoleTransactionalEmailTransport,
-  createNoopTransactionalEmailTransport,
-  createPostmarkTransactionalEmailTransport,
-  resolvePostmarkConfig,
-  postmarkConfigAttempted,
-  EmailDeliveryError,
-  POSTMARK_LINK_DELIVERY_MAX_DURATION_MS,
-  type OutboundEmail,
-  type TransactionalEmailTransport,
-} from "@chartwarden/messaging";
+  IDG_CARRY_FORWARD_COMPLIANCE_CONSUMER,
+  IDG_CARRY_FORWARD_COMPLIANCE_PAYLOAD_TYPE,
+  buildIdgCarryForwardComplianceConsumer,
+  carryForwardComplianceCorrelationId,
+} from "./outbox-consumers/idg-carry-forward-compliance";
+export {
+  ADMIN_PLATFORM_PREDICATE as M36_ADMIN_PLATFORM_PREDICATE,
+  type AdminAlertDeliveriesDeps,
+  AlertDeliveriesQuerySchema,
+  AlertDeliveriesResponseSchema,
+  buildAdminAlertDeliveriesDeps,
+  registerAdminAlertDeliveriesRoutes,
+  registerMessagingAdminPredicates,
+} from "./routes/admin-alert-deliveries-routes";
+// M36-T07 — the §4.1–4.2 route inventory behind `requirePermission`/`requireAbac` on the §4.5
+// keys, composed over the injected `MessagingRouteService`; plus the `channel_visibility` ABAC
+// predicate (§4.5) the channel-scoped routes gate on.
+export {
+  CHANNEL_MEMBER_ADMIN_PREDICATE,
+  CHANNEL_VISIBILITY_PREDICATE,
+  CHANNEL_VISIBILITY_READ_PREDICATE,
+  type MessagingRouteDeps,
+  registerMessagingAbacPredicates,
+  registerMessagingRoutes,
+} from "./routes/messaging-routes";
+// M36-T08 — the §4.9 inbound vendor webhook routes (Twilio sms/voice status, Postmark event)
+// behind the two-layer signature defense; the verified callback reconciles `notification_delivery`.
+export {
+  type MessagingWebhookDeps,
+  type MessagingWebhookService,
+  type VendorDeliveryUpdate,
+  registerMessagingWebhookRoutes,
+} from "./routes/webhook-routes";
+export {
+  type MessagingSeamDeps,
+  getAlertEmitter,
+  getEscalationRouter,
+  getMessagingProvider,
+  registerMessagingSeams,
+} from "./seams";
 
 import type { DbClient } from "@chartwarden/db";
 import { GROUP_TAGS_FLAG_KEY } from "@chartwarden/types";
@@ -167,9 +167,9 @@ import { createAttachmentService as _createAttachmentService } from "./attachmen
 import { createBreakGlassReadAccess as _createBreakGlassReadAccess } from "./break-glass/break-glass-read-access";
 import { createBreakGlassService as _createBreakGlassService } from "./break-glass/break-glass-service";
 import type { buildClinicalLinkDeps as _buildClinicalLinkDeps } from "./clinical-link/binding";
+import type { EndpointVerificationSender } from "./delivery/transport-binding";
 import { createDbDeliveryTargetReader as _createDbDeliveryTargetReader } from "./delivery-target/delivery-target-reader-db";
 import { createDeliveryTargetService as _createDeliveryTargetService } from "./delivery-target/delivery-target-service";
-import type { EndpointVerificationSender } from "./delivery/transport-binding";
 import { createDbDraftService as _createDbDraftService } from "./drafts/draft-service-db";
 import { createEmergencyService as _createEmergencyService } from "./emergency/emergency-service";
 import type {
@@ -209,11 +209,11 @@ import {
   smartInboxFlag as _smartInboxFlag,
 } from "./inbox/binding";
 import { createMentionActorNameResolver as _createMentionActorNameResolver } from "./mention-non-member-service-db";
+import type { MessagingOutboxPort } from "./messaging-route-service-db";
 import {
   createDbMessagingRouteService as _createDbMessagingRouteService,
   isActiveMessagingUser as _isActiveMessagingUser,
 } from "./messaging-route-service-db";
-import type { MessagingOutboxPort } from "./messaging-route-service-db";
 import { createMessageBodyCipher as _createMessageBodyCipher } from "./messaging-write-core";
 import {
   type OffboardingBindingInput as _OffboardingBindingInput,
@@ -654,58 +654,33 @@ export function mountMessagingRoutes(
   _registerAdminAlertDeliveriesRoutes(app, _buildAdminAlertDeliveriesDeps(db));
 }
 
-// WP 2.12 - ephemeral presence/typing: the composition-root binding (Valkey or in-memory store, tenant flag, route limit).
-export { buildPresenceDeps } from "./presence/binding";
-export { buildClinicalLinkDeps } from "./clinical-link/binding";
-export { buildSbarDeps } from "./sbar/binding";
-export { buildTaskDeps } from "./tasks/deps";
-export { buildHandoffDeps } from "./handoffs/deps";
-export { buildReviewDeps } from "./review/deps";
-export { buildDeathBoardDeps } from "./death-board/deps";
-export { buildDeathNotificationDeps } from "./death-notification/deps";
-// WP 6.5 (ADR-0095): AI summaries and reply drafts. The port is injected by the boot (M32's governed pipeline); absent = "AI unavailable".
-export { buildAiDeps } from "./ai/binding";
-export { UNAVAILABLE_AI_PORT } from "./ai/unavailable-ai-port";
-export { buildMedicationQuestionDeps } from "./medication-questions/deps";
-export { buildUrgentDeps } from "./urgent/deps";
-export { buildAckDeps } from "./ack-requests/deps";
-// WP 4.10 (ADR-0077): snooze and reminders.
-export { buildSnoozeReminderBinding } from "./snooze-reminders/binding";
-export {
-  registerM36ReminderSweepWorker,
-  scheduleM36ReminderSweepJobs,
-} from "./snooze-reminders/reminder-sweep-worker";
 // WP 4.4 (ADR-0070): the escalation timers - binding, BullMQ timer port and workers, and the DLQ audit recorder.
 export { buildEscalationBinding } from "./ack-escalation/binding";
-export { createUnreachableWatch } from "./ack-escalation/unreachable-watch";
 export { createDlqAuditRecorder } from "./ack-escalation/dlq-audit";
 export { createBullmqTimerPort } from "./ack-escalation/escalation-timers";
 export {
   registerM36AckEscalationWorkers,
   scheduleM36AckEscalationJobs,
 } from "./ack-escalation/escalation-worker";
-export { buildPromotionDeps } from "./promotions/deps";
-export { buildIdgDiscussionDeps } from "./idg/deps";
-export { buildOnCallDirectoryDeps } from "./oncall-directory/binding";
+export { createUnreachableWatch } from "./ack-escalation/unreachable-watch";
+export { buildAckDeps } from "./ack-requests/deps";
+// WP 6.5 (ADR-0095): AI summaries and reply drafts. The port is injected by the boot (M32's governed pipeline); absent = "AI unavailable".
+export { buildAiDeps } from "./ai/binding";
+export { UNAVAILABLE_AI_PORT } from "./ai/unavailable-ai-port";
+export type { AttachmentStoragePort, ScanPort } from "./attachments/attachment-ports";
 export {
-  type M36HandoffExpiryWorkerDeps,
-  handoffExpiryTick,
-  registerM36HandoffExpiryWorker,
-  scheduleM36HandoffExpiryJobs,
-} from "./handoffs/handoff-expiry-worker";
-export { PRESENCE_FLAG_KEY } from "./routes/presence-routes";
-
-// GAP-010 — M36's consumer for M3's `m3.breakglass.invoked` (durable Compliance notification).
+  type M36AttachmentScanWorkerDeps,
+  attachmentScanTick,
+  registerM36AttachmentScanWorker,
+  scheduleM36AttachmentScanJobs,
+} from "./attachments/attachment-scan-worker";
+// WP 1.5 — attachments: scan-gated upload/complete/access service, its routes, the scan sweep worker and the ports
+// the composition root binds (M36 never imports M22; see apps/backend/src/m36-attachment-storage.ts).
 export {
-  M36_BREAKGLASS_ALERT_CONSUMER,
-  buildM36BreakGlassAlertConsumer,
-} from "./outbox-consumers/breakglass-alert";
-// WP 6.9 (ADR-0098 D13): the hourly death-board stall sweep (an open item whose owner lost eligibility -> needs_owner + a supervisor alert).
-export {
-  deathBoardStallTick,
-  registerM36DeathBoardStallWorker,
-  scheduleM36DeathBoardStallJobs,
-} from "./death-board/death-board-stall-worker";
+  type AttachmentService,
+  createAttachmentService,
+} from "./attachments/attachment-service-db";
+export { buildVoiceNotesEnabled } from "./attachments/voice-notes-flag";
 // WP 5.8 (ADR-0087): the hourly overdue-review sweep (an open review three days after its grant ended -> one alert).
 export { createBreakGlassReviewSweep } from "./break-glass/break-glass-review-sweep";
 export {
@@ -713,31 +688,26 @@ export {
   registerM36BreakGlassReviewWorker,
   scheduleM36BreakGlassReviewJobs,
 } from "./break-glass/break-glass-review-worker";
-// WP 5.8 (ADR-0087): M36's own break-glass grant -> a generic in-app alert for the reviewers.
+export { buildClinicalLinkDeps } from "./clinical-link/binding";
+// WP 6.9 (ADR-0098 D13): the hourly death-board stall sweep (an open item whose owner lost eligibility -> needs_owner + a supervisor alert).
 export {
-  M36_BREAK_GLASS_NOTIFICATION_CONSUMER,
-  buildM36BreakGlassNotificationsConsumer,
-} from "./outbox-consumers/break-glass-notifications";
-// WP 5.7 (ADR-0089): the restricted export's requested event -> a generic in-app alert for the approvers.
-export {
-  M36_EXPORT_NOTIFICATION_CONSUMER,
-  buildM36ExportNotificationsConsumer,
-} from "./outbox-consumers/export-notifications";
-// WP 5.7 (ADR-0089): the export's event helpers (the builder and the expiry sweep publish ready / expired with them) and its reader port.
-export { M36_EXPORT_EVENTS, publishExportEvent } from "./export/export-events";
-export type { ExportArtefactReader, ExportArtefactRef } from "./export/export-ports";
-
-// GAP-101 — out-of-band delivery workers (the §4.4 send_push/sms/voice/email sweeps) + the §4.9 vendor webhooks
-// mounted over a real `delivery_reconcile` service (see ./delivery/*).
-export {
-  type DeliveryOutboxPort,
-  DELIVERY_FAILED_EVENT,
-  applyDeliveryTransition,
-} from "./delivery/delivery-settlement";
+  deathBoardStallTick,
+  registerM36DeathBoardStallWorker,
+  scheduleM36DeathBoardStallJobs,
+} from "./death-board/death-board-stall-worker";
+export { buildDeathBoardDeps } from "./death-board/deps";
+export { buildDeathNotificationDeps } from "./death-notification/deps";
 export {
   type DeliveryDispatchStore,
   createDrizzleDeliveryDispatchStore,
 } from "./delivery/delivery-dispatch-store-db";
+// GAP-101 — out-of-band delivery workers (the §4.4 send_push/sms/voice/email sweeps) + the §4.9 vendor webhooks
+// mounted over a real `delivery_reconcile` service (see ./delivery/*).
+export {
+  DELIVERY_FAILED_EVENT,
+  type DeliveryOutboxPort,
+  applyDeliveryTransition,
+} from "./delivery/delivery-settlement";
 export {
   type DeliverySweepDeps,
   type DeliverySweepResult,
@@ -748,60 +718,80 @@ export {
   registerM36DeliveryWorkers,
   scheduleM36DeliveryJobs,
 } from "./delivery/delivery-workers";
+export { createSosContactCaller } from "./delivery/sos-contact-caller";
 export {
   type EndpointVerificationSender,
   type OutOfBandBinding,
   bindOutOfBandTransports,
 } from "./delivery/transport-binding";
-export { createSosContactCaller } from "./delivery/sos-contact-caller";
-export { createDbMessagingWebhookService } from "./delivery/webhook-service-db";
 export {
   type MessagingWebhookConfig,
   mountMessagingWebhookRoutes,
   readMessagingWebhookConfig,
 } from "./delivery/webhook-mount";
+export { createDbMessagingWebhookService } from "./delivery/webhook-service-db";
 export {
-  M36_DELIVERY_PLATFORM_JOB_ID,
   M36_ACK_QUEUE_METRICS_PLATFORM_JOB_ID,
+  M36_DELIVERY_PLATFORM_JOB_ID,
   M36_INTEGRITY_PLATFORM_JOB_ID,
   wireM36DeliveryTenancy,
 } from "./delivery/wiring";
+// WP 5.7 (ADR-0089): the export's event helpers (the builder and the expiry sweep publish ready / expired with them) and its reader port.
+export { M36_EXPORT_EVENTS, publishExportEvent } from "./export/export-events";
+export type { ExportArtefactReader, ExportArtefactRef } from "./export/export-ports";
+export { buildHandoffDeps } from "./handoffs/deps";
+export {
+  type M36HandoffExpiryWorkerDeps,
+  handoffExpiryTick,
+  registerM36HandoffExpiryWorker,
+  scheduleM36HandoffExpiryJobs,
+} from "./handoffs/handoff-expiry-worker";
+export { buildIdgDiscussionDeps } from "./idg/deps";
 export {
   type M36IntegrityWorkerDeps,
   registerM36IntegrityWorkers,
   scheduleM36IntegrityJobs,
 } from "./jobs/integrity-workers";
-// WP 1.5 — attachments: scan-gated upload/complete/access service, its routes, the scan sweep worker and the ports
-// the composition root binds (M36 never imports M22; see apps/backend/src/m36-attachment-storage.ts).
+export { buildMedicationQuestionDeps } from "./medication-questions/deps";
+export { buildOnCallDirectoryDeps } from "./oncall-directory/binding";
+// WP 5.8 (ADR-0087): M36's own break-glass grant -> a generic in-app alert for the reviewers.
 export {
-  type AttachmentService,
-  createAttachmentService,
-} from "./attachments/attachment-service-db";
-export type { AttachmentStoragePort, ScanPort } from "./attachments/attachment-ports";
+  M36_BREAK_GLASS_NOTIFICATION_CONSUMER,
+  buildM36BreakGlassNotificationsConsumer,
+} from "./outbox-consumers/break-glass-notifications";
+// GAP-010 — M36's consumer for M3's `m3.breakglass.invoked` (durable Compliance notification).
 export {
-  type M36AttachmentScanWorkerDeps,
-  attachmentScanTick,
-  registerM36AttachmentScanWorker,
-  scheduleM36AttachmentScanJobs,
-} from "./attachments/attachment-scan-worker";
-export { registerAttachmentRoutes } from "./routes/attachment-routes";
-export { buildVoiceNotesEnabled } from "./attachments/voice-notes-flag";
-
-// WP 2.8 — message templates & saved replies: Drizzle service + routes (the in-memory twin lives in @chartwarden/messaging).
-export { createDbTemplateService } from "./templates/template-service-db";
-export { registerTemplateRoutes } from "./routes/template-routes";
-
+  M36_BREAKGLASS_ALERT_CONSUMER,
+  buildM36BreakGlassAlertConsumer,
+} from "./outbox-consumers/breakglass-alert";
+// WP 5.7 (ADR-0089): the restricted export's requested event -> a generic in-app alert for the approvers.
+export {
+  M36_EXPORT_NOTIFICATION_CONSUMER,
+  buildM36ExportNotificationsConsumer,
+} from "./outbox-consumers/export-notifications";
+export {
+  M36_SCHEDULE_BLOCKED_CONSUMER,
+  buildM36ScheduleBlockedConsumer,
+} from "./outbox-consumers/schedule-blocked";
+export type { MessagePollService } from "./polls/poll-service-db";
 // WP 2.10 — polls: Drizzle service + routes (non-clinical; refused in patient-linked channels).
 export { createDbPollService, pollBlockedChannelKinds } from "./polls/poll-service-db";
-export type { MessagePollService } from "./polls/poll-service-db";
+// WP 2.12 - ephemeral presence/typing: the composition-root binding (Valkey or in-memory store, tenant flag, route limit).
+export { buildPresenceDeps } from "./presence/binding";
+export { buildPromotionDeps } from "./promotions/deps";
+export { buildReviewDeps } from "./review/deps";
+export { registerAttachmentRoutes } from "./routes/attachment-routes";
 export { registerPollRoutes } from "./routes/poll-routes";
-
+export { PRESENCE_FLAG_KEY } from "./routes/presence-routes";
+export { registerScheduledSendRoutes } from "./routes/scheduled-send-routes";
+export { registerTemplateRoutes } from "./routes/template-routes";
+export { buildSbarDeps } from "./sbar/binding";
 // WP 2.6 — scheduled send: the dispatcher (re-check at dispatch, send, delete in one transaction), its per-minute BullMQ
 // sweep, and the consumer that tells the sender a message was blocked.
 export {
+  SCHEDULE_BLOCKED_EVENT,
   type ScheduledSendDispatcher,
   type ScheduledSendDispatcherDeps,
-  SCHEDULE_BLOCKED_EVENT,
   createScheduledSendDispatcher,
 } from "./scheduled/scheduled-send-dispatcher";
 export { createDbScheduledSendService } from "./scheduled/scheduled-send-service-db";
@@ -811,8 +801,13 @@ export {
   scheduleM36ScheduledSendJobs,
   scheduledSendTick,
 } from "./scheduled/scheduled-send-worker";
-export { registerScheduledSendRoutes } from "./routes/scheduled-send-routes";
+// WP 4.10 (ADR-0077): snooze and reminders.
+export { buildSnoozeReminderBinding } from "./snooze-reminders/binding";
 export {
-  M36_SCHEDULE_BLOCKED_CONSUMER,
-  buildM36ScheduleBlockedConsumer,
-} from "./outbox-consumers/schedule-blocked";
+  registerM36ReminderSweepWorker,
+  scheduleM36ReminderSweepJobs,
+} from "./snooze-reminders/reminder-sweep-worker";
+export { buildTaskDeps } from "./tasks/deps";
+// WP 2.8 — message templates & saved replies: Drizzle service + routes (the in-memory twin lives in @chartwarden/messaging).
+export { createDbTemplateService } from "./templates/template-service-db";
+export { buildUrgentDeps } from "./urgent/deps";

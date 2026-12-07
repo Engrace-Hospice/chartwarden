@@ -1,6 +1,7 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
-import { lazy } from "react";
 import type { ComponentType } from "react";
+import { lazy } from "react";
+
 const AppLanding = lazy(() => import("./app-landing").then((m) => ({ default: m.AppLanding })));
 
 /**

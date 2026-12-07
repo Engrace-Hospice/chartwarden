@@ -1,7 +1,7 @@
 // apps/backend/__tests__/hope-g2-uuid.test.ts — an id a caller typed is read the way Postgres reads a uuid (class:
 // caller-spelling keys). A JS comparison that stands in for the database's must not make one record two keys.
 import { describe, expect, it } from "vitest";
-import { canonicalUuidOrNull, sameUuid } from "../src/modules/10-hope/hope-uuid";
+import { canonicalUuidOrNull, hopeRecordScopeOf, sameUuid } from "../src/modules/10-hope/hope-uuid";
 
 const CANONICAL = "abcdef01-2345-4678-89ab-cdef01234567";
 
@@ -58,4 +58,32 @@ describe("sameUuid", () => {
   it("is false when neither side is a uuid (two non-ids are not 'the same id')", () => {
     expect(sameUuid("pe-1", "pe-1")).toBe(false);
   });
+});
+
+// CW-AC-46 follow-up: the per-record /sign limiter counts a record under ONE key, whatever spelling the caller used.
+describe("hopeRecordScopeOf", () => {
+  it.each([
+    ["upper case", CANONICAL.toUpperCase()],
+    ["braces", `{${CANONICAL}}`],
+    ["no hyphens", CANONICAL.replace(/-/g, "")],
+    ["a hyphen after every group of four", "abcd-ef01-2345-4678-89ab-cdef-0123-4567"],
+  ])("counts %s under the canonical text", (_label, spelled) => {
+    expect(hopeRecordScopeOf({ id: spelled })).toBe(CANONICAL);
+  });
+
+  it("keeps the text as sent when it is no uuid (it names no record, and the scope guard refuses it before a limiter runs)", () => {
+    expect(hopeRecordScopeOf({ id: "not-a-uuid" })).toBe("not-a-uuid");
+  });
+
+  it.each([
+    ["no params", undefined],
+    ["null params", null],
+    ["params without an id", {}],
+    ["a non-string id", { id: 7 }],
+  ])(
+    "is undefined for %s (the limiter then counts under the caller's organization)",
+    (_label, params) => {
+      expect(hopeRecordScopeOf(params)).toBeUndefined();
+    },
+  );
 });

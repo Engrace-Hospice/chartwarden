@@ -28,9 +28,8 @@ import {
 // (+ the patient summary for the banner). The timeline remains a score summary; opening a capture loads
 // its server-projected per-item response detail on the dedicated capture page.
 
-import { useEffect, useMemo, useState } from "react";
-
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -356,6 +355,7 @@ export function AssessmentTimeline(): JSX.Element {
                         <span
                           style={cosignDot}
                           title="Cosignature pending"
+                          role="img"
                           aria-label="Cosignature pending"
                         />
                       ) : null}
@@ -533,11 +533,7 @@ export function AssessmentTimeline(): JSX.Element {
 }
 
 // A compact bar chart of the real per-capture scores (oldest → newest), normalized to the max.
-function Trend({
-  series,
-}: {
-  series: (AssessmentRow & { score: number })[];
-}): JSX.Element {
+function Trend({ series }: { series: (AssessmentRow & { score: number })[] }): JSX.Element {
   const max = Math.max(...series.map((s) => s.score), 1);
 
   return (
@@ -566,11 +562,7 @@ function Trend({
   );
 }
 
-function LatestScoreCard({
-  assessment,
-}: {
-  assessment: AssessmentRow;
-}): JSX.Element {
+function LatestScoreCard({ assessment }: { assessment: AssessmentRow }): JSX.Element {
   if (assessment.redacted) {
     return (
       <div style={latestScoreCardStyle}>
@@ -596,13 +588,7 @@ function LatestScoreCard({
   );
 }
 
-function TrendStat({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}): JSX.Element {
+function TrendStat({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div style={trendStatStyle}>
       <span style={trendStatLabelStyle}>{label}</span>

@@ -1,7 +1,7 @@
 import { VOICE_NOTES_FLAG_KEY, isVoiceNoteMimeType } from "@chartwarden/types";
-import { Glyph, useApiClient, useFeatureFlag } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
+import { Glyph, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   displayFileName,
   formatBytes,
@@ -9,6 +9,7 @@ import {
   withRequestDeadline,
 } from "./attachment-utils";
 import type { MessageAttachment } from "./messaging-types";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import "./voice-note.css";
 
 type OpenState = "idle" | "opening" | "unavailable" | "popup-blocked";
@@ -109,14 +110,6 @@ function AttachmentRow({ attachment }: { attachment: MessageAttachment }): JSX.E
   );
 }
 
-function useVoiceNotesFlag(): boolean {
-  try {
-    return useFeatureFlag(VOICE_NOTES_FLAG_KEY);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
-}
-
 type VoiceNoteState = "idle" | "loading" | "unavailable" | "expired";
 
 const VOICE_NOTE_STATE_TEXT: Readonly<Record<VoiceNoteState, string>> = {
@@ -207,7 +200,7 @@ export function MessageAttachments({
 }: {
   attachments: readonly MessageAttachment[] | undefined;
 }): JSX.Element | null {
-  const voiceNotesOn = useVoiceNotesFlag();
+  const voiceNotesOn = useOptionalFeatureFlag(VOICE_NOTES_FLAG_KEY); // no provider mounted: fail closed
   if (!attachments || attachments.length === 0) return null;
   return (
     <ul className="wx-message-attachments" aria-label="Attachments">

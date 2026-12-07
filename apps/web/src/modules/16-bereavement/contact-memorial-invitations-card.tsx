@@ -13,8 +13,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useState } from "react";
 import { useSession } from "../../shell/session";
 import { errorMessage, isStaleWrite } from "./bereavement-api";
 import { dateTime, humanize, toneOf } from "./bereavement-status";
@@ -46,7 +46,9 @@ const MAX_GUESTS = 10;
 
 export function ContactMemorialInvitationsCard({
   contactId,
-}: { contactId: string }): JSX.Element | null {
+}: {
+  contactId: string;
+}): JSX.Element | null {
   const session = useSession();
   if (!holds(session?.permissions, MEMORIAL_RSVP_PERMISSION)) return null;
   return <InvitationsPanel contactId={contactId} />;

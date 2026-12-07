@@ -21,6 +21,7 @@
 // EmptyState. Whether the shell should carry a location context of its own remains a design decision;
 // this picker is local to the schedule and does not persist across screens.
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/14-idg — M14 IDG screen registration (Track B, ADR-0030, M14-T07).
 // The §5 IDG read screens that have a backing M14 read route on the generated client: the IDG Schedule
 // (per-location), the pre-meeting Meeting Detail, the Live Meeting Surface, the per-patient Packet (chart
@@ -48,7 +49,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 //   • The action-item link-artifact / add-note surfaces — no route mints either.
 //   • The M22 minutes/packet PDF render and the M28 FHIR CareTeam/Encounter projection (Wave F/H).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const IdgSchedule = lazy(() => import("./idg-schedule").then((m) => ({ default: m.IdgSchedule })));
 const LiveMeeting = lazy(() => import("./live-meeting").then((m) => ({ default: m.LiveMeeting })));
 const MeetingDetail = lazy(() =>

@@ -6,12 +6,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 invoices list (§5.1 `/billing/invoices`).
 // Cursor-paged invoice list over GET /api/v1/invoices with a status filter (open/paid/void); each row
 // links to the invoice detail and (where present) the Stripe-hosted page. Amounts are integer cents from
 // the wire, formatted once at the boundary. Lantern: Work Queue pattern, tabular-nums, §6.6 pills.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import { cap, formatCents, formatDate, invoiceTone } from "./billing-status";
 
@@ -171,7 +171,11 @@ function Th({
   children,
   align,
   width,
-}: { children?: JSX.Element | string; align?: "right"; width?: string }): JSX.Element {
+}: {
+  children?: JSX.Element | string;
+  align?: "right";
+  width?: string;
+}): JSX.Element {
   return <th style={{ ...thStyle, textAlign: align ?? "left", width }}>{children ?? null}</th>;
 }
 function Td({ children, align }: { children: JSX.Element | string; align?: "right" }): JSX.Element {

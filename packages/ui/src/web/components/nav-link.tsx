@@ -1,6 +1,7 @@
 // @chartwarden/ui — NavLink + navGroup sections (UI-001).
-import React, { useId, useState, useEffect } from "react";
+
 import type { CSSProperties, JSX, ReactNode } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { NavLink as RouterNavLink, useLocation } from "react-router-dom";
 import { Glyph, type GlyphName } from "../system/glyphs";
 import { t } from "../theme/tokens";

@@ -31,10 +31,10 @@ export {
   getFhirTerminologyProvider,
 } from "./consumed";
 export {
+  type FhirPublishedSeamDeps,
+  type FhirPublishedSeamStore,
   createFhirClientReader,
   createFhirGatewayMetricsProvider,
   createFhirInboundProposalReader,
-  type FhirPublishedSeamDeps,
-  type FhirPublishedSeamStore,
   registerFhirPublishedSeams,
 } from "./published";

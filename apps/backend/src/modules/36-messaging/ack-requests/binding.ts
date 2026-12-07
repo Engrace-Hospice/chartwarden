@@ -7,8 +7,8 @@ import {
   URGENT_RECEIVE_PERMISSION,
   URGENT_SEND_PERMISSION,
 } from "@chartwarden/types";
-import { recipientEligible } from "../handoffs/handoff-eligibility";
 import type { EligibilityPorts } from "../handoffs/handoff-eligibility";
+import { recipientEligible } from "../handoffs/handoff-eligibility";
 import type { HintOutboxPort } from "../message-hint-events";
 import { cacheFlagRead } from "../presence/binding";
 import { seamCareTeamMembers } from "../tasks/binding";

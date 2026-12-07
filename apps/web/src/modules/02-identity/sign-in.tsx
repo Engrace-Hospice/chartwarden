@@ -1,4 +1,5 @@
 import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Sign In (M2 Auth, AUTH-T07, ADR-0033 §4).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "Sign in" (/login). Matched to the P0 Pencil frame
 // (chartwarden-P0-foundation.pen `a1dbhD`, "Card Sign in"): a single centered card — gold hearth mark +
@@ -7,7 +8,6 @@ import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
 // (@chartwarden/auth/client — NOT the generated REST client); on success the session cookie is set and we
 // hand off to organization-select. Imports its own M2 package (codePath) + leaves only.
 import { useEffect, useState } from "react";
-import type { CSSProperties, FormEvent, JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { authenticationContinuation, continuationPath } from "./auth-continuation";

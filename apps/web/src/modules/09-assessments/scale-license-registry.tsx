@@ -11,6 +11,7 @@ import {
   formatDateOnly,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/09-assessments — Scale-license registry, admin (M9 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CLINICAL_ASSESSMENTS_SUITE.md — "Use Patient Workspace + Documentation Workspace."
 // One row per (org × scale): status chip (active / pending_renewal / expired), vendor, effective/expiry dates,
@@ -19,7 +20,6 @@ import {
 // enforces org-admin scope
 // (ADR-0030 — no authz on the frontend). Leaves only.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { LICENSE_TONE, stateLabel } from "./assessment-status";
 
 interface LicenseRow {

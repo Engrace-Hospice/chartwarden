@@ -8,6 +8,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/33-reporting — M33 Reporting & Analytics, the ROLE DASHBOARD (R2).
 // Spec §5.1.5 (`/reports/role/:roleKey`) — a role's seeded operational dashboard. Reads the role's
 // dashboard definition via GET /api/v1/reporting/dashboards/{dashboardId}, then each KPI card reads its
@@ -17,7 +18,6 @@ import {
 // Lantern: KpiStrip (Fraunces eyebrow + Inter tabular-nums figure), per-card freshness pill, No-Line
 // cards, CSS-var tokens only. Freshness/tone resolve through reporting-status.ts (§6.6 / §5.1.2).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import {
   asOfLabel,
   freshnessSecondsLabel,

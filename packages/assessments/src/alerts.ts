@@ -12,13 +12,13 @@
 // `@chartwarden/types`; this builder is the only producer of that payload so the severity/recipients
 // invariants hold in exactly one place.
 
-import { isCriticalRule } from "@chartwarden/types";
 import type {
   AssessmentAlertSeverity,
   AssessmentSignificantChangeAlert,
   ScaleType,
   SignificantChangeRuleId,
 } from "@chartwarden/types";
+import { isCriticalRule } from "@chartwarden/types";
 import { firstEmissionSeverity } from "./significant-change";
 
 /** The facts the detector (record path) / escalation cron pass to build one §4.9 alert. */

@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/09-assessments — Significant-change inbox, per-patient (M9 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CLINICAL_ASSESSMENTS_SUITE.md — "Use Work Queue."
 // The open / escalated significant-change events for this patient: one row per event with its rule, severity,
@@ -17,7 +18,6 @@ import {
 // write path hardens. Reads GET /api/v1/patients/:patientId/significant-changes via the typed client; the
 // server enforces every scope (ADR-0030 — no authz on the frontend). Imports only leaves (@chartwarden/ui).
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { CHANGE_TONE, SEVERITY_TONE, stateLabel } from "./assessment-status";
 import { acknowledgeChange } from "./assessments-api";

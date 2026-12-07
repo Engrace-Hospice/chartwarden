@@ -1,4 +1,5 @@
 import { CenteredCardLayout, useApiClient } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Accept tenant invitation (M34 first admin, /tenant-invite/:token).
 // The provisioning job emails the first admin a link built from M34_INVITATION_ACCEPT_URL. That token lives in
 // `tenant_invitation`, which the M2 page (`/invite/:token`, `organization_invitation`) cannot see — so this page
@@ -6,7 +7,6 @@ import { CenteredCardLayout, useApiClient } from "@chartwarden/ui";
 // membership, no credential), then sends the standard password-reset email: possession of the invited inbox is
 // what lets the admin set a password, and no password travels through this page.
 import { useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useParams } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { BrandLockup } from "./brand-lockup";

@@ -23,6 +23,8 @@ export type FetchLike = (
     headers: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    /** Always `false`: every request opens its own connection (#1238, see `call`). */
+    keepalive?: false;
   },
 ) => Promise<{ status: number; json(): Promise<unknown> }>;
 
@@ -91,6 +93,10 @@ export function createHttpSandataTransport(opts: HttpSandataTransportOptions): S
         headers: { accept: "application/json", ...headers },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(timeoutMs),
+        // #1238: Bun 1.3.5's `fetch` (production's runtime) re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the
+        // aggregator before any answer, so one visit submission could arrive twice from one attempt, beneath the idempotency key and
+        // the retry schedule below. A fresh connection per request has no stale one to re-send on.
+        keepalive: false,
       });
       const parsed = await res.json().catch(() => ({}));
       return { status: res.status, body: asRecord(parsed) };

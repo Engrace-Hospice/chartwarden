@@ -17,6 +17,13 @@ export const DUPLICATE_FILE_CODE = "61";
 
 export const CLAIMMD_BASE_URL = "https://svc.claim.md/services";
 const REQUEST_TIMEOUT_MS = 30_000;
+/*
+ * NO_REUSED_CONNECTION (#1238): every POST here goes out with `keepalive: false`, so it opens its own connection. Bun 1.3.5's `fetch`
+ * (production's runtime) re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the peer before any answer, so the
+ * vendor would receive an upload or a read twice from one attempt, beneath the attempt store, the reconcile-before-resend rule and the
+ * `reached` classification below. A fresh connection has no stale one to re-send on. Pinned on a real socket by
+ * apps/backend/__tests__/outbound-claims-wire.test.ts.
+ */
 /** Codes reported in a reason: short and code-shaped only, never message text. */
 const SAFE_CODE = /^[A-Za-z0-9_.:-]{1,24}$/;
 const MAX_REPORTED_CODES = 5;
@@ -64,6 +71,7 @@ async function call(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       // A 30x must never turn the POST into a GET or follow to another origin.
       redirect: "error",
+      keepalive: false, // see NO_REUSED_CONNECTION
     });
   } catch (err) {
     // Refused by our own rate budget (claimmd-rate-limit.ts): it never left, so it is plainly retryable.
@@ -92,6 +100,7 @@ export async function postFormText(
       body: new URLSearchParams({ AccountKey: accountKey, ...fields }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       redirect: "error",
+      keepalive: false, // see NO_REUSED_CONNECTION
     });
   } catch (err) {
     return { ok: false, status: null, reached: !(err instanceof ClaimMdBudgetExhausted) };

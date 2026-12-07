@@ -5,9 +5,10 @@
 // decision recorder/emitter + D3 quorum, the D8 action-item engine + carry-forward, and the D10 minutes +
 // §164.526 amendment workflow. No DB, no Fastify, no cross-module schema import — `@chartwarden/types` + the
 // local `@chartwarden/idg` policy constants only.
-export * from "./errors";
-export * from "./effects";
-export * from "./meeting-machine";
-export * from "./decision";
+
 export * from "./action-item";
+export * from "./decision";
+export * from "./effects";
+export * from "./errors";
+export * from "./meeting-machine";
 export * from "./minutes";

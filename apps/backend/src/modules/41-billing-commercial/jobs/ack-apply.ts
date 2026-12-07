@@ -158,7 +158,7 @@ async function quarantine(
 }
 
 /** Statuses an acknowledgment may match, best first: a recorded receipt, a submission in doubt, one whose receipt may be in flight. */
-const MATCHABLE = ["sent", "in_doubt", "queued"] as const;
+export const MATCHABLE = ["sent", "in_doubt", "queued"] as const;
 
 /** Apply one VALIDATED event inside the caller's org transaction. */
 export async function applyValidEvent(

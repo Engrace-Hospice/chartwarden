@@ -22,11 +22,10 @@ import { createDbMdmStore } from "./modules/40-mdm/mdm-store-db";
 import { registerMdmSeams } from "./modules/40-mdm/seams";
 
 declare const Bun: {
-  serve(input: {
-    hostname: string;
-    port: number;
-    fetch(request: Request): Promise<Response>;
-  }): { readonly port: number; stop(): void };
+  serve(input: { hostname: string; port: number; fetch(request: Request): Promise<Response> }): {
+    readonly port: number;
+    stop(): void;
+  };
 };
 
 const required = (name: string): string => {

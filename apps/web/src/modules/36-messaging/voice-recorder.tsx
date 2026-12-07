@@ -2,22 +2,15 @@
 // ordinary attachment (same scan, retention and audit); there is NO dictation here and no speech recognition of any kind. Offered only when
 // the tenant flag `messaging.voice_notes` is on and the browser can record. The timer is text, not announced every second.
 import { MAX_VOICE_NOTE_SECONDS, VOICE_NOTES_FLAG_KEY } from "@chartwarden/types";
-import { Glyph, useFeatureFlag } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
+import { Glyph } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AttachmentUploads } from "./use-attachment-upload";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import { type RecorderPhase, canRecordVoice, useVoiceRecorder } from "./use-voice-recorder";
 import { MAX_VOICE_NOTE_CLOCK, formatClock } from "./voice-note-utils";
 import "./camera-capture.css";
 import "./voice-note.css";
-
-function useVoiceNotesFlag(): boolean {
-  try {
-    return useFeatureFlag(VOICE_NOTES_FLAG_KEY);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
-}
 
 const STATUS_TEXT: Readonly<Record<RecorderPhase, string>> = {
   idle: "",
@@ -140,7 +133,7 @@ export function VoiceRecorderButton({
   uploads,
   disabled,
 }: VoiceRecorderButtonProps): JSX.Element | null {
-  const flagOn = useVoiceNotesFlag();
+  const flagOn = useOptionalFeatureFlag(VOICE_NOTES_FLAG_KEY); // no provider mounted: fail closed
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [supported] = useState(canRecordVoice);

@@ -8,8 +8,8 @@ import {
   summarizeQualification,
 } from "./stedi-contract-qualification";
 import { StediTransport } from "./stedi-transport";
-import { CH } from "./types";
 import type { ClearinghouseContext, ClearinghouseSubmission } from "./types";
+import { CH } from "./types";
 
 const CTX: ClearinghouseContext = {
   organizationId: "synthetic-contract-org",

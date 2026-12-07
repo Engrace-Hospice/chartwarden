@@ -2,10 +2,12 @@
 //   GET /api/v1/billing/commercial/claims/{id}/timeline   state changes, submissions and acknowledgments in order (read-audited)
 // Ids, dates and codes only. The server bounds the list (newest kept) and says so with `truncated`. A submission's free-text failure
 // message is deliberately not shown (it can carry clearinghouse text); the stable failure code is.
-import { EmptyState, InlineAlert, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
+
 import type { StatusTone, paths } from "@chartwarden/ui";
+import { EmptyState, InlineAlert, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { Link } from "react-router-dom";
+import { keyedByText } from "../../shell/keyed-items";
 import { ClaimSubpage } from "./claim-subpage";
 import { COMMERCIAL_PATHS, claimStateTone, statusLabel } from "./commercial-model";
 
@@ -117,17 +119,19 @@ export function CommercialClaimTimeline(): JSX.Element {
                     </tr>
                   </thead>
                   <tbody>
-                    {timeline.items.map((item, i) => {
-                      const d = describe(item);
-                      return (
-                        <tr key={`${item.kind}-${item.at}-${i}`}>
-                          <td className="wx-nums">{when(item.at)}</td>
-                          <td>{d.kind}</td>
-                          <td>{d.what}</td>
-                          <td>{d.status}</td>
-                        </tr>
-                      );
-                    })}
+                    {keyedByText(timeline.items, (item) => `${item.kind}|${item.at}`).map(
+                      ({ key, item }) => {
+                        const d = describe(item);
+                        return (
+                          <tr key={key}>
+                            <td className="wx-nums">{when(item.at)}</td>
+                            <td>{d.kind}</td>
+                            <td>{d.what}</td>
+                            <td>{d.status}</td>
+                          </tr>
+                        );
+                      },
+                    )}
                   </tbody>
                 </table>
               </div>

@@ -20,20 +20,20 @@
 // contract_document_id (M22) and all partitioned-parent references are LOGICAL uuid. The state Medicaid
 // Recipient ID digits are NEVER stored or audit-captured (D12/§3.6 — masked-at-check + KMS-wrapped blob only).
 
-// shared enums (11)
-export * from "./enums";
+export * from "./authorization-evidence"; // append-only payer notification / authorization evidence
 
 // Owned tables (§3.3)
 export * from "./claim"; // medicaid_claim, medicaid_claim_line, medicaid_claim_line_encounter
 export * from "./claim-history"; // medicaid_claim_state_history
-export * from "./submission"; // medicaid_submission, medicaid_acknowledgment
-export * from "./validation"; // medicaid_validation_run/_result/_override/_rule_config
 export * from "./eligibility"; // medicaid_eligibility_check
+// shared enums (11)
+export * from "./enums";
+export * from "./hospice-pricing"; // verified hospice evidence, immutable claim-line pricing snapshots and local CHC preparations
+export * from "./payer-rate-policy"; // tenant/provider-scoped payer rate source evidence
+export * from "./payer-readiness"; // medicaid_program_assignment + medicaid_enrollment_evidence
 export * from "./room-and-board"; // rb_arrangement, rb_day
-export * from "./trading-partner"; // state_medicaid_trading_partner_credential
 export * from "./state-plan-code"; // medicaid_state_plan_code (platform-shared, WX-PR-011)
 export * from "./state-rate-schedule"; // medicaid_state_rate_schedule (platform-shared, WX-PR-011 line-assembly)
-export * from "./payer-readiness"; // medicaid_program_assignment + medicaid_enrollment_evidence
-export * from "./authorization-evidence"; // append-only payer notification / authorization evidence
-export * from "./payer-rate-policy"; // tenant/provider-scoped payer rate source evidence
-export * from "./hospice-pricing"; // verified hospice evidence, immutable claim-line pricing snapshots and local CHC preparations
+export * from "./submission"; // medicaid_submission, medicaid_acknowledgment
+export * from "./trading-partner"; // state_medicaid_trading_partner_credential
+export * from "./validation"; // medicaid_validation_run/_result/_override/_rule_config

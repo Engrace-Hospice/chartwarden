@@ -12,13 +12,15 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Staff Management (M2, Track A).
 // Modernized UI/UX refactor for ChartWarden Healthcare / Compliance Administration Portal.
 // Preserves all existing business logic, auth checks, server-authoritative API calls, and permission rules.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
+import { findStepUpDraftResourceId, stepUpDraftKey } from "../../shell/step-up-redirect";
+import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return";
 import { CreateUserDialog } from "./create-user-dialog";
 import { MemberRoleEditor } from "./member-role-editor";
 import { ResetUserPasswordDialog } from "./reset-user-password-dialog";
@@ -48,11 +50,16 @@ const STATUS_TONE: Record<Member["status"], StatusTone> = {
 };
 
 const STAFF_PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
+const CREATE_USER_STEP_UP_ACTION = "identity.create-user";
+const CREATE_USER_STEP_UP_ACTIONS = [CREATE_USER_STEP_UP_ACTION] as const;
 
 export function StaffManagement(): JSX.Element {
   const client = useApiClient();
   const toast = useToast();
   const session = useSession();
+  const stepUpOwner = useStepUpOwner();
+  const createUserDraftKey = stepUpDraftKey(stepUpOwner, CREATE_USER_STEP_UP_ACTION, "new-user");
+  const returningFromStepUp = useStepUpReturn(stepUpOwner, CREATE_USER_STEP_UP_ACTIONS);
   const orgId = session?.organizationId ?? null;
   const [members, setMembers] = useState<Member[] | null>(null);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -70,6 +77,15 @@ export function StaffManagement(): JSX.Element {
   const [roleCatalog, setRoleCatalog] = useState<RoleOption[]>([]);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const loadVersion = useRef(0);
+
+  useEffect(() => {
+    if (
+      returningFromStepUp &&
+      findStepUpDraftResourceId(stepUpOwner, CREATE_USER_STEP_UP_ACTION) !== null
+    ) {
+      setCreateModalOpen(true);
+    }
+  }, [returningFromStepUp, stepUpOwner]);
 
   // Table Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -505,7 +521,12 @@ export function StaffManagement(): JSX.Element {
             </div>
           ) : null}
 
-          <div style={statsGridStyle} aria-label="User summary for loaded organization roster">
+          {/* biome-ignore lint/a11y/useSemanticElements: a named group of stat tiles, not a form's field set; <fieldset> would announce a form group and its default min-width stops the grid shrinking (same reason as the kit's StatGrid). */}
+          <div
+            style={statsGridStyle}
+            role="group"
+            aria-label="User summary for loaded organization roster"
+          >
             <StatCard
               label={searchQuery ? "Active (matching)" : "Active Users"}
               value={activeCount}
@@ -771,6 +792,8 @@ export function StaffManagement(): JSX.Element {
           organizationId={orgId}
           roles={assignableRoles}
           locations={locations}
+          draftKey={createUserDraftKey}
+          restoreDraft={returningFromStepUp}
           onClose={() => setCreateModalOpen(false)}
           onCreated={() => void load(orgId, searchQuery)}
         />

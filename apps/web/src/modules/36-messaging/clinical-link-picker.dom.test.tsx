@@ -40,7 +40,10 @@ function sourceOf(
 function Harness({
   source,
   patientId = "p-1",
-}: { source: ClinicalLinkCandidateSource; patientId?: string | null }) {
+}: {
+  source: ClinicalLinkCandidateSource;
+  patientId?: string | null;
+}) {
   const picker = useClinicalLinkPicker(patientId, source);
   const tray = useDraftClinicalLinks();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -162,7 +165,8 @@ describe("clinical link picker", () => {
     for (let i = 0; i < MAX_DRAFT_CLINICAL_LINKS; i++) {
       await userEvent.click(screen.getByRole("button", { name: /Link record/ }));
       await userEvent.keyboard("{Enter}");
-      await screen.findByRole("option", { name: /Drug 1\b/ });
+      // "Drug 1" must not match "Drug 10".."Drug 12"; the status is an adjacent inline span, so no word boundary follows the 1.
+      await screen.findByRole("option", { name: /^Drug 1(?!\d)/ });
       await userEvent.keyboard(`${"{ArrowDown}".repeat(i)}{Enter}`);
     }
 
@@ -232,11 +236,12 @@ describe("draftToRichBody with links", () => {
   });
 });
 
+function SourceProbe({ onSource }: { onSource: (s: ClinicalLinkCandidateSource) => void }) {
+  onSource(useDefaultClinicalLinkSource());
+  return null;
+}
+
 describe("default candidate source", () => {
-  function SourceProbe({ onSource }: { onSource: (s: ClinicalLinkCandidateSource) => void }) {
-    onSource(useDefaultClinicalLinkSource());
-    return null;
-  }
   const defaultSource = (api: unknown) => {
     let source: ClinicalLinkCandidateSource | undefined;
     render(

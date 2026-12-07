@@ -7,6 +7,7 @@
 // The stores, the dispatch and the `ai_invocation` write live in
 // `apps/backend/src/modules/32-ai-platform/invocation`; nothing here touches a database, a clock or a
 // vendor.
+
+export * from "./gates";
 export * from "./routing";
 export * from "./token-cap";
-export * from "./gates";

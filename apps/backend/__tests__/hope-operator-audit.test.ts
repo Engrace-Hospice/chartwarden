@@ -20,6 +20,7 @@ import { createSfvCompletionRecorder } from "../src/modules/10-hope/hope-sfv-com
 import { cancelHopeSubmission } from "../src/modules/10-hope/hope-submission-cancel-db";
 import { regenerateSchedulesForAdmission } from "../src/modules/10-hope/scheduling/schedule-writer";
 import { renderSql, scriptedDb } from "./_hope-g3-fake-db";
+import { registerLicencedHopeSigners } from "./_hope-signer-licence";
 
 // R-08 / audit-trail gaps (no Postgres; the database is scripted): cancel, schedule skip, the admin regenerate and a
 // refused SFV completion each write an explicit audit event with the acting membership and the request's session user,
@@ -562,11 +563,13 @@ describe("the unbound SFV completion refusal", () => {
   });
 
   it("recordSfv audits the refusal after the transaction ended, and the caller still gets the same 409", async () => {
+    registerLicencedHopeSigners(); // CW-AC-46: an SFV completion reads the signer's licences first
     registerSeam("AdmissionStatusReader", {
       getAdmissionSummary: async () => ({ organizationId: ORG, patientId: "p-1" }),
     } as never);
-    // The locked SFV lookup answers no row (an absent SFV), the refusal rolls back, then the audit insert runs.
-    const fake = capturing([[], []]);
+    // The organization's zone read (no settings: the default zone), then the locked SFV lookup answers no row (an absent SFV),
+    // the refusal rolls back, then the audit insert runs.
+    const fake = capturing([[], [], []]);
     const recordSfv = createSfvCompletionRecorder({
       db: fake.db,
       clock: () => new Date("2026-06-01T00:00:00.000Z"),
@@ -593,10 +596,11 @@ describe("the unbound SFV completion refusal", () => {
   });
 
   it("recordSfv still answers the 409 when the audit write fails", async () => {
+    registerLicencedHopeSigners();
     registerSeam("AdmissionStatusReader", {
       getAdmissionSummary: async () => ({ organizationId: ORG, patientId: "p-1" }),
     } as never);
-    const fake = capturing([[], new Error("audit down")]);
+    const fake = capturing([[], [], new Error("audit down")]); // zone read, locked SFV lookup, the failing audit insert
     const recordSfv = createSfvCompletionRecorder({
       db: fake.db,
       clock: () => new Date("2026-06-01T00:00:00.000Z"),

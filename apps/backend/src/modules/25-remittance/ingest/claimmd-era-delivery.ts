@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DbClient } from "@chartwarden/db";
-import { parseX12835AllSets } from "@chartwarden/x12-835-client";
 import type { ParsedRemittanceAdvice } from "@chartwarden/x12-835-client";
+import { parseX12835AllSets } from "@chartwarden/x12-835-client";
 import {
   type ClaimMdPayloadKeyRing,
   createClaimMdProtectedPayloadCipher,

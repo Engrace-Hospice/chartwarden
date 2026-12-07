@@ -8,6 +8,7 @@ import {
   freshIdempotencyKeyHeaders,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/33-reporting — M33 Reporting & Analytics, the platform/compliance ADMIN CONSOLE (R2).
 // Spec §5.1.7 (`/reports/admin`) — the materialized-view registry + replica-lag posture (D14). Backed by
 // GET /api/v1/reporting/admin/mvs (refresh telemetry + status) + GET /api/v1/reporting/admin/lag (the
@@ -17,7 +18,6 @@ import {
 // This is a service-state board (not metric-led) → StatusBoardLayout: the replica-lag gauge is the
 // page freshness anchor; each MV row carries its own last-refresh chip. Lantern: No-Line, CSS-var tokens.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   asOfLabel,
   freshnessLabel,

@@ -1,6 +1,6 @@
 import { parse } from "@chartwarden/shared/route-kit";
-import { ORDER_KINDS } from "@chartwarden/types";
 import type { OrderKind } from "@chartwarden/types";
+import { ORDER_KINDS } from "@chartwarden/types";
 // apps/backend/src/modules/11-orders/routes/orders-typebox.ts — M11-T06 TypeBox route schemas (§4.2).
 // Named `*-typebox` (NOT `*schema*`) so the table-ownership import heuristic never mistakes a TypeBox
 // import for a Drizzle one. Validation runs through TypeBox `Value` → M1's VALIDATION_FAILED envelope.

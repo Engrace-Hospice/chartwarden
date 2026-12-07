@@ -3,6 +3,8 @@
 // fresh step-up). ChartWarden alone assigns that role (separation of duties: an administrator cannot confer it, and the server refuses),
 // so a person who lacks it is not offered; the panel says to ask ChartWarden. A colleague not on the list yet can be invited.
 // Assigning a different officer voids a go-live attestation by the earlier one.
+
+import type { ApiClient, operations } from "@chartwarden/ui";
 import {
   Button,
   type Fact,
@@ -13,9 +15,8 @@ import {
   useApiClient,
   useLoad,
 } from "@chartwarden/ui";
-import type { ApiClient, operations } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { useSession } from "../../../shell/session";
 import { FailureNotice } from "./failure-notice";
 import { ORG_ADMIN_ROLE, type StepPanelProps, isStepOpenForWork } from "./panel-props";

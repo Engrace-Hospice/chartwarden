@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -9,11 +10,11 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX, RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
+import { keyedByText } from "../../shell/keyed-items";
 import { useSession } from "../../shell/session";
 import { reasonExplanation } from "./medicaid-era-presentation";
 import "./medicaid-era-reviews.css";
@@ -1030,10 +1031,12 @@ function ReviewDetail({
                   </tr>
                 </thead>
                 <tbody>
-                  {matching.financialReview.adjustments.map((adjustment, index) => (
-                    <tr
-                      key={`${adjustment.scope}-${adjustment.groupCode}-${adjustment.reasonCode}-${index}`}
-                    >
+                  {keyedByText(
+                    matching.financialReview.adjustments,
+                    (adjustment) =>
+                      `${adjustment.scope}|${adjustment.groupCode}|${adjustment.reasonCode}`,
+                  ).map(({ key, item: adjustment }) => (
+                    <tr key={key}>
                       <td style={tdStyle}>{humanize(adjustment.scope)}</td>
                       <td style={tdStyle}>
                         {adjustment.groupCode ?? "Unavailable"} · {humanize(adjustment.category)}
@@ -1291,10 +1294,11 @@ function ReviewDetail({
                           ) : null}
                           {claim.adjustments.length ? (
                             <ul style={outcomeListStyle}>
-                              {claim.adjustments.map((adjustment, index) => (
-                                <li
-                                  key={`${adjustment.groupCode}-${adjustment.reasonCode}-${index}`}
-                                >
+                              {keyedByText(
+                                claim.adjustments,
+                                (adjustment) => `${adjustment.groupCode}|${adjustment.reasonCode}`,
+                              ).map(({ key, item: adjustment }) => (
+                                <li key={key}>
                                   {adjustment.groupCode} / CARC {adjustment.reasonCode}:{" "}
                                   {centsMoney(adjustment.amountCents)}
                                   {adjustment.classification === "other_adjustment_unresolved"
@@ -1496,80 +1500,87 @@ function ReviewDetail({
       {item.claims.length === 0 ? (
         <p style={mutedStyle}>No claim transactions are available in this staged detail.</p>
       ) : (
-        item.claims.map((claim, index) => {
-          return (
-            <article key={`${claim.patientControlNumber ?? "claim"}-${index}`} style={claimStyle}>
-              <div style={claimHeaderStyle}>
-                <div>
-                  <strong>
-                    Claim {claim.patientControlNumber ?? "control number unavailable"}
-                  </strong>
-                  <div style={mutedStyle}>
-                    Payer reference: {claim.payerIcn ?? "—"} · status code {claim.statusCode ?? "—"}
+        keyedByText(item.claims, (claim) => claim.patientControlNumber ?? "claim").map(
+          ({ key, item: claim }) => {
+            return (
+              <article key={key} style={claimStyle}>
+                <div style={claimHeaderStyle}>
+                  <div>
+                    <strong>
+                      Claim {claim.patientControlNumber ?? "control number unavailable"}
+                    </strong>
+                    <div style={mutedStyle}>
+                      Payer reference: {claim.payerIcn ?? "—"} · status code{" "}
+                      {claim.statusCode ?? "—"}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <strong>{money(claim.totalPayment)}</strong>
+                    <div style={mutedStyle}>of {money(claim.totalCharge)} reported</div>
                   </div>
                 </div>
-                <div style={{ textAlign: "right" }}>
-                  <strong>{money(claim.totalPayment)}</strong>
-                  <div style={mutedStyle}>of {money(claim.totalCharge)} reported</div>
+                <div style={mutedStyle}>
+                  Service period: {formatDay(claim.serviceFrom)} – {formatDay(claim.serviceTo)} ·
+                  patient responsibility: {money(claim.patientResponsibility)}
                 </div>
-              </div>
-              <div style={mutedStyle}>
-                Service period: {formatDay(claim.serviceFrom)} – {formatDay(claim.serviceTo)} ·
-                patient responsibility: {money(claim.patientResponsibility)}
-              </div>
-              {claim.serviceLines.length ? (
-                <div style={scrollStyle}>
-                  <table style={lineTableStyle}>
-                    <thead>
-                      <tr>
-                        <th style={thStyle}>Service</th>
-                        <th style={thStyle}>Charge</th>
-                        <th style={thStyle}>Paid</th>
-                        <th style={thStyle}>Adjustments</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {claim.serviceLines.map((line, lineIndex) => (
-                        <tr
-                          key={`${line.procedureCode ?? line.revenueCode ?? "line"}-${lineIndex}`}
-                        >
-                          <td style={tdStyle}>
-                            {line.procedureCode ?? line.revenueCode ?? "Uncoded service"}
-                          </td>
-                          <td style={tdStyle}>{money(line.chargeAmount)}</td>
-                          <td style={tdStyle}>{money(line.paidAmount)}</td>
-                          <td style={tdStyle}>
-                            {line.adjustments.length
-                              ? line.adjustments.map((adj, adjIndex) => (
-                                  <div key={`${adj.groupCode}-${adj.reasonCode}-${adjIndex}`}>
-                                    {adj.groupCode ?? "—"} {adj.reasonCode ?? "—"}:{" "}
-                                    {money(adj.amount)}
-                                  </div>
-                                ))
-                              : "—"}
-                          </td>
+                {claim.serviceLines.length ? (
+                  <div style={scrollStyle}>
+                    <table style={lineTableStyle}>
+                      <thead>
+                        <tr>
+                          <th style={thStyle}>Service</th>
+                          <th style={thStyle}>Charge</th>
+                          <th style={thStyle}>Paid</th>
+                          <th style={thStyle}>Adjustments</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-              {claim.adjustments.length ? (
-                <div style={adjustmentStyle}>
-                  <strong>Claim adjustments</strong>
-                  {claim.adjustments.map((adjustment) => (
-                    <span
-                      key={`${adjustment.groupCode ?? ""}-${adjustment.reasonCode ?? ""}-${adjustment.amount}-${adjustment.quantity ?? ""}`}
-                    >
-                      {adjustment.groupCode ?? "—"} {adjustment.reasonCode ?? "—"}:{" "}
-                      {money(adjustment.amount)}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </article>
-          );
-        })
+                      </thead>
+                      <tbody>
+                        {keyedByText(
+                          claim.serviceLines,
+                          (line) => line.procedureCode ?? line.revenueCode ?? "line",
+                        ).map(({ key: lineKey, item: line }) => (
+                          <tr key={lineKey}>
+                            <td style={tdStyle}>
+                              {line.procedureCode ?? line.revenueCode ?? "Uncoded service"}
+                            </td>
+                            <td style={tdStyle}>{money(line.chargeAmount)}</td>
+                            <td style={tdStyle}>{money(line.paidAmount)}</td>
+                            <td style={tdStyle}>
+                              {line.adjustments.length
+                                ? keyedByText(
+                                    line.adjustments,
+                                    (adj) => `${adj.groupCode}|${adj.reasonCode}`,
+                                  ).map(({ key: adjKey, item: adj }) => (
+                                    <div key={adjKey}>
+                                      {adj.groupCode ?? "—"} {adj.reasonCode ?? "—"}:{" "}
+                                      {money(adj.amount)}
+                                    </div>
+                                  ))
+                                : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+                {claim.adjustments.length ? (
+                  <div style={adjustmentStyle}>
+                    <strong>Claim adjustments</strong>
+                    {claim.adjustments.map((adjustment) => (
+                      <span
+                        key={`${adjustment.groupCode ?? ""}-${adjustment.reasonCode ?? ""}-${adjustment.amount}-${adjustment.quantity ?? ""}`}
+                      >
+                        {adjustment.groupCode ?? "—"} {adjustment.reasonCode ?? "—"}:{" "}
+                        {money(adjustment.amount)}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            );
+          },
+        )
       )}
       {item.claimOutcomes.length ? (
         <>
@@ -1579,25 +1590,27 @@ function ReviewDetail({
             not payment allocation or financial reconciliation.
           </p>
           <ul style={outcomeListStyle}>
-            {item.claimOutcomes.map((outcome, index) => {
-              const href =
-                outcome.claimId && outcome.module
-                  ? claimHref(outcome.module, outcome.claimId)
-                  : null;
-              return (
-                <li key={`${outcome.fileIndex}-${index}`}>
-                  {outcome.patientControlNumber ?? "Claim reference unavailable"}:{" "}
-                  <strong>{humanize(outcome.outcome)}</strong>
-                  {outcome.module ? ` · ${outcome.module}` : ""}
-                  {href ? (
-                    <>
-                      {" "}
-                      · <Link to={href}>Open claim</Link>
-                    </>
-                  ) : null}
-                </li>
-              );
-            })}
+            {keyedByText(item.claimOutcomes, (outcome) => String(outcome.fileIndex)).map(
+              ({ key, item: outcome }) => {
+                const href =
+                  outcome.claimId && outcome.module
+                    ? claimHref(outcome.module, outcome.claimId)
+                    : null;
+                return (
+                  <li key={key}>
+                    {outcome.patientControlNumber ?? "Claim reference unavailable"}:{" "}
+                    <strong>{humanize(outcome.outcome)}</strong>
+                    {outcome.module ? ` · ${outcome.module}` : ""}
+                    {href ? (
+                      <>
+                        {" "}
+                        · <Link to={href}>Open claim</Link>
+                      </>
+                    ) : null}
+                  </li>
+                );
+              },
+            )}
           </ul>
         </>
       ) : null}
@@ -1849,8 +1862,11 @@ function ReviewDetail({
             ) : null}
             {matching.decisionHistory.length ? (
               <ol aria-label="Claim matching decision history">
-                {matching.decisionHistory.map((decision, index) => (
-                  <li key={`${decision.claimIndex}-${decision.decisionVersion}-${index}`}>
+                {keyedByText(
+                  matching.decisionHistory,
+                  (decision) => `${decision.claimIndex}|${decision.decisionVersion}`,
+                ).map(({ key, item: decision }) => (
+                  <li key={key}>
                     Claim {decision.claimIndex + 1}: {humanize(decision.decision)} ·{" "}
                     {new Date(decision.occurredAt).toLocaleString("en-US", { timeZone: "UTC" })} UTC
                     · {decision.reason}
@@ -1977,11 +1993,11 @@ function ReviewDetail({
             <p style={mutedStyle}>No durable processing events are available.</p>
           ) : (
             <ol style={timelineStyle} aria-label="ERA processing history">
-              {item.history.events.map((event, index) => (
-                <li
-                  key={`${event.eventType}-${event.occurredAt}-${index}`}
-                  style={timelineItemStyle}
-                >
+              {keyedByText(
+                item.history.events,
+                (event) => `${event.eventType}|${event.occurredAt}`,
+              ).map(({ key, item: event }) => (
+                <li key={key} style={timelineItemStyle}>
                   <div style={timelineHeadingStyle}>
                     <Glyph name={event.origin === "recovery" ? "rotate-ccw" : "clock"} size={15} />
                     <strong>{event.description}</strong>

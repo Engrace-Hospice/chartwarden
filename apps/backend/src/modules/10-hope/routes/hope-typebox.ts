@@ -13,8 +13,8 @@ import {
   HOPE_RFA_KINDS,
   HOPE_SCHEDULE_SKIP_REASON_CODES,
   HOPE_SUBMISSION_CANCEL_REASON_CODES,
+  ValidationError,
 } from "@chartwarden/types";
-import { ValidationError } from "@chartwarden/types";
 import { type Static, type TSchema, Type } from "@sinclair/typebox";
 import { ValueErrorType } from "@sinclair/typebox/errors";
 import { Value } from "@sinclair/typebox/value";
@@ -970,6 +970,26 @@ export const HopeValidationResponseSchema = Type.Object({
 export const HopeRegenerateResponseSchema = Type.Object({
   admissionId: Type.String(),
   scheduleCount: Type.Integer(),
+});
+
+/**
+ * CW-AC-46 — an organization's enforcement mode for the signer-licence check. `reason` is required for `shadow` (20-200 characters,
+ * judged by the service so the 422 names the bound) and refused for `enforce`; the schema only bounds the size of what is read.
+ */
+const SignerLicenceModeSchema = Type.Union([Type.Literal("enforce"), Type.Literal("shadow")]);
+export const PutSignerLicencePolicySchema = Type.Object(
+  {
+    mode: SignerLicenceModeSchema,
+    // `null` is accepted as "none" (it is what the GET answers for an organization that enforces): the service judges the rest.
+    reason: Type.Optional(Type.Union([Type.String({ maxLength: 1000 }), Type.Null()])),
+  },
+  { additionalProperties: false },
+);
+/** Routes 21/22 — the effective policy (`enforce` for an organization that never set one: `configuredAt` null). */
+export const HopeSignerLicencePolicyResponseSchema = Type.Object({
+  mode: SignerLicenceModeSchema,
+  reason: NullableString(),
+  configuredAt: NullableString(),
 });
 
 /**

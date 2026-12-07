@@ -25,10 +25,6 @@ export {
   M14_AUTO_CLOSE_LINKED_KIND,
   planActionItemAutoClose,
 } from "./action-item-auto-close";
-
-/** Re-export the pure absorbing-state engine the live handler runs per matched action item. */
-export { transitionActionItem };
-
 /** F-104 — the LIVE binding that finally runs the D8 engine above. It is in a sibling file rather than
  *  here because this module is imported by the pure tests, and the binding pulls in Drizzle. */
 export {
@@ -36,6 +32,8 @@ export {
   M14_AUTO_CLOSE_CONSUMER,
   buildM14ActionItemAutoCloseConsumer,
 } from "./bindings";
+/** Re-export the pure absorbing-state engine the live handler runs per matched action item. */
+export { transitionActionItem };
 
 /** The §4.5 event → M14-consumer bindings. The live dispatcher wires each `eventName` to `consumerName`'s
  * handler at boot (F-104 — the six D8 auto-close entries ARE bound now, by `./bindings.ts`; the

@@ -38,15 +38,15 @@
 // `MedicationOrderProvider`/`RefillInboxProvider` seam impls (`seams.ts`, M12-T07); the typed M36 alert
 // builders (`alerts.ts`) + `m12.*` outbox payload assemblers (`outbox.ts`) (M12-T08).
 
+export * from "./allergy";
 export * from "./classes/catalog";
 export * from "./classes/contracts";
-export * from "./classes/sud-treatment-drugs";
 export * from "./classes/scheduled-drugs";
-export * from "./lifecycle";
-export * from "./refill";
-export * from "./epcs";
+export * from "./classes/sud-treatment-drugs";
 export * from "./client";
-export * from "./webhook";
-export * from "./transmission";
+export * from "./epcs";
+export * from "./lifecycle";
 export * from "./patient-sync";
-export * from "./allergy";
+export * from "./refill";
+export * from "./transmission";
+export * from "./webhook";

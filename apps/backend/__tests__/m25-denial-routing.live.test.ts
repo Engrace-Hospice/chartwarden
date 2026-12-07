@@ -50,7 +50,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
     roles: ["billing_manager"],
     stepUpRecent: true,
   });
-  const A = () => actorOf(memberA);
+  const a = () => actorOf(memberA);
   const routeSvc = () => buildDrizzleDenialRouteService(handle.db);
   const reopenSvc = () => buildDrizzleReopeningService(handle.db);
   const adrSvc = () => buildDrizzleAdrService(handle.db);
@@ -91,7 +91,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
   /** A denial carrying the MAC reason code 56900, so the built-in rule sends it to a reopening. */
   async function reopeningDenial(): Promise<string> {
     const id = await mkDenial();
-    await routeSvc().setMacReasonCode(A(), id, "56900", await dver(id));
+    await routeSvc().setMacReasonCode(a(), id, "56900", await dver(id));
     return id;
   }
   const filing = (over: Record<string, unknown> = {}) => ({
@@ -197,15 +197,15 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
 
   it("leaves an unmatched denial appealable exactly as before", async () => {
     const id = await mkDenial();
-    const view = await routeSvc().getRoute(A(), id);
+    const view = await routeSvc().getRoute(a(), id);
     expect(view).toMatchObject({ route: "undetermined", rule: null, unverified: false });
-    const appeal = await writeSvc().createAppeal(A(), id, { noticeDate: daysAgo(3) });
+    const appeal = await writeSvc().createAppeal(a(), id, { noticeDate: daysAgo(3) });
     expect(appeal.id).toBeTruthy();
   });
 
   it("routes a 56900 to a reopening out of the box, unverified, and shows which rule decided", async () => {
     const id = await reopeningDenial();
-    const view = await routeSvc().getRoute(A(), id);
+    const view = await routeSvc().getRoute(a(), id);
     expect(view).toMatchObject({ route: "reopening", unverified: true, macReasonCode: "56900" });
     expect(view.rule).toMatchObject({ origin: "platform", codeKind: "mac_reason", code: "56900" });
   });
@@ -213,15 +213,15 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
   it("validates the MAC reason code and enforces If-Match on setting it", async () => {
     const id = await mkDenial();
     expect(
-      await refused(routeSvc().setMacReasonCode(A(), id, "bad code!", await dver(id))),
+      await refused(routeSvc().setMacReasonCode(a(), id, "bad code!", await dver(id))),
     ).toMatchObject({ statusCode: 422 });
     const v = await dver(id);
-    await routeSvc().setMacReasonCode(A(), id, " 5fftf ", v);
-    expect((await routeSvc().getRoute(A(), id)).macReasonCode).toBe("5FFTF");
-    expect(await refused(routeSvc().setMacReasonCode(A(), id, "56900", v))).toMatchObject({
+    await routeSvc().setMacReasonCode(a(), id, " 5fftf ", v);
+    expect((await routeSvc().getRoute(a(), id)).macReasonCode).toBe("5FFTF");
+    expect(await refused(routeSvc().setMacReasonCode(a(), id, "56900", v))).toMatchObject({
       statusCode: 409,
     });
-    expect(await refused(routeSvc().setMacReasonCode(A(), randomUUID(), "56900", 1))).toMatchObject(
+    expect(await refused(routeSvc().setMacReasonCode(a(), randomUUID(), "56900", 1))).toMatchObject(
       { statusCode: 404 },
     );
   });
@@ -229,17 +229,17 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
   it("refuses an appeal on a reopening-route denial without an override, and records the override reason", async () => {
     const id = await reopeningDenial();
     expect(
-      await refused(writeSvc().createAppeal(A(), id, { noticeDate: daysAgo(3) })),
+      await refused(writeSvc().createAppeal(a(), id, { noticeDate: daysAgo(3) })),
     ).toMatchObject({ code: "ROUTE_IS_REOPENING", statusCode: 409 });
     expect(
       await refused(
-        writeSvc().createAppeal(A(), id, {
+        writeSvc().createAppeal(a(), id, {
           noticeDate: daysAgo(3),
           routeOverrideReason: "too short",
         }),
       ),
     ).toMatchObject({ code: "ROUTE_IS_REOPENING" });
-    const appeal = await writeSvc().createAppeal(A(), id, {
+    const appeal = await writeSvc().createAppeal(a(), id, {
       noticeDate: daysAgo(3),
       routeOverrideReason: "The MAC confirmed this is appealable",
     });
@@ -258,17 +258,17 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
   it("opens a reopening only for a reopening-route denial, and only one live at a time", async () => {
     const plain = await mkDenial();
     expect(
-      await refused(reopenSvc().createReopening(A(), { denialCaseId: plain, macName: "CGS" })),
+      await refused(reopenSvc().createReopening(a(), { denialCaseId: plain, macName: "CGS" })),
     ).toMatchObject({ code: "ROUTE_NOT_REOPENING", statusCode: 409 });
 
     const id = await reopeningDenial();
-    expect(await refused(reopenSvc().createReopening(A(), { denialCaseId: id }))).toMatchObject({
+    expect(await refused(reopenSvc().createReopening(a(), { denialCaseId: id }))).toMatchObject({
       statusCode: 422,
     });
-    const created = await reopenSvc().createReopening(A(), { denialCaseId: id, macName: "CGS" });
+    const created = await reopenSvc().createReopening(a(), { denialCaseId: id, macName: "CGS" });
     expect(await rrow(created.id)).toMatchObject({ state: "draft", mac_name: "CGS", due_at: null });
     expect(
-      await refused(reopenSvc().createReopening(A(), { denialCaseId: id, macName: "CGS" })),
+      await refused(reopenSvc().createReopening(a(), { denialCaseId: id, macName: "CGS" })),
     ).toMatchObject({ code: "REOPENING_EXISTS", statusCode: 409 });
     // The database backs the service: a second live row for the same denial is a unique violation.
     await expect(
@@ -279,22 +279,22 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
       ),
     ).rejects.toThrow(/reopening_case_live_per_denial/);
     // Withdrawn is terminal, so a fresh reopening may then be opened.
-    await reopenSvc().withdrawReopening(A(), created.id, await rver(created.id));
+    await reopenSvc().withdrawReopening(a(), created.id, await rver(created.id));
     expect(
-      (await reopenSvc().createReopening(A(), { denialCaseId: id, macName: "CGS" })).id,
+      (await reopenSvc().createReopening(a(), { denialCaseId: id, macName: "CGS" })).id,
     ).toBeTruthy();
   });
 
   it("moves the ADR it answers to denied_no_response in the same transaction", async () => {
     const denial = await reopeningDenial();
-    const adr = await adrSvc().createAdr(A(), {
+    const adr = await adrSvc().createAdr(a(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
       requestedOn: daysAgo(50),
       denialCaseId: denial,
     });
-    const created = await reopenSvc().createReopening(A(), {
+    const created = await reopenSvc().createReopening(a(), {
       denialCaseId: denial,
       adrCaseId: adr.id,
     });
@@ -321,7 +321,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
       )
     ).rows[0].id as string;
     expect(
-      await refused(reopenSvc().createReopening(A(), { denialCaseId: denial, adrCaseId: stray })),
+      await refused(reopenSvc().createReopening(a(), { denialCaseId: denial, adrCaseId: stray })),
     ).toMatchObject({ statusCode: 404 });
     expect(
       await refused(
@@ -335,14 +335,14 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
 
   it("lets a tenant rule outrank the built-in default, case-insensitively", async () => {
     const id = await reopeningDenial();
-    const rule = await routeSvc().upsertRule(A(), {
+    const rule = await routeSvc().upsertRule(a(), {
       codeKind: "mac_reason",
       code: "56900",
       route: "appeal",
       verifiedOn: daysAgo(1),
       sourceNote: "Confirmed with the MAC",
     });
-    const again = await routeSvc().upsertRule(A(), {
+    const again = await routeSvc().upsertRule(a(), {
       codeKind: "mac_reason",
       code: " 56900 ",
       route: "appeal",
@@ -350,20 +350,20 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
     });
     expect(again.id).toBe(rule.id);
     expect(again.version).toBe(2);
-    const view = await routeSvc().getRoute(A(), id);
+    const view = await routeSvc().getRoute(a(), id);
     expect(view).toMatchObject({ route: "appeal", unverified: false });
     expect(view.rule).toMatchObject({ origin: "org" });
     // the denial is appealable again without an override
-    expect((await writeSvc().createAppeal(A(), id, { noticeDate: daysAgo(3) })).id).toBeTruthy();
+    expect((await writeSvc().createAppeal(a(), id, { noticeDate: daysAgo(3) })).id).toBeTruthy();
     expect(
-      await refused(routeSvc().upsertRule(A(), { codeKind: "carc", code: "", route: "appeal" })),
+      await refused(routeSvc().upsertRule(a(), { codeKind: "carc", code: "", route: "appeal" })),
     ).toMatchObject({ statusCode: 422 });
     await admin.query("DELETE FROM denial_route_rule WHERE organization_id=$1", [ORG]);
   });
 
   it("records a filing only with its proof, in order, and freezes it in the database", async () => {
     const id = await reopeningDenial();
-    const { id: rid } = await reopenSvc().createReopening(A(), {
+    const { id: rid } = await reopenSvc().createReopening(a(), {
       denialCaseId: id,
       macName: "CGS",
     });
@@ -374,16 +374,16 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
       [{ filedAt: new Date(Date.now() + 864e5).toISOString() }, "FILED_IN_FUTURE"],
     ] as const) {
       expect(
-        await refused(reopenSvc().submitReopening(A(), rid, filing(bad), await rver(rid))),
+        await refused(reopenSvc().submitReopening(a(), rid, filing(bad), await rver(rid))),
       ).toMatchObject({ code, statusCode: 422 });
     }
     expect(await rrow(rid)).toMatchObject({ state: "draft" });
     // a decision before a filing is an illegal edge
     expect(
-      await refused(reopenSvc().decideReopening(A(), rid, "granted", await rver(rid))),
+      await refused(reopenSvc().decideReopening(a(), rid, "granted", await rver(rid))),
     ).toMatchObject({ code: "INVALID_TRANSITION", statusCode: 409 });
     const stale = await rver(rid);
-    await reopenSvc().submitReopening(A(), rid, filing(), stale);
+    await reopenSvc().submitReopening(a(), rid, filing(), stale);
     expect(await rrow(rid)).toMatchObject({
       state: "submitted",
       form_name: "CGS 56900 reopening request",
@@ -391,7 +391,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
       filing_confirmation_ref: "PRT-90210",
     });
     // a stale If-Match is a 409, and a second filing is an illegal edge
-    expect(await refused(reopenSvc().submitReopening(A(), rid, filing(), stale))).toMatchObject({
+    expect(await refused(reopenSvc().submitReopening(a(), rid, filing(), stale))).toMatchObject({
       statusCode: 409,
     });
     // the database freezes the filing record
@@ -399,24 +399,24 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
       admin.query("UPDATE reopening_case SET filing_confirmation_ref='CHANGED' WHERE id=$1", [rid]),
     ).rejects.toThrow(/M25_REOPENING_FILING_IMMUTABLE/);
     // a deadline can still be recorded while it is filed
-    await reopenSvc().setDue(A(), rid, "2099-01-01T00:00:00.000Z", await rver(rid));
+    await reopenSvc().setDue(a(), rid, "2099-01-01T00:00:00.000Z", await rver(rid));
     expect((await rrow(rid)).due_at.toISOString()).toBe("2099-01-01T00:00:00.000Z");
     // decide, close, and the terminal row is frozen
-    await reopenSvc().decideReopening(A(), rid, "granted", await rver(rid));
+    await reopenSvc().decideReopening(a(), rid, "granted", await rver(rid));
     expect(await rrow(rid)).toMatchObject({ state: "decided", outcome: "granted" });
-    await reopenSvc().closeReopening(A(), rid, await rver(rid));
+    await reopenSvc().closeReopening(a(), rid, await rver(rid));
     expect(await rrow(rid)).toMatchObject({ state: "closed" });
     await expect(
       admin.query("UPDATE reopening_case SET due_at=NULL WHERE id=$1", [rid]),
     ).rejects.toThrow(/M25_REOPENING_TERMINAL_IMMUTABLE/);
-    expect(await refused(reopenSvc().setDue(A(), rid, null, await rver(rid)))).toMatchObject({
+    expect(await refused(reopenSvc().setDue(a(), rid, null, await rver(rid)))).toMatchObject({
       statusCode: 409,
     });
   });
 
   it("backs the proof rule with a database CHECK no code path can bypass", async () => {
     const id = await reopeningDenial();
-    const { id: rid } = await reopenSvc().createReopening(A(), {
+    const { id: rid } = await reopenSvc().createReopening(a(), {
       denialCaseId: id,
       macName: "CGS",
     });
@@ -432,14 +432,14 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
       admin.query("UPDATE reopening_case SET filed_at=now() WHERE id=$1", [rid]),
     ).rejects.toThrow(/reopening_case_draft_not_filed/);
     // once filed: a decision needs its outcome, state cannot go backwards, a recorded decision cannot change
-    await reopenSvc().submitReopening(A(), rid, filing(), await rver(rid));
+    await reopenSvc().submitReopening(a(), rid, filing(), await rver(rid));
     await expect(
       admin.query("UPDATE reopening_case SET state='decided' WHERE id=$1", [rid]),
     ).rejects.toThrow(/reopening_case_decided_has_outcome/);
     await expect(
       admin.query("UPDATE reopening_case SET state='draft' WHERE id=$1", [rid]),
     ).rejects.toThrow(/M25_REOPENING_ILLEGAL_TRANSITION/);
-    await reopenSvc().decideReopening(A(), rid, "granted", await rver(rid));
+    await reopenSvc().decideReopening(a(), rid, "granted", await rver(rid));
     await expect(
       admin.query("UPDATE reopening_case SET outcome='denied' WHERE id=$1", [rid]),
     ).rejects.toThrow(/M25_REOPENING_DECISION_IMMUTABLE/);
@@ -465,51 +465,51 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
     const id = await reopeningDenial();
     for (const code of [null, "X1"]) {
       expect(
-        await refused(routeSvc().setMacReasonCode(A(), id, code, await dver(id))),
+        await refused(routeSvc().setMacReasonCode(a(), id, code, await dver(id))),
       ).toMatchObject({ code: "ROUTE_LOCKED", statusCode: 409 });
     }
     // re-saving the same code is not a change
-    await routeSvc().setMacReasonCode(A(), id, "56900", await dver(id));
+    await routeSvc().setMacReasonCode(a(), id, "56900", await dver(id));
     // and the plain appeal route is still closed
     expect(
-      await refused(writeSvc().createAppeal(A(), id, { noticeDate: daysAgo(3) })),
+      await refused(writeSvc().createAppeal(a(), id, { noticeDate: daysAgo(3) })),
     ).toMatchObject({ code: "ROUTE_IS_REOPENING" });
   });
 
   it("keeps a denial on the reopening path while a reopening is live, even if the rules flip later", async () => {
     const id = await reopeningDenial();
-    const { id: rid } = await reopenSvc().createReopening(A(), {
+    const { id: rid } = await reopenSvc().createReopening(a(), {
       denialCaseId: id,
       macName: "CGS",
     });
-    await routeSvc().upsertRule(A(), {
+    await routeSvc().upsertRule(a(), {
       codeKind: "mac_reason",
       code: "56900",
       route: "appeal",
       verifiedOn: daysAgo(1),
     });
     expect(
-      await refused(writeSvc().createAppeal(A(), id, { noticeDate: daysAgo(3) })),
+      await refused(writeSvc().createAppeal(a(), id, { noticeDate: daysAgo(3) })),
     ).toMatchObject({ code: "ROUTE_IS_REOPENING", statusCode: 409 });
-    await reopenSvc().withdrawReopening(A(), rid, await rver(rid));
+    await reopenSvc().withdrawReopening(a(), rid, await rver(rid));
     await admin.query("DELETE FROM denial_route_rule WHERE organization_id=$1", [ORG]);
   });
 
   it("refuses a reopening while an appeal is in progress on the denial", async () => {
     const id = await reopeningDenial();
-    await writeSvc().createAppeal(A(), id, {
+    await writeSvc().createAppeal(a(), id, {
       noticeDate: daysAgo(3),
       routeOverrideReason: "The MAC said this is appealable",
     });
     expect(
-      await refused(reopenSvc().createReopening(A(), { denialCaseId: id, macName: "CGS" })),
+      await refused(reopenSvc().createReopening(a(), { denialCaseId: id, macName: "CGS" })),
     ).toMatchObject({ code: "APPEAL_IN_PROGRESS", statusCode: 409 });
   });
 
   it("does not consume an ADR tied to another denial, and takes the MAC from the denial's own ADR", async () => {
     const mine = await reopeningDenial();
     const sibling = await mkDenial();
-    const siblingAdr = await adrSvc().createAdr(A(), {
+    const siblingAdr = await adrSvc().createAdr(a(), {
       claimId,
       macName: "Palmetto",
       reviewType: "adr",
@@ -518,33 +518,33 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
     });
     expect(
       await refused(
-        reopenSvc().createReopening(A(), { denialCaseId: mine, adrCaseId: siblingAdr.id }),
+        reopenSvc().createReopening(a(), { denialCaseId: mine, adrCaseId: siblingAdr.id }),
       ),
     ).toMatchObject({ statusCode: 404 });
     expect(await arow(siblingAdr.id)).toMatchObject({ state: "received" });
     // the sibling's newer ADR does not steer this denial's MAC, so a CGS-only rule still applies to it
-    await adrSvc().createAdr(A(), {
+    await adrSvc().createAdr(a(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
       requestedOn: daysAgo(6),
       denialCaseId: mine,
     });
-    await adrSvc().createAdr(A(), {
+    await adrSvc().createAdr(a(), {
       claimId,
       macName: "Palmetto",
       reviewType: "adr",
       requestedOn: daysAgo(4),
       denialCaseId: sibling,
     });
-    expect((await routeSvc().getRoute(A(), mine)).macName).toBe("CGS");
+    expect((await routeSvc().getRoute(a(), mine)).macName).toBe("CGS");
   });
 
   it("makes exactly one of two racing creates win, the other a clean 409", async () => {
     const id = await reopeningDenial();
     const results = await Promise.all(
       [1, 2].map(() =>
-        refused(reopenSvc().createReopening(A(), { denialCaseId: id, macName: "CGS" })),
+        refused(reopenSvc().createReopening(a(), { denialCaseId: id, macName: "CGS" })),
       ),
     );
     const losers = results.filter((r) => r !== null);
@@ -554,7 +554,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
 
   it("moves an ADR whose version had already advanced, with exactly one event (the zero-row race itself is guarded in code, not injectable here)", async () => {
     const denial = await reopeningDenial();
-    const adr = await adrSvc().createAdr(A(), {
+    const adr = await adrSvc().createAdr(a(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
@@ -563,7 +563,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
     });
     // another writer bumps the ADR version first (the service reads it, then updates where version matches)
     await admin.query("UPDATE adr_case SET version = version + 1 WHERE id=$1", [adr.id]);
-    const created = await reopenSvc().createReopening(A(), {
+    const created = await reopenSvc().createReopening(a(), {
       denialCaseId: denial,
       adrCaseId: adr.id,
     });
@@ -584,37 +584,37 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
 
   it("ranks a MAC reason code above a MAC-specific CARC rule, live", async () => {
     const id = await reopeningDenial();
-    await routeSvc().upsertRule(A(), {
+    await routeSvc().upsertRule(a(), {
       macName: "CGS",
       codeKind: "carc",
       code: "50",
       route: "appeal",
       verifiedOn: daysAgo(1),
     });
-    await adrSvc().createAdr(A(), {
+    await adrSvc().createAdr(a(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
       requestedOn: daysAgo(2),
       denialCaseId: id,
     });
-    expect((await routeSvc().getRoute(A(), id)).route).toBe("reopening");
+    expect((await routeSvc().getRoute(a(), id)).route).toBe("reopening");
     await admin.query("DELETE FROM denial_route_rule WHERE organization_id=$1", [ORG]);
   });
 
   it("keeps an append-only history and writes an audit row without the confirmation reference", async () => {
     const id = await reopeningDenial();
-    const { id: rid } = await reopenSvc().createReopening(A(), {
+    const { id: rid } = await reopenSvc().createReopening(a(), {
       denialCaseId: id,
       macName: "CGS",
     });
     await reopenSvc().submitReopening(
-      A(),
+      a(),
       rid,
       filing({ confirmationRef: "SECRET-REF-123" }),
       await rver(rid),
     );
-    const detail = await reopenSvc().getReopening(A(), rid);
+    const detail = await reopenSvc().getReopening(a(), rid);
     expect(detail?.events.map((e) => e.eventKind)).toEqual(["created", "submitted"]);
     expect(detail?.filingConfirmationRef).toBe("SECRET-REF-123");
     const audit = (
@@ -629,7 +629,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
 
   it("denies the app role any DELETE and isolates tenants", async () => {
     const id = await reopeningDenial();
-    const { id: rid } = await reopenSvc().createReopening(A(), {
+    const { id: rid } = await reopenSvc().createReopening(a(), {
       denialCaseId: id,
       macName: "CGS",
     });
@@ -662,7 +662,7 @@ describe.skipIf(!DB_URL)("M25 denial routing and reopenings - LIVE Postgres", ()
     });
     expect((await routeSvc().listRules(other)).items).toEqual([]);
     expect(
-      (await reopenSvc().listReopenings(A(), { state: "draft" }, 50)).items.length,
+      (await reopenSvc().listReopenings(a(), { state: "draft" }, 50)).items.length,
     ).toBeGreaterThan(0);
   });
 });

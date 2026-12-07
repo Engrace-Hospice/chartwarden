@@ -8,16 +8,16 @@
 // viewed" patient list, so the cards show current detail instead and the patient panel lists the
 // patients the open work refers to.
 import { visitPurposeLabel } from "@chartwarden/types";
-import { EmptyState, Glyph, type GlyphName, Panel, t, useApiClient } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { EmptyState, Glyph, type GlyphName, Panel, t, useApiClient } from "@chartwarden/ui";
 import type { JSX, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { canSeeScreen } from "./actor-session";
 import { noteHref } from "./note-href";
 import type { WebScreenDescriptor } from "./screen-registry";
-import { useSession } from "./session";
 import type { Session } from "./session";
+import { useSession } from "./session";
 
 type Tone = "neutral" | "healthy" | "info" | "warning" | "critical";
 type Severity = "critical" | "warning" | "info";

@@ -487,7 +487,7 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C4 global search settings - LIVE Postgres"
       expect(t1.getTime()).toBeGreaterThan(t0.getTime());
 
       expect((await put(appLimited, true)).statusCode).toBe(200); // not a flip
-      expect(((await setting(ORG_A))?.changed_at as Date).getTime()).toBe(t1.getTime());
+      expect(((await setting(ORG_A))!.changed_at as Date).getTime()).toBe(t1.getTime());
 
       expect((await put(appLimited, false)).statusCode).toBe(200);
       const t2 = (await setting(ORG_A))?.changed_at as Date;
@@ -554,7 +554,7 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C4 global search settings - LIVE Postgres"
     it("a repeated ON re-acknowledges a newer notice version without counting as a flip (L4)", async () => {
       await allAttested();
       await put(appLimited, true);
-      const changedAt = ((await setting(ORG_A))?.changed_at as Date).getTime();
+      const changedAt = ((await setting(ORG_A))!.changed_at as Date).getTime();
       await admin.query(
         `UPDATE tenant_messaging_search_setting SET notice_ack_version='2026-01-01.0', notice_ack_at = now() - interval '1 day' WHERE organization_id=$1`,
         [ORG_A],
@@ -838,8 +838,8 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C4 global search settings - LIVE Postgres"
       expect((await put(appLimited, true)).statusCode).toBe(200);
       const after = await setting(ORG_A);
       expect(after?.enabled).toBe(true);
-      expect((after?.changed_at as Date).getTime()).toBeGreaterThan(
-        (completed?.changed_at as Date).getTime(),
+      expect((after!.changed_at as Date).getTime()).toBeGreaterThan(
+        (completed!.changed_at as Date).getTime(),
       );
       expect(after?.purge_completed_at).not.toBeNull();
     });
@@ -851,7 +851,7 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C4 global search settings - LIVE Postgres"
       await put(appLimited, true);
       const changed = (await setting(ORG_A))?.changed_at as Date;
       await put(appLimited, true);
-      expect(((await setting(ORG_A))?.changed_at as Date).getTime()).toBe(changed.getTime());
+      expect(((await setting(ORG_A))!.changed_at as Date).getTime()).toBe(changed.getTime());
     });
   });
 

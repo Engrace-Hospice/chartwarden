@@ -17,8 +17,8 @@ import {
   useAttemptKey,
   useClaimsBilling,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField } from "../../shell/entity-lookups";

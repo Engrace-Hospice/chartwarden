@@ -7,6 +7,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/12-dosespot — medication-order detail (M12 §4.1/§6.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Detail" (medication detail / the
 // prescribe modal in sign-only mode). View of a single medication order: drug + sig facts, the §2.2
@@ -27,7 +28,6 @@ import {
 // The SERVER enforces every scope incl. ABAC (ADR-0030 — out-of-scope orders 404, never 403).
 // Reads GET /api/v1/medication-orders/:id and (when transmitted) GET .../transmission.
 import { useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import {
@@ -115,13 +115,7 @@ function dateTime(value: string | null): string {
       }).format(parsed);
 }
 
-function Fact({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}): JSX.Element {
+function Fact({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div style={fact}>
       <dt style={term}>{label}</dt>
@@ -130,13 +124,7 @@ function Fact({
   );
 }
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}): JSX.Element {
+function Section({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <section style={card} aria-label={title}>
       <h2 style={sectionTitle}>{title}</h2>

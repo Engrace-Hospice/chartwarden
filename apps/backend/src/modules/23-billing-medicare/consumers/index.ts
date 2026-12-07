@@ -5,9 +5,10 @@
 // for the §4.4 fan-out), one pure handler per subscribed topic family, the M22 document-render handshake
 // builders/resolver (tasks 57 + 58). M26's forward-seam topic stays deny-stub until that module lands.
 // GAP-205: the former `registerM23Consumers` registrar was dead scaffolding (no caller, no dispatcher took a registrar) and is deleted; the LIVE bindings are the `OutboxConsumerBinding`s under `../outbox-consumers/` (wired from apps/backend/src/index.ts, proven by `arch:outbox-bindings`).
-export * from "./subscription-map";
+
 export * from "./document-render";
 export * from "./handlers";
+export * from "./subscription-map";
 
 import {
   type CapProjectionChangedEvent,

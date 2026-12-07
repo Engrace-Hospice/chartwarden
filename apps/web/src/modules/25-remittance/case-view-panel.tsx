@@ -1,10 +1,10 @@
 import { LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the read-only CLAIM CASE VIEW (milestone 7a-1): every appeal, ADR, reopening,
 // recorded deadline, audit request and submission on one claim, newest first, with the next deadline on top. Dates
 // shown come from the API as computed or as recorded from a notice, and say which. A claim with no recorded due date
 // is flagged loudly, never given a default.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ErrorAlert, Hint, RetryAlert } from "./action-ui";
 import { type TimelineItem, loadCaseView } from "./audit-api";
 import { loadDenialCaseView } from "./payer-appeal-api";

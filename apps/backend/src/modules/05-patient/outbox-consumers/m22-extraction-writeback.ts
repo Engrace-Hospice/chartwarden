@@ -30,8 +30,8 @@ import {
   type DocLensM5WritebackSlot,
   type DraftCreatedFromExtractionPayload,
   type ExtractionCommitRequestedPayload,
-  M5_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M22_EXTRACTION_COMMIT_REQUESTED_EVENT,
+  M5_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
 } from "@chartwarden/types";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { M5OutboxPort } from "../deceased-db";

@@ -1,8 +1,8 @@
 // S1 PR C2a — `sectionStates` / `unresolvedSections` (VN-D7, VN-D12, design §3.2): which sections still need the
 // clinician before signing, decided from the recomputed draft and the stored confirmations.
 import { createHash } from "node:crypto";
-import { compileDraft } from "@chartwarden/hearthnote";
 import type { Draft, DraftInputs } from "@chartwarden/hearthnote";
+import { compileDraft } from "@chartwarden/hearthnote";
 import { VOCAB_VERSION } from "@chartwarden/narrative-vocab";
 import { describe, expect, it } from "vitest";
 import {

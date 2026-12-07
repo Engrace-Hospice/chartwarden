@@ -12,8 +12,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 // apps/web/src/modules/24-billing-medicaid — M24, the PER-CLAIM VALIDATION WORKLIST (R2, §5.1 #5 scoped to
 // one claim, + the #6 override modal). A run selector over GET /api/v1/medicaid-claims/{id}/validation-runs,
@@ -340,12 +340,8 @@ export function MedicaidValidationWorklist(): JSX.Element {
               />
             </div>
           ) : (
-            <div
-              style={tableWrapStyle}
-              aria-label="Validation results"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: Horizontally scrollable results need keyboard focus.
-              tabIndex={0}
-            >
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Horizontally scrollable results need keyboard focus.
+            <section style={tableWrapStyle} aria-label="Validation results" tabIndex={0}>
               <table style={{ ...tableStyle, fontSize: "0.875rem" }}>
                 <thead>
                   <tr style={headRowStyle}>
@@ -421,7 +417,7 @@ export function MedicaidValidationWorklist(): JSX.Element {
                   })}
                 </tbody>
               </table>
-            </div>
+            </section>
           )
         }
         detail={
@@ -602,7 +598,10 @@ function OverrideModal({
 function RunSummary({
   run,
   resultCount,
-}: { run: ValidationRun; resultCount: number }): JSX.Element {
+}: {
+  run: ValidationRun;
+  resultCount: number;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
       <StatusPill

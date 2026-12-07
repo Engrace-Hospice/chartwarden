@@ -10,21 +10,20 @@ import type { ExpansionMember } from "../interfaces/kinds";
 import type { InMemoryTerminologySeed } from "../provider";
 
 export {
+  type CodeSystemLicenseSource,
   PLATFORM_CODE_SYSTEMS,
   type PlatformCodeSystemSeed,
-  type CodeSystemLicenseSource,
 } from "./code-systems";
-export { PLATFORM_VALUE_SETS, type PlatformValueSetSeed } from "./value-sets";
-export {
-  PLATFORM_VALUE_SET_MEMBERS,
-  type PlatformValueSetMemberSeed,
-} from "./value-set-members";
-
 export {
   SUD_TEST_LOINC_ENTRIES,
   SUD_TEST_LOINC_VALUE_SET_ID,
   type SudTestLoincEntry,
 } from "./sud-test-loinc";
+export {
+  PLATFORM_VALUE_SET_MEMBERS,
+  type PlatformValueSetMemberSeed,
+} from "./value-set-members";
+export { PLATFORM_VALUE_SETS, type PlatformValueSetSeed } from "./value-sets";
 
 import { PLATFORM_VALUE_SET_MEMBERS } from "./value-set-members";
 import { PLATFORM_VALUE_SETS } from "./value-sets";

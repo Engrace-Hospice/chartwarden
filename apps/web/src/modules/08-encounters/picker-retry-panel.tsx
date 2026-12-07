@@ -1,7 +1,8 @@
 // apps/web/src/modules/08-encounters — the panel a composer list picker shows when its list could not be read: one warning region, any refusal that is still
 // standing, and a "Try again" button that keeps its place while it reads again. Shared by the discipline plan picker (S4b) and the IDG action item picker (S5b).
-import { Button, InlineAlert, Panel } from "@chartwarden/ui";
+
 import type { GlyphName } from "@chartwarden/ui";
+import { Button, InlineAlert, Panel } from "@chartwarden/ui";
 import type { JSX, ReactNode, RefObject } from "react";
 
 export interface PickerRetryPanelProps {

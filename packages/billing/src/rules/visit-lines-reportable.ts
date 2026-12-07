@@ -3,8 +3,7 @@
 // duration — or outside every level-of-care period — cannot be turned into a line without inventing data, so the
 // assembly SKIPS it; this rule surfaces each skipped visit (encounter ids and reason codes only, no PHI) as a
 // non-blocking warning so a biller can document it and re-validate. PURE: reads ctx only.
-import type { RuleDefect, VisitReportingSnapshot } from "./types";
-import type { Rule } from "./types";
+import type { Rule, RuleDefect, VisitReportingSnapshot } from "./types";
 import { fail, pass, skip } from "./types";
 
 const KEY = "visit_lines_reportable";

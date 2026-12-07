@@ -91,6 +91,10 @@ interface Routes {
   release?: () => Reply;
   apply?: () => Reply;
 }
+function Where() {
+  return <output data-testid="where">{useLocation().pathname + useLocation().search}</output>;
+}
+
 function mount(routes: Routes, userId = ME, organizationId = ORG) {
   const GET = vi.fn((path: string, _init?: unknown): Promise<Reply> => {
     if (path.endsWith("/retention")) return Promise.resolve(routes.retention?.() ?? ok(OVERVIEW));
@@ -106,9 +110,6 @@ function mount(routes: Routes, userId = ME, organizationId = ORG) {
       ),
   );
   const writes = [vi.fn(), vi.fn(), vi.fn()];
-  const Where = () => (
-    <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
-  );
   const view = render(
     <MemoryRouter initialEntries={[PATH]}>
       <ApiClientProvider

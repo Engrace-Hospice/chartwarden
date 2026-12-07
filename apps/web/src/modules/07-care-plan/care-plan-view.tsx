@@ -13,8 +13,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, KeyboardEvent, ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {
@@ -1366,7 +1366,8 @@ function ClinicalContent({
         ) : null}
       </div>
 
-      <div style={summaryStrip} aria-label="Care Plan summary">
+      {/* biome-ignore lint/a11y/useSemanticElements: a named group of summary facts, not a form's field set; <fieldset> would announce a form group and its default min-width stops the strip shrinking (same reason as the kit's StatGrid). */}
+      <div style={summaryStrip} role="group" aria-label="Care Plan summary">
         <SummaryFact label="Problems" value={problemCount} />
         <SummaryFact label="Goals" value={goalCount} />
         <SummaryFact label="Interventions" value={interventionCount} />
@@ -1541,13 +1542,7 @@ function ClinicalContent({
   );
 }
 
-function SummaryFact({
-  label,
-  value,
-}: {
-  label: string;
-  value: number;
-}): JSX.Element {
+function SummaryFact({ label, value }: { label: string; value: number }): JSX.Element {
   return (
     <div style={summaryFact}>
       <strong style={summaryFactValue}>{value}</strong>
@@ -1874,11 +1869,7 @@ function HistoryPanel({
   );
 }
 
-function SnapshotContent({
-  snapshot,
-}: {
-  snapshot: ClinicalSnapshot;
-}): JSX.Element {
+function SnapshotContent({ snapshot }: { snapshot: ClinicalSnapshot }): JSX.Element {
   return (
     <section style={subPanel}>
       <h3 style={smallTitle}>Candidate snapshot</h3>
@@ -1887,11 +1878,7 @@ function SnapshotContent({
   );
 }
 
-function VersionSnapshot({
-  version,
-}: {
-  version: Version | null;
-}): JSX.Element {
+function VersionSnapshot({ version }: { version: Version | null }): JSX.Element {
   if (!version)
     return <EmptyState title="No version selected" description="Choose a version to inspect." />;
   const snapshot = snapshotOf(version);
@@ -1920,11 +1907,7 @@ function VersionSnapshot({
   );
 }
 
-function SnapshotLists({
-  snapshot,
-}: {
-  snapshot: ClinicalSnapshot;
-}): JSX.Element {
+function SnapshotLists({ snapshot }: { snapshot: ClinicalSnapshot }): JSX.Element {
   const problems = snapshot.problems ?? [];
   const goals = snapshot.goals ?? [];
   const interventions = snapshot.interventions ?? [];
@@ -3211,13 +3194,7 @@ function SnapshotGroup({
   );
 }
 
-function Diff({
-  before,
-  proposed,
-}: {
-  before: unknown;
-  proposed: unknown;
-}): JSX.Element {
+function Diff({ before, proposed }: { before: unknown; proposed: unknown }): JSX.Element {
   return (
     <div style={diffGrid}>
       <DiffValue label="Current" value={before} />
@@ -3226,13 +3203,7 @@ function Diff({
   );
 }
 
-function DiffValue({
-  label,
-  value,
-}: {
-  label: string;
-  value: unknown;
-}): JSX.Element {
+function DiffValue({ label, value }: { label: string; value: unknown }): JSX.Element {
   const record = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
   const text =
     record?.description ??

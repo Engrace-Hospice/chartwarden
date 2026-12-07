@@ -8,6 +8,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the IDG-DRIVEN REVISION REVIEW (§5.1 #14, Track B).
 // Spec layout: "Use Detail Page."
 //
@@ -20,7 +21,6 @@ import {
 // with the IDG meeting the version carries) rather than re-reading M14 — M15 owns no M14 schema and has no
 // M14 read seam, so anything else would be a cross-module import the boundary forbids.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

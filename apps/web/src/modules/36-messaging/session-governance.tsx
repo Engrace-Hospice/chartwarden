@@ -4,8 +4,8 @@
 // step-up screen and back; the list stays as it was. Every look and revoke is audited server-side; the page shows no IP address or user agent.
 import type { DeviceDto } from "@chartwarden/types";
 import { Button, PageHeader } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 import { DeviceList } from "./device-list";

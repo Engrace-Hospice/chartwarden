@@ -9,8 +9,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage } from "./bereavement-api";
 import { dateTime, humanize, toneOf } from "./bereavement-status";

@@ -14,6 +14,7 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/23-billing-medicare — PLATFORM WAGE-INDEX LOAD (M23 §4.1 #42, GAP-144). The annual CMS
 // hospice wage index into the PLATFORM-SHARED table, by a ChartWarden platform administrator:
 //
@@ -30,7 +31,6 @@ import {
 // page, which comes back here. The form (table, fiscal year, source reference) is stashed for that round trip
 // (wage-index-load-draft.ts) and restored on mount, so the operator does not have to paste the file again.
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import {
   clearWageIndexDraft,
   readWageIndexDraft,

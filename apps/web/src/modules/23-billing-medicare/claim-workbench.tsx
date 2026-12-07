@@ -14,6 +14,7 @@ import {
   useApiClient,
   useClaimsBilling,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the CLAIM WORKBENCH (R2, §5.1 #2).
 // The §10 PR-J Work Queue: a FilterBar (state / TOB / ProviderEntity / patient) over a cursor-paginated
 // ("Load more") No-Line claim table with §6.6 StatusPills, and a RightDetailPanel preview of the selected
@@ -28,7 +29,6 @@ import {
 // route's query schema is not emitted into openapi.json), so the cursor/filter query is passed through a
 // narrow cast — the server stays the authoritative parser of the query envelope.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
@@ -400,7 +400,10 @@ function ClaimTable({
 function ClaimPreview({
   claim,
   onChanged,
-}: { claim: ClaimSummary; onChanged: () => void }): JSX.Element {
+}: {
+  claim: ClaimSummary;
+  onChanged: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -519,7 +522,11 @@ function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>{label}</span>
@@ -585,7 +592,9 @@ const disabledButtonStyle = {
 /** The row's "needs attention" chips (missing discharge details / TOB changed), from the list read. */
 function AttentionChips({
   attention,
-}: { attention: ClaimAttention | null | undefined }): JSX.Element | null {
+}: {
+  attention: ClaimAttention | null | undefined;
+}): JSX.Element | null {
   if (!attention || attention.flags.length === 0) return null;
   return (
     <span style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>

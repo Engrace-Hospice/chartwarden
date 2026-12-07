@@ -2,9 +2,9 @@
 // The pure per-deprecated-code report behind the remediation page + the M36 Compliance alert.
 
 export {
-  buildRemediationReport,
-  type TenantCodeRecord,
   type RemediationLine,
-  type RemediationReport,
   type RemediationOptions,
+  type RemediationReport,
+  type TenantCodeRecord,
+  buildRemediationReport,
 } from "./remediation";

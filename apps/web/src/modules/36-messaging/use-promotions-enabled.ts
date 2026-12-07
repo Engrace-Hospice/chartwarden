@@ -4,8 +4,9 @@
 // cached only briefly; an "off" answer is cached). A propose or withdraw calls `refreshPromotions` so the chips re-read. The server stays
 // the authority: with the flag off its routes answer 404.
 import type { ChartPromotionDto } from "@chartwarden/types";
-import { type ApiClient, useApiClient } from "@chartwarden/ui";
+import type { ApiClient } from "@chartwarden/ui";
 import { useEffect, useRef, useState } from "react";
+import { useOptionalApiClient } from "./use-optional-context";
 
 export interface PromotionsIndex {
   readonly enabled: boolean;
@@ -58,14 +59,8 @@ export function refreshPromotions(client: ApiClient): void {
   for (const listener of listeners) listener();
 }
 
-/** No client mounted (a bare row in a test or story) reads as OFF. */
-export function useOptionalApiClient(): ApiClient | null {
-  try {
-    return useApiClient();
-  } catch {
-    return null;
-  }
-}
+/** No client mounted (a bare row in a test or story) reads as OFF. Other hooks import it from here. */
+export { useOptionalApiClient };
 
 /** `skip` (the viewer cannot propose) issues no read at all and reads as OFF. */
 export function usePromotionsIndex(skip = false): PromotionsIndex {

@@ -1,3 +1,4 @@
+import type { GlyphName } from "@chartwarden/ui";
 import {
   EmptyState,
   Glyph,
@@ -7,7 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import type { GlyphName } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/22-documents — INTAKE.ReviewQueue (DocLens, F-237; spec
 // docs/design/screens/clinical/CHARTWARDEN_UI_DOCLENS_EXTRACTION_REVIEW.md "Work Queue"). The intake batches
 // a reviewer can act on: a label-first KPI strip derived from the rows actually returned, an Open /
@@ -22,7 +23,6 @@ import type { GlyphName } from "@chartwarden/ui";
 // conflicts — the discrepancy drawer is not built) and "Awaiting write-back". "Vision disagreements"
 // stands in for the first, and is a real count.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IntakeUploadDialog } from "../../shell/intake-upload-dialog";
 import type { QueueItem } from "./doclens-api";

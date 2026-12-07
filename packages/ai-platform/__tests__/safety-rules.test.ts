@@ -7,7 +7,13 @@
 // in for the Stage-3 gate.
 
 import { describe, expect, it } from "vitest";
-
+import type {
+  AiEvaluationRunSnapshot,
+  AiHallucinationFilingRequest,
+  AiHallucinationReportSnapshot,
+  AiKillSwitchActivationRequest,
+  AiKillSwitchRowSnapshot,
+} from "../src/index";
 import {
   AI_EVALUATION_STAGE_FOR_APPROVAL,
   AI_HALLUCINATION_TERMINAL_STATUSES,
@@ -30,13 +36,6 @@ import {
   evaluateAiHallucinationTriage,
   evaluateAiKillSwitchActivation,
   evaluateAiKillSwitchDeactivation,
-} from "../src/index";
-import type {
-  AiEvaluationRunSnapshot,
-  AiHallucinationFilingRequest,
-  AiHallucinationReportSnapshot,
-  AiKillSwitchActivationRequest,
-  AiKillSwitchRowSnapshot,
 } from "../src/index";
 
 const T0 = "2026-08-15T12:00:00.000Z";

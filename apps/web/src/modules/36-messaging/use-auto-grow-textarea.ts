@@ -1,7 +1,8 @@
 // The composer textarea grows with its content up to its CSS max-height, then scrolls. Recalculated after every
 // controlled-value change, including selection and send/reset. Moved out of ConversationThread unchanged.
-import { useLayoutEffect } from "react";
+
 import type { RefObject } from "react";
+import { useLayoutEffect } from "react";
 
 export function useAutoGrowTextarea(
   textareaRef: RefObject<HTMLTextAreaElement | null>,

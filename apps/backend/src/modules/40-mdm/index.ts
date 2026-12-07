@@ -7,74 +7,17 @@
 // (T06), routes + permission keys + merge approval (T07), the NPPES nightly job (T08), and the
 // D7 overlay eraser (T10) build on this. The §5 screens DEFER — the M40 manifest has no frontend
 // codePath (the Wave-A deferral rule: a screen needs a manifest UI codePath to land).
-export { buildPayerNameByX12IdReader } from "./payer-name-reader";
-export {
-  buildActiveMedicarePayerByIdReader,
-  type ActiveMedicarePayerFacts,
-} from "./active-medicare-payer-reader";
-export {
-  type MdmSeamDeps,
-  registerMdmSeams,
-  getMdmEntityProvider,
-  getBaaStatusProvider,
-} from "./seams";
+
 // GAP-172 — the platform-only ABAC conjunct on `/api/v1/admin/mdm/*` (registered at the composition root).
 export {
   M40_ABAC_PREDICATES,
   buildMdmAbacPredicates,
   registerMdmAbacPredicates,
 } from "./abac-predicates";
-// GAP-173 — the §4.3 `mdm.baa_expiration_scan` cron (BullMQ shell + I/O body) and its platform job id.
 export {
-  type BaaScanDeps,
-  type BaaScanSummary,
-  runBaaExpirationScan,
-  runBaaExpirationScanForOrg,
-} from "./jobs/baa-scan";
-export { runLicenseExpirationScan, runLicenseExpirationScanForOrg } from "./jobs/license-scan";
-export { runProvisionalAgingScan, runProvisionalAgingForOrg } from "./jobs/provisional-aging";
-export { FUZZY_DEDUP_KINDS, runFuzzyDedupScan } from "./jobs/fuzzy-dedup";
-export {
-  type NppesFallbackDeps,
-  buildNppesFallbackPorts,
-  runNppesNightlyDeltaJob,
-  runNppesWeeklyFullJob,
-} from "./jobs/nppes-fallback";
-export {
-  type PlatformOpsNotice,
-  type PlatformOpsSink,
-  notifyPlatformOps,
-} from "./jobs/platform-ops";
-export {
-  type M40WorkerDeps,
-  registerM40CronWorkers,
-  scheduleM40Jobs,
-} from "./jobs/cron-workers";
-export { M40_PLATFORM_JOB_ID, wireM40Tenancy } from "./wiring";
-// M40-T07 — the §4.1–4.2 route inventory behind `requirePermission` on the §4.4 keys (registered
-// into M3's catalog as M40_CONTRIBUTED_PERMISSIONS); merge approval & re-pointing (§7.6).
-export { type MdmRouteDeps, registerMdmRoutes } from "./routes/mdm-routes";
-// M40-T09 — the M29 NPPES-sync outbox consumers (§4.7). LIVE since GAP-099: the composition root
-// registers `buildM29NppesPlatformConsumers` on the dispatcher's PLATFORM binding list (these events are
-// org-less), so the canonical now tracks NPPES within minutes instead of waiting on the T08 nightly delta.
-export {
-  type M29ConsumerDescriptor,
-  M29_NPPES_CONSUMERS,
-  M29_CONSUMERS_DEFERRED,
-  buildM29NppesPlatformConsumers,
-  createM29NppesConsumerHandlers,
-} from "./outbox-consumers/m29-nppes-consumers";
-export {
-  type M40ActiveOrgPort,
-  type M40AlertPort,
-  type M40NppesConsumerDeps,
-  type M40OutboxPublishPort,
-  type NppesApplyRecord,
-  buildNppesConsumerPorts,
-} from "./outbox-consumers/nppes-consumer-ports";
-// GAP-099 — M40's own outbox contributions (`m40.canonical.*`). See events-by-m40.ts for why this file
-// only appears now: until migration 0202 the canonical tables had no write path, so nothing to announce.
-export { M40_OUTBOX_EVENTS } from "./events-by-m40";
+  type ActiveMedicarePayerFacts,
+  buildActiveMedicarePayerByIdReader,
+} from "./active-medicare-payer-reader";
 // M40-T10 — the REAL `mdm_tenant_overlays` eraser (D7 tenant offboarding, §7.8): deletes the org's
 // overlay/provisional/baa rows; canonical reference entities are never touched. The §5 screens DEFER
 // — the M40 manifest has no frontend codePath (the Wave-A deferral rule: a screen needs a manifest UI
@@ -88,7 +31,9 @@ export {
   createDrizzleMdmEraseStore,
   registerMdmErasers,
 } from "./erasers/mdm-eraser";
-
+// GAP-099 — M40's own outbox contributions (`m40.canonical.*`). See events-by-m40.ts for why this file
+// only appears now: until migration 0202 the canonical tables had no write path, so nothing to announce.
+export { M40_OUTBOX_EVENTS } from "./events-by-m40";
 // FB-T02 — the production Drizzle MDM adapters (over the M40 tables) + the composition-root route
 // mount. `createDbMdmStore`/`createDbBaaStore` back the published `MdmEntityProvider` /
 // `BaaStatusProvider` seams (injected in `registerMdmSeams`); `createDbMdmRouteService` backs the
@@ -101,10 +46,65 @@ export {
   facilityKindsForIdsInTransaction,
   facilityPostalCodesForIds,
 } from "./facility-kind-reader";
+// GAP-173 — the §4.3 `mdm.baa_expiration_scan` cron (BullMQ shell + I/O body) and its platform job id.
+export {
+  type BaaScanDeps,
+  type BaaScanSummary,
+  runBaaExpirationScan,
+  runBaaExpirationScanForOrg,
+} from "./jobs/baa-scan";
+export {
+  type M40WorkerDeps,
+  registerM40CronWorkers,
+  scheduleM40Jobs,
+} from "./jobs/cron-workers";
+export { FUZZY_DEDUP_KINDS, runFuzzyDedupScan } from "./jobs/fuzzy-dedup";
+export { runLicenseExpirationScan, runLicenseExpirationScanForOrg } from "./jobs/license-scan";
+export {
+  type NppesFallbackDeps,
+  buildNppesFallbackPorts,
+  runNppesNightlyDeltaJob,
+  runNppesWeeklyFullJob,
+} from "./jobs/nppes-fallback";
+export {
+  type PlatformOpsNotice,
+  type PlatformOpsSink,
+  notifyPlatformOps,
+} from "./jobs/platform-ops";
+export { runProvisionalAgingForOrg, runProvisionalAgingScan } from "./jobs/provisional-aging";
 export { createDbBaaStore, createDbMdmRouteService, createDbMdmStore } from "./mdm-store-db";
 // GAP-045 — the distinct-NPI read M29's D11 platform NPPES sync runs over. Exposed as a value-returning
 // reader because `external_physician` is M40's table and `arch:tables` forbids M29 reading it directly.
 export { type NppesNpiSource, createDbNppesNpiSource } from "./nppes-npi-source";
+// M40-T09 — the M29 NPPES-sync outbox consumers (§4.7). LIVE since GAP-099: the composition root
+// registers `buildM29NppesPlatformConsumers` on the dispatcher's PLATFORM binding list (these events are
+// org-less), so the canonical now tracks NPPES within minutes instead of waiting on the T08 nightly delta.
+export {
+  type M29ConsumerDescriptor,
+  M29_CONSUMERS_DEFERRED,
+  M29_NPPES_CONSUMERS,
+  buildM29NppesPlatformConsumers,
+  createM29NppesConsumerHandlers,
+} from "./outbox-consumers/m29-nppes-consumers";
+export {
+  type M40ActiveOrgPort,
+  type M40AlertPort,
+  type M40NppesConsumerDeps,
+  type M40OutboxPublishPort,
+  type NppesApplyRecord,
+  buildNppesConsumerPorts,
+} from "./outbox-consumers/nppes-consumer-ports";
+export { buildPayerNameByX12IdReader } from "./payer-name-reader";
+// M40-T07 — the §4.1–4.2 route inventory behind `requirePermission` on the §4.4 keys (registered
+// into M3's catalog as M40_CONTRIBUTED_PERMISSIONS); merge approval & re-pointing (§7.6).
+export { type MdmRouteDeps, registerMdmRoutes } from "./routes/mdm-routes";
+export {
+  type MdmSeamDeps,
+  getBaaStatusProvider,
+  getMdmEntityProvider,
+  registerMdmSeams,
+} from "./seams";
+export { M40_PLATFORM_JOB_ID, wireM40Tenancy } from "./wiring";
 
 import type { DbClient } from "@chartwarden/db";
 import { createMdmEntityProvider } from "@chartwarden/mdm";

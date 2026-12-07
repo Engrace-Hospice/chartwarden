@@ -7,8 +7,7 @@ import { CenteredStatusLayout, Glyph, useCorrelationId } from "@chartwarden/ui";
 // muted explanation + a forward action. One pattern (CenteredStatusLayout), several states:
 // 403/404/500/offline/maintenance/expired/suspended. PHI-free, always a forward action. These are
 // M1 (the app shell owns them), registered chromeless (standalone — they must work pre-auth too).
-import type { JSX } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, JSX } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 const GoHome = (): JSX.Element => <Link to="/">Go home</Link>;

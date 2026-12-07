@@ -6,10 +6,10 @@
 // says now under a notice that it changed; nothing is retried on the operator's behalf. A BAA that was verified (by someone else) or
 // withdrawn meanwhile closes the prompt.
 import { Button, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
-import { VENDOR_LABEL, clearinghouseActions } from "./clearinghouse-model";
+import { useEffect, useState } from "react";
 import type { ClearinghouseView } from "./clearinghouse-model";
+import { VENDOR_LABEL, clearinghouseActions } from "./clearinghouse-model";
 import { ONBOARDING_KEYS, useCan } from "./permissions";
 import { RecordSaveDialog } from "./record-save-dialog";
 import { RoleCannot } from "./role-cannot";

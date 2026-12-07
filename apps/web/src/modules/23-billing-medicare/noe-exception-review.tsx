@@ -10,10 +10,11 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
+import { keyedByText } from "../../shell/keyed-items";
 import { useSession } from "../../shell/session";
 import { stepUpDraftKey } from "../../shell/step-up-redirect";
 import { clearDraft, loadDraft, saveDraft } from "./write-workflow";
@@ -841,20 +842,22 @@ export function NoeExceptionReview(): JSX.Element {
             <p>Event history is unavailable or no events have been recorded.</p>
           ) : (
             <ol className="wx-notice-timeline">
-              {history.map((event, index) => (
-                <li key={`${event.occurredAt}:${event.eventType}:${index}`}>
-                  <strong>{eventLabel(event)}</strong>
-                  <div>
-                    {new Date(event.occurredAt).toLocaleString("en-US")} ·{" "}
-                    {statusLabel(event.fromStatus ?? "new")} → {statusLabel(event.toStatus)}
-                  </div>
-                  {event.evidenceDocumentIds.length ? (
-                    <small>
-                      Protected evidence references recorded: {event.evidenceDocumentIds.length}
-                    </small>
-                  ) : null}
-                </li>
-              ))}
+              {keyedByText(history, (event) => `${event.occurredAt}|${event.eventType}`).map(
+                ({ key, item: event }) => (
+                  <li key={key}>
+                    <strong>{eventLabel(event)}</strong>
+                    <div>
+                      {new Date(event.occurredAt).toLocaleString("en-US")} ·{" "}
+                      {statusLabel(event.fromStatus ?? "new")} → {statusLabel(event.toStatus)}
+                    </div>
+                    {event.evidenceDocumentIds.length ? (
+                      <small>
+                        Protected evidence references recorded: {event.evidenceDocumentIds.length}
+                      </small>
+                    ) : null}
+                  </li>
+                ),
+              )}
             </ol>
           )}
         </section>
@@ -901,7 +904,10 @@ function DocumentChoices({
 function DocumentReference({
   id,
   documents,
-}: { id: string; documents: readonly Document[] }): JSX.Element {
+}: {
+  id: string;
+  documents: readonly Document[];
+}): JSX.Element {
   const document = documents.find((item) => item.id === id);
   return (
     <span>

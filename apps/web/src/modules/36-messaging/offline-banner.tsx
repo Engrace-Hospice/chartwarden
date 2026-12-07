@@ -1,7 +1,8 @@
 // M36 offline state (06-ux-design §4): a banner while the browser reports no network. The composer stays enabled and
 // messages queue as "Not sent" (use-outbox). The live region stays mounted so the text appearing in it is announced.
-import { useSyncExternalStore } from "react";
+
 import type { JSX } from "react";
+import { useSyncExternalStore } from "react";
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener("online", onChange);

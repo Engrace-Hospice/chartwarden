@@ -69,7 +69,7 @@ export function registerDeathBoardRoutes(app: FastifyInstance, deps: DeathBoardR
     return deps.isEnabled(orgId).catch(() => false);
   };
   /** Off => the uniform 404, before any param, query or body is parsed. */
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOnOf: PreHandler = async (request) => {
     if (!(await flagOn(request))) throw new NotFoundError("death_board");
   };
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
@@ -100,7 +100,7 @@ export function registerDeathBoardRoutes(app: FastifyInstance, deps: DeathBoardR
   app.get(
     "/api/v1/messaging/death-boards/:boardId",
     {
-      preHandler: [READ, PATIENT_READ, FLAG_ON, requireUuidParams("boardId"), ...limited],
+      preHandler: [READ, PATIENT_READ, flagOnOf, requireUuidParams("boardId"), ...limited],
       schema: { response: { 200: DeathBoardResponseSchema } },
       config: {
         auditRead: {
@@ -121,7 +121,7 @@ export function registerDeathBoardRoutes(app: FastifyInstance, deps: DeathBoardR
   app.get(
     "/api/v1/messaging/death-board-items/:itemId/history",
     {
-      preHandler: [READ, PATIENT_READ, FLAG_ON, requireUuidParams("itemId"), ...limited],
+      preHandler: [READ, PATIENT_READ, flagOnOf, requireUuidParams("itemId"), ...limited],
       schema: { response: { 200: DeathBoardHistoryResponseSchema } },
       config: {
         auditRead: {
@@ -140,7 +140,7 @@ export function registerDeathBoardRoutes(app: FastifyInstance, deps: DeathBoardR
   app.post(
     "/api/v1/messaging/death-board-items/:itemId/complete",
     {
-      preHandler: [READ, PATIENT_READ, FLAG_ON, requireUuidParams("itemId"), ...limited],
+      preHandler: [READ, PATIENT_READ, flagOnOf, requireUuidParams("itemId"), ...limited],
       schema: { response: { 200: DeathBoardItemResponseSchema } },
     },
     async (request, reply) => {
@@ -154,7 +154,7 @@ export function registerDeathBoardRoutes(app: FastifyInstance, deps: DeathBoardR
   app.post(
     "/api/v1/messaging/death-board-items/:itemId/reassign",
     {
-      preHandler: [READ, PATIENT_READ, FLAG_ON, requireUuidParams("itemId"), ...limited],
+      preHandler: [READ, PATIENT_READ, flagOnOf, requireUuidParams("itemId"), ...limited],
       schema: { response: { 200: DeathBoardItemResponseSchema } },
     },
     async (request, reply) => {

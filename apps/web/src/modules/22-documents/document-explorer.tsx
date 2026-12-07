@@ -8,6 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/22-documents — Documents explorer (M22, Track B / ADR-0030; 2026-09-25 redesign,
 // matching the patient Documents tab from mockup "Documents"). Every document in the organization the
 // actor can see: category tabs over the document type, a filter bar (type · retention · status · source),
@@ -16,7 +17,6 @@ import {
 // checksum-enforced upload dialog can file an agency document or a document linked to a selected patient. The
 // server enforces every scope (ADR-0030); Part 2 records only appear for actors cleared to see them.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PatientLookupField } from "../../shell/entity-lookups";
 import { DocumentUploadDialog } from "./document-upload-dialog";

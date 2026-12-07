@@ -24,8 +24,8 @@
 // consecutive failures inside the window) is a different policy from the plugin's sign-in lockout.
 // Borrowing the endpoint would have meant inheriting both behaviours to get a boolean.
 import { createOTP } from "@better-auth/utils/otp";
-import { schema } from "@chartwarden/db";
 import type { DbClient } from "@chartwarden/db";
+import { schema } from "@chartwarden/db";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { isSealed, loadTwoFactorKey, open } from "./two-factor-crypto";

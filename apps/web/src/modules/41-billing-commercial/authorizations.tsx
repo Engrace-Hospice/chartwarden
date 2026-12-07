@@ -8,6 +8,7 @@ import {
   useApiClient,
   useToast,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/41-billing-commercial — the AUTHORIZATIONS view (M41). Pre-authorizations recorded for ONE patient under one
 // provider entity: the list endpoint needs both ids and has no paging, so the screen starts at a patient search.
 //   GET /api/v1/billing/commercial/authorizations?providerEntityId&patientId   the patient's authorizations (no number)
@@ -15,7 +16,6 @@ import {
 // Write controls (record, deny, void) exist only for commercial_billing.write; the server stays the authority. A failed read is an
 // error with a retry, never "none". The authorization number is never shown.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField } from "../../shell/entity-lookups";
@@ -179,7 +179,7 @@ export function CommercialAuthorizations(): JSX.Element {
         <CommercialTabs />
 
         <EntityGate state={entities} hasEntity={entityId !== ""} onRetry={retryEntities}>
-          <div className="wx-stat-grid" aria-label="Authorization summary">
+          <section className="wx-stat-grid" aria-label="Authorization summary">
             <KpiCard
               icon="clipboard-list"
               label="Authorizations"
@@ -198,7 +198,7 @@ export function CommercialAuthorizations(): JSX.Element {
               value={ready ? items.filter((a) => a.status !== "approved").length : "—"}
               detail="Final, no longer count"
             />
-          </div>
+          </section>
 
           <div className="wx-filter-panel">
             <EntityPicker

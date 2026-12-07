@@ -61,7 +61,27 @@ export function mountEvvRoutes(
   });
 }
 
-export { type EvvWriteOutboxPort, createDbEvvBackend } from "./evv-route-service-db";
+export {
+  type EvvAbacDeps,
+  type EvvAbacResolver,
+  type EvvCaptureWindow,
+  M18_ABAC_PREDICATES,
+  buildEvvAbacPredicates,
+  registerEvvAbacPredicates,
+} from "./abac-predicates";
+// M18-T07 — the §4.9 M36 typed alert payloads M18 OWNS (late-checkout / geofence-breach / GPS-spoof / device
+// pending+suspended / aggregator rejected+timeout). Registered onto M36's Foundation alert-payload registry at
+// boot; composition + recipient resolution is M36's (ADR-0024). M18-F16: out-of-band channels carry no PHI.
+export { M18_ALERT_PAYLOADS } from "./alerts-by-m18";
+export {
+  EVV_DEVICE_ATTESTATION_ENFORCED_ENV,
+  type EvvCaptureAuthority,
+  assertCaptureAllowed,
+  clinicianCapture,
+  isEvvDeviceAttestationEnforced,
+  selectBoundDevice,
+  systemCapture,
+} from "./capture-guards";
 export {
   type EvvCoordsCipher,
   type EvvCoordsFault,
@@ -77,22 +97,36 @@ export {
   lazyEvvCoordsKeys,
 } from "./coords";
 export {
-  type EvvAbacDeps,
-  type EvvAbacResolver,
-  type EvvCaptureWindow,
-  M18_ABAC_PREDICATES,
-  buildEvvAbacPredicates,
-  registerEvvAbacPredicates,
-} from "./abac-predicates";
+  AGGREGATOR_SUBMISSION_GRAPH,
+  type AggregatorSubmissionTransition,
+  type EvvAggregatorSubmissionEvent,
+  isAggregatorSubmissionCancellable,
+  isAggregatorSubmissionResubmittable,
+  isAggregatorSubmissionTerminal,
+  transitionAggregatorSubmission,
+} from "./domain/aggregator-submission";
+// M18-T07 — the §4.10 outbox-event catalog (the full `m18.evv.*` taxonomy; check-fitness-gaps.ts scans
+// events-by-m18.ts for naming + ownership + declared consumers). **`m18.evv.check_in_recorded` /
+// `m18.evv.check_out_recorded` wire LIVE M8's encounter.period EVV-bracket forward seam (M8 D9) and drive M17's
+// visit-state transitions (D14).** M19/M25 stay inert Phase-2 consumers (`late_check_out_detected` /
+// `aggregator_rejected`).
+export { M18_OUTBOX_EVENTS } from "./events-by-m18";
+export { type EvvWriteOutboxPort, createDbEvvBackend } from "./evv-route-service-db";
+export * from "./jobs/index";
 export {
-  type EvvCaptureAuthority,
-  EVV_DEVICE_ATTESTATION_ENFORCED_ENV,
-  assertCaptureAllowed,
-  clinicianCapture,
-  isEvvDeviceAttestationEnforced,
-  selectBoundDevice,
-  systemCapture,
-} from "./capture-guards";
+  M18_ENCOUNTER_SIGNED_CONSUMER,
+  buildM18EncounterSignedConsumer,
+} from "./outbox-consumers/m8-encounter-signed";
+// F-153 (#248) — the D14 `m17.visit.cancelled` bracket close (cancel pending aggregator submissions +
+// void open missing-resolution rows) and the D6/§2.2.4 `m8.encounter.signed` auto-resolution.
+export {
+  M18_VISIT_CANCELLED_CONSUMER,
+  buildM18VisitCancelledConsumer,
+} from "./outbox-consumers/m17-visit-cancelled";
+export {
+  M18_VISIT_PUBLISHED_CONSUMER,
+  buildM18VisitPublishedConsumer,
+} from "./outbox-consumers/m17-visit-published";
 export {
   type EvvRouteDeps,
   type EvvVisitStartActor,
@@ -103,56 +137,17 @@ export {
   type CheckResultView,
   type DeviceView,
   type EvvAggregatorSubmissionSeed,
+  type EvvDeviceSeed,
   type EvvMissingResolutionSeed,
   type EvvRoutePort,
-  type EvvDeviceSeed,
+  EvvRouteService,
   type EvvServiceSeed,
   type EvvVisitSeed,
   type GeofencePolicyView,
   type LocationView,
   type MetricsView,
   type MissingResolutionView,
-  EvvRouteService,
 } from "./routes/service";
-export {
-  type AggregatorSubmissionTransition,
-  type EvvAggregatorSubmissionEvent,
-  AGGREGATOR_SUBMISSION_GRAPH,
-  isAggregatorSubmissionCancellable,
-  isAggregatorSubmissionResubmittable,
-  isAggregatorSubmissionTerminal,
-  transitionAggregatorSubmission,
-} from "./domain/aggregator-submission";
-export * from "./jobs/index";
-export {
-  type SubmissionPassResult,
-  dispatchSubmission,
-  pollSubmissionOnce,
-} from "./submission-flow";
-// M18-T07 — the §4.10 outbox-event catalog (the full `m18.evv.*` taxonomy; check-fitness-gaps.ts scans
-// events-by-m18.ts for naming + ownership + declared consumers). **`m18.evv.check_in_recorded` /
-// `m18.evv.check_out_recorded` wire LIVE M8's encounter.period EVV-bracket forward seam (M8 D9) and drive M17's
-// visit-state transitions (D14).** M19/M25 stay inert Phase-2 consumers (`late_check_out_detected` /
-// `aggregator_rejected`).
-export { M18_OUTBOX_EVENTS } from "./events-by-m18";
-export {
-  M18_VISIT_PUBLISHED_CONSUMER,
-  buildM18VisitPublishedConsumer,
-} from "./outbox-consumers/m17-visit-published";
-// F-153 (#248) — the D14 `m17.visit.cancelled` bracket close (cancel pending aggregator submissions +
-// void open missing-resolution rows) and the D6/§2.2.4 `m8.encounter.signed` auto-resolution.
-export {
-  M18_VISIT_CANCELLED_CONSUMER,
-  buildM18VisitCancelledConsumer,
-} from "./outbox-consumers/m17-visit-cancelled";
-export {
-  M18_ENCOUNTER_SIGNED_CONSUMER,
-  buildM18EncounterSignedConsumer,
-} from "./outbox-consumers/m8-encounter-signed";
-// M18-T07 — the §4.9 M36 typed alert payloads M18 OWNS (late-checkout / geofence-breach / GPS-spoof / device
-// pending+suspended / aggregator rejected+timeout). Registered onto M36's Foundation alert-payload registry at
-// boot; composition + recipient resolution is M36's (ADR-0024). M18-F16: out-of-band channels carry no PHI.
-export { M18_ALERT_PAYLOADS } from "./alerts-by-m18";
 export {
   type EvvAggregatorWindowCounts,
   type EvvAggregatorWindowSeedRow,
@@ -182,3 +177,8 @@ export {
   getEvvVerificationProvider,
   registerEvvSeams,
 } from "./seams/index";
+export {
+  type SubmissionPassResult,
+  dispatchSubmission,
+  pollSubmissionOnce,
+} from "./submission-flow";

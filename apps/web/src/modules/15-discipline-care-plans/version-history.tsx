@@ -10,6 +10,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the VERSION HISTORY (§5.1 #13, Track B / ADR-0030).
 // Spec layout: "Use Detail Page."
 //
@@ -21,7 +22,6 @@ import {
 // the level the snapshot's shape allows: the two selected versions' snapshots are diffed key by key at the
 // top level. A deeper structural diff waits on the §3.4 per-kind schemas being published to the client.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

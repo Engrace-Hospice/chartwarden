@@ -6,8 +6,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 // apps/web/src/modules/24-billing-medicaid — M24, the SUBMISSIONS TIMELINE (R2, §5.1 #8). Every submission
 // attempt for one claim: attempt index, resolved channel, adapter vendor + version, result, error code, and

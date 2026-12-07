@@ -10,7 +10,10 @@ const digitsOf = (phone: string): string => phone.replace(/[^0-9+]/g, "");
 export function PhoneLine({
   label,
   phone,
-}: { readonly label: string; readonly phone: string }): JSX.Element {
+}: {
+  readonly label: string;
+  readonly phone: string;
+}): JSX.Element {
   return (
     <p style={phoneStyle}>
       {label}{" "}

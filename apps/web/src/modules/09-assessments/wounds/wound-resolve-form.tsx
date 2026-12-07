@@ -1,6 +1,8 @@
 // apps/web/src/modules/09-assessments/wounds — close a wound as healed or resolved for another reason. One-way: a closed
 // wound takes no more observations, so the form says so before it is saved. The date closed defaults to today on the
 // server; the clinician sets it only when the wound closed on an earlier day.
+
+import type { OpsFailure } from "@chartwarden/ui";
 import {
   Button,
   InlineAlert,
@@ -9,7 +11,6 @@ import {
   WriteFailureNotice,
   useApiClient,
 } from "@chartwarden/ui";
-import type { OpsFailure } from "@chartwarden/ui";
 import { type FormEvent, type JSX, useState } from "react";
 import { RESOLUTION_LABELS, optionsOf } from "./wound-labels";
 import { type WoundResolution, type WoundView, resolveWound } from "./wounds-api";

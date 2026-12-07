@@ -7,7 +7,8 @@ import { backupName } from "./backup-names";
 import { aliasNormalise } from "./path-alias";
 import { EXTRA_SECRET_RULES } from "./secret-names";
 
-export { EMPTY_REGISTRY, registryFrom, type SyntheticRegistry } from "./synthetic-registry";
+export { EMPTY_REGISTRY, type SyntheticRegistry, registryFrom } from "./synthetic-registry";
+
 import type { SyntheticRegistry } from "./synthetic-registry";
 
 // ---------------------------------------------------------------------------------------------------

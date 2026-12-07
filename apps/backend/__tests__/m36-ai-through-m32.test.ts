@@ -2,16 +2,17 @@
 //
 // Proves the seam end to end: what the model backend actually receives, the one `ai_invocation` row per call, the chart-context allowlist, the
 // guarded human-decision write, and that an unseeded capability (the production state) is "AI unavailable". No external vendor is ever called.
-import { createModelBackendRegistry } from "@chartwarden/ai-platform";
+
 import type { AiBackendRoutingRow, ModelBackend } from "@chartwarden/ai-platform";
+import { createModelBackendRegistry } from "@chartwarden/ai-platform";
 import type { ResolvedMessage } from "@chartwarden/messaging";
 import { describe, expect, it } from "vitest";
 import { createInMemoryAiGovernanceStores } from "../src/modules/32-ai-platform/governance/store";
+import type { AiInvocationCapabilityRow } from "../src/modules/32-ai-platform/invocation";
 import {
   createAiInvocationPipeline,
   createInMemoryAiInvocationStores,
 } from "../src/modules/32-ai-platform/invocation";
-import type { AiInvocationCapabilityRow } from "../src/modules/32-ai-platform/invocation";
 import { createRuleBasedAiChartContextValidator } from "../src/modules/32-ai-platform/invocation/chart-context-rules";
 import { createMessagingAiPort } from "../src/modules/32-ai-platform/seams/messaging-ai";
 import { createAiService } from "../src/modules/36-messaging/ai/ai-service";

@@ -1,5 +1,7 @@
 // apps/web/src/modules/34-saas/wizard — step 6, Locations: the service locations of your organization. The administrator adds them here
 // (the same M2 route as Agency setup); the step settles by itself once a primary location exists, else it is marked done with evidence.
+
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   type Fact,
@@ -10,7 +12,6 @@ import {
   useApiClient,
   useLoad,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { statusLabel } from "../saas-status";
 import { LocationForm } from "./location-form";

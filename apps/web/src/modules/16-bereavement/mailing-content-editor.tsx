@@ -6,8 +6,8 @@
 // the limits are the server's (`CONTENT_LIMITS`) and are said as they are crossed, and every control goes inert at once while a
 // write is in flight (`disabled` is a <fieldset disabled>, so a control added later is covered too).
 import { Button, t } from "@chartwarden/ui";
-import { useId } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useId } from "react";
 import type { MailingLocaleContent } from "./bereavement-api";
 import { ErrorText, TextAreaField, TextField } from "./bereavement-ui";
 import { CONTENT_LIMITS, GREETING_NAME_TOKEN, wordingProblems } from "./mailing-status";

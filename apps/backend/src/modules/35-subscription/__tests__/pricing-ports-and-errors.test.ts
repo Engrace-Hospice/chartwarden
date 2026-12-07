@@ -5,8 +5,8 @@ import { ChartWardenError } from "@chartwarden/types";
 import { describe, expect, it } from "vitest";
 import { buildContractService } from "../pricing/contract-service";
 import { buildPricingPlanService } from "../pricing/plan-service";
-import { type PlatformAuditRow, buildPlatformAuditPort } from "../pricing/ports";
 import type { PlatformAuditEntry } from "../pricing/ports";
+import { type PlatformAuditRow, buildPlatformAuditPort } from "../pricing/ports";
 import type { PlatformRunner, WriteTx } from "../routes/service-drizzle";
 
 describe("buildPlatformAuditPort: the context keeps the operator, the tenant and the reason a detail field would like to rewrite", () => {

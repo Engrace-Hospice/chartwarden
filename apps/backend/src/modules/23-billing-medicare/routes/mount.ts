@@ -30,8 +30,8 @@ import { registerMedicareNoticeIssueRoutes } from "./medicare-notice-issues.rout
 import { registerMedicareNoticeWorklistRoutes } from "./medicare-notice-worklist.routes";
 import { registerMedicareProviderRoutingRoutes } from "./medicare-provider-routing.routes";
 import { registerMetricsRoutes } from "./metrics.routes";
-import { registerNoeExceptionReviewRoutes } from "./noe-exception-review.routes";
 import { registerNoeRoutes } from "./noe.routes";
+import { registerNoeExceptionReviewRoutes } from "./noe-exception-review.routes";
 import { registerNotrRoutes } from "./notr.routes";
 import { registerNpiVerificationRoutes } from "./npi-verification.routes";
 import { registerPlatformAdminRoutes } from "./platform-admin.routes";
@@ -43,38 +43,38 @@ import { registerValidationRoutes } from "./validation.routes";
 import { registerVisitChargeRoutes } from "./visit-charge.routes";
 import { registerWageIndexRoutes } from "./wage-index.routes";
 
-export { registerClaimsRoutes, type ClaimsRouteDeps } from "./claims.routes";
-export { registerValidationRoutes, type ValidationRouteDeps } from "./validation.routes";
-export { registerRuleConfigRoutes, type RuleConfigRouteDeps } from "./rule-config.routes";
-export { registerNoeRoutes, type NoeRouteDeps } from "./noe.routes";
-export { registerDdeQueueRoutes, type DdeQueueRouteDeps } from "./dde-queue.routes";
+export { type ClaimsRouteDeps, registerClaimsRoutes } from "./claims.routes";
 export {
-  registerClearinghouseAttemptRoutes,
   type ClearinghouseAttemptRouteDeps,
+  registerClearinghouseAttemptRoutes,
 } from "./clearinghouse-attempt.routes";
-export { registerNotrRoutes, type NotrRouteDeps } from "./notr.routes";
+export { type DdeQueueRouteDeps, registerDdeQueueRoutes } from "./dde-queue.routes";
+export { type EligibilityRouteDeps, registerEligibilityRoutes } from "./eligibility.routes";
 export {
-  registerTransferNoticeRoutes,
-  type TransferNoticeRouteDeps,
-} from "./transfer-notice.routes";
-export { registerEligibilityRoutes, type EligibilityRouteDeps } from "./eligibility.routes";
-export {
-  registerSequestrationPolicyRoutes,
-  type SequestrationPolicyRouteDeps,
-} from "./sequestration-policy.routes";
-export { registerMacCredentialRoutes, type MacCredentialRouteDeps } from "./mac-credentials.routes";
-export { registerMedicareProviderRoutingRoutes } from "./medicare-provider-routing.routes";
-export { registerRateTableRoutes, type RateTableRouteDeps } from "./rate-table.routes";
-export { registerVisitChargeRoutes, type VisitChargeRouteDeps } from "./visit-charge.routes";
-export { registerPlatformAdminRoutes, type PlatformAdminRouteDeps } from "./platform-admin.routes";
-export { registerWageIndexRoutes, type WageIndexRouteDeps } from "./wage-index.routes";
-export { registerMetricsRoutes, type MetricsRouteDeps } from "./metrics.routes";
-export {
-  registerInternalSeamRoutes,
-  denyStubInternalSeamProvider,
   type InternalSeamRouteDeps,
   type M23InternalSeamProvider,
+  denyStubInternalSeamProvider,
+  registerInternalSeamRoutes,
 } from "./internal.routes";
+export { type MacCredentialRouteDeps, registerMacCredentialRoutes } from "./mac-credentials.routes";
+export { registerMedicareProviderRoutingRoutes } from "./medicare-provider-routing.routes";
+export { type MetricsRouteDeps, registerMetricsRoutes } from "./metrics.routes";
+export { type NoeRouteDeps, registerNoeRoutes } from "./noe.routes";
+export { type NotrRouteDeps, registerNotrRoutes } from "./notr.routes";
+export { type PlatformAdminRouteDeps, registerPlatformAdminRoutes } from "./platform-admin.routes";
+export { type RateTableRouteDeps, registerRateTableRoutes } from "./rate-table.routes";
+export { type RuleConfigRouteDeps, registerRuleConfigRoutes } from "./rule-config.routes";
+export {
+  type SequestrationPolicyRouteDeps,
+  registerSequestrationPolicyRoutes,
+} from "./sequestration-policy.routes";
+export {
+  type TransferNoticeRouteDeps,
+  registerTransferNoticeRoutes,
+} from "./transfer-notice.routes";
+export { type ValidationRouteDeps, registerValidationRoutes } from "./validation.routes";
+export { type VisitChargeRouteDeps, registerVisitChargeRoutes } from "./visit-charge.routes";
+export { type WageIndexRouteDeps, registerWageIndexRoutes } from "./wage-index.routes";
 
 /**
  * Mount every M23 §4.1 route plugin over the read / write / assembly services. The composition root calls

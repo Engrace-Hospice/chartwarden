@@ -3,9 +3,9 @@
 // §4.7 `fhir_inbound_owner_module_match` — a proposal is only ever decided by a reviewer holding the owner
 // module's native write path (m5 patient demographics / m12 medhx reconcile). A rejection needs a ≥40-char
 // rationale (the store enforces the §2.3 minimum).
-import type { FastifyInstance } from "fastify";
 
 import { actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
+import type { FastifyInstance } from "fastify";
 import { ABAC_INBOUND_OWNER_MATCH, ABAC_IN_ORG, P } from "./guards";
 import {
   AcceptProposalBody,

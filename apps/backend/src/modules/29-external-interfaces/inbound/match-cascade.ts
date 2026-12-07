@@ -7,8 +7,7 @@
 // The five levels are tried in ORDER; the first definitive result returns (sequential by design, T-29.05 §4.3:
 // L1 is the common positive case, and higher levels depend on lower-level negative signal). Every match
 // resolves M5 merge-redirects transparently (≤ 3 hops; a dangling/over-long chain fails closed to no-match).
-import type { PatientIdentity, PatientReader } from "@chartwarden/types";
-import type { Hl7InboundMatchLevel } from "@chartwarden/types";
+import type { Hl7InboundMatchLevel, PatientIdentity, PatientReader } from "@chartwarden/types";
 
 /** The confident (L1-L3), candidate (L4-L5), and ambiguous match levels, typed off the leaf enum. */
 type ConfidentLevel = Extract<

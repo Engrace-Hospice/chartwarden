@@ -613,7 +613,7 @@ function walkBody(body: readonly X12Segment[], compSep: string): Body {
 }
 
 function checkBalances(b: Body, total: number): void {
-  b.claims.forEach((c, i) =>
+  b.claims.forEach((c, i) => {
     checkClaimBalance(
       {
         statusCode: c.statusCode,
@@ -628,8 +628,8 @@ function checkBalances(b: Body, total: number): void {
         })),
       },
       i + 1,
-    ),
-  );
+    );
+  });
   checkPaymentBalance(
     total,
     b.claims.map((c) => c.paid),

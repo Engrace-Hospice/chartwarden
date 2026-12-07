@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -8,7 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/32-ai-platform — M32 §5.3.2 tenant routing-override panel
 // (`/organization/ai/routing`, `ai.tenant_opt_in`). GAP-049.
 //
@@ -23,7 +24,6 @@ import type { operations } from "@chartwarden/ui";
 // `fallback_after_outage` almost always should expire. The form defaults the field empty and says so
 // rather than picking a horizon on the tenant's behalf.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 
 type CapabilityPage =
   operations["getApiV1AiCapabilities"]["responses"][200]["content"]["application/json"];

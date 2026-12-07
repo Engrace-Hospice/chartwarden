@@ -20,35 +20,32 @@ export type {
   XeroClient,
   XeroClientFactory,
 } from "./types";
+
 import type { XeroClient, XeroClientFactory } from "./types";
 
-// Fail-closed sentinel + raw endpoint constants.
-export {
-  XERO_NOT_CONNECTED,
-  XERO_API_BASE_URL,
-  XERO_TRIAL_BALANCE_PATH,
-  XERO_ACCOUNTS_PATH,
-} from "./constants";
-
-// Per-tenant OAuth token-store port + fail-closed default.
-export { NO_TOKEN_STORE } from "./token-store";
-export type { TokenStore, XeroTokens } from "./token-store";
-
-// Raw transport port + refresh-on-401 wrapper.
-export { NO_XERO_HTTP_PORT, requestWithRefresh } from "./oauth";
-export type { XeroHttpPort, XeroRequest, XeroRawResponse, XeroSession } from "./oauth";
-
-// Pure raw→normalized mapping (tested-shape).
-export {
-  normalizeTrialBalance,
-  normalizeChartOfAccounts,
-  dollarsToCents,
-  XERO_MALFORMED_RESPONSE,
-} from "./normalize";
-
+export type { LiveXeroClientDeps } from "./client";
 // The live per-tenant client shape.
 export { LiveXeroClient } from "./client";
-export type { LiveXeroClientDeps } from "./client";
+// Fail-closed sentinel + raw endpoint constants.
+export {
+  XERO_ACCOUNTS_PATH,
+  XERO_API_BASE_URL,
+  XERO_NOT_CONNECTED,
+  XERO_TRIAL_BALANCE_PATH,
+} from "./constants";
+// Pure raw→normalized mapping (tested-shape).
+export {
+  XERO_MALFORMED_RESPONSE,
+  dollarsToCents,
+  normalizeChartOfAccounts,
+  normalizeTrialBalance,
+} from "./normalize";
+export type { XeroHttpPort, XeroRawResponse, XeroRequest, XeroSession } from "./oauth";
+// Raw transport port + refresh-on-401 wrapper.
+export { NO_XERO_HTTP_PORT, requestWithRefresh } from "./oauth";
+export type { TokenStore, XeroTokens } from "./token-store";
+// Per-tenant OAuth token-store port + fail-closed default.
+export { NO_TOKEN_STORE } from "./token-store";
 
 import { LiveXeroClient } from "./client";
 import { XERO_NOT_CONNECTED } from "./constants";

@@ -21,7 +21,7 @@ import {
   toneOf,
 } from "../../shell/wire-format";
 
-export { toneOf, humanize, shortDate, dateTime, shortId, daysUntil, dueLabel };
+export { dateTime, daysUntil, dueLabel, humanize, shortDate, shortId, toneOf };
 
 /** `discipline_plan_status` (enums.ts §3.2) — the §2.2.1 plan-root lifecycle. */
 export const PLAN_STATUS_TONE: Record<string, StatusTone> = {

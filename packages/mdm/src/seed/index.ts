@@ -4,8 +4,8 @@
 export {
   MDM_PAYER_SEED,
   MEDICARE_SEED,
-  US_STATES,
-  toPayerCanonicalSeed,
   type PayerSeedRow,
   type SeededPayerCanonical,
+  US_STATES,
+  toPayerCanonicalSeed,
 } from "./payers";

@@ -3,7 +3,7 @@
 // Nothing is requested, and nothing renders, while the tenant flag `messaging.presence_enabled` is off (the default). A 403
 // (flag turned off, access ended) or 404 from any call stops this conversation's presence for good; a transient error backs
 // off. Hidden tabs make no requests. Names come from the channel's own member list (the presence read returns ids only).
-import { BACKGROUND_REQUEST_HEADERS, useApiClient, useFeatureFlag } from "@chartwarden/ui";
+import { BACKGROUND_REQUEST_HEADERS, useApiClient } from "@chartwarden/ui";
 import { useEffect, useRef, useState } from "react";
 import { type LoopOutcome, startPresenceLoop } from "./presence-loop";
 import {
@@ -14,6 +14,7 @@ import {
   displayNameFor,
 } from "./presence-utils";
 import { readChannelDetail } from "./use-channel-detail";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 
 export interface PresenceView {
   /** False while the flag is off or presence has been stopped for this conversation: render nothing. */
@@ -33,19 +34,6 @@ interface Snapshot {
 }
 const EMPTY: Snapshot = { present: [], typing: [] };
 
-/**
- * The tenant flag, defaulting to OFF when no FeatureFlagProvider is mounted (the shell always mounts one; a bare
- * conversation render, e.g. in a test or a preview, must simply show no presence rather than throw).
- */
-function usePresenceFlag(): boolean {
-  try {
-    // The context read happens before the provider check throws, so hook order is unchanged either way.
-    return useFeatureFlag(PRESENCE_FLAG_KEY);
-  } catch {
-    return false;
-  }
-}
-
 export function usePresence(input: {
   channelId: string;
   meId: string;
@@ -53,7 +41,9 @@ export function usePresence(input: {
 }): PresenceView {
   const { channelId, meId, draft } = input;
   const client = useApiClient();
-  const flagOn = usePresenceFlag();
+  // The tenant flag, OFF when no FeatureFlagProvider is mounted (the shell always mounts one; a bare conversation
+  // render, e.g. in a test or a preview, must simply show no presence rather than throw).
+  const flagOn = useOptionalFeatureFlag(PRESENCE_FLAG_KEY);
   const [stoppedChannel, setStoppedChannel] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());

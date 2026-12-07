@@ -10,13 +10,15 @@ import {
   WorkQueueLayout,
   safeReturnTo,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/02-identity — Passkey enrollment & management (M2 Auth, ADR-0034 follow-up).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "passkey enrollment". An authenticated user registers a
 // WebAuthn passkey (authClient.passkey.addPasskey) and lists/removes them. The WebAuthn ceremony is
 // browser-only (a real authenticator) — not CI-testable — so this is build-/e2e-verified.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { markPasskeyEnrolledDuringPage } from "../../shell/passkey-prompt-state";
+import { useSession } from "../../shell/session";
 import { authClient } from "./auth-client";
 
 const PASSKEY_PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
@@ -32,7 +34,9 @@ export function SecurityPasskeys(): JSX.Element {
   >("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  // Sent here from the step-up page (no passkey yet): after registering, offer the way back. Same guard as step-up.
+  const navigate = useNavigate();
+  const session = useSession();
+  // The same-origin path to resume after successful registration, validated like the step-up return target.
   const [params] = useSearchParams();
   const rawReturnTo = params.get("returnTo");
   const returnTo = rawReturnTo === null ? null : safeReturnTo(rawReturnTo);
@@ -67,8 +71,10 @@ export function SecurityPasskeys(): JSX.Element {
       return;
     }
     setName("");
-    setRegistered(true);
+    if (session?.userId) markPasskeyEnrolledDuringPage(session.userId);
     void load();
+    if (returnTo) navigate(returnTo, { replace: true });
+    else setRegistered(true);
   }
 
   async function remove(id: string): Promise<void> {
@@ -121,12 +127,10 @@ export function SecurityPasskeys(): JSX.Element {
       }
       filters={
         <div style={filterShellStyle}>
-          {registered && returnTo ? (
+          {registered ? (
             <output style={inlineClusterStyle}>
               <Glyph name="check" size={16} />
-              <span>
-                Passkey registered. <Link to={returnTo}>Continue where you left off</Link>
-              </span>
+              <span>Passkey registered successfully.</span>
             </output>
           ) : null}
           {error ? (

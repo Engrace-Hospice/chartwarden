@@ -885,9 +885,10 @@ const PERMISSION_SEED = [
 
 function makeServer(
   routeDeps: {
-    caseloadPatientIds?: (q: { organizationId: string; userId: string }) => Promise<
-      readonly string[]
-    >;
+    caseloadPatientIds?: (q: {
+      organizationId: string;
+      userId: string;
+    }) => Promise<readonly string[]>;
   } = {},
 ) {
   const backend = createOncallTestBackend();

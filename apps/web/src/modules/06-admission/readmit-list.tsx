@@ -1,4 +1,4 @@
-import { EmptyState, Glyph, KpiCard, Panel } from "@chartwarden/ui";
+import { EmptyState, Glyph, KpiCard, Panel, StatGrid } from "@chartwarden/ui";
 // apps/web/src/modules/06-admission — "Readmit" (`/admissions/readmit`, nav: Admissions, right after Discharge /
 // transfer). The patients who can come back: live discharges, revocations and transfers out of the last 90 days
 // (deaths never), whose patient has no later admission — the discharge worklist's `recently_discharged` bucket, drawn
@@ -46,7 +46,7 @@ export function ReadmitList(): JSX.Element {
           </Link>
         </header>
 
-        <div className="wx-work-summary" aria-label="Readmission overview">
+        <StatGrid label="Readmission overview" className="wx-work-summary">
           <KpiCard
             icon="rotate-ccw"
             label="Loaded candidates"
@@ -66,7 +66,7 @@ export function ReadmitList(): JSX.Element {
             value={`${RECENTLY_DISCHARGED_DAYS} days`}
             detail="Live endings only"
           />
-        </div>
+        </StatGrid>
 
         <Panel
           title="Patients who can be readmitted"

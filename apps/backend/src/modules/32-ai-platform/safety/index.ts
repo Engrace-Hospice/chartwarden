@@ -9,6 +9,7 @@
 //
 // No routes, no outbox publishes and no M36 alerts: §4.1's REST catalog, §4.11's events and §4.9's
 // alerts are all M32-T07's. Every command here RETURNS the plan those will emit from.
+
+export * from "./service";
 export * from "./store";
 export * from "./store-drizzle";
-export * from "./service";

@@ -15,6 +15,9 @@
 /scripts/check-compliance-controls.ts @fabwebdev
 /scripts/check-vendor-agreements.ts @fabwebdev
 /compliance/               @fabwebdev
+# The outbound vendor-channel transmission-security contract and the Episode Alert channel profiles (CW-TX-04): qualifying a
+# profile (a vendor origin, TLS floor, auth method, field allowlist) is a security-control change a person must review.
+/packages/x12-837-client/src/channel-security/ @fabwebdev
 /.githooks/                @fabwebdev
 /.gitleaks.toml            @fabwebdev
 /.github/CODEOWNERS        @fabwebdev
@@ -38,6 +41,7 @@
 /scripts/check-release-gate.ts      @fabwebdev
 /scripts/check-merge-artifacts.ts   @fabwebdev
 /scripts/run-fitness-gates.ts       @fabwebdev
+/scripts/check-sast.ts              @fabwebdev
 # Every PR-gate check runs as `bun run <script>`, and the script bodies are in package.json; gitleaks reads
 # .gitleaksignore from the scanned tree, so a PR that adds one silences its own finding.
 /package.json              @fabwebdev

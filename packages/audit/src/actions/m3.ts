@@ -28,6 +28,18 @@ export const M3_ACTION_CATALOG: ModuleActionCatalog = [
   compliance("m3.breakglass.access", "A break-glass-elevated access occurred."),
   compliance("m3.breakglass.cosigned", "A break-glass event was co-signed."),
   compliance("m3.breakglass.revoked", "A break-glass grant was revoked."),
+  compliance(
+    "m3.breakglass.cap_reached",
+    "A break-glass invoke was refused: the user spent their per-user daily cap (counts only).",
+  ),
+  compliance(
+    "m3.breakglass.invoke_refused",
+    "A break-glass invoke was refused: the patient it names is not a live patient of the organization (reason only, no id).",
+  ),
+  compliance(
+    "m3.breakglass.policy_changed",
+    "A tenant's break-glass policy (co-sign required, per-user daily cap) was changed.",
+  ),
   compliance("m3.engagement.created", "An auditor engagement was created (§7.5)."),
   compliance("m3.engagement.updated", "An auditor engagement was edited."),
   compliance("m3.engagement.cancelled", "An auditor engagement was cancelled."),

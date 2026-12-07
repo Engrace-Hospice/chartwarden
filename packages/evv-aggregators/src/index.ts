@@ -7,15 +7,17 @@
 // per-state `StateAggregatorRegistry` selector (reads M40 master data), the credential-store port, and the
 // `event_pair_hash` idempotency primitive. HHAeXchange / Tellus / CareBridge ship as Phase-2 interface-
 // conformance scaffolding (not registered by default).
-export * from "./interface";
-export * from "./credentials";
-export * from "./event-pair-hash";
-export * from "./registry";
+
+export {
+  CareBridgeAdapter,
+  HhaeXchangeAdapter,
+  TellusAdapter,
+} from "./adapters/phase2-scaffolding";
 export {
   type Clock,
+  SandataAdapter,
   type SandataSubmissionBody,
   type SandataTransport,
-  SandataAdapter,
   createDenySandataTransport,
   createSandataSandboxTransport,
 } from "./adapters/sandata-adapter";
@@ -24,9 +26,8 @@ export {
   type HttpSandataTransportOptions,
   createHttpSandataTransport,
 } from "./adapters/sandata-http-transport";
-export { type OpenModelSubmissionBody, OpenModelAdapter } from "./open-model";
-export {
-  CareBridgeAdapter,
-  HhaeXchangeAdapter,
-  TellusAdapter,
-} from "./adapters/phase2-scaffolding";
+export * from "./credentials";
+export * from "./event-pair-hash";
+export * from "./interface";
+export { OpenModelAdapter, type OpenModelSubmissionBody } from "./open-model";
+export * from "./registry";

@@ -4,8 +4,9 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { resolveBoundedNodeOptions } from "./node-heap-policy";
+import { resolveTscBin } from "./tsc-bin";
 
 const TEST_PROGRAMS = ["tsconfig.tests.json", "tsconfig.tests.dom.json"] as const;
 const DEFAULT_SHARD_SIZE = 250;
@@ -69,7 +70,10 @@ function runShard(
   log: (message: string) => void,
 ): SpawnResult {
   for (let retriesLeft = SIGKILL_RETRIES; ; retriesLeft -= 1) {
-    const result = spawn("tsc", ["-p", shardPath, "--pretty"], { stdio: "inherit", env: childEnv });
+    const result = spawn(resolveTscBin(), ["-p", shardPath, "--pretty"], {
+      stdio: "inherit",
+      env: childEnv,
+    });
     if (result.error) throw result.error;
     if (result.signal) console.error(`${label} received ${result.signal}`);
     if (result.signal !== RETRIED_SIGNAL || retriesLeft === 0) return result;

@@ -12,8 +12,8 @@ import {
   useApiClient,
   useStepUpDraft,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { bodyFingerprint } from "./body-digest";
 import { FailureNotice } from "./failure-notice";
 import type { PanelContext } from "./panel-types";

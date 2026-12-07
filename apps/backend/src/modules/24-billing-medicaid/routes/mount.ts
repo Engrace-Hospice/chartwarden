@@ -16,15 +16,15 @@ import { registerRbRoutes } from "./rb.routes";
 import { registerRuleConfigRoutes } from "./rule-config.routes";
 import { registerTradingPartnerRoutes } from "./trading-partner.routes";
 
-export { registerClaimsRoutes, type ClaimsRouteDeps } from "./claims.routes";
-export { registerRuleConfigRoutes, type RuleConfigRouteDeps } from "./rule-config.routes";
-export { registerEligibilityRoutes, type EligibilityRouteDeps } from "./eligibility.routes";
-export { registerRbRoutes, type RbRouteDeps } from "./rb.routes";
+export { type AdminRouteDeps, registerAdminRoutes } from "./admin.routes";
+export { type ClaimsRouteDeps, registerClaimsRoutes } from "./claims.routes";
+export { type EligibilityRouteDeps, registerEligibilityRoutes } from "./eligibility.routes";
+export { type RbRouteDeps, registerRbRoutes } from "./rb.routes";
+export { type RuleConfigRouteDeps, registerRuleConfigRoutes } from "./rule-config.routes";
 export {
-  registerTradingPartnerRoutes,
   type TradingPartnerRouteDeps,
+  registerTradingPartnerRoutes,
 } from "./trading-partner.routes";
-export { registerAdminRoutes, type AdminRouteDeps } from "./admin.routes";
 
 /** Mount every M24 §4.1 route plugin over the Drizzle-backed (or in-memory) read + write services. */
 export function mountM24Routes(app: FastifyInstance, services: M24RouteServices): void {
