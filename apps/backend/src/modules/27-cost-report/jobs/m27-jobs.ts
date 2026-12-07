@@ -63,6 +63,7 @@ import {
 import type { DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type M27CronQueueName,
   M27_CRON_QUEUES,
@@ -1143,7 +1144,12 @@ export async function scheduleM27Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const [name, pattern] of schedules) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;

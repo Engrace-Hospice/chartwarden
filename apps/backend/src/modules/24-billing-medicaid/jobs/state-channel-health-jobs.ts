@@ -53,6 +53,7 @@ import type { OregonGatewayPort, TradingPartnerCredentials } from "@chartwarden/
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type CredentialCipherPort, isUsableCipher } from "../credential-crypto";
 import { M24_CRON_QUEUES, M24_JOB_SCHEDULES, M24_QUEUE_PARAMS } from "./queues";
 
@@ -438,7 +439,8 @@ export async function scheduleM24StateChannelHealthJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M24_CRON_QUEUES.stateChannelHealth, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M24_JOB_SCHEDULES.stateChannelHealth, tz: "UTC" } },

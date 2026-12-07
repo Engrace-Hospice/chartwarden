@@ -9,6 +9,7 @@ import {
   ddeAgingAlertFindings,
 } from "@chartwarden/billing";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 
 export { DDE_AGING_ALERT_MAX_IDS };
 
@@ -87,7 +88,8 @@ export function registerDdeAgingAlertWorker(
 /** Register the repeatable schedule; the caller owns `close()`. BullMQ dedupes an identical repeat pattern. */
 export async function scheduleDdeAgingAlert(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(DDE_AGING_ALERT_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {
