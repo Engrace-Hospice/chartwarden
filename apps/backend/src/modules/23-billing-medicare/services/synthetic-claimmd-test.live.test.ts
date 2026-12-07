@@ -44,11 +44,11 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
   beforeAll(async () => {
     const database = new URL(adminUrl!);
     expect(database.pathname).toBe("/bilch1t");
-    expect(database.hostname).toBe("127.0.0.1");
+    expect(["127.0.0.1", "localhost"]).toContain(database.hostname);
     expect(database.port).toBe("55440");
     const appDatabase = new URL(appUrl!);
     expect(appDatabase.pathname).toBe("/bilch1t");
-    expect(appDatabase.hostname).toBe("127.0.0.1");
+    expect(["127.0.0.1", "localhost"]).toContain(appDatabase.hostname);
     expect(appDatabase.port).toBe("55440");
     admin = new Client({ connectionString: adminUrl });
     await admin.connect();
@@ -148,7 +148,7 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
     const role = await app.pool.query("SELECT current_user AS name, rolbypassrls FROM pg_roles WHERE rolname=current_user");
     expect(role.rows[0]).toMatchObject({ name: "chartwarden_app", rolbypassrls: false });
     const redis = new URL(redisUrl!);
-    expect(redis.hostname).toBe("127.0.0.1");
+    expect(["127.0.0.1", "localhost"]).toContain(redis.hostname);
     expect(redis.port).toBe("56379");
     connection = { host: redis.hostname, port: Number(redis.port), db: 15, maxRetriesPerRequest: null,
       ...(redis.username ? { username: decodeURIComponent(redis.username) } : {}),
