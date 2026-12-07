@@ -55,7 +55,7 @@ On the Billing staging candidate:
 - `bun run arch:migration-numbering`: passed; 838 migrations with unique active ordinals.
 - `bun run arch:tenancy`: passed, including the byte-pinned 1604 trigger exception for the worker-only actor check.
 - `bun run arch:compliance`: passed.
-- `bun run harness:phi-scan --all`: 14,081 files clean. Pre-commit secret scanning passed on committed change sets so far; final outgoing-range Gitleaks scan is a closeout check.
+- `bun run harness:phi-scan --all`: 14,081 files clean. Gitleaks directory scans and complete `origin/main..HEAD` commit-range scans passed on both candidates; no leaks were found. The staging range scan covered 43 outgoing commits.
 - Repository PR checks on #1228–#1231 and #1292–#1297 report successful Compliance and Secret/PHI checks. Their separate PR-gate runs for #1292–#1297 succeeded; none is an integrated run of this candidate.
 
 No full repository build was run on the Billing staging tip; the separate release candidate passed its build. No global typecheck or full CI matrix on either integrated tip was run, and there was no staging deployment, image publication, or Q2 campaign.
