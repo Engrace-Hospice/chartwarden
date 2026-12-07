@@ -8207,6 +8207,7 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Grant a role onto a membership (§6 anti-escalation applies)",
     body: M3AssignRoleBody,
     response: M3MembershipRoleResponseSchema,
+    status: 201,
   },
   "DELETE /api/v1/memberships/:id/roles/:rid": {
     summary: "Revoke a role grant from a membership (§6)",

@@ -39,9 +39,12 @@ compliant x 0.983 / 1.023 within 1 cent for every component; CHC hourly x 24 is 
 The superseded final-rule values ($236.35 / $186.35 / $1,726.50 / $545.98 / $1,231.63) are deliberately NOT carried.
 
 **Not carried, so no golden possible:** FY2026 national rates (the reference file holds only FY2027, by design: no
-extrapolated update factors), the four labor shares (tenant-entered; no repo document states CMS values), and the
-wage-index standardization factors (research doc lists RHC 1.0009 / 1.0012, CHC 1.0078, IRC 1.0022, GIP 1.0033 and SIA
-budget-neutrality 0.9999; these are not used in pricing).
+extrapolated update factors) and the wage-index standardization factors (research doc lists RHC 1.0009 / 1.0012, CHC
+1.0078, IRC 1.0022, GIP 1.0033 and SIA budget-neutrality 0.9999; these are not used in pricing). The hospice labor
+shares are confirmed in CMS Transmittal R13976CP, Table 1, using its published labor-share dollar amounts divided by
+the corresponding corrected base rate: RHC 66.0%, CHC 75.2%, IRC 61.0%, and GIP 63.5%. CMS also identifies those
+revised shares in its FY2022 Hospice Payment Rate Update rule. They remain separately entered on tenant rate-table
+versions because the application schema requires the wage-adjustment inputs.
 
 ## 2. Hospice wage index (platform table `hospice_cbsa_wage_index`, migration 1058)
 
@@ -71,5 +74,6 @@ The seeded FY2027 floors are the corrected 0.8916 / 0.8298, not the superseded v
    checked against CMS in this audit; verify those before relying on the samples.
 2. **Spec drift (fixed here):** module 23 spec section 1.3 said the FY2027 wage index "is NOT bundled". Migration 1058
    bundles the platform FY2026 and FY2027 index by CBSA (the tenant index per CCN is a separate table). Sentence corrected.
-3. **Open, not changed:** hospice labor shares per level of care are tenant-entered and have no verified CMS source in the
-   repo; a wrong entry prices wrong (the band check only catches order-of-magnitude slips).
+3. **Open, not changed:** hospice labor shares per level of care remain tenant-entered; a wrong entry prices wrong (the
+   band check only catches order-of-magnitude slips). Their published values are now sourced above; tenant entry still
+   requires care because the application does not import the platform wage-share schedule automatically.

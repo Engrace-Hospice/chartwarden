@@ -105,7 +105,9 @@ function referencePill(v: RateTableVersion): { label: string; tone: "success" | 
 
 export function RateTables(): JSX.Element {
   const client = useApiClient();
-  const canAdmin = useSession()?.permissions?.includes("billing.rate_table.admin") ?? false;
+  const session = useSession();
+  const canAdmin = session?.permissions?.includes("billing.rate_table.admin") ?? false;
+  const syntheticBillingPreparation = session?.syntheticBillingPreparation === true;
   const [providerEntityId, setProviderEntityId] = useState("");
   const [loadedPe, setLoadedPe] = useState<string | null>(null);
   const [fy, setFy] = useState(NOW_FY);
@@ -309,6 +311,7 @@ export function RateTables(): JSX.Element {
           providerEntityId={loadedPe}
           fiscalYearStarting={fy}
           reference={reference ?? null}
+          syntheticBillingPreparation={syntheticBillingPreparation}
           onClose={() => setDrawer(null)}
           onSaved={() => setReloadKey((k) => k + 1)}
         />
@@ -318,6 +321,7 @@ export function RateTables(): JSX.Element {
           providerEntityId={loadedPe}
           fiscalYearStarting={selected.fiscalYearStarting}
           reference={reference ?? null}
+          syntheticBillingPreparation={syntheticBillingPreparation}
           supersedes={selected}
           onClose={() => setDrawer({ kind: "view", id: selected.rateTableId })}
           onSaved={() => setReloadKey((k) => k + 1)}
@@ -574,6 +578,7 @@ function RateEntryDrawer({
   providerEntityId,
   fiscalYearStarting,
   reference,
+  syntheticBillingPreparation,
   supersedes,
   onClose,
   onSaved,
@@ -581,13 +586,16 @@ function RateEntryDrawer({
   providerEntityId: string;
   fiscalYearStarting: number;
   reference: NationalRateReference | null;
+  syntheticBillingPreparation: boolean;
   supersedes?: RateTableVersion;
   onClose: () => void;
   onSaved: () => void;
 }): JSX.Element {
   const drawer = useDrawerA11y<HTMLElement>(onClose);
   const client = useApiClient();
-  const [hqrpCompliant, setHqrpCompliant] = useState<boolean>(supersedes?.hqrpCompliant ?? true);
+  const [hqrpCompliant, setHqrpCompliant] = useState<boolean | null>(() =>
+    supersedes ? supersedes.hqrpCompliant : syntheticBillingPreparation ? null : true,
+  );
   const [rates, setRates] = useState<RateText>(() =>
     supersedes
       ? (Object.fromEntries(
@@ -604,7 +612,11 @@ function RateEntryDrawer({
   const [effectiveFrom, setEffectiveFrom] = useState(
     supersedes?.effectiveFrom ?? `${fiscalYearStarting}-10-01`,
   );
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(
+    syntheticBillingPreparation
+      ? "Local synthetic calculation fixture only. CMS-1851-CN, 91 FR 61791 (2026-09-30), and CMS Transmittal R13976CP / CR14557. HQRP status is unasserted; compliant-column national amounts are used only as a calculation baseline. No payer submission or financial posting."
+      : "",
+  );
   const [busy, setBusy] = useState(false);
   const attempt = useAttemptKey();
   const [result, setResult] = useState<
@@ -618,11 +630,17 @@ function RateEntryDrawer({
       ) as Record<RateKey, number | null>,
     [rates],
   );
-  const comparison = reference ? compareToReference(cents, reference, hqrpCompliant) : null;
+  const comparison =
+    reference && hqrpCompliant !== null
+      ? compareToReference(cents, reference, hqrpCompliant)
+      : null;
+  const referenceStatus = hqrpCompliant ?? true;
 
   const prefill = useCallback(() => {
     if (!reference) return;
-    const column = referenceColumn(reference, hqrpCompliant);
+    // In isolated synthetic preparation, the standard published column is only a calculation baseline;
+    // the omitted HQRP field remains undeclared and does not assert the provider's reporting status.
+    const column = referenceColumn(reference, hqrpCompliant ?? true);
     setRates(
       Object.fromEntries(RATE_FIELDS.map((f) => [f.key, centsToInput(column[f.key])])) as RateText,
     );
@@ -646,7 +664,7 @@ function RateEntryDrawer({
       effectiveFrom,
       ...Object.fromEntries(RATE_FIELDS.map((f) => [f.key, cents[f.key]])),
       ...labor,
-      hqrpCompliant,
+      ...(hqrpCompliant !== null ? { hqrpCompliant } : {}),
       ...(reason.trim() ? { entryReason: reason.trim() } : {}),
     };
     type Saved = {
@@ -717,24 +735,51 @@ function RateEntryDrawer({
       <div className="wx-drawer-body">
         <section className="wx-drawer-card">
           <h3>HQRP status for {label}</h3>
-          <fieldset className="wx-segmented" aria-label="HQRP compliance">
-            <Button
-              size="sm"
-              tone={hqrpCompliant ? "primary" : "secondary"}
-              aria-pressed={hqrpCompliant}
-              onClick={() => setHqrpCompliant(true)}
-            >
-              HQRP compliant
-            </Button>
-            <Button
-              size="sm"
-              tone={hqrpCompliant ? "secondary" : "primary"}
-              aria-pressed={!hqrpCompliant}
-              onClick={() => setHqrpCompliant(false)}
-            >
-              Not compliant
-            </Button>
-          </fieldset>
+          {syntheticBillingPreparation ? (
+            <label className="wx-filter-field">
+              <span>Provider HQRP status</span>
+              <select
+                className="wx-select"
+                aria-label="Provider HQRP status"
+                value={hqrpCompliant === null ? "undeclared" : String(hqrpCompliant)}
+                onChange={(e) =>
+                  setHqrpCompliant(
+                    e.target.value === "undeclared" ? null : e.target.value === "true",
+                  )
+                }
+              >
+                <option value="undeclared">Undeclared — synthetic only</option>
+                <option value="true">HQRP compliant</option>
+                <option value="false">Not compliant</option>
+              </select>
+            </label>
+          ) : (
+            <fieldset className="wx-segmented" aria-label="HQRP compliance">
+              <Button
+                size="sm"
+                tone={hqrpCompliant === true ? "primary" : "secondary"}
+                aria-pressed={hqrpCompliant === true}
+                onClick={() => setHqrpCompliant(true)}
+              >
+                HQRP compliant
+              </Button>
+              <Button
+                size="sm"
+                tone={hqrpCompliant === false ? "primary" : "secondary"}
+                aria-pressed={hqrpCompliant === false}
+                onClick={() => setHqrpCompliant(false)}
+              >
+                Not compliant
+              </Button>
+            </fieldset>
+          )}
+          {syntheticBillingPreparation && hqrpCompliant === null ? (
+            <InlineAlert tone="warning">
+              HQRP status remains undeclared. Prefill uses the corrected CMS compliant-column values
+              only as synthetic calculation inputs; it does not establish provider status or permit
+              payer submission.
+            </InlineAlert>
+          ) : null}
           <p className="wx-source-line">
             {reference
               ? `${reference.fiscalYearLabel}: +${reference.paymentUpdatePct}% update; a hospice that failed HQRP reporting gets ${nonCompliantUpdatePct(reference)}% (−${reference.hqrpReductionPctPoints} percentage points).`
@@ -768,8 +813,8 @@ function RateEntryDrawer({
                 hint={
                   reference &&
                   cents[f.key] !== null &&
-                  cents[f.key] !== referenceColumn(reference, hqrpCompliant)[f.key]
-                    ? `CMS ${centsToDollars(referenceColumn(reference, hqrpCompliant)[f.key])}`
+                  cents[f.key] !== referenceColumn(reference, referenceStatus)[f.key]
+                    ? `CMS ${centsToDollars(referenceColumn(reference, referenceStatus)[f.key])}`
                     : undefined
                 }
               />
@@ -781,12 +826,12 @@ function RateEntryDrawer({
                 ? hqrpCompliant
                   ? `These are the ${reference?.fiscalYearLabel} NON-compliant national rates, but the provider is marked HQRP compliant. Check the status or the rates.`
                   : `These are the ${reference?.fiscalYearLabel} compliant national rates, but the provider is marked not compliant — it is paid ${reference?.hqrpReductionPctPoints} percentage points less.`
-                : `${comparison.mismatches.length} rate${comparison.mismatches.length === 1 ? " differs" : "s differ"} from the ${reference?.fiscalYearLabel} ${hqrpCompliant ? "compliant" : "non-compliant"} national rates: ${comparison.mismatches.map((m) => `${m.label} ${centsToDollars(m.enteredCents)} vs ${centsToDollars(m.referenceCents)}`).join("; ")}. You can still save.`}
+                : `${comparison.mismatches.length} rate${comparison.mismatches.length === 1 ? " differs" : "s differ"} from the ${reference?.fiscalYearLabel} ${referenceStatus ? "compliant" : "non-compliant"} national rates: ${comparison.mismatches.map((m) => `${m.label} ${centsToDollars(m.enteredCents)} vs ${centsToDollars(m.referenceCents)}`).join("; ")}. You can still save.`}
             </InlineAlert>
           ) : comparison && comparison.filled === RATE_FIELDS.length ? (
             <InlineAlert tone="success">
               Matches the {reference?.fiscalYearLabel}{" "}
-              {hqrpCompliant ? "compliant" : "non-compliant"} national rates.
+              {referenceStatus ? "compliant" : "non-compliant"} national rates.
             </InlineAlert>
           ) : null}
         </section>

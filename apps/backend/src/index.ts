@@ -8500,7 +8500,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                         and(
                           eq(schema.claimmdMedicarePayerRoute.organizationId, organizationId),
                           eq(schema.claimmdMedicarePayerRoute.providerEntityId, providerEntityId),
-                          eq(schema.claimmdMedicarePayerRoute.accountReference, "claimmd-test-main"),
+                          eq(
+                            schema.claimmdMedicarePayerRoute.accountReference,
+                            "claimmd-test-main",
+                          ),
                           eq(schema.claimmdMedicarePayerRoute.usage, "test"),
                           eq(schema.claimmdMedicarePayerRoute.externalPayerId, "02001"),
                           eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
@@ -8958,6 +8961,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   outbox: m23OutboxPublisher,
                   providerCcn: m23ProviderCcn,
                   ...m23AssemblyPorts,
+                  ...(syntheticBillingTestTarget && syntheticBillingPreparationAccess
+                    ? {
+                        allowSyntheticLocalWageIndexForOrg: (
+                          organizationId: string,
+                          userId: string,
+                        ) => syntheticBillingPreparationAccess(organizationId, userId),
+                      }
+                    : {}),
                 }),
                 // The receiving hospice's Medicare transfer notice (TOB 8xC / 8xD, CMS Pub. 100-04 ch. 11
                 // §20.1.3–§20.1.4). Submission rides the same durable outbox → BullMQ bridge as NOE/NOTR;

@@ -46,6 +46,8 @@ export interface AssemblyFactsInput {
   readonly patientId: string;
   readonly serviceFrom: string;
   readonly serviceTo: string;
+  /** Present only for request assembly; background validation has no eligible synthetic fixture identity. */
+  readonly actorUserId?: string;
 }
 
 export async function readAssemblyFacts(
@@ -53,7 +55,7 @@ export async function readAssemblyFacts(
   orgId: string,
   input: AssemblyFactsInput,
 ) {
-  const { providerEntityId, patientId, serviceFrom, serviceTo } = input;
+  const { providerEntityId, patientId, serviceFrom, serviceTo, actorUserId } = input;
   const range: DateRange = { from: serviceFrom, to: serviceTo };
   const admission = await seams.admission.resolveForRange(orgId, patientId, range);
   if (!admission) {
@@ -105,7 +107,12 @@ export async function readAssemblyFacts(
     );
   }
   const fiscalYearStarting = hospiceFiscalYearStarting(serviceFrom);
-  const wageIndex = await seams.referenceData.wageIndexForCcn(pe.ccn, fiscalYearStarting, orgId);
+  const wageIndex = await seams.referenceData.wageIndexForCcn(
+    pe.ccn,
+    fiscalYearStarting,
+    orgId,
+    actorUserId,
+  );
   if (!wageIndex) {
     throw new ChartWardenError(
       "WAGE_INDEX_UNAVAILABLE",
@@ -136,6 +143,7 @@ export async function readAssemblyFacts(
   // rates change on Oct 1); the first year reuses what was just read.
   const fiscalYearPricing = await readFiscalYearPricing(seams, {
     orgId,
+    actorUserId,
     providerEntityId,
     patientId,
     macJurisdiction: pe.macJurisdiction,
@@ -203,6 +211,7 @@ export async function readAssemblyFacts(
   // still carries it. Deprecated: nothing reads it, so it is no longer queried.
   const signedEncounters: readonly SignedEncounterSnapshot[] = [];
   return {
+    actorUserId,
     admission,
     resolvedPeriods,
     certifications,
@@ -259,6 +268,7 @@ function inpatientStaysOf(
 
 interface PricingReadInput {
   readonly orgId: string;
+  readonly actorUserId?: string;
   readonly providerEntityId: string;
   readonly patientId: string;
   readonly macJurisdiction: Parameters<ClaimAssemblySeams["referenceData"]["perDiemRateTable"]>[0];
@@ -319,6 +329,7 @@ async function readFiscalYearPricing(
             input.ccn,
             part.fiscalYearStarting,
             input.orgId,
+            input.actorUserId,
           );
     if (!wageIndex) {
       throw new ChartWardenError(
@@ -580,7 +591,12 @@ async function resolveSiaPricing(
   facts: AssemblyFacts,
   deathDate: string,
 ) {
-  const { siaFiscalYear, siaWageIndex, siaScope } = await siaPricing(seams, facts, deathDate);
+  const { siaFiscalYear, siaWageIndex, siaScope } = await siaPricing(
+    seams,
+    facts,
+    deathDate,
+    facts.actorUserId,
+  );
   const chcHourlyRateCents = await seams.referenceData.chcHourlyRateCents(
     siaFiscalYear,
     siaWageIndex,
@@ -631,6 +647,7 @@ async function siaPricing(
   seams: ClaimAssemblySeams,
   facts: AssemblyFacts,
   deceasedDate: string,
+  actorUserId?: string,
 ): Promise<{
   siaFiscalYear: number;
   siaWageIndex: string;
@@ -646,6 +663,7 @@ async function siaPricing(
       pe.ccn,
       deathFiscalYear,
       rateScope.orgId,
+      actorUserId,
     );
     if (!providerIndex) {
       throw new ChartWardenError(

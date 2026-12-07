@@ -11,6 +11,13 @@ import {
   resetAuthorizationContract,
   resetRbacEngine,
 } from "@chartwarden/auth";
+import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+  hospiceFiscalYearStartingOf,
+} from "@chartwarden/billing";
 import { NotFoundError } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -93,6 +100,11 @@ function makeServer() {
         userId: "admin_1",
         grants: perms(["billing.wage_index.read", "billing.wage_index.admin"]),
       },
+      {
+        orgId: ORG,
+        userId: "synthetic_admin",
+        grants: perms(["billing.wage_index.read", "billing.wage_index.admin"]),
+      },
       { orgId: ORG, userId: "reader_1", grants: perms(["billing.wage_index.read"]) },
       { orgId: ORG, userId: "none_1", grants: perms([]) },
       // a holder of the RATE-TABLE keys only must not reach the wage-index surface
@@ -104,7 +116,11 @@ function makeServer() {
     ]).store,
   );
   const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
-  registerWageIndexRoutes(app, { wageIndexService: service });
+  registerWageIndexRoutes(app, {
+    wageIndexService: service,
+    isSyntheticBillingPreparation: async (organizationId, userId) =>
+      organizationId === ORG && userId === "synthetic_admin",
+  });
   return { app, calls };
 }
 
@@ -206,6 +222,42 @@ describe("M23 wage-index routes (F-211)", () => {
     });
     expect(sup.statusCode).toBe(201);
     expect(calls).toEqual(["create:381240", `supersede:${WI}`]);
+    await app.close();
+  });
+
+  it("allows only the exact fixed local synthetic fixture and rejects caller-selected synthetic values", async () => {
+    const { app, calls } = makeServer();
+    const fixture = {
+      ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+      fiscalYearStarting: hospiceFiscalYearStartingOf(new Date().toISOString().slice(0, 10)),
+      factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+      sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+      entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+    };
+    const allowed = await app.inject({
+      method: "POST",
+      url: "/api/v1/billing/wage-indexes",
+      headers: { ...ADMIN, "x-test-user": "synthetic_admin", ...idem() },
+      payload: fixture,
+    });
+    expect(allowed.statusCode).toBe(201);
+
+    const altered = await app.inject({
+      method: "POST",
+      url: "/api/v1/billing/wage-indexes",
+      headers: { ...ADMIN, "x-test-user": "synthetic_admin", ...idem() },
+      payload: { ...fixture, factorDecimal: "2.5000" },
+    });
+    expect(altered.statusCode).toBe(403);
+
+    const ordinaryAdminMarker = await app.inject({
+      method: "POST",
+      url: "/api/v1/billing/wage-indexes",
+      headers: { ...ADMIN, ...idem() },
+      payload: fixture,
+    });
+    expect(ordinaryAdminMarker.statusCode).toBe(403);
+    expect(calls).toEqual(["create:SYN001"]);
     await app.close();
   });
 

@@ -35,8 +35,14 @@ interface SequestrationPolicyView {
   createdAt: string;
 }
 
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 function tomorrowIso(): string {
-  return new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const tomorrow = new Date(`${todayIso()}T00:00:00.000Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10);
 }
 
 // Render a decimal-string percentage as a tidy percent label (the wire carries e.g. "2" or "2.0").
@@ -121,7 +127,8 @@ export function SequestrationPolicy(): JSX.Element {
           }
         >
           <div style={{ color: t.onSurfaceVariant, fontSize: "0.875rem" }}>
-            Review effective-dated payment reductions and forward-date the next provider policy.
+            Review effective-dated payment reductions and record a future policy or a bounded
+            correction.
           </div>
         </PageHeader>
       }
@@ -307,7 +314,7 @@ function PolicyTimeline({
   );
 }
 
-// ── forward-date a new policy row (effective-from constrained to the future) ──────────────────────────
+// ── enter a new policy row (future schedule or an auditable bounded correction) ──────────────────────
 function ForwardDatePanel({
   providerEntityId,
   onForwardDated,
@@ -316,9 +323,11 @@ function ForwardDatePanel({
   const [percentage, setPercentage] = useState("2");
   const attempt = useAttemptKey();
   const [effectiveFrom, setEffectiveFrom] = useState(tomorrowIso());
+  const [effectiveTo, setEffectiveTo] = useState("");
   const [setReason, setSetReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const isPastOrCurrent = effectiveFrom <= todayIso();
 
   const submit = useCallback(async () => {
     if (!providerEntityId) return;
@@ -329,11 +338,28 @@ function ForwardDatePanel({
       setBusy(false);
       return;
     }
+    if (isPastOrCurrent && (!effectiveTo || !setReason.trim())) {
+      setMsg({
+        tone: "err",
+        text: "A policy starting today or earlier needs an end date and an audit reason.",
+      });
+      setBusy(false);
+      return;
+    }
+    if (isPastOrCurrent && effectiveTo > todayIso()) {
+      setMsg({
+        tone: "err",
+        text: "A policy starting today or earlier must end today or earlier.",
+      });
+      setBusy(false);
+      return;
+    }
     const init = {
       body: {
         providerEntityId,
         percentage: percentage.trim(),
         effectiveFrom,
+        ...(effectiveTo ? { effectiveTo } : {}),
         ...(setReason.trim().length > 0 ? { setReason: setReason.trim() } : {}),
       },
     };
@@ -361,7 +387,7 @@ function ForwardDatePanel({
         tone: "err",
         text:
           response?.status === 422
-            ? "Rejected — the effective-from must be a future date that does not overlap an open period."
+            ? "Rejected — check the policy date window, percentage, and any overlapping policy."
             : response?.status === 503
               ? "Billing write seam unavailable — try again shortly."
               : "The policy row could not be created.",
@@ -369,15 +395,28 @@ function ForwardDatePanel({
       setBusy(false);
       return;
     }
-    setMsg({ tone: "ok", text: "Policy row forward-dated." });
+    setMsg({
+      tone: "ok",
+      text: effectiveTo ? "Bounded policy row recorded." : "Policy row forward-dated.",
+    });
     setBusy(false);
     onForwardDated();
-  }, [client, attempt.run, providerEntityId, percentage, effectiveFrom, setReason, onForwardDated]);
+  }, [
+    client,
+    attempt.run,
+    providerEntityId,
+    percentage,
+    effectiveFrom,
+    effectiveTo,
+    setReason,
+    isPastOrCurrent,
+    onForwardDated,
+  ]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
       <h2 style={{ margin: 0, fontFamily: t.fontDisplay, fontSize: "1.1rem", color: t.onSurface }}>
-        Forward-date a policy
+        Record a policy period
       </h2>
       {providerEntityId === null ? (
         <p style={{ margin: 0, fontSize: "0.8rem", color: t.onSurfaceVariant }}>
@@ -399,20 +438,34 @@ function ForwardDatePanel({
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
             <label htmlFor="sq-from" style={labelStyle}>
-              Effective from (future)
+              Effective from
             </label>
             <input
               id="sq-from"
               type="date"
               value={effectiveFrom}
-              min={tomorrowIso()}
               onChange={(e) => setEffectiveFrom(e.target.value)}
               style={inputStyle}
             />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
+            <label htmlFor="sq-to" style={labelStyle}>
+              Effective to (optional; required for today or earlier)
+            </label>
+            <input
+              id="sq-to"
+              type="date"
+              value={effectiveTo}
+              min={effectiveFrom}
+              max={isPastOrCurrent ? todayIso() : undefined}
+              onChange={(e) => setEffectiveTo(e.target.value)}
+              style={inputStyle}
+            />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
             <label htmlFor="sq-reason" style={labelStyle}>
-              Reason (optional)
+              Reason{" "}
+              {isPastOrCurrent ? "(required for a bounded current or past period)" : "(optional)"}
             </label>
             <input
               id="sq-reason"
@@ -422,8 +475,13 @@ function ForwardDatePanel({
               style={inputStyle}
             />
           </div>
+          <p style={{ margin: 0, fontSize: "0.8rem", color: t.onSurfaceVariant }}>
+            A bounded correction applies only to claims assembled for its recorded dates. Existing
+            claim snapshots are not changed. The server still checks authorization, scope, and
+            overlapping periods.
+          </p>
           <Button disabled={busy} loading={busy} onClick={() => void submit()}>
-            {busy ? "Saving…" : "Forward-date policy"}
+            {busy ? "Saving…" : isPastOrCurrent ? "Record bounded policy" : "Forward-date policy"}
           </Button>
           {msg ? (
             <p

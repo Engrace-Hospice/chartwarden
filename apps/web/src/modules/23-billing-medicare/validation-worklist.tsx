@@ -30,7 +30,7 @@ import {
 // process-memory draft cache, write-workflow.ts, never browser storage) and a 422 (reason too short) surfaces
 // inline (role="alert"), never a toast. Lantern: WorkQueueLayout + No-Line role="table" (§6.7), mono ruleKey,
 // CSS-var tokens only; tones via billing-status.ts.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { statusLabel, validationRunTone, validationSeverityTone } from "./billing-status";
@@ -133,6 +133,9 @@ export function ValidationWorklist(): JSX.Element {
   const [runs, setRuns] = useState<ValidationRunView[]>([]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ValidationRunDetailView | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailRequestId = useRef(0);
   const [regulatory, setRegulatory] = useState<Map<string, boolean>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -175,20 +178,52 @@ export function ValidationWorklist(): JSX.Element {
     void loadRuns();
   }, [loadRuns]);
 
-  // Load the active run's per-rule results whenever the selection changes.
+  // Load the active run's per-rule results whenever the selection changes. A validation POST returns
+  // before its worker persists the detail row, so retry a short 404 window instead of leaving the
+  // worklist on an infinite spinner. The request id prevents a late response replacing a newer run.
   const loadDetail = useCallback(async () => {
+    const requestId = ++detailRequestId.current;
     if (!claimId || !activeRunId) {
       setDetail(null);
+      setDetailError(null);
+      setDetailLoading(false);
       return;
     }
-    const { data, error: err } = await client.GET("/api/v1/claims/{id}/validation-runs/{runId}", {
-      params: { path: { id: claimId, runId: activeRunId } },
-    });
-    setDetail(err ? null : (data as unknown as ValidationRunDetailView));
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const {
+        data,
+        error: err,
+        response,
+      } = await client.GET("/api/v1/claims/{id}/validation-runs/{runId}", {
+        params: { path: { id: claimId, runId: activeRunId } },
+      });
+      if (requestId !== detailRequestId.current) return;
+      if (!err) {
+        setDetail(data as unknown as ValidationRunDetailView);
+        setDetailLoading(false);
+        return;
+      }
+      if (response?.status !== 404 || attempt === 5) {
+        setDetailError(
+          response?.status === 404
+            ? "Validation results are still unavailable. Refresh the worklist in a moment."
+            : "Validation results could not be loaded. Refresh the worklist or select another run.",
+        );
+        setDetailLoading(false);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
   }, [client, claimId, activeRunId]);
 
   useEffect(() => {
     void loadDetail();
+    return () => {
+      detailRequestId.current += 1;
+    };
   }, [loadDetail]);
 
   // TASK-021 — "Re-run validation" had no UI at all; this is the one place a caller can manually trigger a
@@ -309,8 +344,13 @@ export function ValidationWorklist(): JSX.Element {
                 onOverride={(r) => setOverrideTarget(r)}
               />
             </div>
-          ) : (
+          ) : detailLoading ? (
             <LoadingSpinner />
+          ) : (
+            <EmptyState
+              title="Validation results unavailable"
+              description={detailError ?? "Select a validation run to view its results."}
+            />
           )
         }
         detail={undefined}

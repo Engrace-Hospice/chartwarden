@@ -181,7 +181,12 @@ export function mountM23Routes(
   }
   // F-211 — the tenant-entered CMS wage index (the other pricing input claim assembly needs).
   if (services.wageIndexService) {
-    registerWageIndexRoutes(app, { wageIndexService: services.wageIndexService });
+    registerWageIndexRoutes(app, {
+      wageIndexService: services.wageIndexService,
+      ...(services.isSyntheticBillingPreparation
+        ? { isSyntheticBillingPreparation: services.isSyntheticBillingPreparation }
+        : {}),
+    });
   }
   // GAP-144 — platform-only admin (platform-rules #41, wage-index load #42).
   if (services.platformAdminService) {
