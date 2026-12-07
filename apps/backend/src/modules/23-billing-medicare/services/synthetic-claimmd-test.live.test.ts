@@ -250,13 +250,20 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
     expect(queued).not.toBeNull();
     await expect(runSyntheticClaimSubmit(workerDeps,
       { ...queued!.data, syntheticAuthorizationId: randomUUID() }, workerEnv)).rejects.toThrow("authorization does not match");
+    const fakeOnly = await admin.query(
+      "SELECT id FROM synthetic_claim_transport_authorization WHERE transport_mode='fake' ORDER BY created_at DESC LIMIT 1",
+    );
+    expect(fakeOnly.rows).toHaveLength(1);
+    await expect(runSyntheticClaimSubmit(workerDeps,
+      { ...queued!.data, syntheticAuthorizationId: fakeOnly.rows[0].id }, workerEnv))
+      .rejects.toThrow("authorization does not match");
     await expect(runSyntheticClaimSubmit(workerDeps,
       { ...queued!.data, organizationId: randomUUID() }, workerEnv)).rejects.toThrow("unavailable");
     await expect(runSyntheticClaimSubmit(workerDeps,
       queued!.data, { ...workerEnv, SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: "fixture:other-route" }))
       .rejects.toThrow("authorization does not match");
     await expect(runSyntheticClaimSubmit({ ...workerDeps, now: () => new Date(Date.now() + 2 * 60 * 60 * 1000) },
-      queued!.data, workerEnv)).rejects.toThrow("revoked or became stale");
+      queued!.data, workerEnv)).rejects.toThrow("authorization does not match");
     expect(intercepted).toHaveLength(0);
     workers = registerM23ClaimSubmissionWorkers(workerDeps, workerEnv);
     await queued!.waitUntilFinished(events, 20_000);
