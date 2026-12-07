@@ -611,7 +611,7 @@ export interface M23WorkerDeps {
   readonly syntheticClaimRenderer?: SyntheticClaimRenderer;
   /** Institutional loader bound to the persisted inactive test route; absent in ordinary workers. */
   readonly syntheticClaim837i?: Claim837iSubmitDeps;
-  /** Injected only by the isolated qualification harness; never resolved from production transport. */
+  /** Built by isolated application composition; defaults to a network-denying fetch and never uses the production binding. */
   readonly syntheticClaimMdTestTransport?: {
     readonly credentialReference: string;
     readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
@@ -4549,6 +4549,8 @@ export function buildM23WorkerDeps(deps: {
   noticeRenderer?: MedicareNoticeRenderer;
   noticeDispatch?: MedicareNoticeDispatchStateMachine;
   renderClaim?: typeof renderClaimForTransport;
+  syntheticClaim837i?: M23WorkerDeps["syntheticClaim837i"];
+  syntheticClaimMdTestTransport?: M23WorkerDeps["syntheticClaimMdTestTransport"];
   hets?: HetsEligibilityPort;
   noticeWindow?: NoticeWindowPort;
   validationRunner?: ClaimValidationRunnerPort;
@@ -4577,6 +4579,8 @@ export function buildM23WorkerDeps(deps: {
     noticeRenderer: deps.noticeRenderer,
     noticeDispatch: deps.noticeDispatch,
     renderClaim: deps.renderClaim,
+    syntheticClaim837i: deps.syntheticClaim837i,
+    syntheticClaimMdTestTransport: deps.syntheticClaimMdTestTransport,
     hets: deps.hets,
     noticeWindow: deps.noticeWindow,
     validationRunner: deps.validationRunner,

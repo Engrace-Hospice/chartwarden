@@ -115,6 +115,7 @@ import {
 } from "./bootstrap/ack-queue-metrics";
 import { startAckQueueWatchdog } from "./bootstrap/ack-queue-watchdog";
 import { buildActiveOrgEnumerator } from "./bootstrap/active-org-enumerator";
+import { buildApplicationM23WorkerDeps } from "./bootstrap/m23-worker-runtime";
 import {
   createComplianceOfficerRoleBinder,
   createComplianceOfficerRoleUnbinder,
@@ -12229,7 +12230,36 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         operationalIssues: m23WorkerOperationalIssues,
       }),
     });
-    const m23CoreWorkerDeps = buildM23WorkerDeps({
+    const syntheticClaim837i = {
+      accountReference: "claimmd-test-main",
+      admission: m23AssemblySeams.admission,
+      mbiUnlock: () => getSeam("MbiUnlockReader"),
+      patients: lazyPatientReader(),
+      addresses: lazyPatientAddressReader(),
+      parties: buildClaim837iPartiesPortFactory({
+        routeKey: "claimmd",
+        profile: buildDrizzleEdiProfileReader(),
+        provider: buildClaim837iProviderReader({
+          sealedFacts: (tx, organizationId, providerEntityId) =>
+            buildFoundationSiteReader().providerEntityBillingFacts(
+              tx,
+              organizationId,
+              providerEntityId,
+            ),
+          decryptTaxId: (input) =>
+            createTaxIdCipher({
+              dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+              dekForOrgVersion: (orgId, version) =>
+                getTenantKeyProvider().dekForOrgVersion(orgId, version),
+            }).decrypt(input),
+        }),
+        payerName: buildPayerNameByX12IdReader(),
+      }),
+    };
+    const m23WorkerAttempts = createDrizzleAttemptStore(dbHandle.db);
+    const m23CoreWorkerDeps = buildApplicationM23WorkerDeps({
+      env: { ...process.env, PROCESS_ROLE: role },
+      attempts: m23WorkerAttempts,
       connection: queueConnection,
       db: dbHandle.db,
       claimMdResponseCaptureActive: claimMdResponseCaptureEnabled(process.env),
@@ -12258,6 +12288,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // The 837I loader's ports for the claim submit/retry workers (they render through the loader whenever a vendor is
       // bound and fail the attempt on a gap). Seams resolve lazily per call, so registration order never matters. The
       // billing-provider EIN is opened with M2's tax-id cipher (the tenant's own DEK) and held in memory for one build.
+      syntheticClaim837i,
       claim837i: {
         previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
         // Per organization (a tenant's own Claim.MD account is not the platform's), resolved as the preview route does.
@@ -12295,7 +12326,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // The legacy notice/raw-MAC groups receive their separate gateway ports below.
       transport: {
         binding: clearinghouseBinding,
-        attempts: createDrizzleAttemptStore(dbHandle.db),
+        attempts: m23WorkerAttempts,
         ...(claimMdSubmissionEvidence ? { claimMdEvidence: claimMdSubmissionEvidence } : {}),
         ...(claimMdNoticeEvidence ? { claimMdNoticeEvidence } : {}),
         ...(tenantClaimMdEvidence ? { tenantClaimMdEvidence } : {}),

@@ -8,6 +8,11 @@ import type { DbClient } from "@chartwarden/db";
 import * as schema from "@chartwarden/db/schema";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
+import {
+  createClaimMdTransportFromEnv,
+  type ClaimMdRequestCounter,
+  type SubmissionAttemptStore,
+} from "@chartwarden/x12-837-client";
 import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
 import type { M23WriteActor } from "../routes/actor";
 import type { JobEnqueuePort } from "../routes/write-service";
@@ -23,6 +28,7 @@ const ACCOUNT_NUMBER = "34652";
 const PAYER_ROUTE = "02001";
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TEST_ACCOUNT_KEY_ENV = "SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -71,6 +77,45 @@ export function syntheticClaimMdTestRuntimeAllowed(env: Env, role: "api" | "work
     !env.CLAIMMD_API_KEY &&
     !env.CLAIMMD_ACCOUNT_KEY
   );
+}
+
+/**
+ * Resolve the dedicated local test credential and reuse the qualified Claim.MD adapter factory.
+ * The application bootstrap supplies no fetch implementation, so outbound HTTP stays blocked until
+ * a separately approved runtime explicitly wires one. Qualification tests may supply an interceptor.
+ */
+export function buildSyntheticClaimMdTestTransport(
+  env: Env,
+  attempts: SubmissionAttemptStore,
+  options: {
+    readonly fetch?: typeof fetch;
+    readonly requestCounter?: ClaimMdRequestCounter;
+  } = {},
+): {
+  readonly credentialReference: string;
+  readonly transport: ReturnType<typeof createClaimMdTransportFromEnv>;
+} | undefined {
+  if (env.SYNTHETIC_BILCH1T_CLAIMMD_TEST_TRANSPORT !== "1") return undefined;
+  if (!syntheticClaimMdTestRuntimeAllowed(env, "worker")) {
+    throw new Error("isolated Claim.MD test transport runtime configuration is refused");
+  }
+  const credential = env[TEST_ACCOUNT_KEY_ENV]?.trim();
+  const credentialReference = env.SYNTHETIC_BILCH1T_CREDENTIAL_REF;
+  if (!credential || !credentialReference) {
+    throw new Error("dedicated Claim.MD test-account credential is unavailable");
+  }
+  const blockOutbound: typeof fetch = async () => {
+    throw new Error("Claim.MD test transport network dispatch is disabled pending external approval");
+  };
+  const transport = createClaimMdTransportFromEnv(
+    { CLAIMMD_ACCOUNT_KEY: credential, CLAIMMD_ACCOUNT_USAGE: "test" },
+    attempts,
+    {
+      fetch: options.fetch ?? blockOutbound,
+      ...(options.requestCounter ? { requestCounter: options.requestCounter } : {}),
+    },
+  );
+  return { credentialReference, transport };
 }
 
 export interface SyntheticRenderRequest {

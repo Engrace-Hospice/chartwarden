@@ -138,7 +138,7 @@ export type ClaimMdAnomaly =
 export function createClaimMdTransportFromEnv(
   env: EnvMap,
   attempts: SubmissionAttemptStore,
-  extras: Pick<ClaimMdTransportOptions, "onAnomaly" | "now" | "requestCounter"> = {},
+  extras: Pick<ClaimMdTransportOptions, "fetch" | "onAnomaly" | "now" | "requestCounter"> = {},
 ): ClaimMdTransport {
   const key = env[CLAIMMD_ACCOUNT_KEY_ENV]?.trim();
   if (!key)

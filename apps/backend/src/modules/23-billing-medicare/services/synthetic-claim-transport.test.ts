@@ -1,4 +1,6 @@
+import { ClaimMdTransport } from "@chartwarden/x12-837-client";
 import { describe, expect, it } from "vitest";
+import { buildApplicationM23WorkerDeps } from "../../../bootstrap/m23-worker-runtime";
 import {
   invokeSyntheticClaimMdFakeUpload,
   syntheticArtifactDigest,
@@ -40,6 +42,51 @@ function runtime(role: "api" | "worker" = "api") {
 }
 
 describe("M23 durable synthetic transport boundary", () => {
+  it("application worker composition resolves only the dedicated isolated test credential", () => {
+    const env = {
+      ...runtime("worker"),
+      SYNTHETIC_BILCH1T_CLAIMMD_TEST_TRANSPORT: "1",
+      SYNTHETIC_BILCH1T_CREDENTIAL_REF: "fixture:claimmd-34652",
+      SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: "fixture:02001-local",
+      SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY: "synthetic-fixture-key",
+    };
+    const deps = buildApplicationM23WorkerDeps({
+      env,
+      attempts: {} as never,
+      connection: {} as never,
+      db: {} as never,
+      interceptedFetch: async () => Response.json({ ok: true }),
+    });
+
+    expect(deps.syntheticClaimMdTestTransport?.credentialReference).toBe("fixture:claimmd-34652");
+    expect(deps.syntheticClaimMdTestTransport?.transport).toBeInstanceOf(ClaimMdTransport);
+  });
+
+  it("ordinary and production application compositions cannot obtain the isolated adapter", () => {
+    const base = {
+      attempts: {} as never,
+      connection: {} as never,
+      db: {} as never,
+    };
+    const enabled = {
+      ...runtime("worker"),
+      SYNTHETIC_BILCH1T_CLAIMMD_TEST_TRANSPORT: "1",
+      SYNTHETIC_BILCH1T_CREDENTIAL_REF: "fixture:claimmd-34652",
+      SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: "fixture:02001-local",
+      SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY: "synthetic-fixture-key",
+    };
+    const ordinary = buildApplicationM23WorkerDeps({ env: runtime("worker"), ...base });
+
+    expect(ordinary.syntheticClaimMdTestTransport).toBeUndefined();
+    expect(() => buildApplicationM23WorkerDeps({
+      env: { ...enabled, NODE_ENV: "production" }, ...base,
+    })).toThrow("isolated Claim.MD test transport runtime configuration is refused");
+    expect(() => buildApplicationM23WorkerDeps({
+      env: { ...enabled, CLAIMMD_ACCOUNT_KEY: "production-key", SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY: undefined },
+      ...base,
+    })).toThrow("isolated Claim.MD test transport runtime configuration is refused");
+  });
+
   it("requires distinct fixture credential and route approval references for genuine test transport", () => {
     const fixture = {
       ...runtime("worker"),

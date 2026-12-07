@@ -2,11 +2,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createDbClient } from "@chartwarden/db";
 import * as schema from "@chartwarden/db/schema";
-import { ClaimMdTransport } from "@chartwarden/x12-837-client";
 import { Queue, QueueEvents } from "bullmq";
 import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApplicationM23WorkerDeps } from "../../../bootstrap/m23-worker-runtime";
 import { createDrizzleAttemptStore } from "../clearinghouse-attempt-store";
 import { registerM23ClaimSubmissionWorkers, runSyntheticClaimSubmit } from "../jobs/m23-jobs";
 import { M23_QUEUES, m23JobId } from "../jobs/queues";
@@ -230,10 +230,18 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
 
     const intercepted: { url: string; file: string; accountKey: string }[] = [];
     globalThis.fetch = async () => { throw new Error("outbound network is blocked"); };
-    const adapter = new ClaimMdTransport({
-      keys: { test: "synthetic-fixture-key" },
+    const workerEnv = {
+      ...fixture,
+      PROCESS_ROLE: "worker",
+      SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY: "synthetic-fixture-key",
+    };
+    const workerDeps = buildApplicationM23WorkerDeps({
+      env: workerEnv,
       attempts: createDrizzleAttemptStore(app.db),
-      fetch: async (input, init) => {
+      connection,
+      db: app.db,
+      syntheticClaim837i: institutionalRenderer,
+      interceptedFetch: async (input, init) => {
         const body = init?.body;
         if (!(body instanceof FormData)) throw new Error("unexpected Claim.MD upload body");
         const file = body.get("File");
@@ -243,9 +251,7 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
           bill_npi: "1111111112", status: "A", fileid: "FQUAL-INTERCEPTED" }] });
       },
     });
-    const workerEnv = { ...fixture, PROCESS_ROLE: "worker" };
-    const workerDeps = { connection, db: app.db, syntheticClaim837i: institutionalRenderer,
-      syntheticClaimMdTestTransport: { credentialReference: "fixture:claimmd-34652", transport: adapter } };
+    expect(workerDeps.syntheticClaimMdTestTransport?.credentialReference).toBe("fixture:claimmd-34652");
     const queued = await queue.getJob(authorized.jobId);
     expect(queued).not.toBeNull();
     await expect(runSyntheticClaimSubmit(workerDeps,
