@@ -53,6 +53,12 @@ BEGIN
       OR (OLD.completed_at IS NOT NULL AND NEW.completed_at IS DISTINCT FROM OLD.completed_at)
       OR (NEW.simulated_outcome IS NOT NULL AND NEW.revoked_at IS NOT NULL)
     THEN RAISE EXCEPTION 'synthetic transport authorization identity or result is immutable'; END IF;
+    IF NEW.simulated_outcome IS DISTINCT FROM OLD.simulated_outcome
+       AND NULLIF(current_setting('app.user_id', true), '') IS NOT NULL
+    THEN RAISE EXCEPTION 'only the worker system actor may record a simulated response'; END IF;
+    IF NEW.revoked_at IS DISTINCT FROM OLD.revoked_at
+       AND NULLIF(current_setting('app.user_id', true), '') IS NULL
+    THEN RAISE EXCEPTION 'an authenticated operator must revoke synthetic transport authorization'; END IF;
     IF NEW.revoked_at IS DISTINCT FROM OLD.revoked_at AND EXISTS (
       SELECT 1 FROM claim_submission s
       WHERE s.id = OLD.submission_id AND s.dispatch_state <> 'pending'
@@ -81,6 +87,8 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM membership m JOIN "user" u ON u.id = m.user_id
     WHERE m.id = NEW.operator_membership_id AND m.organization_id = NEW.organization_id
+      AND m.user_id = NULLIF(current_setting('app.user_id', true), '')::uuid
+      AND NULLIF(current_setting('app.user_id', true), '') IS NOT NULL
       AND m.status = 'active' AND u.status = 'active'
       AND u.email LIKE '%@claimmd-test.example.test'
   ) THEN RAISE EXCEPTION 'synthetic transport operator is not an active test member'; END IF;
