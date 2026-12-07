@@ -10,6 +10,7 @@ import type { DataTableColumn } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { dollars } from "./billing-status";
+import { fiscalYearLabel } from "./rate-reference";
 import {
   type SiaPricing,
   type SiaVisit,
@@ -118,7 +119,9 @@ function UnitsBody({
     truncatedUnits !== null &&
     chcHourlyRateCents !== null;
   const rateLabel = `${chcHourlyRateCents === null ? "—" : dollars(chcHourlyRateCents)}${
-    sia.wageIndexFiscalYear === null ? "" : ` · wage index FY${sia.wageIndexFiscalYear}`
+    sia.wageIndexFiscalYear === null
+      ? ""
+      : ` · wage index ${fiscalYearLabel(sia.wageIndexFiscalYear)}`
   }`;
   return (
     <>

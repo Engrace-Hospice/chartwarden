@@ -41,6 +41,7 @@ import { ClaimHistory } from "./claim-history";
 import { ClaimStayEndPanels } from "./claim-stay-end-panels";
 import { DdeFileAction, claimDdeOptions } from "./dde-file-action";
 import type { ClaimAttention } from "./discharge-attention";
+import { fiscalYearLabel } from "./rate-reference";
 import { RhcDayCount } from "./rhc-day-count";
 import { SiaCard } from "./sia-card";
 import type { SiaPricing } from "./sia-card-model";
@@ -52,8 +53,18 @@ interface PerDiemClassPricing {
   perDiemClassCode: string;
   perDiemRateCents: number;
   wageIndexCcn: string;
+  /** Fiscal-year STARTING year, matching the persisted rate-table key (2026 = FY2027). */
   wageIndexFiscalYear: number;
   wageIndexFactor: string;
+  segments?: readonly {
+    dateFrom: string;
+    dateTo: string;
+    ratePerDiemCents: number;
+    /** Persisted claim snapshot uses `wageIndexFactor` for the segment's applied area factor. */
+    wageIndexFactor: string;
+    /** Fiscal-year STARTING year used to price this segment. */
+    wageIndexFiscalYear: number;
+  }[];
   calculatedAt: string;
   rhcDays1to60?: number;
   rhcDays61Plus?: number;
@@ -816,6 +827,14 @@ function ClaimSummaryGrid({ claim }: { claim: ClaimDetail }): JSX.Element {
 // ── Per-diem (internal class) / SIA pricing cards ─────────────────────────────────────────────────────────────────────────
 function PricingCards({ claim }: { claim: ClaimDetail }): JSX.Element {
   const { perDiemClass, sia } = claim.pricing;
+  const appliedWageIndex = perDiemClass?.segments?.length
+    ? perDiemClass.segments
+        .map(
+          (segment) =>
+            `${dollars(segment.ratePerDiemCents)} area-adjusted · WI ${segment.wageIndexFactor} · ${fiscalYearLabel(segment.wageIndexFiscalYear)} (${segment.dateFrom}${segment.dateFrom === segment.dateTo ? "" : ` → ${segment.dateTo}`})`,
+        )
+        .join("; ")
+    : null;
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem" }}>
       <section style={{ ...cardStyle, minWidth: "16rem", flex: "1 1 16rem" }}>
@@ -827,12 +846,20 @@ function PricingCards({ claim }: { claim: ClaimDetail }): JSX.Element {
         ) : (
           <>
             <Field label="Per-diem class (internal)" value={perDiemClass.perDiemClassCode} mono />
-            <Field label="Per-diem rate" value={dollars(perDiemClass.perDiemRateCents)} />
-            <Field label="Wage-index CCN" value={perDiemClass.wageIndexCcn} mono />
             <Field
-              label="Wage index"
-              value={`${perDiemClass.wageIndexFactor} · FY${perDiemClass.wageIndexFiscalYear}`}
+              label={
+                perDiemClass.segments?.length ? "First-segment per-diem rate" : "Per-diem rate"
+              }
+              value={dollars(perDiemClass.perDiemRateCents)}
             />
+            <Field label="Provider CCN" value={perDiemClass.wageIndexCcn} mono />
+            <Field
+              label="Provider index fallback (when no area resolves)"
+              value={`${perDiemClass.wageIndexFactor} · ${fiscalYearLabel(perDiemClass.wageIndexFiscalYear)}`}
+            />
+            {appliedWageIndex ? (
+              <Field label="Applied service-area pricing" value={appliedWageIndex} />
+            ) : null}
           </>
         )}
       </section>
