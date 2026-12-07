@@ -3,7 +3,7 @@
 // toggles the `.dark` class on <html> so every story can be checked in both light and twilight dark.
 import { withThemeByClassName } from "@storybook/addon-themes";
 import type { Preview } from "@storybook/react-vite";
-import "@fontsource-variable/fraunces";
+import "@fontsource-variable/manrope";
 import "@fontsource-variable/inter";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
