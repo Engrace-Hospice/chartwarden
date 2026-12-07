@@ -7,7 +7,7 @@ This work prepared two local candidates. It did not merge or push branches, run 
 - Refreshed `origin/main`: `47a74729764abfa9288a864df3bcd675457fd501`.
 - Release candidate: `integration/release-stabilization` (local tip `a7c634a36`; see the [release handover](../release-stabilization/CW_PR_CONSOLIDATION_V3_RELEASE_HANDOVER.md)).
 - Billing staging candidate: `qualification/billing-staging-consolidated`; code integration tip before this document: `d49c75a05`.
-- Original Claim.MD branch remains `qualification/bil-ch1-claimmd-test` at `ea55933c67268c79f2150faa3312da601b090e89`, clean and unchanged. Its private DB, Redis, local configuration, claim records, historical responses, ERA records, and cursors were not accessed or changed. Its local Redis port remains 56379.
+- Original Claim.MD branch remains `qualification/bil-ch1-claimmd-test` at `ea55933c67268c79f2150faa3312da601b090e89`, clean and unchanged. Its private DB, Redis, local configuration, claim records, historical responses, ERA records, and cursors were not accessed or changed. Its local Redis port remains 56379; at closeout, no listener was present on that port, and no action was taken on it.
 - The target claim `a2d011dd-1f3e-4780-91a2-009a77f7988e` was not reassembled, queried, or given simulated evidence. Preserve its reported `VALIDATING` state, $260.88 billed / $255.66 expected, and unresolved NOE and physician-license failures.
 
 ## Release run findings
@@ -55,7 +55,7 @@ On the Billing staging candidate:
 - `bun run arch:migration-numbering`: passed; 838 migrations with unique active ordinals.
 - `bun run arch:tenancy`: passed, including the byte-pinned 1604 trigger exception for the worker-only actor check.
 - `bun run arch:compliance`: passed.
-- `bun run harness:phi-scan --all`: 14,081 files clean. Gitleaks directory scans and complete `origin/main..HEAD` commit-range scans passed on both candidates; no leaks were found. The staging range scan covered 43 outgoing commits.
+- `bun run harness:phi-scan --all`: 14,081 files clean. Gitleaks directory scans and complete `origin/main..HEAD` commit-range scans passed on both candidates; no leaks were found.
 - Repository PR checks on #1228–#1231 and #1292–#1297 report successful Compliance and Secret/PHI checks. Their separate PR-gate runs for #1292–#1297 succeeded; none is an integrated run of this candidate.
 
 No full repository build was run on the Billing staging tip; the separate release candidate passed its build. No global typecheck or full CI matrix on either integrated tip was run, and there was no staging deployment, image publication, or Q2 campaign.
@@ -104,7 +104,7 @@ Staging must keep actual Claim.MD transmission, ERA polling, production clearing
 
 Claim.MD support confirms test-account processing validates Claim.MD connection/formatting only, not payer transmission or Medicare adjudication. It has not confirmed that payer 02001 is suitable for hospice Routine Home Care or provided a complete simulated denial/835 route; support said not to submit enrollment from the test account. The empty ERA `{}` response is not documented as a guaranteed API contract. Therefore no genuine test upload occurred, and BIL-CH1T-LIVE remains externally blocked pending supported scenario and route confirmation, exact operator approval, and credential-safety disposition.
 
-When those prerequisites are met, continue from the unchanged `qualification/bil-ch1-claimmd-test` branch and its preserved private environment. Recheck the actual target version and failures, prepare the controlled artifact through the existing pipeline, bind approval to its digest/account/provider/route/operator, and dispatch once through the authorized test path. Reconcile the actual vendor receipt/processing response before any retry. Never treat test processing as payer acceptance.
+When those prerequisites are met, continue from the unchanged `qualification/bil-ch1-claimmd-test` branch and its preserved private environment. Confirm or restore the existing private Redis listener on port 56379, then recheck the actual target version and failures, prepare the controlled artifact through the existing pipeline, bind approval to its digest/account/provider/route/operator, and dispatch once through the authorized test path. Reconcile the actual vendor receipt/processing response before any retry. Never treat test processing as payer acceptance.
 
 ## Next steps
 
