@@ -1852,7 +1852,7 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/services/synthetic-claimmd-intercept.test.ts
       - script: test:m23:bilch1t-qualification:live
     gap:
-      reason: The private persisted PostgreSQL and BullMQ qualification suite has not yet run with the dedicated bilch1t connection URLs. Its fixture is explicitly intercepted and is deferred from CI because CI has no private qualification environment.
+      reason: The private persisted PostgreSQL and BullMQ qualification suite passed locally with dedicated bilch1t connections and intercepted HTTP. CI has no private qualification environment, so this suite remains deferred there. Vendor route confirmation, specific operator approval for a real dispatch, and a credential-safety disposition are still required before any external upload.
       owner: security-officer
       review_by: 2026-12-14
 
