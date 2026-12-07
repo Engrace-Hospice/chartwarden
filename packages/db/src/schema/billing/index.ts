@@ -25,6 +25,7 @@ export * from "./claim";
 export * from "./claim-line";
 export * from "./claim-state-history";
 export * from "./claim-submission";
+export * from "./synthetic-claim-transport-authorization";
 export * from "./claim-acknowledgment";
 export * from "./noe-record";
 export * from "./notr-record";

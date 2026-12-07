@@ -1,0 +1,42 @@
+import { index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { organizations } from "../organizations";
+import { claimSubmission } from "./claim-submission";
+
+/** Local qualification authorization. A row can authorize only an in-process fake upload. */
+export const syntheticClaimTransportAuthorization = pgTable(
+  "synthetic_claim_transport_authorization",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    providerEntityId: uuid("provider_entity_id").notNull(),
+    // Claim is partitioned on provider_entity_id; the matching logical parent is enforced by the trigger.
+    claimId: uuid("claim_id").notNull(),
+    claimVersion: integer("claim_version").notNull(),
+    submissionId: uuid("submission_id")
+      .notNull()
+      .references(() => claimSubmission.id, { onDelete: "restrict" }),
+    operatorMembershipId: uuid("operator_membership_id").notNull(),
+    accountReference: text("account_reference").notNull(),
+    accountNumber: text("account_number").notNull(),
+    accountUsage: text("account_usage").$type<"test">().notNull(),
+    payerRoute: text("payer_route").notNull(),
+    routeFingerprint: text("route_fingerprint").notNull(),
+    artifactReference: text("artifact_reference").notNull(),
+    artifactSha256: text("artifact_sha256").notNull(),
+    renderedAt: timestamp("rendered_at", { withTimezone: true }).notNull(),
+    interchangeControlNumber: integer("interchange_control_number").notNull(),
+    validUntil: timestamp("valid_until", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    simulatedOutcome: text("simulated_outcome").$type<"accepted" | "rejected" | null>(),
+    simulatedResponseId: text("simulated_response_id"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("synthetic_claim_transport_org_id_uq").on(t.organizationId, t.id),
+    unique("synthetic_claim_transport_submission_uq").on(t.submissionId),
+    index("synthetic_claim_transport_claim_idx").on(t.organizationId, t.claimId),
+  ],
+);
