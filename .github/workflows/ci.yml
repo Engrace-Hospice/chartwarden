@@ -385,7 +385,7 @@ jobs:
           # EPCS-expiry / RxBenefit-prewarm passes) and the ack / nack / refill / prescriber webhook handlers.
           - {
               name: "M12 DoseSpot crons",
-              scripts: "test:m12:crons-transmit:live test:m12:crons-housekeeping:live",
+              scripts: "test:m12:crons-transmit:live test:m12:crons-housekeeping:live test:m12:hold-wire:live",
             }
           # Tenant onboarding slice 4 (ADR-0111) - a tenant's DoseSpot clinic registration on the real roles: RLS + grants + CHECKs, the
           # clinic key sealed under the REAL tenant key ring (never in the clear, bound to org / environment / clinic), the

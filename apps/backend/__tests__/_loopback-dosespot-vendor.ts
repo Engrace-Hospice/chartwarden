@@ -11,8 +11,9 @@
 // carries its provenance in `VENDOR_FIXTURES` (nothing here is `sandbox-recorded`: no sandbox run has happened). A field name that
 // is right here and wrong at DoseSpot would pass every test that uses this file. Never import it from `src/`.
 //
-// The fixture host is `*.invalid` (RFC 6761: it never resolves) and `loopbackFetch` rewrites every request to 127.0.0.1, refusing
-// any host it was not told about, so a test can never reach a real DoseSpot host through it.
+// A test registers whatever host name the code under test expects (a `*.invalid` one in the wire suite, the platform's public staging host in the
+// live suites) and `loopbackFetch` rewrites every request to 127.0.0.1, refusing any host it was not told about, so a test can never reach a
+// real DoseSpot host through it.
 
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
@@ -248,6 +249,8 @@ export const deliveredButUnanswered = {
   http500: { kind: "json", status: 500, body: {}, delivers: true },
   http502: { kind: "json", status: 502, text: "", delivers: true },
   emptyOk: { kind: "json", status: 200, text: "", delivers: true },
+  emptyList: { kind: "json", status: 200, body: [], delivers: true },
+  otherId: { kind: "json", status: 200, body: [{ Id: 1 }], delivers: true },
 } as const satisfies Record<string, Behaviour>;
 
 /** A send this double models as refused before it was taken: it counts nothing as delivered (that DoseSpot behaves so is unverified). */

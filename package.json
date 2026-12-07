@@ -284,6 +284,7 @@
     "test:m12:fail-closed:live": "vitest run apps/backend/__tests__/m12-dosespot-fail-closed.live.test.ts",
     "test:m12:crons-housekeeping:live": "vitest run apps/backend/__tests__/m12-crons-housekeeping.live.test.ts",
     "test:m12:episode-store:live": "vitest run apps/backend/__tests__/m12-episode-store.live.test.ts",
+    "test:m12:hold-wire:live": "vitest run apps/backend/__tests__/m12-dosespot-hold-wire.live.test.ts",
     "test:m12:tenant-dosespot:live": "vitest run apps/backend/__tests__/m12-tenant-dosespot.live.test.ts",
     "test:m13:m12-draft-order-requested:live": "vitest run apps/backend/__tests__/m13-m12-draft-order-requested.live.test.ts",
     "test:m13:comfort-kit-deployment:live": "vitest run apps/backend/__tests__/m13-comfort-kit-deployment.live.test.ts",
