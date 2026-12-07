@@ -6,7 +6,7 @@ import { ClaimMdTransport } from "@chartwarden/x12-837-client";
 import { Queue, QueueEvents } from "bullmq";
 import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDrizzleAttemptStore } from "../clearinghouse-attempt-store";
 import { registerM23ClaimSubmissionWorkers, runSyntheticClaimSubmit } from "../jobs/m23-jobs";
 import { M23_QUEUES, m23JobId } from "../jobs/queues";
@@ -20,6 +20,7 @@ const enabled = process.env.BILCH1T_GENUINE_TEST_LIVE === "1";
 const adminUrl = process.env.CHARTWARDEN_TEST_ADMIN_DATABASE_URL;
 const appUrl = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const redisUrl = process.env.BILCH1T_REDIS_URL;
+const originalFetch = globalThis.fetch;
 
 describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persisted genuine-test transport", () => {
   let admin: Client;
@@ -163,7 +164,7 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
     await queue?.close();
     await app?.close();
     await admin?.end();
-    vi.unstubAllGlobals();
+    globalThis.fetch = originalFetch;
   });
 
   it("persists one genuine-test grant, processes the worker and attributes only the intercepted upload", async () => {
@@ -228,7 +229,7 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)("BIL-CH1T persist
     expect(pending.rows[0].payer_route_id).toBeTruthy();
 
     const intercepted: { url: string; file: string; accountKey: string }[] = [];
-    vi.stubGlobal("fetch", async () => { throw new Error("outbound network is blocked"); });
+    globalThis.fetch = async () => { throw new Error("outbound network is blocked"); };
     const adapter = new ClaimMdTransport({
       keys: { test: "synthetic-fixture-key" },
       attempts: createDrizzleAttemptStore(app.db),
