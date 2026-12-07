@@ -14,7 +14,8 @@
 // `NPPES_SYNC_QUEUE_UNBOUND` rather than the old blanket 501: "this deployment has no worker" is an
 // operational fact an operator can fix, where 501 said "this feature does not exist".
 
-import { actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
+import { IdempotencyKeyStuckError } from "@chartwarden/shared";
+import { actorOf, requireIdempotencyKey, writeActorOf } from "@chartwarden/shared/route-kit";
 import { NotFoundError } from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
 import { ABAC_IN_ORG, ABAC_NPPES_PLATFORM, P, STEP_UP } from "./guards";
@@ -84,6 +85,7 @@ export function registerNppesRoutes(app: FastifyInstance, deps: NppesRouteDeps):
         P("external_interfaces.nppes.sync_trigger"),
         STEP_UP("external_interfaces.nppes.sync_trigger"),
         ABAC_NPPES_PLATFORM("external_interfaces.nppes.sync_trigger"),
+        requireIdempotencyKey(),
       ],
     },
     async (request, reply) => {
@@ -96,12 +98,28 @@ export function registerNppesRoutes(app: FastifyInstance, deps: NppesRouteDeps):
           503,
         );
       }
-      const queued = await deps.syncTrigger.enqueue({
-        // A manual run is `manual` unless the operator explicitly asks for one of the scheduled kinds
-        // (a forced re-run of the weekly dissemination or the monthly deactivation pass).
-        kind: body.kind ?? "manual",
-        triggeredByMembershipId: actor.membershipId,
-      });
+      let queued: { readonly syncRunId: string; readonly jobId: string };
+      try {
+        queued = await deps.syncTrigger.enqueue({
+          // A manual run is `manual` unless the operator explicitly asks for one of the scheduled kinds
+          // (a forced re-run of the weekly dissemination or the monthly deactivation pass).
+          kind: body.kind ?? "manual",
+          triggeredByMembershipId: actor.membershipId,
+        });
+      } catch (error) {
+        // BullMQ may accept the job and lose the reply to this process. No PostgreSQL commit tracker
+        // can prove that queue effect absent, so a retryable 5xx would free the key and enqueue a
+        // second NPPES run. Return the existing unknown-outcome response; the idempotency middleware keeps the claim pending
+        // until reconciliation, and clients are told that a missing run row does not establish that enqueue failed.
+        const key = request.headers["idempotency-key"];
+        if (typeof key === "string" && key.length > 0) {
+          throw new IdempotencyKeyStuckError(
+            key,
+            "The NPPES queue outcome is unknown. Do not retry with this key. Inspect sync-run history and reconcile queue/worker state; a missing run row does not prove the job was not accepted. Use a new key only after confirming no job can run.",
+          );
+        }
+        throw error;
+      }
       return reply.code(202).send({
         syncRunId: queued.syncRunId,
         jobId: queued.jobId,
