@@ -257,6 +257,7 @@ controls:
       # CW-AC-45: enforced by default, the audited relaxation and refusal, and the live proof as chartwarden_app.
       - script: test:m2:auth-hardening:live
       - file: apps/backend/__tests__/m2-auth-hardening.live.test.ts
+      - file: packages/db/migrations/1597_m2_auth_audit_secret_redaction.sql
       - file: apps/backend/src/modules/02-identity/mfa-enrolment-gate.ts
       - file: apps/backend/src/modules/02-identity/mfa-relaxation.ts
       - file: apps/backend/__tests__/mfa-relaxation.test.ts
@@ -783,11 +784,12 @@ controls:
       - file: apps/backend/src/modules/34-saas-tenant-platform/__tests__/activation-guards.test.ts
       # #1144: the M34 live suite now covers term validity through the actual wizard approval path.
       - file: apps/backend/__tests__/m34-onboarding-wizard.live.test.ts
+      - script: check:boot:platform
     gap:
       reason: >-
         The document link is verified as a filed row, not as document content. BAA_DOCUMENT_REQUIRED only checks that documentId is non-null; the register links an executed record only to a tenant_baa document for that same organization that is not a destroyed tombstone. The file content is not machine-checked, so no automated check confirms that it is an executed agreement, names this tenant, matches an expected hash or contains the recorded terms.
         The dates executed_on, effective_on and expires_on are operator-entered and are not compared with the document. Rows predating migration 1332 can have NULL filer/last-writer identity, which limits the go-live check that approver and filer differ; uploader separation applies only where the document creator membership is recorded. These remain human verification requirements.
-        The M34 onboarding wizard live assertions pass through the actual application approval path with a synthetic, properly linked document: a future effective date and an expired executed record are each refused. The complete M34 onboarding-wizard live suite now passes 116/116 on private PostgreSQL after correcting synthetic MAC-routing and provider fixtures. The existing 90-day go-live safety window is separately exercised; it is not the term-validity predicate. Other live cases cover document ownership/link and separation of duties. Synthetic proof does not establish the authenticity, contractual scope or dates of a real agreement.
+        The M34 onboarding wizard live suite passes 116/116 on private PostgreSQL with the actual tenant and platform roles. Through the application approval path, a synthetic, properly linked document with a future effective date and an expired executed record are each refused. The earlier failures were fixture defects: the MAC fact reader consumes provider-routing rows, not credential rows; the setup repeated a globally unique synthetic provider NPI; and the tenant lifecycle case used a status absent from the enum, which also left an attestation that contaminated the next test. Those fixtures now use canonical routing, one provider identity and the real offboarding status, and the following auth-context case completes its cleanup. `check:boot:platform` also passes against the same kind of private migrated database with synthetic application and platform login credentials; the backend reaches /health and starts the outbox relay. The existing 90-day go-live safety window is separately exercised; it is not the term-validity predicate. Other live cases cover document ownership/link and separation of duties. Synthetic proof does not establish the authenticity, contractual scope or dates of a real agreement.
         CW-AC-14 therefore remains partial until an authorized human verifies actual agreement content and dates. No real agreement or document has been changed by this work.
       owner: engineering
       review_by: 2027-01-31
@@ -821,7 +823,7 @@ controls:
 
   - id: CW-AC-16
     title: >-
-      A session on an organization that is not active (created, suspended, closed, or a status that cannot be read, which fails the request) is confined to an exact list of METHOD + route-template pairs, matched on the template Fastify resolved: sign-in, session and step-up plumbing; the M34 tenant wizard (including the tenant org_admin's own skip of MAC credentials, payer enrollment or DoseSpot kickoff); the four tenant help-request routes that file, read, approve and end non-PHI help through an assist grant; the identity routes its staffing steps need; and four consented-support safety routes that list existing grants and sessions, read the tenant-scoped session ledger, or revoke an existing grant. Direct support-consent grant issuance remains denied before activation. Only while the organization is exactly created, the gate additionally admits the five tenant-clearinghouse pairs, the four MAC-credential pairs and GET /api/v1/subscription/pricing used by the billing steps. Every other route answers 403 ORGANIZATION_ONBOARDING, including tenant DSAR and export downloads, care-team staff, member credentials, direct user provisioning, every clinical, PHI and messaging route, and every other billing and subscription route. The realtime handshake is refused. The only wildcard admitted is Better Auth's /api/auth/* for a path that decodes cleanly under it. Every admitted route keeps its own permission, role, step-up, human-actor, idempotency and data-scope guards; the help approval service permits only the non-PHI assist scope while confined. Go-live approval then activates the organization (a repeated approval or the daily sweep finishes it if that step failed), and the M2 organization status route refuses to activate an organization whose tenant is still onboarding (409 GO_LIVE_TWO_PARTY_REQUIRED). The authenticate hook cannot be built without the gate: the stage reader is a required dependency and boot fails if it is missing.
+      A session on an organization that is not active (created, suspended, closed, or a status that cannot be read, which fails the request) is confined to an exact list of METHOD + route-template pairs, matched on the template Fastify resolved: sign-in, session and step-up plumbing; the M34 tenant wizard (including the tenant org_admin's own skip of MAC credentials, payer enrollment or DoseSpot kickoff); the four tenant help-request routes that file, read, approve and end non-PHI help through an assist grant; the identity routes its staffing steps need; and four consented-support safety routes that list existing grants and sessions, read the tenant-scoped session ledger, or revoke an existing grant. Direct support-consent grant issuance remains denied before activation. Only while the organization is exactly created, the gate additionally admits the five tenant-clearinghouse pairs, the four MAC-credential pairs and GET /api/v1/subscription/pricing used by the billing steps. Every other route answers 403 ORGANIZATION_ONBOARDING, including tenant DSAR and export downloads, care-team staff, member credentials, and direct user provisioning for ordinary onboarding and clinical-test identities. One separate creation pair is allowed only to the configured synthetic billing administrator when the local Claim.MD preparation lane is active: it requires normal user.create, role.assign, step-up, anti-escalation, exactly one Medical Director role, a server-generated temporary password, and the reserved @claimmd-test.example.test address; it sends no invitation email. The remaining exception is an explicitly operator-enabled local Claim.MD synthetic-preparation lane bound to one configured synthetic tenant and billing user, the private bilch1t database, chartwarden_app with NOBYPASSRLS, a development API process and the verified test-account binding. It admits exact patient, admission and claim-preparation routes plus only the Medicare provider-routing read and write pair for that server-verified billing identity; the MAC credential list/editor and Claim.MD payer-route and enrollment panels remain unavailable during onboarding. The matching UI exposes that route-only panel and does not load the other credential surfaces. A separately configured synthetic clinician may use only the exact onboarding clinical-preparation route set: patient care-plan read, care-plan readiness/review/version reads, care-plan problem create/update, and read-only ICD terminology search/validate/code. The server verifies that identity against the configured tenant and binds creation or upgrade of the fixed synthetic clinical roles and grant assignment to that clinician and one active Sample Practice provider scope. The existing role.manage and role.assign route permissions, provider-scope validation, audit and RLS remain in force; this lane grants no signing, admission mutation, billing or transmission authority. The lane is absent from production and workers, cannot activate the tenant or permit claim submission, enrollment, clearinghouse activation, rate-table writes or financial posting, and leaves normal authentication, route permissions and RLS in force. The realtime handshake is refused. The only wildcard admitted is Better Auth's /api/auth/* for a path that decodes cleanly under it. Every admitted route keeps its own permission, role, step-up, human-actor, idempotency and data-scope guards; the help approval service permits only the non-PHI assist scope while confined. Go-live approval then activates the organization (a repeated approval or the daily sweep finishes it if that step failed), and the M2 organization status route refuses to activate an organization whose tenant is still onboarding (409 GO_LIVE_TWO_PARTY_REQUIRED). The authenticate hook cannot be built without the gate: the stage reader is a required dependency and boot fails if it is missing.
     hipaa: ["164.312(a)(1)", "164.308(a)(4)(ii)(B)"]
     soc2: ["CC6.1", "CC6.3"]
     status: implemented
@@ -832,6 +834,20 @@ controls:
       - file: apps/backend/__tests__/onboarding-org-gate.test.ts
       - file: apps/backend/__tests__/onboarding-org-gate-routes.test.ts
       - file: apps/backend/__tests__/onboarding-org-gate-inject.test.ts
+      - file: apps/backend/src/bootstrap/synthetic-billing-test-access.ts
+      - file: apps/backend/src/bootstrap/plugins/authenticate.ts
+      - file: apps/backend/src/modules/03-authorization/routes/authz-routes.ts
+      - file: apps/web/src/shell/onboarding-stage.ts
+      - file: apps/web/src/modules/02-identity/staff-management.tsx
+      - file: apps/web/src/modules/34-saas/wizard/onboarding-gate.tsx
+      - file: apps/web/src/modules/23-billing-medicare/mac-credentials.tsx
+      - file: apps/backend/__tests__/synthetic-billing-test-access.test.ts
+      - file: apps/backend/__tests__/synthetic-clinician-provisioning.test.ts
+      - file: apps/backend/__tests__/authz-routes.test.ts
+      - file: apps/backend/__tests__/synthetic-loc-role.test.ts
+      - file: apps/backend/__tests__/onboarding-org-gate-routes.test.ts
+      - file: apps/backend/__tests__/claims-billing-route-classes.test.ts
+      - file: docs/runbooks/claimmd-shared-test-account.md
 
   - id: CW-AC-17
     title: >-
@@ -1282,11 +1298,13 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/services/claim-assembly-facts.ts
       - file: apps/backend/__tests__/m23-rate-table.live.test.ts
       # Known limits: this control proves the inputs and the claim lines are consistent, not that Medicare pays; the tie-break,
-      # the visit dating and the wage basis are documented defaults pending compliance sign-off; video visits have no qualified
-      # line representation in the current map, so M23 withholds the in-person code and blocks claim submission with a visit
-      # reporting validation error; the unit counted for a visit comes from documented time only, so a visit with none counts
-      # nothing. The live assembly regression proves video RN/MSW lines are absent, the qualified social-work phone line remains,
-      # a refused claim creates no submission or submit-request outbox event, and the SIA snapshot counts zero video units.
+      # the visit dating and the wage basis are documented defaults pending compliance sign-off. Video visits still have no
+      # qualified claim-line representation, so M23 withholds the in-person code and persists a non-overridable blocking error;
+      # the submit write service refuses the claim before creating a submission or submit-request event. Missing or unconfirmed
+      # modality is also blocking and never falls through to an in-person code. The live assembly regression proves video RN/MSW
+      # lines are absent, unconfirmed modality is refused, the qualified social-work phone line remains, the SIA snapshot counts
+      # zero video units, and the application-role submit is refused without a submission or outbox event. The unit counted for
+      # a visit comes from documented time only, so a visit with none counts nothing.
       # The overlap rule compares one author's own in-person / video brackets at sign, for TYPED times only; it does not compare
       # different authors (an RN and a social worker may legitimately visit together, and whether both count is a compliance
       # question), and an EVV bracket that overlaps a typed one signed earlier is not detected (EVV is never a sign gate, and claim
@@ -1311,7 +1329,8 @@ controls:
       # 9/9 as chartwarden_app. Scoped billing-source and changed-test TypeScript checks, Biome, compliance, PHI scan,
       # Gitleaks 8.30.1 and git diff --check passed. Full repository qualification and real-MAC reconciliation remain deferred.
     gap:
-      reason: Documented defaults pending compliance sign-off (the 7.5-minute tie-break, visit dating by service date and the CHC labor-share wage basis, and rounding the wage-adjusted hourly rate to whole cents before the units are multiplied); they are pinned against independent oracles and the published rule text but no real MAC remittance has been reconciled, so whether a MAC pays the same amount to the cent is unknown (the reconciliation checklist is docs/runbooks/m23-sia-remittance-reconciliation.md, not yet run, and needs representative real remittance evidence through the privacy-reviewed process and the billing owner's confirmation). The video and unconfirmed-modality mismatches are corrected. M23 withholds misleading in-person codes and returns blocking validation errors (VISIT_VIDEO_REPORTING_UNQUALIFIED and VISIT_MODALITY_UNCONFIRMED); the private PostgreSQL assembly test proves a refused claim creates no submission or m23.claim.submit_requested event, zero video SIA units and retains the qualified 0569 social-work phone line. This synthetic proof does not qualify MAC payment behavior. Remaining limits include no billing alert when a legacy visit is confirmed after its claim was billed; undetected cross-author overlap and an EVV bracket overlapping an earlier typed one; a stored EVV state not being re-asked at sign; and database guards that stop a single application write but not arbitrary SQL as the application role (nothing guards status or signed_at). A safe status guard must preserve signed-encounter tenant destruction and needs an authorization-safe write boundary. Each limit and its reason is described in the evidence comments above.
+      reason: >-
+        Documented defaults pending compliance sign-off (the 7.5-minute tie-break, visit dating by service date and the CHC labor-share wage basis, and rounding the wage-adjusted hourly rate to whole cents before the units are multiplied); they are pinned against independent oracles and the published rule text but no real MAC remittance has been reconciled, so whether a MAC pays the same amount to the cent is unknown (the reconciliation checklist is docs/runbooks/m23-sia-remittance-reconciliation.md, not yet run, and needs representative real remittance evidence through the privacy-reviewed process and the billing owner's confirmation). The reproduced video mismatch is corrected: M23 withholds the in-person code and now records VISIT_VIDEO_REPORTING_UNQUALIFIED as a non-overridable blocking error, so an unqualified claim cannot be submitted while that visit remains unresolved. The actual application-role assembly regression also proves video (VISIT_VIDEO_REPORTING_UNQUALIFIED) and unconfirmed modality (VISIT_MODALITY_UNCONFIRMED) are blocking; the submit guard refuses without creating a claim submission or m23.claim.submit_requested event, SIA units remain zero for video, and the qualified 0569 social-work phone line is retained. This private synthetic proof does not qualify MAC payment behavior. Remaining limits include no billing alert when a legacy visit is confirmed after its claim was billed; undetected cross-author overlap and an EVV bracket overlapping an earlier typed one; a stored EVV state not being re-asked at sign; and database guards that stop a single application write but not arbitrary SQL as the application role (nothing guards status or signed_at). A safe status guard must preserve signed-encounter tenant destruction and needs an authorization-safe write boundary. Each limit and its reason is described in the evidence comments above.
       owner: engineering
       review_by: 2027-02-28
 
@@ -1833,6 +1852,25 @@ controls:
       reason: The Privacy/Compliance approval is recorded as approved with conditions (revision 2, signed 2026-11-24); Addendum 1, which records that production has no superadmin, was signed 2026-11-25. The privileged-factor evidence is filled in for the platform account (audit/wardenlens-v3-2/PRIVILEGED_FACTOR_DEPLOYMENT.md; CHARTWARDEN_MFA_ENFORCEMENT is on in production since 2026-11-25 and the browser checks are operator-reported), and the passkey requirement is now enforced by default in code (CW-AC-45), so a deployment that omits the variable no longer leaves a tenant administrator with only the ordinary sign-in, because an org_admin now needs a passkey and a tenant administrator needs a second factor (an authenticator app or a passkey, not specifically a passkey; test:m22:part2-admin-factor:live pins that, and putting administrator in the passkey set is a separate decision for the product owner). test:m22:part2-admin-factor:live drives both tenant reads (workspace and page image) as chartwarden_app through the real authenticate hook, MFA gate, route, M4 read-audit hook and RLS on a batch the real intake flagged and the real service confirmed, where an org_admin without a passkey (password-only, or having proved only an authenticator) is refused 403 MFA_ENROLMENT_REQUIRED on both routes before any content is read, the body carries none of it, the refusal is audited and no read event is written; with a passkey the content is returned unredacted and each read lands its viewed audit event (resource id the batch, context naming the filed patient); a licensed clinician with a proved second factor and no recorded consent, the same clinician holding a live break-glass grant for the patient (the grant does not stand in for the consent, while it opens a bypassable control route over the same predicate) and an auditor session (enrolment stage stopped by the stage gate; active stage holding a mistaken intake.review grant) read no Part 2 content. The factor rows and the proved factor in that suite are seeded by SQL, so no WebAuthn ceremony is driven, and the licence and consent predicates are stand-ins there (licence true, consent false), so it proves the routes' composition and the administrator override, not the real consent predicate. The two tenant routes still set no failClosed, so once a request is past the factor gate a failed M4 read-audit write still returns the pages and only logs the failure (the platform routes fail closed), and the audit records neither the authorization basis nor the page number, so the override is reconstructed from role history. The quarterly review of the administrator and org_admin population and a sample of Part 2 reads is policy that no job runs and that has not yet been performed. The tenant page-image response keeps a five-minute private cache. The follow-up to make the two tenant routes fail closed is due for review by 2027-01-31. Enrolling every existing administrator before a deployment that did not set the variable takes this release is the operator's step (docs/runbooks/mfa-enforcement-rollout.md).
       owner: privacy-officer
       review_by: 2027-02-23
+
+  - id: CW-AC-56
+    title: >-
+      The isolated Claim.MD qualification worker accepts a genuine test upload only from a distinct durable authorization for the private bilch1t database and synthetic onboarding tenant. The immutable grant binds the provider, claim/version, submission, rendered artifact digest, account 34652, inactive candidate payer route 02001, fixture credential reference, fixture route-approval reference, operator membership and expiry; revocation and dispatch-time checks fail closed. Existing fake grants cannot call the HTTP adapter. The only adapter supplied to the qualification test uses a synthetic key and intercepted HTTP; the ordinary production submit path and production credentials remain unavailable to this lane. An intercepted response is recorded as a test upload, not as Claim.MD acceptance or a payer acknowledgment.
+    hipaa: ["164.312(a)(1)", "164.312(d)"]
+    soc2: ["CC6.1", "CC6.3"]
+    status: partial
+    evidence:
+      - file: packages/db/migrations/1604_m23_synthetic_claimmd_test_transport.sql
+      - file: apps/backend/src/modules/23-billing-medicare/services/synthetic-claim-transport.ts
+      - file: apps/backend/src/modules/23-billing-medicare/jobs/m23-jobs.ts
+      - file: apps/backend/src/modules/23-billing-medicare/services/synthetic-claimmd-intercept.test.ts
+      - file: scripts/check-tenancy.ts
+      - file: scripts/__tests__/fitness-gates.test.ts
+      - script: test:m23:bilch1t-qualification:live
+    gap:
+      reason: The private persisted PostgreSQL and BullMQ qualification suite passed locally with dedicated bilch1t connections and intercepted HTTP. CI has no private qualification environment, so this suite remains deferred there. Vendor route confirmation, specific operator approval for a real dispatch, and a credential-safety disposition are still required before any external upload.
+      owner: security-officer
+      review_by: 2026-12-14
 
   - id: CW-AC-54
     title: >-
@@ -2800,6 +2838,19 @@ controls:
       - ci: "Unit + integration suite (bun run test)"
       - file: packages/db/src/commit-tracker.ts
       - file: apps/backend/src/bootstrap/plugins/idempotency.ts
+      - file: apps/backend/src/bootstrap/__tests__/claims-billing-gate.test.ts
+      - file: apps/backend/__tests__/idempotency-claim.test.ts
+      - file: apps/backend/src/modules/14-idg/routes/idg-routes.ts
+      - file: apps/backend/__tests__/idg-inject.test.ts
+      - file: apps/backend/__tests__/m14-chart-promotion.test.ts
+      - file: apps/backend/src/modules/22-documents/routes/documents-routes.ts
+      - file: apps/backend/__tests__/document-routes.test.ts
+      - file: apps/backend/src/modules/30-quality/routes/incidents.routes.ts
+      - file: apps/backend/src/modules/30-quality/routes/infection.routes.ts
+      - file: apps/backend/__tests__/gap-091-m30-phi-scope.test.ts
+      - file: apps/backend/src/modules/31-portal/routes/telehealth.routes.ts
+      - file: apps/backend/__tests__/gap-094-m31-portal-telehealth-authz.live.test.ts
+      - file: apps/backend/__tests__/idempotency-opt-out.test.ts
       - file: apps/backend/src/bootstrap/plugins/idempotency-store-db.ts
       - file: apps/backend/src/bootstrap/jobs/idempotency-cleanup.ts
       - file: apps/backend/src/bootstrap/jobs/__tests__/idempotency-cleanup-safety.test.ts
@@ -2856,9 +2907,33 @@ controls:
         trade replay safety for a current-state rerun; both receive fresh keys. During the server deployment window the
         client also recognizes the legacy exact in-flight message. A new route that answers early or hijacks its reply, and
         a new client write whose body is not bounded JSON or whose action is classified fresh-per-run, must be reviewed
-        against this row. A cached 2xx is replayed before the route's guards run, so a same-user, same-key retry within 24
-        hours gets the earlier response even after a permission or caseload revocation (the fingerprint binds organization,
-        user and actor kind; the plugin documents it and it is unchanged).
+        against this row. A cached success is now returned only after the current global and route preHandlers pass; the shared
+        plugin wraps the route handler and returns the cached response there without invoking the mutation handler. Body-derived caseload checks
+        that had lived inside handlers were moved into preHandlers for M14 agenda, decision, action-item and discipline-note
+        creation; M22 document upload and linking; and M30 incident and infection creation. M14 promotion acceptance opts out
+        of response capture because its response carries patient display while the owner seam exposes only pending proposals;
+        the owner service still checks scope and uniqueness for every attempt. Mounted M14 agenda and promotion regressions
+        withhold patient data after caseload revocation and prove the restored-scope agenda replay does not create a second
+        item. An M22 mounted-route regression proves a linked document response is withheld after caseload revocation and
+        replay avoids a second link call. An M30 route regression verifies the infection response is withheld after scope
+        revocation and replay avoids a second write-service invocation. M31 patient and clinician telehealth join routes return
+        short-lived bearer credentials and join URLs. They now retain the shared atomic claim and write fence but store no response
+        body: concurrent same-key retries receive IDEMPOTENCY_IN_FLIGHT, and a completed same-key retry runs current preHandlers
+        then receives a conflict without re-running the join or returning a token. A prior live completed body for the same
+        organization/key/fingerprint is scrubbed before that conflict; a private-PostgreSQL regression under chartwarden_app holds
+        the first token mint at a barrier, observes one token mint and one catalog-validated visit_started outbox event, seeds a
+        synthetic legacy token/link body, then proves the replay is refused and response_body is NULL. Starting a new join under
+        a new key still requires the caller to refresh current state. If token mint succeeds but room opening subsequently fails,
+        a clean database tracker cannot establish whether the vendor-side effect happened; the route therefore retains its claim
+        for retryable responses after handler entry, while preHandler refusals can still release it. The private-PostgreSQL
+        regression forces that failure and proves one vendor token mint, no lifecycle write, a bodyless completed claim and a
+        same-key conflict. No vendor-supported token revocation/idempotency mechanism has been established. Historical completed
+        cache rows that are never retried are not individually identifiable by route after the fact and remain subject to their
+        existing 24-hour expiry and hourly cleanup; production contents were not inspected.
+        The fingerprint still binds organization, user and actor kind.
+        Any new route that authorizes within its handler rather than a preHandler must move that read-only authorization check
+        before the shared replay gate or explicitly opt out of replay capture; no mutation handler may be re-executed to
+        authorize a cached response.
       owner: engineering
       review_by: 2027-03-31
 
@@ -3174,6 +3249,10 @@ controls:
     status: partial
     evidence:
       - script: arch:fitness
+      - script: arch:release-gate
+      - file: .github/workflows/deploy.yml
+      - file: scripts/check-release-gate.ts
+      - file: scripts/__tests__/check-release-gate.test.ts
       - file: .githooks/pre-push
       - ci: "cosign sign"
       - file: .github/workflows/postgres-image.yml
@@ -3375,7 +3454,7 @@ controls:
     soc2: ["CC6.1", "CC6.7"]
     status: partial
     gap:
-      reason: Closed in the repo - the pre-commit hook fails closed (a missing bun or gitleaks refuses the commit; it used to print "skipped" and let it through) and ignores inline gitleaks:allow comments, `prepare` and `setup:hooks` install the hooks through scripts/check-hooks-installed.ts, which writes only when needed and fails loudly (the old `|| true` hid a failed install), `arch:hooks-installed` fails locally when a clone's core.hooksPath is not .githooks, a hook is not executable or git cannot read the repo (skipped on GitHub Actions, where the PR gate is the control, and where there is no .git; a bare CI variable does not skip it), and .github/workflows/pr-gate.yml runs harness:phi-scan and gitleaks (inline allow switched off, a .gitleaksignore refused) on the tree AND on the commits of every PR into main, so a secret added and then removed inside the PR is still found; ci.yml's copy of the scan ran on no PR into main (#870) and its release-path run is waived with deploy.yml's `verify` until 2026-11-29 (see CW-CM-01). githooks-pre-commit.test.ts (stub tools, and the real gitleaks when installed) and check-hooks-installed.test.ts pin the bypass paths. Still open - pr-gate.yml has not yet run on GitHub; the scan is not a REQUIRED check, because the `main` ruleset (CW-CM-01, .github/rulesets/main.json) is defined but not applied (a paid plan and the owner), so a merge, a direct push or an edit of pr-gate.yml can skip it; once applied, the admin pull-request bypass still lets the sole admin merge past a red scan, and the review of a workflow or package.json edit is not independent with one code owner. The local bypasses are deliberate and remain (git commit --no-verify, GITHUB_ACTIONS=true for arch:hooks-installed); only the required check, once applied, covers a commit made that way. Server-side harness:phi-scan reads the final tree of a PR, not each commit, and gitleaks has no SSN rule, so a PHI-shaped value added and removed within one PR stays in history (the local pre-commit scan does see each commit). .gitleaks.toml disables generic-api-key (documented there), so the scan is not proof that no secret is present. Closes with the applied and verified ruleset with no admin bypass (docs/runbooks/main-branch-protection.md).
+      reason: Closed in the repo - the pre-commit hook fails closed (a missing bun or gitleaks refuses the commit; it used to print "skipped" and let it through) and ignores inline gitleaks:allow comments, `prepare` and `setup:hooks` install the hooks through scripts/check-hooks-installed.ts, which writes only when needed and fails loudly (the old `|| true` hid a failed install), `arch:hooks-installed` fails locally when a clone's core.hooksPath is not .githooks, a hook is not executable or git cannot read the repo (skipped on GitHub Actions, where the PR gate is the control, and where there is no .git; a bare CI variable does not skip it), and .github/workflows/pr-gate.yml runs harness:phi-scan and gitleaks (inline allow switched off, a .gitleaksignore refused) on the tree AND on the commits of every PR into main, so a secret added and then removed inside the PR is still found; root and docling-worker Docker build contexts also exclude `.env*`, `.audit-archive.env` and `CREDENTIALS.local.md`, pinned by dockerignore-runtime-context.test.ts. ci.yml's copy of the scan ran on no PR into main (#870) and its release-path run is waived with deploy.yml's `verify` until 2026-11-29 (see CW-CM-01). githooks-pre-commit.test.ts (stub tools, and the real gitleaks when installed) and check-hooks-installed.test.ts pin the bypass paths. Still open - pr-gate.yml has not yet run on GitHub; the scan is not a REQUIRED check, because the `main` ruleset (CW-CM-01, .github/rulesets/main.json) is defined but not applied (a paid plan and the owner), so a merge, a direct push or an edit of pr-gate.yml can skip it; once applied, the admin pull-request bypass still lets the sole admin merge past a red scan, and the review of a workflow or package.json edit is not independent with one code owner. The local bypasses are deliberate and remain (git commit --no-verify, GITHUB_ACTIONS=true for arch:hooks-installed); only the required check, once applied, covers a commit made that way. Server-side harness:phi-scan reads the final tree of a PR, not each commit, and gitleaks has no SSN rule, so a PHI-shaped value added and removed within one PR stays in history (the local pre-commit scan does see each commit). .gitleaks.toml disables generic-api-key (documented there), so the scan is not proof that no secret is present. Closes with the applied and verified ruleset with no admin bypass (docs/runbooks/main-branch-protection.md).
       owner: engineering
       review_by: 2026-12-15
     evidence:
@@ -3387,6 +3466,9 @@ controls:
       - file: .github/workflows/pr-gate.yml
       - ci: "Secret and PHI scan"
       - ci: "gitleaks git . --config .gitleaks.toml"
+      - file: .dockerignore
+      - file: services/docling-worker/.dockerignore
+      - file: scripts/__tests__/dockerignore-runtime-context.test.ts
       - script: arch:hooks-installed
       - file: scripts/check-hooks-installed.ts
       - file: scripts/__tests__/githooks-pre-commit.test.ts

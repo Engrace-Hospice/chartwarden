@@ -906,6 +906,7 @@ exports.MODULES = [
       "claim_line",
       "claim_state_history",
       "claim_submission",
+      "synthetic_claim_transport_authorization",
       "clearinghouse_ack_cursor",
       "claimmd_response_stream",
       "claimmd_response_batch",

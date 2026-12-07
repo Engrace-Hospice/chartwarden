@@ -26,6 +26,7 @@ export function CreateUserDialog({
   locations,
   draftKey = null,
   restoreDraft = false,
+  syntheticOnly = false,
   onClose,
   onCreated,
 }: {
@@ -37,6 +38,8 @@ export function CreateUserDialog({
   draftKey?: string | null;
   /** True only when Staff Management is returning from a successful step-up. */
   restoreDraft?: boolean;
+  /** Local isolated test flow: require a reserved synthetic address, one approved role, and a generated password. */
+  syntheticOnly?: boolean;
   onClose: () => void;
   onCreated: () => void;
 }): JSX.Element {
@@ -115,7 +118,13 @@ export function CreateUserDialog({
       );
     if (email.trim() && !EMAIL_RE.test(email.trim()))
       return setError("Enter a valid email address or leave it blank.");
+    if (syntheticOnly && !email.trim().toLowerCase().endsWith("@claimmd-test.example.test"))
+      return setError("Use an email address ending in @claimmd-test.example.test.");
     if (roleIds.length === 0) return setError("Select at least one authorized role.");
+    if (syntheticOnly && roleIds.length !== 1)
+      return setError("Select only the Medical Director role for this synthetic clinician.");
+    if (syntheticOnly && !serverGenerated)
+      return setError("Synthetic test accounts require a server-generated temporary password.");
     if (!serverGenerated && password.length < 12)
       return setError("The temporary password must be at least 12 characters.");
     if (!serverGenerated && password !== passwordConfirm)
@@ -194,10 +203,16 @@ export function CreateUserDialog({
       ) : (
         <form onSubmit={submit} style={dialogBodyStyle}>
           <div>
-            <p style={eyebrowStyle}>Direct provisioning</p>
-            <h2 style={titleStyle}>Create User</h2>
+            <p style={eyebrowStyle}>
+              {syntheticOnly ? "Local synthetic testing" : "Direct provisioning"}
+            </p>
+            <h2 style={titleStyle}>
+              {syntheticOnly ? "Create Synthetic Clinician" : "Create User"}
+            </h2>
             <p style={descriptionStyle}>
-              Create an account in the active organization with a temporary password.
+              {syntheticOnly
+                ? "Create a separate local-only clinical account. No invitation email is sent; the server generates a temporary password shown once."
+                : "Create an account in the active organization with a temporary password."}
             </p>
           </div>
 
@@ -236,9 +251,13 @@ export function CreateUserDialog({
               </Field>
             </div>
             <Field
-              label="Email (optional)"
+              label={syntheticOnly ? "Synthetic Email" : "Email (optional)"}
               htmlFor="create-user-email"
-              hint="Users without an email can sign in with their username. Password recovery requires administrator assistance."
+              hint={
+                syntheticOnly
+                  ? "Must use the reserved @claimmd-test.example.test domain."
+                  : "Users without an email can sign in with their username. Password recovery requires administrator assistance."
+              }
             >
               <input
                 id="create-user-email"
@@ -247,6 +266,8 @@ export function CreateUserDialog({
                 onChange={(event) => setEmail(event.target.value)}
                 autoComplete="off"
                 maxLength={320}
+                placeholder={syntheticOnly ? "clinician@claimmd-test.example.test" : undefined}
+                required={syntheticOnly}
                 style={inputStyle}
               />
             </Field>
@@ -274,7 +295,9 @@ export function CreateUserDialog({
                       onChange={(checked) =>
                         setRoleIds((current) =>
                           checked
-                            ? [...current, role.roleId]
+                            ? syntheticOnly
+                              ? [role.roleId]
+                              : [...current, role.roleId]
                             : current.filter((id) => id !== role.roleId),
                         )
                       }
@@ -310,24 +333,26 @@ export function CreateUserDialog({
 
           <section style={sectionStyle} aria-labelledby="create-password-title">
             <h3 id="create-password-title" style={sectionTitleStyle}>
-              Temporary Password
+              {syntheticOnly ? "Generated Sign-in Password" : "Temporary Password"}
             </h3>
-            <div style={modeStyle}>
-              <button
-                type="button"
-                className={serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
-                onClick={() => setServerGenerated(true)}
-              >
-                Generate Secure Password
-              </button>
-              <button
-                type="button"
-                className={!serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
-                onClick={() => setServerGenerated(false)}
-              >
-                Set Password
-              </button>
-            </div>
+            {!syntheticOnly ? (
+              <div style={modeStyle}>
+                <button
+                  type="button"
+                  className={serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
+                  onClick={() => setServerGenerated(true)}
+                >
+                  Generate Secure Password
+                </button>
+                <button
+                  type="button"
+                  className={!serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
+                  onClick={() => setServerGenerated(false)}
+                >
+                  Set Password
+                </button>
+              </div>
+            ) : null}
             {serverGenerated ? (
               <p style={descriptionStyle}>
                 ChartWarden will generate a secure password and display it once after creation.

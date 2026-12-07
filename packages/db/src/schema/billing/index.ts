@@ -25,6 +25,7 @@ export * from "./claim-acknowledgment";
 export * from "./claim-line";
 export * from "./claim-state-history";
 export * from "./claim-submission";
+export * from "./synthetic-claim-transport-authorization";
 export * from "./claimmd-ack-application";
 export * from "./claimmd-ack-delivery";
 export * from "./claimmd-medicare-routing";

@@ -85,4 +85,24 @@ describe("Sequestration policy Idempotency-Key (#821)", () => {
     await submit(2, keys);
     expect(keys[1]).not.toBe(keys[0]);
   });
+
+  it("requires an auditable bounded window for a policy starting today or earlier", async () => {
+    const keys = mount([]);
+    await readyToSubmit();
+    fireEvent.change(screen.getByLabelText("Effective from"), {
+      target: { value: "2013-04-01" },
+    });
+    fireEvent.change(screen.getByLabelText(/Effective to/), {
+      target: { value: "2013-04-01" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record bounded policy" }));
+    expect(await screen.findByText(/needs an end date and an audit reason/)).toBeTruthy();
+    expect(keys).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Synthetic local claim qualification fixture" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record bounded policy" }));
+    await waitFor(() => expect(keys).toHaveLength(1));
+    expect(await screen.findByRole("status")).toHaveTextContent("Bounded policy row recorded.");
+  });
 });

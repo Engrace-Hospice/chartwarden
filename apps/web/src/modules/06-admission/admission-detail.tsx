@@ -2364,6 +2364,7 @@ export function AdmissionDetail({
                 <LocationLookupField
                   label="Service location (required if the hospice has several)"
                   providerEntityId={admission.providerEntityId}
+                  status="active"
                   value={activationLocationId}
                   onChange={setActivationLocationId}
                 />

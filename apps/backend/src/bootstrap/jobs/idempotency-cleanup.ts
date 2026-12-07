@@ -70,10 +70,7 @@ export function wireIdempotencyCleanupTenancy(): void {
   registerPlatformJob(IDEMPOTENCY_CLEANUP_JOB_ID);
 }
 
-async function purgeOrg(
-  deps: IdempotencyCleanupDeps,
-  organizationId: string
-): Promise<number> {
+async function purgeOrg(deps: IdempotencyCleanupDeps, organizationId: string): Promise<number> {
   const T = schema.idempotencyKeys;
   let total = 0;
   for (let batch = 0; batch < IDEMPOTENCY_PURGE_MAX_BATCHES; batch += 1) {

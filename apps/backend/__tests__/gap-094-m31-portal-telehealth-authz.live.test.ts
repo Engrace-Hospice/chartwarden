@@ -10,7 +10,7 @@
  * This suite mounts the REAL `registerTelehealthRoutes` on a real Fastify server (real RBAC + ABAC engine),
  * over the real Drizzle `PortalStore`, the real `portal_access_grant` resolver and the real M39
  * `ConsentEvaluator` over seeded `consent_record` rows — all as the NOBYPASSRLS `chartwarden_app` role; fixtures
- * are seeded as the superuser. Only the video-vendor adapter (an external system) is a fixture.
+ * are seeded as the superuser. Only the video-vendor adapter (an external system) is a fixture. The
  * The lifecycle writes use M31's catalog-validating transactional publisher, and this suite injects the real
  * PostgreSQL idempotency store so concurrent same-key joins prove both one business event and no bearer replay.
  *

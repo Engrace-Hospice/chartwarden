@@ -62,6 +62,41 @@ const BAA = schema.mdmBaaRecords;
 const BAA_REQ = schema.mdmBaaRequired;
 const MERGE = schema.mergeRequests;
 
+/**
+ * The migration-0205 promotion function consumes the kind-specific canonical fields at the top
+ * level of `proposed_fields`. The public seam keeps those fields under `proposed`, so flatten only
+ * the supported canonical-table kinds here and translate their public identifier to the column
+ * name the writer function expects.
+ */
+export function provisionalPromotionFields<K extends MdmEntityKind>(
+  kind: K,
+  identifying: IdentifyingFields<K>,
+): Record<string, unknown> {
+  const proposed = (identifying.proposed ?? {}) as Record<string, unknown>;
+  if (kind === "physician") {
+    return Object.fromEntries(
+      Object.entries({
+        npi: identifying.identifierValue,
+        firstName: proposed.firstName,
+        lastName: proposed.lastName,
+        credentials: proposed.credentials,
+        specialtyTaxonomy: proposed.specialtyTaxonomy,
+      }).filter(([, value]) => value !== undefined),
+    );
+  }
+  if (kind === "payer") {
+    return Object.fromEntries(
+      Object.entries({
+        payerId: identifying.identifierValue,
+        name: proposed.displayName,
+        kind: proposed.kind,
+        stateCode: proposed.stateCode,
+      }).filter(([, value]) => value !== undefined),
+    );
+  }
+  return identifying as unknown as Record<string, unknown>;
+}
+
 const SEARCH_DEFAULT_LIMIT = 25;
 const SEARCH_MAX_LIMIT = 100;
 
@@ -282,7 +317,7 @@ export function createDbMdmStore(db: DbClient): MdmStore {
             .values({
               organizationId: orgId,
               entityKind: kind,
-              proposedFields: identifying as unknown as Record<string, unknown>,
+              proposedFields: provisionalPromotionFields(kind, identifying),
               proposedBy: actorUserId || null,
             })
             .returning({ id: PROV.id }),

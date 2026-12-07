@@ -130,7 +130,10 @@ describe.skipIf(!DB_URL)(
       const claimId = await store.putPending(org, key, `hash-${key}`);
       expect(claimId).toBeTruthy();
       if (state === "complete")
-        await store.complete(org, key, claimId as string, { status: "201", body: { seeded: true } });
+        await store.complete(org, key, claimId as string, {
+          status: "201",
+          body: { seeded: true },
+        });
       if (expired) {
         await admin.query(
           `UPDATE idempotency_key SET expires_at = now() - interval '1 minute'

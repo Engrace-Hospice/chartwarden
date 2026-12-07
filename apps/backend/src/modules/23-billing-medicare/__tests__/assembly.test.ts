@@ -319,6 +319,34 @@ describe("AI-BLOCK (D13) — no AI principal may assemble a claim", () => {
 });
 
 describe("server-authoritative assembly — produces claim + lines + perDiemClass in one logical unit", () => {
+  it("does not treat a later-dated draft as a prior claim when assembling an earlier service window", async () => {
+    // A preserved empty draft for a later date must not change this earlier claim from the first
+    // interim bill. Validation already selects only claims whose serviceTo precedes this window.
+    store.claims.set("future-empty-draft", {
+      id: "future-empty-draft",
+      organizationId: ORG,
+      providerEntityId: "pe-1",
+      patientId: "pat-1",
+      admissionId: "adm-1",
+      state: "draft",
+      tob: "812",
+      serviceFrom: "2025-11-05",
+      serviceTo: "2025-11-05",
+    });
+    const svc = buildClaimAssemblyService(makeFakeDb() as never, buildSeams());
+
+    await svc.assemble(ACTOR, {
+      ...REQUEST,
+      serviceFrom: "2025-11-01",
+      serviceTo: "2025-11-01",
+    });
+
+    const assembled = [...store.claims.values()].find((claim) => claim.id !== "future-empty-draft");
+    expect(assembled?.tob).toBe("812");
+    expect(store.claims.get("future-empty-draft")).toBeDefined();
+    expect(store.claims.size).toBe(2);
+  });
+
   it("derives the HIPPS lines + penny-exact money and persists the whole aggregate together", async () => {
     const seams = buildSeams();
     const svc = buildClaimAssemblyService(makeFakeDb() as never, seams);

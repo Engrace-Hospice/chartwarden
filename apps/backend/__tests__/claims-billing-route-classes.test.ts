@@ -183,6 +183,38 @@ describe("ADR-0110 — a void claim stays submittable without the add-on", () =>
   );
 });
 
+describe("ADR-0110 — synthetic billing preparation only exempts local draft assembly", () => {
+  const ORG = "a1000000-0000-4000-8000-000000000001";
+  const USER = "a1000000-0000-4000-8000-000000000002";
+
+  it("requires the server identity reader, binds organization and actor, and never exempts submission", async () => {
+    const asked: Array<[string, string]> = [];
+    const rules = m23RouteClasses(undefined, async (organizationId, userId) => {
+      asked.push([organizationId, userId]);
+      return organizationId === ORG && userId === USER;
+    });
+    const assembly = rules.find((rule) => rule.path === "/api/v1/billing/claims/assemble");
+    const submit = rules.find((rule) => rule.path === "/api/v1/billing/claims/:id/submit");
+    expect(assembly?.exempt).toBeDefined();
+    expect(submit?.exempt).toBeUndefined();
+    expect(
+      await assembly?.exempt?.({ context: { organizationId: ORG, userId: USER } } as never),
+    ).toBe(true);
+    expect(
+      await assembly?.exempt?.({
+        context: { organizationId: ORG, userId: "a1000000-0000-4000-8000-000000000003" },
+      } as never),
+    ).toBe(false);
+    expect(asked).toEqual([
+      [ORG, USER],
+      [ORG, "a1000000-0000-4000-8000-000000000003"],
+    ]);
+    expect(
+      m23RouteClasses().find((rule) => rule.path === "/api/v1/billing/claims/assemble")?.exempt,
+    ).toBeUndefined();
+  });
+});
+
 describe("withClaimsBillingGate scope", () => {
   it("leaves routes registered after the mount untouched", async () => {
     const app = Fastify();

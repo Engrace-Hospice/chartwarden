@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   ClaimAssembleRequest,
   type ClaimDocument837iDetail,
@@ -49,12 +50,14 @@ import { ChartWardenError, NotFoundError } from "@chartwarden/types";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { ORG_WIDE_BILLING_SCOPE_ROLES } from "../abac-predicates";
+import type { Synthetic837iPreviewInspection } from "../services/claim-837i-synthetic-preview";
 import type { ClaimAssemblyService } from "../services/claim-assembly";
 import {
   issueClaimPreviewToken,
   notApplicableClaimRouteFingerprint,
   verifyClaimPreviewToken,
 } from "../services/claim-preview-integrity";
+import type { SensitiveValue } from "../services/sensitive-value";
 import { type M23WriteActor, writeActorOf } from "./actor";
 import {
   ClaimIdParamsSchema,
@@ -114,6 +117,27 @@ export interface ClaimsRouteDeps {
       }
     | { readonly status: "blocked"; readonly gaps: readonly ClaimGap[] }
   >;
+  /** Local-only, non-transmitting render of the configured synthetic claim. Raw X12 remains a sensitive value. */
+  readonly renderSynthetic837iPreview?: (input: {
+    readonly organizationId: string;
+    readonly actorUserId: string;
+    readonly claimId: string;
+    readonly providerEntityId: string;
+  }) => Promise<
+    | {
+        readonly status: "rendered";
+        readonly rendered: SensitiveValue<string>;
+        readonly inspection: Synthetic837iPreviewInspection;
+        readonly claimControlNumber: string;
+        readonly addressSource: "stored" | "fictional_local_only";
+      }
+    | { readonly status: "blocked"; readonly gaps: readonly ClaimGap[] }
+  >;
+  /** Server-backed exact synthetic tenant/user check; caller input cannot activate this route. */
+  readonly isSyntheticBillingPreparation?: (
+    organizationId: string,
+    userId: string,
+  ) => Promise<boolean>;
   readonly previewIntegrityKey?: string;
   readonly now?: () => number;
 }
@@ -521,6 +545,69 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
       };
     },
   );
+
+  // A narrowly bound local 837I download for the one synthetic billing-preparation identity. It uses the persisted
+  // claim and normal M23 loader (including audited MBI unlock), but fixed test-only parties; it never queues or sends.
+  // The route is not registered at all unless the composition root validated the isolated local test configuration.
+  if (deps.renderSynthetic837iPreview && deps.isSyntheticBillingPreparation) {
+    app.get(
+      "/api/v1/billing/claims/:id/837i/synthetic-preview",
+      {
+        preHandler: [READ, READ_CLAIM],
+        config: { auditRead: { resourceKind: "claim", resourceIdParam: "id" } },
+      },
+      async (request, reply) => {
+        const actor = actorOf(request);
+        const { id } = parse(ClaimIdParamsSchema, request.params);
+        if (!(await deps.isSyntheticBillingPreparation?.(actor.organizationId, actor.userId))) {
+          throw new NotFoundError("claim", id);
+        }
+        const claim = await readService.getClaim(actor, id);
+        if (claim.state !== "draft" && claim.state !== "validating") {
+          throw new ChartWardenError(
+            "SYNTHETIC_837I_PREVIEW_STATE_BLOCKED",
+            "the local synthetic 837I preview is available only for an unsubmitted draft or validating claim",
+            409,
+          );
+        }
+        const result = await deps.renderSynthetic837iPreview?.({
+          organizationId: actor.organizationId,
+          actorUserId: actor.userId,
+          claimId: id,
+          providerEntityId: claim.providerEntityId,
+        });
+        if (!result || result.status !== "rendered") {
+          const gaps = result?.gaps ?? [];
+          throw new ChartWardenError(
+            "SYNTHETIC_837I_PREVIEW_BLOCKED",
+            "the saved claim is missing or inconsistent with local 837I rendering requirements",
+            422,
+            gaps.map((item) => ({
+              field: item.field,
+              code: item.reason.toUpperCase(),
+              message: `${item.field} is ${item.reason}`,
+            })),
+          );
+        }
+        const x12 = result.rendered.reveal();
+        const digest = createHash("sha256").update(x12, "utf8").digest("hex");
+        reply
+          .header("Cache-Control", "private, no-store")
+          .header("Pragma", "no-cache")
+          .header("X-Content-Type-Options", "nosniff")
+          .header("Content-Disposition", `attachment; filename=claim-${id}-synthetic-preview.837`)
+          .header("X-Synthetic-837I-SHA256", digest)
+          .header("X-Synthetic-837I-Structure-Check", "passed")
+          .header("X-Synthetic-837I-Claim-Control-Number", result.claimControlNumber)
+          .header("X-Synthetic-837I-Line-Count", String(result.inspection.lineCount))
+          .header("X-Synthetic-837I-Billed-Cents", String(result.inspection.billedCents))
+          .header("X-Synthetic-837I-Address", result.addressSource)
+          .header("X-Synthetic-837I-Transmission", "disabled-local-preview-only")
+          .type("application/edi-x12; charset=utf-8");
+        return reply.send(x12);
+      },
+    );
+  }
 
   // #4 PATCH /claims/:id — DRAFT re-assembly edit (§2.5 If-Match; coder ICD-only scope). §4.1.
   app.patch(

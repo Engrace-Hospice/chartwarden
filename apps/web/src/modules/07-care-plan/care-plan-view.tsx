@@ -2437,6 +2437,8 @@ function ProblemForm({
             value={icd10Code}
             onChange={(code) => setIcd10Code(code)}
             placeholder="Search ICD-10-CM, e.g. I50.84 or heart failure"
+            billableOnly
+            allowUnverified={false}
             error={fieldErrors.icd10Code ?? (clearedIcd10 ? CANNOT_CLEAR : undefined)}
           />
           <CodeSearchInput

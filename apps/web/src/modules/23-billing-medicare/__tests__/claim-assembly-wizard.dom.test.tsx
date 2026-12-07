@@ -1,12 +1,16 @@
 // The Medicare claim assembly screen (one compact form): it sends exactly the existing assemble body, opens the new
 // claim in the existing editor by id, surfaces a server refusal inline without leaving, and never assembles from an
 // incomplete or backwards request. The lookup fields are stubbed as plain inputs (they have their own tests).
-
+import {
+  __resetClaimsBillingForTest,
+  noteClaimsBillingRefusal,
+} from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
 import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SessionProvider } from "../../../shell/session";
 import { clearAllDrafts } from "../write-workflow";
 
 vi.mock("../../../shell/entity-lookups", () => {
@@ -36,21 +40,30 @@ import { ClaimAssemblyWizard } from "../claim-assembly-wizard";
 afterEach(() => {
   cleanup();
   clearAllDrafts();
+  __resetClaimsBillingForTest();
 });
 
-function mount(post: ReturnType<typeof vi.fn>) {
+function mount(post: ReturnType<typeof vi.fn>, syntheticBillingPreparation = false) {
   const client = {
     POST: post,
     GET: vi.fn(async () => ({ data: { items: [] } })),
   } as unknown as ApiClient;
   render(
     <ApiClientProvider client={client}>
-      <MemoryRouter initialEntries={["/billing/claims/new"]}>
-        <Routes>
-          <Route path="/billing/claims/new" element={<ClaimAssemblyWizard />} />
-          <Route path="/billing/claims/:claimId" element={<p>editor opened</p>} />
-        </Routes>
-      </MemoryRouter>
+      <SessionProvider
+        session={{
+          userId: "synthetic-user",
+          organizationId: "synthetic-org",
+          syntheticBillingPreparation,
+        }}
+      >
+        <MemoryRouter initialEntries={["/billing/claims/new"]}>
+          <Routes>
+            <Route path="/billing/claims/new" element={<ClaimAssemblyWizard />} />
+            <Route path="/billing/claims/:claimId" element={<p>editor opened</p>} />
+          </Routes>
+        </MemoryRouter>
+      </SessionProvider>
     </ApiClientProvider>,
   );
 }
@@ -76,6 +89,25 @@ describe("ClaimAssemblyWizard", () => {
     expect((button() as HTMLButtonElement).disabled).toBe(true);
     fill();
     expect((button() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("allows only the server-marked synthetic preparation UI past the add-on warning", () => {
+    noteClaimsBillingRefusal({
+      error: { code: "CLAIMS_BILLING_ADDON_REQUIRED", details: [{ code: "never_purchased" }] },
+    });
+    mount(vi.fn(), true);
+    fill();
+    expect((button() as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText(/draft assembly and validation only/i)).toBeTruthy();
+  });
+
+  it("keeps assembly disabled for a normal tenant without the add-on", () => {
+    noteClaimsBillingRefusal({
+      error: { code: "CLAIMS_BILLING_ADDON_REQUIRED", details: [{ code: "never_purchased" }] },
+    });
+    mount(vi.fn());
+    fill();
+    expect((button() as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("sends exactly the assemble body and opens the new claim in the editor", async () => {

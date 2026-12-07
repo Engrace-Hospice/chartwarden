@@ -283,11 +283,13 @@ async function loadLocations(
   client: ApiClient,
   providerEntityId: string | undefined,
   input: EntityLookupLoadInput,
+  status?: string,
 ): Promise<EntityLookupLoadResult> {
   if (!providerEntityId) return { options: [], nextCursor: null };
-  const query: { providerEntityId: string; q?: string; limit: number } = {
+  const query: { providerEntityId: string; q?: string; limit: number; status?: string } = {
     providerEntityId,
     limit: input.limit,
+    ...(status ? { status } : {}),
   };
   if (input.query) query.q = input.query;
   const getLocations = client.GET as unknown as (
@@ -482,13 +484,13 @@ export function ProviderEntityLookupField(props: LookupProps): JSX.Element {
 }
 
 export function LocationLookupField(
-  props: LookupProps & { providerEntityId?: string },
+  props: LookupProps & { providerEntityId?: string; status?: string },
 ): JSX.Element {
   const client = useApiClient();
-  const { providerEntityId, ...rest } = props;
+  const { providerEntityId, status, ...rest } = props;
   const loadOptions = useCallback(
-    (input: EntityLookupLoadInput) => loadLocations(client, providerEntityId, input),
-    [client, providerEntityId],
+    (input: EntityLookupLoadInput) => loadLocations(client, providerEntityId, input, status),
+    [client, providerEntityId, status],
   );
   return (
     <EntityLookupField

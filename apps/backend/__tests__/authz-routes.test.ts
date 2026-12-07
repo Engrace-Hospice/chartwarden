@@ -81,6 +81,8 @@ function makeServer(
     auditorLinkDelivery?: AuthzRouteDeps["auditorLinkDelivery"];
     /** GAP-007 — the membership's default reach the grant's scope is bounded by. */
     reach?: { providerEntityIds: string[]; locationIds: string[] };
+    isSyntheticBillingPreparation?: AuthzRouteDeps["isSyntheticBillingPreparation"];
+    isSyntheticLocRoleGrantAllowed?: AuthzRouteDeps["isSyntheticLocRoleGrantAllowed"];
   } = {},
 ) {
   const roles = createInMemoryRoleStore();
@@ -116,6 +118,12 @@ function makeServer(
     engagements: engagements.store,
     auditorSessions: auditorSessions.minter,
     ...(opts.auditorLinkDelivery ? { auditorLinkDelivery: opts.auditorLinkDelivery } : {}),
+    ...(opts.isSyntheticBillingPreparation
+      ? { isSyntheticBillingPreparation: opts.isSyntheticBillingPreparation }
+      : {}),
+    ...(opts.isSyntheticLocRoleGrantAllowed
+      ? { isSyntheticLocRoleGrantAllowed: opts.isSyntheticLocRoleGrantAllowed }
+      : {}),
     notifier: notifier.notifier,
     effectivePermissions: perms.resolver,
     audit: auditSink.executor,
@@ -250,6 +258,160 @@ describe("M3-T08 authorization route inventory", () => {
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("ESCALATION_BLOCKED");
       expect(auditSink.rows.some((r) => r.eventType === "m3.authz.escalation_blocked")).toBe(true);
+      await app.close();
+    });
+
+    it("allows only the fixed synthetic care-plan author role for the configured clinician and provider", async () => {
+      const providerId = "55555555-5555-4555-8555-555555555555";
+      const scope = { providerEntityIds: [providerId] };
+      const { app, auditSink, membershipRoles } = makeServer({
+        reach: { providerEntityIds: [providerId], locationIds: [] },
+        isSyntheticBillingPreparation: async (organizationId, userId) =>
+          organizationId === "org_a" && userId === "admin_1",
+        isSyntheticLocRoleGrantAllowed: async (
+          organizationId,
+          actorUserId,
+          membershipId,
+          grantScope,
+        ) =>
+          organizationId === "org_a" &&
+          actorUserId === "admin_1" &&
+          membershipId === MEMBERSHIP &&
+          JSON.stringify(grantScope) === JSON.stringify(scope),
+      });
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/v1/roles",
+        headers: ADMIN,
+        payload: {
+          key: "synthetic_care_plan_author",
+          name: "Synthetic Care Plan Author",
+          category: "clinical_leadership",
+          scopeLevel: "provider_entity",
+          permissionKeys: [
+            "patient.read",
+            "care_plan.read",
+            "care_plan.read_summary",
+            "care_plan.author",
+            "terminology.read",
+          ],
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      expect(created.json()).toMatchObject({
+        key: "synthetic_care_plan_author",
+        organizationId: "org_a",
+        scopeLevel: "provider_entity",
+        permissionKeys: [
+          "patient.read",
+          "care_plan.read",
+          "care_plan.read_summary",
+          "care_plan.author",
+          "terminology.read",
+        ],
+      });
+
+      const assigned = await app.inject({
+        method: "POST",
+        url: `/api/v1/memberships/${MEMBERSHIP}/roles`,
+        headers: ADMIN,
+        payload: { roleId: created.json().roleId, scope },
+      });
+      expect(assigned.statusCode).toBe(201);
+      expect(assigned.json().scope).toEqual(scope);
+      expect(auditSink.rows.some((row) => row.eventType === "m3.role.created")).toBe(true);
+      expect(auditSink.rows.some((row) => row.eventType === "m3.role.assigned")).toBe(true);
+
+      const wrongMembership = await app.inject({
+        method: "POST",
+        url: "/api/v1/memberships/44444444-4444-4444-8444-444444444444/roles",
+        headers: ADMIN,
+        payload: { roleId: created.json().roleId, scope },
+      });
+      expect(wrongMembership.statusCode).toBe(422);
+      expect(wrongMembership.json().error.code).toBe("SYNTHETIC_ROLE_SCOPE_REFUSED");
+      expect(
+        await membershipRoles.store.listForMembership("44444444-4444-4444-8444-444444444444"),
+      ).toEqual([]);
+      await app.close();
+    });
+
+    it("does not bypass ordinary anti-escalation for the synthetic role outside the configured lane", async () => {
+      const { app } = makeServer();
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/v1/roles",
+        headers: ADMIN,
+        payload: {
+          key: "synthetic_care_plan_author",
+          name: "Synthetic Care Plan Author",
+          category: "clinical_leadership",
+          scopeLevel: "provider_entity",
+          permissionKeys: [
+            "patient.read",
+            "care_plan.read",
+            "care_plan.read_summary",
+            "care_plan.author",
+          ],
+        },
+      });
+      expect(created.statusCode).toBe(403);
+      expect(created.json().error.code).toBe("ESCALATION_BLOCKED");
+      await app.close();
+    });
+
+    it("upgrades only the exact legacy synthetic care-plan role to add read-only terminology access", async () => {
+      const { app, roles, auditSink } = makeServer({
+        isSyntheticBillingPreparation: async (organizationId, userId) =>
+          organizationId === "org_a" && userId === "admin_1",
+      });
+      const legacyRole = await roles.store.createCustom({
+        organizationId: "org_a",
+        key: "synthetic_care_plan_author",
+        name: "Synthetic Care Plan Author",
+        category: "clinical_leadership",
+        scopeLevel: "provider_entity",
+        permissionKeys: [
+          "patient.read",
+          "care_plan.read",
+          "care_plan.read_summary",
+          "care_plan.author",
+        ],
+      });
+
+      const upgraded = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/roles/${legacyRole.roleId}`,
+        headers: ADMIN,
+        payload: {
+          permissionKeys: [
+            "patient.read",
+            "care_plan.read",
+            "care_plan.read_summary",
+            "care_plan.author",
+            "terminology.read",
+          ],
+        },
+      });
+
+      expect(upgraded.statusCode).toBe(200);
+      expect(upgraded.json().permissionKeys).toEqual([
+        "patient.read",
+        "care_plan.read",
+        "care_plan.read_summary",
+        "care_plan.author",
+        "terminology.read",
+      ]);
+      expect(auditSink.rows.some((row) => row.eventType === "m3.role.updated")).toBe(true);
+
+      const attemptedWidening = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/roles/${legacyRole.roleId}`,
+        headers: ADMIN,
+        payload: { permissionKeys: [...upgraded.json().permissionKeys, "claim.submit"] },
+      });
+      expect(attemptedWidening.statusCode).toBe(403);
+      expect(attemptedWidening.json().error.code).toBe("ESCALATION_BLOCKED");
       await app.close();
     });
 

@@ -196,6 +196,7 @@ import {
 import { lateBound } from "./bootstrap/late-bound";
 import { buildM11CosignerCounter } from "./bootstrap/m11-cosigner-counter";
 import { buildDdeAssigneeEligibility } from "./bootstrap/m23-dde-assignee";
+import { buildApplicationM23WorkerDeps } from "./bootstrap/m23-worker-runtime";
 import { buildMortalityReviewerResolver } from "./bootstrap/m30-mortality-reviewer-resolver";
 import { m34ActiveMembershipUserId } from "./bootstrap/m34-identity-shred-subjects";
 import {
@@ -269,6 +270,12 @@ import {
 import { buildSecurityAlertSink } from "./bootstrap/security-alert-sink";
 import { siteDisplayForOrg } from "./bootstrap/site-display-for-org";
 import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolver";
+import {
+  createSyntheticBillingPreparationAccessReader,
+  createSyntheticBillingTestAccessReader,
+  createSyntheticLocRoleGrantGuard,
+  syntheticBillingTestTargetFromEnv,
+} from "./bootstrap/synthetic-billing-test-access";
 import { createDrizzleSystemStatusReader } from "./bootstrap/system-status-store";
 import { createPlatformKekAdapter, loadPlatformKekRing } from "./bootstrap/tenant-kek";
 import { buildM23OverrideAuditPort } from "./m23-override-audit";
@@ -1348,11 +1355,18 @@ import {
   wireM23Tenancy,
 } from "./modules/23-billing-medicare/index";
 import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
+import type { ClaimsRouteDeps } from "./modules/23-billing-medicare/routes/claims.routes";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
 import {
+  CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
   buildClaim837iPersistencePort,
+  loadAndRender837i,
   renderClaim837iPreview,
 } from "./modules/23-billing-medicare/services/claim-837i-loader";
+import {
+  type Synthetic837iExpectedParties,
+  inspectSynthetic837iPreview,
+} from "./modules/23-billing-medicare/services/claim-837i-synthetic-preview";
 import {
   composeFacilitySpans,
   toFacilitySpans,
@@ -1360,6 +1374,7 @@ import {
 import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing-medicare/services/clearinghouse-attempt-resolution-service";
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
+import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
 import { createBaaExpiryNotifier } from "./modules/23-billing-medicare/tenant-clearinghouse/baa-expiry-notice";
 import { platformFallbackFromEnv } from "./modules/23-billing-medicare/tenant-clearinghouse/choice";
 import {
@@ -4419,10 +4434,45 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     );
   };
   const readOrganizationStatus = dbHandle ? createOrganizationStatusReader(dbHandle.db) : undefined;
+  const syntheticBillingTestTarget = syntheticBillingTestTargetFromEnv(process.env);
+  if (syntheticBillingTestTarget && !dbHandle) {
+    throw new Error(
+      "synthetic billing test access cannot start without the private application database",
+    );
+  }
+  const syntheticBillingTestAccess =
+    dbHandle && syntheticBillingTestTarget
+      ? createSyntheticBillingTestAccessReader(dbHandle.db, syntheticBillingTestTarget)
+      : undefined;
+  const syntheticBillingPreparationAccess =
+    dbHandle && syntheticBillingTestTarget
+      ? createSyntheticBillingPreparationAccessReader(dbHandle.db, syntheticBillingTestTarget)
+      : undefined;
+  const syntheticClinicalPreparationAccess =
+    dbHandle && syntheticBillingTestTarget?.clinicianUserId
+      ? createSyntheticBillingTestAccessReader(dbHandle.db, {
+          organizationId: syntheticBillingTestTarget.organizationId,
+          userId: syntheticBillingTestTarget.clinicianUserId,
+        })
+      : undefined;
+  const syntheticLocRoleGrantAllowed =
+    dbHandle && syntheticBillingTestTarget?.clinicianUserId
+      ? createSyntheticLocRoleGrantGuard(dbHandle.db, syntheticBillingTestTarget)
+      : undefined;
   // Request confinement is briefly cached for request-path cost. The decisive worker transport check below deliberately uses the
   // authoritative reader on every resolution: process-local invalidation cannot stop another replica from using a stale active entry.
   const organizationStage = dbHandle
-    ? createOrganizationStageReader(readOrganizationStatus!)
+    ? createOrganizationStageReader(readOrganizationStatus!, {
+        ...(syntheticBillingTestAccess
+          ? { isSyntheticBillingTest: syntheticBillingTestAccess }
+          : {}),
+        ...(syntheticBillingPreparationAccess
+          ? { isSyntheticBillingPreparation: syntheticBillingPreparationAccess }
+          : {}),
+        ...(syntheticClinicalPreparationAccess
+          ? { isSyntheticClinicalPreparation: syntheticClinicalPreparationAccess }
+          : {}),
+      })
     : undefined;
   // ADR-0113 D6 - the visit-note closure gate. ONE policy cache serves the gate and `mountEncounterRoutes` (below), so a policy PUT
   // invalidates what the gate reads. The gate runs the one shared evaluator inside the caller's org context; a failure is logged with
@@ -4673,8 +4723,6 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const inboxKeyRing = claimMdInboxKeyRingFromEnv(process.env);
     if (!inboxKeyRing)
       throw new Error("Claim.MD identity resolver inbox key ring is unavailable or invalid");
-    // Resolve the existing M34 tenant keyring now; candidate decryption remains lazy and candidate-scoped.
-    const tenantKeys = getTenantKeyProvider();
     const inboxCipher = createClaimMdInboxCipher(inboxKeyRing);
     registerPlatformJob(CLAIMMD_IDENTITY_JOB_ID);
     const claimMdCandidates = createClaimMdCandidateProvider({
@@ -4693,9 +4741,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       siteReader: buildFoundationSiteReader(),
       commercialSubmissionReader: readClaimMdCommercialSubmissionFacts,
       cipher: createClaimMdEvidenceCipher({
-        dekForOrg: (organizationId) => tenantKeys.dekForOrg(organizationId),
+        // M34 registers the tenant-key seam after this worker composition is built. Resolve it only
+        // when a candidate is actually decrypted, matching the other evidence-cipher bindings.
+        dekForOrg: (organizationId) => getTenantKeyProvider().dekForOrg(organizationId),
         dekForOrgVersion: (organizationId, version) =>
-          tenantKeys.dekForOrgVersion(organizationId, version),
+          getTenantKeyProvider().dekForOrgVersion(organizationId, version),
       }),
       accountReference,
       usage,
@@ -6611,6 +6661,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   logger: app.log.child({ component: "rust-bridge" }),
                 })
               : undefined,
+            syntheticBillingPreparationAccess ?? undefined,
+            syntheticLocRoleGrantAllowed ?? undefined,
           );
           // GAP-011 — engagements (createDbEngagementStore) and auditor sessions (M2's durable
           // `auditor_magic_link` issuer behind the AuditorSessionMinter seam) are both durable now; the
@@ -6652,6 +6704,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               dbHandle.db,
               proposedRoleResolver,
               m3OutboxPublisher as M3OutboxPublisher,
+              syntheticBillingPreparationAccess,
             ),
             proposedRoleGuard: createProposedRoleGuard({
               lookup: createDbOrgRoleLookup(dbHandle.db),
@@ -6660,6 +6713,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             }),
             credentialAdmin: createIdentityCredentialAdmin(auth!),
             provisioningRoles: createDbProvisioningRoleResolver(dbHandle.db),
+            ...(syntheticBillingPreparationAccess ? { syntheticBillingPreparationAccess } : {}),
             validateLocations: (organizationId, locationIds) =>
               withOrgContext(dbHandle.db, { organizationId, userId: "" }, (tx) =>
                 buildFoundationSiteReader().allLocationsOpenInOrg(
@@ -7171,7 +7225,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             });
           }
           // M38 (GAP-108: the load / refresh-embeddings routes now enqueue the §4.3 jobs; /uploads presigns the platform bucket) — terminology read surface + tenant value-set extensions (FB-T01), the §4.1 value-set catalog + §7.3 remediation report + the platform-ops admin surface (GAP-063); the reader is the §7.7 `ai.full` semantic-search gate (F-091)
-          mountMdmRoutes(app, dbHandle.db); // M40 — MDM entity directory + overlay/BAA + platform-ops (FB-T02)
+          mountMdmRoutes(app, dbHandle.db, syntheticBillingPreparationAccess); // M40 — MDM entity directory + overlay/BAA + platform-ops (FB-T02)
           const m39ConsentService = mountConsentRoutes(app, dbHandle.db, {
             outbox: m39OutboxPublisher,
             cipher: createConsentInternalNotesCipher(getTenantKeyProvider()),
@@ -8349,27 +8403,222 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 }
               : null;
           };
+          const m23ClaimPreviewProvider = buildClaim837iProviderReader({
+            sealedFacts: (tx, organizationId, providerEntityId) =>
+              buildFoundationSiteReader().providerEntityBillingFacts(
+                tx,
+                organizationId,
+                providerEntityId,
+              ),
+            decryptTaxId: (input) =>
+              createTaxIdCipher({
+                dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+                dekForOrgVersion: (orgId, version) =>
+                  getTenantKeyProvider().dekForOrgVersion(orgId, version),
+              }).decrypt(input),
+          });
           const m23ClaimPreviewParties = buildClaim837iPartiesPortFactory({
             routeKey: claimPartiesRouteKey,
             profile: buildDrizzleEdiProfileReader(),
-            provider: buildClaim837iProviderReader({
-              sealedFacts: (tx, organizationId, providerEntityId) =>
-                buildFoundationSiteReader().providerEntityBillingFacts(
-                  tx,
-                  organizationId,
-                  providerEntityId,
-                ),
-              decryptTaxId: (input) =>
-                createTaxIdCipher({
-                  dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-                  dekForOrgVersion: (orgId, version) =>
-                    getTenantKeyProvider().dekForOrgVersion(orgId, version),
-                }).decrypt(input),
-            }),
+            provider: m23ClaimPreviewProvider,
             payerName: m23PayerNameByX12Id,
             payerNameByCanonicalId: async (tx, payerId) =>
               (await m23ActiveMedicarePayerById(tx, payerId))?.name ?? null,
           });
+          const syntheticPreviewExpected: Synthetic837iExpectedParties = {
+            accountNumber: "34652",
+            submitterId: "34652",
+            receiverId: "CLAIMMD",
+            providerNpi: "1111111112",
+            providerTin: "999999999",
+            payerId: "02001",
+          };
+          const syntheticClaimPreviewAllowed =
+            syntheticBillingTestTarget !== null &&
+            syntheticBillingPreparationAccess !== undefined &&
+            process.env.CLAIMMD_ACCOUNT_USAGE === "test" &&
+            process.env.CLAIMMD_ACCOUNT_REFERENCE === "claimmd-test-main";
+          const renderSyntheticClaim837iPreview = syntheticClaimPreviewAllowed
+            ? async ({
+                organizationId,
+                actorUserId,
+                claimId,
+                providerEntityId,
+              }: {
+                readonly organizationId: string;
+                readonly actorUserId: string;
+                readonly claimId: string;
+                readonly providerEntityId: string;
+              }): Promise<
+                Awaited<
+                  ReturnType<NonNullable<ClaimsRouteDeps["renderSynthetic837iPreview"]>>
+                >
+              > => {
+                if (
+                  organizationId !== syntheticBillingTestTarget?.organizationId ||
+                  claimId !== "a2d011dd-1f3e-4780-91a2-009a77f7988e"
+                ) {
+                  return {
+                    status: "blocked" as const,
+                    gaps: [{ field: "claim", reason: "missing" }] as const,
+                  };
+                }
+                if (!(await syntheticBillingPreparationAccess?.(organizationId, actorUserId))) {
+                  return {
+                    status: "blocked" as const,
+                    gaps: [{ field: "identity", reason: "missing" }] as const,
+                  };
+                }
+                return withOrgContext(
+                  dbHandle.db,
+                  { organizationId, userId: actorUserId },
+                  async (tx): Promise<
+                    Awaited<
+                      ReturnType<NonNullable<ClaimsRouteDeps["renderSynthetic837iPreview"]>>
+                    >
+                  > => {
+                    const providerFacts = await m23ClaimPreviewProvider(
+                      tx as DbClient,
+                      organizationId,
+                      providerEntityId,
+                    );
+                    const providerIsExpected =
+                      providerFacts?.legalName === "Sample Practice" &&
+                      providerFacts.npi === syntheticPreviewExpected.providerNpi &&
+                      providerFacts.taxId.replaceAll("-", "") ===
+                        syntheticPreviewExpected.providerTin;
+                    const localBillingProvider =
+                      providerIsExpected && providerFacts
+                        ? {
+                            organizationName: providerFacts.legalName,
+                            npi: providerFacts.npi,
+                            taxId: syntheticPreviewExpected.providerTin,
+                            // Explicitly fictional and kept in memory for this non-transmitting local preview.
+                            address: {
+                              line1: "123 Test St",
+                              city: "Portland",
+                              state: "OR",
+                              postalCode: "97201",
+                            },
+                          }
+                        : null;
+                    // An inactive test route is candidate configuration only. It never establishes enrollment
+                    // or permits the ordinary submit path to dispatch.
+                    const candidateRoutes = await tx
+                      .select({ id: schema.claimmdMedicarePayerRoute.id })
+                      .from(schema.claimmdMedicarePayerRoute)
+                      .where(
+                        and(
+                          eq(schema.claimmdMedicarePayerRoute.organizationId, organizationId),
+                          eq(schema.claimmdMedicarePayerRoute.providerEntityId, providerEntityId),
+                          eq(
+                            schema.claimmdMedicarePayerRoute.accountReference,
+                            "claimmd-test-main",
+                          ),
+                          eq(schema.claimmdMedicarePayerRoute.usage, "test"),
+                          eq(schema.claimmdMedicarePayerRoute.externalPayerId, "02001"),
+                          eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
+                          eq(schema.claimmdMedicarePayerRoute.status, "inactive"),
+                        ),
+                      )
+                      .limit(2);
+                    const persistedProfile = await buildDrizzleEdiProfileReader()(
+                      tx as DbClient,
+                      organizationId,
+                      providerEntityId,
+                      "claimmd",
+                    );
+                    const parties = {
+                      async partiesFor({
+                        organizationId: partyOrganizationId,
+                        providerEntityId: partyProviderEntityId,
+                        payerId,
+                      }: {
+                        readonly organizationId: string;
+                        readonly providerEntityId: string;
+                        readonly patientPayerId: string;
+                        readonly payerId: string;
+                        readonly canonicalPayerId?: string;
+                      }) {
+                        const sameBoundProvider =
+                          partyOrganizationId === organizationId &&
+                          partyProviderEntityId === providerEntityId &&
+                          providerIsExpected &&
+                          candidateRoutes.length === 1 &&
+                          persistedProfile?.submitter.id === syntheticPreviewExpected.submitterId &&
+                          persistedProfile.receiver.id === syntheticPreviewExpected.receiverId;
+                        return {
+                          submitter: sameBoundProvider ? persistedProfile!.submitter : null,
+                          receiver: sameBoundProvider ? persistedProfile!.receiver : null,
+                          billingProvider: sameBoundProvider ? localBillingProvider : null,
+                          payer:
+                            sameBoundProvider && payerId === syntheticPreviewExpected.payerId
+                              ? {
+                                  name: "AK/OR/ID/WA Medicare Part A",
+                                  payerId: syntheticPreviewExpected.payerId,
+                                }
+                              : null,
+                        };
+                      },
+                    };
+                    const loaded = await loadAndRender837i(
+                      {
+                        persistence: buildClaim837iPersistencePort(tx as never),
+                        admission: m23PreviewSeams.admission,
+                        mbiUnlock: () => getSeam("MbiUnlockReader"),
+                        patients: lazyPatientReader(),
+                        addresses: lazyPatientAddressReader(),
+                        parties,
+                        accountReference: "claimmd-test-main",
+                      },
+                      {
+                        claimId,
+                        context: {
+                          organizationId,
+                          providerEntityId,
+                          payerId: syntheticPreviewExpected.payerId,
+                          correlationId: randomUUID(),
+                          usage: "test",
+                          billingNpi: syntheticPreviewExpected.providerNpi,
+                        },
+                        interchangeControlNumber: 1,
+                        createdAt: new Date(),
+                        actorUserId,
+                        disclosurePurpose: CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
+                      },
+                    );
+                    if (!loaded.ok) {
+                      return {
+                        status: "blocked" as const,
+                        gaps:
+                          loaded.kind === "gaps"
+                            ? loaded.gaps
+                            : ([{ field: "claim", reason: "missing" }] as const),
+                      };
+                    }
+                    const x12 = loaded.rendered.reveal().x12;
+                    const checked = inspectSynthetic837iPreview(
+                      x12,
+                      loaded.document,
+                      syntheticPreviewExpected,
+                    );
+                    if (!checked.ok) {
+                      return {
+                        status: "blocked" as const,
+                        gaps: checked.gaps,
+                      };
+                    }
+                    return {
+                      status: "rendered" as const,
+                      rendered: new SensitiveValue(x12),
+                      inspection: checked.inspection,
+                      claimControlNumber: loaded.document.claimControlNumber,
+                      addressSource: "fictional_local_only" as const,
+                    };
+                  },
+                );
+              }
+            : undefined;
           const m23NoticeOperationalIssues = buildMedicareNoticeOperationalIssueService(
             dbHandle.db,
             getSeam("AlertEmitter") as AlertEmitter,
@@ -8378,7 +8627,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // claim stays open (read under the caller's org).
           withClaimsBillingGate(
             app,
-            m23RouteClasses((org, id) => isVoidM23Claim(dbHandle.db, org, id)),
+            m23RouteClasses(
+              (org, id) => isVoidM23Claim(dbHandle.db, org, id),
+              syntheticBillingPreparationAccess
+                ? (organizationId, userId) =>
+                    syntheticBillingPreparationAccess(organizationId, userId)
+                : undefined,
+            ),
             () =>
               mountM23Routes(app, {
                 noeExceptionReviewService: buildNoeExceptionReviewService(dbHandle.db, {
@@ -8512,6 +8767,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     },
                   );
                 },
+                ...(renderSyntheticClaim837iPreview
+                  ? { renderSynthetic837iPreview: renderSyntheticClaim837iPreview }
+                  : {}),
                 // Decided by the ORG's resolved binding (vendor + whose account), never the platform env vendor.
                 payerRouteStatus: buildClaimPayerRouteStatus({
                   db: dbHandle.db,
@@ -8534,6 +8792,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 visitChargeService: buildDrizzleVisitChargeService(dbHandle.db),
                 // F-211 — the tenant-entered CMS wage index (`/billing/wage-indexes`), read by the same boot assembly.
                 wageIndexService: buildDrizzleWageIndexService(dbHandle.db),
+                ...(syntheticBillingPreparationAccess
+                  ? {
+                      isSyntheticBillingPreparation: syntheticBillingPreparationAccess,
+                    }
+                  : {}),
                 platformAdminService: buildDrizzlePlatformAdminService(dbHandle.db),
                 medicareProviderRoutingService: buildDrizzleMedicareProviderRoutingService(
                   dbHandle.db,
@@ -8709,6 +8972,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   outbox: m23OutboxPublisher,
                   providerCcn: m23ProviderCcn,
                   ...m23AssemblyPorts,
+                  ...(syntheticBillingTestTarget && syntheticBillingPreparationAccess
+                    ? {
+                        allowSyntheticLocalWageIndexForOrg: (
+                          organizationId: string,
+                          userId: string,
+                        ) => syntheticBillingPreparationAccess(organizationId, userId),
+                      }
+                    : {}),
                 }),
                 // The receiving hospice's Medicare transfer notice (TOB 8xC / 8xD, CMS Pub. 100-04 ch. 11
                 // §20.1.3–§20.1.4). Submission rides the same durable outbox → BullMQ bridge as NOE/NOTR;
@@ -11984,7 +12255,36 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         operationalIssues: m23WorkerOperationalIssues,
       }),
     });
-    const m23CoreWorkerDeps = buildM23WorkerDeps({
+    const syntheticClaim837i = {
+      accountReference: "claimmd-test-main",
+      admission: m23AssemblySeams.admission,
+      mbiUnlock: () => getSeam("MbiUnlockReader"),
+      patients: lazyPatientReader(),
+      addresses: lazyPatientAddressReader(),
+      parties: buildClaim837iPartiesPortFactory({
+        routeKey: "claimmd",
+        profile: buildDrizzleEdiProfileReader(),
+        provider: buildClaim837iProviderReader({
+          sealedFacts: (tx, organizationId, providerEntityId) =>
+            buildFoundationSiteReader().providerEntityBillingFacts(
+              tx,
+              organizationId,
+              providerEntityId,
+            ),
+          decryptTaxId: (input) =>
+            createTaxIdCipher({
+              dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+              dekForOrgVersion: (orgId, version) =>
+                getTenantKeyProvider().dekForOrgVersion(orgId, version),
+            }).decrypt(input),
+        }),
+        payerName: buildPayerNameByX12IdReader(),
+      }),
+    };
+    const m23WorkerAttempts = createDrizzleAttemptStore(dbHandle.db);
+    const m23CoreWorkerDeps = buildApplicationM23WorkerDeps({
+      env: { ...process.env, PROCESS_ROLE: role },
+      attempts: m23WorkerAttempts,
       connection: queueConnection,
       db: dbHandle.db,
       claimMdResponseCaptureActive: claimMdResponseCaptureEnabled(process.env),
@@ -12013,6 +12313,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // The 837I loader's ports for the claim submit/retry workers (they render through the loader whenever a vendor is
       // bound and fail the attempt on a gap). Seams resolve lazily per call, so registration order never matters. The
       // billing-provider EIN is opened with M2's tax-id cipher (the tenant's own DEK) and held in memory for one build.
+      syntheticClaim837i,
       claim837i: {
         previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
         // Per organization (a tenant's own Claim.MD account is not the platform's), resolved as the preview route does.
@@ -12050,7 +12351,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // The legacy notice/raw-MAC groups receive their separate gateway ports below.
       transport: {
         binding: clearinghouseBinding,
-        attempts: createDrizzleAttemptStore(dbHandle.db),
+        attempts: m23WorkerAttempts,
         ...(claimMdSubmissionEvidence ? { claimMdEvidence: claimMdSubmissionEvidence } : {}),
         ...(claimMdNoticeEvidence ? { claimMdNoticeEvidence } : {}),
         ...(tenantClaimMdEvidence ? { tenantClaimMdEvidence } : {}),
@@ -17636,6 +17937,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   realtimeHolder.assertResolved();
   m20Terminus.assertResolved();
   liveRbac.assertResolved();
+  if (syntheticBillingTestTarget) {
+    app.log.warn(
+      {
+        organizationId: syntheticBillingTestTarget.organizationId,
+        userId: syntheticBillingTestTarget.userId,
+        ...(syntheticBillingTestTarget.clinicianUserId
+          ? { clinicianUserId: syntheticBillingTestTarget.clinicianUserId }
+          : {}),
+        accountReference: process.env.CLAIMMD_ACCOUNT_REFERENCE,
+      },
+      "local synthetic billing preparation access enabled for one test user and tenant; submission and production activation remain blocked",
+    );
+  }
   app.listen({ port, host: "0.0.0.0" }).catch((err) => {
     app.log.error(err);
     process.exit(1);

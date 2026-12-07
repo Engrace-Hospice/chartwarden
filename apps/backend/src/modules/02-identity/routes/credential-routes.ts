@@ -9,7 +9,11 @@ import {
 import type { PreHandler } from "@chartwarden/shared/route-kit";
 import { ChartWardenError, ValidationError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { CredentialLifecycleStore, UserProvisioningService } from "../credential-lifecycle";
+import type {
+  CredentialLifecycleStore,
+  ProvisioningRoleResolver,
+  UserProvisioningService,
+} from "../credential-lifecycle";
 import { generateTemporaryPassword } from "../credential-lifecycle";
 import type { ActorResolver } from "../identity-ports";
 import { assertOrgMatch, auditContextFor, resolveActor } from "./admin-route-kit";
@@ -20,6 +24,46 @@ export interface CredentialRouteDeps {
   audit: AuditExecutor;
   service: UserProvisioningService;
   lifecycle: CredentialLifecycleStore;
+  /** Configured synthetic billing administrator only; absent means ordinary provisioning semantics. */
+  isSyntheticBillingPreparation?: (organizationId: string, userId: string) => Promise<boolean>;
+  provisioningRoles?: ProvisioningRoleResolver;
+}
+
+const SYNTHETIC_TEST_EMAIL_SUFFIX = "@claimmd-test.example.test";
+
+/** Tight input contract for the local synthetic-clinician lane; production provisioning is unchanged. */
+export function assertSyntheticClinicianProvisioning(input: {
+  readonly email: string | null;
+  readonly generatedTemporaryPassword: boolean;
+  readonly roleKeys: readonly string[];
+}): void {
+  if (!input.email?.endsWith(SYNTHETIC_TEST_EMAIL_SUFFIX)) {
+    throw new ValidationError("synthetic clinician email required", [
+      {
+        field: "email",
+        code: "SYNTHETIC_ONLY",
+        message: `synthetic test users must use ${SYNTHETIC_TEST_EMAIL_SUFFIX}`,
+      },
+    ]);
+  }
+  if (!input.generatedTemporaryPassword) {
+    throw new ValidationError("server-generated temporary password required", [
+      {
+        field: "generateTemporaryPassword",
+        code: "REQUIRED",
+        message: "synthetic test users require a server-generated temporary password",
+      },
+    ]);
+  }
+  if (input.roleKeys.length !== 1 || input.roleKeys[0] !== "medical_director") {
+    throw new ValidationError("medical director role required", [
+      {
+        field: "roleIds",
+        code: "SYNTHETIC_ROLE_REQUIRED",
+        message: "the synthetic clinical account must receive only the medical_director role",
+      },
+    ]);
+  }
 }
 
 function objectBody(body: unknown): Record<string, unknown> {
@@ -88,6 +132,7 @@ function webHeaders(request: FastifyRequest): Headers {
 }
 
 const CREATE = requirePermission("user.create") as PreHandler;
+const ROLE_ASSIGN = requirePermission("role.assign") as PreHandler;
 const CREATE_STEP_UP = requireStepUp("user.create") as PreHandler;
 const RESET = requirePermission("user.password.reset") as PreHandler;
 const RESET_STEP_UP = requireStepUp("user.password.reset") as PreHandler;
@@ -99,12 +144,31 @@ const PLATFORM_RESET = requireAbac(
 export function registerCredentialRoutes(app: FastifyInstance, deps: CredentialRouteDeps): void {
   app.post(
     "/api/v1/orgs/:orgId/users",
-    { preHandler: [CREATE, CREATE_STEP_UP] },
+    { preHandler: [CREATE, ROLE_ASSIGN, CREATE_STEP_UP] },
     async (request, reply) => {
       const organizationId = (request.params as { orgId: string }).orgId;
       assertOrgMatch(request, organizationId);
       const actor = await resolveActor(deps, request);
       const body = objectBody(request.body);
+      const email = emailField(body);
+      const roleIds = stringArray(body, "roleIds", true);
+      const syntheticPreparation =
+        (await deps.isSyntheticBillingPreparation?.(organizationId, actor.userId)) ?? false;
+      if (syntheticPreparation) {
+        const roleKeys = await deps.provisioningRoles?.resolveKeys(organizationId, roleIds);
+        if (!roleKeys) {
+          throw new ChartWardenError(
+            "ROLE_PROPOSAL_UNAVAILABLE",
+            "synthetic clinician provisioning cannot verify the requested role",
+            503,
+          );
+        }
+        assertSyntheticClinicianProvisioning({
+          email,
+          generatedTemporaryPassword: body.generateTemporaryPassword === true,
+          roleKeys,
+        });
+      }
       const username = normalizeUsername(stringField(body, "username", 3, 32));
       if (!isAllowedUsername(username))
         throw new ValidationError("invalid username", [
@@ -116,17 +180,20 @@ export function registerCredentialRoutes(app: FastifyInstance, deps: CredentialR
           },
         ]);
       const temporary = passwordChoice(body);
-      const result = await deps.service.provision({
+      const provisionInput = {
         organizationId,
         actorUserId: actor.userId,
         name: stringField(body, "name", 1, 200),
         username,
-        email: emailField(body),
+        email,
         temporaryPassword: temporary.value,
-        roleIds: stringArray(body, "roleIds", true),
+        roleIds,
         defaultLocationIds: stringArray(body, "defaultLocationIds"),
         auditContext: auditContextFor(request, actor),
-      });
+      };
+      const result = syntheticPreparation
+        ? await deps.service.provisionSyntheticClinician(provisionInput)
+        : await deps.service.provision(provisionInput);
       reply.header("cache-control", "no-store");
       return reply.code(201).send({
         ...result,

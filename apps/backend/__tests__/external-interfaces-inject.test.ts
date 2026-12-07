@@ -741,7 +741,9 @@ describe("M29-external-interfaces-inject — §4.1.4 NPPES administration (route
     const retry = await request();
     expect(first.statusCode).toBe(409);
     expect(first.json().error.code).toBe("IDEMPOTENCY_KEY_STUCK");
-    expect(first.json().error.message).toMatch(/missing run row does not prove the job was not accepted/i);
+    expect(first.json().error.message).toMatch(
+      /missing run row does not prove the job was not accepted/i,
+    );
     expect(retry.statusCode).toBe(409);
     expect(retry.json().error.code).toBe("IDEMPOTENCY_IN_FLIGHT");
     expect(acceptedJobs).toHaveLength(1);

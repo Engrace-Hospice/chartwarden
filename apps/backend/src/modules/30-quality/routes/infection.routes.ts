@@ -64,6 +64,11 @@ const IDEMPOTENT = requireIdempotencyKey();
 export function registerInfectionRoutes(app: FastifyInstance, deps: InfectionRouteDeps): void {
   const { readService, writeService } = deps;
   const scopeOf = deps.resolveScope ?? defaultPatientScopeResolver;
+  const writePatientScope: PreHandler = async (request) => {
+    const actor = writeActorOf(request);
+    const body = parse(RecordInfectionEventBodySchema, request.body);
+    assertPatientInScope(await scopeOf(actor), body.patientId, "patient", false);
+  };
 
   // R-90 — list surveillance events (cursor-paginated; PHI). §4.1/§4.1.2.
   app.get(
@@ -95,12 +100,10 @@ export function registerInfectionRoutes(app: FastifyInstance, deps: InfectionRou
   // Idempotency-Key (org, filer, observedAt, pathogen, bodySite). §4.1/§4.1.1.
   app.post(
     "/api/v1/quality/infection/events",
-    { preHandler: [INF_WRITE, WRITE_INORG, IDEMPOTENT] },
+    { preHandler: [INF_WRITE, WRITE_INORG, IDEMPOTENT, writePatientScope] },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const body = parse(RecordInfectionEventBodySchema, request.body);
-      // GAP-091 — an event is recorded only for a patient in the filer's scope (404 otherwise).
-      assertPatientInScope(await scopeOf(actor), body.patientId, "patient", false);
       const res = await writeService.recordInfectionEvent(actor, {
         patientId: body.patientId,
         pathogen: body.pathogen,

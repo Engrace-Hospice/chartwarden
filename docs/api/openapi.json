@@ -54260,7 +54260,9 @@
                     "orgWidePatientScope",
                     "isAdmin",
                     "permissions",
-                    "organizationStage"
+                    "organizationStage",
+                    "syntheticBillingPreparation",
+                    "syntheticClinicalPreparation"
                   ],
                   "properties": {
                     "userId": {
@@ -54347,6 +54349,12 @@
                           "type": "string"
                         }
                       ]
+                    },
+                    "syntheticBillingPreparation": {
+                      "type": "boolean"
+                    },
+                    "syntheticClinicalPreparation": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -202266,6 +202274,104 @@
                   "displayName": {
                     "maxLength": 200,
                     "type": "string"
+                  },
+                  "proposed": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "entityKind",
+                          "firstName",
+                          "lastName"
+                        ],
+                        "properties": {
+                          "entityKind": {
+                            "const": "physician",
+                            "type": "string"
+                          },
+                          "firstName": {
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "type": "string"
+                          },
+                          "lastName": {
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "type": "string"
+                          },
+                          "credentials": {
+                            "maxLength": 16,
+                            "type": "string"
+                          },
+                          "isNp": {
+                            "type": "boolean"
+                          },
+                          "specialtyTaxonomy": {
+                            "maxLength": 32,
+                            "type": "string"
+                          },
+                          "licenseStates": {
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "minLength": 2,
+                              "maxLength": 2,
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "entityKind",
+                          "displayName",
+                          "payerKind"
+                        ],
+                        "properties": {
+                          "entityKind": {
+                            "const": "payer",
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "payerKind": {
+                            "anyOf": [
+                              {
+                                "const": "medicare",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medicaid",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medicare_advantage",
+                                "type": "string"
+                              },
+                              {
+                                "const": "commercial",
+                                "type": "string"
+                              },
+                              {
+                                "const": "other",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "stateCode": {
+                            "minLength": 2,
+                            "maxLength": 2,
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
               }
@@ -218420,7 +218526,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "201": {
             "description": "OK",
             "content": {
               "application/json": {

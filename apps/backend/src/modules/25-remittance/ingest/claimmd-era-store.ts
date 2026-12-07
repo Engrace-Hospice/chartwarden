@@ -41,6 +41,10 @@ const REC = schema.claimmdEraRecoveryAction;
 const MAX_CAPTURE_RETRIES = 5;
 type Tx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
 
+export function isValidClaimMdEraAlgorithmVersion(value: string): boolean {
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(value);
+}
+
 export interface ClaimMdEraLease {
   readonly streamId: string;
   readonly owner: string;
@@ -1831,7 +1835,7 @@ export function createClaimMdEraStore(input: {
         !/^[0-9a-f]{64}$/.test(inputResolution.originalDigest) ||
         !/^[0-9a-f]{64}$/.test(inputResolution.decisionDigest) ||
         inputResolution.decisionDigest !== computedDecisionDigest ||
-        !/^[A-Z_]{1,64}$/.test(inputResolution.algorithmVersion) ||
+        !isValidClaimMdEraAlgorithmVersion(inputResolution.algorithmVersion) ||
         (inputResolution.status === "verified") !==
           Boolean(inputResolution.organizationId && inputResolution.providerEntityId) ||
         (inputResolution.organizationId === null && inputResolution.locationId !== null)

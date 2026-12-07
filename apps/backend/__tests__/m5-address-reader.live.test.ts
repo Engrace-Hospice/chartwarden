@@ -50,19 +50,21 @@ describe.skipIf(!DB_URL)("F-229 — M5 PatientAddressReader.primaryAddress — L
       from?: string;
       to?: string | null;
       line2?: string | null;
+      postalCode?: string;
     },
   ): Promise<void> {
     await admin.query(
       `INSERT INTO patient_address
          (patient_id, organization_id, kind, line1, line2, city, state, postal_code, is_primary,
           effective_from, effective_to)
-       VALUES ($1,$2,$3,$4,$5,'Portland','OR','97000',$6,$7,$8)`,
+       VALUES ($1,$2,$3,$4,$5,'Portland','OR',$6,$7,$8,$9)`,
       [
         patientId,
         organizationId,
         a.kind ?? "home",
         a.line1,
         a.line2 ?? null,
+        a.postalCode ?? "97000",
         a.primary ?? true,
         a.from ?? "2026-01-01",
         a.to ?? null,
@@ -141,6 +143,28 @@ describe.skipIf(!DB_URL)("F-229 — M5 PatientAddressReader.primaryAddress — L
       to: "2021-01-01",
     });
     expect(await buildPatientAddressReader(handle.db).primaryAddress(ORG_A, closedOnly)).toBeNull();
+  });
+
+  it("chooses the newest residence when inclusive address-history dates overlap", async () => {
+    const pid = await seedPatient(ORG_A);
+    await seedAddress(ORG_A, pid, {
+      line1: "1 Previous Test St",
+      postalCode: "00000",
+      from: "2026-12-02",
+      to: "2026-12-04",
+    });
+    await seedAddress(ORG_A, pid, {
+      line1: "2 Current Test St",
+      postalCode: "97201",
+      from: "2026-12-04",
+    });
+
+    const residence = await buildPatientAddressReader(handle.db).residenceAt(
+      ORG_A,
+      pid,
+      "2026-12-04",
+    );
+    expect(residence?.postalCode).toBe("97201");
   });
 
   it("is tenant-isolated: org B cannot read org A's patient address; org B's own still resolves", async () => {

@@ -46074,6 +46074,8 @@ export interface operations {
                         isAdmin: boolean;
                         permissions: string[];
                         organizationStage: "onboarding" | "live";
+                        syntheticBillingPreparation: boolean;
+                        syntheticClinicalPreparation: boolean;
                     };
                 };
             };
@@ -81165,6 +81167,22 @@ export interface operations {
                     identifierType: "npi" | "ccn" | "x12_payer_id" | "ncpdp";
                     identifierValue: string;
                     displayName?: string;
+                    proposed?: {
+                        /** @constant */
+                        entityKind: "physician";
+                        firstName: string;
+                        lastName: string;
+                        credentials?: string;
+                        isNp?: boolean;
+                        specialtyTaxonomy?: string;
+                        licenseStates?: string[];
+                    } | {
+                        /** @constant */
+                        entityKind: "payer";
+                        displayName: string;
+                        payerKind: "medicare" | "medicaid" | "medicare_advantage" | "commercial" | "other";
+                        stateCode?: string;
+                    };
                 };
             };
         };
@@ -84943,7 +84961,7 @@ export interface operations {
         };
         responses: {
             /** @description OK */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -10,6 +10,9 @@ import { scanRoutes } from "../../../scripts/openapi/scan-routes";
 import {
   CREATED_ONLY_ROUTES,
   PRE_ACTIVATION_ALLOWED_ROUTES,
+  SYNTHETIC_BILLING_PREPARATION_ROUTES,
+  SYNTHETIC_BILLING_TEST_ROUTES,
+  SYNTHETIC_CLINICAL_PREPARATION_ROUTES,
   preActivationMayCall,
 } from "../src/bootstrap/onboarding-org-gate";
 
@@ -118,6 +121,146 @@ describe("the onboarding-org allowlist against the registered route table", () =
   it("every allowlisted entry names a route that exists", () => {
     const missing = [...PRE_ACTIVATION_ALLOWED_ROUTES].filter((entry) => !registered.has(entry));
     expect(missing).toEqual([]);
+  });
+
+  it("synthetic billing preparation routes exist and are not part of the ordinary onboarding allowlist", () => {
+    expect(
+      [...PRE_ACTIVATION_ALLOWED_ROUTES].some((entry) => SYNTHETIC_BILLING_TEST_ROUTES.has(entry)),
+    ).toBe(false);
+    const missing = [...SYNTHETIC_BILLING_TEST_ROUTES].filter((entry) => !registered.has(entry));
+    expect(missing).toEqual([]);
+    for (const entry of SYNTHETIC_BILLING_TEST_ROUTES) {
+      const [method, path] = entry.split(" ") as [string, string];
+      const routeParams = path.includes(":kind") ? { kind: "physician" } : undefined;
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          ...(routeParams ? { routeParams } : {}),
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticBillingTest: true,
+        }),
+        entry,
+      ).toBe(true);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          ...(routeParams ? { routeParams } : {}),
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticBillingTest: false,
+        }),
+        entry,
+      ).toBe(false);
+    }
+  });
+
+  it("permits only narrow preparation routes to the configured synthetic billing administrator", () => {
+    for (const entry of SYNTHETIC_BILLING_PREPARATION_ROUTES) {
+      expect(PRE_ACTIVATION_ALLOWED_ROUTES.has(entry), entry).toBe(false);
+      expect(registered.has(entry), entry).toBe(true);
+      const [method, template] = entry.split(" ") as [string, string];
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: template,
+          rawUrl: template,
+          organizationCreated: true,
+          syntheticBillingPreparation: true,
+        }),
+        entry,
+      ).toBe(true);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: template,
+          rawUrl: template,
+          organizationCreated: true,
+          syntheticBillingTest: true,
+          syntheticBillingPreparation: false,
+        }),
+        entry,
+      ).toBe(false);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: template,
+          rawUrl: template,
+          organizationCreated: false,
+          syntheticBillingPreparation: true,
+        }),
+        entry,
+      ).toBe(false);
+    }
+    expect(SYNTHETIC_BILLING_PREPARATION_ROUTES.has("PATCH /api/v1/roles/:id")).toBe(true);
+  });
+
+  it("permits only the minimal care-plan routes to the separately configured synthetic clinician", () => {
+    expect(
+      [...PRE_ACTIVATION_ALLOWED_ROUTES].some((entry) =>
+        SYNTHETIC_CLINICAL_PREPARATION_ROUTES.has(entry),
+      ),
+    ).toBe(false);
+    for (const entry of SYNTHETIC_CLINICAL_PREPARATION_ROUTES) {
+      expect(registered.has(entry), entry).toBe(true);
+      const [method, path] = entry.split(" ") as [string, string];
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticClinicalPreparation: true,
+        }),
+        entry,
+      ).toBe(true);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticClinicalPreparation: false,
+        }),
+        entry,
+      ).toBe(false);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          rawUrl: path,
+          organizationCreated: false,
+          syntheticClinicalPreparation: true,
+        }),
+        entry,
+      ).toBe(false);
+    }
+    for (const forbidden of [
+      "POST /api/v1/terminology/value-sets/:id/extensions",
+      "DELETE /api/v1/terminology/value-sets/:id/extensions/:extId",
+      "GET /api/v1/terminology/remediation",
+    ]) {
+      expect(SYNTHETIC_CLINICAL_PREPARATION_ROUTES.has(forbidden)).toBe(false);
+    }
+  });
+
+  it("keeps Claim.MD submit, production-facing transmission, finance and administrative routes outside the synthetic allowlist", () => {
+    for (const entry of [
+      "POST /api/v1/billing/claims/:id/submit",
+      "POST /api/v1/billing/claims/:id/replace",
+      "POST /api/v1/billing/claims/:id/void",
+      "POST /api/v1/tenant/clearinghouse/activate",
+      "POST /api/v1/tenant/clearinghouse/verify",
+      "POST /api/v1/tenant/clearinghouse/baa",
+      "POST /api/v1/billing/rate-tables",
+      "POST /api/v1/billing/sequestration-policies",
+      "POST /api/v1/billing/validation-overrides",
+      "POST /api/v1/billing/claims/:id/submit-to-payer",
+    ]) {
+      expect(SYNTHETIC_BILLING_TEST_ROUTES.has(entry), entry).toBe(false);
+    }
   });
 
   it.each([

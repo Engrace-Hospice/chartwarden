@@ -34,6 +34,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { keyedByText } from "../../shell/keyed-items";
+import { useSession } from "../../shell/session";
 import {
   clearStepUpDraft,
   peekStepUpDraft,
@@ -127,6 +128,9 @@ function emptyDraft(): UpsertDraft {
 
 export function MacCredentials(): JSX.Element {
   const client = useApiClient();
+  const session = useSession();
+  const syntheticPreparationOnly =
+    session?.organizationStage === "onboarding" && session.syntheticBillingPreparation === true;
   const owner = useStepUpOwner();
   const returningFromCredentialStepUp = useStepUpReturn(owner, MAC_CREDENTIAL_ACTIONS);
   const credentialDraftKey = stepUpDraftKey(owner, MAC_CREDENTIAL_ACTION, ROUTING_DRAFT_RESOURCE);
@@ -181,8 +185,9 @@ export function MacCredentials(): JSX.Element {
   );
 
   useEffect(() => {
+    if (syntheticPreparationOnly) return;
     void load(null, false);
-  }, [load]);
+  }, [load, syntheticPreparationOnly]);
 
   const selected = creds.find((c) => c.credentialId === selectedId) ?? null;
   const filteredCreds = creds.filter((credential) => {
@@ -227,6 +232,20 @@ export function MacCredentials(): JSX.Element {
       version: c.version,
     });
   }, []);
+
+  if (syntheticPreparationOnly) {
+    return (
+      <>
+        <PageHeader title="Medicare provider routing">
+          <div style={{ color: t.onSurfaceVariant, fontSize: "0.875rem" }}>
+            Local synthetic claim preparation only. MAC credentials, Claim.MD payer routing and
+            enrollment settings are unavailable here; this does not permit transmission.
+          </div>
+        </PageHeader>
+        <MedicareProviderRoutingPanel syntheticPreparationOnly />
+      </>
+    );
+  }
 
   if (loading) return <LoadingSpinner />;
   if (error) return <EmptyState title="Unavailable" description={error} />;
@@ -371,7 +390,11 @@ interface MedicareRoutingItem {
   setReason: string;
 }
 
-function MedicareProviderRoutingPanel(): JSX.Element {
+function MedicareProviderRoutingPanel({
+  syntheticPreparationOnly = false,
+}: {
+  syntheticPreparationOnly?: boolean;
+}): JSX.Element {
   const client = useApiClient();
   const attempt = useAttemptKey();
   const navigate = useNavigate();
@@ -646,7 +669,11 @@ function MedicareProviderRoutingPanel(): JSX.Element {
             approval.
           </span>
         }
-        legalText="I confirm this Medicare jurisdiction and effective period are supported by provider billing records."
+        legalText={
+          syntheticPreparationOnly
+            ? "I confirm this local synthetic route matches the synthetic provider location and the public CMS MAC jurisdiction listing. It is not evidence of actual enrollment, payer authorization, or permission to transmit."
+            : "I confirm this Medicare jurisdiction and effective period are supported by provider billing records."
+        }
         signer={{ name: "You", role: "Billing administrator" }}
         stepUp={{ label: "Re-enter your password to continue", type: "password" }}
         commitLabel="Confirm & save"
@@ -1534,7 +1561,8 @@ function Desc({ children }: { children: JSX.Element | string }): JSX.Element {
 }
 
 const MAC_LABELS: Record<string, string> = {
-  ngs_j6: "NGS · J6",
+  // The persisted enum key is historical; CMS currently lists Wellpoint for HH&H J6.
+  ngs_j6: "HH&H · J6 (Wellpoint)",
   ngs_jk: "NGS · JK",
   cgs_j15: "CGS · J15",
   palmetto_jj: "Palmetto · JJ",

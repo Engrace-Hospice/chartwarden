@@ -312,6 +312,7 @@ describe("M2-T06 identity route inventory", () => {
       expect(body.isAdmin).toBe(true);
       // Permissions are the M3-resolved effective set (the SAME resolver requirePermission gates on).
       expect(body.permissions).toContain("member.invite");
+      expect(res.json().syntheticBillingPreparation).toBe(false);
       await app.close();
     });
 
@@ -374,6 +375,22 @@ describe("M2-T06 identity route inventory", () => {
         const res = await contextOf({ organizationStage: { isConfined: async () => false } });
         expect(res.statusCode).toBe(200);
         expect(res.json().organizationStage).toBe("live");
+      });
+
+      it("exposes a server-derived synthetic preparation hint only for the authenticated bound actor", async () => {
+        const requested: Array<[string, string]> = [];
+        const res = await contextOf({
+          organizationStage: {
+            isConfined: async () => true,
+            isSyntheticBillingTest: async (organizationId, userId) => {
+              requested.push([organizationId, userId]);
+              return true;
+            },
+          },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.json().syntheticBillingPreparation).toBe(true);
+        expect(requested).toEqual([["org_a", "admin_1"]]);
       });
 
       it("says `live` when no stage reader is bound (a slice boot has no gate to be confined by)", async () => {
