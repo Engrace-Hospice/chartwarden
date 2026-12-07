@@ -15,12 +15,12 @@ dependencies = [
   # if a future docling re-caps it, uv lock fails loudly - add [tool.uv] override-dependencies then (README).
   "pillow>=13.0.0,<14",
   # Security floors (Trivy fixed versions), recorded in uv.lock. jaraco.context is vendored by setuptools;
-  # filelock arrives via torch / huggingface-hub (CVE-2026-112940, fixed in 4.2.1).
+  # filelock arrives via torch / huggingface-hub; 4.3.0 closes the current upstream advisories.
   "setuptools>=78.1.1",
   "wheel>=0.46.2",
   "jaraco.context>=6.1.0",
   "certifi>=2026.10.19",
-  "filelock>=4.2.1",
+  "filelock>=4.3.0",
   # Beautiful Soup pulls Soup Sieve into the document parser. 3.0.4 is vulnerable to polynomial-time
   # selector denial of service (CVE-2026-126190); Trivy reports 4.0.0 as the fixed floor.
   "soupsieve>=4.0.0",
