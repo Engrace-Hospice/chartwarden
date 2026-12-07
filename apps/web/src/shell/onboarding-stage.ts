@@ -10,6 +10,8 @@
 //   /admin/setup            provider entities and locations (M2 org-admin routes)
 //   /billing/mac-credentials the server-authorized synthetic billing identity sees only its Medicare provider-routing panel;
 //                           credential and Claim.MD enrollment panels are not mounted in this mode
+//   /billing/rate-tables and /billing/sequestration-policy the same exact synthetic administrator can enter isolated reference
+//                           data through the existing M23 permission, provider-scope, audit and idempotency checks
 //   /security/passkeys      the vendor auth catch-all `/api/auth/*`: the step-up ceremony sends a person with no enrolled factor here
 //                           (StepUpCard `enrolPasskeyPath`), and without it a new compliance officer could never finish a step-up.
 // The server is the authority; this only decides what the shell offers.
@@ -34,6 +36,13 @@ export const SYNTHETIC_BILLING_PREPARATION_SCREENS: readonly string[] = [
   "/billing/claims/:claimId",
   "/billing/claims/:claimId/validation",
   "/billing/mac-credentials",
+  "/billing/wage-indexes",
+  "/billing/rate-tables",
+  "/billing/sequestration-policy",
+  // The configured local billing tester may open a synthetic patient chart to maintain the
+  // residence address used by M23 pricing. The server still limits this identity to its exact
+  // synthetic tenant/routes and enforces patient.edit + chart scope on address writes.
+  "/patients/:patientId",
   "/admissions",
   "/admissions/:admissionId",
 ];
@@ -45,6 +54,9 @@ export const SYNTHETIC_CLINICAL_PREPARATION_SCREENS: readonly string[] = [
   "/patients/:patientId/*",
   "/admissions",
   "/admissions/:admissionId",
+  // The configured synthetic clinician records the RHC period through M6's existing, permission-checked workflow.
+  // Keep this exact child route; do not expose unrelated admission mutations before go-live.
+  "/admissions/:admissionId/level-of-care/new",
 ];
 
 export const isOnboardingScreen = (path: string): boolean =>

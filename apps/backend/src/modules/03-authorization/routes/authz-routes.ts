@@ -67,6 +67,7 @@ import {
   BreakGlassRevokeError,
   type BreakGlassView,
   RoleLockedError,
+  type RoleView,
 } from "../authz-ports";
 import { BREAK_GLASS_INVOKE_WINDOW_MS, readBreakGlassPolicy } from "../break-glass-policy";
 import {
@@ -88,6 +89,103 @@ import {
 
 const DEFAULT_BREAK_GLASS_TTL_SEC = 4 * 3600; // §3.5 D1 — default +4h time-box.
 const MS_PER_HOUR = 3_600_000;
+/** Exact clinical authority needed for the isolated RHC level-of-care fixture. */
+export const SYNTHETIC_LOC_ROLE_PERMISSIONS = [
+  "patient.read",
+  "admission.read",
+  "loc.read",
+  "loc.change",
+] as const;
+
+/** Minimal authoring and read-only code-lookup authority for the explicitly configured synthetic clinician. */
+export const SYNTHETIC_CARE_PLAN_AUTHOR_LEGACY_PERMISSIONS = [
+  "patient.read",
+  "care_plan.read",
+  "care_plan.read_summary",
+  "care_plan.author",
+] as const;
+
+export const SYNTHETIC_CARE_PLAN_AUTHOR_ROLE_PERMISSIONS = [
+  "patient.read",
+  "care_plan.read",
+  "care_plan.read_summary",
+  "care_plan.author",
+  "terminology.read",
+] as const;
+
+function isExactPermissionSet(actual: readonly string[], expected: readonly string[]): boolean {
+  return (
+    actual.length === expected.length && expected.every((permission) => actual.includes(permission))
+  );
+}
+
+/** One-time, exact upgrade from the earlier isolated author role to add only ICD dictionary reads. */
+export function isSyntheticCarePlanAuthorRoleUpgrade(
+  existing: Pick<
+    RoleView,
+    "key" | "name" | "category" | "scopeLevel" | "systemDefault" | "systemLocked" | "permissionKeys"
+  >,
+  nextPermissionKeys: readonly string[],
+): boolean {
+  return (
+    existing.key === "synthetic_care_plan_author" &&
+    existing.name === "Synthetic Care Plan Author" &&
+    existing.category === "clinical_leadership" &&
+    existing.scopeLevel === "provider_entity" &&
+    existing.systemDefault === false &&
+    existing.systemLocked === false &&
+    isExactPermissionSet(existing.permissionKeys, SYNTHETIC_CARE_PLAN_AUTHOR_LEGACY_PERMISSIONS) &&
+    isExactPermissionSet(nextPermissionKeys, SYNTHETIC_CARE_PLAN_AUTHOR_ROLE_PERMISSIONS)
+  );
+}
+
+export function isSyntheticLocRoleRequest(input: {
+  key: string;
+  name: string;
+  category: string;
+  scopeLevel?: string;
+  clonedFromKey?: string;
+  permissionKeys?: readonly string[];
+}): boolean {
+  return (
+    input.key === "clinical_manager" &&
+    input.name === "Synthetic Clinical Manager" &&
+    input.category === "clinical_leadership" &&
+    input.scopeLevel === "provider_entity" &&
+    input.clonedFromKey === undefined &&
+    input.permissionKeys?.length === SYNTHETIC_LOC_ROLE_PERMISSIONS.length &&
+    SYNTHETIC_LOC_ROLE_PERMISSIONS.every((key) => input.permissionKeys?.includes(key))
+  );
+}
+
+export function isSyntheticCarePlanAuthorRoleRequest(input: {
+  key: string;
+  name: string;
+  category: string;
+  scopeLevel?: string;
+  clonedFromKey?: string;
+  permissionKeys?: readonly string[];
+}): boolean {
+  return (
+    input.key === "synthetic_care_plan_author" &&
+    input.name === "Synthetic Care Plan Author" &&
+    input.category === "clinical_leadership" &&
+    input.scopeLevel === "provider_entity" &&
+    input.clonedFromKey === undefined &&
+    input.permissionKeys?.length === SYNTHETIC_CARE_PLAN_AUTHOR_ROLE_PERMISSIONS.length &&
+    SYNTHETIC_CARE_PLAN_AUTHOR_ROLE_PERMISSIONS.every((key) => input.permissionKeys?.includes(key))
+  );
+}
+
+function isSyntheticClinicalRole(input: {
+  key: string;
+  name: string;
+  category: string;
+  scopeLevel: string;
+  permissionKeys: readonly string[];
+}): boolean {
+  return isSyntheticLocRoleRequest(input) || isSyntheticCarePlanAuthorRoleRequest(input);
+}
 /** The step-up operation key the policy PUT demands (free-form key; a tenant may tighten it with an override row). */
 const BREAK_GLASS_POLICY_STEP_UP_KEY = "breakglass.policy.configure";
 
@@ -263,6 +361,17 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
     async (request, reply) => {
       const { organizationId, userId } = actorOf(request.context);
       const body = parse(CreateRoleBody, request.body);
+      const boundedSyntheticRole = isSyntheticClinicalRole(body);
+      if (
+        (await deps.isSyntheticBillingPreparation?.(organizationId, userId)) &&
+        !boundedSyntheticRole
+      ) {
+        throw new ChartWardenError(
+          "SYNTHETIC_ROLE_SCOPE_REFUSED",
+          "isolated synthetic setup permits only its fixed provider-scoped clinical roles",
+          422,
+        );
+      }
       const permissionKeys = body.permissionKeys ?? [];
       // GAP-003: platform authority (`platform_*` keys, `platform_staff`) lives only on platform-owned
       // rows. Refused before anti-escalation, which a zero-permission spoof passes trivially. The
@@ -272,7 +381,17 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
       if (isSystemManagedRoleKey(body.key)) throw systemManagedKeyReserved();
       // Anti-escalation first: an actor who does not hold a key gets the audited 403 (a probe for a platform grant is
       // exactly what that audit row is for); only one who does hold it is told the key is reserved.
-      await assertNoEscalation(request, organizationId, userId, permissionKeys);
+      // These two exact roles are the explicit synthetic-test exception authorized for this one local
+      // tenant and clinician. role.manage remains required, and assignment is separately constrained below
+      // to the configured clinician and Sample Practice provider. Every other role uses normal anti-escalation.
+      if (
+        !(
+          (await deps.isSyntheticBillingPreparation?.(organizationId, userId)) &&
+          boundedSyntheticRole
+        )
+      ) {
+        await assertNoEscalation(request, organizationId, userId, permissionKeys);
+      }
       const platformKeys = platformPermissionKeysIn(permissionKeys);
       if (platformKeys.length > 0) await refusePlatformKeys(request, platformKeys);
 
@@ -325,7 +444,15 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
         patch.permissionKeys = body.permissionKeys;
         changedFields.push("permissionKeys");
         // Same order as create: the audited anti-escalation refusal first, then the reserved-key one.
-        await assertNoEscalation(request, organizationId, userId, patch.permissionKeys);
+        const syntheticCarePlanAuthorUpgrade =
+          body.name === undefined &&
+          body.enabled === undefined &&
+          existing.organizationId === organizationId &&
+          isSyntheticCarePlanAuthorRoleUpgrade(existing, patch.permissionKeys) &&
+          (await deps.isSyntheticBillingPreparation?.(organizationId, userId)) === true;
+        if (!syntheticCarePlanAuthorUpgrade) {
+          await assertNoEscalation(request, organizationId, userId, patch.permissionKeys);
+        }
         const alreadyHeld = new Set(existing.permissionKeys);
         const addedPlatformKeys = platformPermissionKeysIn(
           body.permissionKeys.filter((key) => !alreadyHeld.has(key)),
@@ -395,12 +522,38 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
 
       const role = await deps.roles.get(body.roleId);
       if (!role) throw notFound("role");
+      const boundedSyntheticRole =
+        role.organizationId === organizationId && isSyntheticClinicalRole(role);
+      const syntheticPreparation = await deps.isSyntheticBillingPreparation?.(
+        organizationId,
+        userId,
+      );
+      let syntheticGrantAllowed = false;
+      if (boundedSyntheticRole && syntheticPreparation) {
+        syntheticGrantAllowed = Boolean(
+          await deps.isSyntheticLocRoleGrantAllowed?.(
+            organizationId,
+            userId,
+            membershipId,
+            body.scope,
+          ),
+        );
+        if (!syntheticGrantAllowed) {
+          throw new ChartWardenError(
+            "SYNTHETIC_ROLE_SCOPE_REFUSED",
+            "the isolated synthetic clinical roles are limited to the configured clinician and provider",
+            422,
+          );
+        }
+      }
       // GAP-003/GAP-096: a platform-owned reserved role is visible to every tenant, and anti-escalation
       // only compares permission keys, so it cannot stand in for this check. Platform authority is
       // granted out of band (`bun run db:platform-role`), never through a tenant's assignment surface.
       if (isTenantRoleReserved(role)) throw reservedRole();
       // Anti-escalation: an admin may not confer permissions they do not themselves hold.
-      await assertNoEscalation(request, organizationId, userId, role.permissionKeys);
+      if (!syntheticGrantAllowed) {
+        await assertNoEscalation(request, organizationId, userId, role.permissionKeys);
+      }
 
       const expiresAt = body.expiresAt ?? null;
       // GAP-007 (spec §2.4) — scope validity, role.scope_level >= grant scope, and the time-bound expiry rule. The

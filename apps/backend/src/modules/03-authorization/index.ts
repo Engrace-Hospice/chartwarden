@@ -239,6 +239,8 @@ export function mountAuthorizationRoutes(
    * when `bootstrap/rust-bridge` is configured; absent, the route is unchanged.
    */
   mePermissionsBridge?: AuthzRouteDeps["mePermissionsBridge"],
+  isSyntheticBillingPreparation?: AuthzRouteDeps["isSyntheticBillingPreparation"],
+  isSyntheticLocRoleGrantAllowed?: AuthzRouteDeps["isSyntheticLocRoleGrantAllowed"],
 ): void {
   const breakGlass = _dbBreakGlass(db, outbox);
   const policy = createDbBreakGlassPolicyStore(db);
@@ -246,6 +248,8 @@ export function mountAuthorizationRoutes(
   // written under withOrgContext (db) so RLS scopes it. Idempotent (sets the contract's seams).
   _registerBreakGlass({ store: breakGlass, db });
   const deps: AuthzRouteDeps = {
+    ...(isSyntheticBillingPreparation ? { isSyntheticBillingPreparation } : {}),
+    ...(isSyntheticLocRoleGrantAllowed ? { isSyntheticLocRoleGrantAllowed } : {}),
     roles: _dbRoleStore(db),
     membershipRoles: _dbMembershipRoles(db, outbox),
     breakGlass,

@@ -34,6 +34,12 @@ const screens: ScreenRegistryModule<ComponentType> = {
     standIn("t.billing.claim-new", "/billing/claims/new", "Assemble claim"),
     standIn("t.billing.claim", "/billing/claims/:claimId", "Claim editor"),
     standIn("t.billing.mac-credentials", "/billing/mac-credentials", "MAC setup"),
+    standIn("t.patient.chart", "/patients/:id", "Synthetic patient chart"),
+    standIn(
+      "t.patient.election-cert",
+      "/patients/:id/election-certification",
+      "Election and certification",
+    ),
   ],
 };
 
@@ -118,6 +124,16 @@ describe("OnboardingScreenGate", () => {
     expect(await screen.findByRole("heading", { name: "Staff management" })).toBeTruthy();
     cleanup();
     mountAt("/admin/staff", "onboarding", false);
+    expect(await screen.findByText("Available after go-live")).toBeTruthy();
+    cleanup();
+    mountAt("/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189?view=addresses", "onboarding", true);
+    expect(await screen.findByRole("heading", { name: "Synthetic patient chart" })).toBeTruthy();
+    cleanup();
+    mountAt(
+      "/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189/election-certification",
+      "onboarding",
+      true,
+    );
     expect(await screen.findByText("Available after go-live")).toBeTruthy();
   });
 

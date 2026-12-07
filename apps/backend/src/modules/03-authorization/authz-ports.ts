@@ -376,6 +376,15 @@ export type ActorPermissionResolver = (input: {
 
 /** The full injection surface for `registerAuthorizationRoutes`. */
 export interface AuthzRouteDeps {
+  /** One configured local synthetic operator may create only the fixed provider-scoped clinical test roles during onboarding. */
+  isSyntheticBillingPreparation?: (organizationId: string, userId: string) => Promise<boolean>;
+  /** Fixed synthetic clinical roles may be granted only to the configured clinician for the test provider. */
+  isSyntheticLocRoleGrantAllowed?: (
+    organizationId: string,
+    actorUserId: string,
+    membershipId: string,
+    scope: unknown,
+  ) => Promise<boolean>;
   roles: RoleStore;
   membershipRoles: MembershipRoleStore;
   breakGlass: BreakGlassStore;

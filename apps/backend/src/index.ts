@@ -115,7 +115,6 @@ import {
 } from "./bootstrap/ack-queue-metrics";
 import { startAckQueueWatchdog } from "./bootstrap/ack-queue-watchdog";
 import { buildActiveOrgEnumerator } from "./bootstrap/active-org-enumerator";
-import { buildApplicationM23WorkerDeps } from "./bootstrap/m23-worker-runtime";
 import {
   createComplianceOfficerRoleBinder,
   createComplianceOfficerRoleUnbinder,
@@ -197,6 +196,7 @@ import {
 import { lateBound } from "./bootstrap/late-bound";
 import { buildM11CosignerCounter } from "./bootstrap/m11-cosigner-counter";
 import { buildDdeAssigneeEligibility } from "./bootstrap/m23-dde-assignee";
+import { buildApplicationM23WorkerDeps } from "./bootstrap/m23-worker-runtime";
 import { buildMortalityReviewerResolver } from "./bootstrap/m30-mortality-reviewer-resolver";
 import { m34ActiveMembershipUserId } from "./bootstrap/m34-identity-shred-subjects";
 import {
@@ -273,6 +273,7 @@ import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolv
 import {
   createSyntheticBillingPreparationAccessReader,
   createSyntheticBillingTestAccessReader,
+  createSyntheticLocRoleGrantGuard,
   syntheticBillingTestTargetFromEnv,
 } from "./bootstrap/synthetic-billing-test-access";
 import { createDrizzleSystemStatusReader } from "./bootstrap/system-status-store";
@@ -4451,6 +4452,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           userId: syntheticBillingTestTarget.clinicianUserId,
         })
       : undefined;
+  const syntheticLocRoleGrantAllowed =
+    dbHandle && syntheticBillingTestTarget?.clinicianUserId
+      ? createSyntheticLocRoleGrantGuard(dbHandle.db, syntheticBillingTestTarget)
+      : undefined;
   // Request confinement is briefly cached for request-path cost. The decisive worker transport check below deliberately uses the
   // authoritative reader on every resolution: process-local invalidation cannot stop another replica from using a stale active entry.
   const organizationStage = dbHandle
@@ -6653,6 +6658,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   logger: app.log.child({ component: "rust-bridge" }),
                 })
               : undefined,
+            syntheticBillingPreparationAccess ?? undefined,
+            syntheticLocRoleGrantAllowed ?? undefined,
           );
           // GAP-011 — engagements (createDbEngagementStore) and auditor sessions (M2's durable
           // `auditor_magic_link` issuer behind the AuditorSessionMinter seam) are both durable now; the

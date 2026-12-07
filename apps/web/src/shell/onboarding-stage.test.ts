@@ -55,6 +55,10 @@ describe("synthetic billing preparation screens", () => {
       "/billing/claims/:claimId",
       "/billing/claims/:claimId/validation",
       "/billing/mac-credentials",
+      "/billing/wage-indexes",
+      "/billing/rate-tables",
+      "/billing/sequestration-policy",
+      "/patients/:patientId",
       "/admissions",
       "/admissions/:admissionId",
     ]);
@@ -69,6 +73,16 @@ describe("synthetic billing preparation screens", () => {
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/validation")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/rate-tables")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/sequestration-policy")).toBe(true);
+    expect(
+      isSyntheticBillingPreparationScreen("/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189"),
+    ).toBe(true);
+    expect(
+      isSyntheticBillingPreparationScreen(
+        "/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189/election-certification",
+      ),
+    ).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/admissions")).toBe(true);
     expect(
       isSyntheticBillingPreparationScreen("/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb"),
@@ -77,10 +91,10 @@ describe("synthetic billing preparation screens", () => {
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submissions")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submit")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/remittance/claimmd-era-review")).toBe(false);
-    expect(isSyntheticBillingPreparationScreen("/billing/rate-tables")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials/real-account-edit")).toBe(
       false,
     );
+    expect(isSyntheticBillingPreparationScreen("/billing/sequestration-policy/:id")).toBe(false);
   });
 });
 
@@ -92,6 +106,7 @@ describe("synthetic clinical preparation screens", () => {
       "/patients/:patientId/*",
       "/admissions",
       "/admissions/:admissionId",
+      "/admissions/:admissionId/level-of-care/new",
     ]);
     expect(isSyntheticClinicalPreparationScreen("/patients")).toBe(true);
     expect(
@@ -105,6 +120,16 @@ describe("synthetic clinical preparation screens", () => {
     expect(
       isSyntheticClinicalPreparationScreen("/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb"),
     ).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen(
+        "/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb/level-of-care/new",
+      ),
+    ).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen(
+        "/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb/discharge",
+      ),
+    ).toBe(false);
     expect(isSyntheticClinicalPreparationScreen("/billing/claims")).toBe(false);
     expect(isSyntheticClinicalPreparationScreen("/admin/staff")).toBe(false);
   });

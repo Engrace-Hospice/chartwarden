@@ -187,3 +187,74 @@ export function createSyntheticBillingPreparationAccessReader(
     userId: target.userId,
   });
 }
+
+/**
+ * The fixed synthetic LOC and care-plan author roles can be granted only to the explicitly
+ * configured clinician and only for the active Sample Practice fixture. M3 still applies its
+ * normal role.assign permission, scope validation, tenant RLS and audit trail.
+ */
+export function createSyntheticLocRoleGrantGuard(
+  db: DbClient,
+  target: SyntheticBillingTestTarget,
+): (
+  organizationId: string,
+  actorUserId: string,
+  membershipId: string,
+  scope: unknown,
+) => Promise<boolean> {
+  return async (organizationId, actorUserId, membershipId, scope) => {
+    if (
+      !target.clinicianUserId ||
+      organizationId !== target.organizationId ||
+      actorUserId !== target.userId ||
+      !isSyntheticLocProviderScope(scope)
+    ) {
+      return false;
+    }
+    const facts = await withOrgContext(db, { organizationId, userId: actorUserId }, async (tx) => {
+      const [member] = await tx
+        .select({ id: schema.memberships.id })
+        .from(schema.memberships)
+        .innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
+        .where(
+          and(
+            eq(schema.memberships.id, membershipId),
+            eq(schema.memberships.organizationId, organizationId),
+            eq(schema.memberships.userId, target.clinicianUserId!),
+            eq(schema.memberships.status, "active"),
+            eq(schema.users.status, "active"),
+            like(schema.users.email, SYNTHETIC_USER_EMAIL_PATTERN),
+          ),
+        )
+        .limit(1);
+      const [provider] = await tx
+        .select({ id: schema.providerEntities.id })
+        .from(schema.providerEntities)
+        .where(
+          and(
+            eq(schema.providerEntities.organizationId, organizationId),
+            eq(schema.providerEntities.npi, "1111111112"),
+            eq(schema.providerEntities.status, "active"),
+          ),
+        )
+        .limit(1);
+      return member && provider ? { providerEntityId: provider.id } : null;
+    });
+    return facts !== null && isSyntheticLocProviderScope(scope, facts.providerEntityId);
+  };
+}
+
+export function isSyntheticLocProviderScope(scope: unknown, providerEntityId?: string): boolean {
+  if (typeof scope !== "object" || scope === null || Array.isArray(scope)) return false;
+  const record = scope as Record<string, unknown>;
+  if (
+    Object.keys(record).some((key) => key !== "providerEntityIds" && key !== "locationIds") ||
+    record.locationIds !== undefined ||
+    !Array.isArray(record.providerEntityIds) ||
+    record.providerEntityIds.length !== 1 ||
+    typeof record.providerEntityIds[0] !== "string"
+  ) {
+    return false;
+  }
+  return providerEntityId === undefined || record.providerEntityIds[0] === providerEntityId;
+}

@@ -12,6 +12,7 @@ import {
   PRE_ACTIVATION_ALLOWED_ROUTES,
   SYNTHETIC_BILLING_PREPARATION_ROUTES,
   SYNTHETIC_BILLING_TEST_ROUTES,
+  SYNTHETIC_CLINICAL_PREPARATION_ROUTES,
   preActivationMayCall,
 } from "../src/bootstrap/onboarding-org-gate";
 
@@ -193,6 +194,56 @@ describe("the onboarding-org allowlist against the registered route table", () =
         entry,
       ).toBe(false);
     }
+    expect(SYNTHETIC_BILLING_PREPARATION_ROUTES.has("PATCH /api/v1/roles/:id")).toBe(true);
+  });
+
+  it("permits only the minimal care-plan routes to the separately configured synthetic clinician", () => {
+    expect(
+      [...PRE_ACTIVATION_ALLOWED_ROUTES].some((entry) =>
+        SYNTHETIC_CLINICAL_PREPARATION_ROUTES.has(entry),
+      ),
+    ).toBe(false);
+    for (const entry of SYNTHETIC_CLINICAL_PREPARATION_ROUTES) {
+      expect(registered.has(entry), entry).toBe(true);
+      const [method, path] = entry.split(" ") as [string, string];
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticClinicalPreparation: true,
+        }),
+        entry,
+      ).toBe(true);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          rawUrl: path,
+          organizationCreated: true,
+          syntheticClinicalPreparation: false,
+        }),
+        entry,
+      ).toBe(false);
+      expect(
+        preActivationMayCall({
+          method,
+          routeTemplate: path,
+          rawUrl: path,
+          organizationCreated: false,
+          syntheticClinicalPreparation: true,
+        }),
+        entry,
+      ).toBe(false);
+    }
+    for (const forbidden of [
+      "POST /api/v1/terminology/value-sets/:id/extensions",
+      "DELETE /api/v1/terminology/value-sets/:id/extensions/:extId",
+      "GET /api/v1/terminology/remediation",
+    ]) {
+      expect(SYNTHETIC_CLINICAL_PREPARATION_ROUTES.has(forbidden)).toBe(false);
+    }
   });
 
   it("keeps Claim.MD submit, production-facing transmission, finance and administrative routes outside the synthetic allowlist", () => {
@@ -204,6 +255,7 @@ describe("the onboarding-org allowlist against the registered route table", () =
       "POST /api/v1/tenant/clearinghouse/verify",
       "POST /api/v1/tenant/clearinghouse/baa",
       "POST /api/v1/billing/rate-tables",
+      "POST /api/v1/billing/sequestration-policies",
       "POST /api/v1/billing/validation-overrides",
       "POST /api/v1/billing/claims/:id/submit-to-payer",
     ]) {

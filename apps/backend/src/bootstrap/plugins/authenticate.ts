@@ -20,6 +20,7 @@ import {
   isCreatedOnlyRoute,
   isSyntheticBillingPreparationRoute,
   isSyntheticBillingTestRoute,
+  isSyntheticClinicalPreparationRoute,
   organizationOnboardingRefusal,
   preActivationMayCall,
 } from "../onboarding-org-gate";
@@ -353,6 +354,15 @@ export function createSessionAuthenticate(deps: SessionAuthenticateDeps): Authen
             actor.userId,
           )) ?? false)
         : false;
+      const syntheticClinicalPreparation = isSyntheticClinicalPreparationRoute(
+        request.method,
+        routeTemplate,
+      )
+        ? ((await deps.organizationStage.isSyntheticClinicalPreparation?.(
+            actor.organizationId,
+            actor.userId,
+          )) ?? false)
+        : false;
       if (
         !preActivationMayCall({
           method: request.method,
@@ -362,6 +372,7 @@ export function createSessionAuthenticate(deps: SessionAuthenticateDeps): Authen
           organizationCreated,
           syntheticBillingTest,
           syntheticBillingPreparation,
+          syntheticClinicalPreparation,
         })
       ) {
         throw organizationOnboardingRefusal();

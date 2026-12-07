@@ -183,8 +183,44 @@ export const SYNTHETIC_BILLING_TEST_ROUTES: ReadonlySet<string> = new Set([
 /** Narrow local preparation operations available only to the configured synthetic billing administrator. */
 export const SYNTHETIC_BILLING_PREPARATION_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/orgs/:orgId/users",
+  "POST /api/v1/roles",
+  // The role handler permits this only for the exact bounded synthetic care-plan role upgrade.
+  "PATCH /api/v1/roles/:id",
+  // The validation worklist's normal read and re-run routes; route RBAC and claim-caseload ABAC still apply.
+  "GET /api/v1/claims/:id/validation-runs",
+  "GET /api/v1/claims/:id/validation-runs/:runId",
+  "POST /api/v1/claims/:id/validate",
+  "GET /api/v1/billing/wage-indexes",
+  "POST /api/v1/billing/wage-indexes",
   "GET /api/v1/billing/medicare-provider-routing/:providerEntityId",
   "POST /api/v1/billing/medicare-provider-routing",
+  // Local-only reference-data entry for the exact configured synthetic billing administrator.
+  // The route handlers still enforce the ordinary billing permissions, provider ABAC, audit and idempotency checks.
+  "POST /api/v1/billing/rate-tables",
+  "GET /api/v1/billing/sequestration-policies",
+  "GET /api/v1/billing/sequestration-policies/active",
+  "POST /api/v1/billing/sequestration-policies",
+  // Non-transmitting 837I download for the one configured synthetic billing administrator and local test tenant.
+  "GET /api/v1/billing/claims/:id/837i/synthetic-preview",
+]);
+
+/**
+ * Minimal care-plan routes for the explicitly configured synthetic clinician. The route-level RBAC,
+ * patient scope, RLS, idempotency and audit controls remain in force; this only admits these exact
+ * pairs through the onboarding-stage allowlist for local synthetic clinical preparation.
+ */
+export const SYNTHETIC_CLINICAL_PREPARATION_ROUTES: ReadonlySet<string> = new Set([
+  "GET /api/v1/patients/:patientId/care-plan",
+  "GET /api/v1/care-plans/:planId/readiness",
+  "GET /api/v1/care-plans/:planId/review-status",
+  "GET /api/v1/care-plans/:planId/versions",
+  "GET /api/v1/care-plans/:planId/versions/:versionId",
+  "POST /api/v1/care-plans/:planId/problems",
+  "PATCH /api/v1/care-plans/:planId/problems/:elementId",
+  // M38 read-only ICD dictionary access needed to author a clinically coded synthetic care-plan problem.
+  "GET /api/v1/terminology/:system/search",
+  "GET /api/v1/terminology/:system/validate",
+  "GET /api/v1/terminology/:system/:code",
 ]);
 
 /** True only for an exact method/template pair in the separate synthetic-preparation allowlist. */
@@ -211,6 +247,16 @@ export function isSyntheticBillingPreparationRoute(
   );
 }
 
+export function isSyntheticClinicalPreparationRoute(
+  method: string,
+  routeTemplate: string | undefined,
+): boolean {
+  return (
+    routeTemplate !== undefined &&
+    SYNTHETIC_CLINICAL_PREPARATION_ROUTES.has(`${method.toUpperCase()} ${routeTemplate}`)
+  );
+}
+
 /** Every pair a not-yet-live session may call at some stage: the confined list plus the `created`-only billing steps. */
 export const PRE_ACTIVATION_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   ...CONFINED_ROUTES,
@@ -227,6 +273,7 @@ export function isCreatedOnlyRoute(
     routeTemplate !== undefined &&
     (CREATED_ONLY_ROUTES.has(`${method.toUpperCase()} ${routeTemplate}`) ||
       isSyntheticBillingPreparationRoute(method, routeTemplate) ||
+      isSyntheticClinicalPreparationRoute(method, routeTemplate) ||
       isSyntheticBillingTestRoute(method, routeTemplate, routeParams))
   );
 }
@@ -263,6 +310,8 @@ export function preActivationMayCall(input: {
   readonly syntheticBillingTest?: boolean;
   /** True only for the configured billing administrator (not the separate synthetic clinician). */
   readonly syntheticBillingPreparation?: boolean;
+  /** True only for the separately configured synthetic clinician in the configured local tenant. */
+  readonly syntheticClinicalPreparation?: boolean;
 }): boolean {
   const { routeTemplate, routeParams } = input;
   if (!routeTemplate) return false;
@@ -270,6 +319,9 @@ export function preActivationMayCall(input: {
   const pair = `${input.method.toUpperCase()} ${routeTemplate}`;
   if (SYNTHETIC_BILLING_PREPARATION_ROUTES.has(pair)) {
     return input.organizationCreated === true && input.syntheticBillingPreparation === true;
+  }
+  if (SYNTHETIC_CLINICAL_PREPARATION_ROUTES.has(pair)) {
+    return input.organizationCreated === true && input.syntheticClinicalPreparation === true;
   }
   if (isSyntheticBillingTestRoute(input.method, routeTemplate, routeParams)) {
     return input.organizationCreated === true && input.syntheticBillingTest === true;
