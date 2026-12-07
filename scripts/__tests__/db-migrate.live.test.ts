@@ -189,6 +189,7 @@ describe.skipIf(!DB_URL)("scripts/db/migrate.ts — LIVE Postgres (OPS-016)", ()
     ];
     const migrationSql = readFileSync(join(MIGRATIONS_DIR, OBJECT_KEY_MIGRATION), "utf8");
     let previousDir = "";
+    let renameOnlyDir = "";
 
     /** Everything the migration's end-of-file check would report, by the SAME predicate the runbook has the operator run. */
     const leftovers = async (): Promise<string[]> =>
@@ -245,10 +246,12 @@ describe.skipIf(!DB_URL)("scripts/db/migrate.ts — LIVE Postgres (OPS-016)", ()
     beforeAll(async () => {
       await resetSchema();
       previousDir = await mkdtemp(join(tmpdir(), "chartwarden-object-key-previous-"));
+      renameOnlyDir = await mkdtemp(join(tmpdir(), "chartwarden-object-key-rename-only-"));
       for (const file of readdirSync(MIGRATIONS_DIR)
-        .filter((f) => f.endsWith(".sql") && f !== OBJECT_KEY_MIGRATION)
+        .filter((f) => f.endsWith(".sql") && Number(f.slice(0, 4)) < 1546)
         .sort())
         await writeFile(join(previousDir, file), readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
+      await writeFile(join(renameOnlyDir, OBJECT_KEY_MIGRATION), migrationSql);
       const before = await applyMigrations(db, { migrationsDir: previousDir });
       expect(before.ran).not.toContain(OBJECT_KEY_MIGRATION);
 
@@ -302,6 +305,7 @@ describe.skipIf(!DB_URL)("scripts/db/migrate.ts — LIVE Postgres (OPS-016)", ()
 
     afterAll(async () => {
       await rm(previousDir, { force: true, recursive: true });
+      await rm(renameOnlyDir, { force: true, recursive: true });
     });
 
     it("the previous schema has nothing the rename cannot rewrite (the pre-window query returns no row)", async () => {
@@ -451,8 +455,9 @@ describe.skipIf(!DB_URL)("scripts/db/migrate.ts — LIVE Postgres (OPS-016)", ()
       );
       expect(documentKeys).toHaveLength(2);
 
-      // Act: the real runner, on the real ledger (only 1546 is pending).
-      const result = await applyMigrations(db, { migrationsDir: MIGRATIONS_DIR, strict: true });
+      // Act: replay the real predecessor, then ask the real runner to apply only 1546. Later migrations
+      // must not be pulled ahead of their prerequisite (1583 reads the renamed object_key column).
+      const result = await applyMigrations(db, { migrationsDir: renameOnlyDir, strict: true });
 
       // Assert
       expect(result.ran).toEqual([OBJECT_KEY_MIGRATION]);
@@ -561,6 +566,11 @@ describe.skipIf(!DB_URL)("scripts/db/migrate.ts — LIVE Postgres (OPS-016)", ()
         `SELECT 1 FROM audit_event WHERE resource_kind = 'document_version' AND (before::text LIKE '%tenants/synthetic%' OR after::text LIKE '%tenants/synthetic%')`,
       );
       expect(leaked.rows).toEqual([]);
+
+      // Complete the supported upgrade order on the populated schema. In particular, 1583 must run after 1546.
+      const later = await applyMigrations(db, { migrationsDir: MIGRATIONS_DIR, strict: true });
+      expect(later.ran).toContain("1583_m22_object_destruction_tombstone_guards.sql");
+      expect(later.drifted).toEqual([]);
     }, 300_000);
   });
 
