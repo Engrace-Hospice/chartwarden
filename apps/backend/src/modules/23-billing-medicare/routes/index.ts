@@ -15,6 +15,7 @@ import type { MedicareNoticeOperationalIssueService } from "../services/medicare
 import type { TransferNoticeService } from "../services/transfer-notice-service";
 import type { TenantClearinghouseRouteService } from "../tenant-clearinghouse/tenant-service";
 import type { ClaimMdMedicareRoutingService } from "./claimmd-medicare-routing-service";
+import type { ClaimsRouteDeps } from "./claims.routes";
 import type { MedicareNoticeWorklistService } from "./medicare-notice-worklist";
 import type { MedicareProviderRoutingService } from "./medicare-provider-routing-service";
 import type { NoeExceptionReviewService } from "./noe-exception-review-service";
@@ -74,7 +75,9 @@ export interface M23RouteServices {
     | { readonly status: "not_configured"; readonly reasonCode?: string }
     | { readonly status: "not_applicable" }
   >;
-  readonly renderClaimPreview?: import("./claims.routes").ClaimsRouteDeps["renderPreview"];
+  readonly renderClaimPreview?: ClaimsRouteDeps["renderPreview"];
+  /** Exact local synthetic-claim renderer; only supplied when the isolated test identity is configured. */
+  readonly renderSynthetic837iPreview?: ClaimsRouteDeps["renderSynthetic837iPreview"];
   readonly previewIntegrityKey?: string;
   /** F-210 — the tenant-entered hospice rate-table service (absent ⇒ the /billing/rate-tables routes are not mounted). */
   readonly rateTableService?: RateTableRouteService;
@@ -82,6 +85,11 @@ export interface M23RouteServices {
   readonly visitChargeService?: VisitChargeRouteService;
   /** F-211 — the tenant-entered wage-index service (absent ⇒ the /billing/wage-indexes routes are not mounted). */
   readonly wageIndexService?: WageIndexRouteService;
+  /** Exact server-verified local synthetic-preparation identity, used only to constrain its fixed draft fixture. */
+  readonly isSyntheticBillingPreparation?: (
+    organizationId: string,
+    userId: string,
+  ) => Promise<boolean>;
   /** ADR-0103 D2 — the vendor the platform bound for DDE at boot (null = manual); absent => the status route is not mounted. */
   readonly ddeProviderVendor?: DdeProviderVendor | null;
   /** GAP-144 — the platform-admin commands (#41 platform-rules, #42 wage-index load); absent => not mounted. */

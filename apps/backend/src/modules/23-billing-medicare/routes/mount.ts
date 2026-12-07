@@ -96,6 +96,12 @@ export function mountM23Routes(
     assemblyService,
     payerRouteStatus: services.payerRouteStatus,
     renderPreview: services.renderClaimPreview,
+    ...(services.renderSynthetic837iPreview
+      ? { renderSynthetic837iPreview: services.renderSynthetic837iPreview }
+      : {}),
+    ...(services.isSyntheticBillingPreparation
+      ? { isSyntheticBillingPreparation: services.isSyntheticBillingPreparation }
+      : {}),
     previewIntegrityKey: services.previewIntegrityKey,
   });
 

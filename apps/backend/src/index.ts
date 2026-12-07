@@ -1354,9 +1354,15 @@ import {
 import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
 import {
+  CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
   buildClaim837iPersistencePort,
+  loadAndRender837i,
   renderClaim837iPreview,
 } from "./modules/23-billing-medicare/services/claim-837i-loader";
+import {
+  type Synthetic837iExpectedParties,
+  inspectSynthetic837iPreview,
+} from "./modules/23-billing-medicare/services/claim-837i-synthetic-preview";
 import {
   composeFacilitySpans,
   toFacilitySpans,
@@ -1364,6 +1370,7 @@ import {
 import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing-medicare/services/clearinghouse-attempt-resolution-service";
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
+import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
 import { createBaaExpiryNotifier } from "./modules/23-billing-medicare/tenant-clearinghouse/baa-expiry-notice";
 import { platformFallbackFromEnv } from "./modules/23-billing-medicare/tenant-clearinghouse/choice";
 import {
@@ -8385,27 +8392,211 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 }
               : null;
           };
+          const m23ClaimPreviewProvider = buildClaim837iProviderReader({
+            sealedFacts: (tx, organizationId, providerEntityId) =>
+              buildFoundationSiteReader().providerEntityBillingFacts(
+                tx,
+                organizationId,
+                providerEntityId,
+              ),
+            decryptTaxId: (input) =>
+              createTaxIdCipher({
+                dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+                dekForOrgVersion: (orgId, version) =>
+                  getTenantKeyProvider().dekForOrgVersion(orgId, version),
+              }).decrypt(input),
+          });
           const m23ClaimPreviewParties = buildClaim837iPartiesPortFactory({
             routeKey: claimPartiesRouteKey,
             profile: buildDrizzleEdiProfileReader(),
-            provider: buildClaim837iProviderReader({
-              sealedFacts: (tx, organizationId, providerEntityId) =>
-                buildFoundationSiteReader().providerEntityBillingFacts(
-                  tx,
-                  organizationId,
-                  providerEntityId,
-                ),
-              decryptTaxId: (input) =>
-                createTaxIdCipher({
-                  dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-                  dekForOrgVersion: (orgId, version) =>
-                    getTenantKeyProvider().dekForOrgVersion(orgId, version),
-                }).decrypt(input),
-            }),
+            provider: m23ClaimPreviewProvider,
             payerName: m23PayerNameByX12Id,
             payerNameByCanonicalId: async (tx, payerId) =>
               (await m23ActiveMedicarePayerById(tx, payerId))?.name ?? null,
           });
+          const syntheticPreviewExpected: Synthetic837iExpectedParties = {
+            accountNumber: "34652",
+            submitterId: "34652",
+            receiverId: "CLAIMMD",
+            providerNpi: "1111111112",
+            providerTin: "999999999",
+            payerId: "02001",
+          };
+          const syntheticClaimPreviewAllowed =
+            syntheticBillingTestTarget !== null &&
+            syntheticBillingPreparationAccess !== undefined &&
+            process.env.CLAIMMD_ACCOUNT_USAGE === "test" &&
+            process.env.CLAIMMD_ACCOUNT_REFERENCE === "claimmd-test-main";
+          const renderSyntheticClaim837iPreview = syntheticClaimPreviewAllowed
+            ? async ({
+                organizationId,
+                actorUserId,
+                claimId,
+                providerEntityId,
+              }: {
+                readonly organizationId: string;
+                readonly actorUserId: string;
+                readonly claimId: string;
+                readonly providerEntityId: string;
+              }) => {
+                if (
+                  organizationId !== syntheticBillingTestTarget?.organizationId ||
+                  claimId !== "a2d011dd-1f3e-4780-91a2-009a77f7988e"
+                ) {
+                  return {
+                    status: "blocked" as const,
+                    gaps: [{ field: "claim", reason: "missing" }],
+                  };
+                }
+                if (!(await syntheticBillingPreparationAccess?.(organizationId, actorUserId))) {
+                  return {
+                    status: "blocked" as const,
+                    gaps: [{ field: "identity", reason: "unavailable" }],
+                  };
+                }
+                return withOrgContext(
+                  dbHandle.db,
+                  { organizationId, userId: actorUserId },
+                  async (tx) => {
+                    const providerFacts = await m23ClaimPreviewProvider(
+                      tx as DbClient,
+                      organizationId,
+                      providerEntityId,
+                    );
+                    const providerIsExpected =
+                      providerFacts?.legalName === "Sample Practice" &&
+                      providerFacts.npi === syntheticPreviewExpected.providerNpi &&
+                      providerFacts.taxId.replaceAll("-", "") ===
+                        syntheticPreviewExpected.providerTin;
+                    const localBillingProvider =
+                      providerIsExpected && providerFacts
+                        ? {
+                            organizationName: providerFacts.legalName,
+                            npi: providerFacts.npi,
+                            taxId: syntheticPreviewExpected.providerTin,
+                            // Explicitly fictional and kept in memory for this non-transmitting local preview.
+                            address: {
+                              line1: "123 Test St",
+                              city: "Portland",
+                              state: "OR",
+                              postalCode: "97201",
+                            },
+                          }
+                        : null;
+                    // An inactive test route is candidate configuration only. It never establishes enrollment
+                    // or permits the ordinary submit path to dispatch.
+                    const candidateRoutes = await tx
+                      .select({ id: schema.claimmdMedicarePayerRoute.id })
+                      .from(schema.claimmdMedicarePayerRoute)
+                      .where(
+                        and(
+                          eq(schema.claimmdMedicarePayerRoute.organizationId, organizationId),
+                          eq(schema.claimmdMedicarePayerRoute.providerEntityId, providerEntityId),
+                          eq(schema.claimmdMedicarePayerRoute.accountReference, "claimmd-test-main"),
+                          eq(schema.claimmdMedicarePayerRoute.usage, "test"),
+                          eq(schema.claimmdMedicarePayerRoute.externalPayerId, "02001"),
+                          eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
+                          eq(schema.claimmdMedicarePayerRoute.status, "inactive"),
+                        ),
+                      )
+                      .limit(2);
+                    const persistedProfile = await buildDrizzleEdiProfileReader()(
+                      tx as DbClient,
+                      organizationId,
+                      providerEntityId,
+                      "claimmd",
+                    );
+                    const parties = {
+                      async partiesFor({
+                        organizationId: partyOrganizationId,
+                        providerEntityId: partyProviderEntityId,
+                        payerId,
+                      }: {
+                        readonly organizationId: string;
+                        readonly providerEntityId: string;
+                        readonly patientPayerId: string;
+                        readonly payerId: string;
+                        readonly canonicalPayerId?: string;
+                      }) {
+                        const sameBoundProvider =
+                          partyOrganizationId === organizationId &&
+                          partyProviderEntityId === providerEntityId &&
+                          providerIsExpected &&
+                          candidateRoutes.length === 1 &&
+                          persistedProfile?.submitter.id === syntheticPreviewExpected.submitterId &&
+                          persistedProfile.receiver.id === syntheticPreviewExpected.receiverId;
+                        return {
+                          submitter: sameBoundProvider ? persistedProfile!.submitter : null,
+                          receiver: sameBoundProvider ? persistedProfile!.receiver : null,
+                          billingProvider: sameBoundProvider ? localBillingProvider : null,
+                          payer:
+                            sameBoundProvider && payerId === syntheticPreviewExpected.payerId
+                              ? {
+                                  name: "AK/OR/ID/WA Medicare Part A",
+                                  payerId: syntheticPreviewExpected.payerId,
+                                }
+                              : null,
+                        };
+                      },
+                    };
+                    const loaded = await loadAndRender837i(
+                      {
+                        persistence: buildClaim837iPersistencePort(tx as never),
+                        admission: m23PreviewSeams.admission,
+                        mbiUnlock: () => getSeam("MbiUnlockReader"),
+                        patients: lazyPatientReader(),
+                        addresses: lazyPatientAddressReader(),
+                        parties,
+                        accountReference: "claimmd-test-main",
+                      },
+                      {
+                        claimId,
+                        context: {
+                          organizationId,
+                          providerEntityId,
+                          payerId: syntheticPreviewExpected.payerId,
+                          correlationId: randomUUID(),
+                          usage: "test",
+                          billingNpi: syntheticPreviewExpected.providerNpi,
+                        },
+                        interchangeControlNumber: 1,
+                        createdAt: new Date(),
+                        actorUserId,
+                        disclosurePurpose: CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
+                      },
+                    );
+                    if (!loaded.ok) {
+                      return {
+                        status: "blocked" as const,
+                        gaps:
+                          loaded.kind === "gaps"
+                            ? loaded.gaps
+                            : [{ field: "claim", reason: "missing" }],
+                      };
+                    }
+                    const x12 = loaded.rendered.reveal().x12;
+                    const checked = inspectSynthetic837iPreview(
+                      x12,
+                      loaded.document,
+                      syntheticPreviewExpected,
+                    );
+                    if (!checked.ok) {
+                      return {
+                        status: "blocked" as const,
+                        gaps: checked.gaps,
+                      };
+                    }
+                    return {
+                      status: "rendered" as const,
+                      rendered: new SensitiveValue(x12),
+                      inspection: checked.inspection,
+                      claimControlNumber: loaded.document.claimControlNumber,
+                      addressSource: "fictional_local_only" as const,
+                    };
+                  },
+                );
+              }
+            : undefined;
           const m23NoticeOperationalIssues = buildMedicareNoticeOperationalIssueService(
             dbHandle.db,
             getSeam("AlertEmitter") as AlertEmitter,
@@ -8554,6 +8745,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     },
                   );
                 },
+                ...(renderSyntheticClaim837iPreview
+                  ? { renderSynthetic837iPreview: renderSyntheticClaim837iPreview }
+                  : {}),
                 // Decided by the ORG's resolved binding (vendor + whose account), never the platform env vendor.
                 payerRouteStatus: buildClaimPayerRouteStatus({
                   db: dbHandle.db,
@@ -8576,6 +8770,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 visitChargeService: buildDrizzleVisitChargeService(dbHandle.db),
                 // F-211 — the tenant-entered CMS wage index (`/billing/wage-indexes`), read by the same boot assembly.
                 wageIndexService: buildDrizzleWageIndexService(dbHandle.db),
+                ...(syntheticBillingPreparationAccess
+                  ? {
+                      isSyntheticBillingPreparation: syntheticBillingPreparationAccess,
+                    }
+                  : {}),
                 platformAdminService: buildDrizzlePlatformAdminService(dbHandle.db),
                 medicareProviderRoutingService: buildDrizzleMedicareProviderRoutingService(
                   dbHandle.db,
