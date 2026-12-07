@@ -8,9 +8,14 @@ import type { DbClient } from "@chartwarden/db";
 import * as schema from "@chartwarden/db/schema";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
 import type { M23WriteActor } from "../routes/actor";
 import type { JobEnqueuePort } from "../routes/write-service";
+import {
+  buildClaim837iPersistencePort,
+  loadAndRender837i,
+} from "./claim-837i-loader";
+import type { Claim837iSubmitDeps } from "./claim-837i-submit";
 
 const ORG_SLUG = "claimmd-test-hospice";
 const ACCOUNT_REFERENCE = "claimmd-test-main";
@@ -53,6 +58,21 @@ export function syntheticFakeTransportRuntimeAllowed(env: Env, role: "api" | "wo
   }
 }
 
+/** A separate, explicitly fixture-bound capability; production credentials cannot enter this lane. */
+export function syntheticClaimMdTestRuntimeAllowed(env: Env, role: "api" | "worker"): boolean {
+  return (
+    syntheticFakeTransportRuntimeAllowed(
+      { ...env, SYNTHETIC_BILCH1T_FAKE_TRANSPORT: "1" },
+      role,
+    ) &&
+    env.SYNTHETIC_BILCH1T_CLAIMMD_TEST_TRANSPORT === "1" &&
+    /^fixture:[a-zA-Z0-9_-]{1,80}$/.test(env.SYNTHETIC_BILCH1T_CREDENTIAL_REF ?? "") &&
+    /^fixture:[a-zA-Z0-9_-]{1,80}$/.test(env.SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF ?? "") &&
+    !env.CLAIMMD_API_KEY &&
+    !env.CLAIMMD_ACCOUNT_KEY
+  );
+}
+
 export interface SyntheticRenderRequest {
   readonly organizationId: string;
   readonly claimId: string;
@@ -74,6 +94,25 @@ export interface SyntheticClaimRenderer {
 
 export const syntheticArtifactDigest = (x12: string): string =>
   createHash("sha256").update(x12, "utf8").digest("hex");
+
+/** Refuse any real-adapter artifact whose test identity differs from the persisted qualification binding. */
+export function syntheticClaimMdTestArtifactMatches(x12: string, controlNumber: string): boolean {
+  const segments = x12.split("~").filter(Boolean).map((s) => s.split("*"));
+  const one = (tag: string) => segments.filter((s) => s[0] === tag);
+  const nm1 = (qualifier: string) => one("NM1").find((s) => s[1] === qualifier);
+  return Boolean(
+    one("ISA").length === 1 && one("ISA")[0]?.[6]?.trim() === ACCOUNT_NUMBER &&
+    one("ISA")[0]?.[8]?.trim() === "CLAIMMD" && one("ISA")[0]?.[15] === "T" &&
+    one("GS").length === 1 && one("GS")[0]?.[2] === ACCOUNT_NUMBER &&
+    one("GS")[0]?.[3] === "CLAIMMD" &&
+    one("ST").length === 1 && one("ST")[0]?.[1] === "837" &&
+    one("CLM").length === 1 && one("CLM")[0]?.[1] === controlNumber &&
+    nm1("41")?.[9] === ACCOUNT_NUMBER && nm1("40")?.[9] === "CLAIMMD" &&
+    nm1("85")?.[9] === "1111111112" && nm1("PR")?.[9] === PAYER_ROUTE &&
+    one("REF").some((s) => s[1] === "EI" && s[2] === "999999999") &&
+    one("SE").length === 1 && one("GE").length === 1 && one("IEA").length === 1
+  );
+}
 
 /** Deterministic, in-process fake. It has no fetch/client/credential dependency by design. */
 export function invokeSyntheticClaimMdFakeUpload(input: {
@@ -144,11 +183,14 @@ export function invokeSyntheticClaimMdFakeUpload(input: {
 export async function authorizeSyntheticClaimSimulation(input: {
   readonly db: DbClient;
   readonly jobs: JobEnqueuePort;
-  readonly renderer: SyntheticClaimRenderer;
+  readonly renderer?: SyntheticClaimRenderer;
+  /** The existing institutional loader, bound to the inactive persisted test route. Required for genuine mode. */
+  readonly institutionalRenderer?: Claim837iSubmitDeps;
   readonly actor: M23WriteActor;
   readonly claimId: string;
   readonly env: Env;
   readonly now?: Date;
+  readonly transportMode?: "fake" | "claimmd_test";
 }): Promise<{
   authorizationId: string;
   submissionId: string;
@@ -156,8 +198,11 @@ export async function authorizeSyntheticClaimSimulation(input: {
   artifactSha256: string;
 }> {
   const { db, jobs, renderer, actor, claimId, env } = input;
+  const mode = input.transportMode ?? "fake";
   if (
-    !syntheticFakeTransportRuntimeAllowed(env, "api") ||
+    !(mode === "fake"
+      ? syntheticFakeTransportRuntimeAllowed(env, "api") && Boolean(renderer)
+      : syntheticClaimMdTestRuntimeAllowed(env, "api") && Boolean(input.institutionalRenderer)) ||
     actor.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
     actor.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||
     claimId !== env.SYNTHETIC_BILCH1T_CLAIM_ID ||
@@ -248,6 +293,49 @@ export async function authorizeSyntheticClaimSimulation(input: {
         .limit(1);
       if (!provider)
         throw new ChartWardenError("SYNTHETIC_TRANSPORT_REFUSED", "provider is unavailable", 403);
+      let candidateRouteId: string | null = null;
+      if (mode === "claimmd_test") {
+        const profiles = await tx
+          .select({ id: schema.billingEdiProfile.id })
+          .from(schema.billingEdiProfile)
+          .where(and(
+            eq(schema.billingEdiProfile.organizationId, actor.organizationId),
+            eq(schema.billingEdiProfile.providerEntityId, claim.providerEntityId),
+            eq(schema.billingEdiProfile.routeKey, "claimmd"),
+            eq(schema.billingEdiProfile.submitterId, ACCOUNT_NUMBER),
+            eq(schema.billingEdiProfile.receiverId, "CLAIMMD"),
+            eq(schema.billingEdiProfile.receiverApplicationCode, "CLAIMMD"),
+          ))
+          .limit(2);
+        const routes = await tx
+          .select({ id: schema.claimmdMedicarePayerRoute.id })
+          .from(schema.claimmdMedicarePayerRoute)
+          .where(and(
+            eq(schema.claimmdMedicarePayerRoute.organizationId, actor.organizationId),
+            eq(schema.claimmdMedicarePayerRoute.providerEntityId, claim.providerEntityId),
+            eq(schema.claimmdMedicarePayerRoute.accountReference, ACCOUNT_REFERENCE),
+            eq(schema.claimmdMedicarePayerRoute.usage, "test"),
+            eq(schema.claimmdMedicarePayerRoute.externalPayerId, PAYER_ROUTE),
+            eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
+            eq(schema.claimmdMedicarePayerRoute.status, "inactive"),
+            lte(schema.claimmdMedicarePayerRoute.effectiveFrom, claim.serviceFrom),
+            or(isNull(schema.claimmdMedicarePayerRoute.effectiveTo),
+              gte(schema.claimmdMedicarePayerRoute.effectiveTo, claim.serviceTo)),
+          ))
+          .limit(2);
+        const [testProvider] = await tx
+          .select({ npi: schema.providerEntities.npi })
+          .from(schema.providerEntities)
+          .where(and(
+            eq(schema.providerEntities.id, claim.providerEntityId),
+            eq(schema.providerEntities.organizationId, actor.organizationId),
+          ))
+          .limit(1);
+        if (profiles.length !== 1 || routes.length !== 1 || testProvider?.npi !== "1111111112") {
+          throw new ChartWardenError("SYNTHETIC_TRANSPORT_REFUSED", "persisted test route or EDI parties are unavailable", 403);
+        }
+        candidateRouteId = routes[0]!.id;
+      }
       const attemptIndex = 0;
       const claimControlNumber = deriveControlNumber({
         ccn: provider.ccn,
@@ -271,7 +359,7 @@ export async function authorizeSyntheticClaimSimulation(input: {
       });
       const renderedAt = now;
       const interchangeControlNumber = 1;
-      const x12 = await renderer.render({
+      const renderRequest = {
         organizationId: actor.organizationId,
         claimId: claim.id,
         submissionId: submission.id,
@@ -284,7 +372,47 @@ export async function authorizeSyntheticClaimSimulation(input: {
         serviceTo: claim.serviceTo,
         totalChargeCents: claim.totalChargeCents,
         diagnosisSnapshot: claim.diagnosisSnapshot,
-      });
+      };
+      let x12: string;
+      if (mode === "claimmd_test") {
+        const institutional = input.institutionalRenderer!;
+        const loaded = await loadAndRender837i(
+          {
+            ...institutional,
+            persistence: buildClaim837iPersistencePort(tx as never),
+            parties: institutional.parties(tx as DbClient),
+            accountReference: ACCOUNT_REFERENCE,
+            accountReferenceFor: undefined,
+          },
+          {
+            claimId: claim.id,
+            context: {
+              organizationId: actor.organizationId,
+              providerEntityId: claim.providerEntityId,
+              payerId: PAYER_ROUTE,
+              correlationId: submission.id,
+              usage: "test",
+              billingNpi: "1111111112",
+            },
+            interchangeControlNumber,
+            createdAt: renderedAt,
+            claimControlNumber,
+            actorUserId: actor.userId,
+          },
+        );
+        if (!loaded.ok) {
+          const fields = loaded.kind === "gaps"
+            ? loaded.gaps.map((g) => `${g.field}:${g.reason}`).join(",")
+            : "claim_not_found";
+          throw new ChartWardenError("SYNTHETIC_TRANSPORT_REFUSED", `institutional test artifact has unresolved gaps: ${fields}`, 403);
+        }
+        x12 = loaded.rendered.reveal().x12;
+      } else {
+        x12 = await renderer!.render(renderRequest);
+      }
+      if (mode === "claimmd_test" && !syntheticClaimMdTestArtifactMatches(x12, claimControlNumber)) {
+        throw new ChartWardenError("SYNTHETIC_TRANSPORT_REFUSED", "rendered test artifact does not match persisted qualification identities", 403);
+      }
       const artifactSha256 = syntheticArtifactDigest(x12);
       const artifactReference = `synthetic-render:${submission.id}:${artifactSha256}`;
       const [authorization] = await tx
@@ -299,7 +427,11 @@ export async function authorizeSyntheticClaimSimulation(input: {
           accountReference: ACCOUNT_REFERENCE,
           accountNumber: ACCOUNT_NUMBER,
           accountUsage: "test",
+          transportMode: mode,
+          credentialReference: mode === "claimmd_test" ? env.SYNTHETIC_BILCH1T_CREDENTIAL_REF : null,
+          routeApprovalReference: mode === "claimmd_test" ? env.SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF : null,
           payerRoute: PAYER_ROUTE,
+          payerRouteId: candidateRouteId,
           routeFingerprint,
           artifactReference,
           artifactSha256,
@@ -342,7 +474,8 @@ export async function revokeSyntheticClaimSimulation(input: {
 }): Promise<boolean> {
   const { db, actor, authorizationId, env } = input;
   if (
-    !syntheticFakeTransportRuntimeAllowed(env, "api") ||
+    !(syntheticFakeTransportRuntimeAllowed(env, "api") ||
+      syntheticClaimMdTestRuntimeAllowed(env, "api")) ||
     actor.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
     actor.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||
     actor.actorKind !== "user" ||

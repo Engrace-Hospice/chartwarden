@@ -2,7 +2,7 @@ import { index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-
 import { organizations } from "../organizations";
 import { claimSubmission } from "./claim-submission";
 
-/** Local qualification authorization. A row can authorize only an in-process fake upload. */
+/** Local qualification authorization. The mode is immutable and a fake grant cannot dispatch HTTP. */
 export const syntheticClaimTransportAuthorization = pgTable(
   "synthetic_claim_transport_authorization",
   {
@@ -21,7 +21,11 @@ export const syntheticClaimTransportAuthorization = pgTable(
     accountReference: text("account_reference").notNull(),
     accountNumber: text("account_number").notNull(),
     accountUsage: text("account_usage").$type<"test">().notNull(),
+    transportMode: text("transport_mode").$type<"fake" | "claimmd_test">().notNull().default("fake"),
+    credentialReference: text("credential_reference"),
+    routeApprovalReference: text("route_approval_reference"),
     payerRoute: text("payer_route").notNull(),
+    payerRouteId: uuid("payer_route_id"),
     routeFingerprint: text("route_fingerprint").notNull(),
     artifactReference: text("artifact_reference").notNull(),
     artifactSha256: text("artifact_sha256").notNull(),
@@ -32,6 +36,8 @@ export const syntheticClaimTransportAuthorization = pgTable(
     simulatedOutcome: text("simulated_outcome").$type<"accepted" | "rejected" | null>(),
     simulatedResponseId: text("simulated_response_id"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    testUploadResponseId: text("test_upload_response_id"),
+    testUploadRecordedAt: timestamp("test_upload_recorded_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

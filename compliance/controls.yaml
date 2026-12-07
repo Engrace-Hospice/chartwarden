@@ -1839,6 +1839,23 @@ controls:
       owner: privacy-officer
       review_by: 2027-02-23
 
+  - id: CW-AC-56
+    title: >-
+      The isolated Claim.MD qualification worker accepts a genuine test upload only from a distinct durable authorization for the private bilch1t database and synthetic onboarding tenant. The immutable grant binds the provider, claim/version, submission, rendered artifact digest, account 34652, inactive candidate payer route 02001, fixture credential reference, fixture route-approval reference, operator membership and expiry; revocation and dispatch-time checks fail closed. Existing fake grants cannot call the HTTP adapter. The only adapter supplied to the qualification test uses a synthetic key and intercepted HTTP; the ordinary production submit path and production credentials remain unavailable to this lane. An intercepted response is recorded as a test upload, not as Claim.MD acceptance or a payer acknowledgment.
+    hipaa: ["164.312(a)(1)", "164.312(d)"]
+    soc2: ["CC6.1", "CC6.3"]
+    status: partial
+    evidence:
+      - file: packages/db/migrations/1603_m23_synthetic_claimmd_test_transport.sql
+      - file: apps/backend/src/modules/23-billing-medicare/services/synthetic-claim-transport.ts
+      - file: apps/backend/src/modules/23-billing-medicare/jobs/m23-jobs.ts
+      - file: apps/backend/src/modules/23-billing-medicare/services/synthetic-claimmd-intercept.test.ts
+      - script: test:m23:bilch1t-qualification:live
+    gap:
+      reason: The private persisted PostgreSQL and BullMQ qualification suite has not yet run with the dedicated bilch1t connection URLs. Its fixture is explicitly intercepted and is deferred from CI because CI has no private qualification environment.
+      owner: security-officer
+      review_by: 2026-12-14
+
   - id: CW-AC-54
     title: >-
       A record that names a visit is tied only to the author's own open visit note. M7 change proposals and M9 wound observations carry a logical

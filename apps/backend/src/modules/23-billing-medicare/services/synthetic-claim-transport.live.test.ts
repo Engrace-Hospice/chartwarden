@@ -239,7 +239,15 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)(
       const workerEnv = { ...runtime, PROCESS_ROLE: "worker" };
       const pendingJob = await queue.getJob(authorized.jobId);
       expect(pendingJob).not.toBeNull();
-      const workerDeps = { connection, db: app.db, syntheticClaimRenderer: render };
+      const workerDeps = {
+        connection,
+        db: app.db,
+        syntheticClaimRenderer: render,
+        syntheticClaimMdTestTransport: {
+          credentialReference: "fixture:must-never-run-for-fake",
+          transport: { submitClaim: async () => { throw new Error("fake grant reached HTTP adapter"); } },
+        },
+      };
       await expect(
         runSyntheticClaimSubmit(
           workerDeps,

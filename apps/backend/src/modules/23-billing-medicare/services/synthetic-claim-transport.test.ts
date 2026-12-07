@@ -3,6 +3,7 @@ import {
   invokeSyntheticClaimMdFakeUpload,
   syntheticArtifactDigest,
   syntheticFakeTransportRuntimeAllowed,
+  syntheticClaimMdTestRuntimeAllowed,
 } from "./synthetic-claim-transport";
 
 const ids = {
@@ -39,6 +40,20 @@ function runtime(role: "api" | "worker" = "api") {
 }
 
 describe("M23 durable synthetic transport boundary", () => {
+  it("requires distinct fixture credential and route approval references for genuine test transport", () => {
+    const fixture = {
+      ...runtime("worker"),
+      SYNTHETIC_BILCH1T_CLAIMMD_TEST_TRANSPORT: "1",
+      SYNTHETIC_BILCH1T_CREDENTIAL_REF: "fixture:claimmd-34652",
+      SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: "fixture:02001-local",
+    };
+    expect(syntheticClaimMdTestRuntimeAllowed(fixture, "worker")).toBe(true);
+    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_ACCOUNT_KEY: "prod" }, "worker")).toBe(false);
+    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_API_KEY: "prod" }, "worker")).toBe(false);
+    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_ACCOUNT_USAGE: "production" }, "worker")).toBe(false);
+    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: undefined }, "worker")).toBe(false);
+    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, DATABASE_URL: "postgres://chartwarden_app:x@postgres:5432/chartwarden" }, "worker")).toBe(false);
+  });
   it("allows only the explicitly configured private API and worker runtimes", () => {
     expect(syntheticFakeTransportRuntimeAllowed(runtime("api"), "api")).toBe(true);
     expect(syntheticFakeTransportRuntimeAllowed(runtime("worker"), "worker")).toBe(true);
