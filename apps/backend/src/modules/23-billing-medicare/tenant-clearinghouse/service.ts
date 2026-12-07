@@ -993,11 +993,11 @@ export function createTenantClearinghouseService(
       }
       const { organizationId } = actor;
       const row = await lockedRow(store, organizationId);
-      if (row.status === "active") return viewOf(row, organizationId, isOperator(actor)); // idempotent; `outside` is always here
       // Before the other refusals: a revoked BAA is the larger blocker, and a draft config needs a new BAA as well as a fresh check.
       if (row.baaRevokedAt) throw baaRevoked("the clearinghouse cannot be activated");
       if (baaEnded(row.baaExpiresOn, medicareReceiptDay(now())))
         throw baaExpired(row.baaExpiresOn, "the clearinghouse cannot be activated");
+      if (row.status === "active") return viewOf(row, organizationId, isOperator(actor)); // idempotent; `outside` is always here
       if (row.status !== "verified") {
         throw conflict(
           "CLEARINGHOUSE_NOT_VERIFIED",
