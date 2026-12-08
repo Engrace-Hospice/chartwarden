@@ -1981,6 +1981,18 @@ describe("GAP-124 — draft writes apply the discipline floor and regenerate is 
     expect(res.statusCode).toBe(404);
     await app.close();
   });
+
+  it("regenerate-schedules hides an admission the M6 resolver cannot resolve", async () => {
+    const { app } = makeServer({ resolveAdmissionPatient: async () => null });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/hope/admin/regenerate-schedules",
+      headers: RN,
+      payload: { admissionId: ADMISSION },
+    });
+    expect(res.statusCode).toBe(404);
+    await app.close();
+  });
 });
 
 describe("GAP-182 — the org-wide HOPE worklists are narrowed to the caller's caseload", () => {

@@ -192,9 +192,10 @@ export class ScenarioLog {
     console.log(`  ✗ ${msg}`);
   }
   /**
-   * A step that could not run because a PLATFORM capability is unbound — not because the seed is wrong.
-   * Counted as skipped, so `db:seed:all` stays green, and printed distinctly so the output says which
-   * capability and which issue rather than looking like a seeding bug. Use only for a named, filed gap.
+   * A step that could not run because a named platform or tenant capability is not configured — not
+   * because the seed is wrong. Counted as skipped, so `db:seed:all` stays green, and printed
+   * distinctly so the output says which capability and issue rather than looking like a seeding bug.
+   * Use only for an explicit, policy-backed hold.
    */
   blocked(msg: string): void {
     this.skipped++;

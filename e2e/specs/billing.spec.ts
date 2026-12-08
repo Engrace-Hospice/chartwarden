@@ -10,19 +10,14 @@
 // run has no assembled claim to render. `scripts/db/seed-scenario-billing.ts` seeds only the MAC credential and wage
 // index. `scripts/__tests__/readiness-claims.test.ts` pins this paragraph to those suites.
 //
-// The MEDICAID Claim Workbench (`/medicaid/billing/claims`) is different: `seed-scenario-billing.ts`
-// assembles and validates one real Oregon-adapter claim for the Medicaid-primary demo patient
-// (Yarbrough) via `db:seed:all`, so this suite proves the real claim → validation lifecycle end to
-// end — not just an empty round trip. M24 refuses every claim kind while Medicare is primary, which
-// is why the claim is Yarbrough's and not Whitfield's. Electronic submission is refused until a
-// state/program route is certified (`MEDICAID_STATE_NO_ELECTRONIC_GATEWAY`; a bound gateway is
-// configuration, not certification), so the claim rests in READY. 835/remittance POSTING (M25) is the one leg
-// that stays unreachable for BOTH payers — NOT an authz bug (the `systemPrincipal` guard was fixed on
-// `main` at commit `46414c60`, #75/#76, well before #250; confirmed by #250's own investigation) but a
-// missing X12-835 sidecar/clearinghouse-pull transport to stage an 835 for the correctly-gated create
-// route to receive — filed as the same follow-up.
+// The MEDICAID Claim Workbench (`/medicaid/billing/claims`) is intentionally an unconfigured synthetic
+// tenant. The seed verifies that assembly is refused with `CLAIMS_BILLING_ADDON_REQUIRED` /
+// `clearinghouse_not_chosen`, creates no claim, and continues the remaining demo seeds. This keeps
+// the browser workflow honest without fabricating a vendor agreement or activating production
+// clearinghouse access. M24's authorized claim-assembly and validation behavior remains covered by its
+// focused service and live database suites; the E2E exercises the blocked-state contract here.
 import { expect, test } from "@playwright/test";
-import { ADMIN_ACCOUNT } from "../fixtures/credentials";
+import { ADMIN_ACCOUNT, PLATFORM_OPS_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 
 test.describe("Billing — Medicare (M23, reachability only — rate tables are tenant-entered, #862)", () => {
@@ -60,25 +55,47 @@ test.describe("Billing — Medicare (M23, reachability only — rate tables are 
   });
 });
 
-test.describe("Billing — Medicaid (M24, a real seeded claim lifecycle)", () => {
-  test("main path: the seeded claim shows READY (validated), not the empty-claims state", async ({
+test.describe("Billing — Medicaid (M24, unconfigured synthetic demo tenant)", () => {
+  test("main path: claim assembly is refused without an active clearinghouse choice", async ({
     page,
   }) => {
-    await signInAs(page, ADMIN_ACCOUNT());
+    await signInAs(page, PLATFORM_OPS_ACCOUNT());
+
+    const csrfCookie = (await page.context().cookies()).find((cookie) =>
+      ["chartwarden_csrf", "__Host-chartwarden_csrf"].includes(cookie.name),
+    );
+    expect(csrfCookie, "the authenticated browser has a CSRF cookie").toBeDefined();
+    const today = new Date().toISOString().slice(0, 10);
+    // Valid synthetic UUIDs let the request reach the claims-billing pre-handler. The expected 402
+    // occurs before route parsing or persistence, so these identifiers never name patient records.
+    const assembly = await page.request.post("/api/v1/medicaid-claims", {
+      data: {
+        patientId: "33333333-3333-4333-8333-000000000001",
+        admissionId: "33333333-3333-4333-8333-000000000002",
+        providerEntityId: "44444444-0000-4000-8000-000000000001",
+        serviceFrom: today,
+        serviceTo: today,
+        kind: "hospice_only",
+      },
+      headers: {
+        "Idempotency-Key": "e2e-clearinghouse-block-synthetic-only",
+        "x-csrf-token": decodeURIComponent(csrfCookie?.value ?? ""),
+      },
+    });
+    expect(assembly.status()).toBe(402);
+    await expect(assembly.json()).resolves.toMatchObject({
+      error: {
+        code: "CLAIMS_BILLING_ADDON_REQUIRED",
+        details: expect.arrayContaining([
+          expect.objectContaining({ code: "clearinghouse_not_chosen" }),
+        ]),
+      },
+    });
+
     await page.goto("/medicaid/billing/claims");
     await expect(page.getByRole("heading", { name: "Medicaid Claims" })).toBeVisible();
-    // `seed-scenario-billing.ts` assembles and validates one real claim per seed run — the
-    // regression this guards is the empty-state EmptyState rendering even though a row exists.
-    await expect(page.getByText("No claims", { exact: true })).toHaveCount(0);
-    const rows = page.locator("table tbody tr");
-    await expect(rows.first()).toBeVisible();
-    // At least one row is READY — the state the seed's real assemble → validate chain leaves it in
-    // (the electronic submit is refused until a state/program route is certified; assembly and
-    // validation are proven upstream by the seed script's own non-zero exit on failure, and this is
-    // the UI's read of that write path's end state).
-    // Scoped to the table: the state filter's <option>Ready</option> is also a text match, comes first
-    // in the DOM, and is hidden.
-    await expect(rows.getByText(/^ready$/i).first()).toBeVisible();
+    // The gate runs before claim creation; the workbench must honestly remain empty after its 402.
+    await expect(page.getByText("No claims", { exact: true })).toBeVisible();
   });
 
   test("failure path: an invalid claim filter combination surfaces inline, not a crash", async ({

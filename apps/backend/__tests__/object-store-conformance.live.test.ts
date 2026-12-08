@@ -9,11 +9,13 @@
 //   OBJECT_STORE_ENDPOINT, OBJECT_STORE_REGION (default us-east-1)
 //   OBJECT_STORE_ADMIN_ACCESS_KEY / _SECRET_KEY   store admin: bucket versioning + the out-of-scope bucket
 //   OBJECT_STORE_APP_ACCESS_KEY / _SECRET_KEY     the app's scoped key (tenant-* / chartwarden-*), as in prod
-//   OBJECT_STORE_AUDIT_SINK_PORT                  the suite listens here for the per-request audit records
+//   OBJECT_STORE_AUDIT_SINK_PORT                  direct HTTP sink port (RustFS)
+//   OBJECT_STORE_AUDIT_SINK_FILE                  authenticated deliveries from the isolated SeaweedFS sink sidecar
 //   OBJECT_STORE_AUDIT_TOKEN                      optional: the bearer the store's audit delivery must present
 //                                                 the store (or its log shipper) POSTs as JSON
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { OrgId, SignedUrlDescriptor } from "@chartwarden/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,6 +43,7 @@ const env = process.env;
 const ENDPOINT = env.OBJECT_STORE_ENDPOINT?.trim();
 const REGION = env.OBJECT_STORE_REGION?.trim() || "us-east-1";
 const AUDIT_SINK_PORT = Number(env.OBJECT_STORE_AUDIT_SINK_PORT);
+const AUDIT_SINK_FILE = env.OBJECT_STORE_AUDIT_SINK_FILE?.trim();
 /** When set, every audit delivery must present `Bearer <token>` (the production webhook auth). */
 const AUDIT_TOKEN = env.OBJECT_STORE_AUDIT_TOKEN?.trim();
 const AUDIT_WAIT_MS = 20_000;
@@ -147,6 +150,31 @@ interface AuditDelivery {
   readonly consumptions: readonly ObjectConsumption[];
 }
 
+function readSidecarDeliveries(): AuditDelivery[] {
+  if (!AUDIT_SINK_FILE) return [];
+  try {
+    return readFileSync(AUDIT_SINK_FILE, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .flatMap((line) => {
+        try {
+          const delivery = JSON.parse(line) as { authorization?: string; body?: unknown };
+          return [
+            {
+              authorization: delivery.authorization,
+              consumptions: parseConsumptions(delivery.body, new Date()),
+            },
+          ];
+        } catch {
+          // An incomplete final append is retried on the next poll.
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+}
+
 describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", () => {
   const app = credentials("APP");
   const admin = credentials("ADMIN");
@@ -162,34 +190,38 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
   beforeAll(async () => {
     expect(app.accessKeyId, "OBJECT_STORE_APP_ACCESS_KEY is required").not.toBe("");
     expect(admin.accessKeyId, "OBJECT_STORE_ADMIN_ACCESS_KEY is required").not.toBe("");
-    expect(
-      Number.isInteger(AUDIT_SINK_PORT) && AUDIT_SINK_PORT > 0,
-      "OBJECT_STORE_AUDIT_SINK_PORT is required",
-    ).toBe(true);
+    if (!AUDIT_SINK_FILE) {
+      expect(
+        Number.isInteger(AUDIT_SINK_PORT) && AUDIT_SINK_PORT > 0,
+        "OBJECT_STORE_AUDIT_SINK_PORT is required",
+      ).toBe(true);
+    }
     store = createS3ObjectStore(app);
     provisioner = createS3TenantStorageProvisioner(app);
 
-    sink = createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on("data", (c: Buffer) => chunks.push(c));
-      req.on("end", () => {
-        try {
-          const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          // the production ingestor's parser, not a test-local one: proves it reads this store's records
-          audit.push({
-            authorization: req.headers.authorization,
-            consumptions: parseConsumptions(parsed, new Date()),
-          });
-        } catch {
-          // not a JSON batch: the audit test reports the missing record
-        }
-        res.writeHead(200).end();
+    if (!AUDIT_SINK_FILE) {
+      sink = createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on("data", (c: Buffer) => chunks.push(c));
+        req.on("end", () => {
+          try {
+            const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            // the production ingestor's parser, not a test-local one, proves it reads this store's records.
+            audit.push({
+              authorization: req.headers.authorization,
+              consumptions: parseConsumptions(parsed, new Date()),
+            });
+          } catch {
+            // not a JSON batch: the audit test reports the missing record
+          }
+          res.writeHead(200).end();
+        });
       });
-    });
-    await new Promise<void>((resolve, reject) => {
-      sink?.once("error", reject); // EADDRINUSE fails the suite instead of hanging beforeAll
-      sink?.listen(AUDIT_SINK_PORT, "0.0.0.0", resolve);
-    });
+      await new Promise<void>((resolve, reject) => {
+        sink?.once("error", reject); // EADDRINUSE fails the suite instead of hanging beforeAll
+        sink?.listen(AUDIT_SINK_PORT, "0.0.0.0", resolve);
+      });
+    }
 
     // The scoped app key creates its own tenant bucket, exactly as M34 provisioning does.
     const ensured = await provisioner.ensureTenantPrefixes({ organizationId, prefixes: [] });
@@ -508,8 +540,10 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
 
         const deadline = Date.now() + AUDIT_WAIT_MS;
         while (!audit.some(isOurGet) && Date.now() < deadline) {
+          audit.push(...readSidecarDeliveries());
           await new Promise((r) => setTimeout(r, AUDIT_POLL_MS));
         }
+        audit.push(...readSidecarDeliveries());
 
         expect(audit.some(isOurGet), `no GET audit record for ${key} in ${AUDIT_WAIT_MS}ms`).toBe(
           true,

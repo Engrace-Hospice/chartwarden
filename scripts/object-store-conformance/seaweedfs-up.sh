@@ -23,10 +23,13 @@ SUFFIX="${OSC_SUFFIX:-}"
 NET="cw-osc-net${SUFFIX}"
 STORE="cw-osc-seaweedfs${SUFFIX}"
 FLUENT="cw-osc-fluent-bit${SUFFIX}"
+SINK="cw-osc-audit-sink${SUFFIX}"
 S3_PORT="${OSC_S3_PORT:-18333}"
 SINK_PORT="${OSC_AUDIT_SINK_PORT:-18334}"
 SEAWEEDFS_IMAGE="${OSC_SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.52}"
 FLUENT_BIT_IMAGE="${OSC_FLUENT_BIT_IMAGE:-fluent/fluent-bit:5.1.5}"
+# Official Node image, immutable multi-platform manifest. The sink is test-only and stays on this private network.
+AUDIT_SINK_IMAGE="${OSC_AUDIT_SINK_IMAGE:-node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a}"
 READY_ATTEMPTS=60
 
 REPO="$(cd "$DIR/../.." && pwd)"
@@ -40,7 +43,7 @@ CONFIG_DIR="${TMPDIR:-/tmp}/cw-osc-seaweedfs-config${SUFFIX}"
 SSE_KEK=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 down() {
-  docker rm -fv "$STORE" "$FLUENT" >/dev/null 2>&1 || true
+  docker rm -fv "$STORE" "$FLUENT" "$SINK" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   rm -rf "$CONFIG_DIR"
 }
@@ -54,7 +57,7 @@ export OBJECT_STORE_ADMIN_ACCESS_KEY=$ADMIN_KEY
 export OBJECT_STORE_ADMIN_SECRET_KEY=$ADMIN_SECRET
 export OBJECT_STORE_APP_ACCESS_KEY=$APP_KEY
 export OBJECT_STORE_APP_SECRET_KEY=$APP_SECRET
-export OBJECT_STORE_AUDIT_SINK_PORT=$SINK_PORT
+export OBJECT_STORE_AUDIT_SINK_FILE="$CONFIG_DIR/sink/deliveries.jsonl"
 export OBJECT_STORE_AUDIT_TOKEN=conformance-audit-token-not-real
 export OBJECT_STORE_REQUIRE_SSE=1
 export OBJECT_STORE_CONTAINER=$STORE
@@ -81,20 +84,26 @@ SEAWEEDFS_ADMIN_ACCESS_KEY=$ADMIN_KEY SEAWEEDFS_ADMIN_SECRET_KEY=$ADMIN_SECRET \
 # 0600 by design (it holds secrets); the test store runs as root, but a rootless/Linux CI bind mount keeps the mode.
 chmod 0644 "$CONFIG_DIR/s3.json"
 
-# Fluent Bit reaches the suite's sink on the host as host.docker.internal. On a Linux engine, `host-gateway` is the
-# DEFAULT bridge's gateway (172.17.0.1) while Fluent Bit is on this custom network, and on the CI runner that connection
-# timed out (a drop, not a refusal: the host's INPUT rules did not admit it). Name the gateway of the network Fluent Bit
-# is attached to instead, the route a container on a user-defined network is meant to take to the host. If the host
-# firewall admits only some bridge interfaces, it must also admit this network's bridge on the sink port: no script here
-# changes a host firewall. Docker Desktop's VM gateway is not the host, so it keeps host-gateway.
-if [ "$(uname -s)" = "Linux" ] && ! docker info --format '{{.OperatingSystem}}' | grep -q "Docker Desktop"; then
-  SINK_ADDRESS="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$NET")"
-else
-  SINK_ADDRESS=host-gateway
-fi
+mkdir -p "$CONFIG_DIR/sink"
+chmod 0777 "$CONFIG_DIR/sink"
+docker run -d --name "$SINK" --network "$NET" --network-alias object-store-audit-sink \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --cap-drop ALL --security-opt no-new-privileges \
+  --user node -e AUDIT_SINK_PORT="$SINK_PORT" -e AUDIT_SINK_TOKEN=conformance-audit-token-not-real \
+  -e AUDIT_SINK_FILE=/output/deliveries.jsonl \
+  -v "$DIR/audit-sink.mjs:/opt/audit-sink.mjs:ro" -v "$CONFIG_DIR/sink:/output" \
+  "$AUDIT_SINK_IMAGE" node /opt/audit-sink.mjs >/dev/null
+for _ in $(seq 1 "$READY_ATTEMPTS"); do
+  if docker exec "$SINK" node -e 'fetch(`http://127.0.0.1:${process.env.AUDIT_SINK_PORT}/health`).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+docker exec "$SINK" node -e 'fetch(`http://127.0.0.1:${process.env.AUDIT_SINK_PORT}/health`).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null
+
+# Keep audit forwarding inside the private test network: a host-bound port crossed the Linux runner's INPUT firewall
+# and silently timed out. Fluent Bit now reaches an authenticated sink sidecar by its network alias.
 docker run -d --name "$FLUENT" --network "$NET" --network-alias fluent-bit \
-  --add-host="host.docker.internal:$SINK_ADDRESS" \
-  -e AUDIT_SINK_HOST=host.docker.internal -e AUDIT_SINK_PORT="$SINK_PORT" -e AUDIT_SINK_PATH=/audit \
+  -e AUDIT_SINK_HOST=object-store-audit-sink -e AUDIT_SINK_PORT="$SINK_PORT" -e AUDIT_SINK_PATH=/audit \
   -e AUDIT_SINK_TOKEN=conformance-audit-token-not-real \
   -v "$REPO/deploy/production/object-store/fluent-bit.yaml:/fluent-bit/etc/fluent-bit.yaml:ro" \
   "$FLUENT_BIT_IMAGE" -c /fluent-bit/etc/fluent-bit.yaml >/dev/null

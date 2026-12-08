@@ -1,7 +1,8 @@
 name: Publish ClamAV image
 
-# Builds deploy/clamav (Wolfi + ClamAV 1.5), fails on any HIGH/CRITICAL, pushes it to GHCR, signs it keyless and attests
-# its SBOM, the same chain postgres-image.yml and deploy.yml run. Manual only: production pins the digest this prints in
+# Builds the ChartWarden wrapper over the digest-pinned official Cisco-Talos ClamAV 1.5.5 image, fails on any
+# HIGH/CRITICAL, pushes it to GHCR, signs it keyless and attests its SBOM, the same chain postgres-image.yml and deploy.yml
+# run. Manual only: production pins the digest this prints in
 # deploy/production/compose.yml by hand. The scanner is stateless (the signature DB is a volume), so a bump is a plain
 # image swap: `docker compose up -d --no-deps clamav` (deploy.sh keeps it up without recreating it between releases).
 

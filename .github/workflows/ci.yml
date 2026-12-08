@@ -43,12 +43,21 @@ jobs:
         with:
           bun-version: "1.3.5"
 
-      # Probe only, no setup-node in this job: the probes after setup-node elsewhere cannot show a runner with no node, this one
-      # can. Prints what is on PATH and what a `bun run` tool (vitest, vite, biome) gets: `v22.x` is a real Node, a bare `1.x.y` is Bun
-      # posing as node. Changes nothing and never fails the job.
-      - name: Probe Node and Bun on PATH (no setup-node here)
+      # Vitest 5 / jsdom 31 forked suites are authored for Node's EventTarget implementation. Without
+      # setup-node, `bun run test` invokes Vitest through Bun's node compatibility layer, which can
+      # corrupt jsdom's EventTarget identity in child workers. Keep the Node-authored Vitest corpus on
+      # the same supported Node 22 runtime used by the other CI Vitest jobs. Explicit Bun runtime
+      # qualification steps below still run their dedicated `bun test` scripts under Bun.
+      - name: Install Node for Vitest
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.23.5"
+
+      # Show both runtimes after setup so the job log proves Vitest resolves to Node while production
+      # runtime-specific suites can still explicitly invoke Bun.
+      - name: Probe Node and Bun on PATH
         continue-on-error: true
-        run: type -a node || echo "no node on PATH"; command -v bun; bun -v; bun run node -p 'process.versions.bun || process.version'
+        run: type -a node; node -v; command -v bun; bun -v; node -p 'process.versions.bun || process.version'
 
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
@@ -1924,6 +1933,7 @@ jobs:
         run: |
           docker logs cw-osc-seaweedfs 2>&1 | tail -100 || true
           docker logs cw-osc-fluent-bit 2>&1 | tail -50 || true
+          docker logs cw-osc-audit-sink 2>&1 | tail -50 || true
           docker logs cw-osc-rustfs 2>&1 | tail -100 || true
       - name: Cleanup stores
         if: always()

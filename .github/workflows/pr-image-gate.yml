@@ -106,6 +106,7 @@ jobs:
           docker build -q -t "chartwarden-clamav:pr-${PR}" deploy/clamav >/dev/null
           docker run --rm --entrypoint clamd "chartwarden-clamav:pr-${PR}" --version
           docker run --rm --entrypoint freshclam "chartwarden-clamav:pr-${PR}" --version
+          sh deploy/clamav/smoke.sh "chartwarden-clamav:pr-${PR}"
         env:
           PR: ${{ github.event.pull_request.number }}
       - name: Scan ClamAV image (HIGH/CRITICAL fail the PR)
@@ -152,12 +153,16 @@ jobs:
           ignore-unfixed: false
           trivyignores: .trivyignore.yaml
       # POSTGRES_IMAGE is the tag built above, so this is the working tree's backup toolchain on the working tree's
-      # Postgres (not the published digest the Dockerfile defaults to). The Dockerfile's own RUN already executes
-      # `pgbackrest version` and `mc --version`; running pgbackrest again here proves the shipped binary starts.
-      - name: Build the backup image and smoke-test pgBackRest
+      # Postgres (not the published digest the Dockerfile defaults to). Compare the server binary across both images,
+      # then run the shipped backup tools so compatibility is checked on the final runtime image.
+      - name: Build the backup image and smoke-test PostgreSQL compatibility and tools
         run: |
           docker build -q -t "chartwarden-backup:pr-${PR}" \
             --build-arg "POSTGRES_IMAGE=chartwarden-postgres:pr-${PR}" deploy/production/backup >/dev/null
+          postgres_version="$(docker run --rm --entrypoint postgres "chartwarden-postgres:pr-${PR}" --version)"
+          backup_postgres_version="$(docker run --rm --entrypoint postgres "chartwarden-backup:pr-${PR}" --version)"
+          test "$postgres_version" = "$backup_postgres_version"
+          docker run --rm --entrypoint mc "chartwarden-backup:pr-${PR}" --version
           docker run --rm --entrypoint pgbackrest "chartwarden-backup:pr-${PR}" version
         env:
           PR: ${{ github.event.pull_request.number }}

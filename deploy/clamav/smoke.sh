@@ -28,6 +28,13 @@ until docker exec "$name" sh -c 'echo PING | nc 127.0.0.1 3310 | grep -q PONG' 2
   sleep 5
 done
 
+processes=$(docker top "$name" -eo pid,user,comm)
+if ! printf '%s\n' "$processes" | awk 'NR > 1 && ($3 == "clamd" || $3 == "freshclam") { found[$3]=1; if ($2 == "root") root=1 } END { exit (!found["clamd"] || !found["freshclam"] || root) }'; then
+  echo "clamd and freshclam must both run, and neither may run as root" >&2
+  docker logs "$name" >&2
+  exit 1
+fi
+
 ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")
 scan() {
   docker run --rm --entrypoint sh "$image" -c \

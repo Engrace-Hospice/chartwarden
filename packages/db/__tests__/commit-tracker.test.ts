@@ -723,19 +723,36 @@ describe("createDbClient is the only place a pg pool is built", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the idempotency middleware steps out of a request's tracker (and so out of its fence)", () => {
-    // `runOutsideCommitTracker` is exported for the one bookkeeping DELETE that releases a claim. Anything else calling it would
-    // hide its writes from the commit rule and from the fence, so a new caller is a decision, not an accident.
+  it("only idempotency bookkeeping and the explicit closure-refusal audit step out of a request's tracker", () => {
+    // `runOutsideCommitTracker` is an escape from both the commit rule and write fence. Its only
+    // production callers are the idempotency claim-release bookkeeping and the closure-gate audit:
+    // the latter is a separate compliance event for a retryable 403, not a write owned by that request.
     const allowed = [
       join("packages", "db", "src", "commit-tracker.ts"),
       join("packages", "db", "src", "index.ts"),
       join("apps", "backend", "src", "bootstrap", "plugins", "idempotency.ts"),
+      join("apps", "backend", "src", "modules", "08-encounters", "closure", "refusal-audit.ts"),
     ];
     const offenders = sources
       .filter((file) => !allowed.some((ok) => file.endsWith(ok)))
       .filter((file) => readFileSync(file, "utf8").includes("runOutsideCommitTracker"))
       .map((file) => file.slice(ROOT.length + 1));
     expect(offenders).toEqual([]);
+    const refusalAudit = readFileSync(
+      join(
+        ROOT,
+        "apps",
+        "backend",
+        "src",
+        "modules",
+        "08-encounters",
+        "closure",
+        "refusal-audit.ts",
+      ),
+      "utf8",
+    );
+    expect(refusalAudit).toMatch(/record about the refusal, not part of the guarded\s+write/);
+    expect(refusalAudit).toMatch(/runOutsideCommitTracker\(\(\) =>\s*withOrgContext\(db/);
   });
 });
 
