@@ -300,7 +300,8 @@ services:
   # still-updating scanner leaves attachments `pending` (nothing is delivered), it must never block the EHR.
   # Alert on a stuck scanner: old `pending` rows / `deferred` scans (docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md).
   # The digest below remains the currently published Wolfi/ClamAV 1.5.2 image. The release candidate Dockerfile now
-  # wraps official Cisco-Talos ClamAV 1.5.5; after maintainer review, its GHCR publication must be scanned, signed and
+  # wraps the official Cisco-Talos ClamAV 1.5.5 Alpine image (linux/amd64 only); after maintainer review, its GHCR
+  # publication must be scanned, signed and
   # SBOM-attested before this production pin is advanced. That upstream entrypoint preserves the named signature volume.
   clamav:
     image: ghcr.io/engrace-hospice/chartwarden-clamav:1.5-sha-26805c6d085a22711c9acb9c05ed8fc244892726@sha256:139e4517b75b556a21aefaba8631314febf773965f876bc9fc84efb2d7207843
