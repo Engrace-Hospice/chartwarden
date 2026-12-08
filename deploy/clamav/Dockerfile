@@ -10,6 +10,10 @@
 # TCP-only private-network service, and non-root clamd user. FRESHCLAM_CHECKS matches the previous 12/day default.
 FROM clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
 
+# Refresh the official Alpine 3.24 base packages from its configured trusted repositories. The pinned upstream image
+# predates fixes already published for its BusyBox and OpenSSL runtime libraries; upgrade only those affected packages.
+RUN apk upgrade --no-cache busybox libcrypto3 libssl3
+
 ENV FRESHCLAM_CHECKS=12
 
 COPY freshclam.conf /etc/clamav/freshclam.conf
