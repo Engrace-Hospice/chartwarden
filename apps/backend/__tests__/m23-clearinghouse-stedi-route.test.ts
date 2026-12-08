@@ -1,5 +1,4 @@
-// M23 — a Stedi claim is sent as JSON (no ISA13 to match), after the JSON is proven to agree with the X12; any other
-// vendor or kind keeps the raw X12. The agreement check itself is covered in @chartwarden/x12-837-client.
+// M23 — a Stedi claim uses the authoritative raw X12 after the JSON parity check.
 import { CH, type ClearinghouseContext, type StediClaimJson } from "@chartwarden/x12-837-client";
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,7 +28,7 @@ const ctx = {
 } as ClearinghouseContext;
 const JSON_DOC = { claimInformation: {} } as unknown as StediClaimJson;
 
-function rig(vendor: string) {
+function rig(vendor: string, usage: "test" | "production" = "test") {
   const sent: unknown[] = [];
   const receipt = {
     ok: true,
@@ -47,7 +46,10 @@ function rig(vendor: string) {
   };
   const deps = {
     binding: { vendor, transport: port },
-    contexts: { contextFor: async () => ctx, providerEntitiesFor: async () => [PE] },
+    contexts: {
+      contextFor: async () => ({ ...ctx, usage }),
+      providerEntitiesFor: async () => [PE],
+    },
   } as unknown as M23TransportDeps;
   const upload = (kind: "claim_837i" | "noe", stediJson?: StediClaimJson) =>
     transportUpload(deps)({
@@ -62,13 +64,20 @@ function rig(vendor: string) {
 }
 
 describe("transportUpload payload by vendor", () => {
-  it("sends a Stedi claim as JSON once the JSON agrees with the X12", async () => {
+  it("sends a Stedi claim as raw X12 once the JSON agrees with the X12", async () => {
     disagreements.value = [];
     const r = rig("stedi");
     disagreements.calls = [];
     await r.upload("claim_837i", JSON_DOC);
-    expect(r.sent).toEqual([{ format: "json", document: JSON_DOC }]);
+    expect(r.sent).toEqual([{ format: "x12", x12: "ISA*raw~" }]);
     expect(disagreements.calls).toEqual([[JSON_DOC, "ISA*raw~"]]);
+  });
+
+  it("preserves the production JSON path", async () => {
+    disagreements.value = [];
+    const r = rig("stedi", "production");
+    await r.upload("claim_837i", JSON_DOC);
+    expect(r.sent).toEqual([{ format: "json", document: JSON_DOC }]);
   });
 
   it("refuses a Stedi claim whose JSON and X12 disagree, naming the fields, and sends nothing", async () => {

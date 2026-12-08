@@ -240,13 +240,13 @@ export type TransportUpload = (input: {
 }) => Promise<{ readonly accepted: boolean; readonly generatedFileUri: string }>;
 
 /**
- * Stedi's raw-X12 route requires ISA13 to equal the submission's control number, which ours (a numeric interchange
- * number against an alphanumeric claim control number) never does; its JSON route carries no ISA13. So a Stedi claim
- * goes as JSON, after proving it agrees with the X12 built from the same input. Everything else is raw X12.
+ * The Stedi Test raw route accepts a conforming interchange number independent of CLM01. Keep the existing
+ * JSON/X12 parity check as an additional local assertion. Production retains its prior JSON path.
  */
 function payloadFor(
   vendor: string | null,
   kind: SubmissionKind,
+  usage: ClearinghouseContext["usage"],
   input: {
     readonly kind: TransportUploadKind;
     readonly x12: string;
@@ -271,7 +271,9 @@ function payloadFor(
       `the Stedi JSON and the X12 of this claim disagree on: ${disagree.join(", ")}`,
     );
   }
-  return { format: "json", document: input.stediJson };
+  return usage === "test"
+    ? { format: "x12", x12: input.x12 }
+    : { format: "json", document: input.stediJson };
 }
 
 /**
@@ -341,7 +343,7 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
           "the Claim.MD payer route changed after submission was authorized",
         );
       }
-      const exact = payloadFor(transport.binding.vendor, kind, input);
+      const exact = payloadFor(transport.binding.vendor, kind, ctx.usage, input);
       if (exact.format !== "x12")
         throw failure(kind, CH.INVALID_REQUEST, "Claim.MD evidence requires the final X12 payload");
       if (kind === "claim") {
@@ -496,7 +498,7 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
       kind,
       controlNumber: input.controlNumber,
       idempotencyKey: input.idempotencyKey ?? submissionKeyFor(kind, input.controlNumber),
-      payload: payloadFor(transport.binding.vendor, kind, input),
+      payload: payloadFor(transport.binding.vendor, kind, ctx.usage, input),
     } as const;
     const result = await withCredentialGuard(transport, ctx, () =>
       kind === "claim"

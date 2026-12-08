@@ -58,11 +58,14 @@ function submission(
     kind,
     controlNumber,
     idempotencyKey: `contract-${kind}-${RUN_ID}-${suffix}`,
-    payload: { format: "x12", x12: withIsa13(fixture(x12Name), controlNumber) },
+    payload: {
+      format: "x12",
+      x12: withIsa13(fixture(x12Name), controlNumber).replace(/CLM\*[^*]*/, `CLM*${controlNumber}`),
+    },
   };
 }
 
-/** The same mapper and agreement check used by M23's Stedi JSON dispatch path. */
+/** The same mapper and agreement check used by M23 before its Raw X12 dispatch. */
 function productionJsonSubmission(): ClearinghouseSubmission & {
   readonly jsonDocument: ReturnType<typeof buildStediClaimJson>;
 } {
@@ -168,12 +171,14 @@ describe.skipIf(!RUN)("Stedi Test-mode vendor qualification (#727)", () => {
           ? tokenizeInterchange(x12Submission.payload.x12).segments
           : [];
       const transaction = segments.find((s) => s[0] === "ST");
+      const claim = segments.find((s) => s[0] === "CLM");
       const bht = segments.find((s) => s[0] === "BHT");
       const expectedBht06 = name === "raw_x12_claim" ? "CH" : "RP";
       const localEnvelopeValid =
         isa?.[13]?.trim() === x12Submission.controlNumber &&
         isa?.[15] === "T" &&
         transaction?.[1] === "837" &&
+        (name !== "raw_x12_claim" || claim?.[1] === x12Submission.controlNumber) &&
         bht?.[6] === expectedBht06;
       localScenarios.push(
         localScenario(

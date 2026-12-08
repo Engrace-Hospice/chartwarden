@@ -56,9 +56,13 @@ function harness(
   return { calls, transport, attempts, clock };
 }
 
-/** Rewrites ISA13 so the fixture interchange carries the control number the submission declares. */
+/** Claims correlate by CLM01; notices retain the legacy ISA13 control-number convention. */
 const withIsa13 = (x12: string, controlNumber: string): string =>
-  x12.replace(/^(ISA(?:\*[^*]*){12}\*)[^*]*/, `$1${controlNumber}`);
+  x12.includes("CLM*")
+    ? x12
+        .replace(/CLM\*[^*]*/, `CLM*${controlNumber}`)
+        .replace("NM1*PR*2*STEDI TEST PAYER*****PI*STEDI", "NM1*PR*2*STEDI TEST PAYER*****PI*12M41")
+    : x12.replace(/^(ISA(?:\*[^*]*){12}\*)[^*]*/, `$1${controlNumber}`);
 
 function claim(overrides: Partial<ClearinghouseSubmission> = {}): ClearinghouseSubmission {
   return {
@@ -73,7 +77,10 @@ const notice = (overrides: Partial<ClearinghouseSubmission> = {}): Clearinghouse
   kind: "noe",
   controlNumber: "NOE-1",
   idempotencyKey: "idem-noe-1",
-  payload: { format: "x12", x12: withIsa13(NOE_X12, overrides.controlNumber ?? "NOE-1") },
+  payload: {
+    format: "x12",
+    x12: NOE_X12.replace(/^(ISA(?:\*[^*]*){12}\*)[^*]*/, `$1${overrides.controlNumber ?? "NOE-1"}`),
+  },
   ...overrides,
 });
 const code = (r: { ok: boolean; degraded?: { code: string } }): string | undefined =>
@@ -391,7 +398,7 @@ describe("StediTransport input binding and ambiguous refusals", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("refuses a control number that is not the interchange's ISA13, with no send", async () => {
+  it("refuses a claim control number that is not CLM01, with no send", async () => {
     const { calls, transport } = harness();
     const r = await transport.submitClaim(
       CTX,
@@ -459,7 +466,7 @@ describe("StediTransport HTTP failure mapping", () => {
     const { calls, transport } = harness(() =>
       ++n === 1
         ? new Response("{}", { status: 429 })
-        : Response.json({ claimReference: { correlationId: "later" } }),
+        : Response.json({ status: "SUCCESS", claimReference: { correlationId: "later" } }),
     );
     expect(code(await transport.submitClaim(CTX, claim()))).toBe(CH.UNAVAILABLE);
     const retry = await transport.submitClaim(CTX, claim());
@@ -474,7 +481,7 @@ describe("StediTransport HTTP failure mapping", () => {
     const { calls, transport, clock } = harness(() =>
       ++n === 1
         ? new Response("{}", { status: 503 })
-        : Response.json({ claimReference: { correlationId: "later" } }),
+        : Response.json({ status: "SUCCESS", claimReference: { correlationId: "later" } }),
     );
     expect(code(await transport.submitClaim(CTX, claim()))).toBe(CH.UNAVAILABLE);
     // The first request may still be processing at Stedi: not re-sent inside the settle delay.
@@ -512,10 +519,24 @@ describe("StediTransport HTTP failure mapping", () => {
     expect(anomalies).toEqual([{ type: "stale_reservation", idempotencyKey: "idem-1" }]);
   });
 
-  it("treats a 200 with an unreadable body as filed, with a derived submission id", async () => {
+  it("holds a 200 with an unreadable body for reconciliation", async () => {
     const { transport } = harness(() => new Response("not json", { status: 200 }));
     const r = await transport.submitClaim(CTX, claim());
-    expect(r.ok && r.data.clearinghouseSubmissionId).toBe("stedi:idem-1");
+    expect(!r.ok && r.degraded.ambiguous).toBe(true);
+  });
+
+  it.each([
+    { status: "REJECTED", claimReference: { correlationId: "vendor-1" } },
+    {
+      status: "SUCCESS",
+      claimReference: { correlationId: "vendor-1", patientControlNumber: "OTHER" },
+    },
+    { status: "SUCCESS", claimReference: { correlationId: "vendor-1", payerId: "OTHER" } },
+    { status: "SUCCESS", claimReference: {} },
+  ])("holds an unverified or mismatched 2xx response for reconciliation", async (body) => {
+    const { transport } = harness(() => Response.json(body));
+    const r = await transport.submitClaim(CTX, claim());
+    expect(!r.ok && r.degraded.ambiguous).toBe(true);
   });
 
   it("never throws, whatever fetch does", async () => {
@@ -551,7 +572,7 @@ describe("StediTransport reservation, completion and races", () => {
       attempts,
       fetch: (async (url: string | URL | Request) => {
         calls.push(String(url));
-        return Response.json({ claimReference: { correlationId: "mine" } });
+        return Response.json({ status: "SUCCESS", claimReference: { correlationId: "mine" } });
       }) as typeof fetch,
       onAnomaly: (a) => anomalies.push(a),
       now: () => NOW,

@@ -1,6 +1,14 @@
 # Runbook: Stedi synthetic contract qualification (issue #727)
 
-**Reviewed:** 2026-11-18. The local suite is [`stedi-sandbox-contract.test.ts`](../../../packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts), and the only supported vendor command is `bun run test:stedi:contract`. The ordinary `bun run test` suite and CI do not provide the gates and do not contact Stedi.
+**Reviewed:** 2026-12-09. The local suite is [`stedi-sandbox-contract.test.ts`](../../../packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts), and the only supported vendor command is `bun run test:stedi:contract`. The ordinary `bun run test` suite and CI do not provide the gates and do not contact Stedi.
+
+## BIL-CH2-R1 checkpoint (2026-12-09)
+
+The operator's portal evidence identifies the Engrace Hospice Production account with Test access and a Developer-role Test key named `wardenx-stedi-api`. The key value was not found in the primary checkout's `.env` or the local private configuration inspected for this lot. Portal inventory does not establish API credential validity or claim transaction provisioning. No vendor request, payer enrollment, synthetic database claim, or controlled outbound artifact was made in this checkpoint. The original Claim.MD `bilch1t` database and target claim were not changed.
+
+M23's Stedi Test claim path now selects its generated Raw X12 after the existing JSON/X12 agreement check. The transport binds CLM01 to the claim control number, checks the institutional versions, payer and Test envelope, and holds a malformed or mismatched 2xx response for reconciliation instead of inventing a receipt. A fresh review identified three blockers before application qualification: its synchronous 277CA is not stored or applied through the protected acknowledgment boundary; the M23 Stedi path has no durable artifact reservation before dispatch; and an ambiguous transport result can still be retried within Stedi's key window without a prior reconciliation decision. The existing Test contract runner is a separate transport-level probe, not application-worker qualification. Neither can close #727 without the written vendor answers listed below.
+
+For the transport contract runner, provision the dedicated **Test** key through the approved private secret mechanism as `STEDI_TEST_API_KEY`. The application instead resolves a sealed active tenant clearinghouse configuration or the platform `STEDI_API_KEY` fallback; it has no dedicated Stedi Test-only application qualification binding yet. Record a non-sensitive credential reference for `wardenx-stedi-api` in the exact operator approval record. Bind only a new synthetic tenant/provider/claim in a separate database and queue namespace, with production credentials excluded. Record the selected payer from current Stedi payer data and the exact artifact SHA-256 before requesting dispatch approval. Do not run `test:stedi:contract` or an application send on this checkpoint alone.
 
 ## Modes and credential requirements
 
@@ -44,7 +52,7 @@ The runner writes a sanitized artifact. If gates are missing it writes `NOT_RUN`
 
 | Scenario | Network? | Evidence meaning |
 |---|---:|---|
-| Synthetic raw-X12 837I claim (`ISA15=T`, matching `ISA13`) | Yes | Stedi Test-mode submission response only |
+| Synthetic raw-X12 837I claim (`ISA15=T`, numeric `ISA13`, matching `CLM01`) | Yes | Stedi Test-mode submission response only |
 | Synthetic JSON 837I claim | Yes | Uses `CLAIM_INPUT`, `buildStediClaimJson`, `build837iClaim` and the JSON/X12 agreement check used by M23's Stedi route; verifies Test indicator, billing NPI and patient control number locally before submit |
 | Synthetic NOE 81A, raw X12 (`BHT06=RP`) | Yes | Stedi Test-mode submission response only; no MAC filing or acceptance claim |
 | Identical JSON replay, changed-body same-key conflict and control-number reuse | No second request | ChartWarden's in-memory attempt-store behavior only; not Stedi idempotency behavior |

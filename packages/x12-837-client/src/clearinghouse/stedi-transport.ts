@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 //   - the Idempotency-Key sent to Stedi is scoped by (org, provider, usage): Stedi's key space is account-wide and one
 //     platform credential serves every tenant;
 //   - adjustments are refused without a send (Q17 open);
-//   - a failure records nothing, so the same submission can be retried (we resend the same Idempotency-Key);
+//   - an ambiguous failure retains its reservation and the same wire Idempotency-Key within Stedi's 24-hour window;
 //   - no result, reason or log carries the API key, a response body or an edit description (codes and rule names only);
 //   - no method throws.
 import { X12FormatError, tokenizeInterchange } from "../eligibility/x12-envelope";
@@ -146,13 +146,30 @@ const notImplemented = <T>(what: string): Promise<X12WorkerResult<T>> =>
 const refuse = <T>(reason: string): X12WorkerResult<T> => degraded<T>(CH.INVALID_REQUEST, reason);
 
 /** Reason a payload must not be sent, or null. PHI-free: positions and rule names only. */
-function x12Problem(x12: string, ctx: ClearinghouseContext, controlNumber: string): string | null {
+function x12Problem(
+  x12: string,
+  ctx: ClearinghouseContext,
+  submission: ClearinghouseSubmission,
+): string | null {
   const { usage } = ctx;
   try {
     const { segments } = tokenizeInterchange(x12);
     const isa = segments.find((s) => s[0] === "ISA");
-    // The control number is what dedupes us and the payer; it must be the interchange's own ISA13, not a free string.
-    if (isa?.[13]?.trim() !== controlNumber) return "controlNumber does not match ISA13";
+    // ISA13 is an interchange number. The claim business key is CLM01, not ISA13.
+    if (submission.kind === "claim") {
+      const claims = segments.filter((s) => s[0] === "CLM");
+      if (claims.length !== 1 || claims[0]?.[1] !== submission.controlNumber)
+        return "controlNumber does not match the single CLM01";
+      if (!/^[0-9]{9}$/.test(isa?.[13] ?? "")) return "ISA13 is not nine digits";
+      if (segments.find((s) => s[0] === "ST")?.[3] !== "005010X223A2")
+        return "ST03 is not the institutional implementation version";
+      if (segments.find((s) => s[0] === "GS")?.[8] !== "005010X223A2")
+        return "GS08 is not the institutional implementation version";
+      const payer = segments.find((s) => s[0] === "NM1" && s[1] === "PR");
+      if (payer?.[9] !== ctx.payerId) return "payer NM109 does not match the context";
+    } else if (isa?.[13]?.trim() !== submission.controlNumber) {
+      return "controlNumber does not match ISA13";
+    }
     const isa15 = isa?.[15];
     if (isa15 !== (usage === "test" ? "T" : "P")) {
       return `ISA15 does not match usage ${usage}`;
@@ -254,7 +271,7 @@ function failure<T>(status: number, body: Record<string, unknown> | null): X12Wo
   return degraded<T>(CH.INVALID_REQUEST, `Stedi refused the request, HTTP ${status}${suffix}`);
 }
 
-function submissionIdOf(body: Record<string, unknown> | null, idempotencyKey: string): string {
+function submissionIdOf(body: Record<string, unknown> | null): string | null {
   const reference = body?.claimReference as { correlationId?: unknown } | undefined;
   if (
     typeof reference?.correlationId === "string" &&
@@ -263,19 +280,8 @@ function submissionIdOf(body: Record<string, unknown> | null, idempotencyKey: st
   ) {
     return reference.correlationId;
   }
-  const meta = body?.meta as { traceId?: unknown } | undefined;
-  if (
-    typeof meta?.traceId === "string" &&
-    meta.traceId &&
-    meta.traceId.length <= MAX_VENDOR_ID_LENGTH
-  ) {
-    return meta.traceId;
-  }
-  // A 2xx means Stedi took the submission; keep a derived id rather than losing the record (U: no 2xx observed yet).
-  return derivedSubmissionId(idempotencyKey);
+  return null;
 }
-
-const derivedSubmissionId = (idempotencyKey: string): string => `stedi:${idempotencyKey}`;
 
 /** A sent attempt always carries the vendor id and the receipt time; anything else is not a receipt. */
 function receiptOf(a: SubmissionAttempt, replayed: boolean): SubmissionReceipt | null {
@@ -358,7 +364,7 @@ export class StediTransport implements ClearinghouseTransport {
     }
     const problem =
       payload.format === "x12"
-        ? x12Problem(payload.x12, ctx, submission.controlNumber)
+        ? x12Problem(payload.x12, ctx, submission)
         : jsonProblem(payload.document, ctx, submission.controlNumber);
     if (problem) return refuse(problem);
     let scope: string;
@@ -387,7 +393,7 @@ export class StediTransport implements ClearinghouseTransport {
     });
     if (held) return held;
 
-    const sent = await this.send(scope, submission);
+    const sent = await this.send(ctx, scope, submission);
     if (!sent.ok) {
       if (sent.ambiguous) {
         // The request may have been filed. Re-sending under the SAME wire key is safe inside Stedi's 24 h window (it
@@ -550,7 +556,11 @@ export class StediTransport implements ClearinghouseTransport {
   }
 
   /** One POST. Never throws. */
-  private async send(scope: string, submission: ClearinghouseSubmission): Promise<SendResult> {
+  private async send(
+    ctx: ClearinghouseContext,
+    scope: string,
+    submission: ClearinghouseSubmission,
+  ): Promise<SendResult> {
     const { payload } = submission;
     const url = `${BASE_URL}/${payload.format === "x12" ? "raw-x12-submission" : "submission"}`;
     const body = payload.format === "x12" ? { x12: payload.x12 } : payload.document;
@@ -584,9 +594,28 @@ export class StediTransport implements ClearinghouseTransport {
         ambiguous: !DEFINITIVE_REFUSALS.has(res.status),
       };
     }
-    const id = submissionIdOf(parsed, submission.idempotencyKey);
-    if (id === derivedSubmissionId(submission.idempotencyKey)) {
-      this.onAnomaly({ type: "derived_submission_id", idempotencyKey: submission.idempotencyKey });
+    const reference = parsed?.claimReference as
+      | { patientControlNumber?: unknown; payerId?: unknown }
+      | undefined;
+    const id = submissionIdOf(parsed);
+    if (
+      parsed?.status !== "SUCCESS" ||
+      !id ||
+      (submission.kind === "claim" &&
+        reference?.patientControlNumber !== undefined &&
+        reference.patientControlNumber !== submission.controlNumber) ||
+      (submission.kind === "claim" &&
+        reference?.payerId !== undefined &&
+        reference.payerId !== ctx.payerId)
+    ) {
+      return {
+        ok: false,
+        result: degraded(
+          CH.UNAVAILABLE,
+          "Stedi returned an unverified or mismatched submission response",
+        ),
+        ambiguous: true,
+      };
     }
     return { ok: true, id };
   }
