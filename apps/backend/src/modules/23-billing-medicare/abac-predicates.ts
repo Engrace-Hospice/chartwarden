@@ -62,9 +62,9 @@ export {
   buildDrizzleM23AbacResolver,
 } from "./abac-resolver-drizzle";
 
-// IMPORT-BOUNDARY NOTE (differs from M27): M23 `dependsOn = [6,8,22,38,40]` does NOT include M1, so the
-// M1-owned `apps/backend/src/bootstrap` seam registry (`getSeam`) is forbidden by `module-23-boundary` (and
-// `dependsOn` may not be widened). `registerPredicate` / `abacRegistry` are FINE — they live in
+// IMPORT-BOUNDARY NOTE (differs from M27): M23's M1 foundation dependency does not make the M1-owned
+// `apps/backend/src/bootstrap` seam registry (`getSeam`) an allowed direct import under `module-23-boundary`.
+// `registerPredicate` / `abacRegistry` are FINE — they live in
 // `@chartwarden/auth`, a foundation-helper package every module may import. The M5 `CaseloadProvider` seam is
 // therefore reached NOT via `getSeam` here but through an INJECTED `isInCaseload` the composition root binds
 // to `getSeam("CaseloadProvider").isInCaseload` (the app root may import bootstrap). Absent injection the

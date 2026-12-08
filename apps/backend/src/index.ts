@@ -196,7 +196,6 @@ import {
 import { lateBound } from "./bootstrap/late-bound";
 import { buildM11CosignerCounter } from "./bootstrap/m11-cosigner-counter";
 import { buildDdeAssigneeEligibility } from "./bootstrap/m23-dde-assignee";
-import { buildApplicationM23WorkerDeps } from "./bootstrap/m23-worker-runtime";
 import { buildMortalityReviewerResolver } from "./bootstrap/m30-mortality-reviewer-resolver";
 import { m34ActiveMembershipUserId } from "./bootstrap/m34-identity-shred-subjects";
 import {
@@ -296,6 +295,7 @@ import {
   createDbSessionProofReader,
   createDbSessionStepUpWriter,
 } from "./modules/02-identity/step-up-adapters-db";
+import { buildApplicationM23WorkerDeps } from "./modules/23-billing-medicare/jobs/application-worker-runtime";
 import { buildSeamMedicarePayerPort } from "./modules/25-remittance/ingest/medicare-payer-port";
 import { buildDrizzleRemittanceCursorStore } from "./modules/25-remittance/ingest/pull-cursor-store";
 import { partnerAccessAvailability } from "./modules/36-messaging/external-share/external-share-proxy";
@@ -701,6 +701,7 @@ import {
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
   mountEncounterRoutes,
+  readInHomeRespiteForBillingInTransaction,
   recordClosureRefusal,
   registerClosureAlertCatalog,
   registerEncounterAbacPredicates,
@@ -1354,8 +1355,8 @@ import {
   validateBillingAiBlockAtBoot,
   wireM23Tenancy,
 } from "./modules/23-billing-medicare/index";
-import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import type { ClaimsRouteDeps } from "./modules/23-billing-medicare/routes/claims.routes";
+import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
 import {
   CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
@@ -1854,6 +1855,7 @@ import {
   m34ResolverExtension,
   mountTenantPlatformRoutes,
   patientBelongsToOrganizationOver,
+  readTenantAccountIdentityFactsOnTx,
   registerLiveM34Seams,
   registerM34BaaExpiryWorker,
   registerM34BundleExpiryWorker,
@@ -4440,20 +4442,34 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       "synthetic billing test access cannot start without the private application database",
     );
   }
+  const readSyntheticTenantAccountFacts = (tx: unknown, organizationId: string) =>
+    readTenantAccountIdentityFactsOnTx(tx as DbClient, organizationId);
   const syntheticBillingTestAccess =
     dbHandle && syntheticBillingTestTarget
-      ? createSyntheticBillingTestAccessReader(dbHandle.db, syntheticBillingTestTarget)
+      ? createSyntheticBillingTestAccessReader(
+          dbHandle.db,
+          syntheticBillingTestTarget,
+          readSyntheticTenantAccountFacts,
+        )
       : undefined;
   const syntheticBillingPreparationAccess =
     dbHandle && syntheticBillingTestTarget
-      ? createSyntheticBillingPreparationAccessReader(dbHandle.db, syntheticBillingTestTarget)
+      ? createSyntheticBillingPreparationAccessReader(
+          dbHandle.db,
+          syntheticBillingTestTarget,
+          readSyntheticTenantAccountFacts,
+        )
       : undefined;
   const syntheticClinicalPreparationAccess =
     dbHandle && syntheticBillingTestTarget?.clinicianUserId
-      ? createSyntheticBillingTestAccessReader(dbHandle.db, {
-          organizationId: syntheticBillingTestTarget.organizationId,
-          userId: syntheticBillingTestTarget.clinicianUserId,
-        })
+      ? createSyntheticBillingTestAccessReader(
+          dbHandle.db,
+          {
+            organizationId: syntheticBillingTestTarget.organizationId,
+            userId: syntheticBillingTestTarget.clinicianUserId,
+          },
+          readSyntheticTenantAccountFacts,
+        )
       : undefined;
   const syntheticLocRoleGrantAllowed =
     dbHandle && syntheticBillingTestTarget?.clinicianUserId
@@ -8450,9 +8466,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 readonly claimId: string;
                 readonly providerEntityId: string;
               }): Promise<
-                Awaited<
-                  ReturnType<NonNullable<ClaimsRouteDeps["renderSynthetic837iPreview"]>>
-                >
+                Awaited<ReturnType<NonNullable<ClaimsRouteDeps["renderSynthetic837iPreview"]>>>
               > => {
                 if (
                   organizationId !== syntheticBillingTestTarget?.organizationId ||
@@ -8472,10 +8486,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 return withOrgContext(
                   dbHandle.db,
                   { organizationId, userId: actorUserId },
-                  async (tx): Promise<
-                    Awaited<
-                      ReturnType<NonNullable<ClaimsRouteDeps["renderSynthetic837iPreview"]>>
-                    >
+                  async (
+                    tx,
+                  ): Promise<
+                    Awaited<ReturnType<NonNullable<ClaimsRouteDeps["renderSynthetic837iPreview"]>>>
                   > => {
                     const providerFacts = await m23ClaimPreviewProvider(
                       tx as DbClient,

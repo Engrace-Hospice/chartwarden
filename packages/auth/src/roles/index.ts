@@ -12,7 +12,6 @@ export {
 } from "./admitting-clinician-grants";
 export { CARE_PLAN_DEFAULT_GRANTS, CARE_PLAN_GRANTEE_ROLE_KEYS } from "./care-plan-grants";
 export { CODE_STATUS_EDITOR_ROLE_KEYS } from "./code-status-grants";
-export { M6_MEDICAL_DIRECTOR_READ_GRANTS } from "./m6-medical-director-read-grants";
 export {
   DISCIPLINE_PLAN_DEFAULT_GRANTS,
   DISCIPLINE_PLAN_GRANTEE_ROLE_KEYS,
@@ -38,6 +37,7 @@ export {
 } from "./grant-scope";
 export { INTAKE_DEFAULT_GRANTS, INTAKE_ROLE_KEYS } from "./intake-grants";
 export { LAB_RECOVERY_DEFAULT_GRANTS, LAB_RECOVERY_KEYS } from "./lab-recovery-grants";
+export { M6_MEDICAL_DIRECTOR_READ_GRANTS } from "./m6-medical-director-read-grants";
 export {
   NOTE_CLOSURE_DEFAULT_GRANTS,
   NOTE_CLOSURE_PERMISSION_KEYS,

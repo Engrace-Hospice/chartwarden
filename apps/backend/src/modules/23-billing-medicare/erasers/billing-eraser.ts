@@ -38,10 +38,10 @@ import { type DbClient, schema } from "@chartwarden/db";
 import type { DataClass, DataEraser } from "@chartwarden/types";
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 
-// IMPORT-BOUNDARY NOTE (differs from M27): M23 `dependsOn = [6,8,22,38,40]` does NOT include M1, so the
-// M1-owned `apps/backend/src/bootstrap` M4 destruction registry (`registerEraser`) is forbidden by
-// `module-23-boundary` (and `dependsOn` may not be widened). The bootstrap `registerEraser` hook is
-// therefore INJECTED by the composition root (the app root may import bootstrap), not imported here.
+// IMPORT-BOUNDARY NOTE (differs from M27): M23 declares its M1 foundation dependency, but the M1-owned
+// `apps/backend/src/bootstrap` M4 destruction registry (`registerEraser`) remains behind the composition-root
+// injection boundary enforced for this module. The bootstrap `registerEraser` hook is therefore injected by
+// the app root, not imported here.
 
 /** The M4 destruction-registry hook the composition root binds (its bootstrap `registerEraser`). */
 export type RegisterEraserHook = (dataClass: DataClass, eraser: DataEraser) => void;

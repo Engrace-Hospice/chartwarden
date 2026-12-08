@@ -33,6 +33,15 @@ export interface SyntheticBillingTestIdentityFacts {
 type SyntheticBillingTestEnv = Readonly<Record<string, string | undefined>>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type TenantAccountFacts = {
+  readonly status: string;
+  readonly legalBusinessName: string;
+  readonly activatedAt: Date | string | null;
+};
+type TenantAccountFactsReader = (
+  tx: unknown,
+  organizationId: string,
+) => Promise<TenantAccountFacts | null>;
 
 function failConfiguration(): never {
   throw new Error(
@@ -125,6 +134,7 @@ export function syntheticBillingTestIdentityMatches(
 export function createSyntheticBillingTestAccessReader(
   db: DbClient,
   target: SyntheticBillingTestTarget,
+  readTenantAccountFacts: TenantAccountFactsReader,
 ): (organizationId: string, userId: string) => Promise<boolean> {
   return async (organizationId, userId) => {
     if (
@@ -133,25 +143,20 @@ export function createSyntheticBillingTestAccessReader(
     )
       return false;
     const facts = await withOrgContext(db, { organizationId, userId }, async (tx) => {
+      const tenantAccount = await readTenantAccountFacts(tx, organizationId);
+      if (!tenantAccount) return null;
       const rows = await tx
         .select({
           organizationId: schema.organizations.id,
           organizationSlug: schema.organizations.slug,
           organizationStatus: schema.organizations.status,
           organizationDisplayName: schema.organizations.displayName,
-          tenantStatus: schema.tenantAccount.status,
-          tenantLegalBusinessName: schema.tenantAccount.legalBusinessName,
-          tenantActivatedAt: schema.tenantAccount.activatedAt,
           membershipStatus: schema.memberships.status,
           userId: schema.users.id,
           userStatus: schema.users.status,
           userEmail: schema.users.email,
         })
         .from(schema.organizations)
-        .innerJoin(
-          schema.tenantAccount,
-          eq(schema.tenantAccount.organizationId, schema.organizations.id),
-        )
         .innerJoin(
           schema.memberships,
           and(
@@ -164,14 +169,21 @@ export function createSyntheticBillingTestAccessReader(
           and(
             eq(schema.organizations.id, organizationId),
             eq(schema.organizations.status, "created"),
-            eq(schema.tenantAccount.status, "onboarding"),
             eq(schema.memberships.status, "active"),
             eq(schema.users.status, "active"),
             like(schema.users.email, SYNTHETIC_USER_EMAIL_PATTERN),
           ),
         )
         .limit(1);
-      return rows[0] ?? null;
+      const identity = rows[0];
+      return identity
+        ? {
+            ...identity,
+            tenantStatus: tenantAccount.status,
+            tenantLegalBusinessName: tenantAccount.legalBusinessName,
+            tenantActivatedAt: tenantAccount.activatedAt,
+          }
+        : null;
     });
     return facts !== null && syntheticBillingTestIdentityMatches(target, facts);
   };
@@ -181,11 +193,16 @@ export function createSyntheticBillingTestAccessReader(
 export function createSyntheticBillingPreparationAccessReader(
   db: DbClient,
   target: SyntheticBillingTestTarget,
+  readTenantAccountFacts: TenantAccountFactsReader,
 ): (organizationId: string, userId: string) => Promise<boolean> {
-  return createSyntheticBillingTestAccessReader(db, {
-    organizationId: target.organizationId,
-    userId: target.userId,
-  });
+  return createSyntheticBillingTestAccessReader(
+    db,
+    {
+      organizationId: target.organizationId,
+      userId: target.userId,
+    },
+    readTenantAccountFacts,
+  );
 }
 
 /**

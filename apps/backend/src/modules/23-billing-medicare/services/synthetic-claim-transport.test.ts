@@ -1,11 +1,11 @@
 import { ClaimMdTransport } from "@chartwarden/x12-837-client";
 import { describe, expect, it } from "vitest";
-import { buildApplicationM23WorkerDeps } from "../../../bootstrap/m23-worker-runtime";
+import { buildApplicationM23WorkerDeps } from "../jobs/application-worker-runtime";
 import {
   invokeSyntheticClaimMdFakeUpload,
   syntheticArtifactDigest,
-  syntheticFakeTransportRuntimeAllowed,
   syntheticClaimMdTestRuntimeAllowed,
+  syntheticFakeTransportRuntimeAllowed,
 } from "./synthetic-claim-transport";
 
 const ids = {
@@ -78,13 +78,22 @@ describe("M23 durable synthetic transport boundary", () => {
     const ordinary = buildApplicationM23WorkerDeps({ env: runtime("worker"), ...base });
 
     expect(ordinary.syntheticClaimMdTestTransport).toBeUndefined();
-    expect(() => buildApplicationM23WorkerDeps({
-      env: { ...enabled, NODE_ENV: "production" }, ...base,
-    })).toThrow("isolated Claim.MD test transport runtime configuration is refused");
-    expect(() => buildApplicationM23WorkerDeps({
-      env: { ...enabled, CLAIMMD_ACCOUNT_KEY: "production-key", SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY: undefined },
-      ...base,
-    })).toThrow("isolated Claim.MD test transport runtime configuration is refused");
+    expect(() =>
+      buildApplicationM23WorkerDeps({
+        env: { ...enabled, NODE_ENV: "production" },
+        ...base,
+      }),
+    ).toThrow("isolated Claim.MD test transport runtime configuration is refused");
+    expect(() =>
+      buildApplicationM23WorkerDeps({
+        env: {
+          ...enabled,
+          CLAIMMD_ACCOUNT_KEY: "production-key",
+          SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY: undefined,
+        },
+        ...base,
+      }),
+    ).toThrow("isolated Claim.MD test transport runtime configuration is refused");
   });
 
   it("requires distinct fixture credential and route approval references for genuine test transport", () => {
@@ -95,11 +104,30 @@ describe("M23 durable synthetic transport boundary", () => {
       SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: "fixture:02001-local",
     };
     expect(syntheticClaimMdTestRuntimeAllowed(fixture, "worker")).toBe(true);
-    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_ACCOUNT_KEY: "prod" }, "worker")).toBe(false);
-    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_API_KEY: "prod" }, "worker")).toBe(false);
-    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_ACCOUNT_USAGE: "production" }, "worker")).toBe(false);
-    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: undefined }, "worker")).toBe(false);
-    expect(syntheticClaimMdTestRuntimeAllowed({ ...fixture, DATABASE_URL: "postgres://chartwarden_app:x@postgres:5432/chartwarden" }, "worker")).toBe(false);
+    expect(
+      syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_ACCOUNT_KEY: "prod" }, "worker"),
+    ).toBe(false);
+    expect(
+      syntheticClaimMdTestRuntimeAllowed({ ...fixture, CLAIMMD_API_KEY: "prod" }, "worker"),
+    ).toBe(false);
+    expect(
+      syntheticClaimMdTestRuntimeAllowed(
+        { ...fixture, CLAIMMD_ACCOUNT_USAGE: "production" },
+        "worker",
+      ),
+    ).toBe(false);
+    expect(
+      syntheticClaimMdTestRuntimeAllowed(
+        { ...fixture, SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF: undefined },
+        "worker",
+      ),
+    ).toBe(false);
+    expect(
+      syntheticClaimMdTestRuntimeAllowed(
+        { ...fixture, DATABASE_URL: "postgres://chartwarden_app:x@postgres:5432/chartwarden" },
+        "worker",
+      ),
+    ).toBe(false);
   });
   it("allows only the explicitly configured private API and worker runtimes", () => {
     expect(syntheticFakeTransportRuntimeAllowed(runtime("api"), "api")).toBe(true);

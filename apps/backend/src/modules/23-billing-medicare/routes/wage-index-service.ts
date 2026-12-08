@@ -9,6 +9,7 @@
 // append-only: a correction SUPERSEDES the old row (kept as history); already-assembled claims are unaffected because assembly
 // snapshots the applied factor onto `per_diem_rate_calculation`.
 import { randomUUID } from "node:crypto";
+import type { ResolvedWageIndex } from "@chartwarden/billing";
 import {
   SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
   SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
@@ -20,7 +21,6 @@ import {
   resolveWageIndex,
   validateWageIndexEntry,
 } from "@chartwarden/billing";
-import type { ResolvedWageIndex } from "@chartwarden/billing";
 import type * as schema from "@chartwarden/db/schema";
 import { isUniqueViolation } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";

@@ -31,7 +31,9 @@ describe("runtime Docker build context", () => {
       "**/CREDENTIALS.local.md",
     ]) {
       expect(rootIgnore, `root .dockerignore must exclude ${pattern}`).toContain(pattern);
-      expect(workerIgnore, `docling-worker .dockerignore must exclude ${pattern}`).toContain(pattern);
+      expect(workerIgnore, `docling-worker .dockerignore must exclude ${pattern}`).toContain(
+        pattern,
+      );
     }
     expect(rootIgnore).toContain("!.env.example");
   });

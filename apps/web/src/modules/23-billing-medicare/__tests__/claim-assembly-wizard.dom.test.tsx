@@ -1,12 +1,13 @@
 // The Medicare claim assembly screen (one compact form): it sends exactly the existing assemble body, opens the new
 // claim in the existing editor by id, surfaces a server refusal inline without leaving, and never assembles from an
 // incomplete or backwards request. The lookup fields are stubbed as plain inputs (they have their own tests).
+
+import type { ApiClient } from "@chartwarden/ui";
 import {
+  ApiClientProvider,
   __resetClaimsBillingForTest,
   noteClaimsBillingRefusal,
 } from "@chartwarden/ui";
-import type { ApiClient } from "@chartwarden/ui";
-import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";

@@ -88,7 +88,7 @@ describe("operator-enabled synthetic billing test access", () => {
     ).toThrow();
     expect(
       syntheticBillingTestIdentityMatches(
-        { ...VALID_ENV, SYNTHETIC_BILLING_TEST_ORG_ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+        { organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", userId: USER },
         validIdentity,
       ),
     ).toBe(false);

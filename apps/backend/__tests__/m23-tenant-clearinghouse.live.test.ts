@@ -75,8 +75,7 @@ import {
   buildDrizzleM23WriteService,
 } from "../src/modules/23-billing-medicare/index";
 import { __resetClearinghouseAlertMemoryForTest } from "../src/modules/23-billing-medicare/jobs/clearinghouse-unbound-hold";
-import { holdBeforeRun } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
-import { runBaaExpiryWatch } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
+import { holdBeforeRun, runBaaExpiryWatch } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import {
   buildDrizzleOrgMacCredentialReader,
   buildMacFeedConfiguredReader,

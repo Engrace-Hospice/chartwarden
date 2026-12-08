@@ -15,6 +15,7 @@ import {
 } from "@chartwarden/billing";
 import type { DbClient } from "@chartwarden/db";
 import * as schema from "@chartwarden/db/schema";
+import { TenantAccountRepository } from "@chartwarden/saas-tenant-platform";
 // apps/backend/src/modules/23-billing-medicare/jobs/m23-jobs.ts — M23 LIVE BullMQ wiring for the §4.8 jobs.
 //
 // The thin, infra-touching adapter that turns the @chartwarden/billing PURE domain (the claim/noe/notr lifecycle
@@ -35,10 +36,10 @@ import * as schema from "@chartwarden/db/schema";
 //     SAME transaction as the mutation (the composition root binds the catalog-validating tx publisher with
 //     `bindCallerModule("m23")`).
 //
-// IMPORT BOUNDARY (the M23 kernel lesson — differs from M27): M23 `dependsOn = [6,8,22,38,40]` does NOT include
-// M1, so this module may NOT import the `@chartwarden/db` ROOT barrel. The Drizzle handle is the package-kernel
-// `repositories.BillingDb`; the one row/insert TYPE it needs is DERIVED from the repo's own method param
-// (`NewClaimAck`) so the module takes no `@chartwarden/db/schema` leaf import at all.
+// IMPORT BOUNDARY (the M23 kernel lesson — differs from M27): M23 declares M1 and M34 dependencies for narrow
+// owner readers/repositories. The claim kernel still supplies `repositories.BillingDb`; M23 does not read
+// M1/M34-owned tables directly, and the one row/insert TYPE it needs is derived from the repo's own method
+// param (`NewClaimAck`).
 //
 // M23 carries NO PHI and NEVER the MBI digit (D13 / §3.6 / §8.7) — every payload is IDs + aggregate billing
 // facts only. The MBI is unlocked + zeroed entirely inside the bound HETS seam, never crossing into this file.
@@ -50,8 +51,8 @@ import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import {
   CH,
   CLEARINGHOUSE_VENDOR_ENV,
-  type HospiceHistory,
   type ClearinghouseTransport,
+  type HospiceHistory,
   type StediClaimJson,
   assertNoMbi,
   parseClearinghouseVendor,
@@ -63,11 +64,12 @@ import {
   type HoldableJob,
   holdUnlessClaimsBillingEntitled,
 } from "../../../bootstrap/claims-billing-gate";
+import { readProviderIdentityOnTx } from "../../../bootstrap/provider-entity-resolver";
 import { isPlatformClaimMdAccount, shouldRunLegacyClaimMdAckPoll } from "../claimmd-capture/config";
 import { claimMdEvidenceAccountMatches, claimMdEvidenceFor } from "../claimmd-evidence/store";
 import type { WorkerAlertPort } from "../services/alert-ports";
-import { type Claim837iSubmitDeps, renderClaimForTransport } from "../services/claim-837i-submit";
 import { buildClaim837iPersistencePort, loadAndRender837i } from "../services/claim-837i-loader";
+import { type Claim837iSubmitDeps, renderClaimForTransport } from "../services/claim-837i-submit";
 import { reviewedClaimSourceIsStale } from "../services/claim-preview-integrity";
 import type { DdeWatchdogPort } from "../services/dde-watchdog";
 import type { MedicareNoticeDispatchStateMachine } from "../services/medicare-notice-dispatch";
@@ -79,8 +81,8 @@ import {
   invokeSyntheticClaimMdFakeUpload,
   syntheticArtifactDigest,
   syntheticClaimMdTestArtifactMatches,
-  syntheticFakeTransportRuntimeAllowed,
   syntheticClaimMdTestRuntimeAllowed,
+  syntheticFakeTransportRuntimeAllowed,
 } from "../services/synthetic-claim-transport";
 import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "../tenant-clearinghouse/baa";
 import type { BaaEnding } from "../tenant-clearinghouse/baa-expiry-notice";
@@ -1586,8 +1588,10 @@ export async function runSyntheticClaimSubmit(
 ): Promise<void> {
   if (
     !job.syntheticAuthorizationId ||
-    !(syntheticFakeTransportRuntimeAllowed(env, "worker") ||
-      syntheticClaimMdTestRuntimeAllowed(env, "worker")) ||
+    !(
+      syntheticFakeTransportRuntimeAllowed(env, "worker") ||
+      syntheticClaimMdTestRuntimeAllowed(env, "worker")
+    ) ||
     job.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
     (!deps.syntheticClaimRenderer && !deps.syntheticClaim837i)
   ) {
@@ -1614,16 +1618,13 @@ export async function runSyntheticClaimSubmit(
       .select({
         slug: schema.organizations.slug,
         status: schema.organizations.status,
-        tenantStatus: schema.tenantAccount.status,
-        activatedAt: schema.tenantAccount.activatedAt,
       })
       .from(schema.organizations)
-      .innerJoin(
-        schema.tenantAccount,
-        eq(schema.tenantAccount.organizationId, schema.organizations.id),
-      )
       .where(eq(schema.organizations.id, job.organizationId))
       .limit(1);
+    const tenantAccount = await new TenantAccountRepository(
+      tx as unknown as DbClient,
+    ).findByOrganizationId(job.organizationId);
     const [member] = auth
       ? await tx
           .select({
@@ -1650,8 +1651,8 @@ export async function runSyntheticClaimSubmit(
       !member ||
       identity.slug !== "claimmd-test-hospice" ||
       identity.status !== "created" ||
-      identity.tenantStatus !== "onboarding" ||
-      identity.activatedAt !== null ||
+      tenantAccount?.status !== "onboarding" ||
+      tenantAccount.activatedAt !== null ||
       member.status !== "active" ||
       member.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||
       member.userStatus !== "active" ||
@@ -1700,7 +1701,11 @@ export async function runSyntheticClaimSubmit(
       );
     }
     if (auth.transportMode === "claimmd_test" && auth.testUploadRecordedAt !== null) return null;
-    if (auth.simulatedOutcome !== null && auth.simulatedResponseId !== null && auth.completedAt !== null) {
+    if (
+      auth.simulatedOutcome !== null &&
+      auth.simulatedResponseId !== null &&
+      auth.completedAt !== null
+    ) {
       return null;
     }
     if (auth.completedAt !== null) {
@@ -1763,9 +1768,10 @@ export async function runSyntheticClaimSubmit(
         },
       );
       if (!loaded.ok) {
-        const fields = loaded.kind === "gaps"
-          ? loaded.gaps.map((g) => `${g.field}:${g.reason}`).join(",")
-          : "claim_not_found";
+        const fields =
+          loaded.kind === "gaps"
+            ? loaded.gaps.map((g) => `${g.field}:${g.reason}`).join(",")
+            : "claim_not_found";
         throw new Error(`synthetic institutional 837I has unresolved gaps: ${fields}`);
       }
       return loaded.rendered.reveal().x12;
@@ -1781,8 +1787,8 @@ export async function runSyntheticClaimSubmit(
     !x12.startsWith("ISA*") ||
     !x12.includes("ST*837*") ||
     !x12.includes("SE*") ||
-    !x12.includes("IEA*")
-    || (request.transportMode === "claimmd_test" &&
+    !x12.includes("IEA*") ||
+    (request.transportMode === "claimmd_test" &&
       !syntheticClaimMdTestArtifactMatches(x12, request.claimControlNumber))
   ) {
     await withOrgContext(deps.db, ctx, async (tx) => {
@@ -1808,43 +1814,56 @@ export async function runSyntheticClaimSubmit(
       .for("update")
       .limit(1);
     const [claim] = await tx
-      .select({ version: schema.claim.version, serviceFrom: schema.claim.serviceFrom, serviceTo: schema.claim.serviceTo })
+      .select({
+        version: schema.claim.version,
+        serviceFrom: schema.claim.serviceFrom,
+        serviceTo: schema.claim.serviceTo,
+      })
       .from(schema.claim)
       .where(eq(schema.claim.id, job.claimId))
       .limit(1);
     let testConfigurationMatches = true;
     if (auth?.transportMode === "claimmd_test" && claim) {
-      const [profile] = await tx.select({ id: schema.billingEdiProfile.id })
+      const [profile] = await tx
+        .select({ id: schema.billingEdiProfile.id })
         .from(schema.billingEdiProfile)
-        .where(and(
-          eq(schema.billingEdiProfile.organizationId, job.organizationId),
-          eq(schema.billingEdiProfile.providerEntityId, auth.providerEntityId),
-          eq(schema.billingEdiProfile.routeKey, "claimmd"),
-          eq(schema.billingEdiProfile.submitterId, "34652"),
-          eq(schema.billingEdiProfile.receiverId, "CLAIMMD"),
-          eq(schema.billingEdiProfile.receiverApplicationCode, "CLAIMMD"),
-        )).limit(1);
-      const [route] = await tx.select({ id: schema.claimmdMedicarePayerRoute.id })
+        .where(
+          and(
+            eq(schema.billingEdiProfile.organizationId, job.organizationId),
+            eq(schema.billingEdiProfile.providerEntityId, auth.providerEntityId),
+            eq(schema.billingEdiProfile.routeKey, "claimmd"),
+            eq(schema.billingEdiProfile.submitterId, "34652"),
+            eq(schema.billingEdiProfile.receiverId, "CLAIMMD"),
+            eq(schema.billingEdiProfile.receiverApplicationCode, "CLAIMMD"),
+          ),
+        )
+        .limit(1);
+      const [route] = await tx
+        .select({ id: schema.claimmdMedicarePayerRoute.id })
         .from(schema.claimmdMedicarePayerRoute)
-        .where(and(
-          eq(schema.claimmdMedicarePayerRoute.organizationId, job.organizationId),
-          eq(schema.claimmdMedicarePayerRoute.providerEntityId, auth.providerEntityId),
-          eq(schema.claimmdMedicarePayerRoute.accountReference, auth.accountReference),
-          eq(schema.claimmdMedicarePayerRoute.usage, "test"),
-          eq(schema.claimmdMedicarePayerRoute.externalPayerId, auth.payerRoute),
-          eq(schema.claimmdMedicarePayerRoute.id, auth.payerRouteId as string),
-          eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
-          eq(schema.claimmdMedicarePayerRoute.status, "inactive"),
-          lte(schema.claimmdMedicarePayerRoute.effectiveFrom, claim.serviceFrom),
-          or(isNull(schema.claimmdMedicarePayerRoute.effectiveTo),
-            gte(schema.claimmdMedicarePayerRoute.effectiveTo, claim.serviceTo)),
-        )).limit(1);
-      const [provider] = await tx.select({ npi: schema.providerEntities.npi })
-        .from(schema.providerEntities)
-        .where(and(
-          eq(schema.providerEntities.id, auth.providerEntityId),
-          eq(schema.providerEntities.organizationId, job.organizationId),
-        )).limit(1);
+        .where(
+          and(
+            eq(schema.claimmdMedicarePayerRoute.organizationId, job.organizationId),
+            eq(schema.claimmdMedicarePayerRoute.providerEntityId, auth.providerEntityId),
+            eq(schema.claimmdMedicarePayerRoute.accountReference, auth.accountReference),
+            eq(schema.claimmdMedicarePayerRoute.usage, "test"),
+            eq(schema.claimmdMedicarePayerRoute.externalPayerId, auth.payerRoute),
+            eq(schema.claimmdMedicarePayerRoute.id, auth.payerRouteId as string),
+            eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
+            eq(schema.claimmdMedicarePayerRoute.status, "inactive"),
+            lte(schema.claimmdMedicarePayerRoute.effectiveFrom, claim.serviceFrom),
+            or(
+              isNull(schema.claimmdMedicarePayerRoute.effectiveTo),
+              gte(schema.claimmdMedicarePayerRoute.effectiveTo, claim.serviceTo),
+            ),
+          ),
+        )
+        .limit(1);
+      const provider = await readProviderIdentityOnTx(
+        tx as unknown as DbClient,
+        job.organizationId,
+        auth.providerEntityId,
+      );
       testConfigurationMatches = Boolean(profile && route && provider?.npi === "1111111112");
     }
     if (
@@ -1893,7 +1912,8 @@ export async function runSyntheticClaimSubmit(
         payload: { format: "x12", x12 },
       },
     );
-    if (!result.ok) throw new Error(`synthetic Claim.MD test adapter refused: ${result.degraded.code}`);
+    if (!result.ok)
+      throw new Error(`synthetic Claim.MD test adapter refused: ${result.degraded.code}`);
     if (result.data.replayed) throw new Error("synthetic Claim.MD test adapter replay was refused");
     simulatedResponseId = result.data.clearinghouseSubmissionId;
   } else {
@@ -1921,16 +1941,18 @@ export async function runSyntheticClaimSubmit(
     if (!finished) return;
     await tx
       .update(A)
-      .set(isGenuineTest
-        ? {
-            testUploadResponseId: simulatedResponseId,
-            testUploadRecordedAt: (deps.now ?? (() => new Date()))(),
-          }
-        : {
-            simulatedOutcome: "accepted",
-            simulatedResponseId,
-            completedAt: (deps.now ?? (() => new Date()))(),
-          })
+      .set(
+        isGenuineTest
+          ? {
+              testUploadResponseId: simulatedResponseId,
+              testUploadRecordedAt: (deps.now ?? (() => new Date()))(),
+            }
+          : {
+              simulatedOutcome: "accepted",
+              simulatedResponseId,
+              completedAt: (deps.now ?? (() => new Date()))(),
+            },
+      )
       .where(
         and(eq(A.id, job.syntheticAuthorizationId as string), eq(A.submissionId, job.submissionId)),
       );

@@ -1,8 +1,6 @@
 import type { SubmissionAttemptStore } from "@chartwarden/x12-837-client";
-import {
-  buildM23WorkerDeps,
-} from "../modules/23-billing-medicare/jobs/m23-jobs";
-import { buildSyntheticClaimMdTestTransport } from "../modules/23-billing-medicare/services/synthetic-claim-transport";
+import { buildSyntheticClaimMdTestTransport } from "../services/synthetic-claim-transport";
+import { buildM23WorkerDeps } from "./m23-jobs";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type BaseWorkerDeps = Parameters<typeof buildM23WorkerDeps>[0];

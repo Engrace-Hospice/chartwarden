@@ -112,6 +112,7 @@ describe("M8-T12 — encounter_record eraser (§3.6, D7/D8)", () => {
       signedSections: 0,
       amendments: 0,
       addendumCosignatureRequests: 0,
+      inHomeRespiteEvidence: 0,
     };
     const store = {
       assertDestructionRole: async () => void calls.push("role"),

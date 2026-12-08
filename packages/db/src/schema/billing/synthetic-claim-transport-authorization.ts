@@ -21,7 +21,10 @@ export const syntheticClaimTransportAuthorization = pgTable(
     accountReference: text("account_reference").notNull(),
     accountNumber: text("account_number").notNull(),
     accountUsage: text("account_usage").$type<"test">().notNull(),
-    transportMode: text("transport_mode").$type<"fake" | "claimmd_test">().notNull().default("fake"),
+    transportMode: text("transport_mode")
+      .$type<"fake" | "claimmd_test">()
+      .notNull()
+      .default("fake"),
     credentialReference: text("credential_reference"),
     routeApprovalReference: text("route_approval_reference"),
     payerRoute: text("payer_route").notNull(),

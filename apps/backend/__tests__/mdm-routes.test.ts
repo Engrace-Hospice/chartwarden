@@ -83,10 +83,7 @@ const PERMISSION_SEED = [
 ];
 
 function makeServer(
-  options: {
-    syntheticBillingTestAccess?: () => Promise<boolean>;
-    fixtureNpi?: string | null;
-  } = {},
+  options: { syntheticBillingTestAccess?: () => Promise<boolean>; fixtureNpi?: string | null } = {},
 ) {
   const { store, service } = createInMemoryMdmBackend({
     canonicals: [

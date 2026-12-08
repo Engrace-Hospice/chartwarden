@@ -245,7 +245,11 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)(
         syntheticClaimRenderer: render,
         syntheticClaimMdTestTransport: {
           credentialReference: "fixture:must-never-run-for-fake",
-          transport: { submitClaim: async () => { throw new Error("fake grant reached HTTP adapter"); } },
+          transport: {
+            submitClaim: async () => {
+              throw new Error("fake grant reached HTTP adapter");
+            },
+          },
         },
       };
       await expect(

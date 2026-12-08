@@ -4,14 +4,14 @@
 // W-FHIR-07 (forward-seam Claim route 404 BEFORE any reader), W-FHIR-12 (revocation cascade → sessions
 // revoked + in-flight exports cancelled). The package-level §7 cases (W-FHIR-03/04/05/06/08/09/10/11) are
 // already covered by `packages/fhir/__tests__/*`; these exercise the T08 store + routes.
-import Fastify from "fastify";
-import { describe, expect, expectTypeOf, it } from "vitest";
 
 import type {
   FhirClaimProjectionDto,
   FhirClaimProjectionReader,
   SeamContracts,
 } from "@chartwarden/types";
+import Fastify from "fastify";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { __resetSeamsForTest, registerSeam } from "../../../bootstrap/index";
 import { registerFhirR4Routes } from "../routes/fhir-r4.routes";
 import {

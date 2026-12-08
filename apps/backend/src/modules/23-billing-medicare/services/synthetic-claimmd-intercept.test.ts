@@ -4,10 +4,12 @@ import { ClaimMdTransport, InMemoryAttemptStore } from "@chartwarden/x12-837-cli
 import { describe, expect, it } from "vitest";
 import { syntheticClaimMdTestArtifactMatches } from "./synthetic-claim-transport";
 
-const fixturePath = fileURLToPath(new URL(
-  "../../../../../../packages/x12-837-client/src/clearinghouse/__fixtures__/stedi-claim.x12",
-  import.meta.url,
-));
+const fixturePath = fileURLToPath(
+  new URL(
+    "../../../../../../packages/x12-837-client/src/clearinghouse/__fixtures__/stedi-claim.x12",
+    import.meta.url,
+  ),
+);
 
 describe("isolated Claim.MD test adapter HTTP interception", () => {
   it("constructs one test-account upload without opening a network connection", async () => {
@@ -21,7 +23,9 @@ describe("isolated Claim.MD test adapter HTTP interception", () => {
       .replaceAll("WXHOSP0001", controlNumber)
       .replaceAll("\n", "");
     expect(syntheticClaimMdTestArtifactMatches(x12, controlNumber)).toBe(true);
-    expect(syntheticClaimMdTestArtifactMatches(x12.replace("999999999", "123456789"), controlNumber)).toBe(false);
+    expect(
+      syntheticClaimMdTestArtifactMatches(x12.replace("999999999", "123456789"), controlNumber),
+    ).toBe(false);
     const requests: { url: string; body: FormData | URLSearchParams }[] = [];
     const intercept: typeof fetch = async (input, init) => {
       const body = init?.body;
@@ -34,7 +38,11 @@ describe("isolated Claim.MD test adapter HTTP interception", () => {
       const file = body.get("File");
       expect(file).toBeInstanceOf(Blob);
       expect(await (file as Blob).text()).toBe(x12);
-      return Response.json({ claim: [{ pcn: controlNumber, bill_npi: "1111111112", status: "A", fileid: "F-INTERCEPTED" }] });
+      return Response.json({
+        claim: [
+          { pcn: controlNumber, bill_npi: "1111111112", status: "A", fileid: "F-INTERCEPTED" },
+        ],
+      });
     };
     const transport = new ClaimMdTransport({
       keys: { test: "synthetic-fixture-key" },

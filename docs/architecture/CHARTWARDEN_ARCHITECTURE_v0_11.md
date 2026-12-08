@@ -2528,8 +2528,8 @@ Strict dependency-ordered. Each module is “done with tests + UI + audit + RBAC
 |20|Field Safety                                                                 |17, 36                                                                                      |
 |21|Supplies, DME & Comfort Kits                                                 |11, 40                                                                                      |
 |22|Document Management                                                          |1, 5, 6                                                                                    |
-|23|Billing — Medicare                                                           |6, 8, 22, 38, 40                                                                            |
-|24|Billing — Medicaid                                                           |23, 40                                                                                      |
+|23|Billing — Medicare                                                           |1, 6, 8, 22, 34, 38, 40                                                                     |
+|24|Billing — Medicaid                                                           |6, 23, 40                                                                                    |
 |25|Remittance & Denials                                                         |23, 36                                                                                      |
 |26|Cap Management                                                               |23, 36                                                                                      |
 |27|Cost Report                                                                  |23, 26, 38                                                                                  |
