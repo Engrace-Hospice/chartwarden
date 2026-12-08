@@ -55,6 +55,7 @@ export {
 export * from "./physician-authority";
 export { registerElectionAddendumRoutes } from "./routes/election-addendum-routes";
 export { registerNomncRoutes } from "./routes/nomnc-routes";
+export * from "./seams/medicaid-election-history";
 export * from "./state-machines";
 
 /**

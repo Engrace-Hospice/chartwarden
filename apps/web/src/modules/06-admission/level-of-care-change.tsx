@@ -111,7 +111,7 @@ export function LevelOfCareChange(): JSX.Element {
 
   return (
     <EpisodeWorkspace patientId={admission.patientId} backTo={backTo} rail={rail}>
-      <div className="wx-hope-workspace">
+      <div className="wx-hope-workspace wx-loc-change-workspace">
         <main className="wx-hope-main">
           <WorkflowHead
             title="Change level of care"

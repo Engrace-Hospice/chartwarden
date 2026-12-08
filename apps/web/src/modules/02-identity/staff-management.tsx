@@ -53,7 +53,405 @@ const STAFF_PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 const CREATE_USER_STEP_UP_ACTION = "identity.create-user";
 const CREATE_USER_STEP_UP_ACTIONS = [CREATE_USER_STEP_UP_ACTION] as const;
 
+function isExactProviderRoleScope(scope: unknown, providerEntityId: string): boolean {
+  if (typeof scope !== "object" || scope === null || Array.isArray(scope)) return false;
+  const value = scope as Record<string, unknown>;
+  return (
+    Object.keys(value).every((key) => key === "providerEntityIds" || key === "locationIds") &&
+    value.locationIds === undefined &&
+    Array.isArray(value.providerEntityIds) &&
+    value.providerEntityIds.length === 1 &&
+    value.providerEntityIds[0] === providerEntityId
+  );
+}
+
 export function StaffManagement(): JSX.Element {
+  const session = useSession();
+  if (session?.organizationStage === "onboarding" && session.syntheticBillingPreparation) {
+    return <SyntheticClinicianSetup />;
+  }
+  return <StandardStaffManagement />;
+}
+
+function SyntheticClinicianSetup(): JSX.Element {
+  const client = useApiClient();
+  const session = useSession();
+  const toast = useToast();
+  const organizationId = session?.organizationId ?? "";
+  const permissions = session?.permissions ?? [];
+  const [roleCatalog, setRoleCatalog] = useState<RoleOption[]>([]);
+  const [rolesLoading, setRolesLoading] = useState(true);
+  const [roleError, setRoleError] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [syntheticClinicians, setSyntheticClinicians] = useState<Member[]>([]);
+  const [syntheticProviderId, setSyntheticProviderId] = useState("");
+  const [selectedClinicianId, setSelectedClinicianId] = useState("");
+  const [locSetupBusy, setLocSetupBusy] = useState(false);
+  const [locSetupMessage, setLocSetupMessage] = useState("");
+  const [carePlanSetupBusy, setCarePlanSetupBusy] = useState(false);
+  const [carePlanSetupMessage, setCarePlanSetupMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void client
+      .GET("/api/v1/roles")
+      .then(({ data, error }) => {
+        if (!active) return;
+        setRoleError(Boolean(error));
+        setRoleCatalog((data?.roles ?? []) as RoleOption[]);
+        setRolesLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setRoleError(true);
+        setRolesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  useEffect(() => {
+    if (!organizationId) return;
+    let active = true;
+    void Promise.all([
+      client.GET("/api/v1/orgs/{id}/members", {
+        params: { path: { id: organizationId }, query: {} },
+      }),
+      client.GET("/api/v1/provider-entities", { params: { query: { limit: 100 } } }),
+    ]).then(([members, providers]) => {
+      if (!active || members.error || providers.error) return;
+      setSyntheticClinicians(
+        ((members.data?.members ?? []) as Member[]).filter(
+          (member) =>
+            member.status === "active" &&
+            !member.isAdmin &&
+            member.email?.toLowerCase().endsWith("@claimmd-test.example.test"),
+        ),
+      );
+      const sample = providers.data?.items.find(
+        (provider) => provider.npi === "1111111112" && provider.status === "active",
+      );
+      setSyntheticProviderId(sample?.id ?? "");
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, organizationId]);
+
+  async function assignSyntheticLocRole(): Promise<void> {
+    if (!selectedClinicianId || !syntheticProviderId || locSetupBusy) return;
+    setLocSetupBusy(true);
+    setLocSetupMessage("");
+    try {
+      const fixedPermissions = ["patient.read", "admission.read", "loc.read", "loc.change"];
+      let role = roleCatalog.find((candidate) => candidate.key === "clinical_manager");
+      if (role) {
+        if (
+          role.category !== "clinical_leadership" ||
+          role.scopeLevel !== "provider_entity" ||
+          role.permissionKeys.length !== fixedPermissions.length ||
+          role.organizationId !== organizationId ||
+          !fixedPermissions.every((key) => role?.permissionKeys.includes(key))
+        ) {
+          setLocSetupMessage(
+            "The existing clinical manager role does not match the isolated test policy.",
+          );
+          return;
+        }
+      } else {
+        const created = await client.POST("/api/v1/roles", {
+          body: {
+            key: "clinical_manager",
+            name: "Synthetic Clinical Manager",
+            category: "clinical_leadership",
+            scopeLevel: "provider_entity",
+            permissionKeys: fixedPermissions,
+          },
+        });
+        if (created.error || !created.data) {
+          setLocSetupMessage("The bounded clinical manager role could not be created.");
+          return;
+        }
+        role = created.data as RoleOption;
+        setRoleCatalog((current) => [...current, role!]);
+      }
+      const currentGrants = await client.GET("/api/v1/memberships/{id}/roles", {
+        params: { path: { id: selectedClinicianId } },
+      });
+      if (currentGrants.error || !currentGrants.data) {
+        setLocSetupMessage(
+          "The clinician’s existing roles could not be verified; no change was made.",
+        );
+        return;
+      }
+      const existingGrant = currentGrants.data.roles.find((grant) => grant.roleId === role.roleId);
+      if (existingGrant) {
+        setLocSetupMessage(
+          isExactProviderRoleScope(existingGrant.scope, syntheticProviderId)
+            ? "The bounded clinical manager role is already assigned within Sample Practice."
+            : "A clinical manager role already exists with a different scope; no change was made.",
+        );
+        return;
+      }
+      const grant = await client.POST("/api/v1/memberships/{id}/roles", {
+        params: { path: { id: selectedClinicianId } },
+        body: {
+          roleId: role.roleId,
+          scope: { providerEntityIds: [syntheticProviderId] },
+        },
+      });
+      if (grant.error) {
+        const failure = grant.error as { error?: { message?: unknown } };
+        setLocSetupMessage(
+          typeof failure.error?.message === "string"
+            ? failure.error.message
+            : "The clinical role could not be assigned; check the normal role and scope rules.",
+        );
+      } else {
+        setLocSetupMessage(
+          "Clinical manager role assigned within Sample Practice. The clinician must sign in normally and use MFA.",
+        );
+      }
+    } finally {
+      setLocSetupBusy(false);
+    }
+  }
+
+  async function assignSyntheticCarePlanAuthorRole(): Promise<void> {
+    if (!selectedClinicianId || !syntheticProviderId || carePlanSetupBusy) return;
+    setCarePlanSetupBusy(true);
+    setCarePlanSetupMessage("");
+    try {
+      const fixedPermissions = [
+        "patient.read",
+        "care_plan.read",
+        "care_plan.read_summary",
+        "care_plan.author",
+        "terminology.read",
+      ];
+      const previousPermissions = fixedPermissions.filter((key) => key !== "terminology.read");
+      let role = roleCatalog.find((candidate) => candidate.key === "synthetic_care_plan_author");
+      if (role) {
+        const roleMatchesCurrentPolicy =
+          role.permissionKeys.length === fixedPermissions.length &&
+          fixedPermissions.every((key) => role?.permissionKeys.includes(key));
+        const roleMatchesPreviousPolicy =
+          role.permissionKeys.length === previousPermissions.length &&
+          previousPermissions.every((key) => role?.permissionKeys.includes(key));
+        if (
+          role.name !== "Synthetic Care Plan Author" ||
+          role.category !== "clinical_leadership" ||
+          role.scopeLevel !== "provider_entity" ||
+          role.organizationId !== organizationId ||
+          (!roleMatchesCurrentPolicy && !roleMatchesPreviousPolicy)
+        ) {
+          setCarePlanSetupMessage(
+            "The existing care-plan author role does not match the isolated test policy.",
+          );
+          return;
+        }
+        if (roleMatchesPreviousPolicy) {
+          const upgraded = await client.PATCH("/api/v1/roles/{id}", {
+            params: { path: { id: role.roleId } },
+            body: { permissionKeys: fixedPermissions },
+          });
+          if (upgraded.error || !upgraded.data) {
+            setCarePlanSetupMessage(
+              "The bounded care-plan role could not be updated for read-only code lookup.",
+            );
+            return;
+          }
+          role = upgraded.data as RoleOption;
+          setRoleCatalog((current) =>
+            current.map((candidate) => (candidate.roleId === role?.roleId ? role! : candidate)),
+          );
+        }
+      } else {
+        const created = await client.POST("/api/v1/roles", {
+          body: {
+            key: "synthetic_care_plan_author",
+            name: "Synthetic Care Plan Author",
+            category: "clinical_leadership",
+            scopeLevel: "provider_entity",
+            permissionKeys: fixedPermissions,
+          },
+        });
+        if (created.error || !created.data) {
+          setCarePlanSetupMessage("The bounded care-plan author role could not be created.");
+          return;
+        }
+        role = created.data as RoleOption;
+        setRoleCatalog((current) => [...current, role!]);
+      }
+
+      const currentGrants = await client.GET("/api/v1/memberships/{id}/roles", {
+        params: { path: { id: selectedClinicianId } },
+      });
+      if (currentGrants.error || !currentGrants.data) {
+        setCarePlanSetupMessage(
+          "The clinician’s existing roles could not be verified; no change was made.",
+        );
+        return;
+      }
+      const existingGrant = currentGrants.data.roles.find((grant) => grant.roleId === role.roleId);
+      if (existingGrant) {
+        setCarePlanSetupMessage(
+          isExactProviderRoleScope(existingGrant.scope, syntheticProviderId)
+            ? "The bounded care-plan author role is already assigned within Sample Practice."
+            : "A care-plan author role already exists with a different scope; no change was made.",
+        );
+        return;
+      }
+      const grant = await client.POST("/api/v1/memberships/{id}/roles", {
+        params: { path: { id: selectedClinicianId } },
+        body: {
+          roleId: role.roleId,
+          scope: { providerEntityIds: [syntheticProviderId] },
+        },
+      });
+      if (grant.error) {
+        const failure = grant.error as { error?: { message?: unknown } };
+        setCarePlanSetupMessage(
+          typeof failure.error?.message === "string"
+            ? failure.error.message
+            : "The care-plan author role could not be assigned; check the normal role and scope rules.",
+        );
+      } else {
+        setCarePlanSetupMessage(
+          "Care-plan author role assigned within Sample Practice. Jane must sign in normally and use MFA.",
+        );
+      }
+    } finally {
+      setCarePlanSetupBusy(false);
+    }
+  }
+
+  const canCreateUser = permissions.includes("user.create") && permissions.includes("role.assign");
+  const assignableMedicalDirector = roleCatalog.filter(
+    (role) =>
+      role.key === "medical_director" &&
+      role.enabled &&
+      role.permissionKeys.every((key) => permissions.includes(key)),
+  );
+
+  return (
+    <main style={{ maxWidth: "58rem", margin: "2rem auto", padding: "0 1.5rem" }}>
+      <header style={{ marginBottom: "1.25rem" }}>
+        <p style={{ color: "var(--color-primary)", fontWeight: 600, margin: 0 }}>
+          Isolated synthetic testing
+        </p>
+        <h1 style={{ margin: "0.35rem 0", fontSize: "1.875rem" }}>Clinical test user</h1>
+        <p style={{ color: "var(--color-on-surface-variant)", maxWidth: "48rem" }}>
+          This local-only setup creates one separate synthetic clinical account for signing test
+          documentation. It does not complete onboarding, verify agreements or enrollment, or enable
+          claim transmission. The billing administrator keeps a separate identity.
+        </p>
+      </header>
+      <section
+        aria-label="Synthetic clinician provisioning"
+        style={{
+          padding: "1.25rem",
+          border: "1px solid var(--color-outline-variant)",
+          borderRadius: "var(--radius-lg)",
+          background: "var(--color-surface-container)",
+        }}
+      >
+        <h2 style={{ marginTop: 0 }}>Medical Director account</h2>
+        <p style={{ color: "var(--color-on-surface-variant)" }}>
+          Use a reserved <code>@claimmd-test.example.test</code> address. The account receives only
+          the normal Medical Director role when your existing role-assignment ceiling permits it. No
+          invitation email is sent; ChartWarden shows a server-generated temporary password once.
+        </p>
+        {roleError ? (
+          <p role="alert">
+            Could not verify the available role assignments. Try again after refreshing.
+          </p>
+        ) : null}
+        {!canCreateUser ? (
+          <p role="alert">
+            This account lacks the normal user creation and role assignment permissions.
+          </p>
+        ) : null}
+        {!rolesLoading && !roleError && assignableMedicalDirector.length === 0 ? (
+          <p role="alert">
+            The Medical Director role is outside this account’s current assignment ceiling. No role
+            escalation is available through synthetic test setup.
+          </p>
+        ) : null}
+        <Button
+          tone="primary"
+          disabled={
+            !organizationId ||
+            !canCreateUser ||
+            rolesLoading ||
+            assignableMedicalDirector.length !== 1
+          }
+          onClick={() => setCreateOpen(true)}
+        >
+          Create synthetic clinician
+        </Button>
+      </section>
+      <section aria-label="Synthetic level of care clinician" style={{ marginTop: "1.25rem" }}>
+        <h2>Routine Home Care clinician</h2>
+        <p>
+          Assign the fixed, provider-scoped clinical manager role to a separate existing synthetic
+          clinician. The normal admission permission, MFA, tenant scope and audit still apply.
+        </p>
+        <select
+          aria-label="Synthetic clinician"
+          value={selectedClinicianId}
+          onChange={(event) => setSelectedClinicianId(event.target.value)}
+        >
+          <option value="">Select an existing synthetic clinician</option>
+          {syntheticClinicians.map((member) => (
+            <option key={member.membershipId} value={member.membershipId}>
+              {member.displayName ?? member.username}
+            </option>
+          ))}
+        </select>
+        <Button
+          tone="primary"
+          disabled={!selectedClinicianId || !syntheticProviderId || locSetupBusy}
+          onClick={() => void assignSyntheticLocRole()}
+        >
+          Assign bounded clinical role
+        </Button>
+        {!syntheticProviderId ? (
+          <p role="alert">The active Sample Practice test provider is unavailable.</p>
+        ) : null}
+        {locSetupMessage ? <output>{locSetupMessage}</output> : null}
+      </section>
+      <section aria-label="Synthetic care-plan author" style={{ marginTop: "1.25rem" }}>
+        <h2>Synthetic care-plan author</h2>
+        <p>
+          Assigns only the fixed provider-scoped care-plan reading, authoring, and read-only ICD
+          dictionary permissions to the configured synthetic clinician. This does not grant signing,
+          admission, billing, or transmission authority.
+        </p>
+        <Button
+          tone="primary"
+          disabled={!selectedClinicianId || !syntheticProviderId || carePlanSetupBusy}
+          onClick={() => void assignSyntheticCarePlanAuthorRole()}
+        >
+          Assign bounded care-plan author role
+        </Button>
+        {carePlanSetupMessage ? <output>{carePlanSetupMessage}</output> : null}
+      </section>
+      <CreateUserDialog
+        open={createOpen}
+        organizationId={organizationId}
+        roles={assignableMedicalDirector}
+        locations={[]}
+        syntheticOnly
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => toast.show("Synthetic clinical account created.", { tone: "success" })}
+      />
+    </main>
+  );
+}
+
+function StandardStaffManagement(): JSX.Element {
   const client = useApiClient();
   const toast = useToast();
   const session = useSession();

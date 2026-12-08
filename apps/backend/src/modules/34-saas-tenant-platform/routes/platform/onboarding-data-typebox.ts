@@ -429,6 +429,17 @@ export const OnboardingClearinghouseViewSchema = Type.Object({
           }),
         }),
       ),
+      previousLapse: Type.Optional(
+        Type.Object({
+          expiresOn: Type.String({
+            format: "date",
+            description:
+              "The previous recorded end date, which had passed before this same document was re-recorded.",
+          }),
+          reRecordedAt: Iso,
+          sameDocument: Type.Literal(true),
+        }),
+      ),
     }),
   ),
   activatedAt: Nullable(Iso),

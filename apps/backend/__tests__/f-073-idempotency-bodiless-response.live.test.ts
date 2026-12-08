@@ -141,7 +141,10 @@ describe.skipIf(!DB_URL)("F-073 bodiless idempotent responses — LIVE Postgres"
   it("a body-carrying response is unaffected — 201 still round-trips its JSON", async () => {
     const key = "f073-201";
     const claimId = (await store.putPending(ORG_A, key, "hash-201")) as string;
-    await store.complete(ORG_A, key, claimId, { status: "201", body: { id: "abc", created: true } });
+    await store.complete(ORG_A, key, claimId, {
+      status: "201",
+      body: { id: "abc", created: true },
+    });
     const record = await store.load(ORG_A, key);
     if (record?.state !== "complete") throw new Error("expected a complete record");
     expect(record.response.status).toBe("201");

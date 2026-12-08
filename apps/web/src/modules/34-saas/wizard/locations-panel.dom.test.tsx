@@ -22,7 +22,11 @@ import { wizardDraftKey } from "./wizard-drafts";
 
 const ENTITIES = "/api/v1/provider-entities";
 const LOCATIONS = "/api/v1/locations";
+const UPDATE_LOCATION = "/api/v1/locations/{id}";
 const view = wizardView([wizardStep("locations_seeded", 1, { owner: "org_admin" })]);
+const lockedView = wizardView([
+  wizardStep("locations_seeded", 1, { owner: "org_admin", locked: true, lockedBy: "organisation" }),
+]);
 const ENTITY = {
   id: "pe-1",
   legalName: "Cedar Ridge Hospice LLC",
@@ -63,13 +67,16 @@ function mount(
   session = ORG_ADMIN,
   at: Parameters<typeof renderAt>[0] = "/x",
   onChanged = vi.fn(async () => undefined),
+  panelView = view,
 ) {
   const rendered = renderAt(
     at,
     [
       {
         path: "/x",
-        element: <LocationsPanel {...panelProps(view, "locations_seeded", session, onChanged)} />,
+        element: (
+          <LocationsPanel {...panelProps(panelView, "locations_seeded", session, onChanged)} />
+        ),
       },
     ],
     client,
@@ -100,6 +107,55 @@ describe("LocationsPanel", () => {
     mount(stubClient(reads([ENTITY], [LOCATION])));
     expect(await screen.findByText("Main office")).toBeTruthy();
     expect(screen.getByText("At least one service location")).toBeTruthy();
+  });
+
+  it("offers local-only activation under an active provider even while M34 verification is locked", async () => {
+    const client = stubClient({
+      ...reads([ENTITY], [{ ...LOCATION, status: "created" }]),
+      PATCH: { [UPDATE_LOCATION]: () => ok({ ...LOCATION, status: "active" }) },
+    });
+    const onChanged = vi.fn(async () => undefined);
+    mount(client, { ...ORG_ADMIN, syntheticBillingPreparation: true }, "/x", onChanged, lockedView);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Activate synthetic test location" }),
+    );
+    await waitFor(() => expect(client.PATCH).toHaveBeenCalledTimes(1));
+    expect(client.PATCH.mock.calls[0]).toEqual([
+      UPDATE_LOCATION,
+      expect.objectContaining({
+        params: { path: { id: "loc-1" } },
+        body: { status: "active" },
+      }),
+    ]);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("does not offer location activation until its provider is active", async () => {
+    const client = stubClient({
+      ...reads([{ ...ENTITY, status: "created" }], [{ ...LOCATION, status: "created" }]),
+    });
+    mount(client, { ...ORG_ADMIN, syntheticBillingPreparation: true });
+    await screen.findByText("Main office");
+    expect(screen.queryByRole("button", { name: "Activate synthetic test location" })).toBeNull();
+  });
+
+  it("does not offer synthetic location activation after the organization leaves onboarding", async () => {
+    const activeOrgView = wizardView([wizardStep("locations_seeded", 1, { owner: "org_admin" })], {
+      tenantStatus: "active",
+    });
+    const client = stubClient({
+      ...reads([ENTITY], [{ ...LOCATION, status: "created" }]),
+    });
+    mount(
+      client,
+      { ...ORG_ADMIN, syntheticBillingPreparation: true },
+      "/x",
+      vi.fn(async () => undefined),
+      activeOrgView,
+    );
+    await screen.findByText("Main office");
+    expect(screen.queryByRole("button", { name: "Activate synthetic test location" })).toBeNull();
   });
 
   it("creates a location with an Idempotency-Key and reloads the lists and the wizard", async () => {

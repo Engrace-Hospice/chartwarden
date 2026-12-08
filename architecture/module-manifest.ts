@@ -510,6 +510,7 @@ export const MODULES: ModuleDef[] = [
       "notice_of_rights_acknowledgment",
       "compliance_window",
       "admission_evidence",
+      "medicaid_election_history_evidence",
       "election_addendum", // FY2027 — 42 CFR 418.24(c) election statement addendum (ADR-0015 D1 amendment)
       "nomnc_notice", // 10a — NOMNC delivery record per admission (ADR-0015 D5 amendment; record-keeping only)
       "expedited_review", // 10a — BFCC-QIO fast-track review facts (0..1 per notice)
@@ -566,6 +567,7 @@ export const MODULES: ModuleDef[] = [
       "encounter_amendment", // ADR-0114 VN-D30 — the sections an addendum amends and the author's resolution of each (PHI satellite)
       "addendum_cosignature_request", // ADR-0114 VN-D30 — the cosignature request an amending addendum opens (sibling of cosignature_request)
       "visit_note_draft_policy", // ADR-0114 — per-tenant draft switch, default off (org-level, no patient)
+      "encounter_in_home_respite_evidence", // M24-1075 L8A.2C4 — signed-encounter-derived clinical service evidence; no billing facts
     ],
   },
   {
@@ -958,7 +960,7 @@ export const MODULES: ModuleDef[] = [
     // +M1: the cap-projection adapter imports getSeam from apps/backend/src/bootstrap (the M1 SeamRegistry)
     // to resolve M26's CapProjectionProvider for the §11.A cap rules — a real compile edge (the M27 [1,…]
     // precedent). The §4.4 seam/outbox consumers otherwise stay no-edge per ADR-0005.
-    dependsOn: [1, 6, 8, 22, 38, 40],
+    dependsOn: [1, 6, 8, 22, 34, 38, 40],
     ownedTables: [
       "billing_edi_profile",
       "claimmd_webhook_event",
@@ -973,6 +975,7 @@ export const MODULES: ModuleDef[] = [
       "claim_line",
       "claim_state_history",
       "claim_submission",
+      "synthetic_claim_transport_authorization",
       "clearinghouse_ack_cursor",
       "claimmd_response_stream",
       "claimmd_response_batch",
@@ -1039,7 +1042,7 @@ export const MODULES: ModuleDef[] = [
       "apps/backend/src/modules/24-billing-medicaid",
       "apps/web/src/modules/24-billing-medicaid",
     ],
-    dependsOn: [1, 23, 40],
+    dependsOn: [1, 6, 23, 40],
     ownedTables: [
       "medicaid_claim",
       "medicaid_claim_line",

@@ -131,6 +131,10 @@ export {
   patientBelongsToOrganizationOver,
 } from "./jobs/support-session-ports";
 export {
+  type TenantAccountIdentityFacts,
+  readTenantAccountIdentityFactsOnTx,
+} from "./onboarding/tenant-account-identity-reader";
+export {
   buildM34ProvisionQueue,
   buildM34ProvisionStartedConsumer,
 } from "./outbox-consumers/provision-started";

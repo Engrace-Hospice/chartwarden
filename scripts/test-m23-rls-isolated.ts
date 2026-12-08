@@ -342,7 +342,10 @@ async function main() {
     // Node entry point and isolated environment as the destructive `run` below.
     const collection = await runM23Child(
       "node",
-      [VITEST_ENTRY, "list", TEST_FILE, `--json=${collectionReportPath}`],
+      // Vitest 5 defaults `list` to static parsing. That cannot evaluate the target module's
+      // `describe.skipIf(ISOLATED_RUN)` guard or write its safe environment diagnostic. Dynamic
+      // collection imports the module but still does not run hooks or tests.
+      [VITEST_ENTRY, "list", TEST_FILE, "--no-staticParse", `--json=${collectionReportPath}`],
       {
         cwd: ROOT,
         env: {

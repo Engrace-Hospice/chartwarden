@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2165,
-    "enriched": 2165,
+    "routes": 2169,
+    "enriched": 2169,
     "deficit": 0,
-    "mutating": 1242,
+    "mutating": 1244,
     "mutatingNoBody": 1,
-    "gets": 869,
+    "gets": 871,
     "getsNoResponse": 10
   },
   "modules": [
@@ -71,12 +71,12 @@
     },
     {
       "module": "08-encounters",
-      "routes": 67,
-      "enriched": 67,
+      "routes": 70,
+      "enriched": 70,
       "deficit": 0,
-      "mutating": 37,
+      "mutating": 39,
       "mutatingNoBody": 0,
-      "gets": 29,
+      "gets": 30,
       "getsNoResponse": 0
     },
     {
@@ -221,12 +221,12 @@
     },
     {
       "module": "23-billing-medicare",
-      "routes": 127,
-      "enriched": 127,
+      "routes": 128,
+      "enriched": 128,
       "deficit": 0,
       "mutating": 69,
       "mutatingNoBody": 0,
-      "gets": 56,
+      "gets": 57,
       "getsNoResponse": 0
     },
     {

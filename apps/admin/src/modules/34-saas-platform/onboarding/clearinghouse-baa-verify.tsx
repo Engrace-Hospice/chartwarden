@@ -107,7 +107,15 @@ export function VerifyBaa({
         title="Verify the vendor BAA"
         description={
           <>
-            <p>Confirm you have seen the signed agreement this record points to.</p>
+            <span>Confirm you have seen the signed agreement this record points to.</span>
+            {baa?.previousLapse ? (
+              <span aria-live="polite" style={{ display: "block", marginTop: "0.5rem" }}>
+                This same document reference was previously recorded with an end date of{" "}
+                {baa.previousLapse.expiresOn}. That date had passed before it was recorded again on{" "}
+                {new Date(baa.previousLapse.reRecordedAt).toLocaleString()}. Check the current
+                agreement evidence and scope before verifying.
+              </span>
+            ) : null}
             {needsRevocationAcknowledgement ? (
               <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
                 <input

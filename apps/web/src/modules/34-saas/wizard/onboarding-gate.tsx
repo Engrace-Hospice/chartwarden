@@ -11,6 +11,8 @@ import {
   ONBOARDING_HOME,
   isOnboardingScreen,
   isOnboardingSession,
+  isSyntheticBillingPreparationScreen,
+  isSyntheticClinicalPreparationScreen,
 } from "../../../shell/onboarding-stage";
 import { useSession } from "../../../shell/session";
 
@@ -22,10 +24,17 @@ export function OnboardingScreenGate({
   path: string;
   children: ReactNode;
 }): JSX.Element {
-  const confined = isOnboardingSession(useSession());
+  const session = useSession();
+  const confined = isOnboardingSession(session);
   if (!confined) return <>{children}</>;
   if (path === "/") return <Navigate to={ONBOARDING_HOME} replace />;
   if (isOnboardingScreen(path)) return <>{children}</>;
+  if (session?.syntheticBillingPreparation && isSyntheticBillingPreparationScreen(path)) {
+    return <>{children}</>;
+  }
+  if (session?.syntheticClinicalPreparation && isSyntheticClinicalPreparationScreen(path)) {
+    return <>{children}</>;
+  }
   return (
     <EmptyState
       title="Available after go-live"

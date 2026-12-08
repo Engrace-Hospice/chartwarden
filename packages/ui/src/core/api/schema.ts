@@ -6412,6 +6412,23 @@ export interface paths {
         patch: operations["patchApiV1BillingClaimsById"];
         trace?: never;
     };
+    "/api/v1/billing/claims/{id}/837i/synthetic-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a local synthetic institutional 837I preview for an isolated billing-preparation claim; this route never queues or transmits a claim */
+        get: operations["getApiV1BillingClaimsById837iSyntheticpreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/claims/{id}/acknowledgments": {
         parameters: {
             query?: never;
@@ -12245,6 +12262,41 @@ export interface paths {
         get: operations["getApiV1EncountersByEncounterIdIdgactionitems"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/encounters/{encounterId}/in-home-respite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read delivered in-home respite evidence derived from a signed encounter; this is clinical evidence only and does not establish pricing or institutional billing qualification */
+        get: operations["getApiV1EncountersByEncounterIdInhomerespite"];
+        put?: never;
+        /** Record delivered in-home respite evidence from a signed encounter after an authorized clinician attests to the documented service; no reimbursement or billing code is inferred */
+        post: operations["postApiV1EncountersByEncounterIdInhomerespite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/encounters/{encounterId}/in-home-respite/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct an in-home respite service observation from its signed source encounter using an expected evidence version; the prior observation remains auditable */
+        post: operations["postApiV1EncountersByEncounterIdInhomerespiteCorrections"];
         delete?: never;
         options?: never;
         head?: never;
@@ -46074,6 +46126,8 @@ export interface operations {
                         isAdmin: boolean;
                         permissions: string[];
                         organizationStage: "onboarding" | "live";
+                        syntheticBillingPreparation: boolean;
+                        syntheticClinicalPreparation: boolean;
                     };
                 };
             };
@@ -51772,6 +51826,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BillingClaimsById837iSyntheticpreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/edi-x12": string;
+                };
             };
             "4XX": components["responses"]["Error"];
             "5XX": components["responses"]["Error"];
@@ -69642,6 +69720,152 @@ export interface operations {
             "5XX": components["responses"]["Error"];
         };
     };
+    getApiV1EncountersByEncounterIdInhomerespite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        serviceId: string;
+                        version: number;
+                        /** Format: uuid */
+                        sourceEncounterId: string;
+                        sourceEncounterVersion: number;
+                        /** Format: date */
+                        serviceDate: string;
+                        /** Format: date-time */
+                        serviceStartedAt: string;
+                        /** Format: date-time */
+                        serviceEndedAt: string;
+                        observedDurationSeconds: number;
+                        timeSource: "evv" | "clinician";
+                        supersedesId: string | null;
+                        /** Format: uuid */
+                        recordedByMembershipId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                    }[];
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1EncountersByEncounterIdInhomerespite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        serviceId: string;
+                        version: number;
+                        /** Format: uuid */
+                        sourceEncounterId: string;
+                        sourceEncounterVersion: number;
+                        /** Format: date */
+                        serviceDate: string;
+                        /** Format: date-time */
+                        serviceStartedAt: string;
+                        /** Format: date-time */
+                        serviceEndedAt: string;
+                        observedDurationSeconds: number;
+                        timeSource: "evv" | "clinician";
+                        supersedesId: string | null;
+                        /** Format: uuid */
+                        recordedByMembershipId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1EncountersByEncounterIdInhomerespiteCorrections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    serviceId: string;
+                    expectedVersion: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        serviceId: string;
+                        version: number;
+                        /** Format: uuid */
+                        sourceEncounterId: string;
+                        sourceEncounterVersion: number;
+                        /** Format: date */
+                        serviceDate: string;
+                        /** Format: date-time */
+                        serviceStartedAt: string;
+                        /** Format: date-time */
+                        serviceEndedAt: string;
+                        observedDurationSeconds: number;
+                        timeSource: "evv" | "clinician";
+                        supersedesId: string | null;
+                        /** Format: uuid */
+                        recordedByMembershipId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
     postApiV1EncountersByEncounterIdLateentryoverride: {
         parameters: {
             query?: never;
@@ -81165,6 +81389,22 @@ export interface operations {
                     identifierType: "npi" | "ccn" | "x12_payer_id" | "ncpdp";
                     identifierValue: string;
                     displayName?: string;
+                    proposed?: {
+                        /** @constant */
+                        entityKind: "physician";
+                        firstName: string;
+                        lastName: string;
+                        credentials?: string;
+                        isNp?: boolean;
+                        specialtyTaxonomy?: string;
+                        licenseStates?: string[];
+                    } | {
+                        /** @constant */
+                        entityKind: "payer";
+                        displayName: string;
+                        payerKind: "medicare" | "medicaid" | "medicare_advantage" | "commercial" | "other";
+                        stateCode?: string;
+                    };
                 };
             };
         };
@@ -83270,6 +83510,20 @@ export interface operations {
                                 baseReimbursementCents: number | null;
                                 reimbursementEstimateCents: number | null;
                                 actualBilledChargeCents: number | null;
+                                electionDayRange?: {
+                                    /** @constant */
+                                    basis: "current_signed_election_calendar_days_v1";
+                                    dayFrom: number;
+                                    dayTo: number;
+                                    rateBucketFrom: number;
+                                    rateBucketTo: number | null;
+                                };
+                                ircEpisodeDayRange?: {
+                                    /** Format: date */
+                                    episodeStartDate: string;
+                                    dayFrom: number;
+                                    dayTo: number;
+                                };
                                 reasonCodes: string[];
                             }[];
                             reimbursementEstimateTotalCents: number | null;
@@ -84943,7 +85197,7 @@ export interface operations {
         };
         responses: {
             /** @description OK */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -104891,6 +105145,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -104988,6 +105253,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105083,6 +105359,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105174,6 +105461,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105263,6 +105561,17 @@ export interface operations {
                                     at: string;
                                     /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                     sameDocument: boolean;
+                                };
+                                previousLapse?: {
+                                    /**
+                                     * Format: date
+                                     * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                     */
+                                    expiresOn: string;
+                                    /** Format: date-time */
+                                    reRecordedAt: string;
+                                    /** @constant */
+                                    sameDocument: true;
                                 };
                             } | null;
                             activatedAt: string | null;
@@ -105356,6 +105665,17 @@ export interface operations {
                                     at: string;
                                     /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                     sameDocument: boolean;
+                                };
+                                previousLapse?: {
+                                    /**
+                                     * Format: date
+                                     * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                     */
+                                    expiresOn: string;
+                                    /** Format: date-time */
+                                    reRecordedAt: string;
+                                    /** @constant */
+                                    sameDocument: true;
                                 };
                             } | null;
                             activatedAt: string | null;

@@ -1703,6 +1703,11 @@ import {
   VoidResponseSchema as M8VoidResponseSchema,
 } from "../../apps/backend/src/modules/08-encounters/routes/encounters-typebox";
 import {
+  InHomeRespiteCorrectionBodySchema as M8InHomeRespiteCorrectionBodySchema,
+  InHomeRespiteEvidenceListSchema as M8InHomeRespiteEvidenceListSchema,
+  InHomeRespiteEvidenceViewSchema as M8InHomeRespiteEvidenceViewSchema,
+} from "../../apps/backend/src/modules/08-encounters/routes/in-home-respite-routes";
+import {
   AcknowledgeChangeSchema as M9AcknowledgeChangeSchema,
   AssessmentDetailResponseSchema as M9AssessmentDetailResponseSchema,
   AssessmentListQuerySchema as M9AssessmentListQuerySchema,
@@ -3317,6 +3322,8 @@ export interface RouteEnrichment {
   query?: TSchema;
   /** Typed 2xx response body schema, when known. */
   response?: TSchema;
+  /** Actual success response media type; defaults to application/json. */
+  responseContentType?: string;
   /**
    * Request headers the route's pre-handlers require or read (e.g. `Idempotency-Key`,
    * `If-Match`) — each becomes an `in: header` OpenAPI parameter. Reused literally by
@@ -5144,6 +5151,25 @@ Object.assign(ROUTE_ENRICHMENTS, {
     headers: { "Idempotency-Key": { required: true } },
     body: M25MedicaidEraNoteSchema,
     response: M25MedicaidEraDispositionResultSchema,
+  },
+});
+
+Object.assign(ROUTE_ENRICHMENTS, {
+  "GET /api/v1/encounters/:encounterId/in-home-respite": {
+    summary:
+      "Read delivered in-home respite evidence derived from a signed encounter; this is clinical evidence only and does not establish pricing or institutional billing qualification",
+    response: M8InHomeRespiteEvidenceListSchema,
+  },
+  "POST /api/v1/encounters/:encounterId/in-home-respite": {
+    summary:
+      "Record delivered in-home respite evidence from a signed encounter after an authorized clinician attests to the documented service; no reimbursement or billing code is inferred",
+    response: M8InHomeRespiteEvidenceViewSchema,
+  },
+  "POST /api/v1/encounters/:encounterId/in-home-respite/corrections": {
+    summary:
+      "Correct an in-home respite service observation from its signed source encounter using an expected evidence version; the prior observation remains auditable",
+    body: M8InHomeRespiteCorrectionBodySchema,
+    response: M8InHomeRespiteEvidenceViewSchema,
   },
 });
 
@@ -8179,6 +8205,7 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Grant a role onto a membership (§6 anti-escalation applies)",
     body: M3AssignRoleBody,
     response: M3MembershipRoleResponseSchema,
+    status: 201,
   },
   "DELETE /api/v1/memberships/:id/roles/:rid": {
     summary: "Revoke a role grant from a membership (§6)",
@@ -17246,5 +17273,14 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Read the M25 source-backed revenue-cycle summary",
     query: M25RevenueCycleSummaryQuerySchema,
     response: M25RevenueCycleSummaryResponseSchema,
+  },
+});
+
+Object.assign(ROUTE_ENRICHMENTS, {
+  "GET /api/v1/billing/claims/:id/837i/synthetic-preview": {
+    summary:
+      "Download a local synthetic institutional 837I preview for an isolated billing-preparation claim; this route never queues or transmits a claim",
+    response: Type.String(),
+    responseContentType: "application/edi-x12",
   },
 });

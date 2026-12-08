@@ -75,7 +75,7 @@ import {
   buildDrizzleM23WriteService,
 } from "../src/modules/23-billing-medicare/index";
 import { __resetClearinghouseAlertMemoryForTest } from "../src/modules/23-billing-medicare/jobs/clearinghouse-unbound-hold";
-import { holdBeforeRun } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
+import { holdBeforeRun, runBaaExpiryWatch } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import {
   buildDrizzleOrgMacCredentialReader,
   buildMacFeedConfiguredReader,
@@ -592,7 +592,11 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         },
       },
     });
-    realPort = buildTenantClearinghouseOnboardingPort({ db: tenantPool.db, service });
+    realPort = buildTenantClearinghouseOnboardingPort({
+      db: tenantPool.db,
+      service,
+      baaHistory: buildClearinghouseAuditPort(tenantPool.db),
+    });
     realSettle = settleOnboarding;
     const dataService = buildDrizzleOnboardingDataService({
       db: tenantPool.db,
@@ -604,6 +608,7 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
       clearinghouse: buildTenantClearinghouseOnboardingPort({
         db: tenantPool.db,
         service,
+        baaHistory: buildClearinghouseAuditPort(tenantPool.db),
         // the REAL catalog-validating publisher (callerModule m23): the revoke's announcement is validated against the catalog and
         // committed with the revoke
         outbox: {
@@ -3762,6 +3767,12 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         const refused = await tenantPinnedCall(END_ORG, "/baa", { ...BAA, expiresOn });
         expect(refused.statusCode, expiresOn).toBe(422);
       }
+      const futureEffective = await tenantPinnedCall(END_ORG, "/baa", {
+        ...BAA,
+        effectiveDate: dayFromNow(1),
+        expiresOn: dayFromNow(365),
+      });
+      expect(futureEffective.statusCode, futureEffective.body).toBe(422);
       expect((await rowOf())?.baa_expires_on).toBeNull();
 
       const ends = dayFromNow(30);
@@ -3778,6 +3789,65 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
       expect(await claimsBillingVerdict(END_ORG, {})).toEqual({ allow: true });
       expect((await runtime().binding.forOrg?.(END_ORG))?.vendor).toBe("claimmd");
       expect(await inForce(END_ORG)).toBe(1);
+
+      const [easternToday] = await q<{ today: string }>(
+        "SELECT (now() AT TIME ZONE 'America/New_York')::date::text AS today",
+      );
+      const scanNow = new Date(`${easternToday?.today}T18:00:00Z`);
+      await q(
+        "UPDATE tenant_clearinghouse_config SET baa_expires_on = ((now() AT TIME ZONE 'America/New_York')::date + 90) WHERE organization_id=$1",
+        [END_ORG],
+      );
+      const boundaryNotices: { organizationId: string; expiresOn: string; daysLeft: number }[] = [];
+      await runBaaExpiryWatch({
+        db: tenantPool.db,
+        activeOrgs: {
+          listActiveOrgs: async () => [{ organizationId: END_ORG }, { organizationId: REV_ORG_L }],
+        },
+        now: () => scanNow,
+        onBaaEnding: (ending) => boundaryNotices.push(ending),
+      });
+      expect(boundaryNotices).toEqual([
+        expect.objectContaining({ organizationId: END_ORG, daysLeft: 90 }),
+      ]);
+
+      await q(
+        "UPDATE tenant_clearinghouse_config SET baa_expires_on = ((now() AT TIME ZONE 'America/New_York')::date + 91) WHERE organization_id=$1",
+        [END_ORG],
+      );
+      const outsideWindowNotices: {
+        organizationId: string;
+        expiresOn: string;
+        daysLeft: number;
+      }[] = [];
+      await runBaaExpiryWatch({
+        db: tenantPool.db,
+        activeOrgs: {
+          listActiveOrgs: async () => [{ organizationId: END_ORG }, { organizationId: REV_ORG_L }],
+        },
+        now: () => scanNow,
+        onBaaEnding: (ending) => outsideWindowNotices.push(ending),
+      });
+      expect(outsideWindowNotices).toEqual([]);
+      await q(
+        "UPDATE tenant_clearinghouse_config SET baa_expires_on=$2::date WHERE organization_id=$1",
+        [END_ORG, ends],
+      );
+
+      // The actual scheduled scanner runs while the account has no claim/ack/pull work. Both the scanner and its RLS reads use
+      // chartwarden_app; it sees the matching tenant only and emits only when the stored last day is within the 90-day window.
+      const notices: { organizationId: string; expiresOn: string; daysLeft: number }[] = [];
+      await runBaaExpiryWatch({
+        db: tenantPool.db,
+        activeOrgs: {
+          listActiveOrgs: async () => [{ organizationId: END_ORG }, { organizationId: REV_ORG_L }],
+        },
+        now: () => new Date(),
+        onBaaEnding: (ending) => notices.push(ending),
+      });
+      expect(notices).toEqual([
+        expect.objectContaining({ organizationId: END_ORG, expiresOn: ends }),
+      ]);
 
       // the very same record again changes nothing; a renewed end date voids the verification and takes the live config to verified
       const same = await tenantPinnedCall(END_ORG, "/baa", { ...BAA, expiresOn: ends });
@@ -3802,11 +3872,44 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
       expect((await runtime().binding.forOrg?.(END_ORG))?.vendor).toBe("claimmd");
       expect(await claimsBillingVerdict(END_ORG, {})).toEqual({ allow: true });
 
-      // time passes: the end date is now days behind the real clock (written on the admin connection: the service refuses to record a past one)
+      // The last recorded valid day remains valid; activation stays idempotent then, while the following day is refused.
+      const [easternToday] = await q<{ today: string }>(
+        "SELECT (now() AT TIME ZONE 'America/New_York')::date::text AS today",
+      );
       await q(
         "UPDATE tenant_clearinghouse_config SET baa_expires_on = $2::date WHERE organization_id=$1",
-        [END_ORG, dayFromNow(-3)],
+        [END_ORG, easternToday?.today],
       );
+      expect((await runtime().binding.forOrg?.(END_ORG))?.vendor).toBe("claimmd");
+      expect(await inForce(END_ORG)).toBe(1);
+      expect((await tenantCall("POST", END_ORG, "/activate", {})).statusCode).toBe(200);
+
+      // time passes: the end date is now days behind the real clock (written on the admin connection: the service refuses to record a past one)
+      const [expiredOn] = await q<{ day: string }>(
+        "SELECT ((now() AT TIME ZONE 'America/New_York')::date - 3)::text AS day",
+      );
+      await q(
+        "UPDATE tenant_clearinghouse_config SET baa_expires_on = $2::date WHERE organization_id=$1",
+        [END_ORG, expiredOn?.day],
+      );
+
+      // The idle-account sweep reports an already-ended active configuration even without resolver, claim or pull traffic.
+      const notices: { organizationId: string; expiresOn: string; daysLeft: number }[] = [];
+      await runBaaExpiryWatch({
+        db: tenantPool.db,
+        activeOrgs: {
+          listActiveOrgs: async () => [{ organizationId: END_ORG }, { organizationId: REV_ORG_L }],
+        },
+        now: () => new Date(`${easternToday?.today}T18:00:00Z`),
+        onBaaEnding: (ending) => notices.push(ending),
+      });
+      expect(notices).toEqual([
+        expect.objectContaining({
+          organizationId: END_ORG,
+          expiresOn: expiredOn?.day,
+          daysLeft: -3,
+        }),
+      ]);
 
       const held = await runtime().binding.forOrg?.(END_ORG);
       expect(held?.vendor).toBeNull();
@@ -3817,6 +3920,9 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
         reason: "clearinghouse_baa_expired",
       });
       expect(await inForce(END_ORG)).toBe(0);
+      const activateExpired = await tenantCall("POST", END_ORG, "/activate", {});
+      expect(activateExpired.statusCode, activateExpired.body).toBe(409);
+      expect(errorCode(activateExpired)).toBe("CLEARINGHOUSE_BAA_EXPIRED");
       // the bystander: a live tenant with no end date is untouched, and under its own scope sees nothing of this one
       expect(await inForce(REV_ORG_L)).toBe(1);
       expect(await claimsBillingVerdict(REV_ORG_L, {})).toEqual({ allow: true });
@@ -3838,11 +3944,26 @@ describe.skipIf(!DB_URL)("M23 tenant clearinghouse, LIVE Postgres on the real ro
       // the renewal: the tenant records the new term, the operator verifies it, the tenant activates it
       const renewed = await tenantPinnedCall(END_ORG, "/baa", {
         ...BAA,
-        effectiveDate: "2026-02-01",
-        expiresOn: dayFromNow(365),
-        documentRef: "Claim.MD BAA renewal, contract folder 9",
+        expiresOn: undefined,
+        documentRef: BAA.documentRef,
       });
       expect(renewed.statusCode, renewed.body).toBe(200);
+      expect(renewed.json()).toMatchObject({
+        status: "verified",
+        baa: { verified: null, expiresOn: null },
+      });
+      const operatorView = await platformCall("GET", SLUG, "");
+      expect(operatorView.statusCode, operatorView.body).toBe(200);
+      expect(operatorView.json()).toMatchObject({
+        baa: {
+          documentRef: BAA.documentRef,
+          previousLapse: {
+            expiresOn: expiredOn?.day,
+            sameDocument: true,
+          },
+        },
+      });
+      expect((await tenantView()).baa).not.toHaveProperty("previousLapse");
       await verifyAndActivate((renewed.json() as View).baa?.recordedAt as string);
       expect((await runtime().binding.forOrg?.(END_ORG))?.vendor).toBe("claimmd");
       expect(await claimsBillingVerdict(END_ORG, {})).toEqual({ allow: true });

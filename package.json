@@ -619,6 +619,7 @@
     "test:m23:rate-table:live": "vitest run apps/backend/__tests__/m23-rate-table.live.test.ts",
     "test:m23:wage-index:live": "vitest run apps/backend/__tests__/m23-wage-index.live.test.ts",
     "test:m23:sequestration-policy:live": "vitest run apps/backend/__tests__/m23-sequestration-policy.live.test.ts",
+    "test:m23:bilch1t-qualification:live": "vitest run apps/backend/src/modules/23-billing-medicare/services/synthetic-claim-transport.live.test.ts apps/backend/src/modules/23-billing-medicare/services/synthetic-claimmd-test.live.test.ts",
     "test:m24:claim-line-assembly:live": "vitest run apps/backend/__tests__/m24-claim-line-assembly.live.test.ts",
     "test:m24:revalidate-medicare-primary:live": "vitest run apps/backend/__tests__/m24-revalidate-medicare-primary.live.test.ts",
     "test:m24:remittance-feedback:live": "vitest run apps/backend/__tests__/f172-m24-remittance-feedback.live.test.ts",

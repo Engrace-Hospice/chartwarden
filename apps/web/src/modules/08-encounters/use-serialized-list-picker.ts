@@ -19,9 +19,8 @@
 // reads differently afterwards than it did (`signatureOf`) tells the caller too: what the draft is built from changed under the person.
 //
 // A picker's own states must include a `ready` one (the list on screen, kept while it is read again); the hook adds `loading` and `error`.
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Outcome } from "./closure-api";
-import { useFocusRequest } from "./use-focus-request";
 import { useIsMounted } from "./use-is-mounted";
 
 /** What a picker's own state looks like to the hook: a `status`, and a `ready` one that holds the list. */
@@ -102,7 +101,7 @@ export function useSerializedListPicker<V, S extends PickerState>(
   const [isSaving, setIsSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState("");
-  const [anchor, focusAnchor] = useFocusRequest<HTMLFieldSetElement>();
+  const anchor = useRef<HTMLFieldSetElement>(null);
   // The picker's latest closures: the effects below must not be re-run by a new function every render.
   const latest = useRef(options);
   useEffect(() => {
@@ -122,20 +121,17 @@ export function useSerializedListPicker<V, S extends PickerState>(
   const signature = useRef<string | undefined>(undefined);
   // Whether the focus sat inside the panel when the answer that replaces its content was taken; spent after the commit.
   const heldInside = useRef(false);
-  const showLoad = useCallback(
-    (next: PickerLoad<S>): void => {
-      heldInside.current = anchor.current?.contains(document.activeElement) ?? false;
-      shown.current = next;
-      setLoad(next);
-    },
-    [anchor],
-  );
+  const showLoad = useCallback((next: PickerLoad<S>): void => {
+    heldInside.current = anchor.current?.contains(document.activeElement) ?? false;
+    shown.current = next;
+    setLoad(next);
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `load` is the commit this runs after, not read in the body.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!heldInside.current) return;
     heldInside.current = false;
-    if (!anchor.current?.contains(document.activeElement)) focusAnchor();
-  }, [load, anchor, focusAnchor]);
+    if (!anchor.current?.contains(document.activeElement)) anchor.current?.focus();
+  }, [load]);
 
   /** Takes the state's signature as the one known; true when it differs from the one known before (a state that knows none changes nothing). */
   const learn = useCallback((state: S): boolean => {

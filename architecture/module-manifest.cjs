@@ -462,6 +462,7 @@ exports.MODULES = [
       "notice_of_rights_acknowledgment",
       "compliance_window",
       "admission_evidence",
+      "medicaid_election_history_evidence",
       "election_addendum", // FY2027 — 42 CFR 418.24(c) election statement addendum (ADR-0015 D1 amendment)
       "nomnc_notice", // 10a — NOMNC delivery record per admission (ADR-0015 D5 amendment; record-keeping only)
       "expedited_review", // 10a — BFCC-QIO fast-track review facts (0..1 per notice)
@@ -518,6 +519,7 @@ exports.MODULES = [
       "encounter_amendment",
       "addendum_cosignature_request",
       "visit_note_draft_policy",
+      "encounter_in_home_respite_evidence",
     ],
   },
   {
@@ -891,7 +893,7 @@ exports.MODULES = [
       "apps/web/src/modules/23-billing-medicare",
       "apps/admin/src/modules/23-billing-medicare",
     ],
-    dependsOn: [1, 6, 8, 22, 38, 40],
+    dependsOn: [1, 6, 8, 22, 34, 38, 40],
     ownedTables: [
       "billing_edi_profile",
       "claimmd_webhook_event",
@@ -906,6 +908,7 @@ exports.MODULES = [
       "claim_line",
       "claim_state_history",
       "claim_submission",
+      "synthetic_claim_transport_authorization",
       "clearinghouse_ack_cursor",
       "claimmd_response_stream",
       "claimmd_response_batch",
@@ -972,7 +975,7 @@ exports.MODULES = [
       "apps/backend/src/modules/24-billing-medicaid",
       "apps/web/src/modules/24-billing-medicaid",
     ],
-    dependsOn: [1, 23, 40],
+    dependsOn: [1, 6, 23, 40],
     ownedTables: [
       "medicaid_claim",
       "medicaid_claim_line",

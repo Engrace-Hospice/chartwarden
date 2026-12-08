@@ -1735,10 +1735,10 @@ import type {
   OrgId, ProviderEntityId, PatientId, MembershipId, ClaimId,
   IsoDate, IsoDateTime, CapYear, FiscalYear,
 } from '@chartwarden/domain/ids'
+import type { FhirClaimProjectionReader } from '@chartwarden/types'
 
-export interface ClaimReader {
-  // M28 FHIR Gateway projection (R4 Claim/ClaimResponse/EOB per US Core 6.0 hospice)
-  fhirProjection(orgId: OrgId, claimId: ClaimId): Promise<ClaimFhirProjectionDto | null>
+export interface ClaimReader extends FhirClaimProjectionReader {
+  // M28's shared fhirProjection(orgId, claimId) method is inherited from the leaf contract.
 
   // M30 HQRP — HCI feature inputs per patient per measurement period
   measureFeatureSetForPatient(
@@ -1808,6 +1808,8 @@ export function setClaimSubmissionReader(p: ClaimSubmissionReader): void
 export function setClaimMetricsProvider(p: ClaimMetricsProvider): void
 export function setMacCredentialAdmin(p: MacCredentialAdmin): void
 ```
+
+**Issue #1074 contract alignment.** `FhirClaimProjectionReader` in `@chartwarden/types` is the shared narrow contract for this inherited method; `packages/billing` retains `ClaimFhirProjectionDto` as a compatibility alias of the shared `FhirClaimProjectionDto`. `resourceBundle` remains `unknown` and is not a qualified FHIR resource mapping. M23 owns and scopes claim source reads; M28 owns any future FHIR mapping. A scoped `null` means no matching claim, while the current M23 `NotImplementedError` deny-stub means the projection is unavailable. Neither outcome authorizes an empty successful FHIR resource. A future route unlock requires a real owner-side `withOrgContext`/RLS read, provider and patient identity checks, consent/disclosure gates, and a live NOBYPASSRLS cross-tenant test.
 
 **Boot validation.** `apps/backend/src/bootstrap/seams.ts` (M1) calls `validateSeams()` which refuses to start if any required seam is unregistered. M23's boot module registers all five.
 
@@ -2095,6 +2097,7 @@ All four predicates are typed (`(ctx, args) => Promise<boolean>`), registered at
 | `m23.noe.window-watch` | 1 per org | cron every 30 min | Walk NOE rows with state ∉ ACK_ACCEPTED and `windowTargetAt` approaching; emit window_warning at day 3, window_breached at day 5+1 |
 | `m23.notr.window-watch` | 1 per org | cron every 30 min | Parallel to NOE |
 | `m23.eligibility.stale-watch` | 1 per org | cron daily 06:00 org TZ | Mark eligibility_check rows past staleAt; emit `m23.eligibility.expired` alert per affected patient |
+| `m23.tenant-clearinghouse.baa-expiry-watch` | 1 per deployment | cron every 15 min | Read active tenant-owned clearinghouse BAA end-date metadata under each org's RLS context; invoke the existing expiring/expired notifier without opening credentials or contacting vendors |
 | `m23.mac-portal.health` | 1 per MAC jurisdiction | cron every 5 min | Probe MAC portal availability (HEAD on portal-status-page via x12-worker-client/mac-portal/<juris>.ts); emit `m23.mac_portal.unavailable` on transition to down; `m23.mac_portal.recovered` on transition back up |
 | `m23.revalidate.consumer` | 4 per org | on `m5.patient.*`, `m6.election.*`, `m6.cti.*`, `m6.f2f.*`, `m6.loc.changed`, `m6.revocation.*`, `m6.transfer.*`, `m6.discharge.*`, `m8.encounter.signed`, `m8.encounter.cosigned`, `m18.evv.late_check_resolved`, `m26.cap.projection_updated.v1`, `mdm.canonical_updated` (M40 — NPI/physician canonical change) outbox | For each event, find every M23 claim in VALIDATING or READY that depends on the changed fact; enqueue `validation_run` with trigger `re_validation_after_correction` |
 

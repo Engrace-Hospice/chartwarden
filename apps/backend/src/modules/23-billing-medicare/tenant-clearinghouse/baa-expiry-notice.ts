@@ -13,8 +13,7 @@
 // tried again on a later resolution, at most once per ALERT_RETRY_MS, rather than waiting for the next day.
 // ponytail: the once-a-day memory is per process, so a restart or a second process repeats the notice; the emitter's correlation id
 // (the code, the organization and the day) absorbs the tenant alert's repeat. Add a durable memory only if the repeat matters.
-import type { WorkerAlertPort } from "../jobs/m23-jobs";
-import type { NoticeOpsSink } from "../outbox-consumers/notice-filed-externally-late";
+import type { NoticeOpsSink, WorkerAlertPort } from "../services/alert-ports";
 
 export const BAA_EXPIRING_ALERT = "m23.tenant_clearinghouse.baa_expiring";
 export const BAA_EXPIRED_ALERT = "m23.tenant_clearinghouse.baa_expired";

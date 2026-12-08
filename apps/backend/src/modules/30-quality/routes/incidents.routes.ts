@@ -102,6 +102,11 @@ const IDEMPOTENT = requireIdempotencyKey();
 export function registerIncidentRoutes(app: FastifyInstance, deps: IncidentRouteDeps): void {
   const { readService, writeService } = deps;
   const scopeOf = deps.resolveScope ?? defaultPatientScopeResolver;
+  const createPatientScope: PreHandler = async (request) => {
+    const actor = writeActorOf(request);
+    const body = parse(CreateIncidentBodySchema, request.body);
+    assertPatientInScope(await scopeOf(actor), body.patientId, "patient", false);
+  };
 
   // R-50 — list the incident register (cursor-paginated). §4.1/§4.1.2.
   //
@@ -161,12 +166,10 @@ export function registerIncidentRoutes(app: FastifyInstance, deps: IncidentRoute
   // R-51 — create a draft incident (Idempotency-Key: (org, reporter, occurredAt, kind)). §4.1/§4.1.1.
   app.post(
     "/api/v1/quality/incidents",
-    { preHandler: [INC_WRITE, WRITE_INORG, IDEMPOTENT] },
+    { preHandler: [INC_WRITE, WRITE_INORG, IDEMPOTENT, createPatientScope] },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const body = parse(CreateIncidentBodySchema, request.body);
-      // GAP-091 — a patient-linked report must be about a patient in the reporter's scope (404 otherwise).
-      assertPatientInScope(await scopeOf(actor), body.patientId, "patient", false);
       const res = await writeService.createIncident(actor, {
         kind: body.kind,
         severity: body.severity,

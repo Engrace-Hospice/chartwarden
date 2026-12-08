@@ -20,7 +20,9 @@ export interface VisitEncounterInput {
   readonly discipline: string;
   readonly encounterType: string | null;
   /** The delivery mode the clinician recorded; a `telephonic` visit is never reported as an in-person RN line. */
-  readonly modality?: VisitModality | null;
+  readonly modality: VisitModality | null;
+  /** True only when the encounter's delivery mode was confirmed by its author. */
+  readonly modalityConfirmed: boolean;
   /** Documented visit minutes (start-to-end bracket); `null`/`0` = not documented. */
   readonly durationMinutes: number | null;
 }
@@ -47,7 +49,11 @@ export interface VisitLineSpec {
 
 export interface UnresolvedVisit {
   readonly encounterId: string;
-  readonly reason: "duration_missing" | "no_level_of_care_period";
+  readonly reason:
+    | "duration_missing"
+    | "no_level_of_care_period"
+    | "modality_unconfirmed"
+    | "video_reporting_unqualified";
 }
 
 export interface DeferredVisit {
@@ -84,10 +90,33 @@ export function buildVisitLines(input: BuildVisitLinesInput): VisitLinesResult {
 
   const candidates = input.encounters.filter((e) => e.billability === "billable");
   for (const encounter of [...candidates].sort(byDateThenId)) {
+    const disciplineCode = visitCodeFor({
+      discipline: encounter.discipline,
+      encounterType: encounter.encounterType,
+    });
+    if (disciplineCode === null) continue;
+    if (encounter.modality === "video") {
+      unresolved.push({
+        encounterId: encounter.encounterId,
+        reason: "video_reporting_unqualified",
+      });
+      continue;
+    }
+    // `telephonic` is an explicit encounter type used for qualified social-work phone calls. Other missing or
+    // unconfirmed modalities must not fall through to the in-person claim code.
+    const explicitTelephonicSocialWork =
+      encounter.encounterType === "telephonic" && disciplineCode.revenueCode === "0569";
+    if (
+      !explicitTelephonicSocialWork &&
+      (encounter.modality === null || !encounter.modalityConfirmed)
+    ) {
+      unresolved.push({ encounterId: encounter.encounterId, reason: "modality_unconfirmed" });
+      continue;
+    }
     const code = visitCodeFor({
       discipline: encounter.discipline,
       encounterType: encounter.encounterType,
-      modality: encounter.modality ?? null,
+      modality: encounter.modality,
     });
     if (code === null) continue;
     if (input.inpatientHospiceFacility) {

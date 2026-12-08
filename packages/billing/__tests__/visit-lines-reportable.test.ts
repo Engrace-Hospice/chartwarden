@@ -4,6 +4,7 @@
 import {
   type ValidationContext,
   type VisitReportingSnapshot,
+  summarizeRuleRun,
   visitLinesReportable,
 } from "@chartwarden/billing";
 import { describe, expect, it } from "vitest";
@@ -15,15 +16,15 @@ const run = (visitReporting: VisitReportingSnapshot | undefined) => {
 };
 
 describe("visit_lines_reportable", () => {
-  it("is a non-blocking, platform-floor warning", () => {
+  it("is a platform-floor rule without an override path", () => {
     expect(visitLinesReportable).toMatchObject({
       key: "visit_lines_reportable",
-      version: 1,
+      version: 2,
       category: "visits",
       severity: "warn",
       regulatoryRequired: true,
-      overrideRoleRequired: "billing_manager",
     });
+    expect(visitLinesReportable.overrideRoleRequired).toBeUndefined();
   });
 
   it("skips (not applicable) when no visit reporting was materialized", () => {
@@ -70,5 +71,40 @@ describe("visit_lines_reportable", () => {
       deferredCount: 0,
     });
     expect(JSON.stringify(r)).not.toMatch(/patient|name|mbi/i);
+  });
+
+  it("directs an unqualified video visit to billing policy review and states that no in-person line was emitted", () => {
+    const r = run({
+      unresolved: [{ encounterId: "enc-video", reason: "video_reporting_unqualified" }],
+      deferredCount: 0,
+    });
+    expect(r.annotations?.defects).toEqual([
+      expect.objectContaining({
+        code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+        message: expect.stringContaining("no in-person visit line was emitted"),
+        refs: { encounterId: "enc-video" },
+      }),
+    ]);
+    expect(r.annotations?.remediation).toMatchObject({
+      fixAction: "review_visit_reporting_policy",
+    });
+    expect(r.annotations?.remediation?.summary).toContain("before submission");
+    expect(r.severity).toBe("error");
+    expect(summarizeRuleRun([r], new Set([visitLinesReportable.key])).blockingFailures).toBe(1);
+  });
+
+  it("blocks an unconfirmed modality instead of treating it as in person", () => {
+    const r = run({
+      unresolved: [{ encounterId: "enc-unknown", reason: "modality_unconfirmed" }],
+      deferredCount: 0,
+    });
+    expect(r.severity).toBe("error");
+    expect(r.annotations?.defects).toEqual([
+      expect.objectContaining({
+        code: "VISIT_MODALITY_UNCONFIRMED",
+        refs: { encounterId: "enc-unknown" },
+      }),
+    ]);
+    expect(summarizeRuleRun([r], new Set([visitLinesReportable.key])).blockingFailures).toBe(1);
   });
 });

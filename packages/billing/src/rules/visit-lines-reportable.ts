@@ -1,8 +1,8 @@
-// @chartwarden/billing — §4.5 rule `visit_lines_reportable` (visits, warn, regulatory). CMS requires every visit by
+// @chartwarden/billing — §4.5 rule `visit_lines_reportable` (visits, regulatory). CMS requires every visit by
 // hospice staff on the claim (Pub. 100-04 ch. 11 §30.3), in 15-minute units. A billable visit with no documented
-// duration — or outside every level-of-care period — cannot be turned into a line without inventing data, so the
-// assembly SKIPS it; this rule surfaces each skipped visit (encounter ids and reason codes only, no PHI) as a
-// non-blocking warning so a biller can document it and re-validate. PURE: reads ctx only.
+// duration or outside every level-of-care period is surfaced as a warning. A video visit without a qualified
+// representation, or a visit with unconfirmed modality, is a blocking error so it cannot reach submission without
+// a reportable line. PURE: reads ctx only.
 import type { Rule, RuleDefect, VisitReportingSnapshot } from "./types";
 import { fail, pass, skip } from "./types";
 
@@ -22,6 +22,16 @@ const DEFECT_BY_REASON: Readonly<Record<Unresolved["reason"], { code: string; me
       message:
         "No level-of-care period covers the visit date, so the visit cannot be placed on the claim.",
     },
+    modality_unconfirmed: {
+      code: "VISIT_MODALITY_UNCONFIRMED",
+      message:
+        "The visit delivery modality is missing or unconfirmed, so no in-person visit line was emitted.",
+    },
+    video_reporting_unqualified: {
+      code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+      message:
+        "No approved claim-line representation is configured for this video-delivered visit; no in-person visit line was emitted.",
+    },
   };
 
 const defectOf = (u: Unresolved): RuleDefect => ({
@@ -31,16 +41,15 @@ const defectOf = (u: Unresolved): RuleDefect => ({
 
 export const visitLinesReportable: Rule = {
   key: KEY,
-  version: 1,
+  version: 2,
   category: "visits",
   title: "Billable visits are reported on the claim",
   description:
     "Every billable visit by hospice staff is reported as its own 15-minute-unit line (CMS Pub. 100-04 ch. 11 " +
-    "§30.3). A visit that cannot be reported (undocumented duration, no covering level-of-care period) is " +
-    "skipped and listed here so it can be documented.",
+    "§30.3). A visit with no documented duration or covering level-of-care period is listed as a warning; an " +
+    "unconfirmed modality or unqualified video visit blocks submission because no supported line can be emitted.",
   severity: "warn",
   regulatoryRequired: true,
-  overrideRoleRequired: "billing_manager",
   check: (ctx) => {
     if (ctx.visitReporting === undefined) {
       return skip(
@@ -54,15 +63,24 @@ export const visitLinesReportable: Rule = {
     if (unresolved.length === 0) {
       return pass(KEY, "warn", "Every billable visit is reported on the claim.");
     }
+    const unqualifiedVideo = unresolved.some((u) => u.reason === "video_reporting_unqualified");
+    const unconfirmedModality = unresolved.some((u) => u.reason === "modality_unconfirmed");
+    const severity = unqualifiedVideo || unconfirmedModality ? "error" : "warn";
     const result = fail(
       KEY,
-      "warn",
+      severity,
       `${unresolved.length} billable visit(s) could not be reported on the claim.`,
       {
-        summary:
-          "Document the visit start/end times (or the level of care covering the visit date) in the clinical record, then re-validate; the claim is missing these visit lines until then.",
+        summary: unqualifiedVideo
+          ? "Resolve the approved claim-reporting treatment for each video visit with the billing owner before submission; no in-person visit line was emitted."
+          : unconfirmedModality
+            ? "Confirm the delivery modality in the clinical record before submission; no in-person visit line was emitted."
+            : "Document the visit start/end times (or the level of care covering the visit date) in the clinical record, then re-validate; the claim is missing these visit lines until then.",
         blameTarget: "encounter",
-        fixAction: "document_visit_in_m8",
+        fixAction:
+          unqualifiedVideo || unconfirmedModality
+            ? "review_visit_reporting_policy"
+            : "document_visit_in_m8",
       },
       { unreportedVisitCount: unresolved.length },
     );

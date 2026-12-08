@@ -99,10 +99,12 @@ const SESSION = {
   isAdmin: false,
 };
 
-function mount(): void {
+function mount(
+  session: typeof SESSION & { syntheticBillingPreparation?: boolean } = SESSION,
+): void {
   render(
     <ApiClientProvider client={createApiClient({ baseUrl: "http://localhost", fetch: stubFetch })}>
-      <SessionProvider session={SESSION}>
+      <SessionProvider session={session}>
         <ToastProvider>
           <MemoryRouter initialEntries={["/billing/rate-tables"]}>
             <RateTables />
@@ -192,5 +194,51 @@ describe("Hospice Rates (M23, FY2027 HQRP + CMS reference)", () => {
       laborShareRhc: "0.6600",
     });
     expect(await within(drawer).findByText(/Saved\./)).toBeTruthy();
+  });
+
+  it("keeps HQRP undeclared for the configured synthetic preparation identity", async () => {
+    versions = [];
+    mount({ ...SESSION, syntheticBillingPreparation: true });
+    await loadProvider();
+    fireEvent.click(
+      await screen.findByRole("button", { name: new RegExp(`Enter FY${FY + 1} rates`) }),
+    );
+    const drawer = await screen.findByRole("complementary", { name: "Enter rates" });
+
+    expect(within(drawer).getByRole("combobox", { name: "Provider HQRP status" })).toHaveValue(
+      "undeclared",
+    );
+    expect(within(drawer).getByText(/HQRP status remains undeclared/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: /Prefill from CMS national/ }));
+    expect(within(drawer).getByLabelText(/RHC days 1–60/)).toHaveValue("236.33");
+
+    for (const [label, v] of [
+      ["Labor share RHC", "0.6600"],
+      ["Labor share CHC", "0.7520"],
+      ["Labor share IRC", "0.6100"],
+      ["Labor share GIP", "0.6350"],
+    ] as const)
+      fireEvent.change(within(drawer).getByLabelText(label), { target: { value: v } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save rates" }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    const post = calls.find((c) => c.method === "POST");
+    expect(post?.body).not.toHaveProperty("hqrpCompliant");
+    expect(post?.body).toMatchObject({
+      fiscalYearStarting: 2026,
+      effectiveFrom: "2026-10-01",
+      rhcDays1to60PerDiemCents: 23_633,
+      rhcDays61PlusPerDiemCents: 18_633,
+      chcPerDiemCents: 172_616,
+      chcHourlyRateCents: 7_192,
+      ircPerDiemCents: 54_593,
+      gipPerDiemCents: 123_151,
+      laborShareRhc: "0.6600",
+      laborShareChc: "0.7520",
+      laborShareIrc: "0.6100",
+      laborShareGip: "0.6350",
+    });
+    expect(post?.body.entryReason).toMatch(/CMS-1851-CN/);
+    expect(post?.body.entryReason).toMatch(/HQRP status is unasserted/);
   });
 });

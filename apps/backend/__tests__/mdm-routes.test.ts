@@ -23,7 +23,7 @@ import {
   createMdmEntityProvider,
 } from "@chartwarden/mdm";
 import type { FastifyRequest } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { buildMdmAbacPredicates, registerMdmRoutes } from "../src/modules/40-mdm/index";
 
@@ -67,7 +67,13 @@ const PERMISSION_SEED = [
   { userId: "rn_1", permissions: ["mdm.physician.read"] },
   {
     userId: "intake_1",
-    permissions: ["mdm.physician.read", "mdm.physician.propose", "mdm.physician.overlay"],
+    permissions: [
+      "mdm.physician.read",
+      "mdm.physician.propose",
+      "mdm.physician.overlay",
+      "mdm.payer.read",
+      "mdm.payer.propose",
+    ],
   },
   { userId: "compliance_1", permissions: ["mdm.baa.read", "mdm.baa.manage"] },
   {
@@ -76,9 +82,14 @@ const PERMISSION_SEED = [
   },
 ];
 
-function makeServer() {
+function makeServer(
+  options: { syntheticBillingTestAccess?: () => Promise<boolean>; fixtureNpi?: string | null } = {},
+) {
   const { store, service } = createInMemoryMdmBackend({
-    canonicals: [physician(PHYS, "1234567893"), physician(DUP, null)],
+    canonicals: [
+      physician(PHYS, options.fixtureNpi === undefined ? "1234567893" : options.fixtureNpi),
+      physician(DUP, null),
+    ],
     mergeRequests: [
       {
         id: MERGE_ID,
@@ -107,7 +118,13 @@ function makeServer() {
     registry.register(name, predicate);
   }
   registry.register("step_up_recent", async () => false);
-  registerMdmRoutes(app, { provider, service });
+  registerMdmRoutes(app, {
+    provider,
+    service,
+    ...(options.syntheticBillingTestAccess
+      ? { syntheticBillingTestAccess: options.syntheticBillingTestAccess }
+      : {}),
+  });
   return { app, service, provider };
 }
 
@@ -183,6 +200,157 @@ describe("M40-T07 — MDM routes (§4.1–4.2, §4.4 gating)", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().kind).toBe("matched_canonical");
     expect(res.json().entity.id).toBe(PHYS);
+    await app.close();
+  });
+
+  it("passes a typed physician proposal through to the provisional store", async () => {
+    const { app, provider } = makeServer();
+    const getOrCreate = vi.spyOn(provider, "getOrCreate");
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/physician/get-or-create",
+      headers: INTAKE,
+      payload: {
+        identifierType: "npi",
+        identifierValue: "1111111112",
+        proposed: {
+          entityKind: "physician",
+          firstName: "Casey",
+          lastName: "Testclinician",
+          credentials: "MD",
+          licenseStates: ["OR"],
+        },
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().kind).toBe("created_provisional");
+    expect(getOrCreate).toHaveBeenCalledWith(
+      ORG,
+      "physician",
+      expect.objectContaining({
+        identifierType: "npi",
+        identifierValue: "1111111112",
+        proposed: expect.objectContaining({
+          firstName: "Casey",
+          lastName: "Testclinician",
+          displayName: "Casey Testclinician",
+        }),
+      }),
+      "intake_1",
+    );
+    await app.close();
+  });
+
+  it("passes a typed payer proposal through and refuses kind or identifier mismatches", async () => {
+    const { app, provider } = makeServer();
+    const getOrCreate = vi.spyOn(provider, "getOrCreate");
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/payer/get-or-create",
+      headers: INTAKE,
+      payload: {
+        identifierType: "x12_payer_id",
+        identifierValue: "02001",
+        proposed: {
+          entityKind: "payer",
+          displayName: "Synthetic Medicare test payer",
+          payerKind: "medicare",
+          stateCode: "OR",
+        },
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(getOrCreate).toHaveBeenCalledWith(
+      ORG,
+      "payer",
+      expect.objectContaining({
+        identifierType: "x12_payer_id",
+        identifierValue: "02001",
+        proposed: expect.objectContaining({
+          displayName: "Synthetic Medicare test payer",
+          x12PayerId: "02001",
+          kind: "medicare",
+          stateCode: "OR",
+        }),
+      }),
+      "intake_1",
+    );
+    const mismatch = await app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/physician/get-or-create",
+      headers: INTAKE,
+      payload: {
+        identifierType: "x12_payer_id",
+        identifierValue: "02001",
+        proposed: {
+          entityKind: "payer",
+          displayName: "Synthetic Medicare test payer",
+          payerKind: "medicare",
+        },
+      },
+    });
+    expect(mismatch.statusCode).toBe(422);
+    await app.close();
+  });
+
+  it("promotes only the exact synthetic physician proposal for the configured test identity", async () => {
+    const syntheticAccess = vi.fn(async () => true);
+    const { app, service } = makeServer({
+      syntheticBillingTestAccess: syntheticAccess,
+      fixtureNpi: null,
+    });
+    const promote = vi
+      .spyOn(service, "promoteProvisional")
+      .mockResolvedValue({ canonicalId: PHYS });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/physician/get-or-create",
+      headers: INTAKE,
+      payload: {
+        identifierType: "npi",
+        identifierValue: "1234567893",
+        proposed: {
+          entityKind: "physician",
+          firstName: "Casey",
+          lastName: "Testclinician",
+          credentials: "MD",
+          licenseStates: ["OR"],
+        },
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().kind).toBe("matched_canonical");
+    expect(res.json().entity.id).toBe(PHYS);
+    expect(promote).toHaveBeenCalledWith(expect.any(String), "intake_1");
+    expect(syntheticAccess).toHaveBeenCalledWith(ORG, "intake_1");
+    await app.close();
+  });
+
+  it("keeps ordinary exact-fixture proposals pending outside the configured test lane", async () => {
+    const { app, service } = makeServer({
+      syntheticBillingTestAccess: async () => false,
+      fixtureNpi: null,
+    });
+    const promote = vi.spyOn(service, "promoteProvisional");
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/physician/get-or-create",
+      headers: INTAKE,
+      payload: {
+        identifierType: "npi",
+        identifierValue: "1234567893",
+        proposed: {
+          entityKind: "physician",
+          firstName: "Casey",
+          lastName: "Testclinician",
+          credentials: "MD",
+          licenseStates: ["OR"],
+        },
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().kind).toBe("created_provisional");
+    expect(promote).not.toHaveBeenCalled();
     await app.close();
   });
 

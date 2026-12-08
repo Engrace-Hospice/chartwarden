@@ -25,6 +25,8 @@ const ORG_BOUND: ActorContextResponse = {
   isAdmin: false,
   permissions: ["patient.read", "messaging.read"],
   organizationStage: "live",
+  syntheticBillingPreparation: false,
+  syntheticClinicalPreparation: false,
 };
 
 describe("FB-T15 toSession — maps the live actor context into the shell Session", () => {
@@ -56,6 +58,8 @@ describe("FB-T15 toSession — maps the live actor context into the shell Sessio
       isAdmin: false,
       permissions: [],
       organizationStage: "live",
+      syntheticBillingPreparation: false,
+      syntheticClinicalPreparation: false,
     });
     expect(s.organizationId).toBe("");
     expect(s.membershipId).toBeUndefined();
@@ -80,6 +84,40 @@ describe("toSession — organizationStage (slice 7A adds it to the auth context)
   });
 });
 
+describe("toSession — synthetic billing preparation hint", () => {
+  it("carries only the server's explicit true value", () => {
+    expect(
+      toSession({ ...ORG_BOUND, syntheticBillingPreparation: true } as ActorContextResponse),
+    ).toMatchObject({ syntheticBillingPreparation: true });
+    expect(
+      toSession({ ...ORG_BOUND, syntheticBillingPreparation: false } as ActorContextResponse),
+    ).toMatchObject({ syntheticBillingPreparation: false });
+    expect(
+      toSession({
+        ...ORG_BOUND,
+        syntheticBillingPreparation: "true",
+      } as unknown as ActorContextResponse),
+    ).toMatchObject({ syntheticBillingPreparation: false });
+  });
+});
+
+describe("toSession — synthetic clinical preparation hint", () => {
+  it("carries only the server's explicit true value", () => {
+    expect(
+      toSession({ ...ORG_BOUND, syntheticClinicalPreparation: true } as ActorContextResponse),
+    ).toMatchObject({ syntheticClinicalPreparation: true });
+    expect(
+      toSession({ ...ORG_BOUND, syntheticClinicalPreparation: false } as ActorContextResponse),
+    ).toMatchObject({ syntheticClinicalPreparation: false });
+    expect(
+      toSession({
+        ...ORG_BOUND,
+        syntheticClinicalPreparation: "true",
+      } as unknown as ActorContextResponse),
+    ).toMatchObject({ syntheticClinicalPreparation: false });
+  });
+});
+
 describe("needsOrgSelection — shell pre-org guard", () => {
   it("is true for a resolved session with no bound org (post-login, pre-select)", () => {
     const preOrg = toSession({
@@ -95,6 +133,8 @@ describe("needsOrgSelection — shell pre-org guard", () => {
       isAdmin: false,
       permissions: [],
       organizationStage: "live",
+      syntheticBillingPreparation: false,
+      syntheticClinicalPreparation: false,
     });
     expect(needsOrgSelection(preOrg)).toBe(true);
   });

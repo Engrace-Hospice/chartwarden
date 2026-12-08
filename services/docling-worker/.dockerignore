@@ -2,3 +2,11 @@
 __pycache__
 .pytest_cache
 tests
+
+# This service has its own build context; root .dockerignore rules do not apply here.
+.env
+.env.*
+**/.env
+**/.env.*
+**/.audit-archive.env
+**/CREDENTIALS.local.md

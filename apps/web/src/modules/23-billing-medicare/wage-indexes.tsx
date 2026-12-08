@@ -1,4 +1,10 @@
 import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+} from "@chartwarden/billing/wage-index/synthetic-local-fixture";
+import {
   Button,
   EmptyState,
   Glyph,
@@ -88,7 +94,13 @@ interface Filter {
 
 export function WageIndexes(): JSX.Element {
   const client = useApiClient();
-  const canAdmin = useSession()?.permissions?.includes("billing.wage_index.admin") ?? false;
+  const session = useSession();
+  const syntheticPreparationOnly =
+    session?.organizationStage === "onboarding" && session.syntheticBillingPreparation === true;
+  const canAdmin =
+    !syntheticPreparationOnly &&
+    (session?.permissions?.includes("billing.wage_index.admin") ?? false);
+  const attempt = useAttemptKey();
   const [ccnInput, setCcnInput] = useState("");
   const [fyInput, setFyInput] = useState("");
   const [filter, setFilter] = useState<Filter>({ ccn: "", fy: "" });
@@ -97,6 +109,7 @@ export function WageIndexes(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [drawer, setDrawer] = useState<DrawerMode | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [syntheticFixtureBusy, setSyntheticFixtureBusy] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey re-runs the read after a save.
   useEffect(() => {
@@ -129,6 +142,18 @@ export function WageIndexes(): JSX.Element {
 
   const all = rows ?? [];
   const live = useMemo(() => all.filter((v) => v.supersededAt === null), [all]);
+  const syntheticCcnFixture = live.find(
+    (v) => v.ccn === SYNTHETIC_LOCAL_WAGE_INDEX_CCN && v.fiscalYearStarting === NOW_FY,
+  );
+  const syntheticFixtureExists = live.some(
+    (v) =>
+      v.ccn === SYNTHETIC_LOCAL_WAGE_INDEX_CCN &&
+      v.fiscalYearStarting === NOW_FY &&
+      v.factorDecimal === SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL &&
+      v.cbsaCode === null &&
+      v.sourceReference === SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE &&
+      v.entryReason === SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  );
   const selected =
     drawer && drawer.kind !== "enter"
       ? (all.find((v) => v.wageIndexId === drawer.id) ??
@@ -142,23 +167,87 @@ export function WageIndexes(): JSX.Element {
     setReloadKey((k) => k + 1);
   };
 
+  async function createSyntheticFixture(): Promise<void> {
+    setSyntheticFixtureBusy(true);
+    setError(null);
+    const body = {
+      ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+      fiscalYearStarting: NOW_FY,
+      factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+      sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+      entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+    };
+    const res = await attempt
+      .run(JSON.stringify(["synthetic-local-wage-index", body]), async (key) =>
+        client.POST("/api/v1/billing/wage-indexes", {
+          params: { header: { "Idempotency-Key": key } },
+          body,
+        }),
+      )
+      .catch(() => null);
+    setSyntheticFixtureBusy(false);
+    if (!res) {
+      setError(
+        "The local synthetic wage-index fixture could not be saved. Check the connection and retry.",
+      );
+      return;
+    }
+    if (res.error || !res.data) {
+      setError(wageIndexWriteError(res.response?.status, res.error));
+      return;
+    }
+    onSaved({
+      value: res.data,
+      message:
+        "Local synthetic fixture saved; this value is not CMS data and is not for payer transmission.",
+    });
+  }
+
   return (
     <div className={`wx-rates${hasDrawer ? " has-drawer" : ""}`}>
       <div className="wx-rates-main">
         <header className="wx-page-head">
           <div>
             <h1>Wage Index</h1>
-            <p>
-              The CMS hospice wage index per CCN and federal fiscal year, keyed from the published
-              table. Claim assembly adjusts the labor share of each rate by the live value.
-            </p>
+            {syntheticPreparationOnly ? (
+              <p>
+                Local synthetic claim preparation only. No CMS wage index is asserted for CCN
+                SYN001.
+              </p>
+            ) : (
+              <p>
+                The CMS hospice wage index per CCN and federal fiscal year, keyed from the published
+                table. Claim assembly adjusts the labor share of each rate by the live value.
+              </p>
+            )}
           </div>
-          {canAdmin ? (
+          {syntheticPreparationOnly ? (
+            <Button
+              disabled={loading || syntheticFixtureBusy || syntheticCcnFixture !== undefined}
+              onClick={() => void createSyntheticFixture()}
+            >
+              {syntheticFixtureExists
+                ? "Synthetic FY fixture already present"
+                : syntheticCcnFixture
+                  ? "An index already exists for the synthetic CCN"
+                  : `Add neutral synthetic FY${NOW_FY + 1} fixture`}
+            </Button>
+          ) : canAdmin ? (
             <Button onClick={() => setDrawer({ kind: "enter" })}>
               <Glyph name="plus" size={16} /> Enter wage index
             </Button>
           ) : null}
         </header>
+
+        {syntheticPreparationOnly ? (
+          <InlineAlert tone="warning">
+            This fixed 1.0000 factor is a neutral local simulation, not a published CMS wage index.
+            It is available only to the configured synthetic billing identity during onboarding, and
+            normal claim assembly ignores it. Do not use this draft or its amounts for payer
+            submission.
+          </InlineAlert>
+        ) : null}
+        {syntheticPreparationOnly && error ? <InlineAlert>{error}</InlineAlert> : null}
 
         <BillingTabs />
 

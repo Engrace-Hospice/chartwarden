@@ -96,7 +96,7 @@ describe("SiaCard: units basis", () => {
   it("shows units x CHC hourly rate / 4 as dollars", () => {
     render(<SiaCard sia={unitsSia()} />);
     expect(screen.getByText("5 units × $48.00 per hour ÷ 4 = $60.00")).toBeInTheDocument();
-    expect(screen.getByText(/wage index FY2026/)).toBeInTheDocument();
+    expect(screen.getByText(/wage index FY2027/)).toBeInTheDocument();
   });
 
   it("states paid, eligible and truncated units", () => {
@@ -381,7 +381,23 @@ describe("ClaimEditor: the SIA card", () => {
       replacementReason: null,
       latestValidation: null,
       pricing: {
-        perDiemClass: null,
+        perDiemClass: {
+          perDiemClassCode: "R1000",
+          perDiemRateCents: 26_088,
+          wageIndexCcn: "SYN001",
+          wageIndexFiscalYear: 2026,
+          wageIndexFactor: "1.0000",
+          segments: [
+            {
+              dateFrom: "2026-12-04",
+              dateTo: "2026-12-04",
+              ratePerDiemCents: 26_088,
+              wageIndexFactor: "1.1574",
+              wageIndexFiscalYear: 2026,
+            },
+          ],
+          calculatedAt: "2026-12-04T16:06:01.150Z",
+        },
         sia: unitsSia({ visits: [visit({ id: "enc-a", date: "2026-09-28" })] }),
       },
       attention: null,
@@ -400,6 +416,12 @@ describe("ClaimEditor: the SIA card", () => {
     );
 
     expect(await screen.findByRole("heading", { name: HEADING })).toBeInTheDocument();
+    expect(screen.getByText("Provider index fallback (when no area resolves)")).toBeInTheDocument();
+    expect(screen.getByText("1.0000 · FY2027")).toBeInTheDocument();
+    expect(screen.getByText("Applied service-area pricing")).toBeInTheDocument();
+    expect(
+      screen.getByText("$260.88 area-adjusted · WI 1.1574 · FY2027 (2026-12-04)"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "2026-09-28" })).toHaveAttribute(
       "href",
       "/patients/patient-1/encounters/enc-a",

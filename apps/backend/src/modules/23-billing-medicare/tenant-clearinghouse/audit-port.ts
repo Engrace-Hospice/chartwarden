@@ -40,4 +40,10 @@ export interface ClearinghouseAuditEntry {
 
 export interface ClearinghouseAuditPort {
   record(tx: DbClient, entry: ClearinghouseAuditEntry): Promise<void>;
+  /** Read only the sanitized config-row audit history needed to warn an operator about a lapsed same-document renewal. */
+  findPreviousLapsedBaa?(input: {
+    readonly organizationId: string;
+    readonly resourceId: string;
+    readonly documentRef: string;
+  }): Promise<{ readonly expiresOn: string; readonly reRecordedAt: string } | null>;
 }

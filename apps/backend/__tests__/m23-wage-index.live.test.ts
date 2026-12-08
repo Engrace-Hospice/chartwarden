@@ -21,6 +21,14 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+  hospiceFiscalYearStartingOf,
+} from "@chartwarden/billing";
 import { type DbClient, createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -481,6 +489,88 @@ describe.skipIf(!DB_URL)("M23 tenant-entered wage index — LIVE Postgres (F-211
   });
 
   describe("referenceData adapter precedence (what POST /claims/assemble reads)", () => {
+    it("uses a marked synthetic row only for the exact local test CCN, current FY, and explicitly authorized preparation reader", async () => {
+      await reset();
+      const today = new Date().toISOString().slice(0, 10);
+      const currentFy = hospiceFiscalYearStartingOf(today);
+      await svc().createWageIndex(
+        actorA,
+        entry({
+          ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+          fiscalYearStarting: currentFy,
+          factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+          sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+          entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+        }),
+      );
+      await svc().createWageIndex(
+        actorA,
+        entry({
+          ccn: "SYN002",
+          fiscalYearStarting: currentFy,
+          factorDecimal: "1.0000",
+          sourceReference: `${SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX}test-only neutral factor`,
+        }),
+      );
+      await svc().createWageIndex(
+        actorA,
+        entry({
+          ccn: "SYN001",
+          fiscalYearStarting: currentFy - 1,
+          factorDecimal: "1.0000",
+          sourceReference: `${SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX}test-only neutral factor`,
+        }),
+      );
+
+      expect(
+        await resolveWageIndexForOrg(handle.db, ORG_A, SYNTHETIC_LOCAL_WAGE_INDEX_CCN, currentFy),
+      ).toBeNull();
+      expect(
+        await resolveWageIndexForOrg(
+          handle.db,
+          ORG_A,
+          SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+          currentFy,
+          true,
+        ),
+      ).toMatchObject({
+        factorDecimal: "1.0000",
+        source: "tenant",
+      });
+      expect(await resolveWageIndexForOrg(handle.db, ORG_A, "SYN002", currentFy, true)).toBeNull();
+      expect(
+        await resolveWageIndexForOrg(handle.db, ORG_A, "SYN001", currentFy - 1, true),
+      ).toBeNull();
+      expect(await resolveWageIndexForOrg(handle.db, ORG_B, "SYN001", currentFy, true)).toBeNull();
+
+      const localAdapter = buildM23ReferenceDataAdapter(
+        handle.db,
+        async (orgId, userId) => orgId === ORG_A && userId === actorA.userId,
+      );
+      expect(
+        await localAdapter.wageIndexForCcn(SYNTHETIC_LOCAL_WAGE_INDEX_CCN, currentFy, ORG_A),
+      ).toBeNull();
+      expect(
+        await localAdapter.wageIndexForCcn(
+          SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+          currentFy,
+          ORG_A,
+          actorA.userId,
+        ),
+      ).toMatchObject({ factorDecimal: "1.0000" });
+      expect(
+        await localAdapter.wageIndexForCcn(
+          SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+          currentFy,
+          ORG_B,
+          actorA.userId,
+        ),
+      ).toBeNull();
+      expect(
+        await buildM23ReferenceDataAdapter(handle.db).wageIndexForCcn("SYN001", currentFy, ORG_A),
+      ).toBeNull();
+    });
+
     it("tenant value wins over an authoritative platform row", async () => {
       await reset();
       await seedPlatform(CCN, 2025, "0.9000", true);

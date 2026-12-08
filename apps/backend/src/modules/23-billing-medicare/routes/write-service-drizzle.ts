@@ -35,8 +35,8 @@ import * as schema from "@chartwarden/db/schema";
 // `replaceClaim` / `voidClaim` assemble the NEW TOB-817/818 claim; the ORIGINAL transitions to
 // REPLACED/VOIDED only when the 277CA acceptance arrives (the ack consumer/worker), never at this surface.
 //
-// IMPORT BOUNDARY (M23 dependsOn = [6,8,22,38,40], NOT M1): the `@chartwarden/db` ROOT barrel is forbidden; the
-// universal `@chartwarden/db/schema` leaf supplies the `claim_line` / `claim` table objects the internal-write
+// IMPORT BOUNDARY: the `@chartwarden/db` runtime root barrel is forbidden in this route adapter; the
+// `@chartwarden/db/schema` leaf supplies the `claim_line` / `claim` table objects the internal-write
 // re-assembly delete needs, and `withOrgContext` comes from the always-importable `@chartwarden/tenancy`
 // foundation. AI-BLOCK (D13): no `@chartwarden/ai-platform` import here; the per-route `actor_kind='ai_*'` reject
 // is composed at the route (see ./actor `rejectAiActor`).

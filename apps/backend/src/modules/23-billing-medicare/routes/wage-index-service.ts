@@ -10,7 +10,17 @@
 // snapshots the applied factor onto `per_diem_rate_calculation`.
 import { randomUUID } from "node:crypto";
 import type { ResolvedWageIndex } from "@chartwarden/billing";
-import { repositories, resolveWageIndex, validateWageIndexEntry } from "@chartwarden/billing";
+import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+  hospiceFiscalYearStartingOf,
+  repositories,
+  resolveWageIndex,
+  validateWageIndexEntry,
+} from "@chartwarden/billing";
 import type * as schema from "@chartwarden/db/schema";
 import { isUniqueViolation } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
@@ -71,7 +81,13 @@ export async function resolveWageIndexForOrg(
   orgId: string,
   ccn: string,
   fiscalYearStarting: number,
+  allowSyntheticLocalOnly = false,
 ): Promise<ResolvedWageIndex | null> {
+  const today = new Date().toISOString().slice(0, 10);
+  const mayUseSyntheticLocalValue =
+    allowSyntheticLocalOnly &&
+    ccn === SYNTHETIC_LOCAL_WAGE_INDEX_CCN &&
+    fiscalYearStarting === hospiceFiscalYearStartingOf(today);
   return withOrgContext<BillingDb, ResolvedWageIndex | null>(
     db,
     { organizationId: orgId, userId: "" },
@@ -84,16 +100,33 @@ export async function resolveWageIndexForOrg(
         ccn,
         fiscalYearStarting,
       );
-      return resolveWageIndex({
-        tenant: tenant ? { factorDecimal: tenant.factorDecimal, cbsaCode: tenant.cbsaCode } : null,
-        platform: platform
-          ? {
-              factorDecimal: platform.factorDecimal,
-              cbsaCode: platform.cbsaCode,
-              isAuthoritative: platform.isAuthoritative,
-            }
-          : null,
-      });
+      return resolveWageIndex(
+        {
+          tenant: tenant
+            ? {
+                factorDecimal: tenant.factorDecimal,
+                cbsaCode: tenant.cbsaCode,
+                isSyntheticLocalOnly: tenant.sourceReference.startsWith(
+                  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX,
+                ),
+                isFixedSyntheticLocalFixture:
+                  tenant.ccn === SYNTHETIC_LOCAL_WAGE_INDEX_CCN &&
+                  tenant.factorDecimal === SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL &&
+                  tenant.cbsaCode === null &&
+                  tenant.sourceReference === SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE &&
+                  tenant.entryReason === SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+              }
+            : null,
+          platform: platform
+            ? {
+                factorDecimal: platform.factorDecimal,
+                cbsaCode: platform.cbsaCode,
+                isAuthoritative: platform.isAuthoritative,
+              }
+            : null,
+        },
+        { allowSyntheticLocalOnly: mayUseSyntheticLocalValue },
+      );
     },
   );
 }

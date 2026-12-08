@@ -48,6 +48,8 @@ export interface MdmRouteDeps {
   provider: MdmEntityProvider;
   /** The write/admin surface (overlay/baa/merge/provisional/nppes). */
   service: MdmRouteService;
+  /** Present only when boot proved the single local synthetic test identity and isolated database. */
+  syntheticBillingTestAccess?: (organizationId: string, userId: string) => Promise<boolean>;
 }
 
 /** Derive the per-kind permission guard from the `:kind` route param (`mdm.<kind>.<action>`). */
@@ -71,6 +73,54 @@ const CANONICAL_WRITE = requireAbac("mdm.canonical.write", PLATFORM_PREDICATE) a
 const STEP_UP = requireStepUp("mdm.merge.approve") as PreHandler;
 
 const notFound = (what: string) => new ChartWardenError("NOT_FOUND", `${what} not found`, 404);
+
+const SYNTHETIC_TEST_PHYSICIAN = {
+  npi: "1234567893",
+  firstName: "Casey",
+  lastName: "Testclinician",
+  credentials: "MD",
+} as const;
+const SYNTHETIC_TEST_PAYER = {
+  x12PayerId: "02001",
+  displayName: "Synthetic OR Medicare test payer (unqualified)",
+  payerKind: "medicare",
+  stateCode: "OR",
+} as const;
+
+function isSyntheticTestPhysicianProposal(input: {
+  identifierValue: string;
+  firstName: string;
+  lastName: string;
+  credentials?: string;
+  isNp?: boolean;
+  specialtyTaxonomy?: string;
+  licenseStates?: string[];
+}): boolean {
+  return (
+    input.identifierValue === SYNTHETIC_TEST_PHYSICIAN.npi &&
+    input.firstName === SYNTHETIC_TEST_PHYSICIAN.firstName &&
+    input.lastName === SYNTHETIC_TEST_PHYSICIAN.lastName &&
+    input.credentials === SYNTHETIC_TEST_PHYSICIAN.credentials &&
+    input.isNp !== true &&
+    input.specialtyTaxonomy === undefined &&
+    input.licenseStates?.length === 1 &&
+    input.licenseStates[0] === "OR"
+  );
+}
+
+function isSyntheticTestPayerProposal(input: {
+  identifierValue: string;
+  displayName: string;
+  payerKind: string;
+  stateCode?: string;
+}): boolean {
+  return (
+    input.identifierValue === SYNTHETIC_TEST_PAYER.x12PayerId &&
+    input.displayName === SYNTHETIC_TEST_PAYER.displayName &&
+    input.payerKind === SYNTHETIC_TEST_PAYER.payerKind &&
+    input.stateCode === SYNTHETIC_TEST_PAYER.stateCode
+  );
+}
 
 /** Resolve one entity by kind through the seam (the merge-redirect is followed inside the provider). */
 function resolveByKind(
@@ -130,12 +180,106 @@ export function registerMdmRoutes(app: FastifyInstance, deps: MdmRouteDeps): voi
       const { organizationId, userId } = actorOf(request);
       const { kind } = parse(KindParamsSchema, request.params);
       const body = parse(GetOrCreateBodySchema, request.body);
-      return provider.getOrCreate(
-        organizationId,
-        kind as MdmEntityKind,
-        { identifierType: body.identifierType, identifierValue: body.identifierValue },
-        userId,
-      );
+      const identifying = {
+        identifierType: body.identifierType,
+        identifierValue: body.identifierValue,
+      };
+      if (body.proposed?.entityKind === "physician") {
+        if (kind !== "physician" || body.identifierType !== "npi") {
+          throw new ChartWardenError(
+            "VALIDATION_FAILED",
+            "a physician proposal requires the physician kind and an NPI identifier",
+            422,
+          );
+        }
+        const { firstName, lastName, credentials, isNp, specialtyTaxonomy, licenseStates } =
+          body.proposed;
+        const result = await provider.getOrCreate(
+          organizationId,
+          "physician",
+          {
+            identifierType: "npi",
+            identifierValue: body.identifierValue,
+            proposed: {
+              identifierType: "npi",
+              identifierValue: body.identifierValue,
+              displayName: `${firstName} ${lastName}`,
+              firstName,
+              lastName,
+              credentials: credentials ?? null,
+              isNp: isNp ?? false,
+              specialtyTaxonomy: specialtyTaxonomy ?? null,
+              licenseStates: licenseStates ?? null,
+            },
+          },
+          userId,
+        );
+        if (
+          result.kind === "created_provisional" &&
+          deps.syntheticBillingTestAccess &&
+          isSyntheticTestPhysicianProposal({
+            identifierValue: body.identifierValue,
+            firstName,
+            lastName,
+            credentials,
+            isNp,
+            specialtyTaxonomy,
+            licenseStates,
+          }) &&
+          (await deps.syntheticBillingTestAccess(organizationId, userId))
+        ) {
+          const { canonicalId } = await service.promoteProvisional(result.provisionalId, userId);
+          const entity = await provider.resolvePhysician(organizationId, canonicalId);
+          if (!entity) throw new Error("synthetic physician fixture was promoted but not readable");
+          return { kind: "matched_canonical" as const, entity };
+        }
+        return result;
+      }
+      if (body.proposed?.entityKind === "payer") {
+        if (kind !== "payer" || body.identifierType !== "x12_payer_id") {
+          throw new ChartWardenError(
+            "VALIDATION_FAILED",
+            "a payer proposal requires the payer kind and an X12 payer identifier",
+            422,
+          );
+        }
+        const { displayName, payerKind, stateCode } = body.proposed;
+        const result = await provider.getOrCreate(
+          organizationId,
+          "payer",
+          {
+            identifierType: "x12_payer_id",
+            identifierValue: body.identifierValue,
+            proposed: {
+              identifierType: "x12_payer_id",
+              identifierValue: body.identifierValue,
+              displayName,
+              x12PayerId: body.identifierValue,
+              kind: payerKind,
+              stateCode: stateCode ?? null,
+            },
+          },
+          userId,
+        );
+        if (
+          result.kind === "created_provisional" &&
+          deps.syntheticBillingTestAccess &&
+          isSyntheticTestPayerProposal({
+            identifierValue: body.identifierValue,
+            displayName,
+            payerKind,
+            stateCode,
+          }) &&
+          (await deps.syntheticBillingTestAccess(organizationId, userId))
+        ) {
+          const { canonicalId } = await service.promoteProvisional(result.provisionalId, userId);
+          const entity = await provider.resolvePayer(organizationId, canonicalId);
+          if (!entity) throw new Error("synthetic payer fixture was promoted but not readable");
+          return { kind: "matched_canonical" as const, entity };
+        }
+        return result;
+      }
+      return provider.getOrCreate(organizationId, kind as MdmEntityKind, identifying, userId);
     },
   );
 

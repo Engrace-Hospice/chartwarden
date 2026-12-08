@@ -113,6 +113,7 @@ export function buildPatientAddressReader(db: DbClient): PatientAddressReader {
               or(isNull(ADDRESS.effectiveTo), gte(ADDRESS.effectiveTo, asOfDate)),
             ),
           )
+          .orderBy(desc(ADDRESS.effectiveFrom), desc(ADDRESS.createdAt))
           .limit(1);
         return row
           ? { kind: row.kind, facilityId: row.facilityId, postalCode: row.postalCode ?? null }

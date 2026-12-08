@@ -49,6 +49,7 @@ import {
   createInMemoryIdgBackend,
   registerIdgRoutes,
 } from "../src/modules/14-idg/index";
+import type { IdgCaseloadResolver } from "../src/modules/14-idg/routes/caseload-scope";
 import type { IdgMeetingSeed } from "../src/modules/14-idg/routes/service";
 
 // GAP-128 - these suites exercise other behavior; the per-patient caseload scope is covered in idg-caseload-scope.test.ts.
@@ -141,6 +142,7 @@ function makeServer(
   enrichment?: IdgRouteEnrichmentPorts,
   packetBuildQueue?: PacketBuildQueuePort,
   packetBuildRateLimit?: (req: unknown, reply: unknown) => Promise<void>,
+  caseload: IdgCaseloadResolver = async () => [PATIENT],
 ) {
   const backend = createInMemoryIdgBackend({ now: () => NOW, meetings });
 
@@ -167,7 +169,7 @@ function makeServer(
   registerIdgRoutes(app, {
     service: backend,
     enrichment: { membershipRoles: FAKE_MEMBERSHIP_ROLES, ...enrichment },
-    caseload: COVERS_EVERY_PATIENT,
+    caseload,
     ...(packetBuildQueue ? { packetBuildQueue } : {}),
     ...(packetBuildRateLimit ? { packetBuildRateLimit: packetBuildRateLimit as never } : {}),
   });
@@ -285,6 +287,56 @@ describe("M14-idg-inject — auth gating", () => {
     });
     expect(res.statusCode).toBe(422);
     expect(res.json().error.code).toBe("VALIDATION_FAILED");
+    await app.close();
+  });
+
+  it("rechecks M14 agenda patient caseload before replay without creating a second agenda item", async () => {
+    let caseloadPatientIds: readonly string[] = [PATIENT];
+    const { app } = makeServer(
+      [
+        {
+          id: MEETING_LIVE,
+          organizationId: ORG,
+          locationId: LOC,
+          status: "live",
+          scheduledStart: NOW,
+          scheduledEnd: NOW,
+          includedPatientIds: [PATIENT],
+        },
+      ],
+      undefined,
+      undefined,
+      undefined,
+      async () => caseloadPatientIds,
+    );
+    const agendaRequest = () =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/idg/meetings/${MEETING_LIVE}/agenda`,
+        headers: { ...SUPER, "idempotency-key": "agenda-scope-replay" },
+        payload: { kind: "patient_review", patientId: PATIENT },
+      });
+
+    const first = await agendaRequest();
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toHaveProperty("patientId", PATIENT);
+
+    caseloadPatientIds = [];
+    const refusedReplay = await agendaRequest();
+    expect(refusedReplay.statusCode).toBe(404);
+    expect(refusedReplay.json()).not.toHaveProperty("patientId");
+
+    caseloadPatientIds = [PATIENT];
+    const replay = await agendaRequest();
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual(first.json());
+    const list = await app.inject({
+      method: "GET",
+      url: `/api/v1/idg/meetings/${MEETING_LIVE}/agenda`,
+      headers: SUPER,
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toHaveLength(1);
     await app.close();
   });
 });

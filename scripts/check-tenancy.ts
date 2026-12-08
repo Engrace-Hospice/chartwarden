@@ -38,6 +38,7 @@
  * CI:    exits 1 on any violation (arch:fitness stage).
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { MODULES, type ModuleDef } from "../architecture/module-manifest";
@@ -45,6 +46,19 @@ import { walkFiles } from "./lib/gate-scan";
 
 const REPO_ROOT = process.cwd();
 const SCHEMA_DIR = "packages/db/src/schema";
+const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+const LEGACY_SYNTHETIC_GUARD =
+  "packages/db/migrations/1601_m23_synthetic_claim_transport_authorization.sql";
+const FORWARD_SYNTHETIC_GUARD =
+  "packages/db/migrations/1603_m23_synthetic_transport_guard_tenancy.sql";
+const SYNTHETIC_TEST_TRANSPORT_GUARD =
+  "packages/db/migrations/1604_m23_synthetic_claimmd_test_transport.sql";
+const LEGACY_SYNTHETIC_GUARD_SHA256 =
+  "14f1abb07c3d5e083bf66b858067af17dd76f0c794ae630e4e8257114224ddf2";
+const FORWARD_SYNTHETIC_GUARD_SHA256 =
+  "6124ecd71521b48ccdddccd1c08dc16d211b3582cff0d1416b9fdc8177ace13c";
+const SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256 =
+  "c17bd98c97554fb120d29d0d4575fe02465ba0b64a92b77d4d4d990696cb80ce";
 
 const CANONICAL_VAR = "app.org_id";
 // Any current_setting('app.*'|'wardenx.*') that is NOT the canonical var is a violation. The
@@ -792,12 +806,36 @@ let parsedPolicyStatements = 0;
 const allPaths = [SCHEMA_DIR, ...MODULES.flatMap((m: ModuleDef) => m.codePaths)];
 const scanned = new Set<string>();
 const sqlFiles: string[] = [];
+let forwardSyntheticGuardVerified = false;
+let syntheticTestTransportGuardVerified = false;
+try {
+  forwardSyntheticGuardVerified =
+    sha256(readFileSync(join(REPO_ROOT, FORWARD_SYNTHETIC_GUARD), "utf8")) ===
+    FORWARD_SYNTHETIC_GUARD_SHA256;
+} catch {
+  // A missing forward correction never permits the historical guard exception.
+}
+try {
+  syntheticTestTransportGuardVerified =
+    sha256(readFileSync(join(REPO_ROOT, SYNTHETIC_TEST_TRANSPORT_GUARD), "utf8")) ===
+    SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256;
+} catch {
+  // A missing or changed migration never permits its worker-actor exception.
+}
 for (const base of allPaths) {
   for (const file of listFiles(base)) {
     if (scanned.has(file)) continue;
     scanned.add(file);
     const src = readFileSync(join(REPO_ROOT, file), "utf8");
     const isSql = file.endsWith(".sql");
+    // The original qualification 1600 migration was already applied with an app.user_id guard
+    // (consolidated ordinal 1601). 1603 replaces that exact function with an org-scoped guard.
+    // Both bytestrings are pinned; changing either makes the ordinary check fail again. This
+    // exception does not apply to a policy predicate.
+    const supersededSyntheticGuard =
+      file === LEGACY_SYNTHETIC_GUARD &&
+      forwardSyntheticGuardVerified &&
+      sha256(src) === LEGACY_SYNTHETIC_GUARD_SHA256;
     if (isSql) {
       sqlFiles.push(file);
       policyKeywordSites += codeLevelPolicyKeywords(src);
@@ -836,6 +874,26 @@ for (const base of allPaths) {
       // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex exec() iteration.
       while ((m = SESSION_VAR_RE.exec(text))) {
         if (m[1] === CANONICAL_VAR) continue;
+        if (
+          supersededSyntheticGuard &&
+          m[1] === "app.user_id" &&
+          /^\s*CREATE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
+            statementHead(text),
+          )
+        )
+          continue;
+        // Only the worker may persist the intercepted test-upload result. Its migration trigger
+        // checks that user-scoped app.user_id is empty; pin both the migration bytes and function
+        // head so the exception cannot be reused in another statement or an RLS predicate.
+        if (
+          syntheticTestTransportGuardVerified &&
+          file === SYNTHETIC_TEST_TRANSPORT_GUARD &&
+          m[1] === "app.user_id" &&
+          /^\s*CREATE\s+OR\s+REPLACE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
+            statementHead(text),
+          )
+        )
+          continue;
         const at = span.start + m.index;
         if (tsPolicies.some((w) => at >= w.start && at < w.end)) continue; // Rule 2a's business
         if (!buildsPolicy && AUDIT_CONTEXT_VARS.has(m[1]!) && isAuditCapture) continue;

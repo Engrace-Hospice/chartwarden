@@ -1494,6 +1494,10 @@ describe("Admission activation — service location", () => {
         expect.objectContaining({ body: { ifVersion: 4, locationId: mainOffice } }),
       ),
     );
+    const locationLookup = (client.GET as ReturnType<typeof vi.fn>).mock.calls.find(
+      ([path]) => path === "/api/v1/locations",
+    ) as [string, { params: { query: Record<string, unknown> } }] | undefined;
+    expect(locationLookup?.[1].params.query.status).toBe("active");
   });
 
   it("a retry of the Notice of Rights acknowledgement after a lost reply replays: the same key and the same acknowledgedAt", async () => {

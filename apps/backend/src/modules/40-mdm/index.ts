@@ -123,9 +123,17 @@ import { registerMdmRoutes as _registerMdmRoutes } from "./routes/mdm-routes";
  * over the real Drizzle-backed `MdmEntityProvider`; the org-scoped overlay/BAA writes run under RLS.
  * Backs the MDM console (FB-T02).
  */
-export function mountMdmRoutes(app: FastifyInstance, db: DbClient): void {
+export function mountMdmRoutes(
+  app: FastifyInstance,
+  db: DbClient,
+  syntheticBillingTestAccess?: (organizationId: string, userId: string) => Promise<boolean>,
+): void {
   const provider = createMdmEntityProvider(_createDbMdmStore(db));
-  _registerMdmRoutes(app, { provider, service: _createDbMdmRouteService(db) });
+  _registerMdmRoutes(app, {
+    provider,
+    service: _createDbMdmRouteService(db),
+    ...(syntheticBillingTestAccess ? { syntheticBillingTestAccess } : {}),
+  });
   // GAP-158 - the tenant-curated grief-resource catalog (M16 referrals + the M31 bereaved portal read it).
   registerGriefResourceRoutes(app, { store: createGriefResourceStore(db) });
   // GAP-032 - the tenant-curated PSAP catalog behind M20's SOS-terminus `surface_psap_number` effect.
