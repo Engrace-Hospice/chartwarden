@@ -258,6 +258,12 @@ existing JSON/X12 parity assertion. The adapter binds claim correlation to `CLM0
 `GS08`, `ST03`, payer `NM109` and ISA15 against its context, and keeps its local idempotency reservation.
 Production retains the prior JSON path. This is local contract alignment, not evidence of a successful Test-mode vendor submission or a payer route.
 
+**Qualification hold (2026-12-09, #727).** The ordinary M23 Stedi Test route is held before the
+adapter until a dedicated Test credential, durable authorization, protected outbound artifact and
+initial 277CA capture are wired into the application worker. The Raw X12 transport remains available
+to the separately gated contract runner. This hold prevents an unverified Test key or ordinary tenant
+configuration from dispatching a claim solely because its context says `usage=test`.
+
 ## Open questions
 
 1. Whether Original Medicare accepts frequency 7/8 replacements through Stedi (docs say no; their edit says yes) — Q17.

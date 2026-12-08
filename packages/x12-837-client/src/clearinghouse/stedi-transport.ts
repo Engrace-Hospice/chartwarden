@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { read277caStatusDates } from "../acks/ack-dates";
 // @chartwarden/x12-837-client — the Stedi ClearinghouseTransport, SUBMIT SIDE (ADR-0053; contract:
 // docs/audits/clearinghouse-integration/STEDI_TRANSPORT_CONTRACT_20261011.md).
 //
@@ -283,6 +284,28 @@ function submissionIdOf(body: Record<string, unknown> | null): string | null {
   return null;
 }
 
+/** The synchronous 277CA is a Stedi edit decision, never evidence of payer acceptance. */
+function initialTestAckState(
+  body: Record<string, unknown> | null,
+  controlNumber: string,
+): "accepted" | "rejected" | "unverified" {
+  if (typeof body?.x12 !== "string") return "unverified";
+  try {
+    const { segments } = tokenizeInterchange(body.x12);
+    if (segments.find((s) => s[0] === "ISA")?.[15] !== "T") return "unverified";
+    if (segments.find((s) => s[0] === "ST")?.[1] !== "277") return "unverified";
+    if (segments.find((s) => s[0] === "ST")?.[3] !== "005010X214") return "unverified";
+    const claims = read277caStatusDates(body.x12);
+    if (claims.length !== 1 || claims[0]?.claimControlNumber !== controlNumber) return "unverified";
+    const category = claims[0].statusCategoryCode;
+    if (category === "A1") return "accepted";
+    if (category && /^A[3678]$/.test(category)) return "rejected";
+    return "unverified";
+  } catch {
+    return "unverified";
+  }
+}
+
 /** A sent attempt always carries the vendor id and the receipt time; anything else is not a receipt. */
 function receiptOf(a: SubmissionAttempt, replayed: boolean): SubmissionReceipt | null {
   if (a.status !== "sent" || a.clearinghouseSubmissionId === null || a.receivedAt === null) {
@@ -396,10 +419,10 @@ export class StediTransport implements ClearinghouseTransport {
     const sent = await this.send(ctx, scope, submission);
     if (!sent.ok) {
       if (sent.ambiguous) {
-        // The request may have been filed. Re-sending under the SAME wire key is safe inside Stedi's 24 h window (it
-        // replays), so the next attempt must not wait out the in-flight window: backdate the reservation so it is
-        // retaken after a short settle delay. The window itself keeps running from the first reservation.
-        await this.abandonQuietly(ctx.organizationId, scope, submission, reservedAt);
+        if (ctx.usage !== "test") {
+          // Production keeps the legacy same-key retry policy within Stedi's documented replay window.
+          await this.abandonQuietly(ctx.organizationId, scope, submission, reservedAt);
+        }
       } else {
         await this.releaseQuietly(ctx.organizationId, scope, submission);
       }
@@ -447,6 +470,20 @@ export class StediTransport implements ClearinghouseTransport {
         return receipt
           ? { ok: true, data: receipt }
           : degraded(CH.UNAVAILABLE, "the earlier attempt's record is incomplete");
+      }
+
+      // Test qualification requires an observed reconciliation decision before another outbound request.
+      // The worker may retry the job, but this durable reservation keeps every retry off the wire.
+      // The existing operator settlement path can resolve the held attempt after the key window.
+      if (ctx.usage === "test") {
+        if (pastKeyWindow(existing.firstReservedAt, this.now())) {
+          this.onAnomaly({ type: "stale_reservation", idempotencyKey: attempt.idempotencyKey });
+        }
+        return degraded(
+          CH.UNAVAILABLE,
+          "the earlier Stedi Test attempt is unresolved and requires reconciliation before another send",
+          true,
+        );
       }
 
       const age = this.now().getTime() - Date.parse(existing.reservedAt);
@@ -598,9 +635,14 @@ export class StediTransport implements ClearinghouseTransport {
       | { patientControlNumber?: unknown; payerId?: unknown }
       | undefined;
     const id = submissionIdOf(parsed);
+    const initialAck =
+      ctx.usage === "test" && submission.kind === "claim"
+        ? initialTestAckState(parsed, submission.controlNumber)
+        : "accepted";
     if (
       parsed?.status !== "SUCCESS" ||
       !id ||
+      initialAck !== "accepted" ||
       (submission.kind === "claim" &&
         reference?.patientControlNumber !== undefined &&
         reference.patientControlNumber !== submission.controlNumber) ||
@@ -612,7 +654,9 @@ export class StediTransport implements ClearinghouseTransport {
         ok: false,
         result: degraded(
           CH.UNAVAILABLE,
-          "Stedi returned an unverified or mismatched submission response",
+          initialAck === "rejected"
+            ? "Stedi Test edits rejected the claim; the acknowledgment requires protected reconciliation"
+            : "Stedi returned an unverified or mismatched submission response",
         ),
         ambiguous: true,
       };

@@ -1,4 +1,4 @@
-// M23 — a Stedi claim uses the authoritative raw X12 after the JSON parity check.
+// M23 — production keeps JSON; Test claims require a separate authorized worker binding.
 import { CH, type ClearinghouseContext, type StediClaimJson } from "@chartwarden/x12-837-client";
 import { describe, expect, it, vi } from "vitest";
 
@@ -64,13 +64,13 @@ function rig(vendor: string, usage: "test" | "production" = "test") {
 }
 
 describe("transportUpload payload by vendor", () => {
-  it("sends a Stedi claim as raw X12 once the JSON agrees with the X12", async () => {
+  it("holds ordinary Stedi Test claims before the adapter", async () => {
     disagreements.value = [];
     const r = rig("stedi");
     disagreements.calls = [];
-    await r.upload("claim_837i", JSON_DOC);
-    expect(r.sent).toEqual([{ format: "x12", x12: "ISA*raw~" }]);
-    expect(disagreements.calls).toEqual([[JSON_DOC, "ISA*raw~"]]);
+    await expect(r.upload("claim_837i", JSON_DOC)).rejects.toThrow(CH.NOT_WIRED);
+    expect(r.sent).toEqual([]);
+    expect(disagreements.calls).toEqual([]);
   });
 
   it("preserves the production JSON path", async () => {
@@ -82,7 +82,7 @@ describe("transportUpload payload by vendor", () => {
 
   it("refuses a Stedi claim whose JSON and X12 disagree, naming the fields, and sends nothing", async () => {
     disagreements.value = ["claim.totalCharge", "envelope.usage"];
-    const r = rig("stedi");
+    const r = rig("stedi", "production");
     await expect(r.upload("claim_837i", JSON_DOC)).rejects.toThrow(
       /claim\.totalCharge, envelope\.usage/,
     );
@@ -93,7 +93,7 @@ describe("transportUpload payload by vendor", () => {
     disagreements.value = [];
     const stedi = rig("stedi");
     await expect(stedi.upload("noe", JSON_DOC)).rejects.toThrow(CH.NOT_WIRED);
-    await expect(stedi.upload("claim_837i")).rejects.toThrow(CH.INVALID_REQUEST);
+    await expect(stedi.upload("claim_837i")).rejects.toThrow(CH.NOT_WIRED);
     const other = rig("in_memory");
     await other.upload("claim_837i", JSON_DOC);
     expect(stedi.sent).toEqual([]);

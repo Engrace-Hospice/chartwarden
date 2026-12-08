@@ -4,9 +4,23 @@
 
 ## BIL-CH2-R1 checkpoint (2026-12-09)
 
+**Continuation on PR #1301:** A fresh `bilch2r1` database was migrated through the current repository
+head in a private Postgres container (`cw-stedi-r1-pg`, loopback port 55441). The database has no
+organization or claim yet. The prior Claim.MD synthetic authorization is enforced by migration 1604
+against `current_database() = 'bilch1t'`, its Claim.MD tenant slug, account and route; its live fixture
+reads the original Claim.MD claim. It cannot be reused for Stedi or the new database without a
+dedicated migration and application binding. No data was copied from `bilch1t`.
+
+The Stedi Test transport now holds ambiguous attempts through timed retries and checks that a 2xx
+includes an initial 277CA for the submitted claim with a recognized Stedi edit disposition. These
+checks do not persist the acknowledgment. The ordinary M23 Stedi Test path is held before the adapter
+until durable authorization, exact artifact storage and protected response capture are wired. Production
+keeps its established JSON route. No intercepted application-worker qualification, claim ID, billed
+charge or artifact digest exists yet; do not treat this checkpoint as dispatch approval.
+
 The operator's portal evidence identifies the Engrace Hospice Production account with Test access and a Developer-role Test key named `wardenx-stedi-api`. The key value was not found in the primary checkout's `.env` or the local private configuration inspected for this lot. Portal inventory does not establish API credential validity or claim transaction provisioning. No vendor request, payer enrollment, synthetic database claim, or controlled outbound artifact was made in this checkpoint. The original Claim.MD `bilch1t` database and target claim were not changed.
 
-M23's Stedi Test claim path now selects its generated Raw X12 after the existing JSON/X12 agreement check. The transport binds CLM01 to the claim control number, checks the institutional versions, payer and Test envelope, and holds a malformed or mismatched 2xx response for reconciliation instead of inventing a receipt. A fresh review identified three blockers before application qualification: its synchronous 277CA is not stored or applied through the protected acknowledgment boundary; the M23 Stedi path has no durable artifact reservation before dispatch; and an ambiguous transport result can still be retried within Stedi's key window without a prior reconciliation decision. The existing Test contract runner is a separate transport-level probe, not application-worker qualification. Neither can close #727 without the written vendor answers listed below.
+The previous commit selected generated Raw X12 on M23's Stedi Test claim path after its JSON/X12 agreement check. This continuation holds that application route before dispatch because it lacks durable authorization and artifact storage. The transport binds CLM01 to the claim control number, checks the institutional versions, payer and Test envelope, and now holds an ambiguous send through timed retries. Its synchronous 277CA is still not stored or applied through the protected acknowledgment boundary. The existing Test contract runner is a separate transport-level probe, not application-worker qualification. Neither can close #727 without the written vendor answers listed below.
 
 For the transport contract runner, provision the dedicated **Test** key through the approved private secret mechanism as `STEDI_TEST_API_KEY`. The application instead resolves a sealed active tenant clearinghouse configuration or the platform `STEDI_API_KEY` fallback; it has no dedicated Stedi Test-only application qualification binding yet. Record a non-sensitive credential reference for `wardenx-stedi-api` in the exact operator approval record. Bind only a new synthetic tenant/provider/claim in a separate database and queue namespace, with production credentials excluded. Record the selected payer from current Stedi payer data and the exact artifact SHA-256 before requesting dispatch approval. Do not run `test:stedi:contract` or an application send on this checkpoint alone.
 

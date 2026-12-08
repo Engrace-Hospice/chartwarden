@@ -240,8 +240,8 @@ export type TransportUpload = (input: {
 }) => Promise<{ readonly accepted: boolean; readonly generatedFileUri: string }>;
 
 /**
- * The Stedi Test raw route accepts a conforming interchange number independent of CLM01. Keep the existing
- * JSON/X12 parity check as an additional local assertion. Production retains its prior JSON path.
+ * Production retains its prior JSON path. Test submission is held until an isolated, durable
+ * authorization and protected response capture are bound to the application worker.
  */
 function payloadFor(
   vendor: string | null,
@@ -255,6 +255,13 @@ function payloadFor(
 ): SubmissionPayload {
   if (vendor !== "stedi" || kind !== "claim") {
     return { format: "x12", x12: input.x12 };
+  }
+  if (usage === "test") {
+    throw failure(
+      kind,
+      CH.NOT_WIRED,
+      "Stedi Test dispatch requires a dedicated credential, artifact authorization and response capture",
+    );
   }
   if (!input.stediJson) {
     throw failure(
@@ -271,9 +278,7 @@ function payloadFor(
       `the Stedi JSON and the X12 of this claim disagree on: ${disagree.join(", ")}`,
     );
   }
-  return usage === "test"
-    ? { format: "x12", x12: input.x12 }
-    : { format: "json", document: input.stediJson };
+  return { format: "json", document: input.stediJson };
 }
 
 /**
