@@ -175,13 +175,19 @@ in place (it adds the `listen 443 ssl` block and the certificate paths), so **ne
   recreates it only when its image or service config changes). clamd's protocol is unauthenticated, so the sidecar sits
   on a dedicated `scan` network that only `clamav`, `api` and `worker` join (postgres, seaweedfs, docling and the rest
   cannot reach it), and it is capped (`mem_limit: 4g`, `cpus: 2`) so a scan flood or a bad signature reload cannot
-  starve the host. The image is `ghcr.io/engrace-hospice/chartwarden-clamav` (`deploy/clamav/Dockerfile`: ClamAV 1.5
-  on Wolfi), pinned by digest. It is published by `clamav-image.yml` (manual, `main` only: builds, smoke-tests EICAR
+  starve the host. The candidate `deploy/clamav/Dockerfile` uses the official Cisco-Talos ClamAV 1.5.5 Alpine image as
+  a digest-pinned base because the trusted Wolfi repository still offers vulnerable 1.5.2 packages. This upstream
+  manifest currently supports linux/amd64 only; ARM development hosts require emulation. The ChartWarden
+  wrapper remains `ghcr.io/engrace-hospice/chartwarden-clamav`, published by `clamav-image.yml` (manual, `main` only:
+  builds, smoke-tests EICAR
   detection, scans, signs and SBOM-attests it). To move to a newer build: run that workflow, verify its digest with
   `cosign verify` / `verify-attestation` as for the Postgres image (identity
   `.../workflows/clamav-image.yml@refs/heads/main`), pin it in `compose.yml`, and deploy. The swap is stateless: the
-  signature DB stays in `clamav-data`, which the image re-chowns to uid 100 (the uid the previous Alpine image used).
-  Wolfi's `clamav-1.5` is a feature line, so freshclam logs `OUTDATED` once the pin falls behind: re-publish then.
+  signature DB stays in `clamav-data`; the official entrypoint re-chowns it to its `clamav` runtime user. This changes
+  the image base supplier from Wolfi to Cisco-Talos's official Alpine image, and limits the current upstream tag to
+  linux/amd64. Both changes require maintainer review before the
+  production image pin is advanced. The production compose pin below remains the currently published image until the
+  manual GHCR publication and digest verification are completed.
   Follow-up: alert on a stale signature database (for example `docker compose exec clamav clamscan --version`
   reporting a database older than 2 days, or freshclam errors in the log).
 - **Attachment upload size (defence in depth).** The presigned PUT signs `content-length` for exactly the declared
@@ -952,7 +958,7 @@ arch:compose-policy` (part of `arch:fitness`) fails on any literal image without
 | valkey | `valkey/valkey:8-alpine` | Valkey 8.x |
 | seaweedfs | `chrislusf/seaweedfs:4.52` | SeaweedFS 4.52 (pinned 2026-11-05) |
 | fluent-bit | `fluent/fluent-bit:5.1.5` | Fluent Bit 5.1.5 (pinned 2026-11-05) |
-| clamav | `ghcr.io/engrace-hospice/chartwarden-clamav` | ClamAV 1.5.2, Wolfi (pinned 2026-11-23; built by `clamav-image.yml`; replaces `clamav/clamav:1.4`, Alpine, ClamAV 1.4.6) |
+| clamav | `ghcr.io/engrace-hospice/chartwarden-clamav` | Current production pin: ClamAV 1.5.2, Wolfi (2026-11-23). Release candidate: official Cisco-Talos ClamAV 1.5.5 Alpine base, digest-pinned and `linux/amd64` in `deploy/clamav/Dockerfile`; supplier and ARM development impact await maintainer review and signed GHCR publication. |
 
 SeaweedFS: `test:object-store:conformance:live` and `test:object-store:resilience:live` (CI job
 `object-store-conformance-live`) run against the same image and the same `object-store/` files; re-run them on a bump.
