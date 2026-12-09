@@ -181,14 +181,16 @@ STEDI_CONTRACT_RESULTS_FILE=/home/jacob/.local/share/chartwarden/private/stedi-s
 STEDI_CONTRACT_CONFIRM=synthetic-only \
 STEDI_CONTRACT_KEY_IS_TEST=yes \
 STEDI_CONTRACT_OPERATOR_AUTHORIZED=yes \
-STEDI_CONTRACT_AUTHORIZATION_REF=<approved-ticket-reference> \
-STEDI_CONTRACT_VENDOR_CONFIRMATION_REF=<written-Stedi-confirmation-reference> \
+STEDI_CONTRACT_AUTHORIZATION_REF=OPR-REPLACE-ME \
+STEDI_CONTRACT_VENDOR_CONFIRMATION_REF=STEDI-REPLACE-ME \
 bun run test:stedi:single-institutional
 ```
 
 Supply `STEDI_TEST_API_KEY` through the private ephemeral environment, never in this command, shell
-history, repository, or result artifact. This command makes exactly one upload only after its gates
-are independently satisfied; do not run it before explicit approval of this artifact.
+history, repository, or result artifact. Replace the two reference values with actual approved opaque
+references before running; the placeholders deliberately fail the authorization and vendor evidence
+gates. This command makes exactly one upload only after its gates are independently satisfied; do not
+run it before explicit approval of this artifact.
 
 ## What this does not prove
 
