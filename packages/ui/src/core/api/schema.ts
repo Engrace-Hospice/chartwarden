@@ -53027,7 +53027,7 @@ export interface operations {
                         /** Format: uuid */
                         claimId: string;
                         available: boolean;
-                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
+                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "submission_source_unavailable" | "submission_account_changed" | "submission_mode_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
                         message: string;
                         clearinghouseKey: string | null;
                         payerId: string | null;
@@ -53070,7 +53070,7 @@ export interface operations {
                         /** Format: uuid */
                         claimId: string;
                         available: boolean;
-                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
+                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "submission_source_unavailable" | "submission_account_changed" | "submission_mode_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
                         message: string;
                         clearinghouseKey: string | null;
                         payerId: string | null;

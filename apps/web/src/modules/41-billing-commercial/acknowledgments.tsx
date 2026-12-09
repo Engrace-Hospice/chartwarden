@@ -22,6 +22,32 @@ import { useProviderEntity } from "./use-provider-entity";
 type AckList =
   paths["/api/v1/billing/commercial/ack-quarantine"]["get"]["responses"][200]["content"]["application/json"];
 type AckRow = AckList["items"][number];
+type AckReplay =
+  paths["/api/v1/billing/commercial/ack-quarantine/replay"]["post"]["responses"][200]["content"]["application/json"];
+
+const REASON_LABELS: Readonly<Record<string, string>> = {
+  malformed: "Malformed acknowledgment",
+  scope_mismatch: "Provider scope mismatch",
+  vendor_mismatch: "Clearinghouse mismatch",
+  no_receipt: "No clearinghouse receipt",
+};
+
+const RESOLUTION_LABELS: Readonly<Record<string, string>> = {
+  applied: "Applied",
+  applied_status_inquiry: "Applied from a prior payer status inquiry",
+  abandoned_no_submission: "Closed: no matching submission",
+  abandoned_scope_mismatch: "Closed: provider scope mismatch",
+  abandoned_vendor_mismatch: "Closed: clearinghouse mismatch",
+  abandoned_aged: "Closed after aging limit",
+  abandoned_invalid: "Closed: invalid acknowledgment",
+  abandoned_no_event: "Closed: no preserved event",
+  abandoned_foreign_vendor: "Closed: foreign clearinghouse stream",
+  abandoned_operator: "Closed by operator",
+};
+
+function codeLabel(code: string, labels: Readonly<Record<string, string>>): string {
+  return labels[code] ?? code.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
+}
 
 type Load =
   | { readonly status: "loading" }
@@ -42,6 +68,7 @@ export function CommercialAcknowledgments(): JSX.Element {
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [replayNotice, setReplayNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [resolveReason, setResolveReason] = useState<
     "malformed_event_reviewed" | "reconciled_outside_chartwarden"
@@ -71,34 +98,34 @@ export function CommercialAcknowledgments(): JSX.Element {
     };
   }, [client, entityId, reloadKey]);
 
-  const runAction = async (
+  const runAction = async <T,>(
     actionKey: string,
-    send: (idempotencyKey: string) => Promise<{ error?: unknown; response: Response }>,
-  ): Promise<boolean> => {
+    send: (idempotencyKey: string) => Promise<{ data?: T; error?: unknown; response: Response }>,
+  ): Promise<{ ok: boolean; data?: T }> => {
     setBusy(actionKey);
     setError(null);
     try {
-      const { error: requestError, response } = await attempt.run(actionKey, send);
+      const { data, error: requestError, response } = await attempt.run(actionKey, send);
       if (requestError) {
         const env = (requestError as { error?: { code?: string } }).error;
         const redirect = authFailureRedirect(response.status, env?.code, window.location.pathname);
         if (redirect) {
           navigate(redirect);
-          return false;
+          return { ok: false };
         }
         setError(
           response.status === 403
             ? "This action requires commercial submit permission and a fresh step-up."
             : "The acknowledgment action did not complete. Reload the list before trying again.",
         );
-        return false;
+        return { ok: false };
       }
-      return true;
+      return { ok: true, data };
     } catch {
       setError(
         "The action outcome is unresolved. Reload the list and review its processing history.",
       );
-      return false;
+      return { ok: false };
     } finally {
       setBusy(null);
     }
@@ -106,19 +133,27 @@ export function CommercialAcknowledgments(): JSX.Element {
 
   const replay = async (): Promise<void> => {
     if (!entityId) return;
-    const ok = await runAction(`ack-replay|${entityId}`, (idempotencyKey) =>
+    setReplayNotice(null);
+    const { ok, data } = await runAction<AckReplay>(`ack-replay|${entityId}`, (idempotencyKey) =>
       client.POST("/api/v1/billing/commercial/ack-quarantine/replay", {
         params: { header: { "Idempotency-Key": idempotencyKey } },
         body: { providerEntityId: entityId, confirmation: "REPLAY_HELD_ACKNOWLEDGMENTS" },
       }),
     );
     setConfirm(null);
-    if (ok) setReloadKey((value) => value + 1);
+    if (ok) {
+      setReplayNotice(
+        data
+          ? `Replay completed: ${data.applied} acknowledgment${data.applied === 1 ? "" : "s"} applied and ${data.abandoned} held record${data.abandoned === 1 ? "" : "s"} closed. Remaining held records are still listed below.`
+          : "Replay completed. Reload the list to review the current processing state.",
+      );
+      setReloadKey((value) => value + 1);
+    }
   };
 
   const resolve = async (row: AckRow): Promise<void> => {
     const reasonCode = row.reason === "malformed" ? "malformed_event_reviewed" : resolveReason;
-    const ok = await runAction(`ack-resolve|${row.id}|${reasonCode}`, (idempotencyKey) =>
+    const { ok } = await runAction(`ack-resolve|${row.id}|${reasonCode}`, (idempotencyKey) =>
       client.POST("/api/v1/billing/commercial/ack-quarantine/{id}/resolve", {
         params: { path: { id: row.id }, header: { "Idempotency-Key": idempotencyKey } },
         body: {
@@ -133,7 +168,7 @@ export function CommercialAcknowledgments(): JSX.Element {
   };
 
   const abandonForeign = async (): Promise<void> => {
-    const ok = await runAction("ack-abandon-foreign", (idempotencyKey) =>
+    const { ok } = await runAction("ack-abandon-foreign", (idempotencyKey) =>
       client.POST("/api/v1/billing/commercial/ack-quarantine/abandon-foreign", {
         params: { header: { "Idempotency-Key": idempotencyKey } },
         body: {
@@ -201,6 +236,7 @@ export function CommercialAcknowledgments(): JSX.Element {
               <tbody>
                 {load.items.map((row) => {
                   const held = row.resolvedAt === null;
+                  const reasonLabel = codeLabel(row.reason, REASON_LABELS);
                   const replayable =
                     held &&
                     row.hasEvent &&
@@ -209,14 +245,14 @@ export function CommercialAcknowledgments(): JSX.Element {
                   return (
                     <tr key={row.id}>
                       <td>{new Date(row.createdAt).toLocaleString()}</td>
-                      <td>{row.reason}</td>
+                      <td>{reasonLabel}</td>
                       <td>{row.controlNumber ?? "Unavailable"}</td>
                       <td>{row.clearinghouseKey}</td>
                       <td>{row.hasEvent ? "Preserved" : "Not available on legacy record"}</td>
                       <td>
                         {held
                           ? "Held"
-                          : `${row.resolution ?? "Resolved"} · ${row.resolvedAt ? new Date(row.resolvedAt).toLocaleString() : ""}`}
+                          : `${row.resolution ? codeLabel(row.resolution, RESOLUTION_LABELS) : "Resolved"} · ${row.resolvedAt ? new Date(row.resolvedAt).toLocaleString() : ""}`}
                       </td>
                       <td>
                         {replayable ? (
@@ -249,7 +285,7 @@ export function CommercialAcknowledgments(): JSX.Element {
                         {confirm === `resolve:${row.id}` ? (
                           <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                             <legend className="wx-sr-only">
-                              Confirm resolution for {row.reason} acknowledgment
+                              Confirm resolution for {reasonLabel.toLowerCase()}
                             </legend>
                             {row.reason !== "malformed" ? (
                               <label>
@@ -292,6 +328,10 @@ export function CommercialAcknowledgments(): JSX.Element {
                               Replay eligible held events for this provider entity. Previously
                               applied events remain idempotent.
                             </p>
+                            <p>
+                              Replay reapplies existing acknowledgment evidence. It does not send a
+                              payer status inquiry or resubmit the claim.
+                            </p>
                             <Button
                               size="sm"
                               disabled={busy !== null}
@@ -318,6 +358,7 @@ export function CommercialAcknowledgments(): JSX.Element {
           </div>
         ) : null}
         {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
+        {replayNotice ? <p role="status">{replayNotice}</p> : null}
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem", flexWrap: "wrap" }}>
           <Button
             tone="secondary"
@@ -329,6 +370,10 @@ export function CommercialAcknowledgments(): JSX.Element {
           {confirm === "replay:all" ? (
             <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <legend className="wx-sr-only">Confirm replay all eligible acknowledgments</legend>
+              <p>
+                Replay reapplies existing acknowledgment evidence. It does not send a payer status
+                inquiry or resubmit the claim.
+              </p>
               <Button disabled={busy !== null} onClick={() => void replay()}>
                 Confirm replay
               </Button>{" "}

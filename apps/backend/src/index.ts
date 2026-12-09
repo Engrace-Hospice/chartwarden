@@ -9122,7 +9122,6 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     providerNpi: m25PayeeNpi,
                     ...clearinghouseUsageFor,
                   }),
-                  inquiries: m41StatusInquiries,
                   outbox: m41OutboxPublisher as unknown as CommercialOutboxPort,
                   log: (event) => app.log.warn({ commercialAck: event }, "M41 acknowledgment"),
                 },
@@ -13176,17 +13175,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m41AckWorker = registerM41AckWorker(queueConnection, {
       db: dbHandle.db,
       binding: clearinghouseBinding,
-      inquiries: buildCommercialClaimStatusInquiryReader(dbHandle.db, {
-        coverage: {
-          coveragesForPatient: (input) => getPatientCoverageReader().coveragesForPatient(input),
-        },
-        patients: lazyPatientReader,
-        providers: buildProviderEligibilityIdentityReader(dbHandle.db),
-        canonicalPayerX12Id: async (organizationId, canonicalPayerId) => {
-          const payer = await getMdmEntityProvider().resolvePayer(organizationId, canonicalPayerId);
-          return payer?.canonical.x12PayerId ?? null;
-        },
-      }),
+      // Claim-status egress remains an explicit, permission-gated operator action; background ack sweeps never send 276s.
       alerts: m41AlertPort,
       contexts: buildCommercialContextPort({
         env: process.env,

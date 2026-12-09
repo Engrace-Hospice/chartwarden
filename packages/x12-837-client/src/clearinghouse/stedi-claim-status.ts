@@ -2,7 +2,7 @@
 // This operation is production-only: Stedi documents that test claims and Test API keys are unsupported for real-time status.
 // The subscriber block is transient PHI. The parser returns only status codes and identifiers, never vendor text or the body.
 import { type X12WorkerResult, degraded } from "../types";
-import { CH, type ClaimStatus, type ClaimStatusInquiry, type SubmissionState } from "./types";
+import { CH, type ClaimStatus, type ClaimStatusInquiry, type ClaimStatusState } from "./types";
 
 export const STEDI_CLAIM_STATUS_PATH = "/2024-04-01/change/medicalnetwork/claimstatus/v2";
 export const STEDI_CLAIM_STATUS_URL = `https://healthcare.us.stedi.com${STEDI_CLAIM_STATUS_PATH}`;
@@ -110,33 +110,34 @@ export function buildClaimStatusRequest(
   };
 }
 
-/** X12 277 category codes -> a conservative high-level state. The original code is always returned for operator review. */
-const CATEGORY_STATE: Readonly<Record<string, SubmissionState>> = {
-  A0: "received",
-  A1: "received",
-  A2: "received",
-  A3: "payer_rejected",
+/** X12 277 categories stay separate from acknowledgment states; the original codes remain available for operator review. */
+const CATEGORY_STATE: Readonly<Record<string, ClaimStatusState>> = {
+  A0: "acknowledged",
+  A1: "acknowledged",
+  A2: "acknowledged",
+  A3: "rejected",
   A4: "not_found",
-  A6: "payer_rejected",
-  A7: "payer_rejected",
-  A8: "payer_rejected",
-  F0: "payer_accepted",
-  F1: "payer_accepted",
-  F2: "payer_rejected",
-  F3: "payer_partial",
-  F4: "payer_accepted",
-  F5: "received",
-  F6: "payer_accepted",
+  A5: "acknowledged",
+  A6: "rejected",
+  A7: "rejected",
+  A8: "rejected",
+  D0: "not_found",
+  F0: "finalized",
+  F1: "finalized_paid",
+  F2: "finalized_denied",
+  F3: "finalized_revised",
+  F4: "finalized_no_payment",
   P0: "pending",
   P1: "pending",
   P2: "pending",
-  P3: "pending",
-  P4: "pending",
+  P3: "waiting_for_information",
+  P4: "waiting_for_information",
   P5: "pending",
-  P6: "pending",
-  P7: "pending",
-  P8: "pending",
-  P9: "pending",
+  E0: "processing_error",
+  E1: "processing_error",
+  E2: "processing_error",
+  E3: "processing_error",
+  E4: "processing_error",
 };
 
 interface ExpectedIdentity {
@@ -161,8 +162,52 @@ export function parseClaimStatusResponse(
   body: unknown,
 ): X12WorkerResult<ClaimStatus> {
   const root = record(body);
-  if (!root || root.errorResponse || (Array.isArray(root.errors) && root.errors.length > 0)) {
+  if (!root) {
     return invalid("the answer is not a successful claim-status document");
+  }
+  if (root.errorResponse !== undefined) {
+    const vendorError = record(root.errorResponse);
+    if (!vendorError) return invalid("the answer contains an invalid vendor error response");
+    if (
+      (vendorError.code !== undefined && typeof vendorError.code !== "string") ||
+      (vendorError.description !== undefined && typeof vendorError.description !== "string") ||
+      (vendorError.errors !== undefined && !Array.isArray(vendorError.errors))
+    ) {
+      return invalid("the answer contains an invalid vendor error response");
+    }
+    const details = Array.isArray(vendorError.errors) ? vendorError.errors.map(record) : [];
+    if (
+      details.some(
+        (item) =>
+          !item ||
+          (item.code !== undefined && typeof item.code !== "string") ||
+          (item.description !== undefined && typeof item.description !== "string"),
+      )
+    ) {
+      return invalid("the answer contains an invalid vendor error response");
+    }
+    const codes = [vendorError.code, ...details.map((item) => item?.code)].filter(
+      (code): code is string => typeof code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(code),
+    );
+    if (
+      codes.some((code) =>
+        ["ENROLLMENT_REQUIRED", "PROVIDER_NOT_ENROLLED", "NOT_ENROLLED"].includes(code),
+      )
+    ) {
+      return degraded(CH.NOT_ENROLLED, "the provider is not enrolled for this Stedi operation");
+    }
+    if (codes.includes("ACCOUNT_NOT_PROVISIONED")) {
+      return degraded(
+        CH.NOT_PROVISIONED,
+        "the Stedi account is not provisioned for this operation",
+      );
+    }
+    // Stedi documents errorResponse as a vendor failure envelope. Keep the distinction from malformed 2xx data
+    // without surfacing descriptions, field values, transaction identifiers, or any other vendor response text.
+    return degraded(CH.UNAVAILABLE, "Stedi returned an error for the claim-status inquiry");
+  }
+  if (Array.isArray(root.errors) && root.errors.length > 0) {
+    return invalid("the answer contains an unrecognized error collection");
   }
   const syntaxError = root.implementationTransactionSetSyntaxError;
   if (typeof syntaxError === "string" && syntaxError.length > 0) {
@@ -301,7 +346,10 @@ export function parseClaimStatusResponse(
   if (typeof categoryCode !== "string" || !STATUS_CODE_SHAPE.test(categoryCode)) {
     return invalid("the matched claim has no recognizable status category code");
   }
-  if (!CATEGORY_STATE[categoryCode]) {
+  const categoryState =
+    CATEGORY_STATE[categoryCode] ??
+    (categoryCode.startsWith("R") ? "request_for_additional_information" : undefined);
+  if (!categoryState) {
     return invalid("the matched claim has an unrecognized status category code");
   }
   if (
@@ -312,13 +360,14 @@ export function parseClaimStatusResponse(
   }
 
   const payerClaimNumber = claimStatus?.tradingPartnerClaimNumber;
+  const noMatch = categoryCode === "A4" || categoryCode === "D0";
   return {
     ok: true,
     data: {
       controlNumber: expected.controlNumber,
-      state: CATEGORY_STATE[categoryCode],
+      state: categoryState,
       latest: null,
-      match: "matched",
+      match: noMatch ? "no_match" : "matched",
       categoryCode,
       statusCode: typeof statusCode === "string" ? statusCode : null,
       payerClaimNumber: typeof payerClaimNumber === "string" ? payerClaimNumber : null,

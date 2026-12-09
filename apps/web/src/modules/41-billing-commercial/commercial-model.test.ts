@@ -24,6 +24,7 @@ import {
   authorizationWindowNote,
   checkedAtLabel,
   claimStateTone,
+  claimStatusLabel,
   describeCheckFailure,
   eligibilityOutcomeTone,
   enrollmentPeriod,
@@ -64,6 +65,16 @@ describe("claim state tone", () => {
     expect(claimStateTone("void")).toBe("neutral");
     expect(claimStateTone("ready")).toBe("success");
     expect(claimStateTone("draft")).toBe("neutral");
+  });
+});
+
+describe("payer claim-status labels", () => {
+  it("keeps finalized outcomes separate from submission acceptance", () => {
+    expect(claimStatusLabel("finalized_paid")).toBe("Finalized: paid");
+    expect(claimStatusLabel("finalized_denied")).toBe("Finalized: denied");
+    expect(claimStatusLabel("finalized_revised")).toBe("Finalized: revised");
+    expect(claimStatusLabel("finalized_no_payment")).toBe("Finalized: no payment");
+    expect(claimStatusLabel("waiting_for_information")).toBe("Waiting for information");
   });
 });
 

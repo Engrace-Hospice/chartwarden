@@ -20,6 +20,8 @@ import type { CommercialActor, CommercialDb } from "./types";
 
 export interface CommercialClaimStatusBinding {
   readonly vendor: string | null;
+  /** Opaque fingerprint of the credential/account on the currently resolved binding. */
+  readonly accountReference?: string;
   readonly transport: Pick<ClearinghouseTransport, "fetchClaimStatus">;
   readonly forOrg?: (organizationId: string) => Promise<CommercialClaimStatusBinding>;
 }
@@ -31,6 +33,9 @@ export type ClaimStatusUnavailableReason =
   | "payer_not_accepted"
   | "clearinghouse_unbound"
   | "submission_route_changed"
+  | "submission_source_unavailable"
+  | "submission_account_changed"
+  | "submission_mode_changed"
   | "status_unsupported"
   | "production_only"
   | "payer_context_unavailable"
@@ -88,6 +93,12 @@ const reasonMessage: Record<ClaimStatusUnavailableReason, string> = {
   payer_not_accepted: "A payer acceptance is required before requesting real-time claim status.",
   clearinghouse_unbound: "No clearinghouse is currently bound to this organization.",
   submission_route_changed: "The claim was sent through a different clearinghouse or payer route.",
+  submission_source_unavailable:
+    "The original submission has no verified account and mode provenance, so a status inquiry is unavailable.",
+  submission_account_changed:
+    "The currently configured clearinghouse account differs from the account that sent this claim.",
+  submission_mode_changed:
+    "The currently configured clearinghouse mode differs from the mode used to send this claim.",
   status_unsupported: "The selected clearinghouse does not support claim-status inquiries.",
   production_only:
     "Stedi real-time claim status requires a production claim and production credential.",
@@ -179,6 +190,9 @@ export function buildCommercialClaimStatusService(
             controlNumber: schema.commercialSubmissions.controlNumber,
             clearinghouseKey: schema.commercialSubmissions.clearinghouseKey,
             clearinghousePayerId: schema.commercialSubmissions.clearinghousePayerId,
+            clearinghouseAccountReference:
+              schema.commercialSubmissions.clearinghouseAccountReference,
+            clearinghouseUsage: schema.commercialSubmissions.clearinghouseUsage,
             status: schema.commercialSubmissions.status,
           })
           .from(schema.commercialSubmissions)
@@ -234,7 +248,15 @@ export function buildCommercialClaimStatusService(
       return unavailable(claimId, "submission_route_changed", fields);
     }
     if (binding.vendor === "direct_mac") return unavailable(claimId, "status_unsupported", fields);
-
+    if (!data.submission.clearinghouseAccountReference || !data.submission.clearinghouseUsage) {
+      return unavailable(claimId, "submission_source_unavailable", fields);
+    }
+    if (
+      !binding.accountReference ||
+      binding.accountReference !== data.submission.clearinghouseAccountReference
+    ) {
+      return unavailable(claimId, "submission_account_changed", fields);
+    }
     let context: ClearinghouseContext | null;
     try {
       context = await deps.contexts.contextFor(
@@ -255,6 +277,9 @@ export function buildCommercialClaimStatusService(
     }
     if (binding.vendor === "stedi" && context.usage !== "production") {
       return unavailable(claimId, "production_only", fields);
+    }
+    if (context.usage !== data.submission.clearinghouseUsage) {
+      return unavailable(claimId, "submission_mode_changed", fields);
     }
 
     const inquiry = await deps.inquiries.inquiryFor(

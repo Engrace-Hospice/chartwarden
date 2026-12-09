@@ -9,6 +9,23 @@ import {
 
 export { dollars, statusLabel };
 
+const CLAIM_STATUS_LABELS: Readonly<Record<string, string>> = {
+  acknowledged: "Acknowledged",
+  rejected: "Rejected",
+  waiting_for_information: "Waiting for information",
+  finalized: "Finalized",
+  finalized_paid: "Finalized: paid",
+  finalized_denied: "Finalized: denied",
+  finalized_revised: "Finalized: revised",
+  finalized_no_payment: "Finalized: no payment",
+  request_for_additional_information: "Additional information requested",
+  processing_error: "Status request error",
+};
+
+export function claimStatusLabel(state: string): string {
+  return CLAIM_STATUS_LABELS[state] ?? statusLabel(state);
+}
+
 export const COMMERCIAL_PATHS = {
   queue: "/commercial/billing/claims",
   assemble: "/commercial/billing/claims/new",

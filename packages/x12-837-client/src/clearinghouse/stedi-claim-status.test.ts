@@ -76,11 +76,14 @@ describe("Stedi claim status (unverified, unbound)", () => {
   });
 
   it("maps known category codes to a status state", () => {
-    expect(state(answer("A2"))).toBe("received");
-    expect(state(answer("F1"))).toBe("payer_accepted");
-    expect(state(answer("F2"))).toBe("payer_rejected");
-    expect(state(answer("A7"))).toBe("payer_rejected");
+    expect(state(answer("A2"))).toBe("acknowledged");
+    expect(state(answer("F1"))).toBe("finalized_paid");
+    expect(state(answer("F2"))).toBe("finalized_denied");
+    expect(state(answer("F3"))).toBe("finalized_revised");
+    expect(state(answer("F4"))).toBe("finalized_no_payment");
+    expect(state(answer("A7"))).toBe("rejected");
     expect(state(answer("P1"))).toBe("pending");
+    expect(state(answer("P3"))).toBe("waiting_for_information");
   });
 
   it("returns a correlated status without inventing an acknowledgment", () => {
@@ -106,6 +109,18 @@ describe("Stedi claim status (unverified, unbound)", () => {
       billingNpi: "1234567893",
     };
     expect(state({ ...answer(), claims: [] })).toBe("not_found");
+    for (const categoryCode of ["A4", "D0"]) {
+      expect(parseClaimStatusResponse(expected, answer(categoryCode, "35"))).toMatchObject({
+        ok: true,
+        data: {
+          state: "not_found",
+          match: "no_match",
+          categoryCode,
+          statusCode: "35",
+          payerClaimNumber: "PAYER-77",
+        },
+      });
+    }
     expect(
       parseClaimStatusResponse(expected, {
         ...answer(),
@@ -125,6 +140,52 @@ describe("Stedi claim status (unverified, unbound)", () => {
     expect(state({ ...answer(), claims: [{ notAStatus: true }] })).toBe(CH.INVALID_RESPONSE);
     expect(state({ ...answer(), errors: [{ code: "x" }] })).toBe(CH.INVALID_RESPONSE);
     expect(state(null)).toBe(CH.INVALID_RESPONSE);
+  });
+
+  it("classifies Stedi's documented errorResponse without exposing vendor text", () => {
+    const expected = {
+      controlNumber: "000000042",
+      patientControlNumber: "000000042",
+      payerIds: ["60054"],
+      billingNpi: "1234567893",
+    };
+    expect(
+      parseClaimStatusResponse(expected, {
+        errorResponse: {
+          code: "ENROLLMENT_REQUIRED",
+          description: "sensitive vendor diagnostic text",
+        },
+      }),
+    ).toMatchObject({
+      ok: false,
+      degraded: {
+        code: CH.NOT_ENROLLED,
+        reason: "the provider is not enrolled for this Stedi operation",
+      },
+    });
+    expect(
+      parseClaimStatusResponse(expected, {
+        errorResponse: {
+          code: "ACCOUNT_NOT_PROVISIONED",
+          errors: [{ code: "ACCESS_DENIED", description: "sensitive vendor diagnostic text" }],
+        },
+      }),
+    ).toMatchObject({ ok: false, degraded: { code: CH.NOT_PROVISIONED } });
+    const generic = parseClaimStatusResponse(expected, {
+      errorResponse: {
+        code: "PAYER_SYSTEM_ERROR",
+        description: "sensitive vendor diagnostic text",
+      },
+    });
+    expect(generic).toMatchObject({ ok: false, degraded: { code: CH.UNAVAILABLE } });
+    expect(JSON.stringify(generic)).not.toContain("sensitive vendor diagnostic text");
+    expect(parseClaimStatusResponse(expected, { errorResponse: "malformed" })).toMatchObject({
+      ok: false,
+      degraded: { code: CH.INVALID_RESPONSE },
+    });
+    expect(
+      parseClaimStatusResponse(expected, { errorResponse: { errors: "malformed" } }),
+    ).toMatchObject({ ok: false, degraded: { code: CH.INVALID_RESPONSE } });
   });
 
   it("does not mistake a rejected 276 request for a payer no-match", () => {

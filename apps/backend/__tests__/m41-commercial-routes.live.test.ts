@@ -66,6 +66,8 @@ import {
   buildCommercialSubmissionService,
   registerCommercialBillingRoutes,
 } from "../src/modules/41-billing-commercial/index";
+import type { AckApplyDeps } from "../src/modules/41-billing-commercial/jobs/ack-apply";
+import { registerCommercialAckQuarantineRoutes } from "../src/modules/41-billing-commercial/routes/ack-quarantine.routes";
 import { buildRawEdi, sha256Hex } from "./_edi835-fixture";
 import {
   LIVE_APP_ROLE_PASSWORD,
@@ -316,7 +318,41 @@ describe.skipIf(!DB_URL)("M41 commercial billing routes - LIVE Postgres", () => 
       authorizations: buildCommercialAuthorizationService(handle.db, seams),
       reads: commercialReads,
       submissions: buildCommercialSubmissionService(handle.db, seams, { vendor: null }),
-      claimStatus: {} as never,
+      claimStatus: {
+        async capability(_actor, claimId) {
+          return {
+            claimId,
+            available: true,
+            reasonCode: null,
+            message: "A synthetic route is available.",
+            clearinghouseKey: "stedi",
+            payerId: commercialPayer,
+            submissionId: randomUUID(),
+          };
+        },
+        async request(_actor, claimId) {
+          return {
+            claimId,
+            available: true,
+            reasonCode: null,
+            message: "Synthetic status response.",
+            clearinghouseKey: "stedi",
+            payerId: commercialPayer,
+            submissionId: randomUUID(),
+            requestedAt: new Date().toISOString(),
+            result: "matched" as const,
+            state: "pending" as const,
+            categoryCode: "P1",
+            statusCode: "P1",
+            payerClaimNumber: "SYN-PAYER-CLAIM-1",
+            transactionControlNumber: "SYN-STATUS-TXN-1",
+          };
+        },
+      },
+    });
+    // This route only needs the database-backed list reader in this test; the remaining worker ports are not exercised.
+    registerCommercialAckQuarantineRoutes(app, {
+      ack: { db: handle.db } as AckApplyDeps,
     });
     registerBillingOperationsInvestigationRoutes(
       app,
@@ -592,6 +628,57 @@ describe.skipIf(!DB_URL)("M41 commercial billing routes - LIVE Postgres", () => 
     expect(ready.statusCode).toBe(200);
     expect(ready.json().state).toBe("ready");
     expect((await call(app, "POST", `${BASE}/claims/${claimId}/void`)).json().state).toBe("void");
+  });
+
+  it("writes claim-attributed read audits for status capability and status inquiry routes", async () => {
+    const s = await seed("not_required");
+    const app = server(s.admissionId);
+    const created = await call(app, "POST", `${BASE}/claims/assemble`, {
+      payload: assembleBody(s.patientId),
+    });
+    expect(created.statusCode).toBe(201);
+    const claimId = created.json().claimId as string;
+
+    const capability = await call(app, "GET", `${BASE}/claims/${claimId}/status-capability`);
+    expect(capability.statusCode, capability.body).toBe(200);
+    const inquiry = await call(app, "POST", `${BASE}/claims/${claimId}/status-inquiry`, {
+      stepUp: true,
+      payload: { confirmation: "CHECK_PAYER_CLAIM_STATUS" },
+    });
+    expect(inquiry.statusCode, inquiry.body).toBe(200);
+    expect(inquiry.json()).toMatchObject({ claimId, result: "matched", state: "pending" });
+
+    const audit = await admin.query(
+      "SELECT count(*)::int AS n FROM audit_event WHERE event_type='commercial_claim.viewed' AND resource_id=$1",
+      [claimId],
+    );
+    expect(audit.rows[0].n).toBe(2);
+  });
+
+  it("writes an aggregate read audit for acknowledgment quarantine history", async () => {
+    const app = server(randomUUID());
+    const before = Number(
+      (
+        await admin.query(
+          "SELECT count(*)::int AS n FROM audit_event WHERE event_type='commercial_ack_quarantine.list_viewed' AND organization_id=$1",
+          [ORG],
+        )
+      ).rows[0].n,
+    );
+
+    const listed = await call(app, "GET", `${BASE}/ack-quarantine`);
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(listed.json()).toMatchObject({ items: [] });
+
+    const after = Number(
+      (
+        await admin.query(
+          "SELECT count(*)::int AS n FROM audit_event WHERE event_type='commercial_ack_quarantine.list_viewed' AND organization_id=$1",
+          [ORG],
+        )
+      ).rows[0].n,
+    );
+    expect(after).toBe(before + 1);
   });
 
   it("reconciles a persisted M25 posted CLP through the authenticated M41 claim route", async () => {

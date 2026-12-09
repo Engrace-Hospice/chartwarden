@@ -34,6 +34,7 @@ import {
   authorizationPosture,
   authorizationRequirementLabel,
   claimStateTone,
+  claimStatusLabel,
   dollars,
   filingIndicatorLabel,
   levelOfCareLabel,
@@ -132,6 +133,8 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
   const [claimStatusBusy, setClaimStatusBusy] = useState(false);
   const [claimStatusConfirm, setClaimStatusConfirm] = useState(false);
   const [claimStatusError, setClaimStatusError] = useState<string | null>(null);
+  const claimStatusControls = useRef<HTMLDivElement>(null);
+  const claimStatusWasOpen = useRef(false);
   const voidControls = useRef<HTMLSpanElement>(null);
   const voidWasOpen = useRef(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -142,6 +145,14 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
     if (confirmVoid || voidWasOpen.current) voidControls.current?.querySelector("button")?.focus();
     voidWasOpen.current = confirmVoid;
   }, [confirmVoid]);
+
+  // Keep keyboard focus inside the payer inquiry flow, then return it to the trigger when canceled or complete.
+  useEffect(() => {
+    if (claimStatusConfirm || claimStatusWasOpen.current) {
+      claimStatusControls.current?.querySelector("button")?.focus();
+    }
+    claimStatusWasOpen.current = claimStatusConfirm;
+  }, [claimStatusConfirm]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is a retry trigger, not a value the effect reads.
   useEffect(() => {
@@ -558,28 +569,32 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
                   A commercial submit permission and fresh step-up are required to request payer
                   status.
                 </p>
-              ) : claimStatusConfirm ? (
-                <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-                  <legend className="wx-sr-only">Confirm payer status inquiry</legend>
-                  <p>
-                    Confirm one status request to the current payer. Stedi real-time status requires
-                    a production credential and a claim already in payer processing.
-                  </p>
-                  <Button disabled={claimStatusBusy} onClick={() => void requestClaimStatus()}>
-                    {claimStatusBusy ? "Requesting status…" : "Confirm status inquiry"}
-                  </Button>{" "}
-                  <Button
-                    tone="tertiary"
-                    disabled={claimStatusBusy}
-                    onClick={() => setClaimStatusConfirm(false)}
-                  >
-                    Cancel
-                  </Button>
-                </fieldset>
               ) : (
-                <Button tone="secondary" onClick={() => setClaimStatusConfirm(true)}>
-                  Request payer claim status
-                </Button>
+                <div ref={claimStatusControls}>
+                  {claimStatusConfirm ? (
+                    <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                      <legend className="wx-sr-only">Confirm payer status inquiry</legend>
+                      <p>
+                        Confirm one status request to the current payer. Stedi real-time status
+                        requires a production credential and a claim already in payer processing.
+                      </p>
+                      <Button disabled={claimStatusBusy} onClick={() => void requestClaimStatus()}>
+                        {claimStatusBusy ? "Requesting status…" : "Confirm status inquiry"}
+                      </Button>{" "}
+                      <Button
+                        tone="tertiary"
+                        disabled={claimStatusBusy}
+                        onClick={() => setClaimStatusConfirm(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </fieldset>
+                  ) : (
+                    <Button tone="secondary" onClick={() => setClaimStatusConfirm(true)}>
+                      Request payer claim status
+                    </Button>
+                  )}
+                </div>
               )}
             </>
           ) : null}
@@ -599,7 +614,9 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
               <dl className="wx-kv">
                 <dt>Result state</dt>
                 <dd>
-                  {claimStatusResult.state ? statusLabel(claimStatusResult.state) : "Unavailable"}
+                  {claimStatusResult.state
+                    ? claimStatusLabel(claimStatusResult.state)
+                    : "Unavailable"}
                 </dd>
                 <dt>Category code</dt>
                 <dd>{claimStatusResult.categoryCode ?? "Unavailable"}</dd>

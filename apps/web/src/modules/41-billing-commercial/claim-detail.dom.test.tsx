@@ -89,9 +89,16 @@ describe("CommercialClaimDetail", () => {
     const inquiryButton = await screen.findByRole("button", { name: "Request payer claim status" });
     expect(calls.some((call) => call.path.endsWith("/status-inquiry"))).toBe(false);
     fireEvent.click(inquiryButton);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm status inquiry" }));
+    const confirmButton = screen.getByRole("button", { name: "Confirm status inquiry" });
+    await waitFor(() => expect(document.activeElement).toBe(confirmButton));
+    fireEvent.click(confirmButton);
 
     expect(await screen.findByText("Payer result matched")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Request payer claim status" }),
+      ),
+    );
     expect(screen.getByText("PCN-88")).toBeTruthy();
     expect(
       screen.getByText(/does not create an acknowledgment, ERA, payment or claim submission/i),
@@ -102,6 +109,52 @@ describe("CommercialClaimDetail", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toEqual({ confirmation: "CHECK_PAYER_CLAIM_STATUS" });
     expect(sent[0]?.headers.has("Idempotency-Key")).toBe(true);
+  });
+
+  it("warns that a payer no-match does not prove the submission was never received", async () => {
+    mount(
+      () => ({ body: view() }),
+      {
+        [`GET ${BASE}/status-capability`]: () => ({
+          body: {
+            claimId: CLAIM_ID,
+            available: true,
+            reasonCode: null,
+            message: "Payer-stage acceptance and current route verified.",
+            clearinghouseKey: "stedi",
+            payerId: "payer-123",
+            submissionId: "77777777-7777-4777-8777-777777777777",
+          },
+        }),
+        [`POST ${BASE}/status-inquiry`]: () => ({
+          body: {
+            claimId: CLAIM_ID,
+            available: true,
+            reasonCode: null,
+            message:
+              "The payer returned no matching claim. This does not prove the original submission was not received.",
+            clearinghouseKey: "stedi",
+            payerId: "payer-123",
+            submissionId: "77777777-7777-4777-8777-777777777777",
+            requestedAt: "2026-12-09T10:00:00.000Z",
+            result: "no_match",
+            state: "not_found",
+            categoryCode: "D0",
+            statusCode: "35",
+            payerClaimNumber: null,
+            transactionControlNumber: "STEDI-124",
+          },
+        }),
+      },
+      ["commercial_billing.read", "commercial_billing.submit"],
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Request payer claim status" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm status inquiry" }));
+    expect(await screen.findByText("No matching payer claim")).toBeTruthy();
+    expect(
+      await screen.findByText(/does not prove that the submitted claim was never received/i),
+    ).toBeTruthy();
   });
 
   it("shows payer, plan, authorization and coordination of benefits", async () => {

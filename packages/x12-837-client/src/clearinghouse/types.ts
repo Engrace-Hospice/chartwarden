@@ -255,6 +255,20 @@ export type SubmissionState =
   | "payer_partial"
   | "payer_rejected";
 
+/** Read-only 276/277 categories that must remain distinct from claim-submission acknowledgment states. */
+export type ClaimStatusState =
+  | SubmissionState
+  | "acknowledged"
+  | "rejected"
+  | "waiting_for_information"
+  | "finalized"
+  | "finalized_paid"
+  | "finalized_denied"
+  | "finalized_revised"
+  | "finalized_no_payment"
+  | "request_for_additional_information"
+  | "processing_error";
+
 /**
  * What a 276 claim-status inquiry needs beyond the control number (issue #820). The payer is `ctx.payerId`. The subscriber block is
  * TRANSIENT PHI: built into the request for one call, never returned, logged, stored or placed in a reason. Dates are YYYY-MM-DD.
@@ -282,7 +296,7 @@ export interface ClaimStatusInquiry {
 export interface ClaimStatus {
   /** Our 837 CLM01 patient control number; never Stedi's generated transaction control number. */
   readonly controlNumber: string;
-  readonly state: SubmissionState;
+  readonly state: ClaimStatusState;
   /** A status result is not an acknowledgment event and never advances submission state. */
   readonly latest: AckEvent | null;
   /** `no_match` is informational and is never proof that a submission was not received. */

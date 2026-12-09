@@ -62,13 +62,18 @@ describe("CommercialAcknowledgments", () => {
     expect(
       await screen.findByRole("table", { name: "Held and resolved acknowledgment events" }),
     ).toBeTruthy();
-    expect(screen.getByText("no_receipt")).toBeTruthy();
+    expect(screen.getByText("No clearinghouse receipt")).toBeTruthy();
     expect(screen.getByText("stedi")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Replay eligible scope" }));
     expect(calls.some((call) => call.method === "POST")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Confirm replay" }));
 
     await screen.findByText(/Held acknowledgment history/);
+    expect(
+      await screen.findByText(
+        "Replay completed: 1 acknowledgment applied and 0 held records closed. Remaining held records are still listed below.",
+      ),
+    ).toBeTruthy();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({
       providerEntityId: ENTITY_ID,
@@ -86,7 +91,7 @@ describe("CommercialAcknowledgments", () => {
       [],
       ["commercial_billing.read"],
     );
-    expect(await screen.findByText(/applied/)).toBeTruthy();
+    expect(await screen.findByText(/Applied/)).toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Abandon foreign-stream held events" })

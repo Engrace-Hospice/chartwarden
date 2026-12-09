@@ -42,6 +42,8 @@ const CLAIM = "00000000-0000-4000-8000-000000000003";
 const SUBMISSION = "00000000-0000-4000-8000-000000000004";
 const PAYER = "00000000-0000-4000-8000-000000000005";
 const PCN = "CW-CLAIM-001";
+const ACCOUNT =
+  "stedi:credential-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 const actor = {
   organizationId: ORG,
@@ -65,6 +67,9 @@ function setup(
     readonly accepted?: boolean;
     readonly usage?: "test" | "production";
     readonly failure?: "credential" | "enrollment";
+    readonly accountReference?: string | null;
+    readonly sourceAccountReference?: string | null;
+    readonly sourceUsage?: "test" | "production" | null;
   } = {},
 ) {
   rowsByTable.clear();
@@ -86,6 +91,9 @@ function setup(
       controlNumber: PCN,
       clearinghouseKey: "stedi",
       clearinghousePayerId: PAYER,
+      clearinghouseAccountReference:
+        options.sourceAccountReference === undefined ? ACCOUNT : options.sourceAccountReference,
+      clearinghouseUsage: options.sourceUsage === undefined ? "production" : options.sourceUsage,
       status: "sent",
     },
   ]);
@@ -109,6 +117,8 @@ function setup(
     },
     binding: {
       vendor: "stedi",
+      accountReference:
+        options.accountReference === undefined ? ACCOUNT : (options.accountReference ?? undefined),
       transport: {
         fetchClaimStatus: async (context, controlNumber) => {
           sent.push({ context, controlNumber });
@@ -182,6 +192,29 @@ describe("M41 claim-status service", () => {
       result: "unavailable",
       reasonCode: "payer_enrollment_required",
     });
+  });
+
+  it("requires persisted and current account and mode to match before sending a status inquiry", async () => {
+    const noSource = setup({ sourceAccountReference: null });
+    await expect(noSource.service.request(actor, CLAIM)).resolves.toMatchObject({
+      available: false,
+      reasonCode: "submission_source_unavailable",
+    });
+    expect(noSource.sent).toHaveLength(0);
+
+    const differentAccount = setup({ accountReference: `${ACCOUNT}:rotated` });
+    await expect(differentAccount.service.request(actor, CLAIM)).resolves.toMatchObject({
+      available: false,
+      reasonCode: "submission_account_changed",
+    });
+    expect(differentAccount.sent).toHaveLength(0);
+
+    const differentMode = setup({ sourceUsage: "test" });
+    await expect(differentMode.service.request(actor, CLAIM)).resolves.toMatchObject({
+      available: false,
+      reasonCode: "submission_mode_changed",
+    });
+    expect(differentMode.sent).toHaveLength(0);
   });
 
   it("builds transient inquiry demographics only from the claim's in-force primary coverage and scoped identities", async () => {

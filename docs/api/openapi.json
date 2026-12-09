@@ -87874,6 +87874,18 @@
                               "type": "string"
                             },
                             {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
                               "const": "status_unsupported",
                               "type": "string"
                             },
@@ -88050,6 +88062,18 @@
                             },
                             {
                               "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
                               "type": "string"
                             },
                             {

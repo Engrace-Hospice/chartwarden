@@ -75,9 +75,7 @@ export function registerCommercialAckQuarantineRoutes(
         response: { 200: AckQuarantineListResponseSchema },
       },
       config: {
-        auditRead: {
-          none: "Quarantine rows: id, reason, control number, clearinghouse key, age. No patient data and no event payload",
-        },
+        auditRead: { resourceKind: "commercial_ack_quarantine", list: true },
       },
     },
     async (request) => {
