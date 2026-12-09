@@ -165,6 +165,12 @@ export function contractRunGates(
   if (!SAFE_REF.test(vendorConfirmationRef))
     reasons.push("vendor_confirmation_reference_missing_or_invalid");
   if (!env.STEDI_CONTRACT_RESULTS_FILE?.trim()) reasons.push("results_file_missing");
+  if (env.STEDI_CONTRACT_SCOPE === "single-institutional-raw") {
+    if (!env.STEDI_CONTRACT_ARTIFACT_FILE?.trim())
+      reasons.push("prepared_single_claim_artifact_missing");
+    if (!/^\d{9}$/.test(env.STEDI_CONTRACT_RUN_ID?.trim() ?? ""))
+      reasons.push("prepared_single_claim_run_id_missing_or_invalid");
+  }
   if (env.CLEARINGHOUSE_VENDOR && env.CLEARINGHOUSE_VENDOR !== "in_memory") {
     reasons.push("platform_clearinghouse_binding_present");
   }

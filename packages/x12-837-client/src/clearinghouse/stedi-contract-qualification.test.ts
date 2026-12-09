@@ -232,6 +232,23 @@ describe("Stedi contract execution gates", () => {
     expect(contractRunGates({ ...readyEnv, NODE_ENV: "production" }).ready).toBe(false);
   });
 
+  it("requires the exact prepared artifact and stable run id for the one-claim probe", () => {
+    const singleScope = { ...readyEnv, STEDI_CONTRACT_SCOPE: "single-institutional-raw" };
+    expect(contractRunGates(singleScope).reasonCodes).toEqual(
+      expect.arrayContaining([
+        "prepared_single_claim_artifact_missing",
+        "prepared_single_claim_run_id_missing_or_invalid",
+      ]),
+    );
+    expect(
+      contractRunGates({
+        ...singleScope,
+        STEDI_CONTRACT_ARTIFACT_FILE: "/private/probe.x12",
+        STEDI_CONTRACT_RUN_ID: "123456789",
+      }).ready,
+    ).toBe(true);
+  });
+
   it("never returns the API key in the gate report", () => {
     const report = contractRunGates(readyEnv);
     expect(JSON.stringify(report)).not.toContain(readyEnv.STEDI_TEST_API_KEY);

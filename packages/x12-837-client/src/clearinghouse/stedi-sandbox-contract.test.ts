@@ -1,7 +1,10 @@
 // Vendor-facing qualification contract for issue #727. Ordinary Vitest and CI skip all network calls.
 // See docs/audits/clearinghouse-integration/STEDI_SANDBOX_RUNBOOK_20261025.md.
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { build837iClaim } from "../claims/build-837i-claim";
 import { CLAIM_INPUT } from "../claims/claim-fixture-input";
@@ -16,6 +19,10 @@ import {
   localScenario,
   summarizeQualification,
 } from "./stedi-contract-qualification";
+import {
+  STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
+  buildStediSingleInstitutionalProbe,
+} from "./stedi-single-institutional-probe";
 import { StediTransport } from "./stedi-transport";
 import type { ClearinghouseContext, ClearinghouseSubmission } from "./types";
 import { CH } from "./types";
@@ -24,6 +31,7 @@ const gates = contractRunGates(process.env);
 const RUN = gates.ready;
 const KEY = RUN ? process.env.STEDI_TEST_API_KEY?.trim() : undefined;
 const RESULTS_FILE = RUN ? process.env.STEDI_CONTRACT_RESULTS_FILE?.trim() : undefined;
+const SINGLE_ARTIFACT_FILE = RUN ? process.env.STEDI_CONTRACT_ARTIFACT_FILE?.trim() : undefined;
 const SINGLE_RAW_CLAIM = process.env.STEDI_CONTRACT_SCOPE === "single-institutional-raw";
 const REQUIRED_VENDOR_SCENARIOS = SINGLE_RAW_CLAIM
   ? ["raw_x12_claim"]
@@ -33,14 +41,16 @@ const STEDI_PATH = "/2024-04-01/change/medicalnetwork/institutionalclaims/v1";
 
 const fixture = (name: string): string =>
   readFileSync(join(__dirname, "__fixtures__", `stedi-${name}.x12`), "utf8");
-const RUN_ID = String(Date.now() % 1_000_000_000).padStart(9, "0");
+const RUN_ID = SINGLE_RAW_CLAIM
+  ? (process.env.STEDI_CONTRACT_RUN_ID?.trim() ?? "")
+  : String(Date.now() % 1_000_000_000).padStart(9, "0");
 const withIsa13 = (x12: string, controlNumber: string): string =>
   x12.replace(/^(ISA(?:\*[^*]*){12}\*)[^*]*/, `$1${controlNumber}`);
 
 const CTX: ClearinghouseContext = {
   organizationId: "contract-org-synthetic",
   providerEntityId: "contract-provider-synthetic",
-  payerId: "STEDI",
+  payerId: SINGLE_RAW_CLAIM ? STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId : "STEDI",
   correlationId: `contract-${RUN_ID}`,
   usage: "test",
   billingNpi: "1234567893",
@@ -56,6 +66,32 @@ function submission(
   x12Name: string,
   suffix: string,
 ): ClearinghouseSubmission {
+  if (SINGLE_RAW_CLAIM) {
+    if (kind !== "claim" || !SINGLE_ARTIFACT_FILE)
+      throw new Error("single institutional probe requires its prepared artifact");
+    const artifactPath = resolve(SINGLE_ARTIFACT_FILE);
+    const privateRoot = `${resolve(homedir(), ".local/share/chartwarden/private")}${sep}`;
+    if (!artifactPath.startsWith(privateRoot))
+      throw new Error("prepared single institutional artifact must stay in private storage");
+    const stat = lstatSync(artifactPath);
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0)
+      throw new Error("prepared single institutional artifact permissions are too broad");
+    const x12 = readFileSync(artifactPath, "utf8");
+    const built = buildStediSingleInstitutionalProbe(fixture("single-institutional-probe"), RUN_ID);
+    if (
+      x12 !== built.x12 ||
+      createHash("sha256").update(x12, "utf8").digest("hex") !== built.artifactSha256
+    )
+      throw new Error(
+        "prepared single institutional artifact does not match the current probe inputs",
+      );
+    return {
+      kind: "claim",
+      controlNumber: built.patientControlNumber,
+      idempotencyKey: `contract-${built.patientControlNumber}`,
+      payload: { format: "x12", x12 },
+    };
+  }
   const controlNumber = `${RUN_ID.slice(0, 8)}${suffix}`;
   return {
     kind,
@@ -442,7 +478,9 @@ describe.skipIf(!RUN || !SINGLE_RAW_CLAIM)(
         segments.find((s) => s[0] === "ISA")?.[15] === "T" &&
         segments.find((s) => s[0] === "ST")?.[3] === "005010X223A2" &&
         segments.find((s) => s[0] === "CLM")?.[1] === rawClaim.controlNumber &&
-        segments.find((s) => s[0] === "BHT")?.[6] === "CH";
+        segments.find((s) => s[0] === "BHT")?.[6] === "CH" &&
+        segments.find((s) => s[0] === "NM1" && s[1] === "PR")?.[9] ===
+          STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId;
       localScenarios.push(
         localScenario("raw_x12_claim_local_envelope", localValid ? "PASS" : "FAIL"),
       );
@@ -474,6 +512,9 @@ describe.skipIf(!RUN || !SINGLE_RAW_CLAIM)(
             authorizationRef: gates.authorizationRef,
             vendorConfirmationRef: gates.vendorConfirmationRef,
             scope: "single-institutional-raw",
+            preparedArtifactSha256: createHash("sha256").update(x12, "utf8").digest("hex"),
+            patientControlNumber: rawClaim.controlNumber,
+            payerId: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId,
             overallQualification: summary.overall,
             process: { runner: "vitest", exitCode: null },
             localAssertions: localScenarios,
