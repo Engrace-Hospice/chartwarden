@@ -336,6 +336,29 @@ const AssemblyPreviewPricingSegment = Type.Object({
   ),
   reasonCodes: Type.Array(Type.String()),
 });
+const AssemblyPreviewRbCompleteness = Type.Object({
+  status: lit(["complete", "incomplete", "blocked", "unresolved"] as const),
+  expectedEligibleDayCount: Type.Integer({ minimum: 0 }),
+  availableEligibleDayCount: Type.Integer({ minimum: 0 }),
+  missingExpectedDayCount: Type.Integer({ minimum: 0 }),
+  excludedDayCount: Type.Integer({ minimum: 0 }),
+  nonBillableDayCount: Type.Integer({ minimum: 0 }),
+  assignedDayCount: Type.Integer({ minimum: 0 }),
+  unresolvedDayCount: Type.Integer({ minimum: 0 }),
+  missingExpectedDays: Type.Array(isoDate(), { maxItems: 30 }),
+  excludedDays: Type.Array(Type.Object({ serviceDate: isoDate(), reasonCode: Type.String() }), {
+    maxItems: 30,
+  }),
+  nonBillableDays: Type.Array(Type.Object({ serviceDate: isoDate(), reasonCode: Type.String() }), {
+    maxItems: 30,
+  }),
+  assignedDays: Type.Array(isoDate(), { maxItems: 30 }),
+  unresolvedDays: Type.Array(Type.Object({ serviceDate: isoDate(), reasonCode: Type.String() }), {
+    maxItems: 30,
+  }),
+  detailsTruncated: Type.Boolean(),
+});
+
 export const AssemblyPreviewResponse = Type.Object({
   primaryCoverage: AssemblyPreviewCoverage,
   medicaidCoverage: AssemblyPreviewCoverage,
@@ -367,6 +390,7 @@ export const AssemblyPreviewResponse = Type.Object({
       effectiveFrom: isoDate(),
       effectiveTo: Type.Union([isoDate(), Type.Null()]),
       billableDayCount: Type.Integer({ minimum: 0 }),
+      rbDayCompleteness: AssemblyPreviewRbCompleteness,
       status: lit(["candidate", "blocked", "unresolved"] as const),
       reasonCode: nullableStr(),
     }),

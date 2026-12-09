@@ -42,6 +42,7 @@ export interface AdmissionLocPeriodsReader {
   ): Promise<{
     patientId: string;
     providerEntityId: string | null;
+    admissionAt: Date | null;
     version: number;
     locationId: string | null;
     serviceAddressState: string | null;
@@ -68,6 +69,7 @@ export interface AdmissionLocPeriodsReader {
   ): Promise<{
     patientId: string;
     providerEntityId: string | null;
+    admissionAt: Date | null;
     version: number;
     locationId: string | null;
     serviceAddressState: string | null;
@@ -104,6 +106,7 @@ export function createAdmissionLocPeriodsReader(db: DbClient): AdmissionLocPerio
         .select({
           patientId: ADM.patientId,
           providerEntityId: ADM.providerEntityId,
+          admissionAt: ADM.admissionAt,
           version: ADM.version,
           locationId: ADM.locationId,
           serviceAddressState: ADM.serviceAddressState,
@@ -142,6 +145,7 @@ export function createAdmissionLocPeriodsReader(db: DbClient): AdmissionLocPerio
         .select({
           patientId: ADM.patientId,
           providerEntityId: ADM.providerEntityId,
+          admissionAt: ADM.admissionAt,
           version: ADM.version,
           locationId: ADM.locationId,
           serviceAddressState: ADM.serviceAddressState,

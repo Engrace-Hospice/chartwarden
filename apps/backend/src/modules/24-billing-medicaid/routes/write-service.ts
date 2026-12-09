@@ -65,12 +65,29 @@ export interface AssemblyPreviewClaimKind {
   payerPolicy: "permitted" | "blocked" | "unresolved";
   reasonCode: string | null;
 }
+export interface AssemblyPreviewRbCompleteness {
+  status: "complete" | "incomplete" | "blocked" | "unresolved";
+  expectedEligibleDayCount: number;
+  availableEligibleDayCount: number;
+  missingExpectedDayCount: number;
+  excludedDayCount: number;
+  nonBillableDayCount: number;
+  assignedDayCount: number;
+  unresolvedDayCount: number;
+  missingExpectedDays: readonly string[];
+  excludedDays: readonly { serviceDate: string; reasonCode: string }[];
+  nonBillableDays: readonly { serviceDate: string; reasonCode: string }[];
+  assignedDays: readonly string[];
+  unresolvedDays: readonly { serviceDate: string; reasonCode: string }[];
+  detailsTruncated: boolean;
+}
 export interface AssemblyPreviewArrangement {
   id: string;
   facilityName: string;
   effectiveFrom: string;
   effectiveTo: string | null;
   billableDayCount: number;
+  rbDayCompleteness: AssemblyPreviewRbCompleteness;
   status: "candidate" | "blocked" | "unresolved";
   reasonCode: string | null;
 }

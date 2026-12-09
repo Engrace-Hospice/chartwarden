@@ -83430,6 +83430,34 @@ export interface operations {
                             effectiveFrom: string;
                             effectiveTo: string | null;
                             billableDayCount: number;
+                            rbDayCompleteness: {
+                                status: "complete" | "incomplete" | "blocked" | "unresolved";
+                                expectedEligibleDayCount: number;
+                                availableEligibleDayCount: number;
+                                missingExpectedDayCount: number;
+                                excludedDayCount: number;
+                                nonBillableDayCount: number;
+                                assignedDayCount: number;
+                                unresolvedDayCount: number;
+                                missingExpectedDays: string[];
+                                excludedDays: {
+                                    /** Format: date */
+                                    serviceDate: string;
+                                    reasonCode: string;
+                                }[];
+                                nonBillableDays: {
+                                    /** Format: date */
+                                    serviceDate: string;
+                                    reasonCode: string;
+                                }[];
+                                assignedDays: string[];
+                                unresolvedDays: {
+                                    /** Format: date */
+                                    serviceDate: string;
+                                    reasonCode: string;
+                                }[];
+                                detailsTruncated: boolean;
+                            };
                             status: "candidate" | "blocked" | "unresolved";
                             reasonCode: string | null;
                         }[];

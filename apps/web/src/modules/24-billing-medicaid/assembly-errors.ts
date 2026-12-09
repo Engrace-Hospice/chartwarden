@@ -53,6 +53,10 @@ export function assembleErrorMessage(status: number | undefined, payload: unknow
       return "The Room & Board arrangement is missing its facility identity. Complete the arrangement before billing.";
     case "MEDICAID_NO_BILLABLE_RB_DAYS":
       return "No available billable Room & Board days exist for this arrangement and service range. Review the day records before continuing.";
+    case "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION":
+      return "Some expected eligible Room & Board days have not been materialized. Review the dates in Billing → Room & Board and wait for the scheduled day sweep or ask a Billing administrator to reconcile them. Assembly will not create missing day records.";
+    case "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED":
+      return "Room & Board day, arrangement, or clinical evidence is inconsistent. Review the Room & Board day grid and the admission’s level-of-care history before assembling.";
     case "MEDICAID_RB_DAYS_ALREADY_ASSIGNED":
       return "One or more Room & Board days already belong to a claim. Reconcile that claim before assembling an overlapping range.";
     case "MEDICAID_RB_DAYS_PENDING_RECONCILIATION":

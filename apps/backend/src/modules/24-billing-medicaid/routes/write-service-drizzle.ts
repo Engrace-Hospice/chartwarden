@@ -59,6 +59,12 @@ import {
   patientLifecycleServiceRangeIssue,
 } from "../claim-range-guards";
 import type { CredentialCipherPort } from "../credential-crypto";
+import {
+  MS_PER_DAY,
+  RB_SYSTEM_EXCLUSION_REASONS,
+  deriveRbDays,
+  utcDayStart,
+} from "../jobs/rb-day-sweep";
 import { qualifyMedicaidProgramClassification } from "../medicaid-payer-classification";
 import type {
   GipPricingStayReader,
@@ -105,6 +111,7 @@ import type {
   AssemblyPreviewClaimKind,
   AssemblyPreviewCoverage,
   AssemblyPreviewPricing,
+  AssemblyPreviewRbCompleteness,
   AssemblyPreviewView,
   CreateCustomRuleInput,
   CreateRbArrangementInput,
@@ -299,6 +306,8 @@ type RbArrangementAssemblyFacts = Pick<
   | "contractStartedAt"
   | "contractTerminatedAt"
   | "state"
+  | "nfPerDiemRespCents"
+  | "nfPerDiemGipCents"
   | "nfPerDiemRoutineCents"
 >;
 
@@ -495,7 +504,376 @@ export function rbDayLocSnapshotIssue(
   return null;
 }
 
+const RB_COMPLETENESS_DETAIL_LIMIT = 30;
+
+type RbCompletenessDayRow = Pick<
+  typeof schema.rbDay.$inferSelect,
+  | "id"
+  | "organizationId"
+  | "patientId"
+  | "providerEntityId"
+  | "locationId"
+  | "rbArrangementId"
+  | "serviceDate"
+  | "status"
+  | "locOfDay"
+  | "locPeriodIdSnapshot"
+  | "perDiemCentsSnapshot"
+  | "exclusionReason"
+  | "medicaidClaimLineId"
+>;
+
+export interface RbDayCompletenessResult {
+  readonly expectedEligibleDayCount: number;
+  readonly availableEligibleDayCount: number;
+  readonly missingExpectedDayCount: number;
+  readonly nonBillableDayCount: number;
+  readonly excludedDayCount: number;
+  readonly assignedDayCount: number;
+  readonly unresolvedDayCount: number;
+  readonly missingExpectedDays: readonly string[];
+  readonly nonBillableDays: readonly { serviceDate: string; reasonCode: string }[];
+  readonly excludedDays: readonly { serviceDate: string; reasonCode: string }[];
+  readonly assignedDays: readonly string[];
+  readonly unresolvedDays: readonly { serviceDate: string; reasonCode: string }[];
+  readonly detailsTruncated: boolean;
+  /** Internal claim-line set; the preview does not expose this unbounded list. */
+  readonly claimableServiceDates: readonly string[];
+}
+
+/**
+ * Apply the daily materializer's owner-backed day derivation to the full requested window, then compare that
+ * expected classification with every persisted patient day. Missing RHC/CHC rows are materialization gaps;
+ * no LOC coverage is not itself a billable day. This result is shared by preview, locked assembly and claim
+ * validation so each path uses the same effective-date, LOC, death-date and rate semantics.
+ */
+export function evaluateRbDayCompleteness(input: {
+  readonly arrangement: RbArrangementAssemblyFacts;
+  readonly organizationId: string;
+  readonly patientId: string;
+  readonly providerEntityId: string;
+  readonly serviceFrom: string;
+  readonly serviceTo: string;
+  readonly periods: readonly {
+    readonly id: string;
+    readonly levelOfCare:
+      | "routine_home_care"
+      | "continuous_home_care"
+      | "inpatient_respite_care"
+      | "general_inpatient_care";
+    readonly effectiveAt: Date;
+    readonly endedAt: Date | null;
+    readonly facilityId?: string | null;
+    readonly ipuBedAssignmentId?: string | null;
+  }[];
+  readonly dayRows: readonly RbCompletenessDayRow[];
+  readonly admission: RbAdmissionSnapshot;
+  /** Claim-line ids owned by this claim; used only during validation. */
+  readonly ownClaimLineIds?: ReadonlySet<string>;
+}): RbDayCompletenessResult {
+  const arrangementFrom = utcDayStart(input.arrangement.effectiveFrom);
+  const arrangementToValue = arrangementEndDate(input.arrangement);
+  const requestedFrom = Date.parse(`${input.serviceFrom}T00:00:00.000Z`);
+  const requestedTo = Date.parse(`${input.serviceTo}T00:00:00.000Z`);
+  const admissionStart = input.admission.admissionAt
+    ? utcDayStart(input.admission.admissionAt)
+    : null;
+  const fromDay = Math.max(requestedFrom, arrangementFrom, admissionStart ?? requestedFrom);
+  const toDay = Math.min(
+    requestedTo,
+    arrangementToValue ? Date.parse(`${arrangementToValue}T00:00:00.000Z`) : requestedTo,
+  );
+  const deathDate =
+    input.admission?.stayEndFacts.dischargeReason === "death"
+      ? (input.admission.stayEndFacts.deceasedDate ?? input.admission.stayEndFacts.dischargeDate)
+      : null;
+  const derivedDays =
+    admissionStart !== null && fromDay <= toDay
+      ? deriveRbDays({
+          arrangement: {
+            nfFacilityMdmId: input.arrangement.nfFacilityMdmId,
+            nfPerDiemRoutineCents: input.arrangement.nfPerDiemRoutineCents,
+            nfPerDiemRespCents: input.arrangement.nfPerDiemRespCents,
+            nfPerDiemGipCents: input.arrangement.nfPerDiemGipCents,
+          },
+          periods: input.periods.map((period) => ({
+            periodId: period.id,
+            levelOfCare: period.levelOfCare,
+            effectiveAt: period.effectiveAt,
+            endedAt: period.endedAt,
+            facilityId: period.facilityId ?? null,
+            ipuBedAssignmentId: period.ipuBedAssignmentId ?? null,
+          })),
+          fromDay,
+          toDay,
+          existingDays: new Set<number>(),
+          inclusiveEndDate: deathDate,
+        })
+      : [];
+  const expectedDays: (typeof derivedDays)[number][] = [];
+  const excludedByStayEnd: string[] = [];
+  const unresolvedByStayEnd: { serviceDate: string; reasonCode: string }[] = [];
+  for (const expected of derivedDays) {
+    const serviceDate = expected.serviceDate.toISOString().slice(0, 10);
+    const endIssue = rbDayAdmissionEndIssue({ serviceDate: expected.serviceDate }, input.admission);
+    if (endIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION") {
+      excludedByStayEnd.push(serviceDate);
+    } else if (endIssue) {
+      unresolvedByStayEnd.push({ serviceDate, reasonCode: endIssue.code });
+    } else {
+      expectedDays.push(expected);
+    }
+  }
+  const expectedByDate = new Map(
+    expectedDays.map((expected) => [expected.serviceDate.toISOString().slice(0, 10), expected]),
+  );
+  const rowsByDate = new Map<string, RbCompletenessDayRow[]>();
+  for (const row of input.dayRows) {
+    const serviceDate = day(row.serviceDate);
+    const rows = rowsByDate.get(serviceDate) ?? [];
+    rows.push(row);
+    rowsByDate.set(serviceDate, rows);
+  }
+
+  const missingExpectedDays: string[] = [];
+  const nonBillableDays: { serviceDate: string; reasonCode: string }[] = [];
+  const excludedDays: { serviceDate: string; reasonCode: string }[] = [];
+  const assignedDays: string[] = [];
+  const unresolvedDays: { serviceDate: string; reasonCode: string }[] = [];
+  const claimableServiceDates: string[] = [];
+  const seenMissing = new Set<string>();
+  const seenNonBillable = new Set<string>();
+  const seenExcluded = new Set<string>();
+  const seenAssigned = new Set<string>();
+  const seenUnresolved = new Set<string>();
+  let availableEligibleDayCount = 0;
+  let expectedEligibleDayCount = 0;
+
+  const addUnresolved = (serviceDate: string, reasonCode: string) => {
+    if (seenUnresolved.has(serviceDate)) return;
+    seenUnresolved.add(serviceDate);
+    unresolvedDays.push({ serviceDate, reasonCode });
+  };
+  const addNonBillable = (serviceDate: string, reasonCode: string) => {
+    if (seenNonBillable.has(serviceDate)) return;
+    seenNonBillable.add(serviceDate);
+    nonBillableDays.push({ serviceDate, reasonCode });
+  };
+  const addExcluded = (serviceDate: string, reasonCode: string) => {
+    if (seenExcluded.has(serviceDate)) return;
+    seenExcluded.add(serviceDate);
+    excludedDays.push({ serviceDate, reasonCode });
+  };
+  const addAssigned = (serviceDate: string) => {
+    if (seenAssigned.has(serviceDate)) return;
+    seenAssigned.add(serviceDate);
+    assignedDays.push(serviceDate);
+  };
+  for (const serviceDate of excludedByStayEnd)
+    addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+  for (const item of unresolvedByStayEnd) addUnresolved(item.serviceDate, item.reasonCode);
+  if (admissionStart === null) {
+    addUnresolved(input.serviceFrom, "MEDICAID_ADMISSION_START_UNVERIFIED");
+  }
+
+  const arrangementEnd = arrangementToValue
+    ? Date.parse(`${arrangementToValue}T00:00:00.000Z`)
+    : requestedTo;
+  for (let serviceDay = requestedFrom; serviceDay <= requestedTo; serviceDay += MS_PER_DAY) {
+    const serviceDate = new Date(serviceDay).toISOString().slice(0, 10);
+    if (serviceDay < arrangementFrom || serviceDay > arrangementEnd) {
+      addNonBillable(serviceDate, "MEDICAID_RB_OUTSIDE_ARRANGEMENT_EFFECTIVE_DATES");
+      continue;
+    }
+    if (admissionStart === null) continue;
+    if (serviceDay < admissionStart) {
+      addNonBillable(serviceDate, "MEDICAID_RB_BEFORE_ADMISSION");
+      continue;
+    }
+    if (serviceDay < fromDay || serviceDay > toDay || expectedByDate.has(serviceDate)) continue;
+    const endIssue = rbDayAdmissionEndIssue({ serviceDate: new Date(serviceDay) }, input.admission);
+    if (endIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION") {
+      addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+    } else if (endIssue) {
+      addUnresolved(serviceDate, endIssue.code);
+    } else {
+      addUnresolved(serviceDate, "MEDICAID_RB_LOC_DAY_UNRESOLVED");
+    }
+  }
+  const identityMatches = (row: RbCompletenessDayRow) =>
+    row.organizationId === input.organizationId &&
+    row.patientId === input.patientId &&
+    row.providerEntityId === input.providerEntityId &&
+    row.rbArrangementId === input.arrangement.id &&
+    row.locationId === input.arrangement.locationId;
+  const snapshotMatches = (row: RbCompletenessDayRow, expected: (typeof expectedDays)[number]) =>
+    row.locOfDay === expected.locOfDay &&
+    row.locPeriodIdSnapshot === expected.locPeriodIdSnapshot &&
+    row.perDiemCentsSnapshot === expected.perDiemCentsSnapshot;
+  const hasValidExplicitExclusion = (row: RbCompletenessDayRow) =>
+    row.status === "excluded" &&
+    typeof row.exclusionReason === "string" &&
+    row.exclusionReason.trim().length > 0 &&
+    !RB_SYSTEM_EXCLUSION_REASONS.has(row.exclusionReason);
+  const ownLine = (row: RbCompletenessDayRow) =>
+    row.medicaidClaimLineId !== null &&
+    input.ownClaimLineIds?.has(row.medicaidClaimLineId) === true;
+
+  for (const [serviceDate, expected] of expectedByDate) {
+    const rows = rowsByDate.get(serviceDate) ?? [];
+    if (expected.status === "billable") expectedEligibleDayCount += 1;
+    if (rows.length === 0) {
+      if (expected.status === "billable") {
+        if (!seenMissing.has(serviceDate)) {
+          seenMissing.add(serviceDate);
+          missingExpectedDays.push(serviceDate);
+        }
+      } else {
+        addNonBillable(serviceDate, expected.exclusionReason ?? "LOC_NOT_BILLABLE");
+      }
+      continue;
+    }
+    if (rows.length !== 1) {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_DUPLICATE_DATE");
+      continue;
+    }
+    const row = rows[0];
+    if (!row) continue;
+    if (!identityMatches(row)) {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_IDENTITY_MISMATCH");
+      continue;
+    }
+    if (expected.status === "billable" && (row.status === "billable" || row.status === "billed")) {
+      const admissionIssue = input.admission ? rbDayAdmissionEndIssue(row, input.admission) : null;
+      const locIssue = rbDayLocSnapshotIssue(row, input.periods, deathDate);
+      if (admissionIssue || locIssue) {
+        addUnresolved(
+          serviceDate,
+          admissionIssue?.code ?? locIssue?.code ?? "MEDICAID_RB_DAY_SNAPSHOT_INVALID",
+        );
+        continue;
+      }
+    }
+    if (row.status === "pending") {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAYS_PENDING_RECONCILIATION");
+      continue;
+    }
+    if (row.status === "billed") {
+      if (ownLine(row)) {
+        if (expected.status === "billable" && snapshotMatches(row, expected)) {
+          availableEligibleDayCount += 1;
+          claimableServiceDates.push(serviceDate);
+        } else {
+          addUnresolved(serviceDate, "MEDICAID_RB_DAY_LOC_SNAPSHOT_STALE");
+        }
+      } else {
+        assignedDays.push(serviceDate);
+      }
+      continue;
+    }
+    if (row.status === "voided") {
+      const endIssue = input.admission ? rbDayAdmissionEndIssue(row, input.admission) : null;
+      if (
+        row.medicaidClaimLineId === null &&
+        endIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION"
+      ) {
+        addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+      } else {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_VOIDED_WITHOUT_STAY_END_EVIDENCE");
+      }
+      continue;
+    }
+    if (row.status === "excluded") {
+      if (row.medicaidClaimLineId !== null) {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_SNAPSHOT_INVALID");
+      } else if (hasValidExplicitExclusion(row) && snapshotMatches(row, expected)) {
+        addExcluded(serviceDate, "MEDICAID_RB_DAY_OPERATOR_EXCLUDED");
+      } else if (
+        expected.status === "excluded" &&
+        row.exclusionReason === expected.exclusionReason &&
+        snapshotMatches(row, expected)
+      ) {
+        addNonBillable(serviceDate, expected.exclusionReason ?? "LOC_NOT_BILLABLE");
+      } else {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_EXCLUSION_STALE");
+      }
+      continue;
+    }
+    if (expected.status !== "billable") {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_LOC_SNAPSHOT_STALE");
+    } else if (
+      row.medicaidClaimLineId !== null ||
+      row.perDiemCentsSnapshot <= 0 ||
+      !snapshotMatches(row, expected)
+    ) {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_SNAPSHOT_INVALID");
+    } else {
+      availableEligibleDayCount += 1;
+      claimableServiceDates.push(serviceDate);
+    }
+  }
+
+  for (const [serviceDate, rows] of rowsByDate) {
+    if (expectedByDate.has(serviceDate)) continue;
+    for (const row of rows) {
+      if (!identityMatches(row)) {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_IDENTITY_MISMATCH");
+      } else if (row.status === "billed") {
+        if (ownLine(row)) addUnresolved(serviceDate, "MEDICAID_RB_DAY_OUTSIDE_EXPECTED_PERIOD");
+        else addAssigned(serviceDate);
+      } else if (
+        row.status === "voided" &&
+        row.medicaidClaimLineId === null &&
+        input.admission &&
+        rbDayAdmissionEndIssue(row, input.admission)?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION"
+      ) {
+        addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+      } else if (hasValidExplicitExclusion(row)) {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_EXCLUSION_WITHOUT_EXPECTED_EVIDENCE");
+      } else {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_WITHOUT_EXPECTED_EVIDENCE");
+      }
+    }
+  }
+
+  const sortUnique = <T extends string | { serviceDate: string }>(values: readonly T[]): T[] =>
+    [
+      ...new Map(
+        values.map((value) => [typeof value === "string" ? value : value.serviceDate, value]),
+      ).values(),
+    ].sort((a, b) => {
+      const left = typeof a === "string" ? a : a.serviceDate;
+      const right = typeof b === "string" ? b : b.serviceDate;
+      return left.localeCompare(right);
+    });
+  const allDetails = [
+    ...missingExpectedDays,
+    ...nonBillableDays.map((item) => item.serviceDate),
+    ...excludedDays.map((item) => item.serviceDate),
+    ...assignedDays,
+    ...unresolvedDays.map((item) => item.serviceDate),
+  ];
+  const result = {
+    expectedEligibleDayCount,
+    availableEligibleDayCount,
+    missingExpectedDayCount: missingExpectedDays.length,
+    nonBillableDayCount: nonBillableDays.length,
+    excludedDayCount: excludedDays.length,
+    assignedDayCount: assignedDays.length,
+    unresolvedDayCount: unresolvedDays.length,
+    missingExpectedDays: sortUnique(missingExpectedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    nonBillableDays: sortUnique(nonBillableDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    excludedDays: sortUnique(excludedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    assignedDays: sortUnique(assignedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    unresolvedDays: sortUnique(unresolvedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    detailsTruncated: allDetails.length > RB_COMPLETENESS_DETAIL_LIMIT,
+    claimableServiceDates: sortUnique(claimableServiceDates),
+  };
+  return result;
+}
+
 type RbAdmissionSnapshot = {
+  readonly admissionAt: Date | null;
   readonly status:
     | "referred"
     | "pending"
@@ -1376,6 +1754,7 @@ export interface AdmissionCadenceReaderPort {
   ): Promise<{
     patientId: string;
     providerEntityId: string | null;
+    admissionAt: Date | null;
     version?: number;
     locationId: string | null;
     serviceAddressState: string | null;
@@ -1398,6 +1777,7 @@ export interface AdmissionCadenceReaderPort {
   ): Promise<{
     patientId: string;
     providerEntityId: string | null;
+    admissionAt: Date | null;
     version?: number;
     locationId: string | null;
     serviceAddressState: string | null;
@@ -2929,46 +3309,75 @@ export function buildDrizzleM24WriteService(
           let reasonCode = arrangementError?.code ?? null;
           let billableDayCount = 0;
           let status: AssemblyPreviewArrangement["status"] = reasonCode ? "blocked" : "candidate";
+          let rbDayCompleteness: AssemblyPreviewRbCompleteness = {
+            status: "unresolved",
+            expectedEligibleDayCount: 0,
+            availableEligibleDayCount: 0,
+            missingExpectedDayCount: 0,
+            excludedDayCount: 0,
+            nonBillableDayCount: 0,
+            assignedDayCount: 0,
+            unresolvedDayCount: 0,
+            missingExpectedDays: [],
+            excludedDays: [],
+            nonBillableDays: [],
+            assignedDays: [],
+            unresolvedDays: [],
+            detailsTruncated: false,
+          };
           if (!reasonCode && !rawPeriods) {
             status = "unresolved";
             reasonCode = "MEDICAID_LOC_PERIOD_READER_UNBOUND";
           }
           if (!reasonCode && rawPeriods) {
-            const candidateInput: AssembleClaimInput = {
-              ...input,
-              kind: "rb_only",
-              rbArrangementId: arrangement.id,
+            const completeness = evaluateRbDayCompleteness({
+              arrangement,
+              organizationId: actor.organizationId,
+              patientId: input.patientId,
+              providerEntityId: input.providerEntityId,
+              serviceFrom: input.serviceFrom,
+              serviceTo: input.serviceTo,
+              periods: rawPeriods,
+              dayRows: previewReads.dayRows,
+              admission: previewReads.admissionSnapshot,
+            });
+            billableDayCount = completeness.availableEligibleDayCount;
+            rbDayCompleteness = {
+              status:
+                completeness.unresolvedDayCount > 0
+                  ? "unresolved"
+                  : completeness.missingExpectedDayCount > 0
+                    ? "incomplete"
+                    : completeness.assignedDayCount > 0
+                      ? "blocked"
+                      : "complete",
+              expectedEligibleDayCount: completeness.expectedEligibleDayCount,
+              availableEligibleDayCount: completeness.availableEligibleDayCount,
+              missingExpectedDayCount: completeness.missingExpectedDayCount,
+              excludedDayCount: completeness.excludedDayCount,
+              nonBillableDayCount: completeness.nonBillableDayCount,
+              assignedDayCount: completeness.assignedDayCount,
+              unresolvedDayCount: completeness.unresolvedDayCount,
+              missingExpectedDays: completeness.missingExpectedDays,
+              excludedDays: completeness.excludedDays,
+              nonBillableDays: completeness.nonBillableDays,
+              assignedDays: completeness.assignedDays,
+              unresolvedDays: completeness.unresolvedDays,
+              detailsTruncated: completeness.detailsTruncated,
             };
-            const deathDate =
-              previewReads.admissionSnapshot.stayEndFacts.dischargeReason === "death"
-                ? (previewReads.admissionSnapshot.stayEndFacts.deceasedDate ??
-                  previewReads.admissionSnapshot.stayEndFacts.dischargeDate)
-                : null;
-            for (const rbDay of previewReads.dayRows) {
-              if (rbDay.status === "billed" || rbDay.status === "pending") {
-                reasonCode =
-                  rbDay.status === "billed"
-                    ? "MEDICAID_RB_DAYS_ALREADY_ASSIGNED"
-                    : "MEDICAID_RB_DAYS_PENDING_RECONCILIATION";
-                break;
-              }
-              if (rbDay.status === "voided" || rbDay.status === "excluded") {
-                if (rbDay.medicaidClaimLineId !== null)
-                  reasonCode = "MEDICAID_RB_DAY_SNAPSHOT_INVALID";
-                if (reasonCode) break;
-                continue;
-              }
-              const issue =
-                rbDayIssue(rbDay, arrangement, actor.organizationId, candidateInput) ??
-                rbDayAdmissionEndIssue(rbDay, previewReads.admissionSnapshot) ??
-                rbDayLocSnapshotIssue(rbDay, rawPeriods, deathDate);
-              if (issue) {
-                reasonCode = issue.code;
-                break;
-              }
-              billableDayCount += 1;
+            if (completeness.assignedDayCount > 0) {
+              reasonCode = "MEDICAID_RB_DAYS_ALREADY_ASSIGNED";
+            } else if (completeness.unresolvedDayCount > 0) {
+              const unresolved = completeness.unresolvedDays[0]?.reasonCode;
+              reasonCode =
+                unresolved === "MEDICAID_RB_DAYS_PENDING_RECONCILIATION"
+                  ? unresolved
+                  : "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED";
+            } else if (completeness.missingExpectedDayCount > 0) {
+              reasonCode = "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION";
+            } else if (billableDayCount === 0) {
+              reasonCode = "MEDICAID_NO_BILLABLE_RB_DAYS";
             }
-            if (!reasonCode && billableDayCount === 0) reasonCode = "MEDICAID_NO_BILLABLE_RB_DAYS";
             if (reasonCode) status = "blocked";
           }
           return {
@@ -2977,6 +3386,7 @@ export function buildDrizzleM24WriteService(
             effectiveFrom: day(arrangement.effectiveFrom),
             effectiveTo: dayN(arrangement.effectiveTo),
             billableDayCount,
+            rbDayCompleteness,
             status,
             reasonCode,
           };
@@ -3248,6 +3658,32 @@ export function buildDrizzleM24WriteService(
             const locIssue = rbDayLocSnapshotIssue(rbd, rawPeriods, inclusiveDeathDate);
             if (locIssue) throwAssemblyIssue(locIssue);
             selectedRbDays.push(rbd);
+          }
+          const completeness = evaluateRbDayCompleteness({
+            arrangement: rbArrangement,
+            organizationId: actor.organizationId,
+            patientId: input.patientId,
+            providerEntityId: input.providerEntityId,
+            serviceFrom: input.serviceFrom,
+            serviceTo: input.serviceTo,
+            periods: rawPeriods,
+            dayRows,
+            admission,
+          });
+          if (completeness.missingExpectedDayCount > 0) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+              "One or more authoritative eligible Room & Board days have not been materialized. Reconcile the Room & Board day records before assembly.",
+            );
+          }
+          if (
+            completeness.unresolvedDayCount > 0 ||
+            completeness.claimableServiceDates.length !== selectedRbDays.length
+          ) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED",
+              "Room & Board day evidence does not establish a complete, consistent service period. Reconcile the day and clinical records before assembly.",
+            );
           }
           if (selectedRbDays.length === 0) {
             throw new ConflictError(
@@ -4225,6 +4661,8 @@ export function buildDrizzleM24WriteService(
             claim.admissionId,
           );
           const rbDayIds = rbLines.map((line) => line.rbDayId as string);
+          const serviceFrom = day(claim.serviceFrom);
+          const serviceTo = day(claim.serviceTo);
           const rbDays = await tx
             .select()
             .from(RD)
@@ -4232,7 +4670,8 @@ export function buildDrizzleM24WriteService(
               and(
                 eq(RD.organizationId, actor.organizationId),
                 eq(RD.patientId, claim.patientId),
-                inArray(RD.id, rbDayIds),
+                gte(RD.serviceDate, new Date(`${serviceFrom}T00:00:00.000Z`)),
+                lte(RD.serviceDate, new Date(`${serviceTo}T00:00:00.000Z`)),
               ),
             )
             .orderBy(RD.serviceDate, RD.id)
@@ -4242,6 +4681,50 @@ export function buildDrizzleM24WriteService(
             throw new ConflictError(
               "MEDICAID_RB_DAY_CLAIM_OWNERSHIP_MISMATCH",
               "One or more Room & Board lines no longer resolve to a billed day in this claim's tenant and patient scope.",
+            );
+          }
+          const completeness = evaluateRbDayCompleteness({
+            arrangement,
+            organizationId: actor.organizationId,
+            patientId: claim.patientId,
+            providerEntityId: claim.providerEntityId,
+            serviceFrom,
+            serviceTo,
+            periods: currentLocPeriods,
+            dayRows: rbDays,
+            admission,
+            ownClaimLineIds: new Set(rbLines.map((line) => line.id)),
+          });
+          if (completeness.missingExpectedDayCount > 0) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+              "One or more authoritative eligible Room & Board days are missing from this claim's stored day evidence. Reconcile the draft before validation.",
+            );
+          }
+          if (completeness.assignedDayCount > 0) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAYS_ALREADY_ASSIGNED",
+              "One or more expected Room & Board days belong to a different claim. Reconcile ownership before validation.",
+            );
+          }
+          if (completeness.unresolvedDayCount > 0) {
+            const detailCode = completeness.unresolvedDays[0]?.reasonCode;
+            throw new ConflictError(
+              detailCode?.startsWith("MEDICAID_RB_")
+                ? detailCode
+                : "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED",
+              "Room & Board day evidence does not establish a complete, consistent service period. Reconcile the day and clinical records before validation.",
+            );
+          }
+          const expectedLineDates = [...completeness.claimableServiceDates].sort();
+          const actualLineDates = rbLines.map((line) => day(line.serviceDate)).sort();
+          if (
+            expectedLineDates.length !== actualLineDates.length ||
+            expectedLineDates.some((serviceDate, index) => serviceDate !== actualLineDates[index])
+          ) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAY_COUNT_MISMATCH",
+              "The stored Room & Board lines do not cover the complete authoritative set of eligible service days.",
             );
           }
           for (const line of rbLines) {

@@ -33,6 +33,11 @@ import {
   createMedicaidElectionHistoryReader,
 } from "../src/modules/06-admission";
 import {
+  levelOfCarePeriodsForPatientForOrg,
+  levelOfCarePeriodsForPatientInTransaction,
+  lockPatientAdmissionsInTransaction,
+} from "../src/modules/06-admission/seams/loc-periods-for-patient";
+import {
   createDbInHomeRespiteService,
   readInHomeRespiteForBillingInTransaction,
 } from "../src/modules/08-encounters/in-home-respite";
@@ -42,6 +47,7 @@ import {
   buildM24AbacPredicates,
 } from "../src/modules/24-billing-medicaid/abac-predicates";
 import { m6LocClaimEndDate } from "../src/modules/24-billing-medicaid/claim-hospice-line-snapshot";
+import { buildDrizzleRbDaySweepStore } from "../src/modules/24-billing-medicaid/jobs/rb-day-sweep";
 import { runMedicaidRevalidate } from "../src/modules/24-billing-medicaid/jobs/revalidate-jobs";
 import { resolveSignedChcClinicalQuantity } from "../src/modules/24-billing-medicaid/pricing/chc-clinical-quantity";
 import { createChcPricingPreparationService } from "../src/modules/24-billing-medicaid/pricing/chc-pricing-preparation";
@@ -172,6 +178,7 @@ const testCadenceReader: AdmissionCadenceReaderPort = {
   previewSnapshotInTransaction: async (_tx, _org, admissionId) => ({
     patientId: admissionId === RB_ADMISSION ? RB_PATIENT : PATIENT,
     providerEntityId: TEST_PE_ID,
+    admissionAt: new Date("2025-01-01T00:00:00.000Z"),
     locationId: null,
     serviceAddressState: "OR",
     dischargedAt: null,
@@ -188,6 +195,7 @@ const testCadenceReader: AdmissionCadenceReaderPort = {
   cadenceSnapshotInTransaction: async (_tx, _org, admissionId) => ({
     patientId: admissionId === RB_ADMISSION ? RB_PATIENT : PATIENT,
     providerEntityId: TEST_PE_ID,
+    admissionAt: new Date("2025-01-01T00:00:00.000Z"),
     locationId: null,
     serviceAddressState: "OR",
     dischargedAt: null,
@@ -4437,6 +4445,166 @@ describe.skipIf(!DB_URL)(
       expect(rows.rows).toEqual([{ id: activeRow.rows[0].id, status: "active" }]);
     });
 
+    it("refuses to assemble a partial R&B period when one expected billable day is not materialized", async () => {
+      const patientId = randomUUID();
+      const admissionId = randomUUID();
+      const locPeriodId = randomUUID();
+      await admin.query(
+        `INSERT INTO patient (id, organization_id, provider_entity_id, mrn, legal_first_name, legal_last_name,
+         dob, sex_assigned_at_birth, status)
+         VALUES ($1,$2,$3,$4,'Jane','Testpatient','1940-01-01','F','active')`,
+        [patientId, ORG, peId, `SYNTHETIC-RB-${patientId}`],
+      );
+      await admin.query(
+        `INSERT INTO admission (id, organization_id, patient_id, provider_entity_id, service_address_state, status, admission_at)
+         VALUES ($1,$2,$3,$4,'OR','active','2026-05-01')`,
+        [admissionId, ORG, patientId, peId],
+      );
+      await admin.query(
+        `INSERT INTO level_of_care_period (id, organization_id, admission_id, level_of_care, status, effective_at)
+         VALUES ($1,$2,$3,'routine_home_care','active','2026-05-01')`,
+        [locPeriodId, ORG, admissionId],
+      );
+      const arrangement = await admin.query(
+        `INSERT INTO rb_arrangement (organization_id, patient_id, provider_entity_id, nf_facility_mdm_id,
+         nf_facility_name_snapshot, effective_from, contract_document_id, contract_started_at,
+         nf_per_diem_routine_cents, nf_per_diem_resp_cents, nf_per_diem_gip_cents, pass_through_pct,
+         retention_pct, state, created_by_membership_id, updated_by_membership_id)
+         VALUES ($1,$2,$3,gen_random_uuid(),'Synthetic NF','2026-05-01',gen_random_uuid(),'2026-05-01',
+         20000,25000,80000,95,5,'ACTIVE',$4,$4) RETURNING id`,
+        [ORG, patientId, peId, USER],
+      );
+      const arrangementId = arrangement.rows[0].id as string;
+      const location = await admin.query(
+        `INSERT INTO location (provider_entity_id, name, address_line1, city, state, postal_code, timezone)
+         VALUES ($1,'Synthetic R&B Site','1 Test Way','Test City','OR','97000','America/Los_Angeles') RETURNING id`,
+        [peId],
+      );
+      await admin.query("UPDATE rb_arrangement SET location_id=$2 WHERE id=$1", [
+        arrangementId,
+        location.rows[0].id,
+      ]);
+      await admin.query(
+        `INSERT INTO rb_day (organization_id, provider_entity_id, location_id, patient_id, rb_arrangement_id,
+         service_date, loc_of_day, loc_period_id_snapshot, per_diem_cents_snapshot, status)
+         SELECT $1,$2,$3,$4,$5,DATE '2026-05-01' + day_offset,'RHC',$6,20000,'billable'
+         FROM generate_series(0,5) AS day_offset`,
+        [ORG, peId, location.rows[0].id, patientId, arrangementId, locPeriodId],
+      );
+      let emittedOutboxEvents = 0;
+      const recordingOutbox = {
+        async publish() {
+          emittedOutboxEvents += 1;
+        },
+      };
+      const service = buildDrizzleM24WriteServiceWithCadence(
+        createAdmissionLocPeriodsReader(handle.db),
+        handle.db,
+        recordingOutbox,
+        OPEN_CIPHER,
+        coverage,
+        ccnReader,
+        locPeriodReader([
+          {
+            id: locPeriodId,
+            levelOfCare: "routine_home_care",
+            effectiveAt: new Date("2026-05-01"),
+            endedAt: null,
+          },
+        ]),
+        noEncounters(),
+      );
+
+      const actor = { organizationId: ORG, userId: USER, roles: [] };
+      const request = {
+        patientId,
+        admissionId,
+        providerEntityId: peId,
+        serviceFrom: "2026-05-01",
+        serviceTo: "2026-05-07",
+        kind: "rb_only" as const,
+        rbArrangementId: arrangementId,
+      };
+      const countsBefore = await admin.query(
+        `SELECT
+           (SELECT count(*)::int FROM medicaid_claim) AS claims,
+           (SELECT count(*)::int FROM medicaid_claim_line) AS lines,
+           (SELECT count(*)::int FROM medicaid_claim_state_history) AS history,
+           (SELECT count(*)::int FROM rb_day WHERE patient_id=$1 AND status='billed') AS billed_days`,
+        [patientId],
+      );
+      const preview = await previewClaimAssemblyOf(service)(actor, request);
+      expect(preview.rbArrangements[0]).toMatchObject({
+        status: "blocked",
+        reasonCode: "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+        billableDayCount: 6,
+        rbDayCompleteness: {
+          expectedEligibleDayCount: 7,
+          availableEligibleDayCount: 6,
+          missingExpectedDayCount: 1,
+          missingExpectedDays: ["2026-05-07"],
+        },
+      });
+      await expect(service.assembleClaim(actor, request)).rejects.toMatchObject({
+        code: "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+        statusCode: 409,
+      });
+      const countsAfter = await admin.query(
+        `SELECT
+           (SELECT count(*)::int FROM medicaid_claim) AS claims,
+           (SELECT count(*)::int FROM medicaid_claim_line) AS lines,
+           (SELECT count(*)::int FROM medicaid_claim_state_history) AS history,
+           (SELECT count(*)::int FROM rb_day WHERE patient_id=$1 AND status='billed') AS billed_days`,
+        [patientId],
+      );
+      expect(countsAfter.rows[0]).toEqual(countsBefore.rows[0]);
+      expect(emittedOutboxEvents).toBe(0);
+
+      const sweep = buildDrizzleRbDaySweepStore({
+        db: handle.db,
+        locPeriods: {
+          periodsForPatient: (organizationId, sweepPatientId, range) =>
+            levelOfCarePeriodsForPatientForOrg(handle.db, organizationId, sweepPatientId, range),
+          periodsForPatientInTransaction: (transaction, organizationId, sweepPatientId, range) =>
+            levelOfCarePeriodsForPatientInTransaction(
+              transaction,
+              organizationId,
+              sweepPatientId,
+              range,
+            ),
+          lockPatientAdmissionsInTransaction: (transaction, organizationId, sweepPatientId) =>
+            lockPatientAdmissionsInTransaction(transaction, organizationId, sweepPatientId),
+        },
+        coverages: buildPatientCoverageReader(handle.db),
+      });
+      const [swept, racedAssembly] = await Promise.all([
+        sweep.sweepPendingDays(ORG, "2026-05-07"),
+        service.assembleClaim(actor, request).then(
+          (claim) => ({ status: "assembled" as const, claim }),
+          (error: unknown) => ({
+            status: "refused" as const,
+            code:
+              typeof error === "object" && error !== null && "code" in error
+                ? String((error as { code: unknown }).code)
+                : "UNKNOWN",
+          }),
+        ),
+      ]);
+      expect(swept).toBe(1);
+      if (racedAssembly.status === "refused") {
+        expect(racedAssembly.code).toBe("MEDICAID_RB_DAYS_MISSING_MATERIALIZATION");
+      }
+      const claim =
+        racedAssembly.status === "assembled"
+          ? racedAssembly.claim
+          : await service.assembleClaim(actor, request);
+      const lines = await admin.query(
+        "SELECT count(*)::int AS n FROM medicaid_claim_line WHERE medicaid_claim_id=$1 AND is_rb=true",
+        [claim.id],
+      );
+      expect(lines.rows[0].n).toBe(7);
+    });
+
     it("rb_only with primary Medicaid writes each billable rb_day and links it back", async () => {
       await admin.query(
         `INSERT INTO admission (id, organization_id, patient_id, provider_entity_id, service_address_state, status, admission_at)
@@ -4477,11 +4645,16 @@ describe.skipIf(!DB_URL)(
           endedAt: null,
         },
       ]);
-      const rbDay = await admin.query(
+      await admin.query(
         `INSERT INTO rb_day (organization_id, provider_entity_id, location_id, patient_id, rb_arrangement_id, service_date,
          loc_of_day, loc_period_id_snapshot, per_diem_cents_snapshot, status)
-       VALUES ($1,$2,$3,$4,$5,'2026-05-05','RHC',$6,20000,'billable') RETURNING id`,
+         SELECT $1,$2,$3,$4,$5,DATE '2026-05-01' + day_offset,'RHC',$6,20000,'billable'
+         FROM generate_series(0,30) AS day_offset`,
         [ORG, peId, locationId, RB_PATIENT, arrangementId, LOC_1],
+      );
+      const rbDay = await admin.query(
+        "SELECT id FROM rb_day WHERE organization_id=$1 AND patient_id=$2 AND service_date='2026-05-05'",
+        [ORG, RB_PATIENT],
       );
       const rbDayId = rbDay.rows[0].id;
       const m6Reader = createAdmissionLocPeriodsReader(handle.db);
@@ -4496,24 +4669,35 @@ describe.skipIf(!DB_URL)(
         rbLocPeriodReader,
         noEncounters(),
       );
-      const claim = await svc.assembleClaim(
-        { organizationId: ORG, userId: USER, roles: [] },
-        {
-          patientId: RB_PATIENT,
-          admissionId: RB_ADMISSION,
-          providerEntityId: peId,
-          serviceFrom: "2026-05-01",
-          serviceTo: "2026-05-31",
-          kind: "rb_only",
-          rbArrangementId: arrangementId,
-        },
-      );
+      const actor = { organizationId: ORG, userId: USER, roles: [] };
+      const request = {
+        patientId: RB_PATIENT,
+        admissionId: RB_ADMISSION,
+        providerEntityId: peId,
+        serviceFrom: "2026-05-01",
+        serviceTo: "2026-05-31",
+        kind: "rb_only" as const,
+        rbArrangementId: arrangementId,
+      };
+      const attempts = await Promise.allSettled([
+        svc.assembleClaim(actor, request),
+        svc.assembleClaim(actor, request),
+      ]);
+      const assembled = attempts.filter((attempt) => attempt.status === "fulfilled");
+      const refused = attempts.filter((attempt) => attempt.status === "rejected");
+      expect(assembled).toHaveLength(1);
+      expect(refused).toHaveLength(1);
+      if (assembled[0]?.status !== "fulfilled" || refused[0]?.status !== "rejected") {
+        throw new Error("Concurrent assembly did not produce one winner and one refusal");
+      }
+      expect(refused[0].reason).toMatchObject({ code: "MEDICAID_RB_DAYS_ALREADY_ASSIGNED" });
+      const claim = assembled[0].value;
       const lines = await admin.query(
         "SELECT id, revenue_code, q_code, level_of_care, is_rb, rb_day_id, location_id, rate_at_assembly_cents, state_rate_schedule_id_snapshot FROM medicaid_claim_line WHERE medicaid_claim_id=$1",
         [claim.id],
       );
-      expect(lines.rows).toHaveLength(1);
-      expect(lines.rows[0]).toMatchObject({
+      expect(lines.rows).toHaveLength(31);
+      expect(lines.rows.find((line) => line.rb_day_id === rbDayId)).toMatchObject({
         revenue_code: "0658",
         q_code: "Q5003",
         level_of_care: "NF_RB",
@@ -4528,7 +4712,36 @@ describe.skipIf(!DB_URL)(
         [rbDayId],
       );
       expect(rbDayAfter.rows[0].status).toBe("billed");
-      expect(rbDayAfter.rows[0].medicaid_claim_line_id).toBe(lines.rows[0].id);
+      expect(rbDayAfter.rows[0].medicaid_claim_line_id).toBe(
+        lines.rows.find((line) => line.rb_day_id === rbDayId)?.id,
+      );
+
+      // Model a legacy draft whose saved lines still match its owned day subset, but whose service
+      // window now includes another authoritative RHC date. Validation must check the current M6
+      // expected set rather than trusting the saved 31-line snapshot.
+      await admin.query("UPDATE medicaid_claim SET service_to='2026-06-01' WHERE id=$1", [
+        claim.id,
+      ]);
+      const validationRunsBeforeCompletenessCheck = await admin.query(
+        "SELECT count(*)::int AS n FROM medicaid_validation_run WHERE organization_id=$1 AND medicaid_claim_id=$2",
+        [ORG, claim.id],
+      );
+      await expect(
+        svc.validateClaim({ organizationId: ORG, userId: USER, roles: [] }, claim.id),
+      ).rejects.toMatchObject({
+        code: "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+        statusCode: 409,
+      });
+      const validationRunsAfterCompletenessCheck = await admin.query(
+        "SELECT count(*)::int AS n FROM medicaid_validation_run WHERE organization_id=$1 AND medicaid_claim_id=$2",
+        [ORG, claim.id],
+      );
+      expect(validationRunsAfterCompletenessCheck.rows[0].n).toBe(
+        validationRunsBeforeCompletenessCheck.rows[0].n,
+      );
+      await admin.query("UPDATE medicaid_claim SET service_to='2026-05-31' WHERE id=$1", [
+        claim.id,
+      ]);
 
       await admin.query(
         "UPDATE level_of_care_period SET level_of_care='general_inpatient_care' WHERE organization_id=$1 AND id=$2",
@@ -4603,6 +4816,7 @@ describe.skipIf(!DB_URL)(
         cadenceSnapshotInTransaction: async () => ({
           patientId: PATIENT,
           providerEntityId: waPeId,
+          admissionAt: new Date("2025-01-01T00:00:00.000Z"),
           locationId: null,
           serviceAddressState: "WA",
           dischargedAt: null,

@@ -211478,6 +211478,7 @@
                           "effectiveFrom",
                           "effectiveTo",
                           "billableDayCount",
+                          "rbDayCompleteness",
                           "status",
                           "reasonCode"
                         ],
@@ -211507,6 +211508,154 @@
                           "billableDayCount": {
                             "minimum": 0,
                             "type": "integer"
+                          },
+                          "rbDayCompleteness": {
+                            "type": "object",
+                            "required": [
+                              "status",
+                              "expectedEligibleDayCount",
+                              "availableEligibleDayCount",
+                              "missingExpectedDayCount",
+                              "excludedDayCount",
+                              "nonBillableDayCount",
+                              "assignedDayCount",
+                              "unresolvedDayCount",
+                              "missingExpectedDays",
+                              "excludedDays",
+                              "nonBillableDays",
+                              "assignedDays",
+                              "unresolvedDays",
+                              "detailsTruncated"
+                            ],
+                            "properties": {
+                              "status": {
+                                "anyOf": [
+                                  {
+                                    "const": "complete",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "incomplete",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "blocked",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unresolved",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "expectedEligibleDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "availableEligibleDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "missingExpectedDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "excludedDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "nonBillableDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "assignedDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unresolvedDayCount": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "missingExpectedDays": {
+                                "maxItems": 30,
+                                "type": "array",
+                                "items": {
+                                  "format": "date",
+                                  "type": "string"
+                                }
+                              },
+                              "excludedDays": {
+                                "maxItems": 30,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "serviceDate",
+                                    "reasonCode"
+                                  ],
+                                  "properties": {
+                                    "serviceDate": {
+                                      "format": "date",
+                                      "type": "string"
+                                    },
+                                    "reasonCode": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              },
+                              "nonBillableDays": {
+                                "maxItems": 30,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "serviceDate",
+                                    "reasonCode"
+                                  ],
+                                  "properties": {
+                                    "serviceDate": {
+                                      "format": "date",
+                                      "type": "string"
+                                    },
+                                    "reasonCode": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              },
+                              "assignedDays": {
+                                "maxItems": 30,
+                                "type": "array",
+                                "items": {
+                                  "format": "date",
+                                  "type": "string"
+                                }
+                              },
+                              "unresolvedDays": {
+                                "maxItems": 30,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "serviceDate",
+                                    "reasonCode"
+                                  ],
+                                  "properties": {
+                                    "serviceDate": {
+                                      "format": "date",
+                                      "type": "string"
+                                    },
+                                    "reasonCode": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              },
+                              "detailsTruncated": {
+                                "type": "boolean"
+                              }
+                            }
                           },
                           "status": {
                             "anyOf": [
