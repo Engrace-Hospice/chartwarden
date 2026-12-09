@@ -181,8 +181,8 @@ STEDI_CONTRACT_RESULTS_FILE=/home/jacob/.local/share/chartwarden/private/stedi-s
 STEDI_CONTRACT_CONFIRM=synthetic-only \
 STEDI_CONTRACT_KEY_IS_TEST=yes \
 STEDI_CONTRACT_OPERATOR_AUTHORIZED=yes \
-STEDI_CONTRACT_AUTHORIZATION_REF=OPR-REPLACE-ME \
-STEDI_CONTRACT_VENDOR_CONFIRMATION_REF=STEDI-REPLACE-ME \
+STEDI_CONTRACT_AUTHORIZATION_REF=replace-with-approved-reference \
+STEDI_CONTRACT_VENDOR_CONFIRMATION_REF=replace-with-written-confirmation \
 bun run test:stedi:single-institutional
 ```
 
