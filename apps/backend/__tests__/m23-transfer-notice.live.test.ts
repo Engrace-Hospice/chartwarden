@@ -60,8 +60,10 @@ import {
   runTransferNoticeSubmitJob,
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { runTransferNoticeSubmit } from "../src/modules/23-billing-medicare/jobs/transfer-notice-jobs";
-import { registerTransferNoticeRoutes } from "../src/modules/23-billing-medicare/routes/transfer-notice.routes";
-import { buildM23ApplicationTransferNoticeService } from "../src/modules/23-billing-medicare/services/application-notice-services";
+import {
+  buildM23ApplicationNoticeWriteService,
+  buildM23ApplicationTransferNoticeService,
+} from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { resolveRhcCarryOver } from "../src/modules/23-billing-medicare/services/rhc-carry-over";
 import { createTenantClearinghouseReader } from "../src/modules/23-billing-medicare/tenant-clearinghouse/choice";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
@@ -70,7 +72,10 @@ import { M33_OUTBOX_EVENTS } from "../src/modules/33-reporting/index";
 import { M37_OUTBOX_EVENTS } from "../src/modules/37-ipu/index";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
-import { buildM23NoticeRouteTestApp } from "./_m23-outside-notice-route-app";
+import {
+  buildM23NoticeRouteTestApp,
+  mountM23NoticeRouteGroup,
+} from "./_m23-outside-notice-route-app";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
@@ -633,10 +638,11 @@ describe.skipIf(!DB_URL)("M23 transfer notice (TOB 8xC) — LIVE Postgres", () =
       permissions: ["billing.noe.submit", "billing.noe.read"],
       platformFallback: { organizationIds: ORG_A, vendor: "claimmd" },
       mountRoutes(app) {
+        const writeService = buildM23ApplicationNoticeWriteService(handle.db as never, {});
         const transferNoticeService = buildM23ApplicationTransferNoticeService(handle.db as never, {
           ...noticePorts,
         });
-        registerTransferNoticeRoutes(app, { transferNoticeService });
+        mountM23NoticeRouteGroup(app, { writeService, transferNoticeService });
       },
     });
   }

@@ -1418,6 +1418,7 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/services/application-notice-services.ts
       - file: apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/register.ts
       - file: apps/backend/__tests__/_m23-outside-notice-route-app.ts
+      - file: apps/backend/__tests__/m23-outside-notice-composition.test.ts
       - file: apps/backend/__tests__/m23-noe-draft.live.test.ts
       - file: apps/backend/__tests__/m23-notr-draft.live.test.ts
       - file: apps/backend/__tests__/m23-transfer-notice.live.test.ts
@@ -1432,8 +1433,9 @@ controls:
       reason: >-
         The M23 composition root and route-level qualification use the same application service factories for NOE/NOTR and
         transfer-notice writes. Those factories bind createM23BillsOutsidePort, which resolves the live TenantClearinghouseReader
-        seam for every call. The m23-transfer-notice.live suite boots wireModuleSeams and the registered transfer-submit HTTP route
-        against real Postgres as NOBYPASSRLS chartwarden_app. With an explicit `outside`
+        seam for every call. The m23-outside-notice-composition test asserts the mountM23Routes composition root passes that port
+        through both service factories. The m23-transfer-notice.live suite boots wireModuleSeams and the registered transfer-submit
+        HTTP route against real Postgres as NOBYPASSRLS chartwarden_app. With an explicit `outside`
         tenant choice and a platform Claim.MD fallback configured for that same org, POST /api/v1/billing/transfer-notices/:id/submit
         returns 409 CLAIMS_FILE_WITH_YOUR_BILLER and leaves submission rows, outbox events, queued jobs, state and version unchanged;
         a second tenant without that choice can still queue. The suite also retains service-level coverage for a choice-read failure

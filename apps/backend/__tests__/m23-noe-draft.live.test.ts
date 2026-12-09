@@ -71,7 +71,6 @@ import {
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { buildNoticeWindowPort } from "../src/modules/23-billing-medicare/jobs/m23-worker-ports";
 import { parkNoticeForExternalFiling } from "../src/modules/23-billing-medicare/jobs/notice-external-filing";
-import { registerNoeRoutes } from "../src/modules/23-billing-medicare/routes/noe.routes";
 import { buildM23ApplicationNoticeWriteService } from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { buildClaimValidationContextPort } from "../src/modules/23-billing-medicare/services/claim-validation-context-port";
 import { withdrawExternalNoticeFiling } from "../src/modules/23-billing-medicare/services/external-notice-filing";
@@ -83,6 +82,7 @@ import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
 import {
   buildM23NoticeRouteTestApp,
+  mountM23NoticeRouteGroup,
   resetM23NoticeRouteTestAuthorization,
 } from "./_m23-outside-notice-route-app";
 
@@ -1383,7 +1383,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
             },
           },
         });
-        registerNoeRoutes(app, { readService: {} as never, writeService });
+        mountM23NoticeRouteGroup(app, { writeService });
       },
     });
     const headers = (key: string) => ({ "x-test-org": ORG_A, "idempotency-key": key });

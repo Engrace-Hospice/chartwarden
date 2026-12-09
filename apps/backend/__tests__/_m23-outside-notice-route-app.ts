@@ -9,10 +9,13 @@ import {
 } from "@chartwarden/auth";
 import type { DbClient } from "@chartwarden/db";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { withClaimsBillingGate } from "../src/bootstrap/claims-billing-gate";
 import { buildServer } from "../src/bootstrap/index";
 import { wireModuleSeams } from "../src/index";
 import { buildM23AbacPredicates } from "../src/modules/23-billing-medicare/abac-predicates";
 import { buildDrizzleM23AbacResolver } from "../src/modules/23-billing-medicare/abac-resolver-drizzle";
+import { type M23RouteServices, mountM23Routes } from "../src/modules/23-billing-medicare/index";
+import { m23RouteClasses } from "../src/modules/23-billing-medicare/routes/route-classes";
 
 export interface M23NoticeRouteActor {
   readonly organizationId: string;
@@ -30,6 +33,20 @@ export interface M23NoticeRouteAppOptions {
     readonly vendor: string;
   };
   readonly mountRoutes: (app: FastifyInstance) => void;
+}
+
+export function mountM23NoticeRouteGroup(
+  app: FastifyInstance,
+  services: Pick<M23RouteServices, "writeService" | "transferNoticeService">,
+): void {
+  withClaimsBillingGate(app, m23RouteClasses(), () =>
+    mountM23Routes(app, {
+      ...services,
+      readService: {} as never,
+      assemblyService: {} as never,
+      payerRouteStatus: async () => ({ status: "not_configured" }),
+    }),
+  );
 }
 
 /**

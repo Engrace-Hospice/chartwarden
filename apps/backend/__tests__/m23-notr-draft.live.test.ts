@@ -66,7 +66,6 @@ import {
   notrWindowTargetAt,
 } from "../src/modules/23-billing-medicare/index";
 import { parkNoticeForExternalFiling } from "../src/modules/23-billing-medicare/jobs/notice-external-filing";
-import { registerNotrRoutes } from "../src/modules/23-billing-medicare/routes/notr.routes";
 import { buildM23ApplicationNoticeWriteService } from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
 import { M27_OUTBOX_EVENTS } from "../src/modules/27-cost-report/index";
@@ -76,6 +75,7 @@ import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
 import {
   buildM23NoticeRouteTestApp,
+  mountM23NoticeRouteGroup,
   resetM23NoticeRouteTestAuthorization,
 } from "./_m23-outside-notice-route-app";
 
@@ -846,7 +846,7 @@ describe.skipIf(!DB_URL)(
               },
             },
           });
-          registerNotrRoutes(app, { readService: {} as never, writeService });
+          mountM23NoticeRouteGroup(app, { writeService });
         },
       });
       const headers = (key: string) => ({ "x-test-org": ORG_A, "idempotency-key": key });
