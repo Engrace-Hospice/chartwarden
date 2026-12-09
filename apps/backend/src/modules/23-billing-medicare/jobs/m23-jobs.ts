@@ -54,6 +54,7 @@ import {
   type ClearinghouseTransport,
   type HospiceHistory,
   type StediClaimJson,
+  type StediTransport,
   assertNoMbi,
   parseClearinghouseVendor,
   scopeKey,
@@ -621,7 +622,10 @@ export interface M23WorkerDeps {
   };
   readonly syntheticStediTestTransport?: {
     readonly credentialReference: string;
-    readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
+    readonly transport: Pick<
+      StediTransport,
+      "submitClaim" | "discoverTestClaimReceipt" | "discoverTestClaim277ca"
+    >;
   };
   readonly syntheticStediArtifactStore?: ReturnType<
     typeof import("../services/stedi-test-submission-artifact").createStediTestSubmissionArtifactStore

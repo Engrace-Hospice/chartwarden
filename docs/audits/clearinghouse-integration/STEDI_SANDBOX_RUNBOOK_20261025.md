@@ -14,7 +14,12 @@ operator approval. The broader `test:stedi:contract` command still includes addi
 **PR #1301 local application evidence:** The isolated `bilch2r1` database on loopback port 55441 and
 Valkey on 55442/2 contain a synthetic tenant, provider, clinical records and claims assembled through
 the normal Billing API. Migration 1605 adds a separate `stedi_test` authorization and protected
-artifact reservation; 1607 protects the original synchronous response. The application worker uses
+artifact reservation; 1607 protects the original synchronous response; 1608 allows later protected
+277CA report evidence beside that synchronous response. Migration 1608 replaces one-per-submission
+uniqueness with separate idempotency keys for the original response and each vendor report, so the
+deployment migration gate classifies it as `contract` and holds automatic application until the
+operator applies it using the held-migration procedure documented in
+[`m25-835-deployment.md`](../../runbooks/m25-835-deployment.md). The application worker uses
 the dedicated `STEDI_TEST_API_KEY` only, with a network-denying fetch unless a separately approved
 runtime explicitly supplies transport. No Stedi request has been made.
 
@@ -26,7 +31,30 @@ with SHA-256 `f3fe3a95820e89f5104fd80c97c783a94f0421ef692284c60e4011c6120914b0`.
 Its submission `35d7370d-0c92-4413-a9d6-55fe844402d6` remains `queued/pending`, with no response.
 The payer ID `STEDI` is a local format fixture, not a verified Medicare route. The service date is
 2026-12-10 and must be current or past before an actual vendor probe. Clinical validation still has
-NOE and hospice physician-license failures; no accepted NOE or credential has been invented.
+`noe_timeliness_5d` and `physician_credentials_active` failures plus an
+`election_addendum_signed` warning; no accepted NOE or credential has been invented.
+
+Additional intercepted application-worker evidence: rejected claim
+`ca4779eb-c3ec-4d93-939b-efe9515ba6ab` received one simulated A7 response and ended `failed_portal`
+with protected clearinghouse rejection evidence. Ambiguous claim
+`3ca6a10e-7372-4b98-855a-c9c5023875ad` sent one intercepted POST, entered `in_doubt` after a simulated
+connection loss, and stayed held on replay. A subsequent intercepted List Transactions + Execution
+Input lookup matched the complete original 837I digest and settled the send as received without a
+second upload or fabricated 277CA. The worker now also supports Test-only transaction polling and
+277CA report retrieval; its response parser and correlation are unit-tested, but no live vendor
+report has been observed. An unresolved, missing, duplicate or mismatched report never authorizes a
+resend. The ordinary claim history surfaces the saved acknowledgment and submission dispatch state.
+The intercepted report case persisted evidence `89211dcb-08c2-467a-a404-ce9ebb65315b` for
+submission `446419f9-4f7d-4d01-99c9-0cb12a17f498` and synthetic report transaction
+`44444444-4444-4444-8444-444444444444`; response digest
+`20c5280677698749660af14335c820e57a6d1c9544a02c63b991e4cd243e635b`. It remained a
+clearinghouse-stage Test report and did not move the claim into payer acceptance.
+
+Manual inspection in the local web app: open **Billing → Medicare → Claims**, then open the claim
+and select **Submissions** or **Acknowledgments**. Direct routes are
+`http://127.0.0.1:5173/billing/claims/e79ba1eb-8a40-42f7-810f-d9ecbdebed21/submissions` and
+`http://127.0.0.1:5173/billing/claims/e79ba1eb-8a40-42f7-810f-d9ecbdebed21/acknowledgments`.
+Sign in through the local synthetic operator account; never use a real patient's identity.
 
 The operator's portal evidence identifies the Engrace Hospice Production account with Test access
 and a Developer-role Test key named `wardenx-stedi-api`. The actual `STEDI_TEST_API_KEY` is absent
@@ -97,7 +125,7 @@ Vitest's exit status and vendor qualification are recorded independently. The wr
 
 ## What this does not prove
 
-The test does not retrieve a 277CA or 835, prove vendor-side idempotency, establish payer/MAC routing, Medicare enrollment, hospice-specific edits, NOE timeliness, paid-claim correction rules, tenant account isolation, OAuth approval, or MAC acceptance. Test-mode receipts are not payer certification. Test Payer ERA setup is a separate vendor-authorized workflow; do not include it here unless separately approved and documented.
+The narrow contract runner does not retrieve an 835, prove vendor-side idempotency, establish payer/MAC routing, Medicare enrollment, hospice-specific edits, NOE timeliness, paid-claim correction rules, tenant account isolation, OAuth approval, or MAC acceptance. Test-mode receipts are not payer certification. Test Payer ERA setup is a separate vendor-authorized workflow; do not include it here unless separately approved and documented.
 
 ## Before declaring #727 complete
 

@@ -1,4 +1,14 @@
-import { customType, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  customType,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { organizations } from "../organizations";
 import { claimSubmission } from "./claim-submission";
 import { syntheticClaimTransportAuthorization } from "./synthetic-claim-transport-authorization";
@@ -29,6 +39,10 @@ export const stediTestSubmissionResponse = pgTable(
     encryptionKeyVersion: text("encryption_key_version").notNull(),
     plaintextByteLength: integer("plaintext_byte_length").notNull(),
     httpStatus: integer("http_status").notNull(),
+    responseKind: text("response_kind")
+      .$type<"submission_response" | "report_277ca">()
+      .notNull()
+      .default("submission_response"),
     initialAckState: text("initial_ack_state")
       .$type<"accepted" | "rejected" | "unverified">()
       .notNull(),
@@ -37,6 +51,11 @@ export const stediTestSubmissionResponse = pgTable(
   },
   (t) => [
     unique("stedi_test_response_org_id_uq").on(t.organizationId, t.id),
-    unique("stedi_test_response_submission_uq").on(t.submissionId),
+    uniqueIndex("stedi_test_response_submission_uq")
+      .on(t.submissionId)
+      .where(sql`response_kind = 'submission_response'`),
+    uniqueIndex("stedi_test_response_report_uq")
+      .on(t.submissionId, t.vendorSubmissionId)
+      .where(sql`response_kind = 'report_277ca'`),
   ],
 );

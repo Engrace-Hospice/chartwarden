@@ -20,6 +20,7 @@ import { createDrizzleAttemptStore } from "../clearinghouse-attempt-store";
 import { buildApplicationM23WorkerDeps } from "../jobs/application-worker-runtime";
 import { registerM23ClaimSubmissionWorkers, runSyntheticClaimSubmit } from "../jobs/m23-jobs";
 import { M23_QUEUES, m23JobId } from "../jobs/queues";
+import { reconcileSyntheticStediClaimSubmit } from "../jobs/stedi-test-claim-worker";
 import type { M23WriteActor } from "../routes/actor";
 import { buildM23BootAssemblySeams } from "./boot-assembly";
 import {
@@ -38,9 +39,14 @@ import {
 
 const DISPOSABLE = "0216f7eb-adb2-4a4e-b8c4-bfe69b50f69b";
 const TARGET = "e79ba1eb-8a40-42f7-810f-d9ecbdebed21";
+const AMBIGUOUS = "3ca6a10e-7372-4b98-855a-c9c5023875ad";
+const REJECTED = "ca4779eb-c3ec-4d93-939b-efe9515ba6ab";
 const enabled = process.env.BILCH2R1_STEDI_LOCAL_LIVE === "1";
 const prepareTarget = process.env.BILCH2R1_STEDI_PREPARE_TARGET === "1";
 const reconcileCaptured = process.env.BILCH2R1_STEDI_RECONCILE_CAPTURED === "1";
+const ambiguousTest = process.env.BILCH2R1_STEDI_AMBIGUOUS_TEST === "1";
+const rejectedTest = process.env.BILCH2R1_STEDI_REJECTED_TEST === "1";
+const reportTest = process.env.BILCH2R1_STEDI_REPORT_TEST === "1";
 const adminUrl = process.env.DATABASE_ADMIN_URL;
 const appUrl = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
@@ -197,7 +203,7 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)(
       await admin?.end();
     });
 
-    it.skipIf(prepareTarget || reconcileCaptured)(
+    it.skipIf(prepareTarget || reconcileCaptured || ambiguousTest || rejectedTest || reportTest)(
       "reserves controlled evidence, applies one intercepted 277CA, and keeps the intended claim untouched",
       async () => {
         const fingerprint = createHash("sha256")
@@ -462,33 +468,49 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)(
         expect(prior.rows).toHaveLength(1);
         const p = prior.rows[0];
         const workerEnv = {
-          DATABASE_URL: appUrl, REDIS_URL: redisUrl, NODE_ENV: "development", PROCESS_ROLE: "worker",
+          DATABASE_URL: appUrl,
+          REDIS_URL: redisUrl,
+          NODE_ENV: "development",
+          PROCESS_ROLE: "worker",
           SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
-          SYNTHETIC_BILLING_TEST_ORG_ID: orgId, SYNTHETIC_BILLING_TEST_USER_ID: actor.userId,
+          SYNTHETIC_BILLING_TEST_ORG_ID: orgId,
+          SYNTHETIC_BILLING_TEST_USER_ID: actor.userId,
           SYNTHETIC_BILCH2R1_CLAIM_ID: priorClaimId,
           SYNTHETIC_BILCH2R1_PROVIDER_ID: providerId,
           SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: p.route_fingerprint,
           STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
           STEDI_TEST_CREDENTIAL_REF: credentialReference,
           STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:local-format-only",
-          STEDI_TEST_SUBMITTER_ID: "SYNTEST", STEDI_TEST_PAYER_ID: "STEDI",
-          STEDI_TEST_KEY_IS_TEST: "yes", STEDI_TEST_API_KEY: "controlled-synthetic-test-key",
+          STEDI_TEST_SUBMITTER_ID: "SYNTEST",
+          STEDI_TEST_PAYER_ID: "STEDI",
+          STEDI_TEST_KEY_IS_TEST: "yes",
+          STEDI_TEST_API_KEY: "controlled-synthetic-test-key",
         };
         const deps = buildApplicationM23WorkerDeps({
-          env: workerEnv, attempts: createDrizzleAttemptStore(app.db), connection, db: app.db,
-          syntheticStediArtifactStore: artifactStore, syntheticStediResponseStore: responseStore,
+          env: workerEnv,
+          attempts: createDrizzleAttemptStore(app.db),
+          connection,
+          db: app.db,
+          syntheticStediArtifactStore: artifactStore,
+          syntheticStediResponseStore: responseStore,
           interceptedFetch: (async () => {
             throw new Error("reconciliation attempted a second upload");
           }) as typeof fetch,
         });
-        await runSyntheticClaimSubmit(deps, {
-          organizationId: orgId, claimId: priorClaimId, submissionId: p.submission_id,
-          claimControlNumber: p.claim_control_number,
-          externalPatientControlNumber: p.external_patient_control_number,
-          attemptIndex: p.attempt_index,
-          expectedRouteFingerprint: p.route_fingerprint,
-          syntheticAuthorizationId: p.authorization_id,
-        }, workerEnv);
+        await runSyntheticClaimSubmit(
+          deps,
+          {
+            organizationId: orgId,
+            claimId: priorClaimId,
+            submissionId: p.submission_id,
+            claimControlNumber: p.claim_control_number,
+            externalPatientControlNumber: p.external_patient_control_number,
+            attemptIndex: p.attempt_index,
+            expectedRouteFingerprint: p.route_fingerprint,
+            syntheticAuthorizationId: p.authorization_id,
+          },
+          workerEnv,
+        );
         const saved = await admin.query(
           `SELECT s.outcome,s.dispatch_state,s.worker_correlation_id,k.stage,k.outcome_status
            FROM claim_submission s JOIN claim_acknowledgment k ON k.submission_id=s.id
@@ -496,11 +518,401 @@ describe.skipIf(!enabled || !adminUrl || !appUrl || !redisUrl)(
           [p.submission_id],
         );
         expect(saved.rows[0]).toMatchObject({
-          outcome: "submitted", dispatch_state: "finished", stage: "clearinghouse",
+          outcome: "submitted",
+          dispatch_state: "finished",
+          stage: "clearinghouse",
           outcome_status: "accepted",
         });
       },
       30_000,
+    );
+
+    it.skipIf(!ambiguousTest)(
+      "holds an ambiguous upload, then discovers its exact original transaction without resending",
+      async () => {
+        const fingerprint = createHash("sha256")
+          .update("bilch2r1:fixture:SYNTEST:STEDI")
+          .digest("hex");
+        const fixture = {
+          DATABASE_URL: appUrl,
+          REDIS_URL: redisUrl,
+          NODE_ENV: "development",
+          PROCESS_ROLE: "api",
+          SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
+          SYNTHETIC_BILLING_TEST_ORG_ID: orgId,
+          SYNTHETIC_BILLING_TEST_USER_ID: actor.userId,
+          SYNTHETIC_BILCH2R1_CLAIM_ID: AMBIGUOUS,
+          SYNTHETIC_BILCH2R1_PROVIDER_ID: providerId,
+          SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: fingerprint,
+          STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
+          STEDI_TEST_CREDENTIAL_REF: credentialReference,
+          STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:local-format-only",
+          STEDI_TEST_SUBMITTER_ID: "SYNTEST",
+          STEDI_TEST_PAYER_ID: "STEDI",
+          STEDI_TEST_KEY_IS_TEST: "yes",
+        };
+        const jobs = {
+          enqueue: async (name: string, key: string, payload: Record<string, unknown>) => {
+            const jobId = m23JobId(name, key);
+            await queue.add(name, payload, {
+              jobId,
+              attempts: 1,
+              removeOnComplete: false,
+              removeOnFail: false,
+            });
+            return { jobId };
+          },
+        };
+        const authorized = await authorizeSyntheticClaimSimulation({
+          db: app.db,
+          jobs,
+          actor,
+          claimId: AMBIGUOUS,
+          env: fixture,
+          institutionalRenderer: renderer,
+          stediArtifactStore: artifactStore,
+          transportMode: "stedi_test",
+        });
+        const wire = { posts: 0, x12: "" };
+        const workerEnv = {
+          ...fixture,
+          PROCESS_ROLE: "worker",
+          STEDI_TEST_API_KEY: "controlled-synthetic-test-key",
+        };
+        const attempts = createDrizzleAttemptStore(app.db);
+        const heldDeps = buildApplicationM23WorkerDeps({
+          env: workerEnv,
+          attempts,
+          connection,
+          db: app.db,
+          syntheticStediArtifactStore: artifactStore,
+          syntheticStediResponseStore: responseStore,
+          interceptedFetch: (async (_input, init) => {
+            wire.posts += 1;
+            wire.x12 = (JSON.parse(String(init?.body)) as { x12: string }).x12;
+            throw new Error("local simulated connection loss after upload");
+          }) as typeof fetch,
+        });
+        const queued = await queue.getJob(authorized.jobId);
+        expect(queued).not.toBeNull();
+        workers = registerM23ClaimSubmissionWorkers(heldDeps, workerEnv);
+        await queued!.waitUntilFinished(events, 20_000);
+        expect(wire.posts).toBe(1);
+        expect(createHash("sha256").update(wire.x12).digest("hex")).toBe(authorized.artifactSha256);
+        const held = await admin.query(
+          "SELECT outcome,dispatch_state FROM claim_submission WHERE id=$1",
+          [authorized.submissionId],
+        );
+        expect(held.rows[0]).toMatchObject({ outcome: "queued", dispatch_state: "in_doubt" });
+        const replay = await queue.add(M23_QUEUES.claimSubmit, queued!.data, {
+          jobId: m23JobId(M23_QUEUES.claimSubmit, `${AMBIGUOUS}:replay:${randomUUID()}`),
+          attempts: 1,
+        });
+        await replay.waitUntilFinished(events, 20_000);
+        expect(wire.posts).toBe(1);
+        const transactionId = "11111111-1111-4111-8111-111111111111";
+        const fileExecutionId = "22222222-2222-4222-8222-222222222222";
+        const discoveredDeps = buildApplicationM23WorkerDeps({
+          env: workerEnv,
+          attempts,
+          connection,
+          db: app.db,
+          syntheticStediArtifactStore: artifactStore,
+          syntheticStediResponseStore: responseStore,
+          interceptedFetch: (async (input) => {
+            const url = String(input);
+            if (url.includes("/transactions?"))
+              return Response.json({
+                items: [
+                  {
+                    direction: "OUTBOUND",
+                    mode: "test",
+                    transactionId,
+                    fileExecutionId,
+                    x12: { metadata: { transaction: { transactionSetIdentifier: "837" } } },
+                  },
+                ],
+              });
+            if (url.includes(`/executions/${fileExecutionId}/input`)) return new Response(wire.x12);
+            throw new Error("reconciliation attempted an upload");
+          }) as typeof fetch,
+        });
+        await reconcileSyntheticStediClaimSubmit(discoveredDeps, queued!.data, workerEnv);
+        const received = await admin.query(
+          "SELECT outcome,dispatch_state,worker_correlation_id FROM claim_submission WHERE id=$1",
+          [authorized.submissionId],
+        );
+        expect(received.rows[0]).toMatchObject({
+          outcome: "submitted",
+          dispatch_state: "finished",
+          worker_correlation_id: transactionId,
+        });
+        const ack = await admin.query(
+          "SELECT count(*)::int AS count FROM claim_acknowledgment WHERE submission_id=$1",
+          [authorized.submissionId],
+        );
+        expect(ack.rows[0].count).toBe(0);
+        expect(wire.posts).toBe(1);
+      },
+      45_000,
+    );
+
+    it.skipIf(!rejectedTest)(
+      "persists a claim-correlated Stedi edit rejection as protected clearinghouse evidence",
+      async () => {
+        const fingerprint = createHash("sha256")
+          .update("bilch2r1:fixture:SYNTEST:STEDI")
+          .digest("hex");
+        const fixture = {
+          DATABASE_URL: appUrl,
+          REDIS_URL: redisUrl,
+          NODE_ENV: "development",
+          PROCESS_ROLE: "api",
+          SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
+          SYNTHETIC_BILLING_TEST_ORG_ID: orgId,
+          SYNTHETIC_BILLING_TEST_USER_ID: actor.userId,
+          SYNTHETIC_BILCH2R1_CLAIM_ID: REJECTED,
+          SYNTHETIC_BILCH2R1_PROVIDER_ID: providerId,
+          SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: fingerprint,
+          STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
+          STEDI_TEST_CREDENTIAL_REF: credentialReference,
+          STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:local-format-only",
+          STEDI_TEST_SUBMITTER_ID: "SYNTEST",
+          STEDI_TEST_PAYER_ID: "STEDI",
+          STEDI_TEST_KEY_IS_TEST: "yes",
+        };
+        const jobs = {
+          enqueue: async (name: string, key: string, payload: Record<string, unknown>) => {
+            const jobId = m23JobId(name, key);
+            await queue.add(name, payload, {
+              jobId,
+              attempts: 1,
+              removeOnComplete: false,
+              removeOnFail: false,
+            });
+            return { jobId };
+          },
+        };
+        const authorized = await authorizeSyntheticClaimSimulation({
+          db: app.db,
+          jobs,
+          actor,
+          claimId: REJECTED,
+          env: fixture,
+          institutionalRenderer: renderer,
+          stediArtifactStore: artifactStore,
+          transportMode: "stedi_test",
+        });
+        let posts = 0;
+        const workerEnv = {
+          ...fixture,
+          PROCESS_ROLE: "worker",
+          STEDI_TEST_API_KEY: "controlled-synthetic-test-key",
+        };
+        const deps = buildApplicationM23WorkerDeps({
+          env: workerEnv,
+          attempts: createDrizzleAttemptStore(app.db),
+          connection,
+          db: app.db,
+          syntheticStediArtifactStore: artifactStore,
+          syntheticStediResponseStore: responseStore,
+          interceptedFetch: (async (_input, init) => {
+            posts += 1;
+            const x12 = (JSON.parse(String(init?.body)) as { x12: string }).x12;
+            const control = /CLM\*([^*]+)/.exec(x12)?.[1];
+            return Response.json({
+              status: "SUCCESS",
+              claimReference: { correlationId: `local-rejected-${authorized.submissionId}` },
+              x12: ack(control ?? "missing", "A7"),
+            });
+          }) as typeof fetch,
+        });
+        const queued = await queue.getJob(authorized.jobId);
+        expect(queued).not.toBeNull();
+        workers = registerM23ClaimSubmissionWorkers(deps, workerEnv);
+        await queued!.waitUntilFinished(events, 20_000);
+        expect(posts).toBe(1);
+        const saved = await admin.query(
+          `SELECT s.outcome,s.outcome_reason,s.dispatch_state,r.initial_ack_state,
+                  k.stage,k.outcome_status
+           FROM claim_submission s JOIN stedi_test_submission_response r ON r.submission_id=s.id
+           JOIN claim_acknowledgment k ON k.submission_id=s.id WHERE s.id=$1`,
+          [authorized.submissionId],
+        );
+        expect(saved.rows[0]).toMatchObject({
+          outcome: "failed_portal",
+          outcome_reason: "STEDI_TEST_EDIT_REJECTED",
+          dispatch_state: "finished",
+          initial_ack_state: "rejected",
+          stage: "clearinghouse",
+          outcome_status: "rejected",
+        });
+      },
+      45_000,
+    );
+
+    it.skipIf(!reportTest)(
+      "retrieves and persists a claim-correlated later Test 277CA without an upload",
+      async () => {
+        const priorClaimId = AMBIGUOUS;
+        const prior = await admin.query(
+          `SELECT a.id authorization_id,a.route_fingerprint,s.id submission_id,
+                  s.claim_control_number,s.external_patient_control_number,s.attempt_index,
+                  s.dispatch_started_at,s.worker_correlation_id
+           FROM synthetic_claim_transport_authorization a JOIN claim_submission s ON s.id=a.submission_id
+           WHERE a.claim_id=$1`,
+          [priorClaimId],
+        );
+        expect(prior.rows).toHaveLength(1);
+        const p = prior.rows[0];
+        expect(p.worker_correlation_id).toBeTruthy();
+        const fixture = {
+          DATABASE_URL: appUrl,
+          REDIS_URL: redisUrl,
+          NODE_ENV: "development",
+          PROCESS_ROLE: "worker",
+          SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
+          SYNTHETIC_BILLING_TEST_ORG_ID: orgId,
+          SYNTHETIC_BILLING_TEST_USER_ID: actor.userId,
+          SYNTHETIC_BILCH2R1_CLAIM_ID: priorClaimId,
+          SYNTHETIC_BILCH2R1_PROVIDER_ID: providerId,
+          SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: p.route_fingerprint,
+          STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
+          STEDI_TEST_CREDENTIAL_REF: credentialReference,
+          STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:local-format-only",
+          STEDI_TEST_SUBMITTER_ID: "SYNTEST",
+          STEDI_TEST_PAYER_ID: "STEDI",
+          STEDI_TEST_KEY_IS_TEST: "yes",
+          STEDI_TEST_API_KEY: "controlled-synthetic-test-key",
+        };
+        const transactionId = "44444444-4444-4444-8444-444444444444";
+        const reportBody = JSON.stringify({
+          meta: { transactionId },
+          transactions: [
+            {
+              payers: [
+                {
+                  payerIdentification: "CANONICAL-TEST-PAYER",
+                  claimStatusTransactions: [
+                    {
+                      claimStatusDetails: [
+                        {
+                          patientClaimStatusDetails: [
+                            {
+                              claims: [
+                                {
+                                  claimStatus: {
+                                    patientAccountNumber: p.claim_control_number,
+                                    referencedTransactionTraceNumber: p.claim_control_number,
+                                    informationClaimStatuses: [
+                                      {
+                                        informationStatuses: [
+                                          {
+                                            healthCareClaimStatusCategoryCode: "A3",
+                                            statusCode: "16",
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        let uploads = 0;
+        let pollCount = 0;
+        let reportCount = 0;
+        const workerEnv = { ...fixture, PROCESS_ROLE: "worker" };
+        const deps = buildApplicationM23WorkerDeps({
+          env: workerEnv,
+          attempts: createDrizzleAttemptStore(app.db),
+          connection,
+          db: app.db,
+          syntheticStediArtifactStore: artifactStore,
+          syntheticStediResponseStore: responseStore,
+          interceptedFetch: (async (input, init) => {
+            if (init?.method === "POST") uploads += 1;
+            const url = String(input);
+            if (url.includes("/polling/transactions?")) {
+              pollCount += 1;
+              return Response.json({
+                items: [
+                  {
+                    direction: "INBOUND",
+                    mode: "test",
+                    transactionId,
+                    x12: { metadata: { transaction: { transactionSetIdentifier: "277" } } },
+                  },
+                ],
+              });
+            }
+            if (url.endsWith(`/${transactionId}/277`)) {
+              reportCount += 1;
+              return Response.json(JSON.parse(reportBody));
+            }
+            throw new Error("unexpected Stedi Test reconciliation request");
+          }) as typeof fetch,
+        });
+        const job = {
+          organizationId: orgId,
+          claimId: priorClaimId,
+          submissionId: p.submission_id,
+          claimControlNumber: p.claim_control_number,
+          externalPatientControlNumber: p.external_patient_control_number,
+          attemptIndex: p.attempt_index,
+          expectedRouteFingerprint: p.route_fingerprint,
+          syntheticAuthorizationId: p.authorization_id,
+        };
+        await reconcileSyntheticStediClaimSubmit(deps, job, workerEnv);
+        expect({ uploads, pollCount, reportCount }).toEqual({
+          uploads: 0,
+          pollCount: 1,
+          reportCount: 1,
+        });
+        const saved = await admin.query(
+          `SELECT s.outcome,s.dispatch_state,s.worker_correlation_id,r.response_kind,
+                  r.vendor_submission_id,r.response_sha256,k.stage,k.outcome_status,k.parsed_payload
+           FROM claim_submission s
+           JOIN stedi_test_submission_response r ON r.submission_id=s.id AND r.response_kind='report_277ca'
+           JOIN claim_acknowledgment k ON k.submission_id=s.id
+           WHERE s.id=$1`,
+          [p.submission_id],
+        );
+        expect(saved.rows[0]).toMatchObject({
+          outcome: "submitted",
+          dispatch_state: "finished",
+          worker_correlation_id: p.worker_correlation_id,
+          response_kind: "report_277ca",
+          vendor_submission_id: transactionId,
+          stage: "clearinghouse",
+          outcome_status: "rejected",
+        });
+        expect(saved.rows[0]?.parsed_payload).toMatchObject({
+          source: "stedi_test_report",
+          syntheticTestMode: true,
+          payerIdentifiers: ["CANONICAL-TEST-PAYER"],
+          reasonCodes: ["A3", "16"],
+        });
+        expect(saved.rows[0]?.response_sha256).toBe(
+          createHash("sha256").update(reportBody).digest("hex"),
+        );
+        await reconcileSyntheticStediClaimSubmit(deps, job, workerEnv);
+        expect({ uploads, pollCount, reportCount }).toEqual({
+          uploads: 0,
+          pollCount: 1,
+          reportCount: 1,
+        });
+      },
+      45_000,
     );
   },
 );

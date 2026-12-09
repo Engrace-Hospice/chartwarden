@@ -20,6 +20,7 @@ export interface StediTestResponseInput {
   readonly rawBody: string;
   readonly initialAckState: "accepted" | "rejected" | "unverified";
   readonly vendorSubmissionId: string | null;
+  readonly evidenceKind?: "submission_response" | "report_277ca";
 }
 
 /** The adapter calls this before reporting any receipt; a failed capture leaves its attempt unresolved. */
@@ -35,6 +36,8 @@ export function createStediTestSubmissionResponseStore(input: {
       submissionId: string;
       authorizationId: string;
       requestSha256: string;
+      evidenceKind?: "submission_response" | "report_277ca";
+      vendorSubmissionId?: string;
     }) {
       return withOrgContext(
         input.db,
@@ -48,6 +51,10 @@ export function createStediTestSubmissionResponseStore(input: {
                 eq(R.organizationId, identity.organizationId),
                 eq(R.submissionId, identity.submissionId),
                 eq(R.authorizationId, identity.authorizationId),
+                eq(R.responseKind, identity.evidenceKind ?? "submission_response"),
+                identity.vendorSubmissionId
+                  ? eq(R.vendorSubmissionId, identity.vendorSubmissionId)
+                  : undefined,
               ),
             )
             .limit(2);
@@ -178,6 +185,7 @@ export function createStediTestSubmissionResponseStore(input: {
               encryptionKeyVersion: sealed.keyVersion,
               plaintextByteLength: Buffer.byteLength(response.rawBody, "utf8"),
               httpStatus: response.httpStatus,
+              responseKind: response.evidenceKind ?? "submission_response",
               initialAckState: response.initialAckState,
               vendorSubmissionId: response.vendorSubmissionId,
             })
@@ -189,6 +197,10 @@ export function createStediTestSubmissionResponseStore(input: {
               and(
                 eq(R.organizationId, context.organizationId),
                 eq(R.submissionId, auth.submissionId),
+                eq(R.responseKind, response.evidenceKind ?? "submission_response"),
+                response.evidenceKind === "report_277ca"
+                  ? eq(R.vendorSubmissionId, response.vendorSubmissionId ?? "")
+                  : undefined,
               ),
             )
             .limit(2);
@@ -201,6 +213,7 @@ export function createStediTestSubmissionResponseStore(input: {
             row.requestSha256 !== auth.artifactSha256 ||
             row.responseSha256 !== sha256(response.rawBody) ||
             row.httpStatus !== response.httpStatus ||
+            row.responseKind !== (response.evidenceKind ?? "submission_response") ||
             row.initialAckState !== response.initialAckState ||
             row.vendorSubmissionId !== response.vendorSubmissionId
           )

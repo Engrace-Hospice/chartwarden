@@ -31,6 +31,12 @@ import {
   parseClaimStatusResponse,
 } from "./stedi-claim-status";
 import { checkStediEdits } from "./stedi-edit-rules";
+import {
+  type StediTest277caDiscovery,
+  type StediTestTransactionDiscovery,
+  discoverStediTest277ca,
+  discoverStediTestRawClaim,
+} from "./stedi-test-transaction-discovery";
 import { identityOf, scopeKey } from "./submission-identity";
 import {
   type AckEvent,
@@ -363,6 +369,28 @@ export class StediTransport implements ClearinghouseTransport {
     this.onTestClaimResponse = options.onTestClaimResponse;
     this.onAnomaly = options.onAnomaly ?? (() => {});
     this.now = options.now ?? (() => new Date());
+  }
+
+  /** Read-only discovery for a held Test attempt; it never releases the outbound reservation. */
+  discoverTestClaimReceipt(input: {
+    readonly x12: string;
+    readonly claimControlNumber: string;
+    readonly dispatchStartedAt: Date;
+  }): Promise<StediTestTransactionDiscovery> {
+    return discoverStediTestRawClaim({ ...input, apiKey: this.apiKey, fetch: this.fetchImpl });
+  }
+
+  /** Read-only later 277CA lookup. Test mode never uses the real-time 276/277 endpoint. */
+  discoverTestClaim277ca(input: {
+    readonly claimControlNumber: string;
+    readonly dispatchStartedAt: Date;
+  }): Promise<StediTest277caDiscovery> {
+    return discoverStediTest277ca({
+      ...input,
+      apiKey: this.apiKey,
+      fetch: this.fetchImpl,
+      now: this.now(),
+    });
   }
 
   submitClaim(

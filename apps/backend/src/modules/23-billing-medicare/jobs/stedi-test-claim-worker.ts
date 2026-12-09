@@ -3,7 +3,12 @@ import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
 import { TenantAccountRepository } from "@chartwarden/saas-tenant-platform";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { read277caStatusDates, tokenizeInterchange } from "@chartwarden/x12-837-client";
+import {
+  type ClearinghouseContext,
+  type ClearinghouseSubmission,
+  read277caStatusDates,
+  tokenizeInterchange,
+} from "@chartwarden/x12-837-client";
 import { and, eq } from "drizzle-orm";
 import { readProviderIdentityOnTx } from "../../../bootstrap/provider-entity-resolver";
 import {
@@ -14,12 +19,14 @@ import type { ClaimSubmitJob, M23ClaimSubmissionWorkerDeps } from "./m23-jobs";
 
 const A = schema.syntheticClaimTransportAuthorization;
 const { ClaimSubmissionRepository, ClaimAcknowledgmentRepository } = repositories;
+type NewClaimAck = Parameters<InstanceType<typeof ClaimAcknowledgmentRepository>["append"]>[0];
 
 /** Isolated Test upload. Its grant, encrypted bytes and dispatch fence are rechecked before the one POST. */
 export async function runSyntheticStediClaimSubmit(
   deps: M23ClaimSubmissionWorkerDeps,
   job: ClaimSubmitJob,
   env: Readonly<Record<string, string | undefined>>,
+  options: { readonly reconcileOnly?: boolean } = {},
 ): Promise<void> {
   if (
     !job.syntheticAuthorizationId ||
@@ -80,6 +87,25 @@ export async function runSyntheticStediClaimSubmit(
           )
           .limit(1)
       : [];
+    const laterReportReconciliation = Boolean(
+      options.reconcileOnly &&
+        submission?.outcome === "submitted" &&
+        submission.dispatchState === "finished" &&
+        submission.workerCorrelationId,
+    );
+    const [existingReport] = laterReportReconciliation
+      ? await tx
+          .select({ id: schema.stediTestSubmissionResponse.id })
+          .from(schema.stediTestSubmissionResponse)
+          .where(
+            and(
+              eq(schema.stediTestSubmissionResponse.organizationId, job.organizationId),
+              eq(schema.stediTestSubmissionResponse.submissionId, job.submissionId),
+              eq(schema.stediTestSubmissionResponse.responseKind, "report_277ca"),
+            ),
+          )
+          .limit(1)
+      : [];
     if (
       !auth ||
       !claim ||
@@ -96,7 +122,7 @@ export async function runSyntheticStediClaimSubmit(
       !operator.email?.endsWith("@stedi-test.example.test") ||
       auth.transportMode !== "stedi_test" ||
       auth.revokedAt !== null ||
-      auth.validUntil <= now ||
+      (!laterReportReconciliation && auth.validUntil <= now) ||
       auth.claimId !== claim.id ||
       auth.claimVersion !== claim.version ||
       auth.providerEntityId !== claim.providerEntityId ||
@@ -122,12 +148,33 @@ export async function runSyntheticStediClaimSubmit(
       submission.clearinghouseAccountReference !== auth.accountReference ||
       submission.expectedRouteFingerprint !== auth.routeFingerprint ||
       submission.clearinghouseConfigId !== null ||
-      !["VALIDATING", "READY"].includes(claim.state)
+      (!laterReportReconciliation && !["VALIDATING", "READY"].includes(claim.state)) ||
+      (laterReportReconciliation && !["VALIDATING", "READY", "SUBMITTED"].includes(claim.state))
     )
       throw new Error("Stedi Test grant does not match current claim, operator and account facts");
+    if (existingReport) return null;
+    if (laterReportReconciliation) {
+      const provider = await readProviderIdentityOnTx(
+        tx as unknown as DbClient,
+        job.organizationId,
+        claim.providerEntityId,
+      );
+      if (!provider?.npi) throw new Error("Stedi Test billing provider is unavailable");
+      return {
+        auth,
+        billingNpi: provider.npi,
+        macJurisdiction: claim.macJurisdiction,
+        dispatchState: submission.dispatchState,
+        dispatchToken: submission.dispatchToken,
+        dispatchStartedAt: submission.dispatchStartedAt,
+        alreadyReceived: true,
+      };
+    }
     if (submission.outcome !== "queued" || submission.dispatchState === "finished") return null;
     if (!["pending", "sending", "in_doubt"].includes(submission.dispatchState))
       throw new Error("Stedi Test submission dispatch state is invalid");
+    if (options.reconcileOnly && submission.dispatchState === "pending")
+      throw new Error("Stedi Test reconciliation cannot initiate an upload");
     const provider = await readProviderIdentityOnTx(
       tx as unknown as DbClient,
       job.organizationId,
@@ -140,10 +187,13 @@ export async function runSyntheticStediClaimSubmit(
       macJurisdiction: claim.macJurisdiction,
       dispatchState: submission.dispatchState,
       dispatchToken: submission.dispatchToken,
+      dispatchStartedAt: submission.dispatchStartedAt,
+      alreadyReceived: false,
     };
   });
   if (!candidate) return;
-  const { auth, billingNpi, macJurisdiction, dispatchState, dispatchToken } = candidate;
+  const { auth, billingNpi, macJurisdiction, dispatchState, dispatchToken, dispatchStartedAt } =
+    candidate;
   const expectedDispatchState: "sending" | "in_doubt" =
     dispatchState === "in_doubt" ? "in_doubt" : "sending";
   const artifact = await deps.syntheticStediArtifactStore.read({
@@ -173,6 +223,20 @@ export async function runSyntheticStediClaimSubmit(
     segments.find((s) => s[0] === "NM1" && s[1] === "PR")?.[9] !== auth.payerRoute
   )
     throw new Error("Stedi Test controlled artifact identity is invalid");
+  if (candidate.alreadyReceived) {
+    if (!dispatchStartedAt) return;
+    await persistLaterStedi277ca({
+      deps,
+      adapter,
+      job,
+      auth,
+      billingNpi,
+      macJurisdiction,
+      artifactX12: artifact.x12,
+      dispatchStartedAt,
+    });
+    return;
+  }
   const token = await withOrgContext(deps.db, ctx, async (tx) => {
     const [locked] = await tx.select().from(A).where(eq(A.id, auth.id)).for("update").limit(1);
     const [claim] = await tx
@@ -251,6 +315,41 @@ export async function runSyntheticStediClaimSubmit(
     // The attempted upload may have reached Stedi. The dispatch fence below remains in doubt.
   }
   const response = protectedResponse?.row;
+  if (!response && options.reconcileOnly && dispatchStartedAt) {
+    const discovery = await adapter.transport.discoverTestClaimReceipt({
+      x12: artifact.x12,
+      claimControlNumber: job.claimControlNumber,
+      dispatchStartedAt,
+    });
+    if (discovery.kind === "received") {
+      await persistLaterStedi277ca({
+        deps,
+        adapter,
+        job,
+        auth,
+        billingNpi,
+        macJurisdiction,
+        artifactX12: artifact.x12,
+        dispatchStartedAt,
+      });
+      await withOrgContext(deps.db, ctx, async (tx) => {
+        await new ClaimSubmissionRepository(tx as never).finishDispatch(
+          job.submissionId,
+          token,
+          expectedDispatchState,
+          {
+            outcome: "submitted",
+            outcomeReason: null,
+            generatedFileUri: `stedi-test-artifact:${artifact.id}`,
+            submittedAt: dispatchStartedAt,
+            workerCorrelationId: discovery.transactionId,
+          },
+        );
+      });
+      // The transaction input proves receipt only. A separate 277CA remains outstanding.
+      return;
+    }
+  }
   let ackCodes: string[] = [];
   if (protectedResponse && response?.initialAckState !== "unverified") {
     try {
@@ -326,4 +425,87 @@ export async function runSyntheticStediClaimSubmit(
       );
     }
   });
+}
+
+/** Explicit operator action: read Stedi's transaction inventory, never repeat the upload. */
+export function reconcileSyntheticStediClaimSubmit(
+  deps: M23ClaimSubmissionWorkerDeps,
+  job: ClaimSubmitJob,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<void> {
+  return runSyntheticStediClaimSubmit(deps, job, env, { reconcileOnly: true });
+}
+
+async function persistLaterStedi277ca(input: {
+  readonly deps: M23ClaimSubmissionWorkerDeps;
+  readonly adapter: NonNullable<M23ClaimSubmissionWorkerDeps["syntheticStediTestTransport"]>;
+  readonly job: ClaimSubmitJob;
+  readonly auth: typeof A.$inferSelect;
+  readonly billingNpi: string;
+  readonly macJurisdiction: string;
+  readonly artifactX12: string;
+  readonly dispatchStartedAt: Date;
+}): Promise<void> {
+  const laterAck = await input.adapter.transport.discoverTestClaim277ca({
+    claimControlNumber: input.job.claimControlNumber,
+    dispatchStartedAt: input.dispatchStartedAt,
+  });
+  if (laterAck.kind !== "received") return;
+  const context: ClearinghouseContext = {
+    organizationId: input.job.organizationId,
+    providerEntityId: input.auth.providerEntityId,
+    payerId: input.auth.payerRoute,
+    correlationId: input.job.submissionId,
+    usage: "test",
+    billingNpi: input.billingNpi,
+  };
+  const responseSubmission: ClearinghouseSubmission = {
+    kind: "claim",
+    controlNumber: input.job.claimControlNumber,
+    idempotencyKey: input.job.submissionId,
+    payload: { format: "x12", x12: input.artifactX12 },
+  };
+  await input.deps.syntheticStediResponseStore!.capture({
+    context,
+    submission: responseSubmission,
+    httpStatus: 200,
+    rawBody: laterAck.rawBody,
+    initialAckState: laterAck.outcome,
+    vendorSubmissionId: laterAck.transactionId,
+    evidenceKind: "report_277ca",
+  });
+  const report = await input.deps.syntheticStediResponseStore!.read({
+    organizationId: input.job.organizationId,
+    submissionId: input.job.submissionId,
+    authorizationId: input.auth.id,
+    requestSha256: input.auth.artifactSha256,
+    evidenceKind: "report_277ca",
+    vendorSubmissionId: laterAck.transactionId,
+  });
+  await withOrgContext(
+    input.deps.db,
+    { organizationId: input.job.organizationId, userId: "" },
+    async (tx) => {
+      await new ClaimAcknowledgmentRepository(tx as never).append({
+        organizationId: input.job.organizationId,
+        submissionId: input.job.submissionId,
+        claimId: input.job.claimId,
+        kind: "ack_277ca",
+        stage: "clearinghouse",
+        macJurisdiction: input.macJurisdiction as NewClaimAck["macJurisdiction"],
+        ackFileUri: `stedi-test-report:${input.job.organizationId}:${laterAck.transactionId}`,
+        ackReceivedAt: report.row.receivedAt,
+        parsedPayload: {
+          outcome: laterAck.outcome,
+          source: "stedi_test_report",
+          syntheticTestMode: true,
+          vendorTransactionId: laterAck.transactionId,
+          payerIdentifiers: laterAck.payerIdentifiers,
+          reasonCodes: laterAck.reasonCodes,
+          protectedEvidenceId: report.row.id,
+        },
+        outcomeStatus: laterAck.outcome,
+      });
+    },
+  );
 }
