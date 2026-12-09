@@ -61,6 +61,7 @@ import {
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { runTransferNoticeSubmit } from "../src/modules/23-billing-medicare/jobs/transfer-notice-jobs";
 import { registerTransferNoticeRoutes } from "../src/modules/23-billing-medicare/routes/transfer-notice.routes";
+import { buildM23ApplicationTransferNoticeService } from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { resolveRhcCarryOver } from "../src/modules/23-billing-medicare/services/rhc-carry-over";
 import { createTenantClearinghouseReader } from "../src/modules/23-billing-medicare/tenant-clearinghouse/choice";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
@@ -631,10 +632,9 @@ describe.skipIf(!DB_URL)("M23 transfer notice (TOB 8xC) — LIVE Postgres", () =
       })),
       permissions: ["billing.noe.submit", "billing.noe.read"],
       platformFallback: { organizationIds: ORG_A, vendor: "claimmd" },
-      mountRoutes(app, billsOutside) {
-        const transferNoticeService = buildTransferNoticeService(handle.db as never, {
+      mountRoutes(app) {
+        const transferNoticeService = buildM23ApplicationTransferNoticeService(handle.db as never, {
           ...noticePorts,
-          billsOutside,
         });
         registerTransferNoticeRoutes(app, { transferNoticeService });
       },

@@ -72,6 +72,7 @@ import {
 import { buildNoticeWindowPort } from "../src/modules/23-billing-medicare/jobs/m23-worker-ports";
 import { parkNoticeForExternalFiling } from "../src/modules/23-billing-medicare/jobs/notice-external-filing";
 import { registerNoeRoutes } from "../src/modules/23-billing-medicare/routes/noe.routes";
+import { buildM23ApplicationNoticeWriteService } from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { buildClaimValidationContextPort } from "../src/modules/23-billing-medicare/services/claim-validation-context-port";
 import { withdrawExternalNoticeFiling } from "../src/modules/23-billing-medicare/services/external-notice-filing";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
@@ -1369,8 +1370,8 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
         },
       ],
       permissions: ["billing.noe.submit", "billing.noe.read"],
-      mountRoutes(app, billsOutside) {
-        const writeService = buildDrizzleM23WriteService(handle.db as never, {
+      mountRoutes(app) {
+        const writeService = buildM23ApplicationNoticeWriteService(handle.db as never, {
           outbox: {
             publish: (tx: unknown, event: Record<string, unknown>) =>
               publisher.publish(tx as never, { ...event, callerModule: "m23" } as never),
@@ -1381,7 +1382,6 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
               return { jobId: randomUUID() };
             },
           },
-          billsOutside,
         });
         registerNoeRoutes(app, { readService: {} as never, writeService });
       },

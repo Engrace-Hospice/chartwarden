@@ -67,6 +67,7 @@ import {
 } from "../src/modules/23-billing-medicare/index";
 import { parkNoticeForExternalFiling } from "../src/modules/23-billing-medicare/jobs/notice-external-filing";
 import { registerNotrRoutes } from "../src/modules/23-billing-medicare/routes/notr.routes";
+import { buildM23ApplicationNoticeWriteService } from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
 import { M27_OUTBOX_EVENTS } from "../src/modules/27-cost-report/index";
 import { M33_OUTBOX_EVENTS } from "../src/modules/33-reporting/index";
@@ -832,8 +833,8 @@ describe.skipIf(!DB_URL)(
         permissions: ["billing.notr.submit", "billing.notr.read"],
         // A platform Claim.MD fallback for this org cannot supersede the persisted outside choice.
         platformFallback: { organizationIds: ORG_A, vendor: "claimmd" },
-        mountRoutes(app, billsOutside) {
-          const writeService = buildDrizzleM23WriteService(handle.db as never, {
+        mountRoutes(app) {
+          const writeService = buildM23ApplicationNoticeWriteService(handle.db as never, {
             outbox: {
               publish: (tx: unknown, event: Record<string, unknown>) =>
                 publisher.publish(tx as never, { ...event, callerModule: "m23" } as never),
@@ -844,7 +845,6 @@ describe.skipIf(!DB_URL)(
                 return { jobId: randomUUID() };
               },
             },
-            billsOutside,
           });
           registerNotrRoutes(app, { readService: {} as never, writeService });
         },

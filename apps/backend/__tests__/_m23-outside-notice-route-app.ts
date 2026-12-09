@@ -13,7 +13,6 @@ import { buildServer } from "../src/bootstrap/index";
 import { wireModuleSeams } from "../src/index";
 import { buildM23AbacPredicates } from "../src/modules/23-billing-medicare/abac-predicates";
 import { buildDrizzleM23AbacResolver } from "../src/modules/23-billing-medicare/abac-resolver-drizzle";
-import { createM23BillsOutsidePort } from "../src/modules/23-billing-medicare/tenant-clearinghouse/register";
 
 export interface M23NoticeRouteActor {
   readonly organizationId: string;
@@ -30,10 +29,7 @@ export interface M23NoticeRouteAppOptions {
     readonly organizationIds: string;
     readonly vendor: string;
   };
-  readonly mountRoutes: (
-    app: FastifyInstance,
-    billsOutside: (organizationId: string) => Promise<boolean>,
-  ) => void;
+  readonly mountRoutes: (app: FastifyInstance) => void;
 }
 
 /**
@@ -103,7 +99,7 @@ export function buildM23NoticeRouteTestApp(options: M23NoticeRouteAppOptions): F
           async (context) => context.attributes.stepUpRecent === true,
         );
         registerAbacRegistry(predicates);
-        options.mountRoutes(app, createM23BillsOutsidePort());
+        options.mountRoutes(app);
       },
     });
   } finally {

@@ -1359,6 +1359,10 @@ import type { ClaimsRouteDeps } from "./modules/23-billing-medicare/routes/claim
 import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
 import {
+  buildM23ApplicationNoticeWriteService,
+  buildM23ApplicationTransferNoticeService,
+} from "./modules/23-billing-medicare/services/application-notice-services";
+import {
   CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
   buildClaim837iPersistencePort,
   loadAndRender837i,
@@ -8920,7 +8924,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     },
                   },
                 }),
-                writeService: buildDrizzleM23WriteService(dbHandle.db, {
+                writeService: buildM23ApplicationNoticeWriteService(dbHandle.db, {
                   outbox: m23OutboxPublisher,
                   // The tenant's own MAC credential save voids a pending go-live attestation in the same transaction (step 8's data).
                   onOnboardingDataChanging: guardGoLiveOnBillingWrite,
@@ -9025,7 +9029,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     ORG_WIDE_BILLING_SCOPE_ROLES,
                   ),
                 }),
-                transferNoticeService: buildTransferNoticeService(dbHandle.db, {
+                transferNoticeService: buildM23ApplicationTransferNoticeService(dbHandle.db, {
                   outbox: m23OutboxPublisher,
                   // Owner decision (round 2): an outside org's transfer notice is refused at submit (409), not queued.
                   billsOutside: m23BillsOutside,
