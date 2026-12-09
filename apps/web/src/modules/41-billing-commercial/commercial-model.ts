@@ -16,6 +16,7 @@ export const COMMERCIAL_PATHS = {
   authorizations: "/commercial/billing/authorizations",
   enrollments: "/commercial/billing/enrollments",
   eligibility: "/commercial/billing/eligibility",
+  acknowledgments: "/commercial/billing/acknowledgments",
   claim: (id: string): string => `/commercial/billing/claims/${id}`,
   sendGate: (id: string): string => `/commercial/billing/claims/${id}/send-gate`,
   timeline: (id: string): string => `/commercial/billing/claims/${id}/timeline`,

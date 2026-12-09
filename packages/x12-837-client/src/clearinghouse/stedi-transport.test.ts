@@ -745,67 +745,186 @@ describe("StediTransport not-yet-implemented methods", () => {
   });
 });
 
-describe("StediTransport.fetchClaimStatus (UNVERIFIED vendor shape, #820)", () => {
+describe("StediTransport.fetchClaimStatus (documented production-only 276/277 contract, #820)", () => {
+  const PRODUCTION_CTX: ClearinghouseContext = {
+    ...CTX,
+    usage: "production",
+    billingNpi: "1234567893",
+  };
   const INQUIRY = {
+    patientControlNumber: "CW-CLAIM-42",
+    canonicalPayerId: "CANONICAL-12M41",
     billingProvider: { organizationName: "Synthetic Hospice", npi: "1234567893" },
     subscriber: {
       memberId: "SYN123456",
       firstName: "Test",
       lastName: "Patient",
       dateOfBirth: "1950-02-03",
+      gender: "F" as const,
     },
     serviceFrom: "2026-03-01",
     serviceTo: "2026-03-31",
   };
-  const answer = (code: string) => ({
-    claims: [{ claimStatus: { statusInformation: [{ healthCareClaimStatusCategoryCode: code }] } }],
+  const answer = (categoryCode: string) => ({
+    controlNumber: "STEDI-STATUS-001",
+    tradingPartnerServiceId: "12M41",
+    payer: { payerIdentification: "CANONICAL-12M41" },
+    providers: [{ npi: "1234567893", providerType: "BillingProvider" }],
+    claims: [
+      {
+        controlNumber: "PAYER-RESPONSE-1",
+        claimStatus: {
+          patientAccountNumber: "CW-CLAIM-42",
+          tradingPartnerClaimNumber: "PAYER-CLAIM-1",
+          statusCategoryCode: categoryCode,
+          statusCode: "65",
+        },
+      },
+    ],
   });
 
   it("refuses without an inquiry and sends nothing", async () => {
     const { calls, transport } = harness();
-    expect(code(await transport.fetchClaimStatus(CTX, "CCN-1"))).toBe(CH.INVALID_REQUEST);
+    expect(code(await transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42"))).toBe(
+      CH.INVALID_REQUEST,
+    );
     expect(calls).toHaveLength(0);
   });
 
   it("refuses an inquiry for another billing NPI than the context", async () => {
     const { calls, transport } = harness();
     const r = await transport.fetchClaimStatus(
-      { ...CTX, billingNpi: "1999999992" },
-      "CCN-1",
+      { ...PRODUCTION_CTX, billingNpi: "1999999992" },
+      "CW-CLAIM-42",
       INQUIRY,
     );
-    expect(code(r)).toBe(CH.INVALID_REQUEST);
+    expect(code(r)).toBe(CH.IDENTITY_MISMATCH);
     expect(calls).toHaveLength(0);
   });
 
-  it("posts the 276 body with the payer from the context and returns the parsed state, never leaking the subscriber", async () => {
+  it("sends Stedi's documented JSON shape, accepts canonical payer aliases and correlates CLM01", async () => {
     const { calls, transport } = harness(() => Response.json(answer("F1")));
-    const r = await transport.fetchClaimStatus(CTX, "000000042", INQUIRY);
+    const r = await transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY);
     expect(r).toEqual({
       ok: true,
-      data: { controlNumber: "000000042", state: "payer_accepted", latest: null },
+      data: {
+        controlNumber: "CW-CLAIM-42",
+        state: "payer_accepted",
+        latest: null,
+        match: "matched",
+        categoryCode: "F1",
+        statusCode: "65",
+        payerClaimNumber: "PAYER-CLAIM-1",
+        transactionControlNumber: "STEDI-STATUS-001",
+      },
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toContain("/claimstatus/");
+    expect(calls[0]?.url).toBe(
+      "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/claimstatus/v2",
+    );
     const body = JSON.parse(String(calls[0]?.init.body));
     expect(body.tradingPartnerServiceId).toBe("12M41");
+    expect(body.providers).toEqual([
+      { organizationName: "Synthetic Hospice", npi: "1234567893", providerType: "BillingProvider" },
+    ]);
+    expect(body.subscriber.gender).toBe("F");
+    expect(body.controlNumber).toBeUndefined();
     expect(JSON.stringify(r)).not.toContain("SYN123456");
+  });
+
+  it("refuses Test-mode requests before HTTP and requires production usage", async () => {
+    const { calls, transport } = harness();
+    expect(code(await transport.fetchClaimStatus(CTX, "CW-CLAIM-42", INQUIRY))).toBe(CH.NOT_WIRED);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("maps pending payer codes and treats no matching claim as informational, not proof of non-receipt", async () => {
+    const pending = harness(() => Response.json(answer("P1")));
+    const result = await pending.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY);
+    expect(result).toMatchObject({ ok: true, data: { state: "pending", categoryCode: "P1" } });
+    const noMatch = harness(() =>
+      Response.json({
+        ...answer("P1"),
+        claims: [],
+      }),
+    );
+    expect(
+      await noMatch.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY),
+    ).toMatchObject({ ok: true, data: { state: "not_found", match: "no_match", latest: null } });
+  });
+
+  it("refuses ambiguous matches and mismatched payer or provider identities", async () => {
+    const multiple = harness(() =>
+      Response.json({ ...answer("F1"), claims: [...answer("F1").claims, ...answer("F1").claims] }),
+    );
+    expect(
+      code(await multiple.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY)),
+    ).toBe(CH.AMBIGUOUS_RESPONSE);
+    const payer = harness(() =>
+      Response.json({ ...answer("F1"), tradingPartnerServiceId: "OTHER" }),
+    );
+    expect(
+      code(await payer.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY)),
+    ).toBe(CH.IDENTITY_MISMATCH);
+    const provider = harness(() =>
+      Response.json({
+        ...answer("F1"),
+        providers: [{ npi: "1999999992", providerType: "BillingProvider" }],
+      }),
+    );
+    expect(
+      code(await provider.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY)),
+    ).toBe(CH.IDENTITY_MISMATCH);
   });
 
   it("maps a vendor 5xx to a retryable CH_UNAVAILABLE and a network failure to CH_UNAVAILABLE", async () => {
     const down = harness(() => new Response("{}", { status: 503 }));
-    expect(code(await down.transport.fetchClaimStatus(CTX, "CCN-1", INQUIRY))).toBe(CH.UNAVAILABLE);
+    expect(
+      code(await down.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY)),
+    ).toBe(CH.UNAVAILABLE);
     const dead = harness(() => {
       throw new Error("boom");
     });
-    expect(code(await dead.transport.fetchClaimStatus(CTX, "CCN-1", INQUIRY))).toBe(CH.UNAVAILABLE);
+    expect(
+      code(await dead.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY)),
+    ).toBe(CH.UNAVAILABLE);
   });
 
-  it("never reports not_found when the payer cannot locate the claim", async () => {
-    const { transport } = harness(() => Response.json(answer("A4")));
-    const r = await transport.fetchClaimStatus(CTX, "CCN-1", INQUIRY);
-    expect(r.ok).toBe(false);
-    expect(code(r)).toBe(CH.UNAVAILABLE);
+  it("distinguishes provider enrollment, account authorization and credential failures", async () => {
+    const enrollment = harness(() =>
+      Response.json({ errors: [{ code: "ENROLLMENT_REQUIRED" }] }, { status: 403 }),
+    );
+    expect(
+      await enrollment.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY),
+    ).toMatchObject({ ok: false, degraded: { code: CH.NOT_ENROLLED } });
+    const accountAuthorization = harness(() =>
+      Response.json({ code: "ACCESS_DENIED" }, { status: 403 }),
+    );
+    expect(
+      await accountAuthorization.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY),
+    ).toMatchObject({
+      ok: false,
+      degraded: {
+        code: CH.NOT_PROVISIONED,
+        reason: "the Stedi account is not authorized for claim status",
+      },
+    });
+    const credential = harness(() => Response.json({ code: "UNAUTHENTICATED" }, { status: 401 }));
+    expect(
+      await credential.transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY),
+    ).toMatchObject({
+      ok: false,
+      degraded: { code: CH.NOT_WIRED, reason: "Stedi rejected the platform credential" },
+    });
+  });
+
+  it("classifies malformed success responses without exposing them", async () => {
+    const { transport } = harness(() =>
+      Response.json({ errors: [{ message: "contains details" }] }),
+    );
+    const r = await transport.fetchClaimStatus(PRODUCTION_CTX, "CW-CLAIM-42", INQUIRY);
+    expect(code(r)).toBe(CH.INVALID_RESPONSE);
+    expect(JSON.stringify(r)).not.toContain("contains details");
   });
 });
 

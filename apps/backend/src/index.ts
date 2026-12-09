@@ -2191,6 +2191,8 @@ import {
   buildCommercialClaimAssemblyService,
   buildCommercialClaimLifecycleService,
   buildCommercialClaimReadService,
+  buildCommercialClaimStatusInquiryReader,
+  buildCommercialClaimStatusService,
   buildCommercialContextPort,
   buildCommercialRenderPorts,
   buildCommercialSubmissionService,
@@ -9072,6 +9074,23 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m41OutboxPublisher as unknown as CommercialOutboxPort,
               audit: buildM41OverrideAuditPort(),
             };
+            const m41StatusInquiries = buildCommercialClaimStatusInquiryReader(dbHandle.db, {
+              coverage: m41Seams.coverage,
+              patients: lazyPatientReader,
+              providers: buildProviderEligibilityIdentityReader(dbHandle.db),
+              canonicalPayerX12Id: async (organizationId, canonicalPayerId) => {
+                const payer = await getMdmEntityProvider().resolvePayer(
+                  organizationId,
+                  canonicalPayerId,
+                );
+                return payer?.canonical.x12PayerId ?? null;
+              },
+            });
+            const m41StatusContexts = buildCommercialContextPort({
+              env: process.env,
+              providerNpi: m25PayeeNpi,
+              ...clearinghouseUsageFor,
+            });
             // ADR-0110 — the commercial claim + ack-quarantine registrars share M41's route classes.
             withClaimsBillingGate(app, M41_ROUTE_CLASSES, () => {
               registerCommercialBillingRoutes(app, {
@@ -9086,6 +9105,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   clearinghouseBinding,
                   m41DrainReadiness,
                 ),
+                claimStatus: buildCommercialClaimStatusService(dbHandle.db, {
+                  caseload: m41Seams.caseload,
+                  inquiries: m41StatusInquiries,
+                  binding: clearinghouseBinding,
+                  contexts: m41StatusContexts,
+                }),
               });
               // #820: operator actions on held acknowledgments (replay now, close one row, close foreign-stream rows).
               registerCommercialAckQuarantineRoutes(app, {
@@ -9097,6 +9122,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     providerNpi: m25PayeeNpi,
                     ...clearinghouseUsageFor,
                   }),
+                  inquiries: m41StatusInquiries,
                   outbox: m41OutboxPublisher as unknown as CommercialOutboxPort,
                   log: (event) => app.log.warn({ commercialAck: event }, "M41 acknowledgment"),
                 },
@@ -13150,6 +13176,17 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m41AckWorker = registerM41AckWorker(queueConnection, {
       db: dbHandle.db,
       binding: clearinghouseBinding,
+      inquiries: buildCommercialClaimStatusInquiryReader(dbHandle.db, {
+        coverage: {
+          coveragesForPatient: (input) => getPatientCoverageReader().coveragesForPatient(input),
+        },
+        patients: lazyPatientReader,
+        providers: buildProviderEligibilityIdentityReader(dbHandle.db),
+        canonicalPayerX12Id: async (organizationId, canonicalPayerId) => {
+          const payer = await getMdmEntityProvider().resolvePayer(organizationId, canonicalPayerId);
+          return payer?.canonical.x12PayerId ?? null;
+        },
+      }),
       alerts: m41AlertPort,
       contexts: buildCommercialContextPort({
         env: process.env,

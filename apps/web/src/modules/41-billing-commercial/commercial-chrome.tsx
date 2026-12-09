@@ -24,6 +24,11 @@ const VIEWS = [
     label: "Eligibility",
     match: "/commercial/billing/eligibility",
   },
+  {
+    to: COMMERCIAL_PATHS.acknowledgments,
+    label: "Acknowledgments",
+    match: "/commercial/billing/acknowledgments",
+  },
 ] as const;
 
 export function CommercialTabs(): JSX.Element {

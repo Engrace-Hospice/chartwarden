@@ -47,6 +47,63 @@ function mount(
 afterEach(cleanup);
 
 describe("CommercialClaimDetail", () => {
+  it("requests and displays payer status only after the operator confirms", async () => {
+    const calls: Call[] = [];
+    mount(
+      () => ({ body: view() }),
+      {
+        [`GET ${BASE}/status-capability`]: () => ({
+          body: {
+            claimId: CLAIM_ID,
+            available: true,
+            reasonCode: null,
+            message: "Payer-stage acceptance and current route verified.",
+            clearinghouseKey: "stedi",
+            payerId: "payer-123",
+            submissionId: "77777777-7777-4777-8777-777777777777",
+          },
+        }),
+        [`POST ${BASE}/status-inquiry`]: () => ({
+          body: {
+            claimId: CLAIM_ID,
+            available: true,
+            reasonCode: null,
+            message: "Payer claim status received. No payment was posted.",
+            clearinghouseKey: "stedi",
+            payerId: "payer-123",
+            submissionId: "77777777-7777-4777-8777-777777777777",
+            requestedAt: "2026-12-09T10:00:00.000Z",
+            result: "matched",
+            state: "pending",
+            categoryCode: "P1",
+            statusCode: "P1",
+            payerClaimNumber: "PCN-88",
+            transactionControlNumber: "STEDI-123",
+          },
+        }),
+      },
+      ["commercial_billing.read", "commercial_billing.submit"],
+      calls,
+    );
+
+    const inquiryButton = await screen.findByRole("button", { name: "Request payer claim status" });
+    expect(calls.some((call) => call.path.endsWith("/status-inquiry"))).toBe(false);
+    fireEvent.click(inquiryButton);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm status inquiry" }));
+
+    expect(await screen.findByText("Payer result matched")).toBeTruthy();
+    expect(screen.getByText("PCN-88")).toBeTruthy();
+    expect(
+      screen.getByText(/does not create an acknowledgment, ERA, payment or claim submission/i),
+    ).toBeTruthy();
+    const sent = calls.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/status-inquiry"),
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toEqual({ confirmation: "CHECK_PAYER_CLAIM_STATUS" });
+    expect(sent[0]?.headers.has("Idempotency-Key")).toBe(true);
+  });
+
   it("shows payer, plan, authorization and coordination of benefits", async () => {
     mount(() => ({
       body: view({

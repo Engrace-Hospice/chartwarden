@@ -25,6 +25,7 @@ import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { configureClaimsBillingGate } from "../src/bootstrap/claims-billing-gate";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { buildM41OverrideAuditPort } from "../src/m41-override-audit";
 import { buildPatientCoverageReader } from "../src/modules/05-patient/coverage-reader";
@@ -416,6 +417,9 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
     scalar<string>("SELECT state AS n FROM commercial_claim WHERE id=$1", [claimId]);
 
   beforeAll(async () => {
+    // This suite exercises M41 submission/worker behavior, not the separately tested add-on entitlement gate.
+    // Keep the isolated fixture explicit so the gate's default fail-closed mode cannot hold every queued claim.
+    configureClaimsBillingGate({ mode: "off" });
     admin = new Client({ connectionString: DB_URL });
     await admin.connect();
     await resetPublicSchema(admin);
@@ -465,6 +469,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
   afterAll(async () => {
     await handle?.close();
     await admin?.end();
+    configureClaimsBillingGate({ mode: "enforce" });
   });
 
   describe("S18 the send gate refuses and writes nothing", () => {
@@ -2608,7 +2613,17 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           const item = items.find((r) => r.id === id);
           expect(item).toMatchObject({ reason: "malformed", hasEvent: false });
           expect(Object.keys(item ?? {}).sort()).toEqual(
-            ["clearinghouseKey", "controlNumber", "createdAt", "hasEvent", "id", "reason"].sort(),
+            [
+              "clearinghouseKey",
+              "controlNumber",
+              "createdAt",
+              "hasEvent",
+              "id",
+              "providerEntityId",
+              "reason",
+              "resolution",
+              "resolvedAt",
+            ].sort(),
           );
           expect(
             await listHeldRows(ackDeps("stedi"), { organizationId: ORG_B, providerEntityId }),
@@ -2617,9 +2632,15 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
 
         it("closes a malformed row once, audited with the operator, and is idempotent", async () => {
           const { c, id } = await malformedRow();
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), scope(), id, USER)).toBe(
-            "resolved",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              scope(),
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("resolved");
           expect(await rowOf(c.controlNumber, "malformed")).toMatchObject({
             resolution: "abandoned_operator",
           });
@@ -2631,9 +2652,15 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
               statusInquiry: "not_attempted",
             }),
           ]);
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), scope(), id, USER)).toBe(
-            "already_resolved",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              scope(),
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("already_resolved");
           expect(await abandonedEvents(c.controlNumber)).toHaveLength(1);
           expect(await claimState(c.claimId)).toBe("submitted"); // closed, never applied
         });
@@ -2641,13 +2668,25 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
         it("never closes a row of another tenant or another provider entity (not_found, nothing changes)", async () => {
           const { c, id } = await malformedRow();
           const other = { organizationId: ORG_B, providerEntityId };
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), other, id, USER)).toBe(
-            "not_found",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              other,
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("not_found");
           const elsewhere = { organizationId: ORG, providerEntityId: randomUUID() };
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), elsewhere, id, USER)).toBe(
-            "not_found",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              elsewhere,
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("not_found");
           expect((await rowOf(c.controlNumber, "malformed")).resolved_at).toBeNull();
           expect(await abandonedEvents(c.controlNumber)).toEqual([]);
         });
@@ -2656,7 +2695,13 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           const { c } = await heldClaim();
           const row = await heldOf(c);
           expect(
-            await resolveHeldRowByOperator(ackDeps("stedi"), scope(), row.id as string, USER),
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              scope(),
+              row.id as string,
+              USER,
+              "reconciled_outside_chartwarden",
+            ),
           ).toBe("resolved");
           expect(await heldOf(c)).toMatchObject({ resolution: "abandoned_operator" });
           await replayHeldEvents(ackDeps("stedi"), scope()); // a resolved row is not replayed
@@ -2666,6 +2711,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
 
       describe("the claim-status inquiry carries a subscriber from the inquiry port (#820)", () => {
         const INQUIRY = {
+          patientControlNumber: "synthetic-control",
           billingProvider: { organizationName: "Synthetic Hospice", npi: NPI },
           subscriber: {
             memberId: "SYN123456",
@@ -2691,10 +2737,11 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
 
         it("hands the inquiry to the transport as the third argument, then abandons when nothing applies", async () => {
           const c = await agedHeld();
+          const inquiry = { ...INQUIRY, patientControlNumber: c.controlNumber };
           const seen: unknown[] = [];
           const deps: AckWorkerDeps = {
             ...ackDeps("stedi"),
-            inquiries: { inquiryFor: async () => INQUIRY },
+            inquiries: { inquiryFor: async () => inquiry },
             binding: {
               vendor: "stedi",
               transport: {
@@ -2707,7 +2754,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
             },
           };
           await replayHeldEvents(deps, scope());
-          expect(seen).toEqual([INQUIRY]);
+          expect(seen).toEqual([inquiry]);
           expect(await abandonedEvents(c.controlNumber)).toEqual([
             expect.objectContaining({ resolution: "abandoned_aged", statusInquiry: "no_answer" }),
           ]);

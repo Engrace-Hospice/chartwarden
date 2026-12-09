@@ -316,6 +316,7 @@ describe.skipIf(!DB_URL)("M41 commercial billing routes - LIVE Postgres", () => 
       authorizations: buildCommercialAuthorizationService(handle.db, seams),
       reads: commercialReads,
       submissions: buildCommercialSubmissionService(handle.db, seams, { vendor: null }),
+      claimStatus: {} as never,
     });
     registerBillingOperationsInvestigationRoutes(
       app,
