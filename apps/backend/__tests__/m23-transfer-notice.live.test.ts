@@ -18,6 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { resetAbacRegistry, resetAuthorizationContract, resetRbacEngine } from "@chartwarden/auth";
 import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { sql } from "drizzle-orm";
@@ -30,6 +31,7 @@ import {
   buildProviderEntityLocationLister,
   buildRequiredProviderEntityCcnResolver,
 } from "../src/bootstrap/provider-entity-resolver";
+import { getSeam, registerSeam } from "../src/bootstrap/seams/registry";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
 import {
   M6_OUTBOX_EVENTS,
@@ -58,6 +60,7 @@ import {
   runTransferNoticeSubmitJob,
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { runTransferNoticeSubmit } from "../src/modules/23-billing-medicare/jobs/transfer-notice-jobs";
+import { registerTransferNoticeRoutes } from "../src/modules/23-billing-medicare/routes/transfer-notice.routes";
 import { resolveRhcCarryOver } from "../src/modules/23-billing-medicare/services/rhc-carry-over";
 import { createTenantClearinghouseReader } from "../src/modules/23-billing-medicare/tenant-clearinghouse/choice";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
@@ -66,6 +69,7 @@ import { M33_OUTBOX_EVENTS } from "../src/modules/33-reporting/index";
 import { M37_OUTBOX_EVENTS } from "../src/modules/37-ipu/index";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
+import { buildM23NoticeRouteTestApp } from "./_m23-outside-notice-route-app";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
@@ -87,6 +91,7 @@ describe.skipIf(!DB_URL)("M23 transfer notice (TOB 8xC) — LIVE Postgres", () =
   let svc: ReturnType<typeof createDbAdmissionRouteService>;
   let dispatcher: ReturnType<typeof createOutboxDispatcher>;
   let notices: ReturnType<typeof buildTransferNoticeService>;
+  let noticePorts: NoticePorts;
   /** The same service with the composition root's `billsOutside` binding over the real choice table (CW-AC-20). */
   let noticesWithChoice: ReturnType<typeof buildTransferNoticeService>;
   let workerDeps: M23WorkerDeps;
@@ -287,7 +292,7 @@ describe.skipIf(!DB_URL)("M23 transfer notice (TOB 8xC) — LIVE Postgres", () =
       options: { log: () => {} },
     });
 
-    const noticePorts: NoticePorts = {
+    noticePorts = {
       outbox: bind("m23") as never,
       jobs: {
         async enqueue(queue, dedupeKey, payload) {
@@ -615,6 +620,27 @@ describe.skipIf(!DB_URL)("M23 transfer notice (TOB 8xC) — LIVE Postgres", () =
     };
   }
 
+  async function outsideTransferRouteApp() {
+    return buildM23NoticeRouteTestApp({
+      db: handle.db,
+      actors: [ORG_A, ORG_B].map((organizationId) => ({
+        organizationId,
+        userId: USER,
+        membershipId: membershipOf[organizationId] as string,
+        providerEntityId: providerOf[organizationId] as string,
+      })),
+      permissions: ["billing.noe.submit", "billing.noe.read"],
+      platformFallback: { organizationIds: ORG_A, vendor: "claimmd" },
+      mountRoutes(app, billsOutside) {
+        const transferNoticeService = buildTransferNoticeService(handle.db as never, {
+          ...noticePorts,
+          billsOutside,
+        });
+        registerTransferNoticeRoutes(app, { transferNoticeService });
+      },
+    });
+  }
+
   it("CW-AC-20: refuses a transfer notice at submit with 409 for a tenant whose recorded choice is 'outside', touches nothing, and follows the choice row", async () => {
     // Arrange — the handle really is the NOBYPASSRLS app role (a superuser or BYPASSRLS connection would make this proof empty).
     const who = await withOrgContext(handle.db, { organizationId: ORG_A, userId: "" }, (tx) =>
@@ -661,6 +687,79 @@ describe.skipIf(!DB_URL)("M23 transfer notice (TOB 8xC) — LIVE Postgres", () =
       const after = await submitFootprint(ORG_A, outside.id, outside.admissionId);
       expect(after).toMatchObject({ submissions: 1, state: "READY" });
     } finally {
+      await admin.query("DELETE FROM tenant_clearinghouse_config WHERE organization_id=$1", [
+        ORG_A,
+      ]);
+    }
+  });
+
+  it("CW-AC-20: the boot-wired transfer submit route honors the persisted outside choice before the platform fallback", async () => {
+    const outside = await submitReadyNoticeFor(ORG_A);
+    const other = await submitReadyNoticeFor(ORG_B);
+    await admin.query(
+      "INSERT INTO tenant_clearinghouse_config (organization_id, vendor, status, set_by_membership_id) VALUES ($1,'outside','active',$2)",
+      [ORG_A, membershipOf[ORG_A]],
+    );
+    const app = await outsideTransferRouteApp();
+    try {
+      const before = await submitFootprint(ORG_A, outside.id, outside.admissionId);
+      const refused = await app.inject({
+        method: "POST",
+        url: `/api/v1/billing/transfer-notices/${outside.id}/submit`,
+        headers: {
+          "x-test-org": ORG_A,
+          "idempotency-key": `outside-${randomUUID()}`,
+        },
+        payload: { expectedVersion: outside.version },
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { code: "CLAIMS_FILE_WITH_YOUR_BILLER" } });
+      expect(await submitFootprint(ORG_A, outside.id, outside.admissionId)).toEqual(before);
+
+      // A live route whose persisted choice cannot be read returns the typed fail-closed 503 and touches nothing.
+      const reader = getSeam("TenantClearinghouseReader");
+      registerSeam("TenantClearinghouseReader", {
+        choiceForOrg: async () => {
+          throw new Error("synthetic tenant clearinghouse read failure");
+        },
+      });
+      try {
+        const unreadable = await app.inject({
+          method: "POST",
+          url: `/api/v1/billing/transfer-notices/${outside.id}/submit`,
+          headers: {
+            "x-test-org": ORG_A,
+            "idempotency-key": `unreadable-${randomUUID()}`,
+          },
+          payload: { expectedVersion: outside.version },
+        });
+        expect(unreadable.statusCode).toBe(503);
+        expect(unreadable.json()).toMatchObject({
+          error: { code: "CLEARINGHOUSE_CHOICE_UNAVAILABLE" },
+        });
+        expect(await submitFootprint(ORG_A, outside.id, outside.admissionId)).toEqual(before);
+      } finally {
+        registerSeam("TenantClearinghouseReader", reader);
+      }
+
+      // The configured platform fallback is scoped only to ORG_A; it neither overrides its explicit outside row
+      // nor changes ORG_B, which has no choice. That tenant may still queue through its ordinary route.
+      const accepted = await app.inject({
+        method: "POST",
+        url: `/api/v1/billing/transfer-notices/${other.id}/submit`,
+        headers: {
+          "x-test-org": ORG_B,
+          "idempotency-key": `in-app-${randomUUID()}`,
+        },
+        payload: { expectedVersion: other.version },
+      });
+      expect(accepted.statusCode).toBe(202);
+      expect(accepted.json()).toMatchObject({ kind: "transfer_notice" });
+    } finally {
+      await app.close();
+      resetAuthorizationContract();
+      resetRbacEngine();
+      resetAbacRegistry();
       await admin.query("DELETE FROM tenant_clearinghouse_config WHERE organization_id=$1", [
         ORG_A,
       ]);
