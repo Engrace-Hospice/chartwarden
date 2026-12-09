@@ -4917,6 +4917,37 @@ describe.skipIf(!DB_URL)(
         [ORG, RB_PATIENT],
       );
       expect(releasedDays.rows[0]).toEqual({ total: 31, excluded: 30, voided: 1, gip_reason: 30 });
+      const ownershipBeforeReleasedDaySweep = await admin.query(
+        `SELECT id, status, medicaid_claim_line_id, version FROM rb_day
+          WHERE organization_id=$1 AND patient_id=$2 AND service_date BETWEEN '2026-05-01' AND '2026-05-31'
+          ORDER BY service_date, id`,
+        [ORG, RB_PATIENT],
+      );
+      const postReleaseSweep = buildDrizzleRbDaySweepStore({
+        db: handle.db,
+        locPeriods: {
+          periodsForPatient: (organizationId, patientId, range) =>
+            levelOfCarePeriodsForPatientForOrg(handle.db, organizationId, patientId, range),
+          periodsForPatientInTransaction: (transaction, organizationId, patientId, range) =>
+            levelOfCarePeriodsForPatientInTransaction(
+              transaction,
+              organizationId,
+              patientId,
+              range,
+            ),
+          lockPatientAdmissionsInTransaction: (transaction, organizationId, patientId) =>
+            lockPatientAdmissionsInTransaction(transaction, organizationId, patientId),
+        },
+        coverages: buildPatientCoverageReader(handle.db),
+      });
+      expect(await postReleaseSweep.sweepPendingDays(ORG, "2026-05-31")).toBe(0);
+      const ownershipAfterReleasedDaySweep = await admin.query(
+        `SELECT id, status, medicaid_claim_line_id, version FROM rb_day
+          WHERE organization_id=$1 AND patient_id=$2 AND service_date BETWEEN '2026-05-01' AND '2026-05-31'
+          ORDER BY service_date, id`,
+        [ORG, RB_PATIENT],
+      );
+      expect(ownershipAfterReleasedDaySweep.rows).toEqual(ownershipBeforeReleasedDaySweep.rows);
       const originalDayIds = originalLinesBeforeAbandonment.rows.map(
         (line) => line.rb_day_id as string,
       );

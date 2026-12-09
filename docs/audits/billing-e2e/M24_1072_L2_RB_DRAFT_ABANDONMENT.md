@@ -99,6 +99,9 @@ with the production M24 writer under the app role. It verified:
 - The original claim becomes `ABANDONED`; its 31 historical line ids and charges are unchanged.
   M4 day audit rows retain before/after pointer and status plus the acting user; claim history retains
   the original state, actor, and reason.
+- The production daily sweep returns zero after release and leaves all 31 day ids, classifications,
+  pointers, and versions unchanged. Subsequent lifecycle re-evaluation follows current M6 evidence;
+  explicit operator exclusions and retained reasons remain intact through corrected assembly.
 - After synthetic facts are restored for the next fixture phase, ordinary M24 assembly creates a new
   claim with 30 new lines and independent charge snapshots, respecting an explicit excluded day and
   retaining an operator reason on a billable day.
