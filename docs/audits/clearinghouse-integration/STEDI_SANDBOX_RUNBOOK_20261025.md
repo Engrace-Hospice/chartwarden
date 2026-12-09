@@ -196,6 +196,55 @@ run it before explicit approval of this artifact.
 
 The narrow contract runner does not retrieve an 835, prove vendor-side idempotency, establish payer/MAC routing, Medicare enrollment, hospice-specific edits, NOE timeliness, paid-claim correction rules, tenant account isolation, OAuth approval, or MAC acceptance. Test-mode receipts are not payer certification. Test Payer ERA setup is a separate vendor-authorized workflow; do not include it here unless separately approved and documented.
 
+## BIL-CH2-ACCOUNT-VERIFY (2026-12-09)
+
+The approved private environment contains a non-empty `STEDI_TEST_API_KEY`; `STEDI_API_KEY` is
+absent. The key was loaded from private configuration only for one authenticated read-only request;
+its value was not printed, logged, or written to an artifact. The request returned HTTP `200` from
+Stedi's documented Retrieve Payer endpoint:
+
+`GET https://payers.us.stedi.com/2024-04-01/payer/MDCKC`
+
+The sanitized payer record matched the requested identity:
+
+- Stedi payer ID `MDCKC`; primary payer ID and alias `12M41`.
+- Display name `Medicare Oregon Part A`; operating state `OR`; program `MEDICARE`; coverage type `medical`.
+- `institutionalClaimSubmission`: `ENROLLMENT_REQUIRED`.
+- `claimPayment`: `ENROLLMENT_REQUIRED`, with a multi-step enrollment process whose listed timeframe is days.
+- The response contained no account-specific restriction or provisioning fields. The Payers endpoint
+  response is payer-directory metadata; it does not identify the account that owns the key or prove
+  account-specific institutional submission provisioning.
+
+Test-key designation is sourced separately from the API response. The operator's earlier Stedi
+console observation recorded the Engrace Hospice Production account, Test-mode access, and the
+Developer key named `wardenx-stedi-api` under Test mode; no production API keys were displayed. The
+HTTP `200` establishes that the configured key authenticated for this Payers request only and was
+not used as evidence of Test designation. Stedi documents payer-specific Test edits for production
+accounts using Test keys, accepts any payer for that workflow, and does not forward Test claims to
+real payers. That public workflow statement is not evidence that this account is provisioned for an
+institutional transaction or that Medicare hospice routing is qualified. Sources:
+[Retrieve Payer API](https://www.stedi.com/docs/healthcare/api-reference/get-payer),
+[Stedi Test claim workflows](https://www.stedi.com/docs/healthcare/test-claims-workflow), and
+[Medicare Oregon Part A payer record](https://www.stedi.com/healthcare/network/MDCKC).
+
+The prepared private probe was rechecked without regeneration or dispatch. It remains mode `0600`,
+917 bytes, ISA15=`T`, ST03/GS08=`005010X223A2`, one claim with PCN `CW609120001`, one RHC service
+line (0651 / Q5001) for 2026-12-08, billed $213.21, payer `12M41`. SHA-256 remains
+`14401b8cd45ae55c7042601c7ae1eaecebfd5c67c58c7e533c97978543013318`. No claim POST, enrollment,
+ERA retrieval, or production operation occurred.
+
+No new written Stedi answers were supplied. The Test-account applicability, Medicare enrollment,
+frequency 7/8 adjustment and cancellation, and account/provider ownership answers remain open under
+#727; no confirmation reference was invented.
+
+Local credential hygiene remains pending. The isolated `bilch2r1` database identifies the active
+synthetic `operator@stedi-test.example.test` org administrator and
+`clinician@stedi-test.example.test` account as the affected identities. The normal application
+password-reset endpoint requires an authenticated org administrator and fresh step-up. The local
+API health endpoint on port 3001 was unavailable, so no reset was performed and no exposed password
+was reused. Do not reuse either account until both passwords have been reset through the normal
+application flow. No Claim.MD configuration or credential was changed or used.
+
 ## Before declaring #727 complete
 
 Attach the sanitized artifact, verify all mandatory vendor scenarios are `PASS`, preserve the Vitest exit code, and file Stedi's written Q14, Q16, Q17/Q28, Q27/Q32 and Q33 answers with references. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED` or `NOT_RUN` artifact keeps #727 open.
