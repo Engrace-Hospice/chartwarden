@@ -101,7 +101,50 @@ const KIND_OPTIONS = [
 ];
 
 /** The pre-submission states a claim may be abandoned from (§2.2) — the bulk action disables elsewhere. */
-const ABANDONABLE = new Set(["DRAFT", "FAILED_VALIDATION", "READY", "FAILED_MEDICARE_PRIMARY"]);
+const ABANDONABLE = new Set(["DRAFT", "FAILED_VALIDATION", "READY"]);
+
+function canAbandonClaimFromWorkbench(claim: ClaimRow): boolean {
+  return (
+    ABANDONABLE.has(claim.state) ||
+    (claim.kind === "hospice_only" && claim.state === "FAILED_MEDICARE_PRIMARY")
+  );
+}
+
+function isRbClaim(claim: ClaimRow): boolean {
+  return claim.kind === "rb_only" || claim.kind === "combined_hospice_rb";
+}
+
+function abandonmentBlocker(code: string): string | null {
+  switch (code) {
+    case "MEDICAID_RB_ABANDONMENT_STATE_UNSUPPORTED":
+      return "A Room & Board claim with this state is outside the never-submitted draft correction workflow.";
+    case "MEDICAID_RB_SUBMISSION_EVIDENCE_PRESENT":
+    case "MEDICAID_CLAIM_SUBMISSION_EXISTS":
+      return "Submission or acknowledgment evidence exists; review the claim history and use its established reconciliation path.";
+    case "MEDICAID_RB_OWNERSHIP_FOOTPRINT_INCONSISTENT":
+    case "MEDICAID_RB_SUCCESSOR_RELATIONSHIP_PRESENT":
+      return "Claim and day ownership references need operator reconciliation before any reservation can be released.";
+    case "MEDICAID_RB_RELEASE_CLASSIFICATION_UNRESOLVED":
+    case "MEDICAID_RB_RELEASE_RESIDENCE_UNRESOLVED":
+    case "MEDICAID_RB_RELEASE_OVERRIDE_CONFLICT":
+    case "MEDICAID_ADMISSION_IDENTITY_MISMATCH":
+    case "MEDICAID_RB_ARRANGEMENT_IDENTITY_MISMATCH":
+    case "MEDICAID_RB_ARRANGEMENT_CONTRACT_UNVERIFIED":
+    case "MEDICAID_RB_ARRANGEMENT_STATE_UNVERIFIED":
+    case "MEDICAID_RB_ARRANGEMENT_OUTSIDE_SERVICE_RANGE":
+    case "MEDICAID_RB_ARRANGEMENT_DATE_MISMATCH":
+    case "MEDICAID_RB_FACILITY_IDENTITY_MISSING":
+    case "MEDICAID_RB_RELEASE_RESIDENCE_READER_UNBOUND":
+    case "MEDICAID_LOC_PERIOD_TRANSACTION_READER_UNBOUND":
+      return "Current clinical, arrangement, or residence evidence does not establish a safe day disposition. Review the admission and Room & Board arrangements.";
+    case "MEDICAID_CLAIM_VERSION_REQUIRED":
+    case "STALE_VERSION":
+    case "MEDICAID_RB_DAY_CONSUMPTION_CONFLICT":
+      return "The claim or a Room & Board day changed. Reload the claim and review its current ownership before retrying.";
+    default:
+      return null;
+  }
+}
 
 export function MedicaidClaimWorkbench(): JSX.Element {
   const client = useApiClient();
@@ -118,8 +161,11 @@ export function MedicaidClaimWorkbench(): JSX.Element {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [selectedPreviewId, setSelectedPreviewId] = useState<string | null>(null);
+  const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
+  const [abandonReason, setAbandonReason] = useState("");
 
   const load = useCallback(
     async (cursor?: string | null, append = false) => {
@@ -171,55 +217,112 @@ export function MedicaidClaimWorkbench(): JSX.Element {
   // §5.1: bulk actions are limited to validate-now and abandon. Each claim is its own request (the server
   // enforces per-claim ABAC + If-Match); one failure does not abort the rest, it is counted and reported.
   const runBulk = useCallback(
-    async (mode: "validate" | "abandon") => {
+    async (mode: "validate" | "abandon", reason?: string) => {
       const targets = rows.filter((r) => selected.has(r.id));
       if (targets.length === 0) return;
+      const needsRbReason =
+        mode === "abandon" &&
+        targets.some((claim) => isRbClaim(claim) && canAbandonClaimFromWorkbench(claim));
+      if (needsRbReason && (!reason || reason.trim().length < 40)) {
+        setActionError("Enter a reason of at least 40 characters to release Room & Board days.");
+        return;
+      }
       setBusy(true);
       setActionError(null);
+      setActionNotice(null);
       let failed = 0;
-      let rbReconciliationRequired = false;
+      const abandonmentBlockers = new Set<string>();
+      let succeeded = 0;
+      let releasedDays = 0;
+      let billableDays = 0;
+      let excludedDays = 0;
+      let voidedDays = 0;
       for (const claim of targets) {
-        if (mode === "abandon" && !ABANDONABLE.has(claim.state)) {
+        if (mode === "abandon" && !canAbandonClaimFromWorkbench(claim)) {
           failed += 1;
           continue;
         }
         const init =
           mode === "abandon"
-            ? { params: { path: { id: claim.id }, header: { "If-Match": String(claim.version) } } }
+            ? {
+                params: { path: { id: claim.id }, header: { "If-Match": String(claim.version) } },
+                headers: freshIdempotencyKeyHeaders(),
+              }
             : // A validation run checks the claim as it is now: never replay an earlier (lost-reply) answer.
               { params: { path: { id: claim.id } }, headers: freshIdempotencyKeyHeaders() };
         const path =
           mode === "abandon"
             ? "/api/v1/medicaid-claims/{id}/abandon"
             : "/api/v1/medicaid-claims/{id}/validate";
-        const { error: err } = (await client.POST(path as never, init as never)) as {
+        const request = mode === "abandon" && reason ? { ...init, body: { reason } } : init;
+        const response = (await client.POST(path as never, request as never)) as {
           error?: unknown;
+          data?: {
+            roomAndBoardRelease?: {
+              releasedDayCount: number;
+              billableDayCount: number;
+              excludedDayCount: number;
+              voidedDayCount: number;
+            };
+          };
         };
+        const err = response.error;
         if (err) {
           failed += 1;
           const envelope =
             typeof err === "object" && err !== null && "error" in err
               ? (err as { error?: { code?: unknown } }).error
               : undefined;
-          if (envelope?.code === "MEDICAID_RB_DAYS_REQUIRE_RECONCILIATION") {
-            rbReconciliationRequired = true;
+          if (typeof envelope?.code === "string") {
+            const blocker = abandonmentBlocker(envelope.code);
+            if (blocker) abandonmentBlockers.add(blocker);
+          }
+        } else {
+          succeeded += 1;
+          const release = response.data?.roomAndBoardRelease;
+          if (release) {
+            releasedDays += release.releasedDayCount;
+            billableDays += release.billableDayCount;
+            excludedDays += release.excludedDayCount;
+            voidedDays += release.voidedDayCount;
           }
         }
       }
       setBusy(false);
-      if (failed > 0)
+      setAbandonConfirmOpen(false);
+      setAbandonReason("");
+      if (mode === "abandon" && succeeded > 0) {
+        const claimLabel = `${succeeded} claim${succeeded === 1 ? "" : "s"} reached state ABANDONED`;
+        const releaseLabel =
+          releasedDays > 0
+            ? ` ${releasedDays} Room & Board day${releasedDays === 1 ? " was" : "s were"} re-evaluated: ${billableDays} billable, ${excludedDays} excluded, ${voidedDays} voided.`
+            : " Historical claim evidence remains available.";
+        setActionNotice(`${claimLabel}.${releaseLabel}`);
+      }
+      if (failed > 0) {
+        const blockerText = [...abandonmentBlockers].join(" ");
         setActionError(
           `${failed} of ${targets.length} claim${targets.length === 1 ? "" : "s"} could not be ${
             mode === "abandon" ? "abandoned" : "validated"
-          } — ${
-            rbReconciliationRequired
-              ? "a Room & Board draft still owns days that need reconciliation. Other selected claims may already have been processed; review the refreshed list."
-              : "check each claim's state and your permissions."
+          } — ${blockerText || "check each claim's state and your permissions."} ${
+            succeeded > 0
+              ? "Other selected claims may already have been processed; review the refreshed list."
+              : ""
           }`,
         );
+      }
       void load();
     },
     [client, rows, selected, load],
+  );
+
+  const selectedClaims = useMemo(
+    () => rows.filter((row) => selected.has(row.id)),
+    [rows, selected],
+  );
+  const selectionHasRb = selectedClaims.some(isRbClaim);
+  const selectionHasUnsupportedRb = selectedClaims.some(
+    (claim) => isRbClaim(claim) && !ABANDONABLE.has(claim.state),
   );
 
   const selectionCount = selected.size;
@@ -289,15 +392,25 @@ export function MedicaidClaimWorkbench(): JSX.Element {
                 <Button
                   size="sm"
                   tone="secondary"
-                  disabled={selectionCount === 0 || busy}
+                  disabled={selectionCount === 0 || busy || selectionHasUnsupportedRb}
                   loading={busy}
-                  onClick={() => void runBulk("abandon")}
+                  onClick={() => {
+                    setActionError(null);
+                    setActionNotice(null);
+                    setAbandonConfirmOpen(true);
+                  }}
                 >
                   Abandon
                 </Button>
                 <span style={mutedStyle}>
                   {selectionCount === 0 ? "No claims selected" : `${selectionCount} selected`}
                 </span>
+                {selectionHasUnsupportedRb ? (
+                  <span role="status" style={mutedStyle}>
+                    Remove submitted or unsupported Room &amp; Board claims from the selection to
+                    enable abandonment.
+                  </span>
+                ) : null}
               </div>
             }
           >
@@ -349,6 +462,72 @@ export function MedicaidClaimWorkbench(): JSX.Element {
               <PatientLookupField label="Patient" value={patientId} onChange={setPatientId} />
             </div>
           </FilterBar>
+          {abandonConfirmOpen ? (
+            <section
+              aria-label="Confirm claim abandonment"
+              style={{
+                margin: "0 1.5rem 0.75rem",
+                padding: "1rem",
+                border: "1px solid var(--color-outline-variant)",
+                borderRadius: "0.5rem",
+              }}
+            >
+              <p style={{ marginTop: 0 }}>
+                Confirm abandonment. The original claim and billing history will be retained.
+                {selectionHasRb
+                  ? " Room & Board ownership release is available only for never-submitted drafts with no submission or acknowledgment evidence. Eligible days will be re-evaluated; released days may not remain billable."
+                  : " This action does not delete historical billing evidence."}
+              </p>
+              {selectionHasRb ? (
+                <label style={{ display: "block", marginBottom: "0.75rem" }}>
+                  <span>Reason for correcting this Room &amp; Board draft</span>
+                  <textarea
+                    aria-label="Reason for Room and Board draft abandonment"
+                    value={abandonReason}
+                    maxLength={500}
+                    onChange={(event) => setAbandonReason(event.target.value)}
+                    placeholder="Explain the billing correction without including clinical details or patient identifiers."
+                    style={{ ...inputStyle, display: "block", minHeight: "5rem", width: "100%" }}
+                  />
+                  <span style={mutedStyle}>
+                    {abandonReason.trim().length}/40 minimum characters
+                  </span>
+                </label>
+              ) : null}
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <Button
+                  size="sm"
+                  tone="secondary"
+                  disabled={busy || (selectionHasRb && abandonReason.trim().length < 40)}
+                  loading={busy}
+                  onClick={() => void runBulk("abandon", abandonReason)}
+                >
+                  Confirm abandonment
+                </Button>
+                <Button
+                  size="sm"
+                  tone="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setAbandonConfirmOpen(false);
+                    setAbandonReason("");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </section>
+          ) : null}
+          {actionNotice ? (
+            <p
+              role="status"
+              aria-live="polite"
+              style={{ ...mutedStyle, padding: "0 1.5rem 0.75rem" }}
+            >
+              {actionNotice} <a href="/medicaid/billing/claims/new">Open claim assembly</a> or{" "}
+              <a href="/medicaid/billing/rb-arrangements">review R&amp;B arrangements</a>.
+            </p>
+          ) : null}
           {actionError ? (
             <p
               role="alert"

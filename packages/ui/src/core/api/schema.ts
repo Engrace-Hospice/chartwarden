@@ -16570,7 +16570,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Abandon a pre-submission claim — terminal, If-Match version required (§2.2) */
+        /** Abandon a never-submitted Medicaid claim; Room & Board drafts require an audited reason, a current version, and transactional day reclassification */
         post: operations["postApiV1MedicaidclaimsByIdAbandon"];
         delete?: never;
         options?: never;
@@ -82846,7 +82846,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -82906,6 +82912,12 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
+                        roomAndBoardRelease?: {
+                            releasedDayCount: number;
+                            billableDayCount: number;
+                            excludedDayCount: number;
+                            voidedDayCount: number;
+                        };
                     };
                 };
             };

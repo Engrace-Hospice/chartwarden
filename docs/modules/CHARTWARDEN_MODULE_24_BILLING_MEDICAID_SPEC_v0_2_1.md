@@ -3,7 +3,7 @@
 > **Authority note:** This spec is an **implementation proposal** (repo authority rule): [`docs/architecture/`](../architecture/) and the ratified ADRs in [`docs/adr/`](../adr/) win on conflict, and the code plus [`docs/BUSINESS_LOGIC.md`](../BUSINESS_LOGIC.md) are ground truth for as-built behavior. Mechanism choices named here may be superseded — see ADR-0036…0040 and ADR-0030/0032/0035 for the recorded divergences (outbox not Socket.IO, TypeScript not Python sidecars, app-layer AES-256-GCM not pgcrypto, pure transition tables not XState, hand-rolled HTTP hardening not `@fastify/*`, Vite + react-router not TanStack Start).
 
 
-**Version:** 0.2.1
+**Version:** 0.2.2
 **Status:** Locked
 **Owner:** Fabrice V. Adjam (ChartWarden)
 **Dependencies (manifest):** M1 Foundation, M2 Identity, M3 Authorization, M4 Audit, M5 Patient, M6 Admission/Election/Cert, M8 Encounters, M18 EVV, M22 Documents, M23 Billing — Medicare, M26 Cap (deny-stub at this lock), M28 FHIR Gateway (forward-seam), M36 Messaging, M38 Terminology, M40 MDM
@@ -47,6 +47,7 @@
 
 |Version|Date      |Author |Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 |-------|----------|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|0.2.2  |2026-12-09|Codex |#1072 L2 permits atomic R&B reservation release only for never-submitted `DRAFT`, `FAILED_VALIDATION`, and `READY` claims with a current version, fresh step-up, explicit reason, and consistent two-way day ownership. Submission, acknowledgment, adjudication, Medicare-primary, replacement, void, successor, or ambiguous ownership evidence refuses release. Every owned day is re-evaluated from transaction-bound M5 residence and M6 admission/LOC evidence plus current M24 arrangement/rate facts; eligible days may become billable, nonbillable days remain excluded, authoritative stay-end days may become voided, and unresolved evidence refuses the whole operation. Claim lines/pricing and claim history remain retained. No replacement/void acceptance or payer qualification is implied.|
 |0.2.1  |2026-12-09|Codex |#1072 L1 adds a shared owner-backed R&B expected-day evaluator to advisory preview, locked assembly and validation. Assembly refuses missing eligible `rb_day` materialization before writes; preview reports expected, available, missing, excluded, non-billable, assigned and unresolved dates; validation checks the current expected line set while accepting the validating claim's own day ownership. The existing daily sweep remains the repair path. Claim ownership release, replacement and void lifecycle work remains deferred to #1072 L2/L3; no payer route or electronic submission qualification is implied.|
 |0.2.1  |2026-11-20|Codex |#876 engineering finalization: records the maintainer-reported product priority of ordinary Oregon Medicaid hospice billing through each tenant's Stedi or Claim.MD clearinghouse, with EOCCO as the initial payer target and hospice-specific enrollment. Secondary Medicare-primary R&B/COB remains deferred to #1073; R&B functionality and safeguards remain. Documents that the death-date LOC exception applies only to the unique terminal period, with confirmed M37 bed identity required for IRC/GIP. No EOCCO format, enrollment or electronic transmission is qualified by this decision.|
 |0.2.1  |2026-11-19|Codex |#876 L3 implementation note: M23 exposes scoped Medicare claim lifecycle/remittance-reference evidence through the published ClaimReader seam; unrecorded M25 amounts remain unknown. M24's ACK consumer no longer authorizes readiness, revalidation re-resolves M5 payer facts, and a read-only tenant/provider-scoped assembly preview drives the English wizard. Secondary Medicaid formats and electronic submission remain blocked; Oregon billing-owner/COB requirements remain unresolved.|
@@ -517,18 +518,18 @@ DRAFT
   │                           ├─[all rules pass]→ READY
   │                           ├─[has failures, no override]→ FAILED_VALIDATION
   │                           └─[failed but all overridden]→ READY
-  ├─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  ├─[user abandons a never-submitted claim; R&B days pass atomic ownership and disposition checks]→ ABANDONED (claim evidence retained)
   └─[user assembles into the wrong state's pipe]→ (rejected at route; no row written)
 
 FAILED_VALIDATION
   ├─[user edits upstream then re-validates]→ VALIDATING
   ├─[approver applies override]→ VALIDATING (re-runs to confirm only that rule was the blocker)
-  └─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  └─[user abandons a never-submitted claim; R&B days pass atomic ownership and disposition checks]→ ABANDONED (claim evidence retained)
 
 READY
   ├─[Medicare-primary not yet ACK_ACCEPTED]→ AWAITING_MEDICARE_PRIMARY
   ├─[user clicks Submit + step-up auth]→ SUBMITTED (via outbox + worker)
-  ├─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  ├─[user abandons a never-submitted claim; R&B days pass atomic ownership and disposition checks]→ ABANDONED (claim evidence retained)
   └─[upstream change triggers re-validate]→ VALIDATING
 
 AWAITING_MEDICARE_PRIMARY
@@ -575,8 +576,40 @@ DENIED → terminal-until-appeal (M25 owns the appeal flow)
 ABANDONED → terminal (kept for retention)
 FAILED_MEDICARE_PRIMARY
   ├─[M23 primary repaired and acknowledged]→ READY
-  └─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  └─[legacy non-R&B behavior only; L2 does not release days from this state]→ ABANDONED (claim evidence retained)
 ```
+
+#### L2 as-built R&B draft correction and abandonment
+
+For an R&B claim, draft ownership release is supported only from `DRAFT`, `FAILED_VALIDATION`, or
+`READY`, and only when the claim version is current, the authorized provider/operator has fresh
+step-up, an explicit 40–500 character reason is supplied, and no submission, acknowledgment,
+adjudication, Medicare-primary, replacement, void, or successor evidence exists. `FAILED_MEDICARE_PRIMARY`,
+`ACK_REJECTED`, all other submitted/possibly-submitted states, and ambiguous lifecycle evidence are
+outside this release path. The old `medicaid_claim_line` rows and their financial snapshots remain
+immutable historical references. Current ownership is the `rb_day.medicaid_claim_line_id` pointer
+with `status='billed'`; it is not proof of external submission, payer acceptance, or payment.
+
+The operation proves the complete two-way claim-line/day ownership footprint before changing any
+day. In one transaction it transitions the claim to `ABANDONED`, clears only the verified current
+day pointers, reclassifies each day from current transaction-bound M5 residence and M6 admission/LOC
+facts plus current M24 arrangement and saved-rate evidence, and appends claim history. Eligible days
+return to `billable`; current nonbillable classifications remain excluded, and days beyond an
+authoritative stay end can become `voided`. A saved operator exclusion or billable override reason
+is retained. Unknown or contradictory evidence, incomplete/duplicate/dangling/foreign ownership,
+stale versions, or any unexpected conditional update aborts the whole transaction. No subset is
+released. A later corrected claim uses ordinary assembly and receives new lines and financial
+snapshots; the abandoned claim remains readable. This is not a TOB 817/818, external adjustment, or
+automatic successor transfer.
+
+Existing-claim lifecycle operations use the claim row as their serialization lock: validation,
+submission, and abandonment acquire it before owner facts. Abandonment then acquires M5 patient
+namespace/residence, M6 admission and LOC, M24 arrangement, and M24 day rows ordered by service date
+and id. Assembly and day reconciliation use the same owner-fact order and then create a new claim or
+finish without locking an existing claim row; they do not create a reverse lock edge to an abandoned
+claim. M5 primary-residence mutation now takes the patient row `FOR UPDATE` before replacing effective
+primary-address periods, serializing against the transaction-bound residence reader. All evidence and
+writes are re-read/checked in the transaction.
 
 #### `noe_record` / `notr_record` — **not owned by M24**
 
@@ -1461,7 +1494,7 @@ The M4 destruction-cert workflow includes M24 in the per-tenant destruction swee
 |7  |POST  |`/medicaid-claims/:id/submit`                              |Transition READY → SUBMITTED (drives outbox + worker)                             |`medicaid.claim.submit`                      |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
 |8  |POST  |`/medicaid-claims/:id/replace`                             |Build a TOB 817 replacement claim                                                 |`medicaid.claim.replace`                     |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
 |9  |POST  |`/medicaid-claims/:id/void`                                |Build a TOB 818 void                                                              |`medicaid.claim.void`                        |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
-|10 |POST  |`/medicaid-claims/:id/abandon`                             |Archive eligible pre-submission or ACK_REJECTED claim; R&B ownership is retained |`medicaid.claim.update_draft`                |`medicaid_claim_in_billing_manager_caseload` |—      |If-Match  |
+|10 |POST  |`/medicaid-claims/:id/abandon`                             |Abandon eligible claim; R&B draft release re-evaluates all owned days atomically |`medicaid.claim.update_draft`                |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match + idempotency; 40–500 char reason for R&B|
 |11 |GET   |`/medicaid-claims/:id/lines`                               |Read claim lines (read-only post-DRAFT)                                           |`medicaid.claim.read`                        |`medicaid_claim_in_billing_manager_caseload` |—      |—         |
 |12 |GET   |`/medicaid-claims/:id/submissions`                         |Read submission attempts for a claim                                              |`medicaid.claim.read`                        |`medicaid_claim_in_billing_manager_caseload` |—      |—         |
 |13 |GET   |`/medicaid-claims/:id/acknowledgments`                     |Read ack history for a claim                                                      |`medicaid.claim.read`                        |`medicaid_claim_in_billing_manager_caseload` |—      |—         |

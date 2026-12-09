@@ -208404,7 +208404,7 @@
         "tags": [
           "24-billing-medicaid"
         ],
-        "summary": "Abandon a pre-submission claim — terminal, If-Match version required (§2.2)",
+        "summary": "Abandon a never-submitted Medicaid claim; Room & Board drafts require an audited reason, a current version, and transactional day reclassification",
         "parameters": [
           {
             "name": "id",
@@ -208868,6 +208868,33 @@
                     "updatedAt": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "roomAndBoardRelease": {
+                      "type": "object",
+                      "required": [
+                        "releasedDayCount",
+                        "billableDayCount",
+                        "excludedDayCount",
+                        "voidedDayCount"
+                      ],
+                      "properties": {
+                        "releasedDayCount": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "billableDayCount": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "excludedDayCount": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "voidedDayCount": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      }
                     }
                   }
                 }
@@ -208879,6 +208906,23 @@
           },
           "5XX": {
             "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "maxLength": 500,
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       }

@@ -17,6 +17,7 @@ import {
   optionalIfMatch,
 } from "./guards";
 import {
+  AbandonClaimBody,
   ApplyOverrideBody,
   AssembleClaimBody,
   AssemblyPreviewBody,
@@ -286,18 +287,20 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
       preHandler: [
         P("medicaid.claim.update_draft"),
         ABAC_CLAIM("medicaid.claim.update_draft", "medicaid_claim_in_billing_manager_caseload"),
+        STEP_UP("medicaid.claim.update_draft"),
         AI,
         IDEMPOTENT,
       ],
     },
-    async (request, reply) =>
-      reply.send(
-        await writeService.abandonClaim(
-          m24ActorOf(request),
-          pParam(request, "id"),
-          optionalIfMatch(request),
-        ),
-      ),
+    async (request, reply) => {
+      const body = parse(AbandonClaimBody, request.body);
+      return reply.send(
+        await writeService.abandonClaim(m24ActorOf(request), pParam(request, "id"), {
+          expectedVersion: optionalIfMatch(request),
+          reason: body.reason,
+        }),
+      );
+    },
   );
 
   // 11 — lines

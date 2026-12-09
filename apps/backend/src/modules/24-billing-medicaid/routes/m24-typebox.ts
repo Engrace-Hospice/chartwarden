@@ -527,6 +527,12 @@ export const VoidClaimBody = Type.Object(
   { additionalProperties: false },
 );
 
+/** POST …/:id/abandon — the reason is required by the service when an R&B reservation is released. */
+export const AbandonClaimBody = Type.Object(
+  { reason: Type.Optional(Type.String({ maxLength: 500 })) },
+  { additionalProperties: false },
+);
+
 /** POST /api/v1/medicaid-validation-results/:id/override — §D14 step-up + role-eligibility server-side. */
 export const ApplyOverrideBody = Type.Object(
   {
@@ -861,6 +867,18 @@ export const ClaimDto = Type.Object({
   createdAt: isoInstant(),
   updatedAt: isoInstant(),
 });
+
+export const RbDayReleaseSummaryDto = Type.Object({
+  releasedDayCount: Type.Integer({ minimum: 1 }),
+  billableDayCount: Type.Integer({ minimum: 0 }),
+  excludedDayCount: Type.Integer({ minimum: 0 }),
+  voidedDayCount: Type.Integer({ minimum: 0 }),
+});
+
+export const AbandonClaimDto = Type.Composite([
+  ClaimDto,
+  Type.Object({ roomAndBoardRelease: Type.Optional(RbDayReleaseSummaryDto) }),
+]);
 
 /** The §F09 cursor page envelope every M24 cursor-paginated read returns. */
 export const ClaimListResponse = Type.Object({

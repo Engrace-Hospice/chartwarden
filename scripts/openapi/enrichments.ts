@@ -887,6 +887,8 @@ import {
 // M24 Billing — Medicaid — the §4.2 request bodies / list queries / response DTOs for the state-Medicaid
 // claim, R&B, rule-overlay, eligibility, and trading-partner surfaces (modules/24-billing-medicaid/routes).
 import {
+  AbandonClaimBody as M24AbandonClaimBody,
+  AbandonClaimDto as M24AbandonClaimDto,
   AcknowledgmentListResponse as M24AcknowledgmentListResponse,
   ApplyOverrideBody as M24ApplyOverrideBody,
   ApplyOverrideResponse as M24ApplyOverrideResponse,
@@ -4530,8 +4532,10 @@ export const ROUTE_ENRICHMENTS: Record<string, RouteEnrichment> = {
     response: M24ClaimDto,
   },
   "POST /api/v1/medicaid-claims/:id/abandon": {
-    summary: "Abandon a pre-submission claim — terminal, If-Match version required (§2.2)",
-    response: M24ClaimDto,
+    summary:
+      "Abandon a never-submitted Medicaid claim; Room & Board drafts require an audited reason, a current version, and transactional day reclassification",
+    body: M24AbandonClaimBody,
+    response: M24AbandonClaimDto,
   },
   "GET /api/v1/medicaid-claims/:id/lines": {
     summary: "Claim service lines — rev/Q code, LOC, units, rate + the R&B day linkage (§3.2)",

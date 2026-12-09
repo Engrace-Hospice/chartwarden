@@ -270,6 +270,21 @@ export interface VoidClaimInput {
   expectedVersion: number | null;
   reason: string;
 }
+export interface AbandonClaimInput {
+  expectedVersion: number | null;
+  /** Required for a Room & Board draft release; ignored by the legacy non-R&B path. */
+  reason?: string;
+}
+export interface RbDayReleaseSummary {
+  releasedDayCount: number;
+  billableDayCount: number;
+  excludedDayCount: number;
+  voidedDayCount: number;
+}
+export interface AbandonClaimResult extends ClaimView {
+  /** Present only when this operation released Room & Board reservations. */
+  roomAndBoardRelease?: RbDayReleaseSummary;
+}
 export interface ApplyOverrideInput {
   reason: string;
   overrideRoleClaimed: "billing_manager" | "compliance_officer" | "medical_director" | "org_admin";
@@ -420,8 +435,8 @@ export interface M24WriteService {
   abandonClaim(
     actor: M24Actor,
     claimId: string,
-    expectedVersion: number | null,
-  ): Promise<ClaimView>;
+    input: AbandonClaimInput,
+  ): Promise<AbandonClaimResult>;
   applyOverride(
     actor: M24Actor,
     resultId: string,
