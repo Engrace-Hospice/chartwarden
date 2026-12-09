@@ -120,6 +120,61 @@ const code = (r: { ok: boolean; degraded?: { code: string } }): string | undefin
   r.ok ? undefined : r.degraded?.code;
 
 describe("StediTransport.submitClaim", () => {
+  it("delivers the original synchronous Test response to protected capture before a receipt", async () => {
+    const raw = JSON.stringify({
+      status: "SUCCESS",
+      claimReference: { correlationId: "vendor-1", payerId: "CANONICAL-PAYER" },
+      x12: initialAck("CCN-1"),
+    });
+    const captured: string[] = [];
+    const transport = new StediTransport({
+      apiKey: KEY,
+      attempts: new InMemoryAttemptStore(),
+      fetch: (async () => new Response(raw, { status: 200 })) as typeof fetch,
+      onTestClaimResponse: async (event) => {
+        captured.push(event.rawBody);
+        expect(event.initialAckState).toBe("accepted");
+        expect(event.vendorSubmissionId).toBe("vendor-1");
+      },
+    });
+    const result = await transport.submitClaim(CTX, claim());
+    expect(result.ok).toBe(true);
+    expect(captured).toEqual([raw]);
+  });
+
+  it("holds a Test response when protected capture fails", async () => {
+    const attempts = new InMemoryAttemptStore();
+    const transport = new StediTransport({
+      apiKey: KEY,
+      attempts,
+      fetch: (async () => successfulResponse("vendor-1")) as typeof fetch,
+      onTestClaimResponse: async () => {
+        throw new Error("protected store unavailable");
+      },
+    });
+    const result = await transport.submitClaim(CTX, claim());
+    expect(!result.ok && result.degraded.ambiguous).toBe(true);
+    expect((await attempts.find(CTX.organizationId, scopeKey(CTX), "idem-1"))?.status).toBe(
+      "reserved",
+    );
+  });
+
+  it("preserves a malformed 2xx body for protected reconciliation", async () => {
+    const raw = "{malformed vendor response";
+    const captured: string[] = [];
+    const transport = new StediTransport({
+      apiKey: KEY,
+      attempts: new InMemoryAttemptStore(),
+      fetch: (async () => new Response(raw, { status: 200 })) as typeof fetch,
+      onTestClaimResponse: async (event) => {
+        captured.push(event.rawBody);
+        expect(event.initialAckState).toBe("unverified");
+      },
+    });
+    const result = await transport.submitClaim(CTX, claim());
+    expect(!result.ok && result.degraded.ambiguous).toBe(true);
+    expect(captured).toEqual([raw]);
+  });
   it("posts raw X12 to the raw endpoint with the key, content type and idempotency key", async () => {
     const { calls, transport } = harness();
     const r = await transport.submitClaim(CTX, claim());
@@ -594,7 +649,8 @@ describe("StediTransport HTTP failure mapping", () => {
       }),
     );
     const result = await transport.submitClaim(CTX, claim());
-    expect(!result.ok && result.degraded.ambiguous).toBe(true);
+    expect(result).toMatchObject({ ok: false, degraded: { code: CH.INVALID_REQUEST } });
+    expect(!result.ok && result.degraded.ambiguous).toBeUndefined();
     const row = await attempts.find(CTX.organizationId, scopeKey(CTX), "idem-1");
     expect(row?.status).toBe("reserved");
   });

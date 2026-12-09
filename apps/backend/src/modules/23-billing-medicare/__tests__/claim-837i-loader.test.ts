@@ -259,6 +259,13 @@ describe("loadClaim837iInput golden claim", () => {
     expect(r.rendered.reveal().x12).toBe(GOLDEN_X12);
   });
 
+  it("maps M5's stored male and female vocabulary to X12 subscriber codes", async () => {
+    const female = await loadAndRender837i(deps({ sex: "female" }).value, args);
+    const male = await loadAndRender837i(deps({ sex: "male" }).value, args);
+    expect(female.ok && female.rendered.reveal().x12).toContain("DMG*D8*19400315*F");
+    expect(male.ok && male.rendered.reveal().x12).toContain("DMG*D8*19400315*M");
+  });
+
   it("files under the attempt's control number (CLM01) when one is given, not the claim row's", async () => {
     const r = await loadAndRender837i(deps().value, { ...args, claimControlNumber: "RETRY0002" });
     if (!r.ok) throw new Error(`load failed: ${gapsOf(r).join(",")}`);

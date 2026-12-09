@@ -275,6 +275,7 @@ export interface ClaimAcknowledgmentView {
   readonly submissionId: string;
   readonly claimId: string | null;
   readonly kind: ClaimAcknowledgmentKind;
+  readonly stage: "clearinghouse" | "payer" | null;
   readonly macJurisdiction: string;
   readonly ackReceivedAt: string;
   readonly parsedAt: string;

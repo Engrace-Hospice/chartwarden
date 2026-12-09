@@ -53,12 +53,16 @@ const FORWARD_SYNTHETIC_GUARD =
   "packages/db/migrations/1603_m23_synthetic_transport_guard_tenancy.sql";
 const SYNTHETIC_TEST_TRANSPORT_GUARD =
   "packages/db/migrations/1604_m23_synthetic_claimmd_test_transport.sql";
+const STEDI_TEST_TRANSPORT_GUARD =
+  "packages/db/migrations/1605_m23_stedi_test_authorization_artifact.sql";
 const LEGACY_SYNTHETIC_GUARD_SHA256 =
   "14f1abb07c3d5e083bf66b858067af17dd76f0c794ae630e4e8257114224ddf2";
 const FORWARD_SYNTHETIC_GUARD_SHA256 =
   "6124ecd71521b48ccdddccd1c08dc16d211b3582cff0d1416b9fdc8177ace13c";
 const SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256 =
   "c17bd98c97554fb120d29d0d4575fe02465ba0b64a92b77d4d4d990696cb80ce";
+const STEDI_TEST_TRANSPORT_GUARD_SHA256 =
+  "c66a3d9a3f9a0b82be0deb451132f1673ac1313d87236cc39ef071321c81d51f";
 
 const CANONICAL_VAR = "app.org_id";
 // Any current_setting('app.*'|'wardenx.*') that is NOT the canonical var is a violation. The
@@ -808,6 +812,7 @@ const scanned = new Set<string>();
 const sqlFiles: string[] = [];
 let forwardSyntheticGuardVerified = false;
 let syntheticTestTransportGuardVerified = false;
+let stediTestTransportGuardVerified = false;
 try {
   forwardSyntheticGuardVerified =
     sha256(readFileSync(join(REPO_ROOT, FORWARD_SYNTHETIC_GUARD), "utf8")) ===
@@ -819,6 +824,13 @@ try {
   syntheticTestTransportGuardVerified =
     sha256(readFileSync(join(REPO_ROOT, SYNTHETIC_TEST_TRANSPORT_GUARD), "utf8")) ===
     SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256;
+} catch {
+  // A missing or changed migration never permits its worker-actor exception.
+}
+try {
+  stediTestTransportGuardVerified =
+    sha256(readFileSync(join(REPO_ROOT, STEDI_TEST_TRANSPORT_GUARD), "utf8")) ===
+    STEDI_TEST_TRANSPORT_GUARD_SHA256;
 } catch {
   // A missing or changed migration never permits its worker-actor exception.
 }
@@ -888,6 +900,17 @@ for (const base of allPaths) {
         if (
           syntheticTestTransportGuardVerified &&
           file === SYNTHETIC_TEST_TRANSPORT_GUARD &&
+          m[1] === "app.user_id" &&
+          /^\s*CREATE\s+OR\s+REPLACE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
+            statementHead(text),
+          )
+        )
+          continue;
+        // The new migration preserves the same worker-only result check while extending the
+        // trigger to a separately named Stedi Test mode. Pin its exact bytes and function head.
+        if (
+          stediTestTransportGuardVerified &&
+          file === STEDI_TEST_TRANSPORT_GUARD &&
           m[1] === "app.user_id" &&
           /^\s*CREATE\s+OR\s+REPLACE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
             statementHead(text),

@@ -226,6 +226,7 @@ function createM23TestBackend(): {
       submissionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
       claimId: CLAIM,
       kind: "ack_999",
+      stage: null,
       macJurisdiction: "ngs_j6",
       ackReceivedAt: NOW,
       parsedAt: NOW,

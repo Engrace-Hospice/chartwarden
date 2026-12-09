@@ -24,7 +24,10 @@ const gates = contractRunGates(process.env);
 const RUN = gates.ready;
 const KEY = RUN ? process.env.STEDI_TEST_API_KEY?.trim() : undefined;
 const RESULTS_FILE = RUN ? process.env.STEDI_CONTRACT_RESULTS_FILE?.trim() : undefined;
-const REQUIRED_VENDOR_SCENARIOS = ["raw_x12_claim", "json_837i_claim", "noe_81a"] as const;
+const SINGLE_RAW_CLAIM = process.env.STEDI_CONTRACT_SCOPE === "single-institutional-raw";
+const REQUIRED_VENDOR_SCENARIOS = SINGLE_RAW_CLAIM
+  ? ["raw_x12_claim"]
+  : ["raw_x12_claim", "json_837i_claim", "noe_81a"];
 const STEDI_ORIGIN = "https://healthcare.us.stedi.com";
 const STEDI_PATH = "/2024-04-01/change/medicalnetwork/institutionalclaims/v1";
 
@@ -120,11 +123,20 @@ function safeLiveFetch(): typeof fetch {
     ) {
       throw new Error("Stedi contract network boundary refused an unexpected request");
     }
+    if (
+      SINGLE_RAW_CLAIM &&
+      (!url.pathname.endsWith("/raw-x12-submission") ||
+        [...sentByScenario.values()].reduce((sum, count) => sum + count, 0) >= 1)
+    )
+      throw new Error("single institutional probe refused an additional transaction");
     if (url.pathname.endsWith("/raw-x12-submission")) {
       const x12 = body.x12;
       if (
         typeof x12 !== "string" ||
-        tokenizeInterchange(x12).segments.find((s) => s[0] === "ISA")?.[15] !== "T"
+        tokenizeInterchange(x12).segments.find((s) => s[0] === "ISA")?.[15] !== "T" ||
+        (SINGLE_RAW_CLAIM &&
+          (tokenizeInterchange(x12).segments.find((s) => s[0] === "BHT")?.[6] !== "CH" ||
+            tokenizeInterchange(x12).segments.filter((s) => s[0] === "CLM").length !== 1))
       ) {
         throw new Error("Stedi contract network boundary refused non-Test X12");
       }
@@ -149,7 +161,7 @@ function localTransport() {
   return { transport, requests: () => requests };
 }
 
-describe.skipIf(!RUN)("Stedi Test-mode vendor qualification (#727)", () => {
+describe.skipIf(!RUN || SINGLE_RAW_CLAIM)("Stedi Test-mode vendor qualification (#727)", () => {
   it("records raw X12, production JSON 837I and NOE vendor outcomes without false PASS", async () => {
     const attempts = new InMemoryAttemptStore();
     const transport = new StediTransport({ apiKey: KEY ?? "", attempts, fetch: safeLiveFetch() });
@@ -418,6 +430,71 @@ describe.skipIf(!RUN)("Stedi Test-mode vendor qualification (#727)", () => {
     expect(summary.overall, `vendor qualification outcome: ${summary.overall}`).toBe("PASS");
   });
 });
+
+describe.skipIf(!RUN || !SINGLE_RAW_CLAIM)(
+  "single institutional Raw X12 vendor probe (#727)",
+  () => {
+    it("allows exactly one synthetic 837I and records only its vendor outcome", async () => {
+      const rawClaim = submission("claim", "claim", "1");
+      const x12 = rawClaim.payload.format === "x12" ? rawClaim.payload.x12 : "";
+      const segments = tokenizeInterchange(x12).segments;
+      const localValid =
+        segments.find((s) => s[0] === "ISA")?.[15] === "T" &&
+        segments.find((s) => s[0] === "ST")?.[3] === "005010X223A2" &&
+        segments.find((s) => s[0] === "CLM")?.[1] === rawClaim.controlNumber &&
+        segments.find((s) => s[0] === "BHT")?.[6] === "CH";
+      localScenarios.push(
+        localScenario("raw_x12_claim_local_envelope", localValid ? "PASS" : "FAIL"),
+      );
+      expect(localValid).toBe(true);
+      currentScenario = "raw_x12_claim";
+      const transport = new StediTransport({
+        apiKey: KEY ?? "",
+        attempts: new InMemoryAttemptStore(),
+        fetch: safeLiveFetch(),
+      });
+      recordVendor("raw_x12_claim", await transport.submitClaim(CTX, rawClaim));
+      const requests = sentByScenario.get("raw_x12_claim") ?? 0;
+      localScenarios.push(
+        localScenario("exactly_one_outbound_request", requests === 1 ? "PASS" : "FAIL"),
+      );
+      const summary = summarizeQualification(
+        [...localScenarios, ...vendorScenarios],
+        REQUIRED_VENDOR_SCENARIOS,
+        true,
+      );
+      if (!RESULTS_FILE) throw new Error("result artifact path missing despite execution gates");
+      writeFileSync(
+        RESULTS_FILE,
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            runId: RUN_ID,
+            executedAt: new Date().toISOString(),
+            authorizationRef: gates.authorizationRef,
+            vendorConfirmationRef: gates.vendorConfirmationRef,
+            scope: "single-institutional-raw",
+            overallQualification: summary.overall,
+            process: { runner: "vitest", exitCode: null },
+            localAssertions: localScenarios,
+            vendorObservations: vendorScenarios,
+            requiredVendorScenarios: REQUIRED_VENDOR_SCENARIOS,
+            responseRetrieval: {
+              initial277ca: "NOT_RUN",
+              payer277ca: "NOT_RUN",
+              era835: "NOT_RUN",
+            },
+            liveSendingEnabled: false,
+          },
+          null,
+          2,
+        )}\n`,
+        { mode: 0o600 },
+      );
+      expect(summary.overall).toBe("PASS");
+    });
+  },
+);
 
 describe("Stedi contract safety gating", () => {
   it("does not run the vendor suite unless every human and environment prerequisite is present", () => {

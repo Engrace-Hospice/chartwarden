@@ -250,6 +250,7 @@ function mapAck(row: schema.ClaimAcknowledgment): ClaimAcknowledgmentView {
     submissionId: row.submissionId,
     claimId: row.claimId ?? null,
     kind: row.kind,
+    stage: row.stage,
     macJurisdiction: row.macJurisdiction,
     ackReceivedAt: isoReq(row.ackReceivedAt),
     parsedAt: isoReq(row.parsedAt),

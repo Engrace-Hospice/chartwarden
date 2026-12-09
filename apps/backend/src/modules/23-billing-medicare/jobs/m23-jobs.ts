@@ -129,6 +129,7 @@ import {
   M23_QUEUE_PARAMS,
   m23JobId,
 } from "./queues";
+import { runSyntheticStediClaimSubmit } from "./stedi-test-claim-worker";
 import {
   type GenerateTransferNotice,
   type TransferNoticeSubmitJob,
@@ -618,6 +619,16 @@ export interface M23WorkerDeps {
     readonly credentialReference: string;
     readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
   };
+  readonly syntheticStediTestTransport?: {
+    readonly credentialReference: string;
+    readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
+  };
+  readonly syntheticStediArtifactStore?: ReturnType<
+    typeof import("../services/stedi-test-submission-artifact").createStediTestSubmissionArtifactStore
+  >;
+  readonly syntheticStediResponseStore?: ReturnType<
+    typeof import("../services/stedi-test-submission-response").createStediTestSubmissionResponseStore
+  >;
   readonly hets?: HetsEligibilityPort;
   readonly noticeWindow?: NoticeWindowPort;
   readonly validationRunner?: ClaimValidationRunnerPort;
@@ -665,6 +676,9 @@ export type M23ClaimSubmissionWorkerDeps = Pick<
   | "syntheticClaimRenderer"
   | "syntheticClaim837i"
   | "syntheticClaimMdTestTransport"
+  | "syntheticStediTestTransport"
+  | "syntheticStediArtifactStore"
+  | "syntheticStediResponseStore"
   | "logger"
 >;
 
@@ -1586,6 +1600,9 @@ export async function runSyntheticClaimSubmit(
   job: ClaimSubmitJob,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
+  if (env.SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT === "1") {
+    return runSyntheticStediClaimSubmit(deps, job, env);
+  }
   if (
     !job.syntheticAuthorizationId ||
     !(
@@ -4573,6 +4590,9 @@ export function buildM23WorkerDeps(deps: {
   renderClaim?: typeof renderClaimForTransport;
   syntheticClaim837i?: M23WorkerDeps["syntheticClaim837i"];
   syntheticClaimMdTestTransport?: M23WorkerDeps["syntheticClaimMdTestTransport"];
+  syntheticStediTestTransport?: M23WorkerDeps["syntheticStediTestTransport"];
+  syntheticStediArtifactStore?: M23WorkerDeps["syntheticStediArtifactStore"];
+  syntheticStediResponseStore?: M23WorkerDeps["syntheticStediResponseStore"];
   hets?: HetsEligibilityPort;
   noticeWindow?: NoticeWindowPort;
   validationRunner?: ClaimValidationRunnerPort;
@@ -4603,6 +4623,9 @@ export function buildM23WorkerDeps(deps: {
     renderClaim: deps.renderClaim,
     syntheticClaim837i: deps.syntheticClaim837i,
     syntheticClaimMdTestTransport: deps.syntheticClaimMdTestTransport,
+    syntheticStediTestTransport: deps.syntheticStediTestTransport,
+    syntheticStediArtifactStore: deps.syntheticStediArtifactStore,
+    syntheticStediResponseStore: deps.syntheticStediResponseStore,
     hets: deps.hets,
     noticeWindow: deps.noticeWindow,
     validationRunner: deps.validationRunner,

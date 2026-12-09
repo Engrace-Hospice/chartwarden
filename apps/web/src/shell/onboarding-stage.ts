@@ -35,6 +35,8 @@ export const SYNTHETIC_BILLING_PREPARATION_SCREENS: readonly string[] = [
   "/billing/claims/new",
   "/billing/claims/:claimId",
   "/billing/claims/:claimId/validation",
+  "/billing/claims/:claimId/submissions",
+  "/billing/claims/:claimId/acknowledgments",
   "/billing/mac-credentials",
   "/billing/wage-indexes",
   "/billing/rate-tables",

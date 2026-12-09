@@ -76,6 +76,15 @@ export interface StediTransportOptions {
   readonly onAnomaly?: (anomaly: StediAnomaly) => void;
   /** Injected clock, for the reservation windows. Defaults to the system clock. */
   readonly now?: () => Date;
+  /** Protected application boundary; raw Test responses must never be logged or returned in an error. */
+  readonly onTestClaimResponse?: (response: {
+    readonly context: ClearinghouseContext;
+    readonly submission: ClearinghouseSubmission;
+    readonly httpStatus: number;
+    readonly rawBody: string;
+    readonly initialAckState: "accepted" | "rejected" | "unverified";
+    readonly vendorSubmissionId: string | null;
+  }) => Promise<void>;
 }
 
 /** Things that cannot be expressed in a result but must not pass silently. No payload, no response body. */
@@ -123,7 +132,12 @@ export function pastKeyWindow(firstReservedAt: string, now: Date): boolean {
 /** The outcome of one POST: taken (with Stedi's id), or not. `ambiguous` = the request may still have been filed. */
 type SendResult =
   | { readonly ok: true; readonly id: string }
-  | { readonly ok: false; readonly result: X12WorkerResult<never>; readonly ambiguous: boolean };
+  | {
+      readonly ok: false;
+      readonly result: X12WorkerResult<never>;
+      readonly ambiguous: boolean;
+      readonly retainReservation?: boolean;
+    };
 
 /** The key Stedi sees: unique per (org, provider, usage, caller key), well under the 255-character limit. */
 function wireIdempotencyKey(scope: string, idempotencyKey: string): string {
@@ -213,14 +227,27 @@ function jsonProblem(
     : `usageIndicator does not match usage ${usage}`;
 }
 
-async function readJson(res: Response): Promise<Record<string, unknown> | null> {
+async function readJson(
+  res: Response,
+): Promise<{ raw: string; parsed: Record<string, unknown> | null }> {
+  let raw: string;
   try {
-    const parsed: unknown = JSON.parse(await res.text());
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    raw = await res.text();
   } catch {
-    return null;
+    return { raw: "", parsed: null };
+  }
+  if (raw.length > 1_048_576) return { raw: "", parsed: null };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return {
+      raw,
+      parsed:
+        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : null,
+    };
+  } catch {
+    return { raw, parsed: null };
   }
 }
 
@@ -325,6 +352,7 @@ export class StediTransport implements ClearinghouseTransport {
   private readonly apiKey: string;
   private readonly attempts: SubmissionAttemptStore;
   private readonly fetchImpl: typeof fetch;
+  private readonly onTestClaimResponse?: StediTransportOptions["onTestClaimResponse"];
   private readonly onAnomaly: (anomaly: StediAnomaly) => void;
   private readonly now: () => Date;
 
@@ -332,6 +360,7 @@ export class StediTransport implements ClearinghouseTransport {
     this.apiKey = options.apiKey;
     this.attempts = options.attempts;
     this.fetchImpl = options.fetch ?? fetch;
+    this.onTestClaimResponse = options.onTestClaimResponse;
     this.onAnomaly = options.onAnomaly ?? (() => {});
     this.now = options.now ?? (() => new Date());
   }
@@ -418,7 +447,7 @@ export class StediTransport implements ClearinghouseTransport {
 
     const sent = await this.send(ctx, scope, submission);
     if (!sent.ok) {
-      if (sent.ambiguous) {
+      if (sent.ambiguous || sent.retainReservation) {
         if (ctx.usage !== "test") {
           // Production keeps the legacy same-key retry policy within Stedi's documented replay window.
           await this.abandonQuietly(ctx.organizationId, scope, submission, reservedAt);
@@ -623,22 +652,42 @@ export class StediTransport implements ClearinghouseTransport {
         ambiguous: true,
       };
     }
-    const parsed = await readJson(res);
+    const { raw, parsed } = await readJson(res);
+    const initialAck =
+      ctx.usage === "test" && submission.kind === "claim"
+        ? initialTestAckState(parsed, submission.controlNumber)
+        : "accepted";
+    const id = submissionIdOf(parsed);
+    if (ctx.usage === "test" && submission.kind === "claim" && this.onTestClaimResponse) {
+      try {
+        if (!raw) throw new Error("missing protected response body");
+        await this.onTestClaimResponse({
+          context: ctx,
+          submission,
+          httpStatus: res.status,
+          rawBody: raw,
+          initialAckState: initialAck,
+          vendorSubmissionId: id,
+        });
+      } catch {
+        return {
+          ok: false,
+          result: degraded(CH.UNAVAILABLE, "Stedi Test response evidence could not be protected"),
+          ambiguous: true,
+        };
+      }
+    }
     if (!res.ok) {
       return {
         ok: false,
         result: failure(res.status, parsed),
         ambiguous: !DEFINITIVE_REFUSALS.has(res.status),
+        retainReservation: ctx.usage === "test" && initialAck === "rejected",
       };
     }
     const reference = parsed?.claimReference as
       | { patientControlNumber?: unknown; payerId?: unknown }
       | undefined;
-    const id = submissionIdOf(parsed);
-    const initialAck =
-      ctx.usage === "test" && submission.kind === "claim"
-        ? initialTestAckState(parsed, submission.controlNumber)
-        : "accepted";
     if (
       parsed?.status !== "SUCCESS" ||
       !id ||
@@ -646,19 +695,21 @@ export class StediTransport implements ClearinghouseTransport {
       (submission.kind === "claim" &&
         reference?.patientControlNumber !== undefined &&
         reference.patientControlNumber !== submission.controlNumber) ||
-      (submission.kind === "claim" &&
+      (ctx.usage !== "test" &&
+        submission.kind === "claim" &&
         reference?.payerId !== undefined &&
         reference.payerId !== ctx.payerId)
     ) {
       return {
         ok: false,
         result: degraded(
-          CH.UNAVAILABLE,
+          initialAck === "rejected" ? CH.INVALID_REQUEST : CH.UNAVAILABLE,
           initialAck === "rejected"
             ? "Stedi Test edits rejected the claim; the acknowledgment requires protected reconciliation"
             : "Stedi returned an unverified or mismatched submission response",
         ),
-        ambiguous: true,
+        ambiguous: initialAck !== "rejected",
+        retainReservation: initialAck === "rejected",
       };
     }
     return { ok: true, id };
@@ -720,7 +771,7 @@ export class StediTransport implements ClearinghouseTransport {
     } catch {
       return degraded(CH.UNAVAILABLE, "Stedi could not be reached");
     }
-    const parsed = await readJson(res);
+    const { parsed } = await readJson(res);
     if (!res.ok) return failure(res.status, parsed);
     return parseClaimStatusResponse(controlNumber, parsed);
   }

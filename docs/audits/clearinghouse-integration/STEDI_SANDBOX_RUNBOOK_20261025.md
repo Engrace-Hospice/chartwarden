@@ -1,28 +1,38 @@
 # Runbook: Stedi synthetic contract qualification (issue #727)
 
-**Reviewed:** 2026-12-09. The local suite is [`stedi-sandbox-contract.test.ts`](../../../packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts), and the only supported vendor command is `bun run test:stedi:contract`. The ordinary `bun run test` suite and CI do not provide the gates and do not contact Stedi.
+**Reviewed:** 2026-12-09. The vendor suite is [`stedi-sandbox-contract.test.ts`](../../../packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts). The first-claim probe is `bun run test:stedi:single-institutional`; the broader `bun run test:stedi:contract` includes additional submissions. The ordinary `bun run test` suite and CI do not contact Stedi.
 
 ## BIL-CH2-R1 checkpoint (2026-12-09)
 
-**Continuation on PR #1301:** A fresh `bilch2r1` database was migrated through the current repository
-head in a private Postgres container (`cw-stedi-r1-pg`, loopback port 55441). The database has no
-organization or claim yet. The prior Claim.MD synthetic authorization is enforced by migration 1604
-against `current_database() = 'bilch1t'`, its Claim.MD tenant slug, account and route; its live fixture
-reads the original Claim.MD claim. It cannot be reused for Stedi or the new database without a
-dedicated migration and application binding. No data was copied from `bilch1t`.
+The narrowly scoped first vendor probe is `bun run test:stedi:single-institutional`. It reuses
+the existing gated runner but permits exactly one Raw X12 institutional POST and records only
+`raw_x12_claim` as required vendor evidence. The fetch boundary refuses JSON, notices and a
+second request. It requires the same dedicated Test credential and operator/vendor confirmation
+gates below. It is **not** application-worker qualification and must not be run before exact
+operator approval. The broader `test:stedi:contract` command still includes additional uploads.
 
-The Stedi Test transport now holds ambiguous attempts through timed retries and checks that a 2xx
-includes an initial 277CA for the submitted claim with a recognized Stedi edit disposition. These
-checks do not persist the acknowledgment. The ordinary M23 Stedi Test path is held before the adapter
-until durable authorization, exact artifact storage and protected response capture are wired. Production
-keeps its established JSON route. No intercepted application-worker qualification, claim ID, billed
-charge or artifact digest exists yet; do not treat this checkpoint as dispatch approval.
+**PR #1301 local application evidence:** The isolated `bilch2r1` database on loopback port 55441 and
+Valkey on 55442/2 contain a synthetic tenant, provider, clinical records and claims assembled through
+the normal Billing API. Migration 1605 adds a separate `stedi_test` authorization and protected
+artifact reservation; 1607 protects the original synchronous response. The application worker uses
+the dedicated `STEDI_TEST_API_KEY` only, with a network-denying fetch unless a separately approved
+runtime explicitly supplies transport. No Stedi request has been made.
 
-The operator's portal evidence identifies the Engrace Hospice Production account with Test access and a Developer-role Test key named `wardenx-stedi-api`. The key value was not found in the primary checkout's `.env` or the local private configuration inspected for this lot. Portal inventory does not establish API credential validity or claim transaction provisioning. No vendor request, payer enrollment, synthetic database claim, or controlled outbound artifact was made in this checkpoint. The original Claim.MD `bilch1t` database and target claim were not changed.
+The intercepted worker claim `0216f7eb-adb2-4a4e-b8c4-bfe69b50f69b` generated exactly one Raw X12
+POST, then persisted its Stedi edit-accepted 277CA as clearinghouse evidence. This is **local
+synthetic interception**, not vendor acceptance. The intended first external claim
+`e79ba1eb-8a40-42f7-810f-d9ecbdebed21` (version 1, $213.21) has an encrypted 837I reservation
+with SHA-256 `f3fe3a95820e89f5104fd80c97c783a94f0421ef692284c60e4011c6120914b0`.
+Its submission `35d7370d-0c92-4413-a9d6-55fe844402d6` remains `queued/pending`, with no response.
+The payer ID `STEDI` is a local format fixture, not a verified Medicare route. The service date is
+2026-12-10 and must be current or past before an actual vendor probe. Clinical validation still has
+NOE and hospice physician-license failures; no accepted NOE or credential has been invented.
 
-The previous commit selected generated Raw X12 on M23's Stedi Test claim path after its JSON/X12 agreement check. This continuation holds that application route before dispatch because it lacks durable authorization and artifact storage. The transport binds CLM01 to the claim control number, checks the institutional versions, payer and Test envelope, and now holds an ambiguous send through timed retries. Its synchronous 277CA is still not stored or applied through the protected acknowledgment boundary. The existing Test contract runner is a separate transport-level probe, not application-worker qualification. Neither can close #727 without the written vendor answers listed below.
-
-For the transport contract runner, provision the dedicated **Test** key through the approved private secret mechanism as `STEDI_TEST_API_KEY`. The application instead resolves a sealed active tenant clearinghouse configuration or the platform `STEDI_API_KEY` fallback; it has no dedicated Stedi Test-only application qualification binding yet. Record a non-sensitive credential reference for `wardenx-stedi-api` in the exact operator approval record. Bind only a new synthetic tenant/provider/claim in a separate database and queue namespace, with production credentials excluded. Record the selected payer from current Stedi payer data and the exact artifact SHA-256 before requesting dispatch approval. Do not run `test:stedi:contract` or an application send on this checkpoint alone.
+The operator's portal evidence identifies the Engrace Hospice Production account with Test access
+and a Developer-role Test key named `wardenx-stedi-api`. The actual `STEDI_TEST_API_KEY` is absent
+from inspected private configuration. Its Test designation, account provisioning, payer metadata,
+exact scenario approval and clinical eligibility remain external prerequisites. The original
+Claim.MD `bilch1t` database and target claim were not accessed or modified.
 
 ## Modes and credential requirements
 

@@ -11,6 +11,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
 import {
   type ClaimMdRequestCounter,
+  StediTransport,
   type SubmissionAttemptStore,
   createClaimMdTransportFromEnv,
 } from "@chartwarden/x12-837-client";
@@ -20,6 +21,7 @@ import type { M23WriteActor } from "../routes/actor";
 import type { JobEnqueuePort } from "../routes/write-service";
 import { buildClaim837iPersistencePort, loadAndRender837i } from "./claim-837i-loader";
 import type { Claim837iSubmitDeps } from "./claim-837i-submit";
+import type { createStediTestSubmissionArtifactStore } from "./stedi-test-submission-artifact";
 
 const ORG_SLUG = "claimmd-test-hospice";
 const ACCOUNT_REFERENCE = "claimmd-test-main";
@@ -28,6 +30,9 @@ const PAYER_ROUTE = "02001";
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TEST_ACCOUNT_KEY_ENV = "SYNTHETIC_BILCH1T_CLAIMMD_TEST_ACCOUNT_KEY";
+export const STEDI_TEST_RAW_ENDPOINT =
+  "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/institutionalclaims/v1/raw-x12-submission";
+const STEDI_TEST_ACCOUNT_REFERENCE = "engrace-hospice-test";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -73,6 +78,74 @@ export function syntheticClaimMdTestRuntimeAllowed(env: Env, role: "api" | "work
     !env.CLAIMMD_API_KEY &&
     !env.CLAIMMD_ACCOUNT_KEY
   );
+}
+
+/** Separate local database, role and credential; a platform Stedi key is never a fallback. */
+export function syntheticStediTestRuntimeAllowed(env: Env, role: "api" | "worker"): boolean {
+  try {
+    const url = new URL(env.DATABASE_URL ?? "");
+    const queue = new URL(env.REDIS_URL ?? "");
+    return (
+      env.SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT === "1" &&
+      env.NODE_ENV === "development" &&
+      env.PROCESS_ROLE === role &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+      url.port === "55441" &&
+      url.username === "chartwarden_app" &&
+      url.pathname === "/bilch2r1" &&
+      (queue.hostname === "127.0.0.1" || queue.hostname === "localhost") &&
+      queue.port === "55442" &&
+      queue.pathname === "/2" &&
+      env.CLEARINGHOUSE_VENDOR !== "stedi" &&
+      !env.STEDI_API_KEY &&
+      env.STEDI_TEST_KEY_IS_TEST === "yes" &&
+      env.STEDI_TEST_ACCOUNT_REFERENCE === STEDI_TEST_ACCOUNT_REFERENCE &&
+      /^fixture:[a-zA-Z0-9_-]{1,80}$/.test(env.STEDI_TEST_CREDENTIAL_REF ?? "") &&
+      /^fixture:[a-zA-Z0-9_-]{1,80}$/.test(env.STEDI_TEST_ROUTE_APPROVAL_REF ?? "") &&
+      /^[A-Z0-9]{1,15}$/.test(env.STEDI_TEST_SUBMITTER_ID ?? "") &&
+      /^[A-Z0-9-]{1,30}$/.test(env.STEDI_TEST_PAYER_ID ?? "") &&
+      HEX_SHA256.test(env.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT ?? "") &&
+      UUID.test(env.SYNTHETIC_BILLING_TEST_ORG_ID ?? "") &&
+      UUID.test(env.SYNTHETIC_BILLING_TEST_USER_ID ?? "") &&
+      UUID.test(env.SYNTHETIC_BILCH2R1_PROVIDER_ID ?? "") &&
+      UUID.test(env.SYNTHETIC_BILCH2R1_CLAIM_ID ?? "") &&
+      (role !== "worker" || Boolean(env.STEDI_TEST_API_KEY?.trim()))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The application never passes a live fetch by default; private tests may inject one interceptor. */
+export function buildSyntheticStediTestTransport(
+  env: Env,
+  attempts: SubmissionAttemptStore,
+  options: {
+    readonly fetch?: typeof fetch;
+    readonly onTestClaimResponse?: ConstructorParameters<
+      typeof StediTransport
+    >[0]["onTestClaimResponse"];
+  } = {},
+): { readonly credentialReference: string; readonly transport: StediTransport } | undefined {
+  if (env.SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT !== "1") return undefined;
+  if (!syntheticStediTestRuntimeAllowed(env, "worker"))
+    throw new Error("isolated Stedi Test runtime configuration is refused");
+  const key = env.STEDI_TEST_API_KEY?.trim();
+  const credentialReference = env.STEDI_TEST_CREDENTIAL_REF;
+  if (!key || !credentialReference)
+    throw new Error("dedicated Stedi Test credential is unavailable");
+  const blockOutbound: typeof fetch = async () => {
+    throw new Error("Stedi Test network dispatch is disabled pending external approval");
+  };
+  return {
+    credentialReference,
+    transport: new StediTransport({
+      apiKey: key,
+      attempts,
+      fetch: options.fetch ?? blockOutbound,
+      ...(options.onTestClaimResponse ? { onTestClaimResponse: options.onTestClaimResponse } : {}),
+    }),
+  };
 }
 
 /**
@@ -243,11 +316,12 @@ export async function authorizeSyntheticClaimSimulation(input: {
   readonly renderer?: SyntheticClaimRenderer;
   /** The existing institutional loader, bound to the inactive persisted test route. Required for genuine mode. */
   readonly institutionalRenderer?: Claim837iSubmitDeps;
+  readonly stediArtifactStore?: ReturnType<typeof createStediTestSubmissionArtifactStore>;
   readonly actor: M23WriteActor;
   readonly claimId: string;
   readonly env: Env;
   readonly now?: Date;
-  readonly transportMode?: "fake" | "claimmd_test";
+  readonly transportMode?: "fake" | "claimmd_test" | "stedi_test";
 }): Promise<{
   authorizationId: string;
   submissionId: string;
@@ -256,13 +330,18 @@ export async function authorizeSyntheticClaimSimulation(input: {
 }> {
   const { db, jobs, renderer, actor, claimId, env } = input;
   const mode = input.transportMode ?? "fake";
+  const stedi = mode === "stedi_test";
   if (
     !(mode === "fake"
       ? syntheticFakeTransportRuntimeAllowed(env, "api") && Boolean(renderer)
-      : syntheticClaimMdTestRuntimeAllowed(env, "api") && Boolean(input.institutionalRenderer)) ||
+      : stedi
+        ? syntheticStediTestRuntimeAllowed(env, "api") &&
+          Boolean(input.institutionalRenderer) &&
+          Boolean(input.stediArtifactStore)
+        : syntheticClaimMdTestRuntimeAllowed(env, "api") && Boolean(input.institutionalRenderer)) ||
     actor.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
     actor.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||
-    claimId !== env.SYNTHETIC_BILCH1T_CLAIM_ID ||
+    claimId !== (stedi ? env.SYNTHETIC_BILCH2R1_CLAIM_ID : env.SYNTHETIC_BILCH1T_CLAIM_ID) ||
     actor.actorKind !== "user" ||
     !actor.stepUpRecent ||
     !actor.roles.includes("org_admin")
@@ -274,7 +353,12 @@ export async function authorizeSyntheticClaimSimulation(input: {
     );
   }
   const now = input.now ?? new Date();
-  const routeFingerprint = env.SYNTHETIC_BILCH1T_ROUTE_FINGERPRINT as string;
+  const routeFingerprint = (
+    stedi ? env.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT : env.SYNTHETIC_BILCH1T_ROUTE_FINGERPRINT
+  ) as string;
+  const accountReference = stedi ? STEDI_TEST_ACCOUNT_REFERENCE : ACCOUNT_REFERENCE;
+  const accountNumber = stedi ? (env.STEDI_TEST_SUBMITTER_ID as string) : ACCOUNT_NUMBER;
+  const payerRoute = stedi ? (env.STEDI_TEST_PAYER_ID as string) : PAYER_ROUTE;
   return withOrgContext(
     db,
     { organizationId: actor.organizationId, userId: actor.userId },
@@ -311,13 +395,14 @@ export async function authorizeSyntheticClaimSimulation(input: {
         .limit(1);
       if (
         !identity ||
-        identity.slug !== ORG_SLUG ||
+        identity.slug !== (stedi ? "stedi-test-hospice" : ORG_SLUG) ||
         identity.orgStatus !== "created" ||
         tenantAccount?.status !== "onboarding" ||
         tenantAccount.activatedAt !== null ||
         !member ||
         !claim ||
-        claim.providerEntityId !== env.SYNTHETIC_BILCH1T_PROVIDER_ID ||
+        claim.providerEntityId !==
+          (stedi ? env.SYNTHETIC_BILCH2R1_PROVIDER_ID : env.SYNTHETIC_BILCH1T_PROVIDER_ID) ||
         !["VALIDATING", "READY"].includes(claim.state)
       ) {
         throw new ChartWardenError(
@@ -387,6 +472,28 @@ export async function authorizeSyntheticClaimSimulation(input: {
         }
         candidateRouteId = routes[0]!.id;
       }
+      if (stedi) {
+        const profiles = await tx
+          .select({ id: schema.billingEdiProfile.id })
+          .from(schema.billingEdiProfile)
+          .where(
+            and(
+              eq(schema.billingEdiProfile.organizationId, actor.organizationId),
+              eq(schema.billingEdiProfile.providerEntityId, claim.providerEntityId),
+              eq(schema.billingEdiProfile.routeKey, "stedi"),
+              eq(schema.billingEdiProfile.submitterId, accountNumber),
+              eq(schema.billingEdiProfile.receiverId, "STEDITEST"),
+              eq(schema.billingEdiProfile.receiverApplicationCode, "STEDITEST"),
+            ),
+          )
+          .limit(2);
+        if (profiles.length !== 1)
+          throw new ChartWardenError(
+            "SYNTHETIC_TRANSPORT_REFUSED",
+            "persisted Stedi Test EDI profile is unavailable",
+            403,
+          );
+      }
       const attemptIndex = 0;
       const claimControlNumber = deriveControlNumber({
         ccn: provider.ccn,
@@ -402,8 +509,8 @@ export async function authorizeSyntheticClaimSimulation(input: {
         claimControlNumber,
         externalPatientControlNumber: generateExternalPatientControlNumber(),
         attemptIndex,
-        clearinghouseVendor: "claimmd",
-        clearinghouseAccountReference: ACCOUNT_REFERENCE,
+        clearinghouseVendor: stedi ? "stedi" : "claimmd",
+        clearinghouseAccountReference: accountReference,
         clearinghouseMode: "test",
         expectedRouteFingerprint: routeFingerprint,
         outcome: "queued",
@@ -425,14 +532,14 @@ export async function authorizeSyntheticClaimSimulation(input: {
         diagnosisSnapshot: claim.diagnosisSnapshot,
       };
       let x12: string;
-      if (mode === "claimmd_test") {
+      if (mode === "claimmd_test" || stedi) {
         const institutional = input.institutionalRenderer!;
         const loaded = await loadAndRender837i(
           {
             ...institutional,
             persistence: buildClaim837iPersistencePort(tx as never),
             parties: institutional.parties(tx as DbClient),
-            accountReference: ACCOUNT_REFERENCE,
+            accountReference,
             accountReferenceFor: undefined,
           },
           {
@@ -440,10 +547,10 @@ export async function authorizeSyntheticClaimSimulation(input: {
             context: {
               organizationId: actor.organizationId,
               providerEntityId: claim.providerEntityId,
-              payerId: PAYER_ROUTE,
+              payerId: payerRoute,
               correlationId: submission.id,
               usage: "test",
-              billingNpi: "1111111112",
+              billingNpi: stedi ? provider.npi : "1111111112",
             },
             interchangeControlNumber,
             createdAt: renderedAt,
@@ -476,6 +583,28 @@ export async function authorizeSyntheticClaimSimulation(input: {
           403,
         );
       }
+      if (stedi) {
+        const segments = x12
+          .split("~")
+          .filter(Boolean)
+          .map((segment) => segment.split("*"));
+        if (
+          segments.find((segment) => segment[0] === "ISA")?.[15] !== "T" ||
+          segments.find((segment) => segment[0] === "ISA")?.[8]?.trim() !== "STEDITEST" ||
+          segments.find((segment) => segment[0] === "GS")?.[3] !== "STEDITEST" ||
+          segments.find((segment) => segment[0] === "GS")?.[8] !== "005010X223A2" ||
+          segments.find((segment) => segment[0] === "ST")?.[3] !== "005010X223A2" ||
+          segments.filter((segment) => segment[0] === "CLM").length !== 1 ||
+          segments.find((segment) => segment[0] === "CLM")?.[1] !== claimControlNumber ||
+          segments.find((segment) => segment[0] === "NM1" && segment[1] === "PR")?.[9] !==
+            payerRoute
+        )
+          throw new ChartWardenError(
+            "SYNTHETIC_TRANSPORT_REFUSED",
+            "rendered Stedi Test artifact does not match the qualification identities",
+            403,
+          );
+      }
       const artifactSha256 = syntheticArtifactDigest(x12);
       const artifactReference = `synthetic-render:${submission.id}:${artifactSha256}`;
       const [authorization] = await tx
@@ -487,15 +616,22 @@ export async function authorizeSyntheticClaimSimulation(input: {
           claimVersion: claim.version,
           submissionId: submission.id,
           operatorMembershipId: actor.membershipId,
-          accountReference: ACCOUNT_REFERENCE,
-          accountNumber: ACCOUNT_NUMBER,
+          accountReference,
+          accountNumber,
           accountUsage: "test",
           transportMode: mode,
-          credentialReference:
-            mode === "claimmd_test" ? env.SYNTHETIC_BILCH1T_CREDENTIAL_REF : null,
-          routeApprovalReference:
-            mode === "claimmd_test" ? env.SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF : null,
-          payerRoute: PAYER_ROUTE,
+          credentialReference: stedi
+            ? env.STEDI_TEST_CREDENTIAL_REF
+            : mode === "claimmd_test"
+              ? env.SYNTHETIC_BILCH1T_CREDENTIAL_REF
+              : null,
+          routeApprovalReference: stedi
+            ? env.STEDI_TEST_ROUTE_APPROVAL_REF
+            : mode === "claimmd_test"
+              ? env.SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF
+              : null,
+          destinationEndpoint: stedi ? STEDI_TEST_RAW_ENDPOINT : null,
+          payerRoute,
           payerRouteId: candidateRouteId,
           routeFingerprint,
           artifactReference,
@@ -506,6 +642,22 @@ export async function authorizeSyntheticClaimSimulation(input: {
         })
         .returning({ id: schema.syntheticClaimTransportAuthorization.id });
       if (!authorization) throw new Error("synthetic transport authorization was not persisted");
+      if (stedi) {
+        await input.stediArtifactStore!.reserveOnTx(tx as unknown as DbClient, {
+          organizationId: actor.organizationId,
+          providerEntityId: claim.providerEntityId,
+          claimId: claim.id,
+          claimVersion: claim.version,
+          submissionId: submission.id,
+          authorizationId: authorization.id,
+          accountReference,
+          credentialReference: env.STEDI_TEST_CREDENTIAL_REF as string,
+          payerId: payerRoute,
+          destinationEndpoint: STEDI_TEST_RAW_ENDPOINT,
+          artifactSha256,
+          x12,
+        });
+      }
       const { jobId } = await jobs.enqueue(
         "claim.submit",
         `${actor.organizationId}:${claim.id}:0`,
@@ -541,7 +693,8 @@ export async function revokeSyntheticClaimSimulation(input: {
   if (
     !(
       syntheticFakeTransportRuntimeAllowed(env, "api") ||
-      syntheticClaimMdTestRuntimeAllowed(env, "api")
+      syntheticClaimMdTestRuntimeAllowed(env, "api") ||
+      syntheticStediTestRuntimeAllowed(env, "api")
     ) ||
     actor.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
     actor.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||
