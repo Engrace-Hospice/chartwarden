@@ -140,6 +140,7 @@ import {
   sampleGeocodeCoverage,
   warnOnGeocodeCoverageGap,
 } from "./bootstrap/geocode-coverage";
+import { recordInMemoryAssertRelaxation } from "./bootstrap/in-memory-assert-relaxation";
 import {
   DEFAULT_RATE_LIMIT_TIERS,
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
@@ -164,6 +165,7 @@ import {
   parseTenantBaseDomain,
   platformClaimMdAccountReference,
   platformConsoleRefusalAuditor,
+  rateLimitTiersFromEnv,
   registerEraser,
   registerSeam,
   webAppBaseUrlFromEnv,
@@ -6208,14 +6210,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // sign-in call itself is inherently pre-auth and has nowhere else to bucket. Raising the ceiling
   // via env, rather than hand-editing DEFAULT_RATE_LIMIT_TIERS, keeps the shipped default intact for
   // every other boot.
-  const rateLimitTiers = process.env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE
-    ? {
-        unauthenticatedPerMinute: Number(process.env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE),
-        authenticatedPerMinute: process.env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE
-          ? Number(process.env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE)
-          : DEFAULT_RATE_LIMIT_TIERS.authenticatedPerMinute,
-      }
-    : undefined;
+  // Both settings are positive whole numbers or the boot refuses (rateLimitTiersFromEnv in bootstrap/env.ts).
+  const rateLimitTiers = rateLimitTiersFromEnv(process.env, DEFAULT_RATE_LIMIT_TIERS);
   // AC-04 — the object-store client the `/ready` probe reaches through. Built off the SAME OBJECT_STORE_*
   // env contract M22 uses; absent when object storage is not configured, in which case the probe
   // omits the check entirely (reporting "ok") rather than failing a deployment that has no MinIO.
@@ -10775,8 +10771,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // mount ran inside buildServer above): refuse to boot in production, and loudly list in dev, every
   // in-memory binding still standing behind a production contract on a DATABASE_URL boot. The ledger
   // notes live beside the bindings that chose them (wireModuleSeams / wireModuleErasers / the mount
-  // notes in registerModuleRoutes). CHARTWARDEN_INMEM_ASSERT=warn is the audit's one-iteration rollback.
-  assertNoInMemoryBindingsOnDbBoot({ dbPresent: dbHandle !== undefined });
+  // notes in registerModuleRoutes). CHARTWARDEN_INMEM_ASSERT=warn is the audit's one-iteration rollback; in
+  // production it needs CHARTWARDEN_INMEM_ASSERT_REASON and leaves one critical audit row per boot (refusing to boot
+  // when that row cannot be written), like the other boot-time relaxations.
+  const toleratedInMemoryBindings = assertNoInMemoryBindingsOnDbBoot({
+    dbPresent: dbHandle !== undefined,
+  });
+  if (dbHandle) {
+    const platformDb = dbHandle.db;
+    await recordInMemoryAssertRelaxation({
+      tolerated: toleratedInMemoryBindings,
+      env: process.env,
+      processRole: requestedRole,
+      audit: (event) => auditPlatformEvent(platformDb, event),
+      log: app.log,
+    });
+  }
   if (dbHandle && auth) {
     // AC-05 — SECURITY_HARDENING §5.3.1's per-username + per-IP FAILED-attempt budgets. The global
     // SD-055 tier does cover /api/auth/* (it exempts no path, unlike the CSRF plugin), but it counts

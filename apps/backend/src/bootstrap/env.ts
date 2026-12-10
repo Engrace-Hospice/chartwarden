@@ -9,6 +9,14 @@
 // keep their safe fallbacks (the check is a no-op outside production).
 import { Buffer } from "node:buffer";
 import {
+  INMEM_ASSERT_ENV,
+  INMEM_ASSERT_MODES,
+  INMEM_ASSERT_REASON_ENV,
+  INMEM_ASSERT_REASON_MAX_LENGTH,
+  INMEM_ASSERT_REASON_MIN_LENGTH,
+  inMemoryAssertReason,
+} from "./in-memory-ledger";
+import {
   PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV,
   isCidrTooWide,
   parsePlatformConsolePolicy,
@@ -373,7 +381,20 @@ const REQUIREMENTS: readonly Requirement[] = [
     // TASK-010/SEC-005 — required so BullMQ workers (outbox dispatcher, cron jobs) actually run in
     // production instead of silently not constructing (index.ts today only warns when unset).
     key: "REDIS_URL",
-    rule: (v) => (/^rediss?:\/\//.test(v) ? null : "must be a redis:// or rediss:// URL"),
+    rule: (v) => {
+      if (!/^rediss?:\/\//.test(v)) return "must be a redis:// or rediss:// URL";
+      // Valkey requires a password (deploy/production/compose.yml puts VALKEY_PASSWORD in this URL); a boot
+      // without one would run every queue, rate-limit counter and replay guard against an unauthenticated store.
+      let password = "";
+      try {
+        password = new URL(v).password;
+      } catch {
+        return "must be a valid redis:// or rediss:// URL";
+      }
+      return password === ""
+        ? "must carry the Valkey password (redis://:<password>@host:6379; compose builds it from VALKEY_PASSWORD in .env.production)"
+        : null;
+    },
   },
   // M22 document uploads contain untrusted clinical files. Production code unconditionally requires
   // scanning; these endpoint requirements ensure its M22-owned clamd adapter can bind at boot.
@@ -764,16 +785,126 @@ function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
 }
 
 /**
+ * The in-memory binding assertion (in-memory-ledger.ts) enforces in production unless `CHARTWARDEN_INMEM_ASSERT=warn`. An
+ * unrecognized value enforces at runtime, so a typo is refused here with a message instead of surfacing as a refusal to boot
+ * later; `warn` without a written reason is refused because the boot audits the relaxation as
+ * platform.in_memory_assertion_relaxed and a relaxation needs its reason on record.
+ */
+function inMemoryAssertProblems(env: EnvLike): EnvProblem[] {
+  const flag = env[INMEM_ASSERT_ENV]?.trim().toLowerCase();
+  if (!flag) return [];
+  if (!(INMEM_ASSERT_MODES as readonly string[]).includes(flag)) {
+    return [
+      {
+        key: INMEM_ASSERT_ENV,
+        problem: `is not a recognised mode; it must be one of ${INMEM_ASSERT_MODES.join(", ")} (or unset for enforce in production)`,
+      },
+    ];
+  }
+  if (flag !== "warn") return [];
+  const reason = inMemoryAssertReason(env);
+  const refusal = inMemoryAssertReasonRefusal(reason);
+  return refusal ? [{ key: INMEM_ASSERT_REASON_ENV, problem: refusal }] : [];
+}
+
+/** Why a written reason for the `warn` mode is refused, or null. It is stored in an append-only audit row and logged on every boot. */
+function inMemoryAssertReasonRefusal(reason: string): string | null {
+  if (reason.length < INMEM_ASSERT_REASON_MIN_LENGTH) {
+    return `is required (at least ${INMEM_ASSERT_REASON_MIN_LENGTH} characters: the change ticket and why) when ${INMEM_ASSERT_ENV}=warn lets a production boot continue with in-memory bindings; the boot audits the relaxation as platform.in_memory_assertion_relaxed`;
+  }
+  if (reason.length > INMEM_ASSERT_REASON_MAX_LENGTH) {
+    return `must be at most ${INMEM_ASSERT_REASON_MAX_LENGTH} characters: it is recorded in the audit trail, so name the ticket and the decision, not the details`;
+  }
+  if (looksLikePatientIdentifier(reason)) {
+    return "must not look like a patient identifier (an SSN or an MBI): it is recorded in the audit trail";
+  }
+  return null;
+}
+
+/** SD-055 tier overrides, in requests per minute (index.ts hands them to the limiter in plugins/security.ts). */
+export const RATE_LIMIT_ENV_NAMES = [
+  "RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE",
+  "RATE_LIMIT_AUTHENTICATED_PER_MINUTE",
+] as const;
+const POSITIVE_WHOLE_NUMBER = /^[1-9][0-9]*$/;
+
+/**
+ * A rate-limit setting is a positive whole number or it is not set. Anything else (text, zero, a negative, a fraction, an
+ * exponent) converts to a number the limiter cannot compare against, so it is refused with the setting's name. Blank counts as unset.
+ */
+export function rateLimitEnvProblems(env: EnvLike): EnvProblem[] {
+  const problems: EnvProblem[] = [];
+  for (const key of RATE_LIMIT_ENV_NAMES) {
+    const value = env[key]?.trim();
+    if (!value) continue;
+    if (POSITIVE_WHOLE_NUMBER.test(value) && Number.isSafeInteger(Number(value))) continue;
+    problems.push({
+      key,
+      problem:
+        "must be a positive whole number of requests per minute (digits only, at least 1, for example 300)",
+    });
+  }
+  return problems;
+}
+
+export interface RateLimitTierValues {
+  readonly unauthenticatedPerMinute: number;
+  readonly authenticatedPerMinute: number;
+}
+
+/**
+ * The SD-055 override the composition root passes to the limiter: undefined (the shipped defaults) unless the unauthenticated
+ * setting is configured, then that value plus the authenticated one (default when unset). Refuses an invalid setting in EVERY
+ * environment, so a bad value never reaches the limiter; production also fails earlier through `collectEnvProblems`.
+ */
+export function rateLimitTiersFromEnv(
+  env: EnvLike,
+  defaults: RateLimitTierValues,
+): RateLimitTierValues | undefined {
+  const problems = rateLimitEnvProblems(env);
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid rate-limit configuration: ${problems.map((p) => `${p.key} ${p.problem}`).join("; ")}`,
+    );
+  }
+  const unauthenticated = env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE?.trim();
+  if (!unauthenticated) return undefined;
+  const authenticated = env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE?.trim();
+  return {
+    unauthenticatedPerMinute: Number(unauthenticated),
+    authenticatedPerMinute: authenticated ? Number(authenticated) : defaults.authenticatedPerMinute,
+  };
+}
+
+/** The run modes the code distinguishes. Production is the exact string "production": every check compares with `===`. */
+export const KNOWN_NODE_ENVS = ["development", "test", "production"] as const;
+
+/** A run mode the code does not know would be read as "not production" and skip every requirement below, so it is refused. */
+function nodeEnvProblems(env: EnvLike): EnvProblem[] {
+  const mode = env.NODE_ENV;
+  if (mode === undefined || (KNOWN_NODE_ENVS as readonly string[]).includes(mode)) return [];
+  return [
+    {
+      key: "NODE_ENV",
+      problem: `is not a known run mode; it must be one of ${KNOWN_NODE_ENVS.join(", ")} (or unset on a developer machine). Production is the exact string "production": any other value skips every production requirement, so the boot refuses it`,
+    },
+  ];
+}
+
+/**
  * Collect every unmet production requirement (empty array = OK). Pure, so the rules are unit-testable
- * without mutating the process environment. Returns [] for any non-production `NODE_ENV`.
+ * without mutating the process environment. Returns [] for `development`, `test` or an unset `NODE_ENV`,
+ * and one `NODE_ENV` problem for any other value that is not exactly `production`.
  */
 export function collectEnvProblems(env: EnvLike): EnvProblem[] {
-  if (env.NODE_ENV !== "production") return [];
+  if (env.NODE_ENV !== "production") return nodeEnvProblems(env);
   const problems: EnvProblem[] = [];
   for (const { key, problem } of FORBIDDEN_IN_PRODUCTION) {
     if (env[key]?.trim()) problems.push({ key, problem });
   }
   problems.push(...mfaRelaxationProblems(env));
+  problems.push(...inMemoryAssertProblems(env));
+  problems.push(...rateLimitEnvProblems(env));
   for (const key of INTEGRATION_SWITCHES) {
     const value = env[key]?.trim().toLowerCase();
     if (value && value !== "true" && value !== "false") {

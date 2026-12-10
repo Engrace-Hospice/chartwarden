@@ -605,10 +605,12 @@ docker compose --env-file .env.production -f compose.yml pull migrate provision 
 # touching the schema or recreating a live service: otherwise a missing secret presents only as two
 # crash-looping API/worker containers after an otherwise successful migration. This import is pure
 # environment validation — it opens no database, Redis, or storage connection — and its error names
-# variable keys and rules, never their values.
+# variable keys and rules, never their values. The contract is a no-op for any run mode other than the exact
+# string "production", so the step refuses such a mode itself rather than reporting a check that never ran; the
+# guard is inline (not a new export of env.ts) so this script still works against an older image on a rollback.
 deploy_step=env-validation
 if ! docker compose --env-file .env.production -f compose.yml run --rm --no-deps api \
-  bun -e 'import { assertProductionEnv } from "./apps/backend/src/bootstrap/env.ts"; assertProductionEnv(); console.log("production environment contract validated");'; then
+  bun -e 'import { assertProductionEnv } from "./apps/backend/src/bootstrap/env.ts"; if (process.env.NODE_ENV !== "production") { throw new Error("NODE_ENV must be exactly production: the production environment contract is skipped for any other value"); } assertProductionEnv(); console.log("production environment contract validated");'; then
   echo "new release environment validation failed; no migrations were applied and no new release service was started" >&2
   restore_previous_release
   exit 1
@@ -750,10 +752,23 @@ fi
 docker compose --env-file .env.production -f compose.yml run --rm --no-deps tenant-buckets \
   || echo "WARNING: tenant bucket backfill failed; uploads create a missing bucket on demand" >&2
 deploy_step=up
+# Valkey requires a password and sits on its own internal network. `up --no-deps` below never starts it, so apply a changed
+# definition here, right before the api/worker swap that carries the matching REDIS_URL: compose recreates valkey only when its
+# config differs (the first deploy of the password; a no-op after that). The data volume (AOF) survives the recreate.
+docker compose --env-file .env.production -f compose.yml up -d --no-deps --wait valkey || {
+  echo "valkey did not become healthy with its password; restoring the previous release" >&2
+  restore_previous_release
+  exit 1
+}
 docker compose --env-file .env.production -f compose.yml up -d --no-deps --force-recreate api worker web docling-worker || {
   restore_previous_release
   exit 1
 }
+# The hl7-listener profile is outside the swap above. A running listener keeps its old REDIS_URL and network and cannot reach
+# Valkey until it is recreated; the deploy itself is fine (nothing else depends on it), so say so rather than fail.
+if [ -n "$(docker ps -q --filter label=com.docker.compose.service=hl7-listener </dev/null 2>/dev/null)" ]; then
+  echo "WARNING: hl7-listener is running and was not recreated; recreate it so it picks up the Valkey password and network: docker compose --profile hl7-listener --env-file .env.production -f compose.yml up -d --no-deps --force-recreate hl7-listener" >&2
+fi
 
 # Post-deploy verification (F-038/#98). This used to be a single loop against
 # `http://127.0.0.1:3000/ready` — one process answering its own readiness endpoint on loopback, which

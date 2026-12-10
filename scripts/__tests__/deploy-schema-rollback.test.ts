@@ -75,9 +75,11 @@ case "$*" in
       touch "$STUB_STATE/rolled" "$STUB_STATE/rollback-hanging"; sleep "$STUB_ROLLBACK_SLEEP"
     fi
     exit 0 ;;
+  *"up -d --no-deps --wait valkey"*) exit "\${STUB_VALKEY_UP_EXIT:-0}" ;;
   *"volume ls"*) [ -z "\${STUB_MINIO_VOLUME:-}" ] || echo "$STUB_MINIO_VOLUME" ;;
   *"up -d --no-deps"*"fluent-bit"*) exit "\${STUB_FLUENT_UP_EXIT:-0}" ;;
   *"ps -q fluent-bit"*) [ -n "\${STUB_FLUENT_NO_CONTAINER:-}" ] || echo cid-fluent ;;
+  *"ps -q --filter label=com.docker.compose.service=hl7-listener"*) [ -z "\${STUB_HL7_RUNNING:-}" ] || echo cid-hl7 ;;
   *"inspect"*)
     printf 'PATH=/usr/bin\\nAUDIT_SINK_HOST=api\\nAUDIT_SINK_PATH=%s\\n' "\${STUB_FLUENT_PATH:-/api/v1/webhooks/object-store/access-log}" ;;
 esac
@@ -149,6 +151,10 @@ interface Scenario {
   readonly migrateExit?: number;
   readonly provisionExit?: number;
   readonly upExit?: number;
+  /** `up -d --wait valkey` (the queue store, brought up just before the api/worker swap) exits with this status. */
+  readonly valkeyUpExit?: number;
+  /** An `hl7-listener` container is running on the host (it is outside the api/worker swap). */
+  readonly hl7ListenerRunning?: boolean;
   readonly smokeExit?: number;
   readonly ledgerFail?: "before" | "after";
   readonly envExit?: number;
@@ -308,6 +314,8 @@ function prepare(s: Scenario): Prepared {
       STUB_MIGRATE_EXIT: String(s.migrateExit ?? 0),
       STUB_PROVISION_EXIT: String(s.provisionExit ?? 0),
       STUB_UP_EXIT: String(s.upExit ?? 0),
+      STUB_VALKEY_UP_EXIT: String(s.valkeyUpExit ?? 0),
+      STUB_HL7_RUNNING: s.hl7ListenerRunning ? "1" : "",
       STUB_LEDGER_FAIL: s.ledgerFail ?? "",
       STUB_CURL_EXIT: String(s.alert?.curlExit ?? 0),
       STUB_MINIO_VOLUME: s.legacyMinio ? "wardenx_minio-data" : "",
@@ -1183,6 +1191,41 @@ describe.skipIf(BUN === "")("deploy.sh audit sink (fluent-bit)", () => {
     const fromScript = /^object_store_audit_path=(\S+)$/m.exec(readFileSync(DEPLOY, "utf8"))?.[1];
     expect(fromCompose).toBe(CANONICAL);
     expect(fromScript).toBe(CANONICAL);
+  });
+});
+
+// The queue store requires a password and sits on its own network; `up --no-deps` never starts it, so deploy.sh applies a
+// changed definition itself, immediately before the api/worker swap that carries the matching REDIS_URL.
+describe.skipIf(BUN === "")("deploy.sh queue store (valkey)", () => {
+  const VALKEY_UP = "up -d --no-deps --wait valkey";
+  const SWAP = "--force-recreate api worker web docling-worker";
+  const index = (o: Outcome, needle: string): number =>
+    o.calls.findIndex((c) => c.includes(needle));
+
+  it("brings valkey up after the migrations and before the api/worker swap", () => {
+    const o = deploy({});
+    expect(o.code, o.out).toBe(0);
+    expect(o.calls.filter((c) => c.includes(VALKEY_UP))).toHaveLength(1);
+    expect(index(o, VALKEY_UP)).toBeGreaterThan(index(o, "scripts/db/migrate.ts"));
+    expect(index(o, VALKEY_UP)).toBeLessThan(index(o, SWAP));
+  });
+
+  it("warns, without failing, when an hl7-listener is running and so was not recreated with the new password", () => {
+    const running = deploy({ hl7ListenerRunning: true });
+    expect(running.code, running.out).toBe(0);
+    expect(running.out).toContain("hl7-listener is running and was not recreated");
+
+    const absent = deploy({});
+    expect(absent.code, absent.out).toBe(0);
+    expect(absent.out).not.toContain("hl7-listener is running");
+  });
+
+  it("a valkey that does not become healthy restores the previous release and never swaps api/worker", () => {
+    const o = deploy({ valkeyUpExit: 1 });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain("valkey did not become healthy");
+    expect(o.calls.some((c) => c.includes(SWAP))).toBe(false);
+    expect(oldRestarts(o), "the previous release is restored").toBe(1);
   });
 });
 
