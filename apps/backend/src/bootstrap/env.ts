@@ -234,11 +234,22 @@ const POSTMARK_CREDENTIAL_KEYS = [
 const postmarkConfigured = (env: EnvLike): boolean =>
   POSTMARK_CREDENTIAL_KEYS.some((k) => (env[k]?.trim() ?? "") !== "");
 
+/**
+ * A secret that is generated, never copied: long enough, and not the `.env.production.example` placeholder. The
+ * placeholder is itself 32+ characters, so length alone would boot on a value the public repository publishes.
+ */
+const generatedSecretRule = (v: string): string | null =>
+  v.length < 32
+    ? "must be at least 32 characters"
+    : /REPLACE_WITH/i.test(v)
+      ? "is still the .env.production.example placeholder"
+      : null;
+
 const REQUIREMENTS: readonly Requirement[] = [
   { key: "DATABASE_URL" },
   {
     key: "BETTER_AUTH_SECRET",
-    rule: (v) => (v.length < 32 ? "must be at least 32 characters" : null),
+    rule: generatedSecretRule,
   },
   {
     key: "BETTER_AUTH_URL",
@@ -606,13 +617,7 @@ const REQUIREMENTS: readonly Requirement[] = [
     // `@chartwarden/shared/route-kit`, configured by `buildServer` via `cursorSigningKeyFrom`). Production
     // refuses to boot without it; dev/test sign with a process-local random key instead.
     key: "CURSOR_SIGNING_KEY",
-    // The .env.production.example placeholder is itself 32+ characters, so length alone would boot on a public key.
-    rule: (v) =>
-      v.length < 32
-        ? "must be at least 32 characters"
-        : /REPLACE_WITH/i.test(v)
-          ? "is still the .env.production.example placeholder"
-          : null,
+    rule: generatedSecretRule,
   },
   {
     // TASK-010/OPS-010 — the trusted-proxy CIDR allowlist (bootstrap/index.ts parseTrustedProxies).
@@ -676,7 +681,7 @@ const REQUIREMENTS: readonly Requirement[] = [
     // the feature the fix ships is silently inert (those routes stay permanently 403), which is safe
     // but should be a deliberate deploy choice, not an unset-and-forgotten secret.
     key: "INTERNAL_SERVICE_TOKEN",
-    rule: (v) => (v.length < 32 ? "must be at least 32 characters" : null),
+    rule: generatedSecretRule,
   },
 ];
 

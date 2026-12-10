@@ -432,6 +432,21 @@ describe("collectEnvProblems", () => {
       { key: "INTERNAL_SERVICE_TOKEN", problem: "must be at least 32 characters" },
     ]);
   });
+
+  // The example file's placeholder is 35 characters, so the length rule alone would boot production on a public value.
+  it.each(["BETTER_AUTH_SECRET", "INTERNAL_SERVICE_TOKEN"])(
+    "flags the unedited example value of %s",
+    (key) => {
+      for (const value of [
+        "REPLACE_WITH_AT_LEAST_32_CHARACTERS",
+        `${"a".repeat(16)}-replace_with_this-${"b".repeat(16)}`,
+      ]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: value })).toEqual([
+          { key, problem: "is still the .env.production.example placeholder" },
+        ]);
+      }
+    },
+  );
 });
 
 describe("assertProductionEnv", () => {
