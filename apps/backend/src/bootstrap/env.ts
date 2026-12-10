@@ -968,7 +968,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
   }
   // CW-RUST-M02 P1 — the Bun→Rust bridge: same structural rules as boot (deploy.sh runs this before migrating), and in
   // production the signing key may only come from a file (a compose secret on `api`), never from an env var that
-  // .env.production would copy into seven containers.
+  // .env.production, which the one-shot services read whole.
   for (const problem of rustBridgeEnvProblems(env)) problems.push({ key: "RUST_BRIDGE", problem });
   if (env.CW_ACTOR_SIGNING_KEY?.trim()) {
     problems.push({
