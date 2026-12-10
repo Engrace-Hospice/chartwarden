@@ -28,6 +28,7 @@ import {
   createPasswordVerifier,
   createTenantOriginMatcher,
   getIdentitySession,
+  passkeyAddedNotice,
   registerAbacRegistry,
   registerDbEffectivePermissionResolver,
   registerIdentityAuth,
@@ -272,6 +273,7 @@ import {
 import { buildSecurityAlertSink } from "./bootstrap/security-alert-sink";
 import { siteDisplayForOrg } from "./bootstrap/site-display-for-org";
 import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolver";
+import { stepUpFreshFor } from "./bootstrap/step-up";
 import {
   createSyntheticBillingPreparationAccessReader,
   createSyntheticBillingTestAccessReader,
@@ -287,6 +289,10 @@ import {
   type AuthAuditDb,
   createAuthAuditSink,
 } from "./modules/02-identity/audit/auth-event-audit";
+import {
+  FACTOR_CHANGE_STEP_UP_KEY,
+  createFactorMutationGuard,
+} from "./modules/02-identity/factor-mutation-guard";
 import {
   createDbActiveMembershipLister,
   createMfaEnrolmentGate,
@@ -10836,6 +10842,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
   }
   if (dbHandle && auth) {
+    const factorEnrolment = createDbMfaEnrollmentReader(dbHandle.db);
+    const factorMutationGuard = createFactorMutationGuard({
+      hasAnyFactor: async (userId) =>
+        (await factorEnrolment.hasFactor({ userId, factor: "totp" })) ||
+        (await factorEnrolment.hasFactor({ userId, factor: "webauthn" })),
+      stepUpFresh: ({ organizationId, sessionId }) =>
+        stepUpFreshFor({ organizationId, sessionId, operationKey: FACTOR_CHANGE_STEP_UP_KEY }),
+    });
     // AC-05 — SECURITY_HARDENING §5.3.1's per-username + per-IP FAILED-attempt budgets. The global
     // SD-055 tier does cover /api/auth/* (it exempts no path, unlike the CSRF plugin), but it counts
     // ALL requests by IP at 30/min and so does nothing about a slow distributed run against one
@@ -10863,21 +10877,32 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               app.log.error({ err }, "recording the proved second factor failed"),
           }
         : {}),
-      // GAP-005 — M2 §7.4: `two-factor/disable` is refused while the MFA matrix would no longer be met.
-      ...(mfaGate
-        ? {
-            guard: async ({ relativePath, actor }) => {
-              if (relativePath !== "/two-factor/disable" || !actor) return;
-              const verdict = await mfaGate.forUserWithoutTotp(actor.userId);
-              if (!verdict.satisfied)
-                throw new ChartWardenError(
-                  "MFA_REQUIRED_FOR_ROLE",
-                  "your role requires a second factor; it cannot be disabled",
-                  403,
-                );
-            },
-          }
-        : {}),
+      // M2 §7.4 — changing a sign-in factor (passkey add/remove, two-factor enable/disable/regenerate) needs the very
+      // first enrolment or a fresh step-up, whatever the MFA enforcement setting; then (GAP-005) `two-factor/disable`
+      // is also refused while the MFA matrix would no longer be met.
+      guard: async (input) => {
+        await factorMutationGuard(input);
+        const { relativePath, actor } = input;
+        if (relativePath !== "/two-factor/disable" || !actor || !mfaGate) return;
+        const verdict = await mfaGate.forUserWithoutTotp(actor.userId);
+        if (!verdict.satisfied)
+          throw new ChartWardenError(
+            "MFA_REQUIRED_FOR_ROLE",
+            "your role requires a second factor; it cannot be disabled",
+            403,
+          );
+      },
+      // SECURITY_HARDENING §5.1.5 — the account holder is told when a passkey is added. Best-effort: a transport
+      // failure or a slow transport is logged and never fails or holds the registration. Only the error's name is
+      // logged: a transport error can carry the recipient address.
+      onPasskeyRegistered: async ({ email }) => {
+        if (email) await emailTransport.send(passkeyAddedNotice(email));
+      },
+      onNoticeError: (err) =>
+        app.log.error(
+          { errorName: err instanceof Error ? err.name : "unknown" },
+          "sending the passkey-added notice to the account holder failed",
+        ),
       credentialThrottle: createCredentialThrottle(
         rateLimitRedisClient
           ? createRedisFailedLoginStore(rateLimitRedisClient)

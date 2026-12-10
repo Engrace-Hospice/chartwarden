@@ -5,6 +5,7 @@
 // content-type-parser change — and is unit-testable with a stub handler (no DB / no better-auth needed
 // to exercise the plumbing). The instance itself is created by createIdentityAuth(db) and is mounted
 // only when a production DB client is present (composition root); slice/tests don't mount it.
+import { NotFoundError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   type AuthAuditActor,
@@ -70,7 +71,46 @@ export interface RegisterIdentityAuthOptions {
     factor: "totp" | "webauthn";
   }) => Promise<void>;
   onSecondFactorError?: (err: unknown) => void;
+  /**
+   * Called after a SUCCESSFUL passkey registration with the acting user (and the address on their account, when the
+   * session names one), so the account holder can be told a passkey was added. Awaited for at most
+   * {@link noticeTimeoutMs}; a rejection or a timeout is reported to {@link onNoticeError} and never fails the
+   * registration or holds its response.
+   */
+  onPasskeyRegistered?: (input: {
+    userId: string;
+    sessionId: string;
+    email?: string;
+  }) => Promise<void>;
+  onNoticeError?: (err: unknown) => void;
+  /** How long the registration response waits for the notice (default {@link DEFAULT_NOTICE_TIMEOUT_MS}). */
+  noticeTimeoutMs?: number;
 }
+
+const DEFAULT_NOTICE_TIMEOUT_MS = 5_000;
+
+/**
+ * Resolves when `work` does; rejects if it rejects, or after `ms` with a `NoticeTimeoutError` (the timer never outlives
+ * the race). A failure of `work` after the timeout is not reported: the wait has already been given up.
+ */
+async function withinTime(work: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error("notice timed out");
+      err.name = "NoticeTimeoutError";
+      reject(err);
+    }, ms);
+  });
+  try {
+    await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The acting session as the bridge resolves it: the audit actor plus the account address (never audited). */
+type ResolvedSession = AuthAuditActor & { readonly email?: string };
 
 /** Which proved factor a successful auth path establishes; backup codes count as a TOTP-grade factor. */
 const PROVED_FACTOR_BY_PATH: Readonly<Record<string, "totp" | "webauthn">> = {
@@ -78,6 +118,53 @@ const PROVED_FACTOR_BY_PATH: Readonly<Record<string, "totp" | "webauthn">> = {
   "/two-factor/verify-totp": "totp",
   "/two-factor/verify-backup-code": "totp",
 };
+
+const PASSKEY_REGISTRATION_PATH = "/passkey/verify-registration";
+
+/**
+ * Better Auth routes this mount does not serve. `/change-password` takes a client-chosen `revokeOtherSessions` and has
+ * no caller here: the one legitimate credential change (the mandatory rotation of a temporary password) is the
+ * server-side `completeRequiredChange`, which revokes the account's other sessions itself.
+ */
+const UNSERVED_PATHS: ReadonlySet<string> = new Set(["/change-password"]);
+
+/** The path as any router could read it: decoded, lower-cased, duplicate and trailing slashes folded. */
+function canonicalAuthPath(relativePath: string): string {
+  let decoded = relativePath;
+  try {
+    decoded = decodeURIComponent(relativePath);
+  } catch {
+    // An undecodable path is compared as written; it matches nothing here and is Better Auth's to refuse.
+  }
+  return `/${decoded.toLowerCase().split("/").filter(Boolean).join("/")}`;
+}
+
+/**
+ * Better Auth routes on `new URL(request.url).pathname`, which resolves dot segments (`.`, `..`, `%2e`), reads `\` as
+ * `/` and drops a fragment, and the URL it is handed is built from the Host header too. Every decision this mount
+ * makes (throttle, guard, audit, the unserved routes) is keyed on the request line as sent, so a request whose
+ * handed-over URL does not read back as that same path (a non-canonical path, or a Host carrying a path, query,
+ * fragment or credentials) is refused rather than judged as one route and served as another.
+ */
+function isCanonicalRequestPath(request: FastifyRequest): boolean {
+  try {
+    const sent = request.url.split("?", 1)[0] ?? "";
+    const target = new URL(webRequestUrl(request));
+    return (
+      target.pathname === sent &&
+      target.hash === "" &&
+      target.username === "" &&
+      target.password === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The URL handed to Better Auth: the one place it is built, and the one {@link isCanonicalRequestPath} judges. */
+function webRequestUrl(request: FastifyRequest): string {
+  return `${request.protocol}://${request.hostname}${request.url}`;
+}
 
 /** The request's cookies overlaid with the response's Set-Cookie values (the newly minted session wins). */
 function cookieHeaderAfter(
@@ -99,7 +186,7 @@ function cookieHeaderAfter(
 
 /** Convert a Fastify request to a web `Request` (Fastify-parsed JSON body is re-serialized). */
 function toWebRequest(request: FastifyRequest): Request {
-  const url = `${request.protocol}://${request.hostname}${request.url}`;
+  const url = webRequestUrl(request);
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {
     if (value === undefined) continue;
@@ -119,7 +206,7 @@ async function resolveActor(
   auth: MountableAuth,
   request: FastifyRequest,
   cookieOverride?: string,
-): Promise<AuthAuditActor | null> {
+): Promise<ResolvedSession | null> {
   if (!auth.api) return null;
   try {
     const headers = new Headers();
@@ -129,17 +216,19 @@ async function resolveActor(
     }
     if (cookieOverride !== undefined) headers.set("cookie", cookieOverride);
     const snapshot = (await auth.api.getSession({ headers })) as {
-      user?: { id?: unknown };
+      user?: { id?: unknown; email?: unknown };
       session?: { id?: unknown; activeOrganizationId?: unknown };
     } | null;
     const userId = snapshot?.user?.id;
     const sessionId = snapshot?.session?.id;
     if (typeof userId !== "string" || typeof sessionId !== "string") return null;
     const organizationId = snapshot?.session?.activeOrganizationId;
+    const email = snapshot?.user?.email;
     return {
       userId,
       sessionId,
       ...(typeof organizationId === "string" ? { organizationId } : {}),
+      ...(typeof email === "string" && email.length > 0 ? { email } : {}),
     };
   } catch {
     return null; // attribution is best-effort; the event is still written, just without an actor
@@ -163,6 +252,10 @@ export function registerIdentityAuth(
     }
   };
   app.all(`${basePath}/*`, async (request, reply) => {
+    if (!isCanonicalRequestPath(request)) throw new NotFoundError("route");
+    const requested = relativeAuthPath(request.url, basePath);
+    if (requested !== null && UNSERVED_PATHS.has(canonicalAuthPath(requested)))
+      throw new NotFoundError("route");
     // §5.3.1 — refuse a spent budget BEFORE the credential is checked, so a locked-out account
     // costs an attacker an Argon2id verification of nothing. Only the credential-checking paths are
     // guarded: sign-out, callbacks and session reads are not credential guesses.
@@ -187,7 +280,7 @@ export function registerIdentityAuth(
       }
     }
     const relativePath =
-      opts.auditSink || opts.guard || opts.onSecondFactorVerified
+      opts.auditSink || opts.guard || opts.onSecondFactorVerified || opts.onPasskeyRegistered
         ? relativeAuthPath(request.url, basePath)
         : null;
     // Sign-out / revoke destroy the session the event is about: resolve the actor first.
@@ -219,8 +312,30 @@ export function registerIdentityAuth(
           ip: request.ip || "unknown",
           userAgent: request.headers["user-agent"],
           actor,
+          location: res.headers.get("location"),
         }),
       );
+    }
+    if (
+      relativePath === PASSKEY_REGISTRATION_PATH &&
+      opts.onPasskeyRegistered &&
+      actor &&
+      request.method.toUpperCase() === "POST" &&
+      res.status >= 200 &&
+      res.status < 300
+    ) {
+      try {
+        await withinTime(
+          opts.onPasskeyRegistered({
+            userId: actor.userId,
+            sessionId: actor.sessionId,
+            ...(actor.email === undefined ? {} : { email: actor.email }),
+          }),
+          opts.noticeTimeoutMs ?? DEFAULT_NOTICE_TIMEOUT_MS,
+        );
+      } catch (err) {
+        opts.onNoticeError?.(err);
+      }
     }
     const provedFactor = PROVED_FACTOR_BY_PATH[relativePath ?? ""];
     if (
