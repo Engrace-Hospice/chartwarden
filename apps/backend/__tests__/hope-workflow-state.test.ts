@@ -505,12 +505,11 @@ describe("buildWorkflowState — the summary", () => {
     });
   });
 
-  it("takes the earliest of an upcoming window's start, an open or late window's end, and an SFV's due time", () => {
+  it("takes an open window's END as the next deadline when it is earlier than an upcoming window's start and an SFV's due time", () => {
     const state = buildWorkflowState({
       admissionId: ADMISSION,
       nowIso: "2026-11-02T00:00:00.000Z",
       schedules: [
-        // upcoming → its window START counts
         schedule({
           id: "sched-huv1",
           rfaKind: "02_huv1",
@@ -518,7 +517,6 @@ describe("buildWorkflowState — the summary", () => {
           windowClosesAt: "2026-11-25T00:00:00.000Z",
           lateDeadlineAt: "2026-12-05T00:00:00.000Z",
         }),
-        // open → its window END counts (CLOSES = 11-06)
         schedule(),
       ],
       assessments: [],
@@ -527,6 +525,29 @@ describe("buildWorkflowState — the summary", () => {
 
     expect(state.huv1.status).toBe("upcoming");
     expect(state.summary.nextDeadline).toBe(CLOSES);
+  });
+
+  it("takes an upcoming window's START (not its end) as the next deadline when that is the earliest", () => {
+    const upcomingStart = "2026-11-03T00:00:00.000Z";
+    const state = buildWorkflowState({
+      admissionId: ADMISSION,
+      nowIso: "2026-11-02T00:00:00.000Z",
+      schedules: [
+        schedule({
+          id: "sched-huv1",
+          rfaKind: "02_huv1",
+          windowOpensAt: upcomingStart,
+          windowClosesAt: "2026-11-25T00:00:00.000Z",
+          lateDeadlineAt: "2026-12-05T00:00:00.000Z",
+        }),
+        schedule(),
+      ],
+      assessments: [],
+      sfvs: [sfv({ id: "sfv-later", status: "open", dueAt: "2026-11-30T00:00:00.000Z" })],
+    });
+
+    expect(state.huv1.status).toBe("upcoming");
+    expect(state.summary.nextDeadline).toBe(upcomingStart);
   });
 
   it("lets an open SFV's due time be the next deadline when it is the earliest", () => {
@@ -586,17 +607,33 @@ describe("buildWorkflowState — the summary", () => {
     });
   });
 
-  it("reports warn when the worst item is only due soon (nothing critical)", () => {
-    const state = buildWorkflowState({
-      admissionId: ADMISSION,
-      nowIso: "2026-11-05T00:00:00.000Z",
-      schedules: [schedule()],
-      assessments: [],
-      sfvs: [],
+  describe("when the only open item is the admission assessment (the other timepoints are signed)", () => {
+    const signedElsewhere = [
+      assessment({ id: "huv1-signed", rfaKind: "02_huv1" }),
+      assessment({ id: "huv2-signed", rfaKind: "03_huv2" }),
+    ];
+    const admissionOnly = (nowIso: string) =>
+      buildWorkflowState({
+        admissionId: ADMISSION,
+        nowIso,
+        schedules: [schedule()],
+        assessments: signedElsewhere,
+        sfvs: [],
+      });
+
+    it("reports warn when that item is due (nothing critical)", () => {
+      const state = admissionOnly("2026-11-05T00:00:00.000Z");
+
+      expect(state.admissionAssessment.attention.state).toBe("due");
+      expect(state.summary.highestSeverity).toBe("warn");
     });
 
-    expect(state.admissionAssessment.attention.state).toBe("due");
-    expect(state.summary.highestSeverity).toBe("warn");
+    it("reports none when that item is open with plenty of time left", () => {
+      const state = admissionOnly("2026-11-02T00:00:00.000Z");
+
+      expect(state.admissionAssessment.attention.state).toBe("none");
+      expect(state.summary.highestSeverity).toBe("none");
+    });
   });
 });
 

@@ -221,6 +221,7 @@ describe("linkedItemNeedsPart2 — fail closed", () => {
 
     await expect(linkedItemNeedsPart2(ports, ENCOUNTER, WITH_KEY, ITEM)).rejects.toMatchObject({
       code: "DRAFT_UNAVAILABLE",
+      statusCode: 503,
     });
   });
 });

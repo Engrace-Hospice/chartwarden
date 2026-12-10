@@ -8,7 +8,7 @@
 //   • BUNDLE-EXPIRY SWEEP — only bundles whose presigned-URL expiry has passed are reaped, in the order
 //     delete object → clear handles → record event (a crash leaves a row still pointing at the object, never a cleared
 //     row pointing at a live one); unexpired and expiry-less bundles are left alone.
-import { describe, expect, it, vi } from "vitest";
+import { type Mock, describe, expect, it, vi } from "vitest";
 import {
   type BundleExpirySweepPorts,
   type ExpiringBundle,
@@ -58,16 +58,12 @@ const INTENT: SignupIntentInput = {
 
 function signupPorts(): {
   ports: SignupIntentPorts;
-  createIntent: ReturnType<typeof vi.fn>;
-  createToken: ReturnType<typeof vi.fn>;
+  createIntent: Mock<SignupIntentPorts["createIntent"]>;
+  createToken: Mock<SignupIntentPorts["createToken"]>;
 } {
-  const createIntent = vi.fn(async (_values: unknown) => ({ id: "intent-1" }));
-  const createToken = vi.fn(async (_values: unknown) => ({ id: "token-1" }));
-  return {
-    ports: { now: () => NOW, createIntent, createToken } as SignupIntentPorts,
-    createIntent,
-    createToken,
-  };
+  const createIntent = vi.fn<SignupIntentPorts["createIntent"]>(async () => ({ id: "intent-1" }));
+  const createToken = vi.fn<SignupIntentPorts["createToken"]>(async () => ({ id: "token-1" }));
+  return { ports: { now: () => NOW, createIntent, createToken }, createIntent, createToken };
 }
 
 describe("issueSignupIntent — the TTL", () => {
