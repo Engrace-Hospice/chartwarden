@@ -5,6 +5,8 @@
 **Main baseline:** `a1768f229f6b4512874ba94b415337f665653d72`
 **L1 checkpoint:** `f017777316d544cf1f505db9dce5fcbc40d1c15b`
 **L2 checkpoints:** `273a6e5e24231339970520d7adffd22fd80cc69f`, `0c0d4695f144bbbdbd348873970994425e9fe40c`
+**L3 checkpoints:** `f654fa6ec8d2174dd4d48518b85f534c721ac555`, `4dc653d3484775feb20a00dd656aacae3388ee0f`, `e93a1507fa764b669569c2e7f8b341693a78d041`
+**Draft PR:** [#1308](https://github.com/Engrace-Hospice/chartwarden/pull/1308)
 **Disposition:** `BIL_1072_PARTIAL`. The local lifecycle safeguards and affected L1–L3 verification are complete for the implemented paths. The full repository test gate ran but has unrelated baseline and environment failures recorded below. A corrected TOB-817 line reconstruction workflow and an authoritative payer-specific adjustment completion contract remain engineering prerequisites; no external adjustment capability is claimed.
 
 ## Lifecycle and ownership model
