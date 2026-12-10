@@ -278,7 +278,10 @@ describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#80
       const validating = svc().validateClaim(ACTOR, f.claimId);
       expect(await settledWithin(validating, 800)).toBe(false);
       await admin.query("COMMIT");
-      await validating;
+      await expect(validating).rejects.toMatchObject({
+        code: "MEDICAID_CLAIM_STRUCTURE_INVALID",
+        statusCode: 409,
+      });
     } catch (e) {
       await admin.query("ROLLBACK");
       throw e;
@@ -304,12 +307,21 @@ describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#80
     return { state, outbox };
   }
 
-  it("an override racing the real validateClaim blocks on its claim lock, then is rejected as superseded", async () => {
+  it("a malformed historical claim fails validation before recording a newer run", async () => {
     const f = await fixture();
-    const { state, outbox: raceOutbox } = overrideStartedMidRevalidate(f.latestFail);
-    await buildDrizzleM24WriteService(handle.db, raceOutbox).validateClaim(ACTOR, f.claimId);
-    expect(state.blocked).toBe(true);
-    expect(await state.override).toBe("OVERRIDE_RESULT_SUPERSEDED");
+    const before = await admin.query(
+      "SELECT count(*)::int AS n FROM medicaid_validation_run WHERE organization_id=$1 AND medicaid_claim_id=$2",
+      [ORG_A, f.claimId],
+    );
+    await expect(svc().validateClaim(ACTOR, f.claimId)).rejects.toMatchObject({
+      code: "MEDICAID_CLAIM_STRUCTURE_INVALID",
+      statusCode: 409,
+    });
+    const after = await admin.query(
+      "SELECT count(*)::int AS n FROM medicaid_validation_run WHERE organization_id=$1 AND medicaid_claim_id=$2",
+      [ORG_A, f.claimId],
+    );
+    expect(after.rows[0].n).toBe(before.rows[0].n);
     expect(await overrideCount(f.latestFail)).toBe(0);
   });
 

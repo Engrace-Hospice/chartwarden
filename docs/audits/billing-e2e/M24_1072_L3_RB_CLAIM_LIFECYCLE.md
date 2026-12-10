@@ -1,0 +1,101 @@
+# M24 #1072 L3 — Room & Board claim lifecycle
+
+**Date:** 2026-12-10
+**Branch:** `feat/m24-1072-rb-claim-lifecycle`
+**Main baseline:** `a1768f229f6b4512874ba94b415337f665653d72`
+**L1 checkpoint:** `f017777316d544cf1f505db9dce5fcbc40d1c15b`
+**L2 checkpoints:** `273a6e5e24231339970520d7adffd22fd80cc69f`, `0c0d4695f144bbbdbd348873970994425e9fe40c`
+**Disposition:** `BIL_1072_PARTIAL`. The local lifecycle safeguards and cumulative verification are complete for the implemented paths. A corrected TOB-817 line reconstruction workflow and an authoritative payer-specific adjustment completion contract remain engineering prerequisites; no external adjustment capability is claimed.
+
+## Lifecycle and ownership model
+
+`rb_day.status='billed'` and `rb_day.medicaid_claim_line_id` identify the current internal financial reservation. A claim line is retained historical evidence. Neither a line pointer nor the claim state alone proves submission, payer acceptance, payment, reversal, or recoupment.
+
+L1 remains authoritative for expected-day completeness across preview, assembly and validation. L2 remains authoritative for atomic abandonment of never-submitted drafts and safe day reclassification. Submitted claims are not eligible for L2 release.
+
+L3 corrects the adjustment preparation boundary:
+
+- TOB 817 preparation returns a typed refusal until an editable, safely reconstructed replacement-line workflow exists. The current editor cannot correct immutable assembled lines; creating an empty or copied 817 would misrepresent readiness.
+- TOB 818 may be prepared locally only for a claim in `PAID` with matching M25 consumer history and no recorded recoupment. The void remains a DRAFT linked by `replaces_claim_id`.
+- Preparing a void does not set the predecessor's `replaced_by_claim_id`, change its state, release or transfer R&B days, create payment evidence, or transmit a claim.
+- The original claim is locked `FOR UPDATE` during preparation. Under that lock, a prior successor link or existing child prevents a second successor. A transaction conflict rolls back the new row and history together.
+- `ACK_ACCEPTED` and `ACK_PARTIAL` are technical acknowledgment states. The M24 reducer no longer exposes replacement or void acceptance transitions without an authoritative contract.
+- M25 `claim_recouped` events are consumed through the published outbox contract. M24 stores an idempotent same-state history record with remittance advice and line references. The claim stays in its prior state and the claim detail exposes `financialReconciliationRequired`; void preparation remains held. M24 does not read M25-owned tables or infer that a recoupment resolves all financial liability.
+
+## State and ownership matrix
+
+| Claim evidence/state | Supported operation | Current R&B owner | Result and boundary |
+|---|---|---|---|
+| `DRAFT`, `FAILED_VALIDATION`, `READY`, no submission evidence | L2 abandon | Released only after full L2 footprint verification and current day reclassification | Original lines/history retained; no replacement is auto-created |
+| Queued, submitted, polling, timeout, uncertain | No release or adjustment completion | Original claim | Reconciliation required; no automatic retry/release is added here |
+| `ACK_REJECTED` or `ACK_PARTIAL` | No L2 release; no L3 completion | Original claim | Technical response is not proof that external financial responsibility is resolved |
+| `ACK_ACCEPTED` | No replacement/void completion | Original claim | 277CA-equivalent technical acceptance is not adjudication |
+| `PAID`, M25 payment history, no recoupment | Local TOB 818 draft preparation only | Original claim | Draft is pending; external and financial reconciliation remain required |
+| `PAID` with M25 recoupment history | No void preparation | Original claim | `financialReconciliationRequired=true`; no automatic state or ownership change |
+| Replacement draft | Not currently constructible | Original claim | TOB 817 is refused until corrected line reconstruction/editing and ownership-safe validation exist |
+| Authoritatively completed replacement or void | Unsupported | Original claim remains owner | No M24 completion event contract or qualified state-specific acceptance evidence is available |
+| `DENIED`, disputed, reversed, or out-of-order remittance | No automatic release or adjustment completion | Original claim | Requires payer/financial reconciliation; no inferred zero balance or reversal |
+
+## Transaction ordering and financial boundaries
+
+The void preparation path first locks the M24 predecessor, then rechecks current version, adjudication history, recoupment history, and existing successor lineage before inserting a child and its initial claim history in the same organization-scoped transaction. It does not touch M6 facts, arrangement rows, `rb_day`, or original lines because preparation does not transfer ownership. L1/L2 retain the established M5 patient/residence → M6 admission/LOC → M24 claim → arrangement → ordered day lock discipline for day assembly and draft release.
+
+The M25 recoupment event is a signal that financial reconciliation is required. It is not an instruction to mark M24 `VOIDED`, refund a payment, release a day, or post a financial adjustment. Duplicate event delivery uses an exact `(claim, remittance advice, remittance line)` history identity and produces no second record.
+
+## Operator workflow
+
+The claim detail identifies adjustment lineage on a successor and labels a TOB 818 as a local draft. It states that the original remains the R&B owner until supported payer and financial evidence exists. The Replace action is visibly disabled with an explanation. A PAID claim may open the step-up-protected local void preparation flow; recoupment evidence displays a reconciliation alert and disables that action. No UI action marks a claim accepted/paid, transmits an unqualified adjustment, or edits a day pointer.
+
+## #1072 acceptance traceability
+
+| Acceptance area | Implementation | Verification | Disposition |
+|---|---|---|---|
+| Expected eligible day completeness | L1 shared evaluator used by preview, assembly, validation | L1 live and unit evidence is recorded in `M24_1072_L1_RB_DAY_COMPLETENESS_20261209.md`; cumulative full run is required for this series | Implemented in L1 |
+| Never-submitted correction and safe release | L2 transaction-bound abandon and reclassification | L2 route, focused live scenario, rollback and concurrency evidence recorded in `M24_1072_L2_RB_DRAFT_ABANDONMENT.md`; cumulative full run is required | Implemented in L2 |
+| Submitted/rejected/replaced/voided claims retain owner absent proof | Submitted states remain outside L2; L3 does not mutate original state or R&B pointers on void preparation | Full assembly live suite (30 pass, 3 pre-existing skips), remittance live suite (48 pass), void-preparation concurrency case | Implemented fail-closed; no adjustment completion is supported |
+| Safe TOB 817 corrected representation | No draft editor/reconstruction service exists; service returns `MEDICAID_REPLACEMENT_CORRECTION_UNSUPPORTED` | Focused refusal regression; no insert/update assertion | Not implemented; engineering prerequisite |
+| Safe TOB 818 local preparation | Requires `PAID` plus M25 payment history, no recoupment, current version, and no prior successor | Focused service test and live concurrent successor test | Implemented as preparation only |
+| Authoritative adjustment completion and atomic day transfer | No qualified M24 adjustment completion event or payer contract is bound | State reducer has no adjustment acceptance edge; gateway remains unavailable | Not implemented; payer contract and engineering work required |
+| Recoupment and financial reconciliation | M24 records M25 recoupments idempotently and exposes a hold | M25→M24 live event test; claim detail/void gate test | Implemented as unresolved evidence; no financial posting |
+| Duplicate/overlapping/concurrent attempts and rollback | L1/L2 use conditional writes and transaction boundaries; L3 predecessor lock prevents child forks | L2 independent-connection assembly/submission/abandonment races and rollback assertions; L3 concurrent void preparation creates one successor | Verified for supported local operations |
+| External payer qualification and production operation | No production gateway or adjustment contract activated | No vendor traffic used | Not qualified or authorized |
+
+## Remaining L3 work and qualification limits
+
+The implementation still needs a corrected-claim line editor/rebuilder that preserves immutable source evidence and validates any R&B day-set change without taking duplicate ownership. It also needs a payer-specific adjustment contract and owner-published completion evidence that distinguishes technical acceptance from adjudication and resolves original payment, recoupment, and successor lineage. Only then can an atomic ownership transfer or release be designed and verified.
+
+No external claim, payer inquiry, financial posting, production migration, or vendor enrollment was performed. The synthetic M25 events used in tests are local application fixtures, not external qualification. Issue #1073, Oregon/EOCCO qualification, and payer-specific Medicaid adjustment rules remain separate.
+
+## Original #1072 acceptance traceability
+
+| Issue acceptance criterion | Implementation and evidence | Result |
+|---|---|---|
+| Pre-submission correction/abandonment and safe day release or transfer | L2 implements reasoned, versioned, transaction-bound abandonment and current-evidence day reclassification. The existing assembly service creates a separate corrected claim after release; the old claim and its financial snapshot remain historical. | Implemented and live-verified for never-submitted claims; no automatic successor is created. |
+| Submitted/rejected, replaced and voided claim behavior | L2 refuses release after any submission evidence. L3 keeps the original owner through technical acknowledgments and local TOB-818 preparation. TOB-817 is refused until a complete correction workflow exists; neither adjustment can complete without authoritative evidence. | Fail-closed protections implemented. Replacement preparation and completed adjustment lifecycle remain incomplete. |
+| Multiple/overlapping attempts, duplicate day ownership, concurrency and rollback | L1/L2 live assembly suite uses independent PostgreSQL connections for assembly, submission, abandonment, revalidation and competing abandonment; it checks one owner, stale-version refusal, repeated abandonment, sweep interaction and a forced mid-release rollback. L3 serializes competing void preparation on the original claim. | Verified for supported paths by the live PostgreSQL suites listed below. |
+| Explicit operator-visible reconciliation when release cannot be proven safe | Claim details expose adjustment lineage conflicts and `financialReconciliationRequired` for M25 recoupments. The UI distinguishes a local void draft and keeps Replace disabled with an explanation. | Implemented for persisted recoupment and adjustment-preparation boundaries. No force-release or manual acceptance action exists. |
+| Complete materialization of expected eligible `rb_day` rows before assembly | L1 shared evaluator feeds preview, assembly and validation; absent materialization is distinguished from ineligible or explicitly excluded dates. | Implemented in L1; cumulative assembly and focused evaluator coverage passed. |
+| Live PostgreSQL proof of ownership invariants and no loss/double billing | Complete M24 assembly, R&B sweep, M24 RLS, override integrity, M25 remittance and submission-render worker suites ran against the isolated disposable PostgreSQL container using the live-suite app role. | Verified for implemented behavior; no vendor traffic or external acceptance fixture was used. |
+
+## Cumulative L1–L3 verification
+
+The required repository-pinned toolchain was used: `uv 0.9.10` was installed into `/tmp/chartwarden-uv-0.9.10`; the repository pin and `uv.lock` were unchanged.
+
+| Command | Result |
+|---|---|
+| `bun run typecheck` | Pass: source build and all 9 test TypeScript shards plus the DOM test shard. |
+| `PATH=/tmp/chartwarden-uv-0.9.10:$PATH bun run arch:fitness` | Pass: all 55 gates. The first run found a stale M24 version in `docs/modules/README.md` and stale generated injection-coverage evidence; both were corrected, then the full gate stack passed. |
+| `bun run test:m24:claim-line-assembly:live` | Pass: 30 passed, 3 existing `requires qualified pricing` skips; no name filter. Runs the registered M24 claim route and real service composition with the NOBYPASSRLS app role. |
+| `bun run test:m24:rb-day-sweep:live` | Pass: 12/12. |
+| `bun run test:rls:live:m24` | Pass: 108/108 using the live app role. |
+| `bun run test:m24:remittance-feedback:live` | Pass: 48/48, including idempotent recoupment history, original-owner retention, concurrent void preparation and mismatched successor identity quarantine. |
+| `bun run test:m24:override-integrity:live` | Pass: 14/14. |
+| `bun run test:f144:render-requests:live` | Pass: 11/11; the unqualified Medicaid route refuses before adapter dispatch or acknowledgment rendering. |
+| `bunx vitest run apps/backend/__tests__/m24-rb-assembly-integrity.test.ts apps/backend/__tests__/m24-payer-readiness-write-service.test.ts packages/medicaid-adapters/__tests__/machines.test.ts apps/web/src/modules/24-billing-medicaid/claim-editor-surveyor-link.dom.test.tsx` | Pass: 72 tests across payer-readiness writes, assembly-integrity rules, claim machine and claim-editor DOM tests. |
+| `bunx vitest run apps/backend/__tests__/rb-day-lifecycle.test.ts` | Pass: 3/3. |
+| `bun run check:boot:platform` | Pass: backend booted with `DATABASE_PLATFORM_URL`; `/health` returned 200 and the outbox relay polled. |
+| `bun run openapi:check`; `bun run client:check` | Pass: OpenAPI current at 2169 routes; generated TypeScript client matches. |
+| `bun run arch:migration-numbering`; `bun run arch:migration-compat` | Pass: 841 migrations have unique claimed ordinals apart from frozen historical pairs; all 231 post-1288 migrations declare valid compatibility. No migration was added. |
+| Changed-file `bunx biome check` | Pass with no errors; 7 warnings and 4 informational suggestions remain in touched files. |
+
+All live PostgreSQL commands used the disposable `cw-m24-1072-l3-pg` container on port 55457 with the suite's `NOBYPASSRLS chartwarden_app` role. The tests were run sequentially against that database. `bilch1t`, `bilch2r1`, production databases, vendor credentials and external payer endpoints were not accessed. No environment variable or migration was added.

@@ -17,14 +17,25 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { AbacContext } from "@chartwarden/auth";
+import {
+  createInMemoryEffectivePermissionStore,
+  createPredicateRegistry,
+  registerAbacRegistry,
+  registerEffectivePermissionResolver,
+  resetAbacRegistry,
+  resetAuthorizationContract,
+  resetRbacEngine,
+} from "@chartwarden/auth";
 import { createDbClient } from "@chartwarden/db";
 import { createMdmEntityProvider } from "@chartwarden/mdm";
 import { NARRATIVE_VOCAB_RELEASES } from "@chartwarden/narrative-vocab";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { sql } from "drizzle-orm";
+import type { FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildFoundationSiteReader } from "../src/bootstrap/foundation-site-reader";
+import { buildServer } from "../src/bootstrap/index";
 import { buildProviderEntityCcnResolver } from "../src/bootstrap/provider-entity-resolver";
 import { buildPatientAddressReader } from "../src/modules/05-patient/address-reader";
 import { buildPatientCoverageReader } from "../src/modules/05-patient/coverage-reader";
@@ -53,6 +64,7 @@ import {
   buildDrizzleRbDaySweepStore,
 } from "../src/modules/24-billing-medicaid/jobs/rb-day-sweep";
 import { runMedicaidRevalidate } from "../src/modules/24-billing-medicaid/jobs/revalidate-jobs";
+import { M24_PERMISSION_KEY_LIST } from "../src/modules/24-billing-medicaid/permission-keys";
 import { resolveSignedChcClinicalQuantity } from "../src/modules/24-billing-medicaid/pricing/chc-clinical-quantity";
 import { createChcPricingPreparationService } from "../src/modules/24-billing-medicaid/pricing/chc-pricing-preparation";
 import {
@@ -60,6 +72,8 @@ import {
   pricingSnapshotFingerprint,
   readMedicaidHospiceBillingEvidence,
 } from "../src/modules/24-billing-medicaid/pricing/rhc-pricing-snapshot";
+import { registerClaimsRoutes } from "../src/modules/24-billing-medicaid/routes/claims.routes";
+import { buildDrizzleM24ReadService } from "../src/modules/24-billing-medicaid/routes/read-service-drizzle";
 import type { WriteOutboxPort } from "../src/modules/24-billing-medicaid/routes/write-service";
 import {
   type AdmissionCadenceReaderPort,
@@ -277,6 +291,9 @@ describe.skipIf(!DB_URL)(
   () => {
     let admin: Client;
     let handle: ReturnType<typeof createDbClient>;
+    let primaryAbandonHandle: ReturnType<typeof createDbClient> | undefined;
+    let secondHandle: ReturnType<typeof createDbClient> | undefined;
+    let revalidationHandle: ReturnType<typeof createDbClient> | undefined;
     let peId: string;
 
     async function resetSchema() {
@@ -429,6 +446,9 @@ describe.skipIf(!DB_URL)(
 
     afterAll(async () => {
       await handle?.close();
+      await primaryAbandonHandle?.close();
+      await secondHandle?.close();
+      await revalidationHandle?.close();
       if (admin) await admin.end();
     });
 
@@ -4940,7 +4960,9 @@ describe.skipIf(!DB_URL)(
         },
         coverages: buildPatientCoverageReader(handle.db),
       });
-      expect(await postReleaseSweep.sweepPendingDays(ORG, "2026-05-31")).toBe(0);
+      // This tenant-wide sweep may materialize other synthetic patients seeded by earlier tests in
+      // this suite. The invariant here is that the released claim's exact rows remain unchanged.
+      await postReleaseSweep.sweepPendingDays(ORG, "2026-05-31");
       const ownershipAfterReleasedDaySweep = await admin.query(
         `SELECT id, status, medicaid_claim_line_id, version FROM rb_day
           WHERE organization_id=$1 AND patient_id=$2 AND service_date BETWEEN '2026-05-01' AND '2026-05-31'
@@ -5299,54 +5321,307 @@ describe.skipIf(!DB_URL)(
         [ORG, correctedClaim.id],
       );
       const readyVersion = correctedClaim.version + 1;
-      const waitForAppLockWaiters = async (minimum: number): Promise<void> => {
+      const firstAppName = "m24-l3-rb-abandon-primary";
+      const secondAppName = "m24-l3-rb-abandon-secondary";
+      const revalidationAppName = "m24-l3-rb-revalidation";
+      const waitForNamedLockWaiters = async (minimum: number): Promise<void> => {
         const deadline = Date.now() + 10_000;
         while (Date.now() < deadline) {
           const waiting = await admin.query(
-            `SELECT count(*)::int AS n FROM pg_stat_activity
-              WHERE usename='chartwarden_app' AND wait_event_type='Lock'`,
+            `SELECT count(*)::int AS n
+               FROM pg_stat_activity
+              WHERE application_name = ANY($1::text[]) AND wait_event_type='Lock'`,
+            [[firstAppName, secondAppName, revalidationAppName]],
           );
           if (waiting.rows[0].n >= minimum) return;
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
+        const activeAppQueries = await admin.query(
+          `SELECT pid, state, wait_event_type, wait_event, pg_blocking_pids(pid) AS blocking_pids,
+                  left(query, 140) AS query
+             FROM pg_stat_activity WHERE application_name = ANY($1::text[])
+             ORDER BY pid`,
+          [[firstAppName, secondAppName, revalidationAppName]],
+        );
         throw new Error(
-          `Timed out waiting for ${minimum} independent chartwarden_app lock waiters`,
+          `Timed out waiting for ${minimum} independent application lock waiters; sessions: ${JSON.stringify(activeAppQueries.rows)}; pools: ${JSON.stringify({ primary: primaryAbandonHandle ? { total: primaryAbandonHandle.pool.totalCount, idle: primaryAbandonHandle.pool.idleCount, waiting: primaryAbandonHandle.pool.waitingCount } : null, secondary: secondHandle ? { total: secondHandle.pool.totalCount, idle: secondHandle.pool.idleCount, waiting: secondHandle.pool.waitingCount } : null })}`,
         );
       };
-      await admin.query("BEGIN");
-      await admin.query("SELECT id FROM patient WHERE organization_id=$1 AND id=$2 FOR UPDATE", [
-        ORG,
-        RB_PATIENT,
-      ]);
-      const abandonPromise = svc.abandonClaim(actor, correctedClaim.id, {
-        expectedVersion: readyVersion,
-        reason: "Correct the draft after the approved synthetic billing review completed.",
+      let resumePrimaryAbandon!: () => void;
+      let signalPrimaryAtResidence!: () => void;
+      const primaryResidenceGate = new Promise<void>((resolve) => {
+        resumePrimaryAbandon = resolve;
       });
+      const primaryAtResidence = new Promise<void>((resolve) => {
+        signalPrimaryAtResidence = resolve;
+      });
+      primaryAbandonHandle = createDbClient({
+        connectionString: appRoleUrl(DB_URL as string),
+        pool: { application_name: firstAppName },
+      });
+      const primaryAddressReader = buildPatientAddressReader(primaryAbandonHandle.db);
+      const primaryService = buildDrizzleM24WriteServiceWithCadence(
+        createAdmissionLocPeriodsReader(primaryAbandonHandle.db),
+        primaryAbandonHandle.db,
+        NOOP_OUTBOX,
+        OPEN_CIPHER,
+        coverage,
+        ccnReader,
+        rbLocPeriodReader,
+        noEncounters(),
+        undefined,
+        {
+          async residenceAt(organizationId, patientId, asOfDate) {
+            return primaryAddressReader.residenceAt(organizationId, patientId, asOfDate);
+          },
+          async residencesBetweenInTransaction(transaction, organizationId, patientId, from, to) {
+            const read = primaryAddressReader.residencesBetweenInTransaction;
+            if (!read) throw new Error("transaction-bound M5 residence reader unavailable");
+            const rows = await read(transaction, organizationId, patientId, from, to);
+            signalPrimaryAtResidence();
+            await primaryResidenceGate;
+            return rows.flatMap((row) =>
+              row.addressId ? [{ ...row, addressId: row.addressId }] : [],
+            );
+          },
+        },
+      );
+      secondHandle = createDbClient({
+        connectionString: appRoleUrl(DB_URL as string),
+        pool: { application_name: secondAppName },
+      });
+      const revalidationClient = createDbClient({
+        connectionString: appRoleUrl(DB_URL as string),
+        pool: { application_name: revalidationAppName },
+      });
+      revalidationHandle = revalidationClient;
+      const secondAddressReader = buildPatientAddressReader(secondHandle.db);
+      const competingAbandonService = buildDrizzleM24WriteServiceWithCadence(
+        m6Reader,
+        secondHandle.db,
+        NOOP_OUTBOX,
+        OPEN_CIPHER,
+        coverage,
+        ccnReader,
+        rbLocPeriodReader,
+        noEncounters(),
+        undefined,
+        {
+          async residenceAt(organizationId, patientId, asOfDate) {
+            return secondAddressReader.residenceAt(organizationId, patientId, asOfDate);
+          },
+          async residencesBetweenInTransaction(transaction, organizationId, patientId, from, to) {
+            const read = secondAddressReader.residencesBetweenInTransaction;
+            if (!read) throw new Error("transaction-bound M5 residence reader unavailable");
+            const rows = await read(transaction, organizationId, patientId, from, to);
+            return rows.flatMap((row) =>
+              row.addressId ? [{ ...row, addressId: row.addressId }] : [],
+            );
+          },
+        },
+      );
+      const priorValidationRuns = await admin.query(
+        "SELECT count(*)::int AS n FROM medicaid_validation_run WHERE organization_id=$1 AND medicaid_claim_id=$2",
+        [ORG, correctedClaim.id],
+      );
+      let lifecycleApp: ReturnType<typeof buildServer> | null = null;
+      let abandonRoutePromise: PromiseLike<{ statusCode: number; json(): unknown }> | null = null;
+      let abandonRouteResult: { statusCode: number; body: Record<string, unknown> } | null = null;
+      let concurrentAbandonPromise: ReturnType<typeof svc.abandonClaim> | null = null;
       let assemblyPromise: ReturnType<typeof svc.assembleClaim> | null = null;
-      let submitPromise: ReturnType<typeof svc.submitClaim> | null = null;
-      // Attach rejection handlers as soon as each independent request starts. Assembly can correctly
-      // refuse synchronously on the still-owned days while abandonment is waiting on the M5 lock.
-      void abandonPromise.catch(() => undefined);
+      let submitPromise: ReturnType<typeof primaryService.submitClaim> | null = null;
+      let revalidationPromise: Promise<void> | null = null;
+      let revalidationOutboxEvents = 0;
       try {
-        await waitForAppLockWaiters(1);
-        submitPromise = svc.submitClaim(actor, correctedClaim.id, {
+        resetAuthorizationContract();
+        resetRbacEngine();
+        resetAbacRegistry();
+        registerEffectivePermissionResolver(
+          createInMemoryEffectivePermissionStore([
+            {
+              orgId: ORG,
+              userId: USER,
+              grants: [
+                {
+                  roleKey: "billing_manager",
+                  enabled: true,
+                  expiresAt: null,
+                  permissionKeys: [...M24_PERMISSION_KEY_LIST],
+                },
+              ],
+            },
+          ]).store,
+        );
+        const predicates = createPredicateRegistry();
+        for (const [name, predicate] of Object.entries(
+          buildM24AbacPredicates({
+            resolver: buildDrizzleM24AbacResolver(primaryAbandonHandle.db),
+          }),
+        )) {
+          predicates.register(name, predicate);
+        }
+        predicates.register("step_up_recent", async () => true);
+        registerAbacRegistry(predicates);
+        lifecycleApp = buildServer({
+          authenticate(request: FastifyRequest) {
+            request.context.userId = USER;
+            request.context.organizationId = ORG;
+            request.context.roles = ["billing_manager"];
+            request.context.providerEntityIds = [peId];
+            request.context.attributes.stepUpRecent = true;
+          },
+          security: { rateLimitEnabled: false },
+        });
+        registerClaimsRoutes(lifecycleApp, {
+          readService: buildDrizzleM24ReadService(primaryAbandonHandle.db),
+          writeService: primaryService,
+        });
+        abandonRoutePromise = lifecycleApp.inject({
+          method: "POST",
+          url: `/api/v1/medicaid-claims/${correctedClaim.id}/abandon`,
+          headers: {
+            "idempotency-key": `live-rb-abandon-${randomUUID()}`,
+            "if-match": String(readyVersion),
+          },
+          payload: {
+            reason: "Correct the draft after the approved synthetic billing review completed.",
+          },
+        });
+        void Promise.resolve(abandonRoutePromise).catch(() => undefined);
+        await Promise.race([
+          primaryAtResidence,
+          new Promise<void>((_, reject) =>
+            setTimeout(() => reject(new Error("primary abandonment did not reach M5")), 10_000),
+          ),
+        ]);
+        const primaryTransaction = await admin.query(
+          `SELECT pid, state FROM pg_stat_activity WHERE application_name=$1`,
+          [firstAppName],
+        );
+        expect(primaryTransaction.rows).toHaveLength(1);
+        expect(primaryTransaction.rows[0].state).toBe("idle in transaction");
+        concurrentAbandonPromise = competingAbandonService.abandonClaim(actor, correctedClaim.id, {
+          expectedVersion: readyVersion,
+          reason:
+            "Repeat the same authorized correction request concurrently from another connection.",
+        });
+        void concurrentAbandonPromise.catch(() => undefined);
+        await waitForNamedLockWaiters(1);
+        const secondaryBlockers = await admin.query(
+          `SELECT pg_blocking_pids(pid) AS blockers
+             FROM pg_stat_activity WHERE application_name=$1`,
+          [secondAppName],
+        );
+        expect(secondaryBlockers.rows).toHaveLength(1);
+        expect(secondaryBlockers.rows[0].blockers).toContain(primaryTransaction.rows[0].pid);
+        const competingOutcomeBeforeRelease = await Promise.race([
+          concurrentAbandonPromise.then(
+            () => "fulfilled",
+            (error: unknown) =>
+              `rejected:${
+                typeof error === "object" && error !== null && "code" in error
+                  ? String(error.code)
+                  : "unknown"
+              }`,
+          ),
+          new Promise<string>((resolve) => setTimeout(() => resolve("pending"), 100)),
+        ]);
+        expect(competingOutcomeBeforeRelease).toBe("pending");
+        submitPromise = primaryService.submitClaim(actor, correctedClaim.id, {
           expectedVersion: readyVersion,
         });
         void submitPromise.catch(() => undefined);
-        await waitForAppLockWaiters(2);
+        revalidationPromise = withOrgContext(
+          revalidationClient.db,
+          { organizationId: ORG, userId: USER },
+          (tx) =>
+            runMedicaidRevalidate(
+              tx,
+              {
+                connection: {} as never,
+                db: revalidationClient.db,
+                outbox: {
+                  async publish() {
+                    revalidationOutboxEvents += 1;
+                  },
+                },
+              },
+              {
+                organizationId: ORG,
+                eventId: randomUUID(),
+                eventName: "m5.patient.updated",
+                patientId: RB_PATIENT,
+              },
+            ),
+        );
+        void revalidationPromise.catch(() => undefined);
+        await waitForNamedLockWaiters(3);
+        const namedLockWaiters = await admin.query(
+          `SELECT application_name, count(*)::int AS n
+             FROM pg_stat_activity
+            WHERE application_name = ANY($1::text[]) AND wait_event_type='Lock'
+            GROUP BY application_name`,
+          [[firstAppName, secondAppName, revalidationAppName]],
+        );
+        const lockWaitCount = (applicationName: string): number =>
+          namedLockWaiters.rows.find((row) => row.application_name === applicationName)?.n ?? 0;
+        expect(lockWaitCount(firstAppName)).toBeGreaterThanOrEqual(1);
+        expect(lockWaitCount(secondAppName)).toBeGreaterThanOrEqual(1);
+        expect(lockWaitCount(revalidationAppName)).toBeGreaterThanOrEqual(1);
         assemblyPromise = svc.assembleClaim(actor, request);
         void assemblyPromise.catch(() => undefined);
-        await admin.query("COMMIT");
-      } catch (error) {
-        await admin.query("ROLLBACK");
-        throw error;
+        const assemblyBeforeRelease = await Promise.race([
+          assemblyPromise.then(
+            () => "fulfilled",
+            () => "rejected",
+          ),
+          new Promise<string>((resolve) => setTimeout(() => resolve("pending"), 10_000)),
+        ]);
+        expect(assemblyBeforeRelease).toBe("rejected");
+      } finally {
+        resumePrimaryAbandon();
+        await lifecycleApp?.close();
+        resetAuthorizationContract();
+        resetRbacEngine();
+        resetAbacRegistry();
       }
-      const [abandonRace, submitRace, assemblyRace] = await Promise.allSettled([
-        abandonPromise,
-        submitPromise!,
-        assemblyPromise!,
-      ]);
+      const [abandonRace, concurrentAbandonRace, submitRace, assemblyRace] =
+        await Promise.allSettled([
+          abandonRoutePromise!,
+          concurrentAbandonPromise!,
+          submitPromise!,
+          assemblyPromise!,
+        ]);
+      if (abandonRace.status === "fulfilled") {
+        abandonRouteResult = {
+          statusCode: abandonRace.value.statusCode,
+          body: abandonRace.value.json() as Record<string, unknown>,
+        };
+      }
+      expect(abandonRouteResult).not.toBeNull();
+      expect(abandonRouteResult?.statusCode).toBe(200);
+      expect(abandonRouteResult?.body).toMatchObject({
+        state: "ABANDONED",
+        roomAndBoardRelease: { releasedDayCount: 30 },
+      });
+      await revalidationPromise!;
+      expect(revalidationOutboxEvents).toBe(0);
+      const validationRunsAfterBackgroundRevalidation = await admin.query(
+        "SELECT count(*)::int AS n FROM medicaid_validation_run WHERE organization_id=$1 AND medicaid_claim_id=$2",
+        [ORG, correctedClaim.id],
+      );
+      expect(validationRunsAfterBackgroundRevalidation.rows[0].n).toBe(
+        priorValidationRuns.rows[0].n,
+      );
       expect(abandonRace.status).toBe("fulfilled");
+      expect(concurrentAbandonRace.status).toBe("rejected");
+      if (concurrentAbandonRace.status !== "rejected") {
+        throw new Error("The second concurrent abandonment unexpectedly succeeded");
+      }
+      expect(concurrentAbandonRace.reason).toMatchObject({
+        code: "STALE_VERSION",
+        statusCode: 409,
+      });
       expect(submitRace.status).toBe("rejected");
       if (submitRace.status === "fulfilled") {
         throw new Error("Submission unexpectedly succeeded during the abandonment race");
@@ -5362,6 +5637,14 @@ describe.skipIf(!DB_URL)(
         [ORG, correctedClaim.id],
       );
       expect(abandonedCorrectedClaim.rows[0].state).toBe("ABANDONED");
+      const readableAbandonedClaim = await buildDrizzleM24ReadService(handle.db).getClaim(
+        actor,
+        correctedClaim.id,
+      );
+      expect(readableAbandonedClaim).toMatchObject({
+        id: correctedClaim.id,
+        state: "ABANDONED",
+      });
       const overrideEvidenceAfterRelease = await admin.query(
         `SELECT day.status, day.exclusion_reason, day.medicaid_claim_line_id,
                 line.medicaid_claim_id AS current_claim_id
@@ -5442,6 +5725,51 @@ describe.skipIf(!DB_URL)(
       expect(correctedOwnershipAfterRepeat.rows[0].current_owner_count).toBe(
         assemblyRace.status === "fulfilled" ? 30 : 0,
       );
+    });
+
+    it("preserves legacy non-R&B abandonment without claiming Room & Board release", async () => {
+      const svc = buildDrizzleM24WriteService(handle.db, NOOP_OUTBOX);
+      const actor = { organizationId: ORG, userId: USER, roles: [] };
+      const claimId = randomUUID();
+      const controlNumber = `CN-NORB-${claimId.slice(0, 8)}`;
+      await admin.query(
+        `INSERT INTO medicaid_claim
+           (id, organization_id, provider_entity_id, patient_id, patient_payer_id, admission_id,
+            service_state, kind, tob, service_from, service_to, state_plan_code_id,
+            state_plan_code_snapshot, medicaid_claim_control_number, state, version,
+            created_by_membership_id, updated_by_membership_id)
+         VALUES ($1,$2,$3,$4,$5,$6,'OR','hospice_only','811','2026-01-01','2026-01-31',$7,
+            'SYNTHETIC-PLAN',$8,'FAILED_VALIDATION',1,$9,$9)`,
+        [
+          claimId,
+          ORG,
+          peId,
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          controlNumber,
+          USER,
+        ],
+      );
+      const result = await svc.abandonClaim(actor, claimId, {
+        expectedVersion: 1,
+        reason: "Archive an ordinary hospice draft under the existing non-R&B workflow.",
+      });
+      expect(result).toMatchObject({ state: "ABANDONED" });
+      expect(result).not.toHaveProperty("roomAndBoardRelease");
+      const history = await admin.query(
+        `SELECT from_state, to_state, reason FROM medicaid_claim_state_history
+          WHERE organization_id=$1 AND medicaid_claim_id=$2`,
+        [ORG, claimId],
+      );
+      expect(history.rows).toEqual([
+        expect.objectContaining({
+          from_state: "FAILED_VALIDATION",
+          to_state: "ABANDONED",
+          reason: "abandon_pre_submission",
+        }),
+      ]);
     });
 
     it("fails closed for an R&B-only claim with secondary Medicaid", async () => {

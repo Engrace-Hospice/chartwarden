@@ -206489,6 +206489,159 @@
                               }
                             ]
                           },
+                          "replacesClaimId": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "replacedByClaimId": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "adjustmentSuccessor": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "tob",
+                                  "state"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "tob": {
+                                    "anyOf": [
+                                      {
+                                        "const": "811",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "812",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "813",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "814",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "817",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "818",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "state": {
+                                    "anyOf": [
+                                      {
+                                        "const": "DRAFT",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "VALIDATING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "FAILED_VALIDATION",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "READY",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "AWAITING_MEDICARE_PRIMARY",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "FAILED_MEDICARE_PRIMARY",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "SUBMITTED",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "POLLING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "ACK_PENDING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "ACK_TIMEOUT",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "ACK_ACCEPTED",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "ACK_REJECTED",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "ACK_PARTIAL",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "PAID",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DENIED",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "REPLACED",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "VOIDED",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "ABANDONED",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "adjustmentLineageConflict": {
+                            "type": "boolean"
+                          },
+                          "financialReconciliationRequired": {
+                            "type": "boolean"
+                          },
                           "medicaidClaimControlNumber": {
                             "type": "string"
                           },
@@ -206975,6 +207128,159 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
                     },
                     "medicaidClaimControlNumber": {
                       "type": "string"
@@ -207630,6 +207936,159 @@
                         }
                       ]
                     },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
+                    },
                     "medicaidClaimControlNumber": {
                       "type": "string"
                     },
@@ -208112,6 +208571,159 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
                     },
                     "medicaidClaimControlNumber": {
                       "type": "string"
@@ -208609,6 +209221,159 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
                     },
                     "medicaidClaimControlNumber": {
                       "type": "string"
@@ -209419,6 +210184,159 @@
                         }
                       ]
                     },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
+                    },
                     "medicaidClaimControlNumber": {
                       "type": "string"
                     },
@@ -209703,6 +210621,7 @@
                 "properties": {
                   "reason": {
                     "minLength": 40,
+                    "maxLength": 500,
                     "type": "string"
                   }
                 }
@@ -210098,6 +211017,159 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
                     },
                     "medicaidClaimControlNumber": {
                       "type": "string"
@@ -210915,6 +211987,159 @@
                         }
                       ]
                     },
+                    "replacesClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "replacedByClaimId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "tob",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "tob": {
+                              "anyOf": [
+                                {
+                                  "const": "811",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "812",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "813",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "814",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "817",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "818",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "DRAFT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VALIDATING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_VALIDATION",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "READY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "AWAITING_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "FAILED_MEDICARE_PRIMARY",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "SUBMITTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "POLLING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PENDING",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_TIMEOUT",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_ACCEPTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_REJECTED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ACK_PARTIAL",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "PAID",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "DENIED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "REPLACED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "VOIDED",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "ABANDONED",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adjustmentLineageConflict": {
+                      "type": "boolean"
+                    },
+                    "financialReconciliationRequired": {
+                      "type": "boolean"
+                    },
                     "medicaidClaimControlNumber": {
                       "type": "string"
                     },
@@ -211199,6 +212424,7 @@
                 "properties": {
                   "reason": {
                     "minLength": 40,
+                    "maxLength": 500,
                     "type": "string"
                   }
                 }

@@ -70,6 +70,7 @@ export function buildDrizzleM24ReadService(
   isGatewayBound: (state: string) => boolean = () => true,
 ): M24ReadService {
   const C = schema.medicaidClaim;
+  const SH = schema.medicaidClaimStateHistory;
   const CL = schema.medicaidClaimLine;
   const SUB = schema.medicaidSubmission;
   const ACK = schema.medicaidAcknowledgment;
@@ -98,6 +99,8 @@ export function buildDrizzleM24ReadService(
     programResolutionSnapshot: r.programResolutionSnapshot ?? null,
     medicareClaimId: r.medicareClaimId ?? null,
     rbArrangementId: r.rbArrangementId ?? null,
+    replacesClaimId: r.replacesClaimId ?? null,
+    replacedByClaimId: r.replacedByClaimId ?? null,
     medicaidClaimControlNumber: r.medicaidClaimControlNumber,
     state: r.state,
     version: r.version,
@@ -229,7 +232,60 @@ export function buildDrizzleM24ReadService(
     async getClaim(actor, claimId) {
       return withOrgContext(db, actor, async (tx) => {
         const rows = await tx.select().from(C).where(eq(C.id, claimId)).limit(1);
-        return rows[0] ? toClaim(rows[0]) : null;
+        if (!rows[0]) return null;
+        const recoupments = await tx
+          .select({ id: SH.id })
+          .from(SH)
+          .where(
+            and(
+              eq(SH.organizationId, actor.organizationId),
+              eq(SH.medicaidClaimId, claimId),
+              sql`${SH.reason} LIKE 'remittance_recouped:%'`,
+            ),
+          )
+          .limit(1);
+        const successors = await tx
+          .select({
+            id: C.id,
+            tob: C.tob,
+            state: C.state,
+            providerEntityId: C.providerEntityId,
+            patientId: C.patientId,
+            patientPayerId: C.patientPayerId,
+            admissionId: C.admissionId,
+            serviceState: C.serviceState,
+            canonicalPayerId: C.canonicalPayerId,
+            medicaidProgramKind: C.medicaidProgramKind,
+            mcoId: C.mcoId,
+            rbArrangementId: C.rbArrangementId,
+          })
+          .from(C)
+          .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, claimId)))
+          .orderBy(C.createdAt, C.id)
+          .limit(2);
+        const successor = successors[0];
+        const successorIdentityMatches =
+          successor !== undefined &&
+          successor.providerEntityId === rows[0].providerEntityId &&
+          successor.patientId === rows[0].patientId &&
+          successor.patientPayerId === rows[0].patientPayerId &&
+          successor.admissionId === rows[0].admissionId &&
+          successor.serviceState === rows[0].serviceState &&
+          successor.canonicalPayerId === rows[0].canonicalPayerId &&
+          successor.medicaidProgramKind === rows[0].medicaidProgramKind &&
+          successor.mcoId === rows[0].mcoId &&
+          successor.rbArrangementId === rows[0].rbArrangementId;
+        const successorConflict =
+          successors.length > 1 || (successors.length === 1 && !successorIdentityMatches);
+        return {
+          ...toClaim(rows[0]),
+          adjustmentSuccessor:
+            successors.length === 1 && successorIdentityMatches
+              ? { id: successor!.id, tob: successor!.tob, state: successor!.state }
+              : null,
+          adjustmentLineageConflict: successorConflict,
+          financialReconciliationRequired: recoupments.length > 0,
+        };
       });
     },
 

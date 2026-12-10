@@ -515,15 +515,15 @@ export const SubmitClaimBody = Type.Object(
   { additionalProperties: false },
 );
 
-/** POST …/:id/replace — builds the TOB-817 replacement draft. Reason ≥40 chars (server CHECK-enforced). */
+/** POST …/:id/replace — replacement preparation is currently fail-closed; reason is bounded for audit safety. */
 export const ReplaceClaimBody = Type.Object(
-  { reason: Type.String({ minLength: 40 }) },
+  { reason: Type.String({ minLength: 40, maxLength: 500 }) },
   { additionalProperties: false },
 );
 
-/** POST …/:id/void — builds the TOB-818 void draft. Reason ≥40 chars (server CHECK-enforced). */
+/** POST …/:id/void — prepares a local TOB-818 draft. Reason is bounded for audit safety. */
 export const VoidClaimBody = Type.Object(
-  { reason: Type.String({ minLength: 40 }) },
+  { reason: Type.String({ minLength: 40, maxLength: 500 }) },
   { additionalProperties: false },
 );
 
@@ -857,6 +857,13 @@ export const ClaimDto = Type.Object({
   programResolutionSnapshot: Type.Union([Type.Unknown(), Type.Null()]),
   medicareClaimId: Type.Union([uuid(), Type.Null()]),
   rbArrangementId: Type.Union([uuid(), Type.Null()]),
+  replacesClaimId: Type.Optional(Type.Union([uuid(), Type.Null()])),
+  replacedByClaimId: Type.Optional(Type.Union([uuid(), Type.Null()])),
+  adjustmentSuccessor: Type.Optional(
+    Type.Union([Type.Object({ id: uuid(), tob: lit(TOB), state: lit(CLAIM_STATE) }), Type.Null()]),
+  ),
+  adjustmentLineageConflict: Type.Optional(Type.Boolean()),
+  financialReconciliationRequired: Type.Optional(Type.Boolean()),
   medicaidClaimControlNumber: Type.String(),
   state: lit(CLAIM_STATE),
   version: Type.Integer(),

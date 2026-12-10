@@ -11,7 +11,7 @@ import {
   useClaimsBilling,
 } from "@chartwarden/ui";
 import type { JSX } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 // apps/web/src/modules/24-billing-medicaid — M24, the MEDICAID CLAIM EDITOR (R2, §5.1 #3, #7, #10). The
 // single-claim surface: the claim_line projection (rev/Q code, LOC, units, rate — with the R&B lines called
@@ -70,6 +70,11 @@ interface ClaimDetail {
   mcoId: string | null;
   medicareClaimId: string | null;
   rbArrangementId: string | null;
+  replacesClaimId?: string | null;
+  replacedByClaimId?: string | null;
+  adjustmentSuccessor?: { id: string; tob: string; state: string } | null;
+  adjustmentLineageConflict?: boolean;
+  financialReconciliationRequired?: boolean;
   medicaidClaimControlNumber: string;
   state: string;
   version: number;
@@ -125,8 +130,8 @@ const REASON_MIN = 40;
 /** §2.2: submission is only offered from READY (the validated, eligibility-fresh state). */
 const SUBMITTABLE = new Set(["READY"]);
 const NO_GATEWAY_CODE = "MEDICAID_STATE_NO_ELECTRONIC_GATEWAY";
-/** §2.3: a replacement/void is only meaningful once the payer has adjudicated the claim. */
-const REPLACEABLE = new Set(["ACK_ACCEPTED", "PAID", "DENIED"]);
+/** Technical acknowledgments do not establish payer adjudication. */
+const VOIDABLE = new Set(["PAID"]);
 
 export function MedicaidClaimEditor(): JSX.Element {
   const client = useApiClient();
@@ -141,6 +146,11 @@ export function MedicaidClaimEditor(): JSX.Element {
   const [ceremony, setCeremony] = useState<Ceremony>(null);
   const [reason, setReason] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [preparedAdjustment, setPreparedAdjustment] = useState<{
+    readonly sourceClaimId: string;
+    readonly adjustmentId: string;
+  } | null>(null);
+  const writeInFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   // ADR-0110 — submit / replace are new claims-billing work (void stays open): paused without the add-on. Submitting
   // a void claim (TOB 818) is not paused: the server lets it through.
@@ -187,10 +197,12 @@ export function MedicaidClaimEditor(): JSX.Element {
   const runWrite = useCallback(
     async (mode: Exclude<Ceremony, null>) => {
       if (!claim) return;
+      if (writeInFlight.current) return;
       if (mode !== "submit" && reason.trim().length < REASON_MIN) {
         setActionError(`Provide a reason of at least ${REASON_MIN} characters.`);
         return;
       }
+      writeInFlight.current = true;
       setBusy(true);
       setActionError(null);
       const init = {
@@ -203,20 +215,39 @@ export function MedicaidClaimEditor(): JSX.Element {
           : mode === "replace"
             ? "/api/v1/medicaid-claims/{id}/replace"
             : "/api/v1/medicaid-claims/{id}/void";
-      const { error: err, response } = (await client.POST(path as never, init as never)) as {
+      let result: {
+        data?: unknown;
         error?: unknown;
         response?: Response;
       };
+      try {
+        result = (await client.POST(path as never, init as never)) as typeof result;
+      } catch {
+        writeInFlight.current = false;
+        setBusy(false);
+        setActionError(
+          "The request outcome is unknown. Reload the claim and review its history before retrying.",
+        );
+        return;
+      }
+      writeInFlight.current = false;
       setBusy(false);
+      const { data, error: err, response } = result;
       if (err) {
         const env = (err as { error?: { code?: string; message?: string } }).error;
         // Preserve the server's stable state/program readiness reason without guessing a manual route.
         setActionError(
           env?.code === NO_GATEWAY_CODE && env.message
             ? env.message
-            : writeErrorMessage(response?.status, env?.code),
+            : writeErrorMessage(response?.status, env?.code, mode),
         );
         return;
+      }
+      if (mode !== "submit" && data && typeof data === "object" && "id" in data) {
+        const nextId = (data as { id?: unknown }).id;
+        if (typeof nextId === "string") {
+          setPreparedAdjustment({ sourceClaimId: claim.id, adjustmentId: nextId });
+        }
       }
       closeCeremony();
       void load();
@@ -232,7 +263,15 @@ export function MedicaidClaimEditor(): JSX.Element {
     SUBMITTABLE.has(claim.state) &&
     claim.routeReadiness.submissionAvailable &&
     !claim.electronicSubmissionRefusal;
-  const canReplaceVoid = REPLACEABLE.has(claim.state);
+  const canVoid =
+    VOIDABLE.has(claim.state) &&
+    !claim.financialReconciliationRequired &&
+    !claim.replacedByClaimId &&
+    !claim.adjustmentSuccessor &&
+    !claim.adjustmentLineageConflict &&
+    !claim.replacesClaimId &&
+    claim.tob !== "817" &&
+    claim.tob !== "818";
   const submitPaused = claimsBilling.blocked && claim.tob !== "818";
   const totalCharges = lines.reduce((acc, l) => acc + l.chargesCents, 0);
   const rbLines = lines.filter((l) => l.isRb);
@@ -266,21 +305,20 @@ export function MedicaidClaimEditor(): JSX.Element {
               </button>
               <button
                 type="button"
-                disabled={!canReplaceVoid || claimsBilling.blocked}
+                disabled
+                title="A corrected claim cannot be prepared until a safe editable replacement-line workflow is available."
                 onClick={() => setCeremony("replace")}
-                style={
-                  canReplaceVoid && !claimsBilling.blocked ? ghostButtonStyle : disabledButtonStyle
-                }
+                style={disabledButtonStyle}
               >
                 Replace
               </button>
               <button
                 type="button"
-                disabled={!canReplaceVoid}
+                disabled={!canVoid}
                 onClick={() => setCeremony("void")}
-                style={canReplaceVoid ? ghostButtonStyle : disabledButtonStyle}
+                style={canVoid ? ghostButtonStyle : disabledButtonStyle}
               >
-                Void
+                Prepare void
               </button>
             </div>
           }
@@ -433,6 +471,90 @@ export function MedicaidClaimEditor(): JSX.Element {
           <Field label="Version" value={String(claim.version)} />
         </SummaryGrid>
 
+        <p style={mutedStyle}>
+          Replacement drafting is unavailable until a safe corrected-line workflow is available. A
+          technical acknowledgment does not enable a void; only a claim with recorded M25 remittance
+          evidence can prepare a local void draft.
+        </p>
+
+        {claim.financialReconciliationRequired ? (
+          <p role="alert" style={alertStyle}>
+            M25 recorded a recoupment for this claim. Financial status remains unresolved; no void,
+            replacement or Room &amp; Board ownership change is available from this screen.
+          </p>
+        ) : null}
+
+        {preparedAdjustment?.sourceClaimId === claim.id ? (
+          <p role="status" aria-live="polite" style={mutedStyle}>
+            A local void draft was created. Its creation did not change the original claim or its
+            Room &amp; Board ownership. Review the adjustment’s current state and evidence before
+            taking another action.{" "}
+            <a href={`/medicaid/billing/claims/${preparedAdjustment.adjustmentId}`}>
+              Review the void draft
+            </a>
+            .
+          </p>
+        ) : null}
+
+        {claim.replacesClaimId ||
+        claim.replacedByClaimId ||
+        claim.adjustmentSuccessor ||
+        claim.adjustmentLineageConflict ||
+        claim.tob === "818" ? (
+          <Card title="Adjustment lineage">
+            {claim.adjustmentSuccessor ? (
+              <p style={mutedStyle}>
+                {claim.adjustmentSuccessor.state === "DRAFT"
+                  ? "Local adjustment draft"
+                  : "Adjustment successor"}
+                : {claim.adjustmentSuccessor.tob} ({humanize(claim.adjustmentSuccessor.state)}).
+                <a
+                  href={"/medicaid/billing/claims/" + claim.adjustmentSuccessor.id}
+                  style={linkMonoStyle}
+                >
+                  Review draft {shortId(claim.adjustmentSuccessor.id)}
+                </a>
+                . This successor does not complete the adjustment or change current Room &amp; Board
+                ownership.
+              </p>
+            ) : null}
+            {claim.adjustmentLineageConflict ? (
+              <p role="alert" style={alertStyle}>
+                Multiple adjustment drafts reference this claim. Do not prepare another adjustment;
+                ask an authorized Billing Manager to reconcile the claim history.
+              </p>
+            ) : null}
+            {claim.replacesClaimId ? (
+              <p style={mutedStyle}>
+                This adjustment references original claim{" "}
+                <a href={`/medicaid/billing/claims/${claim.replacesClaimId}`} style={linkMonoStyle}>
+                  {shortId(claim.replacesClaimId)}
+                </a>
+                . Its draft status does not establish payer acceptance or cancel the original.
+              </p>
+            ) : null}
+            {claim.replacedByClaimId ? (
+              <p style={mutedStyle}>
+                Successor claim:{" "}
+                <a
+                  href={`/medicaid/billing/claims/${claim.replacedByClaimId}`}
+                  style={linkMonoStyle}
+                >
+                  {shortId(claim.replacedByClaimId)}
+                </a>
+                . Review payer and financial evidence before treating the relationship as settled.
+              </p>
+            ) : null}
+            {claim.tob === "818" ? (
+              <p style={mutedStyle}>
+                {claim.state === "DRAFT"
+                  ? "This local void draft is pending. Its creation did not cancel the original claim or change its Room & Board ownership."
+                  : `This void claim is ${humanize(claim.state)}. Review its submission and acknowledgment evidence; this state alone does not establish payer adjustment completion or change the original ownership.`}
+              </p>
+            ) : null}
+          </Card>
+        ) : null}
+
         <div>
           <h2 style={sectionTitleStyle}>Service lines</h2>
           {linesDegraded ? (
@@ -540,8 +662,8 @@ export function MedicaidClaimEditor(): JSX.Element {
           <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
             <span style={mutedStyle}>
               {ceremony === "void"
-                ? "Builds a TOB-818 void draft with no service lines, opened in the editor."
-                : "Builds a TOB-817 replacement draft copying this claim's lines, opened in the editor."}
+                ? "Prepares a local TOB-818 draft with no service lines. It does not transmit or cancel the original claim; the original remains the current owner until payer and financial evidence are reconciled."
+                : "Replacement preparation is unavailable because this workflow cannot safely reconstruct and edit a corrected claim."}
             </span>
             <Field label="Original control #" value={claim.medicaidClaimControlNumber} mono />
             <label
@@ -557,7 +679,7 @@ export function MedicaidClaimEditor(): JSX.Element {
             <textarea
               id="m24-rv-reason"
               aria-label={`Reason for ${ceremony === "void" ? "voiding" : "replacing"} the claim`}
-              aria-describedby="m24-rv-reason-count"
+              aria-describedby="m24-rv-reason-count m24-rv-reason-guidance"
               aria-invalid={reason.trim().length < REASON_MIN}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -566,6 +688,9 @@ export function MedicaidClaimEditor(): JSX.Element {
             />
             <span id="m24-rv-reason-count" style={mutedStyle}>
               {reason.trim().length}/{REASON_MIN}
+            </span>
+            <span id="m24-rv-reason-guidance" style={mutedStyle}>
+              Use a brief billing reason. Do not include clinical details or patient identifiers.
             </span>
             {actionError ? (
               <p role="alert" aria-live="assertive" style={alertStyle}>
@@ -576,15 +701,20 @@ export function MedicaidClaimEditor(): JSX.Element {
         }
         legalText={
           ceremony === "void"
-            ? "I authorize voiding this submitted Medicaid claim and understand a TOB-818 cancel will be transmitted."
-            : "I authorize replacing this submitted Medicaid claim and understand a TOB-817 replacement will be transmitted."
+            ? "I authorize preparation of a local void draft only. I understand that no claim will be transmitted and the original claim remains active until authoritative payer and financial evidence is reconciled."
+            : "Replacement preparation is unavailable until a safe corrected-line workflow is implemented."
         }
         signer={{ name: "Billing manager", role: "This session" }}
         stepUp={{ label: "Re-enter your credentials to continue", type: "password" }}
         epcs={false}
         commitLabel={
-          busy ? "Working…" : ceremony === "void" ? "Build void draft" : "Build replacement draft"
+          busy
+            ? "Working…"
+            : ceremony === "void"
+              ? "Prepare local void draft"
+              : "Replacement unavailable"
         }
+        commitDisabled={busy || ceremony !== "void"}
         onCommit={() => void runWrite(ceremony === "void" ? "void" : "replace")}
         onCancel={closeCeremony}
       />
@@ -593,13 +723,31 @@ export function MedicaidClaimEditor(): JSX.Element {
 }
 
 /** Map a write status code to a precise, PHI-free inline message (§5.4). */
-function writeErrorMessage(status: number | undefined, code?: string): string {
+function writeErrorMessage(
+  status: number | undefined,
+  code: string | undefined,
+  mode: Exclude<Ceremony, null>,
+): string {
   if (code === "STALE_VERSION")
     return "This claim changed since you opened it — close and reopen to retry.";
+  if (code === "MEDICAID_REPLACEMENT_CORRECTION_UNSUPPORTED")
+    return "A corrected replacement cannot be prepared safely because service lines cannot be rebuilt and edited in this workflow. The original claim remains unchanged; use the established payer reconciliation process.";
+  if (code === "MEDICAID_VOID_REQUIRES_ADJUDICATED_CLAIM")
+    return "A technical acknowledgment does not establish payer adjudication. Resolve the claim's submission status before preparing a void.";
+  if (code === "MEDICAID_VOID_REMITTANCE_EVIDENCE_MISSING")
+    return "The claim has no matching M25 remittance history. Reconcile its financial evidence before preparing a void.";
+  if (code === "MEDICAID_VOID_FINANCIAL_RECONCILIATION_REQUIRED")
+    return "M25 recorded a remittance recoupment. Resolve the financial reconciliation before preparing a void.";
+  if (code === "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS")
+    return "This claim already has an adjustment successor. Review its lineage before starting another adjustment.";
+  if (code === "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED")
+    return "This adjustment is already linked to an original claim. Reconcile its outcome before creating another adjustment.";
   if (status === 422) return "Validation failed — resolve the claim's open findings first.";
   if (status === 409) return "This action is not available from the claim's current state.";
   if (status === 401 || status === 403)
     return "Step-up authentication is required, or you lack permission for this action.";
+  if (status === 503 && mode === "void")
+    return "A supported void preparation is unavailable for this state. The original claim and Room & Board ownership remain unchanged.";
   if (status === 503)
     return "The state adapter is not wired for this service state — submission is unavailable.";
   return "The action could not be completed.";

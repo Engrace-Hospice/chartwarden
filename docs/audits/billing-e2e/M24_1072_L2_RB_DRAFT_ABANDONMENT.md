@@ -99,8 +99,10 @@ with the production M24 writer under the app role. It verified:
 - The original claim becomes `ABANDONED`; its 31 historical line ids and charges are unchanged.
   M4 day audit rows retain before/after pointer and status plus the acting user; claim history retains
   the original state, actor, and reason.
-- The production daily sweep returns zero after release and leaves all 31 day ids, classifications,
-  pointers, and versions unchanged. Subsequent lifecycle re-evaluation follows current M6 evidence;
+- In the name-filtered L2 test, the production daily sweep returned zero. The cumulative unfiltered
+  suite also seeds other synthetic patients in the same tenant; its tenant-wide sweep materialized
+  24 unrelated eligible days. The corrected assertion checks that the released claim's 31 day ids,
+  classifications, pointers, and versions remain unchanged. Subsequent lifecycle re-evaluation follows current M6 evidence;
   explicit operator exclusions and retained reasons remain intact through corrected assembly.
 - After synthetic facts are restored for the next fixture phase, ordinary M24 assembly creates a new
   claim with 30 new lines and independent charge snapshots, respecting an explicit excluded day and
@@ -124,6 +126,53 @@ cumulative lifecycle matrix.
 No migration or new environment variable was added. The disposable PostgreSQL container is a local
 test fixture only. No payer request, production database, vendor credential, or genuine financial
 transaction was used.
+
+## Cumulative L2 verification supplement (2026-12-10)
+
+The filtered live command reported above is historical only. L3 reran the entire assembly suite without
+a test-name filter on the dedicated disposable PostgreSQL database. That run passed 30 tests; the only
+three skips are the suite's existing `requires qualified pricing` TOB-817/adapter scenarios. No tests
+were skipped by a name filter. The run used the production M24 service factory and registered
+`registerClaimsRoutes` handler, the real M5/M6 transaction-bound readers, separate PostgreSQL sessions,
+and the NOBYPASSRLS `chartwarden_app` role. The test injects a real `POST /api/v1/medicaid-claims/:id/abandon`
+request with authorization, ABAC, step-up, `If-Match`, and idempotency guards.
+
+| Required L2 scenario | Test and decisive assertion | Result |
+|---|---|---|
+| Valid never-submitted R&B draft can be abandoned | `m24-claim-line-assembly.live.test.ts`, `rb_only with primary Medicaid writes each billable rb_day and links it back`; registered route returns HTTP 200 | Pass |
+| Every owned day receives a safe disposition | Same test; 31 owned dates become 30 currently excluded and one authoritative stay-end date voided | Pass |
+| Original claim becomes `ABANDONED` | Same test; response and persisted claim state are checked | Pass |
+| Historical claim lines and saved charges remain unchanged | Same test compares persisted line ids, day ids, rates, and charges before/after | Pass |
+| Claim history and ownership audit remain | Same test checks actor/reason history and 31 attributed M4 day audit events | Pass |
+| Released eligible days can form a corrected claim | Same test assembles a new claim from the current eligible set and checks 30 new lines | Pass |
+| No day receives duplicate active ownership | Same test checks day pointers and corrected claim line references after assembly and replay | Pass |
+| Clinically nonbillable days do not return as billable | Same test changes M6 LOC while abandonment waits; GIP dates reclassify to system-excluded | Pass |
+| Operator exclusions and override provenance survive | Same test checks retained explicit exclusion reason and billable override reason | Pass |
+| Arrangement termination / changed stay boundary is respected | Same test commits arrangement termination while abandonment waits; release refuses and versions/pointers remain unchanged. M6 change race separately proves current LOC is reread after lock wait | Pass |
+| Stale or incomplete draft with unambiguous ownership can be safely resolved | Same test exercises a current but clinically stale draft; release is derived from current locked facts, not readiness | Pass |
+| Missing, duplicate, or contradictory ownership refuses atomically | Same test corrupts the two-way footprint and verifies refusal before release | Pass |
+| Prior submission attempt blocks the L2 path | Same test inserts a submission attempt and verifies no ownership mutation | Pass |
+| Rejected submitted claim remains protected | Same test changes the attempted claim to `ACK_REJECTED`; abandonment refuses | Pass |
+| Stale claim/day versions cannot cause partial release | Same test exercises stale claim and day versions; no subset is updated | Pass |
+| Cross-tenant access is refused | Same test calls the service with another organization and verifies unchanged ownership | Pass |
+| Provider-scope violation is refused | Same test uses an actor without the claim's provider and verifies refusal | Pass |
+| Concurrent abandonment versus assembly | Same test holds the first route transaction; independent assembly waits on day locks and either refuses or becomes the only post-release owner | Pass |
+| Concurrent abandonment versus submission-attempt creation | Same test proves an independent submit request is waiting on the claim lock; after abandon, it refuses and no submission row exists | Pass |
+| Two simultaneous abandonment requests | Same test checks independent-session blocking; loser receives `STALE_VERSION` after the route commits | Pass |
+| Replayed abandonment cannot clear a later owner's days | Same test assembles a later owner, retries abandonment on the old claim, and checks the later pointers remain | Pass |
+| Daily sweep and background revalidation cannot corrupt released days | Same test runs the real sweep store and `runMedicaidRevalidate`; the sweep preserves released classifications and the abandoned claim gains no validation run/outbox event. The full sweep live suite also passes | Pass |
+| Rollback after intermediate ownership updates | Same test trigger raises on the fourth day update; all day rows, claim history, and audit-event counts equal their pre-transaction values | Pass |
+| Historical abandoned claim remains readable | The claim detail read path and Workbench retain the `ABANDONED` identity/history; the DOM and route suites cover the operator read path | Pass |
+| Background validation cannot reactivate an abandoned claim | Same test checks zero new run/outbox from the worker and persisted state remains `ABANDONED`; explicit validation also refuses | Pass |
+| Non-R&B abandonment remains unchanged | `m24-claim-line-assembly.live.test.ts`, `preserves legacy non-R&B abandonment without claiming Room & Board release`; a live synthetic hospice-only draft archives without an R&B summary | Pass |
+
+Supplemental live results: unfiltered assembly 30 passed / 3 existing qualified-pricing skips; R&B
+sweep 12/12; M24 RLS 108/108; Medicare-primary revalidation 10/10; M24/M25 remittance 48/48; M24
+override integrity 14/14; and M13/M23/M24/M25 render-worker 11/11. The override-integrity fixtures
+that lack required claim lines now assert the L1 structural refusal and absence of a newer validation
+run, rather than treating malformed historical claims as valid validation inputs. The render-worker
+fixture now explicitly verifies that the existing unqualified route gate emits a failure, invokes no
+adapter, and renders no acknowledgment document. This preserves the Medicaid transmission block.
 
 ## Remaining L3 scope
 

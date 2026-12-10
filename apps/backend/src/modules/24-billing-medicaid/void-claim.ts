@@ -1,7 +1,7 @@
 // apps/backend/src/modules/24-billing-medicaid/void-claim.ts — ADR-0110: a void successor (TOB 818, see
-// `buildSuccessorClaim`) stays transmittable without the claims-billing add-on. The submit route and the
-// medicaid-claim.submit / retry workers ask this before refusing or holding. The TOB is read from the stored claim
-// under the org's RLS context, never taken from the request.
+// `buildSuccessorClaim`) retains the claims-billing add-on exception. That exception does not qualify or enable a
+// state route: independent route-readiness and electronic-submission guards remain authoritative. The TOB is read
+// from the stored claim under the org's RLS context, never taken from the request.
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { eq } from "drizzle-orm";

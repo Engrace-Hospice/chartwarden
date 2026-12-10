@@ -35,8 +35,6 @@ export type MedicaidClaimEvent =
   | "remittance_paid"
   | "remittance_denied"
   | "appeal_succeeded"
-  | "replacement_accepted"
-  | "void_accepted"
   | "abandon";
 
 export interface MedicaidClaimTransition {
@@ -86,8 +84,6 @@ export const MEDICAID_CLAIM_TRANSITIONS: readonly MedicaidClaimTransition[] = [
 
   { from: "ACK_ACCEPTED", event: "remittance_paid", to: "PAID" },
   { from: "ACK_ACCEPTED", event: "remittance_denied", to: "DENIED" },
-  { from: "ACK_ACCEPTED", event: "replacement_accepted", to: "REPLACED" },
-  { from: "ACK_ACCEPTED", event: "void_accepted", to: "VOIDED" },
 
   // Pre-submission claims may be archived without deleting their immutable assembly evidence.
   // The service additionally refuses this transition when a submission record or reserved R&B day exists.
@@ -98,11 +94,6 @@ export const MEDICAID_CLAIM_TRANSITIONS: readonly MedicaidClaimTransition[] = [
 
   { from: "ACK_REJECTED", event: "revalidate", to: "VALIDATING" },
   { from: "ACK_REJECTED", event: "abandon", to: "ABANDONED" },
-
-  { from: "ACK_PARTIAL", event: "replacement_accepted", to: "REPLACED" },
-
-  { from: "PAID", event: "replacement_accepted", to: "REPLACED" },
-  { from: "PAID", event: "void_accepted", to: "VOIDED" },
 
   { from: "DENIED", event: "appeal_succeeded", to: "PAID" },
 ] as const;

@@ -82481,6 +82481,16 @@ export interface operations {
                             programResolutionSnapshot: unknown | null;
                             medicareClaimId: string | null;
                             rbArrangementId: string | null;
+                            replacesClaimId?: string | null;
+                            replacedByClaimId?: string | null;
+                            adjustmentSuccessor?: {
+                                /** Format: uuid */
+                                id: string;
+                                tob: "811" | "812" | "813" | "814" | "817" | "818";
+                                state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                            } | null;
+                            adjustmentLineageConflict?: boolean;
+                            financialReconciliationRequired?: boolean;
                             medicaidClaimControlNumber: string;
                             state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                             version: number;
@@ -82622,6 +82632,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;
@@ -82698,6 +82718,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;
@@ -82800,6 +82830,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;
@@ -82882,6 +82922,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;
@@ -83053,6 +83103,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;
@@ -83176,6 +83236,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;
@@ -83336,6 +83406,16 @@ export interface operations {
                         programResolutionSnapshot: unknown | null;
                         medicareClaimId: string | null;
                         rbArrangementId: string | null;
+                        replacesClaimId?: string | null;
+                        replacedByClaimId?: string | null;
+                        adjustmentSuccessor?: {
+                            /** Format: uuid */
+                            id: string;
+                            tob: "811" | "812" | "813" | "814" | "817" | "818";
+                            state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
+                        } | null;
+                        adjustmentLineageConflict?: boolean;
+                        financialReconciliationRequired?: boolean;
                         medicaidClaimControlNumber: string;
                         state: "DRAFT" | "VALIDATING" | "FAILED_VALIDATION" | "READY" | "AWAITING_MEDICARE_PRIMARY" | "FAILED_MEDICARE_PRIMARY" | "SUBMITTED" | "POLLING" | "ACK_PENDING" | "ACK_TIMEOUT" | "ACK_ACCEPTED" | "ACK_REJECTED" | "ACK_PARTIAL" | "PAID" | "DENIED" | "REPLACED" | "VOIDED" | "ABANDONED";
                         version: number;

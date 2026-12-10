@@ -2596,6 +2596,8 @@ export function buildDrizzleM24WriteService(
       programResolutionSnapshot: r.programResolutionSnapshot ?? null,
       medicareClaimId: r.medicareClaimId ?? null,
       rbArrangementId: r.rbArrangementId ?? null,
+      replacesClaimId: r.replacesClaimId ?? null,
+      replacedByClaimId: r.replacedByClaimId ?? null,
       medicaidClaimControlNumber: r.medicaidClaimControlNumber,
       state: r.state,
       version: r.version,
@@ -6485,7 +6487,7 @@ export function buildDrizzleM24WriteService(
     },
   };
 
-  /** Build a TOB 817 replacement / 818 void successor DRAFT claim by copying the original (D13 §2.5). */
+  /** Prepare a local TOB-818 successor draft; TOB-817 stays refused without corrected-line reconstruction. */
   async function buildSuccessorClaim(
     actor: M24Actor,
     originalClaimId: string,
@@ -6494,14 +6496,102 @@ export function buildDrizzleM24WriteService(
     reason: string,
   ): Promise<ClaimView> {
     return withOrgContext(db, actor, async (tx) => {
-      const original = await loadClaim(tx, originalClaimId);
+      // Serialize all adjustment preparation on the original claim. The predecessor is still the
+      // financial/day owner until a separately supported authoritative completion contract exists.
+      const original = await loadClaim(tx, originalClaimId, true);
       assertVersion(original, expectedVersion);
-      if (!["ACK_ACCEPTED", "ACK_PARTIAL", "PAID"].includes(original.state)) {
+      if (actor.providerEntityIds && !actor.providerEntityIds.includes(original.providerEntityId)) {
+        throw new ForbiddenError("the actor is not authorized for this Medicaid provider entity");
+      }
+      if (reason.trim().length < 40 || reason.length > 500) {
         throw new ConflictError(
-          "CLAIM_NOT_REPLACEABLE",
-          `cannot build a ${tob} from state ${original.state}`,
+          "MEDICAID_ADJUSTMENT_REASON_REQUIRED",
+          "Provide a reason of 40 to 500 characters for the adjustment request. Do not include clinical details or patient identifiers.",
         );
       }
+
+      // A technical 277CA (ACK_ACCEPTED / ACK_PARTIAL) is not payer adjudication. More importantly,
+      // M24 has no safe editable/repriced replacement-line workflow yet. Do not create an empty 817
+      // shell that the operator cannot correct or validate.
+      if (tob === "817") {
+        throw new ConflictError(
+          "MEDICAID_REPLACEMENT_CORRECTION_UNSUPPORTED",
+          "A replacement draft cannot be prepared safely because this workflow cannot reconstruct and edit a complete corrected claim. The original claim and Room & Board reservations remain unchanged; use the established payer reconciliation process.",
+        );
+      }
+
+      if (original.state !== "PAID") {
+        throw new ConflictError(
+          "MEDICAID_VOID_REQUIRES_ADJUDICATED_CLAIM",
+          "A void draft can be prepared only for a claim with a recorded M25 remittance outcome. Technical acknowledgment, pending, rejected, or unknown submissions do not establish payer adjudication.",
+        );
+      }
+
+      if (original.replacesClaimId !== null || original.tob === "817" || original.tob === "818") {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED",
+          "A successor claim cannot start another replacement or void chain until the original adjustment has an authoritative, reconciled completion outcome.",
+        );
+      }
+
+      // PAID/DENIED is written by M25's remittance consumer. Require the append-only consumer
+      // evidence as well as the state so a stale or manually altered state cannot authorize a void.
+      const remittanceHistory = await tx
+        .select({ id: SH.id })
+        .from(SH)
+        .where(
+          and(
+            eq(SH.organizationId, actor.organizationId),
+            eq(SH.medicaidClaimId, original.id),
+            eq(SH.toState, "PAID"),
+            eq(SH.triggerSource, "consumer"),
+            eq(SH.reason, "remittance_paid"),
+          ),
+        )
+        .limit(1);
+      if (remittanceHistory.length === 0) {
+        throw new ConflictError(
+          "MEDICAID_VOID_REMITTANCE_EVIDENCE_MISSING",
+          "The claim state has no matching M25 remittance history. Reconcile the financial evidence before preparing a void.",
+        );
+      }
+      const recoupmentHistory = await tx
+        .select({ id: SH.id })
+        .from(SH)
+        .where(
+          and(
+            eq(SH.organizationId, actor.organizationId),
+            eq(SH.medicaidClaimId, original.id),
+            sql`${SH.reason} LIKE 'remittance_recouped:%'`,
+          ),
+        )
+        .limit(1);
+      if (recoupmentHistory.length > 0) {
+        throw new ConflictError(
+          "MEDICAID_VOID_FINANCIAL_RECONCILIATION_REQUIRED",
+          "M25 recorded a remittance recoupment for this claim. Resolve the outstanding financial reconciliation before preparing a void; the current claim and Room & Board owner remain unchanged.",
+        );
+      }
+
+      if (original.replacedByClaimId !== null) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+          "This claim already has an adjustment successor. Review its lineage before starting another adjustment.",
+        );
+      }
+      const existingSuccessors = await tx
+        .select({ id: C.id })
+        .from(C)
+        .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, original.id)))
+        .limit(1)
+        .for("update");
+      if (existingSuccessors.length > 0) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+          "This claim already has an adjustment successor. Review its lineage before starting another adjustment.",
+        );
+      }
+
       const newId = randomUUID();
       const parsed = parseMedicaidControlNumber(original.medicaidClaimControlNumber);
       if (!parsed) {
@@ -6524,8 +6614,7 @@ export function buildDrizzleM24WriteService(
           `no Medicaid adapter is available to derive the ${tob} adjustment TOB for ${original.serviceState}`,
         );
       }
-      const successorTob =
-        tob === "817" ? adapter.replacementTob(original.tob) : adapter.voidTob(original.tob);
+      const successorTob = adapter.voidTob(original.tob);
       const inserted = await tx
         .insert(C)
         .values({
@@ -6561,10 +6650,6 @@ export function buildDrizzleM24WriteService(
           updatedByMembershipId: actor.userId,
         })
         .returning();
-      await tx
-        .update(C)
-        .set({ replacedByClaimId: newId, updatedAt: new Date() })
-        .where(eq(C.id, originalClaimId));
       await recordHistory(
         tx,
         actor.organizationId,
@@ -6572,7 +6657,7 @@ export function buildDrizzleM24WriteService(
         null,
         "DRAFT",
         actor.userId,
-        `${tob}:${reason}`,
+        `818:void_prepared:${reason}`,
       );
       return toClaimView(inserted[0]!);
     });
