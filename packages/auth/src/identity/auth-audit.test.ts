@@ -1,8 +1,7 @@
 // packages/auth/src/identity/auth-audit.test.ts — the pure mapping behind the M2 §8.1 authentication audit trail
 // (HIPAA 164.312(b)). The bridge-level suite (apps/backend/__tests__/auth-audit-trail.test.ts) proves the wiring;
 // this file pins the mapping itself: which request becomes which event, at which severity, with which actor,
-// and that no address, token or full IP ever rides in an event. (Compressed IPv6 such as `2001:db8::1` is a known
-// gap in `ipPrefixOf`, tracked in #1309; only fully written addresses are asserted here.)
+// and that no address, token or full IP ever rides in an event.
 import { describe, expect, it } from "vitest";
 import {
   AUTH_AUDIT_EVENTS,
@@ -73,9 +72,33 @@ describe("ipPrefixOf", () => {
     expect(ipPrefixOf("2001:db8:abcd:12::1")).toBe("2001:db8:abcd::/48");
   });
 
+  it("expands `::` before taking the first three groups, so a compressed address gets a real /48", () => {
+    expect(ipPrefixOf("2001:db8::1")).toBe("2001:db8::/48");
+    expect(ipPrefixOf("2001::1")).toBe("2001::/48");
+    expect(ipPrefixOf("::1")).toBe("::/48");
+    expect(ipPrefixOf("::")).toBe("::/48");
+    expect(ipPrefixOf("0:db8:1::5")).toBe("0:db8:1::/48");
+  });
+
+  it("puts two hosts of one /48 under one prefix, however the address is written", () => {
+    expect(ipPrefixOf("2001::1")).toBe(ipPrefixOf("2001::2"));
+    expect(ipPrefixOf("2001:db8::1")).toBe(ipPrefixOf("2001:0DB8:0:0:0:0:0:99"));
+    expect(ipPrefixOf("2001:db8:1::1")).not.toBe(ipPrefixOf("2001:db8:2::1"));
+  });
+
+  it("drops a zone id instead of letting it into the prefix", () => {
+    expect(ipPrefixOf("fe80::1%en0")).toBe("fe80::/48");
+    expect(ipPrefixOf("2001:db8:abcd:12::1%2")).toBe("2001:db8:abcd::/48");
+  });
+
   it("reads an IPv4-mapped IPv6 address (what a dual-stack socket reports) as the IPv4 it wraps", () => {
     expect(ipPrefixOf("::ffff:203.0.113.77")).toBe("203.0.113.0/24");
     expect(ipPrefixOf("::FFFF:198.51.100.9")).toBe("198.51.100.0/24");
+  });
+
+  it("reads the hex form of an IPv4-mapped address the same way", () => {
+    expect(ipPrefixOf("::ffff:cb00:710b")).toBe("203.0.113.0/24");
+    expect(ipPrefixOf("0:0:0:0:0:ffff:cb00:710b")).toBe("203.0.113.0/24");
   });
 
   it("keeps different mapped clients distinguishable instead of collapsing them to one prefix", () => {
@@ -87,7 +110,18 @@ describe("ipPrefixOf", () => {
     expect(ipPrefixOf("2001:db8:abcd:12::1")).not.toContain(":12");
   });
 
-  it.each(["", "not-an-ip", "10.0.0", "10.0.0.1.5"])("is 'unknown' for %j", (ip) => {
+  it.each([
+    "",
+    "not-an-ip",
+    "10.0.0",
+    "10.0.0.1.5",
+    "zz::1",
+    "2001:::1",
+    "1::2::3",
+    "1:2:3:4:5:6:7:8:9",
+    "1:2:3",
+    "::ffff:300.1.1.1",
+  ])("is 'unknown' for %j", (ip) => {
     expect(ipPrefixOf(ip)).toBe("unknown");
   });
 });
