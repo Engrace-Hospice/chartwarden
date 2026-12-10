@@ -13,8 +13,8 @@ name: PR gate
 # keeps gitleaks off third-party test keys). No `paths:` filter on purpose: a required check that does not
 # report on a docs-only PR blocks that PR. `pull_request`, never `pull_request_target`: the PR's own code
 # runs here with a read-only token and no secrets. A PR that edits THIS file runs its edited copy, so
-# CODEOWNERS owns `.github/workflows/`, `package.json` (where the `bun run` scripts below are defined), the scanner
-# config and the gates, and the ruleset requires code-owner review. The runner is shared with other CI jobs, so the
+# CODEOWNERS owns `.github/workflows/`, `package.json` and every tsconfig, the scanner config and the gates, and the
+# ruleset requires code-owner review. The runner is shared with other CI jobs, so the
 # checkout does not leave its token in `.git/config` for the PR's scripts (persist-credentials: false); a separate
 # ephemeral runner label for PR jobs is the owner's decision (docs/runbooks/main-branch-protection.md).
 
@@ -52,8 +52,11 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.3.5"
+      # Repo scripts run as files with Bun's config, env file and tsconfig switched off, so a PR's own bunfig.toml,
+      # .env or tsconfig.json cannot change what they execute. (The package.json script of the same name would start a
+      # second bun without these flags.)
       - name: PHI-shaped identifier + credential scan (harness:phi-scan)
-        run: bun run harness:phi-scan --all
+        run: bun run --config=/dev/null --no-env-file --tsconfig-override=/dev/null scripts/harness/phi-scan.ts --all
       - name: Install gitleaks (pinned)
         run: |
           set -euo pipefail
@@ -88,11 +91,15 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.3.5"
+      # Run as files with Bun's config, env file and tsconfig switched off (see the scan job above). The ruleset check
+      # keeps its package-script name because the compliance register cites that exact command; the flags
+      # are in that script's body. The Bun that starts that package script still reads the checkout's environment files,
+      # so those names are code-owned (.github/CODEOWNERS).
       - name: Compliance register and agent harness
-        run: bun run arch:compliance
+        run: bun run --config=/dev/null --no-env-file --tsconfig-override=/dev/null scripts/check-compliance-controls.ts
       - name: Committed main ruleset and its required checks
         run: bun run arch:branch-protection
       - name: No committed conflict markers
-        run: bun run arch:merge-artifacts
+        run: bun run --config=/dev/null --no-env-file --tsconfig-override=/dev/null scripts/check-merge-artifacts.ts
       - name: Vendor-agreement register
-        run: bun run arch:vendor-agreements
+        run: bun run --config=/dev/null --no-env-file --tsconfig-override=/dev/null scripts/check-vendor-agreements.ts

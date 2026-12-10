@@ -52,8 +52,10 @@ or `deploy.sh` with the old names (accepted). No data is involved.
 
 ## Step 0 - Safety net (before any phase)
 
+The production host, deploy account and SSH port are in the operator vault, not in this repository; `<production host>` and `<deploy account>` below stand for them.
+
 ```sh
-ssh deploy@2.25.109.137
+ssh <deploy account>@<production host>
 cd /opt/wardenx
 docker compose --env-file .env.production -f compose.yml exec -T postgres pg_dump -U postgres -d wardenx | gzip > ~/pre-rename-$(date +%F).sql.gz
 # pg_dump omits cluster roles and their passwords; without this a restore onto a fresh cluster fails on ownership/grants
@@ -118,7 +120,7 @@ Rollback after a merge that went wrong: revert the PR (or set the repository var
 The numbered steps are manual operator actions with their own rollback. They were designed while the repo still defaulted to the
 live `wardenx` names behind variables; the final-rename PR above has since flipped those defaults, so the "State" column describes the
 code AFTER that PR and the host keeps the old names only through the env keys the steps below set.
-Execute only with the user's go-ahead. Facts observed read-only on 2.25.109.137 on 2026-10-21 are marked (host).
+Execute only with the user's go-ahead. Facts observed read-only on <production host> on 2026-10-21 are marked (host).
 
 ### What is code-safe (a) and what is gated (b)
 
@@ -233,10 +235,10 @@ subdomains on: ADR-0088 Amendment 2026-11-05, `TENANT_EDGE.md`). The `*.chartwar
 wildcard and `admin.`/`app.` hosts of the real environment belong to that separate deployment and its own manifests;
 nothing on this host changes for them.
 
-1. DNS (operator): A/AAAA for the three new names to `2.25.109.137`, TTL 300. Keep the old records.
+1. DNS (operator): A/AAAA for the three new names to `<production host>`, TTL 300. Keep the old records.
 2. nginx on the host (as root), keeping a backup of the old vhosts:
    ```sh
-   # from a workstation first: scp -r deploy/production/nginx root@2.25.109.137:/root/nginx-chartwarden
+   # from a workstation first: scp -r deploy/production/nginx root@<production host>:/root/nginx-chartwarden
    cp -a /etc/nginx/sites-available /root/nginx-sites-available.pre-infra-cutover
    cd /root/nginx-chartwarden
    install -m 0644 chartwarden-log-format.conf /etc/nginx/conf.d/chartwarden-log-format.conf
@@ -427,7 +429,7 @@ commands (they name `/opt/wardenx`), any cron/systemd units, log/backup paths (`
 Procedure (the real directory becomes `/opt/chartwarden`; the `/opt/wardenx` symlink keeps old host-side references working. The reverse layout is refused by the preflight):
 
 ```sh
-ssh deploy@2.25.109.137
+ssh <deploy account>@<production host>
 cd /opt/wardenx && docker compose --env-file .env.production -f compose.yml ps   # note healthy state
 sudo systemctl stop <runner or cron that deploys> || true        # make sure no deploy runs
 sudo mv /opt/wardenx /opt/chartwarden
@@ -468,7 +470,7 @@ WARNINGS (not reversible by DNS alone):
 
 Procedure:
 
-1. DNS: add A/AAAA records for the new hosts to `2.25.109.137` (TTL 300). Keep the old records.
+1. DNS: add A/AAAA records for the new hosts to `<production host>` (TTL 300). Keep the old records.
 2. TLS: `sudo certbot certonly --nginx -d <new-web> -d <new-api> -d <new-storage>` (or add SANs to the
    existing certificate with `--expand`). Confirm `certbot renew --dry-run`.
 3. nginx: `bootstrap-vps.sh` installs `nginx/chartwarden-*.conf` to `/etc/nginx/sites-available/` and the
@@ -642,7 +644,7 @@ needs the stack stopped anyway and the rename needs zero connections. Both run o
 1. Local gates green (`bun run build`, `typecheck`, `arch:fitness`, non-live tests, `check:boot:platform`).
 2. Merge. The auto-deploy runs `preflight.sh` (now with the object-store volume check) and recreates `minio` for the renamed webhook id.
 3. Verify (read-only): `docker ps` all healthy, `./smoke.sh`, MinIO logs / `mc admin config get local audit_webhook` show target `chartwarden` and exactly ONE audit_webhook target (a stale `wardenx` target set via `mc admin config set` would double-deliver events).
-4. Copy the helper to the host once (the deploy workflow does not upload it): `scp deploy/production/volumes-copy.sh deploy@2.25.109.137:/opt/chartwarden/`, and make sure its helper image is cached (it refuses otherwise): `docker pull alpine:3` on the host.
+4. Copy the helper to the host once (the deploy workflow does not upload it): `scp deploy/production/volumes-copy.sh <deploy account>@<production host>:/opt/chartwarden/`, and make sure its helper image is cached (it refuses otherwise): `docker pull alpine:3` on the host.
 
 Rollback: revert the PR; the next deploy restores the old target id (`minio` restarts once more).
 Note: `compose.yml` pins `image: minio/minio:latest` for `minio` and `minio-provision`, and `docker pull minio/minio` is denied from at least some networks
@@ -660,13 +662,13 @@ to `BETTER_AUTH_URL` when unset: check `grep WEB_APP_URL .env.production`). Sess
 are not read as tenant slugs. If `TENANT_BASE_DOMAIN` is ever set to `chartwarden.cloud`, those three labels would first have to be reserved.
 
 Only the operator can do:
-- DNS: `A 2.25.109.137` (plus `AAAA` if `dig +short AAAA wardenx.chartwarden.cloud` returns one) for `app.`, `api.`, `storage.chartwarden.cloud`, TTL 300. Keep the legacy records.
+- DNS: `A <production host>` (plus `AAAA` if `dig +short AAAA wardenx.chartwarden.cloud` returns one) for `app.`, `api.`, `storage.chartwarden.cloud`, TTL 300. Keep the legacy records.
 - TLS: certbot HTTP-01 needs the names to resolve to this host first; one new lineage with three SANs (below). The legacy lineage stays.
 - Notify FHIR/HL7 partners and any mobile build holding the old base URL; plan passkey re-enrolment (Step D.3 pre-flip check is mandatory).
 
 Sequence (as root on the host):
 ```sh
-# workstation first: scp -r deploy/production/nginx root@2.25.109.137:/root/nginx-chartwarden
+# workstation first: scp -r deploy/production/nginx root@<production host>:/root/nginx-chartwarden
 getent hosts app.chartwarden.cloud api.chartwarden.cloud storage.chartwarden.cloud    # all three must resolve to this host
 mkdir -p /root/nginx-legacy-vhosts && cp -a /etc/nginx/sites-available /root/nginx-sites-available.pre-phase2
 cd /root/nginx-chartwarden

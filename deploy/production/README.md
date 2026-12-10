@@ -1078,9 +1078,10 @@ image references with `:latest`. Note that `.env.production` holds a digest afte
 which is a stronger rollback target than a tag: it names one artefact and cannot drift.
 
 ``` bash
-export DEPLOY_HOST="2.25.109.137"
-export DEPLOY_USER="deploy"
-export DEPLOY_PORT="22"
+# The host, account and port are in the operator vault, not in this repository.
+export DEPLOY_HOST="<production host: see the operator vault>"
+export DEPLOY_USER="<deploy account: see the operator vault>"
+export DEPLOY_PORT="<ssh port: see the operator vault>"
 export DEPLOY_DIR="/opt/chartwarden"
 
 SHA="94b4ca9dfb56e3c1d0551d08e18b78532e26728f"
