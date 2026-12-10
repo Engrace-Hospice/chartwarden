@@ -384,15 +384,16 @@ describe("successor claims (TOB 817 / 818)", () => {
     expect(fake.of("insert", C)).toEqual([]);
   });
 
-  it("refuses to prepare a replacement without a corrected-line editor", async () => {
+  it("requires a server-reviewed reconstruction digest before preparing a replacement", async () => {
     const fake = createFakeDb({ select: [[originalClaim({ state: "PAID" })]] });
     await expect(
       serviceOver(fake, undefined, adapters).replaceClaim(actor, ORIGINAL, {
         expectedVersion: 3,
         reason: "Corrected claim requested after payer review confirmed an error.",
+        previewDigest: "",
       }),
     ).rejects.toMatchObject({
-      code: "MEDICAID_REPLACEMENT_CORRECTION_UNSUPPORTED",
+      code: "MEDICAID_REPLACEMENT_PREVIEW_REQUIRED",
       statusCode: 409,
     });
     expect(fake.of("insert", C)).toEqual([]);

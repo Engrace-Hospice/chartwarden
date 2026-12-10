@@ -517,9 +517,55 @@ export const SubmitClaimBody = Type.Object(
 
 /** POST …/:id/replace — replacement preparation is currently fail-closed; reason is bounded for audit safety. */
 export const ReplaceClaimBody = Type.Object(
-  { reason: Type.String({ minLength: 40, maxLength: 500 }) },
+  {
+    reason: Type.String({ minLength: 40, maxLength: 500 }),
+    previewDigest: Type.String({ pattern: "^[0-9a-f]{64}$" }),
+  },
   { additionalProperties: false },
 );
+
+const ReplacementPreviewLine = Type.Object({
+  lineNumber: Type.Integer({ minimum: 1 }),
+  serviceDate: isoDate(),
+  revenueCode: Type.String({ minLength: 1, maxLength: 4 }),
+  qCode: Type.String({ minLength: 1, maxLength: 8 }),
+  levelOfCare: Type.String({ minLength: 1, maxLength: 16 }),
+  units: Type.Integer({ minimum: 1 }),
+  rateAtAssemblyCents: cents(),
+  chargesCents: cents(),
+  rbDayId: Type.Union([uuid(), Type.Null()]),
+});
+
+/** Read-only authoritative replacement reconstruction; never means payer adjustment qualification. */
+export const ReplacementPreviewResponse = Type.Object({
+  status: lit(["reviewable", "blocked"] as const),
+  originalClaimId: uuid(),
+  originalVersion: Type.Integer({ minimum: 1 }),
+  originalState: Type.String(),
+  replacementTob: Type.Union([Type.String(), Type.Null()]),
+  previewDigest: Type.Union([Type.String({ pattern: "^[0-9a-f]{64}$" }), Type.Null()]),
+  externalQualification: lit(["not_qualified"] as const),
+  originalLines: Type.Array(ReplacementPreviewLine, { maxItems: 5000 }),
+  proposedLines: Type.Array(ReplacementPreviewLine, { maxItems: 5000 }),
+  originalChargesCents: nullableInt(),
+  originalPaidAmountCents: nullableInt(),
+  proposedChargesCents: nullableInt(),
+  retainedDays: Type.Array(isoDate(), { maxItems: 5000 }),
+  removedDays: Type.Array(isoDate(), { maxItems: 5000 }),
+  addedDays: Type.Array(isoDate(), { maxItems: 5000 }),
+  unresolvedDates: Type.Array(isoDate(), { maxItems: 5000 }),
+  changedLines: Type.Array(
+    Type.Object({
+      rbDayId: uuid(),
+      fields: Type.Array(Type.String(), { maxItems: 16 }),
+    }),
+    { maxItems: 5000 },
+  ),
+  blockers: Type.Array(Type.Object({ code: Type.String(), message: Type.String() }), {
+    maxItems: 30,
+  }),
+  persistedSuccessor: Type.Union([Type.Object({ id: uuid(), state: Type.String() }), Type.Null()]),
+});
 
 /** POST …/:id/void — prepares a local TOB-818 draft. Reason is bounded for audit safety. */
 export const VoidClaimBody = Type.Object(

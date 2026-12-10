@@ -209978,7 +209978,7 @@
         "tags": [
           "24-billing-medicaid"
         ],
-        "summary": "Build the TOB-817 replacement draft — step-up; reason ≥40 chars (D12; §2.3)",
+        "summary": "Prepare a reconstructed local TOB replacement draft from the current reviewed preview — step-up; no day ownership transfer",
         "parameters": [
           {
             "name": "id",
@@ -210616,17 +210616,390 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "reason"
+                  "reason",
+                  "previewDigest"
                 ],
                 "properties": {
                   "reason": {
                     "minLength": 40,
                     "maxLength": 500,
                     "type": "string"
+                  },
+                  "previewDigest": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
                   }
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/medicaid-claims/{id}/replacement-preview": {
+      "get": {
+        "operationId": "getApiV1MedicaidclaimsByIdReplacementpreview",
+        "tags": [
+          "24-billing-medicaid"
+        ],
+        "summary": "Read-only reconstruction from the original claim's authoritative Room & Board facts; external adjustment remains unqualified",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "originalClaimId",
+                    "originalVersion",
+                    "originalState",
+                    "replacementTob",
+                    "previewDigest",
+                    "externalQualification",
+                    "originalLines",
+                    "proposedLines",
+                    "originalChargesCents",
+                    "originalPaidAmountCents",
+                    "proposedChargesCents",
+                    "retainedDays",
+                    "removedDays",
+                    "addedDays",
+                    "unresolvedDates",
+                    "changedLines",
+                    "blockers",
+                    "persistedSuccessor"
+                  ],
+                  "properties": {
+                    "status": {
+                      "anyOf": [
+                        {
+                          "const": "reviewable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "blocked",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "originalClaimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "originalVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "originalState": {
+                      "type": "string"
+                    },
+                    "replacementTob": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "previewDigest": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "externalQualification": {
+                      "const": "not_qualified",
+                      "type": "string"
+                    },
+                    "originalLines": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "lineNumber",
+                          "serviceDate",
+                          "revenueCode",
+                          "qCode",
+                          "levelOfCare",
+                          "units",
+                          "rateAtAssemblyCents",
+                          "chargesCents",
+                          "rbDayId"
+                        ],
+                        "properties": {
+                          "lineNumber": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "serviceDate": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "revenueCode": {
+                            "minLength": 1,
+                            "maxLength": 4,
+                            "type": "string"
+                          },
+                          "qCode": {
+                            "minLength": 1,
+                            "maxLength": 8,
+                            "type": "string"
+                          },
+                          "levelOfCare": {
+                            "minLength": 1,
+                            "maxLength": 16,
+                            "type": "string"
+                          },
+                          "units": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "rateAtAssemblyCents": {
+                            "description": "Integer cents (D8)",
+                            "type": "integer"
+                          },
+                          "chargesCents": {
+                            "description": "Integer cents (D8)",
+                            "type": "integer"
+                          },
+                          "rbDayId": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "proposedLines": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "lineNumber",
+                          "serviceDate",
+                          "revenueCode",
+                          "qCode",
+                          "levelOfCare",
+                          "units",
+                          "rateAtAssemblyCents",
+                          "chargesCents",
+                          "rbDayId"
+                        ],
+                        "properties": {
+                          "lineNumber": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "serviceDate": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "revenueCode": {
+                            "minLength": 1,
+                            "maxLength": 4,
+                            "type": "string"
+                          },
+                          "qCode": {
+                            "minLength": 1,
+                            "maxLength": 8,
+                            "type": "string"
+                          },
+                          "levelOfCare": {
+                            "minLength": 1,
+                            "maxLength": 16,
+                            "type": "string"
+                          },
+                          "units": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "rateAtAssemblyCents": {
+                            "description": "Integer cents (D8)",
+                            "type": "integer"
+                          },
+                          "chargesCents": {
+                            "description": "Integer cents (D8)",
+                            "type": "integer"
+                          },
+                          "rbDayId": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "originalChargesCents": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "originalPaidAmountCents": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "proposedChargesCents": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retainedDays": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      }
+                    },
+                    "removedDays": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      }
+                    },
+                    "addedDays": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      }
+                    },
+                    "unresolvedDates": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      }
+                    },
+                    "changedLines": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "rbDayId",
+                          "fields"
+                        ],
+                        "properties": {
+                          "rbDayId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "fields": {
+                            "maxItems": 16,
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "blockers": {
+                      "maxItems": 30,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "message"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "persistedSuccessor": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "state"
+                          ],
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

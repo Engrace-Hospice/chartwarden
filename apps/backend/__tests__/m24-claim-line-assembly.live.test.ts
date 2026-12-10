@@ -28,6 +28,7 @@ import {
 } from "@chartwarden/auth";
 import { createDbClient } from "@chartwarden/db";
 import { createMdmEntityProvider } from "@chartwarden/mdm";
+import { deriveMedicaidControlNumber } from "@chartwarden/medicaid-adapters";
 import { NARRATIVE_VOCAB_RELEASES } from "@chartwarden/narrative-vocab";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { sql } from "drizzle-orm";
@@ -64,6 +65,7 @@ import {
   buildDrizzleRbDaySweepStore,
 } from "../src/modules/24-billing-medicaid/jobs/rb-day-sweep";
 import { runMedicaidRevalidate } from "../src/modules/24-billing-medicaid/jobs/revalidate-jobs";
+import { runClaimSubmit } from "../src/modules/24-billing-medicaid/jobs/submission-jobs";
 import { M24_PERMISSION_KEY_LIST } from "../src/modules/24-billing-medicaid/permission-keys";
 import { resolveSignedChcClinicalQuantity } from "../src/modules/24-billing-medicaid/pricing/chc-clinical-quantity";
 import { createChcPricingPreparationService } from "../src/modules/24-billing-medicaid/pricing/chc-pricing-preparation";
@@ -4247,6 +4249,7 @@ describe.skipIf(!DB_URL)(
         {
           expectedVersion: first.version,
           reason: "Corrected accepted claim after payer review confirmed the error.",
+          previewDigest: "0".repeat(64),
         },
       );
       expect(replacement.tob).toBe("817");
@@ -4307,6 +4310,7 @@ describe.skipIf(!DB_URL)(
         svc.replaceClaim({ organizationId: ORG, userId: USER, roles: [] }, original.id, {
           expectedVersion: original.version,
           reason: "Correction requested after a confirmed billing entry error.",
+          previewDigest: "0".repeat(64),
         }),
       ).rejects.toMatchObject({ code: "MEDICAID_CONTROL_NUMBER_INVALID", statusCode: 409 });
       const after = await admin.query("SELECT count(*)::int AS n FROM medicaid_claim");
@@ -4354,6 +4358,7 @@ describe.skipIf(!DB_URL)(
           {
             expectedVersion: original.version,
             reason: "Correction requested after a confirmed billing entry error.",
+            previewDigest: "0".repeat(64),
           },
         ),
       ).rejects.toMatchObject({
@@ -5856,6 +5861,808 @@ describe.skipIf(!DB_URL)(
       expect(correctedOwnershipAfterRepeat.rows[0].current_owner_count).toBe(
         assemblyRace.status === "fulfilled" ? 30 : 0,
       );
+    });
+
+    it("prepares, reviews, cancels, and serializes a corrected local R&B replacement without transferring ownership", async () => {
+      const patientId = randomUUID();
+      const admissionId = randomUUID();
+      const locationId = randomUUID();
+      const locPeriodId = randomUUID();
+      const arrangementId = randomUUID();
+      const payerId = randomUUID();
+      const payerCoverageId = randomUUID();
+      const classificationId = randomUUID();
+      const programAssignmentId = randomUUID();
+      const verifierUserId = randomUUID();
+      const verifierMembershipId = randomUUID();
+      const lineIds = [randomUUID(), randomUUID(), randomUUID()];
+      const originalId = randomUUID();
+      const foreignOrganizationId = randomUUID();
+      const controlNumber = deriveMedicaidControlNumber({
+        ccn: "123456",
+        serviceState: "OR",
+        serviceFrom: "2026-05-01",
+        claimId: originalId,
+        attemptIndex: 0,
+      });
+
+      await admin.query(
+        `INSERT INTO organization (id,slug,legal_name,display_name)
+         VALUES ($1,$2,'Synthetic other organization','Synthetic other organization')`,
+        [foreignOrganizationId, `synthetic-other-${foreignOrganizationId.slice(0, 8)}`],
+      );
+      await admin.query(`INSERT INTO "user" (id,email) VALUES ($1,$2)`, [
+        verifierUserId,
+        `replacement-verifier-${verifierUserId}@synthetic.test`,
+      ]);
+      await admin.query(
+        `INSERT INTO membership (id,user_id,organization_id,status,default_provider_entity_id)
+         VALUES ($1,$2,$3,'active',$4)`,
+        [verifierMembershipId, verifierUserId, ORG, peId],
+      );
+      await admin.query(
+        `INSERT INTO location
+           (id,provider_entity_id,name,address_line1,city,state,postal_code,timezone,status)
+         VALUES ($1,$2,'Synthetic replacement site','123 Test St','Testville','OR','00000',
+                 'America/Los_Angeles','active')`,
+        [locationId, peId],
+      );
+      await admin.query(
+        `INSERT INTO payer (id,kind,state_code,payer_id,name,status)
+         VALUES ($1,'medicaid','OR',NULL,'Synthetic replacement payer','active')`,
+        [payerId],
+      );
+      await admin.query(
+        `INSERT INTO mdm_medicaid_payer_program_classification
+           (id,canonical_payer_id,state_code,classification,effective_from,verification_status,
+            source_kind,source_reference,verified_at,verified_by)
+         VALUES ($1,$2,'OR','medicaid_cco','2026-01-01','verified','state_contract',
+                 'contract:synthetic-m24/replacement','2026-01-01T00:00:00Z','synthetic-test-fixture')`,
+        [classificationId, payerId],
+      );
+      await admin.query(
+        `INSERT INTO patient
+           (id,organization_id,provider_entity_id,location_id,mrn,legal_first_name,
+            legal_last_name,dob,sex_assigned_at_birth,status)
+         VALUES ($1,$2,$3,$4,$5,'Jamie','Syntheticpatient','1950-01-01','unknown','active')`,
+        [patientId, ORG, peId, locationId, `SYN-REPLACE-${patientId}`],
+      );
+      await admin.query(
+        `INSERT INTO patient_payer
+           (id,patient_id,organization_id,provider_entity_id,location_id,payer_id,rank,
+            coverage_kind,subscriber_id,effective_from,effective_to)
+         VALUES ($1,$2,$3,$4,$5,$6,1,'medicaid',$7,'2026-01-01',NULL)`,
+        [
+          payerCoverageId,
+          patientId,
+          ORG,
+          peId,
+          locationId,
+          payerId,
+          `SYN-${patientId.slice(0, 8)}`,
+        ],
+      );
+      await admin.query(
+        `INSERT INTO admission
+           (id,organization_id,provider_entity_id,location_id,patient_id,status,admission_at,
+            activated_at,admitted_by_physician_id,service_address_line1,service_address_city,
+            service_address_state,service_address_postal_code,service_address_country)
+         VALUES ($1,$2,$3,$4,$5,'active','2026-05-01T00:00:00Z','2026-05-01T00:00:00Z',$6,
+                 '123 Test St','Testville','OR','00000','US')`,
+        [admissionId, ORG, peId, locationId, patientId, USER],
+      );
+      await admin.query(
+        `INSERT INTO level_of_care_period
+           (id,organization_id,admission_id,level_of_care,status,effective_at,assigned_by,
+            reason,q_code,version)
+         VALUES ($1,$2,$3,'routine_home_care','active','2026-05-01T00:00:00Z',$4,
+                 'Synthetic replacement qualification fixture','Q5003',1)`,
+        [locPeriodId, ORG, admissionId, USER],
+      );
+      await admin.query(
+        `INSERT INTO medicaid_program_assignment
+           (id,organization_id,patient_id,patient_payer_id,admission_id,provider_entity_id,
+            location_id,service_state,program_kind,canonical_payer_id,
+            canonical_payer_classification_id,payer_snapshot,status,effective_from,effective_to,
+            source_kind,verification_source,evidence_reference,verified_at,
+            verified_by_membership_id,recorded_by_membership_id,version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'OR','managed_care',$8,$9,
+                 jsonb_build_object('id',$8::uuid::text,'displayName','Synthetic replacement payer',
+                                    'kind','medicaid','stateCode','OR'),
+                 'verified','2026-05-01','2026-05-03','payer_confirmation',
+                 'synthetic_qualification_fixture','doc:synthetic-m24/replacement',
+                 '2026-05-01T00:00:00Z',$10,$11,1)`,
+        [
+          programAssignmentId,
+          ORG,
+          patientId,
+          payerCoverageId,
+          admissionId,
+          peId,
+          locationId,
+          payerId,
+          classificationId,
+          verifierMembershipId,
+          USER,
+        ],
+      );
+      await admin.query(
+        `INSERT INTO rb_arrangement
+           (id,organization_id,patient_id,provider_entity_id,location_id,nf_facility_mdm_id,
+            nf_facility_name_snapshot,effective_from,contract_document_id,contract_started_at,
+            nf_per_diem_routine_cents,nf_per_diem_resp_cents,nf_per_diem_gip_cents,
+            pass_through_pct,retention_pct,state,created_by_membership_id,updated_by_membership_id)
+         VALUES ($1,$2,$3,$4,$5,gen_random_uuid(),'Synthetic R&B Facility','2026-05-01',
+                 gen_random_uuid(),'2026-05-01',20000,25000,80000,95,5,'ACTIVE',$6,$6)`,
+        [arrangementId, ORG, patientId, peId, locationId, USER],
+      );
+      await admin.query(
+        `INSERT INTO rb_day
+           (organization_id,provider_entity_id,location_id,patient_id,rb_arrangement_id,
+            service_date,loc_of_day,loc_period_id_snapshot,per_diem_cents_snapshot,status)
+         SELECT $1,$2,$3,$4,$5,DATE '2026-05-01'+day_offset,'RHC',$6,20000,'billable'
+           FROM generate_series(0,2) AS day_offset`,
+        [ORG, peId, locationId, patientId, arrangementId, locPeriodId],
+      );
+
+      // Seed a bounded synthetic historical PAID claim with a line amount that differs from the
+      // current day source. This models a prior adjudicated claim that needs correction while keeping
+      // its historical line and financial snapshot immutable throughout this test.
+      const statePlan = await admin.query(
+        `SELECT id,plan_code FROM medicaid_state_plan_code
+          WHERE state_code='OR' AND is_state_default=true AND effective_from <= '2026-05-01'
+            AND (effective_to IS NULL OR effective_to >= '2026-05-01')
+          ORDER BY effective_from DESC LIMIT 1`,
+      );
+      expect(statePlan.rows).toHaveLength(1);
+      await admin.query(
+        `INSERT INTO medicaid_claim
+           (id,organization_id,provider_entity_id,location_id,patient_id,patient_payer_id,
+            admission_id,service_state,kind,tob,service_from,service_to,state_plan_code_id,
+            state_plan_code_snapshot,medicaid_program_kind,canonical_payer_id,
+            program_assignment_id,program_resolution_snapshot,mco_id,mco_snapshot,
+            rb_arrangement_id,rb_day_count_snapshot,medicaid_claim_control_number,state,version,
+            created_by_membership_id,updated_by_membership_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'OR','rb_only','811','2026-05-01','2026-05-03',$8,$9,
+                 'managed_care',$10,$11,
+                 jsonb_build_object('status','verified','programKind','managed_care',
+                                    'assignmentIds',jsonb_build_array($11::uuid::text),
+                                    'serviceFrom','2026-05-01','serviceTo','2026-05-03',
+                                    'serviceState','OR',
+                                    'payerSnapshot',jsonb_build_object('id',$10::uuid::text,
+                                      'displayName','Synthetic replacement payer',
+                                      'stateCode','OR','kind','medicaid')),
+                 $10,jsonb_build_object('id',$10::uuid::text,'displayName','Synthetic replacement payer',
+                                        'stateCode','OR','kind','medicaid'),
+                 $12,3,$13,'PAID',1,$14,$14)`,
+        [
+          originalId,
+          ORG,
+          peId,
+          locationId,
+          patientId,
+          payerCoverageId,
+          admissionId,
+          statePlan.rows[0]!.id,
+          statePlan.rows[0]!.plan_code,
+          payerId,
+          programAssignmentId,
+          arrangementId,
+          controlNumber,
+          USER,
+        ],
+      );
+      for (let index = 0; index < lineIds.length; index += 1) {
+        const lineId = lineIds[index]!;
+        const serviceDate = `2026-05-0${index + 1}`;
+        const dayRow = await admin.query(
+          `SELECT id FROM rb_day WHERE organization_id=$1 AND patient_id=$2 AND service_date=$3`,
+          [ORG, patientId, serviceDate],
+        );
+        expect(dayRow.rows).toHaveLength(1);
+        await admin.query(
+          `INSERT INTO medicaid_claim_line
+             (id,organization_id,provider_entity_id,location_id,medicaid_claim_id,line_number,
+              service_date,service_date_to,revenue_code,q_code,level_of_care,loc_period_id,units,
+              rate_at_assembly_cents,charges_cents,is_rb,rb_day_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$7,'0658','Q5003','NF_RB',$8,1,19000,19000,true,$9)`,
+          [
+            lineId,
+            ORG,
+            peId,
+            locationId,
+            originalId,
+            index + 1,
+            serviceDate,
+            locPeriodId,
+            dayRow.rows[0]!.id,
+          ],
+        );
+        await admin.query(
+          `UPDATE rb_day SET status='billed',medicaid_claim_line_id=$2
+            WHERE organization_id=$1 AND id=$3`,
+          [ORG, lineId, dayRow.rows[0]!.id],
+        );
+      }
+
+      const originalSubmissionId = randomUUID();
+      await admin.query(
+        `INSERT INTO medicaid_submission
+           (id,organization_id,medicaid_claim_id,provider_entity_id,service_state,channel,
+            medicaid_claim_control_number,attempt_index,adapter_vendor,adapter_version,result,
+            submitted_at,created_by_membership_id)
+         VALUES ($1,$2,$3,$4,'OR','direct_mmis',$5,0,'synthetic-fixture','0','accepted_sync',
+                 '2026-05-04T00:00:00Z',$6)`,
+        [originalSubmissionId, ORG, originalId, peId, controlNumber, USER],
+      );
+      await admin.query(
+        `INSERT INTO medicaid_acknowledgment
+           (organization_id,medicaid_claim_id,medicaid_submission_id,kind,outcome)
+         VALUES ($1,$2,$3,'sync_277ca','accepted')`,
+        [ORG, originalId, originalSubmissionId],
+      );
+      await admin.query(
+        `INSERT INTO medicaid_claim_state_history
+           (organization_id,medicaid_claim_id,from_state,to_state,reason,trigger_source,actor_membership_id)
+         VALUES
+           ($1,$2,'DRAFT','SUBMITTED','submit','user',$3),
+           ($1,$2,'SUBMITTED','ACK_PENDING','accepted_sync','worker',NULL),
+           ($1,$2,'ACK_PENDING','ACK_ACCEPTED','ack_accepted','worker',NULL),
+           ($1,$2,'ACK_ACCEPTED','PAID','remittance_paid','consumer',NULL)`,
+        [ORG, originalId, USER],
+      );
+
+      const patientCoverageReader = buildPatientCoverageReader(handle.db);
+      const coverageResolver = buildM24MedicaidCoverageResolver(() => patientCoverageReader);
+      const outboxEvents: string[] = [];
+      const outbox: WriteOutboxPort = {
+        async publish(_tx, event) {
+          outboxEvents.push(event.eventName);
+        },
+      };
+      const makeService = (
+        db: ReturnType<typeof createDbClient>["db"],
+        coverage: ReturnType<typeof buildM24MedicaidCoverageResolver>,
+        ccnDb: ReturnType<typeof createDbClient>["db"],
+        payerDb: ReturnType<typeof createDbClient>["db"],
+        coverageGate?: () => Promise<void>,
+      ) => {
+        const baseCoverage = coverage;
+        const gatedCoverage = coverageGate
+          ? {
+              ...baseCoverage,
+              async claimCoverageSnapshotInTransaction(
+                ...args: Parameters<typeof baseCoverage.claimCoverageSnapshotInTransaction>
+              ) {
+                const snapshot = await baseCoverage.claimCoverageSnapshotInTransaction(...args);
+                await coverageGate();
+                return snapshot;
+              },
+            }
+          : baseCoverage;
+        const payerProvider = createMdmEntityProvider(createDbMdmStore(payerDb));
+        const payerReader: CanonicalPayerIdentityReader = {
+          async resolvePayer(organizationId, canonicalPayerId) {
+            const resolved = await payerProvider.resolvePayer(organizationId, canonicalPayerId);
+            return resolved
+              ? {
+                  id: resolved.id,
+                  displayName: resolved.canonical.displayName,
+                  kind: resolved.canonical.kind,
+                  stateCode: resolved.canonical.stateCode,
+                  status: resolved.status,
+                }
+              : null;
+          },
+          medicaidProgramClassifications: (organizationId, canonicalPayerId, state, from, to) =>
+            payerProvider.medicaidPayerProgramClassifications(
+              organizationId,
+              canonicalPayerId,
+              state,
+              from,
+              to,
+            ),
+        };
+        return buildDrizzleM24WriteServiceWithCadence(
+          createAdmissionLocPeriodsReader(db),
+          db,
+          outbox,
+          OPEN_CIPHER,
+          gatedCoverage,
+          { ccnForProviderEntity: buildProviderEntityCcnResolver(ccnDb).ccnFor },
+          createAdmissionLocPeriodsReader(db),
+          noEncounters(),
+          undefined,
+          undefined,
+          undefined,
+          () => false,
+          createAdmissionLocPeriodsReader(db),
+          undefined,
+          undefined,
+          payerReader,
+        );
+      };
+      const service = makeService(handle.db, coverageResolver, handle.db, handle.db);
+      const actor = {
+        organizationId: ORG,
+        userId: USER,
+        roles: ["billing_manager"],
+        providerEntityIds: [peId],
+      };
+      const beforePreview = await admin.query(
+        `SELECT (SELECT count(*)::int FROM medicaid_claim WHERE organization_id=$1) AS claims,
+                (SELECT count(*)::int FROM medicaid_claim_line WHERE organization_id=$1) AS lines,
+                (SELECT count(*)::int FROM outbox_event WHERE organization_id=$1) AS outbox,
+                (SELECT count(*)::int FROM rb_day WHERE organization_id=$1 AND patient_id=$2
+                   AND status='billed' AND medicaid_claim_line_id IS NOT NULL) AS owned_days`,
+        [ORG, patientId],
+      );
+      const initialPreview = await service.previewReplacementClaim!(actor, originalId);
+      expect(initialPreview).toMatchObject({
+        status: "reviewable",
+        originalClaimId: originalId,
+        originalState: "PAID",
+        replacementTob: "817",
+        externalQualification: "not_qualified",
+        originalChargesCents: 57_000,
+        originalPaidAmountCents: null,
+        proposedChargesCents: 60_000,
+        retainedDays: ["2026-05-01", "2026-05-02", "2026-05-03"],
+        removedDays: [],
+        addedDays: [],
+        changedLines: expect.arrayContaining([
+          { rbDayId: expect.any(String), fields: expect.arrayContaining(["rate", "charges"]) },
+          { rbDayId: expect.any(String), fields: expect.arrayContaining(["rate", "charges"]) },
+          { rbDayId: expect.any(String), fields: expect.arrayContaining(["rate", "charges"]) },
+        ]),
+      });
+      expect(initialPreview.previewDigest).toMatch(/^[0-9a-f]{64}$/);
+      const afterPreview = await admin.query(
+        `SELECT (SELECT count(*)::int FROM medicaid_claim WHERE organization_id=$1) AS claims,
+                (SELECT count(*)::int FROM medicaid_claim_line WHERE organization_id=$1) AS lines,
+                (SELECT count(*)::int FROM outbox_event WHERE organization_id=$1) AS outbox,
+                (SELECT count(*)::int FROM rb_day WHERE organization_id=$1 AND patient_id=$2
+                   AND status='billed' AND medicaid_claim_line_id IS NOT NULL) AS owned_days`,
+        [ORG, patientId],
+      );
+      expect(afterPreview.rows[0]).toEqual(beforePreview.rows[0]);
+      let stepUpRecent = true;
+      let routeUserId = USER;
+      let routeOrganizationId = ORG;
+      let routeProviderIds: string[] = [peId];
+      resetAuthorizationContract();
+      resetRbacEngine();
+      resetAbacRegistry();
+      registerEffectivePermissionResolver(
+        createInMemoryEffectivePermissionStore([
+          ...[ORG, foreignOrganizationId].map((orgId) => ({
+            orgId,
+            userId: USER,
+            grants: [
+              {
+                roleKey: "billing_manager",
+                enabled: true,
+                expiresAt: null,
+                permissionKeys: [...M24_PERMISSION_KEY_LIST],
+              },
+            ],
+          })),
+        ]).store,
+      );
+      const predicates = createPredicateRegistry();
+      for (const [name, predicate] of Object.entries(
+        buildM24AbacPredicates({ resolver: buildDrizzleM24AbacResolver(handle.db) }),
+      )) {
+        predicates.register(name, predicate);
+      }
+      predicates.register("step_up_recent", async () => stepUpRecent);
+      registerAbacRegistry(predicates);
+      const app = buildServer({
+        authenticate(request: FastifyRequest) {
+          request.context.userId = routeUserId;
+          request.context.organizationId = routeOrganizationId;
+          request.context.roles = ["billing_manager"];
+          request.context.providerEntityIds = routeProviderIds;
+          request.context.attributes.stepUpRecent = stepUpRecent;
+        },
+        security: { rateLimitEnabled: false },
+      });
+      registerClaimsRoutes(app, {
+        readService: buildDrizzleM24ReadService(handle.db),
+        writeService: service,
+      });
+      try {
+        routeUserId = randomUUID();
+        const noPermission = await app.inject({
+          method: "GET",
+          url: `/api/v1/medicaid-claims/${originalId}/replacement-preview`,
+        });
+        expect(noPermission.statusCode).toBe(403);
+        routeUserId = USER;
+        routeOrganizationId = foreignOrganizationId;
+        const crossTenant = await app.inject({
+          method: "GET",
+          url: `/api/v1/medicaid-claims/${originalId}/replacement-preview`,
+        });
+        expect(crossTenant.statusCode).not.toBe(200);
+        routeOrganizationId = ORG;
+        routeProviderIds = [];
+        const crossProvider = await app.inject({
+          method: "GET",
+          url: `/api/v1/medicaid-claims/${originalId}/replacement-preview`,
+        });
+        expect(crossProvider.statusCode).not.toBe(200);
+        routeProviderIds = [peId];
+
+        const firstResponse = await app.inject({
+          method: "GET",
+          url: `/api/v1/medicaid-claims/${originalId}/replacement-preview`,
+        });
+        expect(firstResponse.statusCode).toBe(200);
+        const firstPreview = firstResponse.json() as typeof initialPreview;
+        expect(firstPreview.previewDigest).toBe(initialPreview.previewDigest);
+        const replaceKey = `l4-replace-${randomUUID()}`;
+        const replaceRequest = {
+          method: "POST" as const,
+          url: `/api/v1/medicaid-claims/${originalId}/replace`,
+          headers: {
+            "idempotency-key": replaceKey,
+            "if-match": String(firstPreview.originalVersion),
+          },
+          payload: {
+            reason: "Correct the prior synthetic R&B claim using current day-level billing facts.",
+            previewDigest: firstPreview.previewDigest,
+          },
+        };
+        stepUpRecent = false;
+        const noStepUp = await app.inject(replaceRequest);
+        expect(noStepUp.statusCode).toBe(403);
+        expect(
+          await admin.query(
+            "SELECT count(*)::int AS n FROM medicaid_claim WHERE replaces_claim_id=$1",
+            [originalId],
+          ),
+        ).toMatchObject({ rows: [{ n: 0 }] });
+        stepUpRecent = true;
+        await admin.query(
+          `UPDATE rb_day SET version=version+1
+            WHERE organization_id=$1 AND patient_id=$2 AND service_date='2026-05-02'`,
+          [ORG, patientId],
+        );
+        const stalePreview = await app.inject(replaceRequest);
+        expect(stalePreview.statusCode).toBe(409);
+        expect(stalePreview.json()).toMatchObject({
+          error: { code: "MEDICAID_REPLACEMENT_PREVIEW_STALE" },
+        });
+        const noStaleChild = await admin.query(
+          "SELECT count(*)::int AS n FROM medicaid_claim WHERE replaces_claim_id=$1",
+          [originalId],
+        );
+        expect(noStaleChild.rows[0].n).toBe(0);
+        const refreshedBeforePrepare = await app.inject({
+          method: "GET",
+          url: `/api/v1/medicaid-claims/${originalId}/replacement-preview`,
+        });
+        expect(refreshedBeforePrepare.statusCode).toBe(200);
+        const currentPreview = refreshedBeforePrepare.json() as typeof initialPreview;
+        expect(currentPreview.previewDigest).not.toBe(firstPreview.previewDigest);
+        replaceRequest.payload.previewDigest = currentPreview.previewDigest!;
+        replaceRequest.headers["idempotency-key"] = `l4-replace-refreshed-${randomUUID()}`;
+        const prepared = await app.inject(replaceRequest);
+        expect(prepared.statusCode).toBe(201);
+        const preparedClaim = prepared.json() as {
+          id: string;
+          state: string;
+          version: number;
+          tob: string;
+        };
+        expect(preparedClaim).toMatchObject({ state: "DRAFT", tob: "817", version: 1 });
+        const replay = await app.inject(replaceRequest);
+        expect(replay.statusCode).toBe(201);
+        expect((replay.json() as { id: string }).id).toBe(preparedClaim.id);
+        const forkAttempt = await app.inject({
+          method: "POST",
+          url: `/api/v1/medicaid-claims/${preparedClaim.id}/replace`,
+          headers: {
+            "idempotency-key": `l4-replacement-fork-${randomUUID()}`,
+            "if-match": String(preparedClaim.version),
+          },
+          payload: {
+            reason: "Attempted synthetic fork of a persisted local replacement draft.",
+            previewDigest: currentPreview.previewDigest,
+          },
+        });
+        expect(forkAttempt.statusCode).toBe(409);
+        expect(forkAttempt.json()).toMatchObject({
+          error: { code: "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED" },
+        });
+        const oneSuccessorOnly = await admin.query(
+          "SELECT count(*)::int AS n FROM medicaid_claim WHERE replaces_claim_id=$1",
+          [originalId],
+        );
+        expect(oneSuccessorOnly.rows[0].n).toBe(1);
+
+        const storedLines = await admin.query(
+          `SELECT line_number,service_date::date::text AS service_date,rate_at_assembly_cents,
+                  charges_cents,rb_day_id
+             FROM medicaid_claim_line WHERE organization_id=$1 AND medicaid_claim_id=$2
+            ORDER BY line_number`,
+          [ORG, preparedClaim.id],
+        );
+        expect(storedLines.rows).toHaveLength(3);
+        expect(storedLines.rows.map((row) => row.charges_cents)).toEqual([20000, 20000, 20000]);
+        const originalPreserved = await admin.query(
+          `SELECT state,version,rb_day_count_snapshot,
+                  (SELECT array_agg(charges_cents ORDER BY line_number) FROM medicaid_claim_line WHERE medicaid_claim_id=$2) AS charges,
+                  (SELECT count(*)::int FROM rb_day WHERE patient_id=$3 AND status='billed'
+                    AND medicaid_claim_line_id IN (SELECT id FROM medicaid_claim_line WHERE medicaid_claim_id=$2)) AS owned
+             FROM medicaid_claim WHERE organization_id=$1 AND id=$2`,
+          [ORG, originalId, patientId],
+        );
+        expect(originalPreserved.rows[0]).toMatchObject({
+          state: "PAID",
+          version: 1,
+          rb_day_count_snapshot: 3,
+          charges: [19000, 19000, 19000],
+          owned: 3,
+        });
+        const preparedHistory = await admin.query(
+          `SELECT reason FROM medicaid_claim_state_history
+            WHERE organization_id=$1 AND medicaid_claim_id=$2 AND reason LIKE 'replacement_prepared:%'`,
+          [ORG, preparedClaim.id],
+        );
+        expect(preparedHistory.rows[0]?.reason).toContain(currentPreview.previewDigest);
+        expect(outboxEvents).toEqual([]);
+
+        await expect(service.validateClaim(actor, preparedClaim.id)).rejects.toMatchObject({
+          code: "MEDICAID_ADJUSTMENT_INTERNAL_REVIEW_ONLY",
+          statusCode: 409,
+        });
+        await expect(
+          service.submitClaim(actor, preparedClaim.id, { expectedVersion: preparedClaim.version }),
+        ).rejects.toMatchObject({
+          code: "MEDICAID_ADJUSTMENT_TRANSMISSION_UNQUALIFIED",
+          statusCode: 422,
+        });
+        const noSubmitRows = await admin.query(
+          `SELECT count(*)::int AS n FROM medicaid_submission WHERE medicaid_claim_id=$1`,
+          [preparedClaim.id],
+        );
+        expect(noSubmitRows.rows[0].n).toBe(0);
+
+        const cancelled = await app.inject({
+          method: "POST",
+          url: `/api/v1/medicaid-claims/${preparedClaim.id}/abandon`,
+          headers: {
+            "idempotency-key": `l4-cancel-${randomUUID()}`,
+            "if-match": String(preparedClaim.version),
+          },
+          payload: {
+            reason:
+              "Cancel this local draft after review; keep the paid original and its ownership.",
+          },
+        });
+        expect(cancelled.statusCode).toBe(200);
+        expect(cancelled.json()).toMatchObject({ state: "ABANDONED", replacesClaimId: originalId });
+        const originalAfterCancellation = await app.inject({
+          method: "GET",
+          url: `/api/v1/medicaid-claims/${originalId}`,
+        });
+        expect(originalAfterCancellation.json()).toMatchObject({
+          state: "PAID",
+          adjustmentSuccessor: null,
+          adjustmentLineageConflict: false,
+        });
+
+        let enterFirstPreparation!: () => void;
+        let releaseFirstPreparation!: () => void;
+        let firstPreparationEntered = false;
+        let pauseFirstPreparation = false;
+        const firstEntered = new Promise<void>((resolve) => {
+          enterFirstPreparation = () => {
+            firstPreparationEntered = true;
+            resolve();
+          };
+        });
+        const preparationGate = new Promise<void>((resolve) => {
+          releaseFirstPreparation = resolve;
+        });
+        const gatedCoverage = {
+          ...coverageResolver,
+          async claimCoverageSnapshotInTransaction(
+            ...args: Parameters<typeof coverageResolver.claimCoverageSnapshotInTransaction>
+          ) {
+            const snapshot = await coverageResolver.claimCoverageSnapshotInTransaction(...args);
+            if (pauseFirstPreparation && !firstPreparationEntered) {
+              enterFirstPreparation();
+              await preparationGate;
+            }
+            return snapshot;
+          },
+        };
+        const primaryConcurrentService = makeService(
+          handle.db,
+          gatedCoverage,
+          handle.db,
+          handle.db,
+        );
+        const secondHandle = createDbClient({
+          connectionString: appRoleUrl(DB_URL as string),
+          pool: { application_name: "m24-l4-replacement-second" },
+        });
+        try {
+          const secondaryCoverage = buildM24MedicaidCoverageResolver(() =>
+            buildPatientCoverageReader(secondHandle.db),
+          );
+          const secondaryService = makeService(
+            secondHandle.db,
+            secondaryCoverage,
+            secondHandle.db,
+            secondHandle.db,
+          );
+          const refreshedPreview = await primaryConcurrentService.previewReplacementClaim!(
+            actor,
+            originalId,
+          );
+          expect(refreshedPreview.status).toBe("reviewable");
+          const concurrentInput = {
+            expectedVersion: refreshedPreview.originalVersion,
+            reason: "Prepare a corrected internal claim from the same locked source evidence.",
+            previewDigest: refreshedPreview.previewDigest!,
+          };
+          pauseFirstPreparation = true;
+          const firstCreate = primaryConcurrentService.replaceClaim(
+            actor,
+            originalId,
+            concurrentInput,
+          );
+          void firstCreate.catch(() => undefined);
+          await Promise.race([
+            firstEntered,
+            new Promise<void>((_, reject) =>
+              setTimeout(
+                () => reject(new Error("replacement preparation did not reach its M5 snapshot")),
+                10_000,
+              ),
+            ),
+          ]);
+          const secondCreate = secondaryService.replaceClaim(actor, originalId, concurrentInput);
+          void secondCreate.catch(() => undefined);
+          const lockDeadline = Date.now() + 10_000;
+          let secondWaitsOnLock = false;
+          while (Date.now() < lockDeadline && !secondWaitsOnLock) {
+            const waiting = await admin.query(
+              `SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' LIMIT 1`,
+              ["m24-l4-replacement-second"],
+            );
+            secondWaitsOnLock = waiting.rowCount === 1;
+            if (!secondWaitsOnLock) await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          expect(secondWaitsOnLock).toBe(true);
+          releaseFirstPreparation();
+          const outcomes = await Promise.allSettled([firstCreate, secondCreate]);
+          expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+          expect(outcomes.filter((outcome) => outcome.status === "rejected")).toHaveLength(1);
+          const rejected = outcomes.find((outcome) => outcome.status === "rejected");
+          expect(rejected).toMatchObject({
+            status: "rejected",
+            reason: { code: "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS", statusCode: 409 },
+          });
+        } finally {
+          releaseFirstPreparation();
+          await secondHandle.close();
+        }
+
+        const activeChildren = await admin.query(
+          `SELECT id,state,tob FROM medicaid_claim WHERE organization_id=$1 AND replaces_claim_id=$2
+             AND state<>'ABANDONED' ORDER BY id`,
+          [ORG, originalId],
+        );
+        expect(activeChildren.rows).toHaveLength(1);
+        const activeChildId = activeChildren.rows[0]!.id as string;
+        const revalidationRunsBefore = await admin.query(
+          `SELECT count(*)::int AS n FROM medicaid_validation_run WHERE medicaid_claim_id=$1`,
+          [activeChildId],
+        );
+        await withOrgContext(handle.db, { organizationId: ORG, userId: USER }, (tx) =>
+          runMedicaidRevalidate(
+            tx,
+            {
+              connection: {} as never,
+              db: handle.db,
+              outbox: {
+                async publish() {
+                  outboxEvents.push("revalidate");
+                },
+              },
+            },
+            {
+              organizationId: ORG,
+              patientId,
+              eventId: randomUUID(),
+              eventName: "m5.patient.updated",
+            },
+          ),
+        );
+        const revalidationRunsAfter = await admin.query(
+          `SELECT count(*)::int AS n FROM medicaid_validation_run WHERE medicaid_claim_id=$1`,
+          [activeChildId],
+        );
+        expect(revalidationRunsAfter.rows[0].n).toBe(revalidationRunsBefore.rows[0].n);
+        const activeChildState = await admin.query(
+          `SELECT state FROM medicaid_claim WHERE organization_id=$1 AND id=$2`,
+          [ORG, activeChildId],
+        );
+        expect(activeChildState.rows[0].state).toBe("DRAFT");
+
+        const workerSubmissionId = randomUUID();
+        await admin.query(
+          `INSERT INTO medicaid_submission
+             (id,organization_id,medicaid_claim_id,provider_entity_id,service_state,channel,
+              medicaid_claim_control_number,attempt_index,adapter_vendor,adapter_version,result)
+           SELECT $1,organization_id,id,provider_entity_id,service_state,'direct_mmis',
+                  medicaid_claim_control_number,0,'synthetic-legacy','0','pending'
+             FROM medicaid_claim WHERE organization_id=$2 AND id=$3`,
+          [workerSubmissionId, ORG, activeChildId],
+        );
+        let adapterCalls = 0;
+        let credentialCalls = 0;
+        const workerEvents: string[] = [];
+        await withOrgContext(handle.db, { organizationId: ORG, userId: USER }, (tx) =>
+          runClaimSubmit(
+            tx as never,
+            {
+              connection: {} as never,
+              db: handle.db,
+              outbox: {
+                async publish(_tx, event) {
+                  workerEvents.push(event.eventName);
+                },
+              },
+              adapters: {
+                adapterForState() {
+                  adapterCalls += 1;
+                  return null;
+                },
+              } as never,
+              credentials: {
+                async resolve() {
+                  credentialCalls += 1;
+                  return null;
+                },
+              },
+            },
+            { organizationId: ORG, claimId: activeChildId, submissionId: workerSubmissionId },
+          ),
+        );
+        expect(adapterCalls).toBe(0);
+        expect(credentialCalls).toBe(0);
+        expect(workerEvents).toContain("m24.medicaid_claim.submission_failed");
+        const failedLegacyAttempt = await admin.query(
+          `SELECT result,error_code FROM medicaid_submission WHERE id=$1`,
+          [workerSubmissionId],
+        );
+        expect(failedLegacyAttempt.rows[0]).toEqual({
+          result: "transport_failure",
+          error_code: "MEDICAID_ADJUSTMENT_TRANSMISSION_UNQUALIFIED",
+        });
+
+        const finalOwnership = await admin.query(
+          `SELECT count(*) FILTER (WHERE status='billed' AND medicaid_claim_line_id IN
+                    (SELECT id FROM medicaid_claim_line WHERE medicaid_claim_id=$2))::int AS original_owner,
+                  count(*) FILTER (WHERE status='billed' AND medicaid_claim_line_id IN
+                    (SELECT id FROM medicaid_claim_line WHERE medicaid_claim_id=$3))::int AS successor_owner,
+                  count(*)::int AS total
+             FROM rb_day WHERE organization_id=$1 AND patient_id=$4`,
+          [ORG, originalId, activeChildId, patientId],
+        );
+        expect(finalOwnership.rows[0]).toEqual({ original_owner: 3, successor_owner: 0, total: 3 });
+      } finally {
+        await app.close();
+        resetAuthorizationContract();
+        resetRbacEngine();
+        resetAbacRegistry();
+      }
     });
 
     it("preserves legacy non-R&B abandonment without claiming Room & Board release", async () => {

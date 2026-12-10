@@ -265,6 +265,46 @@ export interface SubmitClaimInput {
 export interface ReplaceClaimInput {
   expectedVersion: number | null;
   reason: string;
+  /** Digest returned by the read-only replacement preview; rechecked in the creation transaction. */
+  previewDigest: string;
+}
+
+export interface ReplacementPreviewLine {
+  readonly lineNumber: number;
+  readonly serviceDate: string;
+  readonly revenueCode: string;
+  readonly qCode: string;
+  readonly levelOfCare: string;
+  readonly units: number;
+  readonly rateAtAssemblyCents: number;
+  readonly chargesCents: number;
+  readonly rbDayId: string | null;
+}
+
+export interface ReplacementPreviewView {
+  readonly status: "reviewable" | "blocked";
+  readonly originalClaimId: string;
+  readonly originalVersion: number;
+  readonly originalState: string;
+  readonly replacementTob: string | null;
+  readonly previewDigest: string | null;
+  readonly externalQualification: "not_qualified";
+  readonly originalLines: readonly ReplacementPreviewLine[];
+  readonly proposedLines: readonly ReplacementPreviewLine[];
+  readonly originalChargesCents: number | null;
+  /** M24 has no retained M25 payment amount projection; unknown stays null rather than zero. */
+  readonly originalPaidAmountCents: number | null;
+  readonly proposedChargesCents: number | null;
+  readonly retainedDays: readonly string[];
+  readonly removedDays: readonly string[];
+  readonly addedDays: readonly string[];
+  readonly unresolvedDates: readonly string[];
+  readonly changedLines: readonly {
+    readonly rbDayId: string;
+    readonly fields: readonly string[];
+  }[];
+  readonly blockers: readonly { readonly code: string; readonly message: string }[];
+  readonly persistedSuccessor: { readonly id: string; readonly state: string } | null;
 }
 export interface VoidClaimInput {
   expectedVersion: number | null;
@@ -431,6 +471,7 @@ export interface M24WriteService {
   validateClaim(actor: M24Actor, claimId: string): Promise<{ validationRunId: string }>;
   submitClaim(actor: M24Actor, claimId: string, input: SubmitClaimInput): Promise<ClaimView>;
   replaceClaim(actor: M24Actor, claimId: string, input: ReplaceClaimInput): Promise<ClaimView>;
+  previewReplacementClaim?(actor: M24Actor, claimId: string): Promise<ReplacementPreviewView>;
   voidClaim(actor: M24Actor, claimId: string, input: VoidClaimInput): Promise<ClaimView>;
   abandonClaim(
     actor: M24Actor,

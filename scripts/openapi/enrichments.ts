@@ -926,6 +926,7 @@ import {
   RefreshEligibilityResponse as M24RefreshEligibilityResponse,
   RegisterPlatformRuleBody as M24RegisterPlatformRuleBody,
   ReplaceClaimBody as M24ReplaceClaimBody,
+  ReplacementPreviewResponse as M24ReplacementPreviewResponse,
   RevokeEnrollmentEvidenceBody as M24RevokeEnrollmentEvidenceBody,
   RevokePayerReadinessResponse as M24RevokePayerReadinessResponse,
   RevokeProgramAssignmentBody as M24RevokeProgramAssignmentBody,
@@ -4502,6 +4503,11 @@ export const ROUTE_ENRICHMENTS: Record<string, RouteEnrichment> = {
     summary: "Single Medicaid claim — state, TOB, control number, COB + R&B linkage (§4.1)",
     response: M24ClaimDto,
   },
+  "GET /api/v1/medicaid-claims/:id/replacement-preview": {
+    summary:
+      "Read-only reconstruction from the original claim's authoritative Room & Board facts; external adjustment remains unqualified",
+    response: M24ReplacementPreviewResponse,
+  },
   "PATCH /api/v1/medicaid-claims/:id": {
     summary: "Edit a DRAFT claim's MCO routing target — If-Match version required (§2.5)",
     body: M24UpdateDraftClaimBody,
@@ -4522,7 +4528,8 @@ export const ROUTE_ENRICHMENTS: Record<string, RouteEnrichment> = {
     response: M24ClaimDto,
   },
   "POST /api/v1/medicaid-claims/:id/replace": {
-    summary: "Build the TOB-817 replacement draft — step-up; reason ≥40 chars (D12; §2.3)",
+    summary:
+      "Prepare a reconstructed local TOB replacement draft from the current reviewed preview — step-up; no day ownership transfer",
     body: M24ReplaceClaimBody,
     response: M24ClaimDto,
   },

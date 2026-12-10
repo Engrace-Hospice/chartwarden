@@ -24,6 +24,7 @@ import {
   ClaimListQuery,
   ProviderEntityQuery,
   ReplaceClaimBody,
+  ReplacementPreviewResponse,
   SubmitClaimBody,
   UpdateDraftClaimBody,
   ValidationWorklistQuery,
@@ -154,6 +155,37 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
     },
   );
 
+  // Read-only correction review. It uses the same M24 source facts and L1 day classifier as the
+  // transactional preparation path; no claim, reservation, outbox event, or queue job is created.
+  app.get(
+    "/api/v1/medicaid-claims/:id/replacement-preview",
+    {
+      preHandler: [
+        P("medicaid.claim.replace"),
+        ABAC_CLAIM("medicaid.claim.replace", "medicaid_claim_in_billing_manager_caseload"),
+      ],
+      config: {
+        auditRead: {
+          resourceKind: "medicaid_claim_replacement_preview",
+          resourceIdParam: "id",
+        },
+      },
+      schema: { response: { 200: ReplacementPreviewResponse } },
+    },
+    async (request, reply) => {
+      const preview = writeService.previewReplacementClaim;
+      if (!preview) {
+        throw new DegradedError(
+          "MEDICAID_REPLACEMENT_PREVIEW_UNBOUND",
+          "the server-authoritative replacement reconstruction preview is not bound in this environment",
+        );
+      }
+      return reply.send(
+        await preview.call(writeService, m24ActorOf(request), pParam(request, "id")),
+      );
+    },
+  );
+
   // 4 — update draft
   app.patch(
     "/api/v1/medicaid-claims/:id",
@@ -252,6 +284,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         await writeService.replaceClaim(m24ActorOf(request), pParam(request, "id"), {
           expectedVersion: optionalIfMatch(request),
           reason: body.reason,
+          previewDigest: body.previewDigest,
         }),
       );
     },

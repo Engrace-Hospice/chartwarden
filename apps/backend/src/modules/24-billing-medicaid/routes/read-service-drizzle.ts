@@ -262,8 +262,56 @@ export function buildDrizzleM24ReadService(
           .from(C)
           .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, claimId)))
           .orderBy(C.createdAt, C.id)
-          .limit(2);
-        const successor = successors[0];
+          .limit(21);
+        const abandonedIds = successors
+          .filter((successor) => successor.state === "ABANDONED")
+          .map((successor) => successor.id);
+        let safelyCancelled = new Set<string>();
+        let externallyVisible = new Set<string>();
+        if (abandonedIds.length > 0) {
+          const [cancelHistory, submissions, acknowledgments] = await Promise.all([
+            tx
+              .select({ medicaidClaimId: SH.medicaidClaimId })
+              .from(SH)
+              .where(
+                and(
+                  eq(SH.organizationId, actor.organizationId),
+                  inArray(SH.medicaidClaimId, abandonedIds),
+                  sql`${SH.reason} LIKE 'adjustment_cancelled_pre_submission:%'`,
+                ),
+              ),
+            tx
+              .select({ medicaidClaimId: SUB.medicaidClaimId })
+              .from(SUB)
+              .where(
+                and(
+                  eq(SUB.organizationId, actor.organizationId),
+                  inArray(SUB.medicaidClaimId, abandonedIds),
+                ),
+              ),
+            tx
+              .select({ medicaidClaimId: ACK.medicaidClaimId })
+              .from(ACK)
+              .where(
+                and(
+                  eq(ACK.organizationId, actor.organizationId),
+                  inArray(ACK.medicaidClaimId, abandonedIds),
+                ),
+              ),
+          ]);
+          safelyCancelled = new Set(cancelHistory.map((row) => row.medicaidClaimId));
+          externallyVisible = new Set([
+            ...submissions.map((row) => row.medicaidClaimId),
+            ...acknowledgments.map((row) => row.medicaidClaimId),
+          ]);
+        }
+        const currentSuccessors = successors.filter(
+          (successor) =>
+            successor.state !== "ABANDONED" ||
+            !safelyCancelled.has(successor.id) ||
+            externallyVisible.has(successor.id),
+        );
+        const successor = currentSuccessors[0];
         const successorIdentityMatches =
           successor !== undefined &&
           successor.providerEntityId === rows[0].providerEntityId &&
@@ -276,11 +324,13 @@ export function buildDrizzleM24ReadService(
           successor.mcoId === rows[0].mcoId &&
           successor.rbArrangementId === rows[0].rbArrangementId;
         const successorConflict =
-          successors.length > 1 || (successors.length === 1 && !successorIdentityMatches);
+          successors.length > 20 ||
+          currentSuccessors.length > 1 ||
+          (currentSuccessors.length === 1 && !successorIdentityMatches);
         return {
           ...toClaim(rows[0]),
           adjustmentSuccessor:
-            successors.length === 1 && successorIdentityMatches
+            currentSuccessors.length === 1 && successorIdentityMatches
               ? { id: successor!.id, tob: successor!.tob, state: successor!.state }
               : null,
           adjustmentLineageConflict: successorConflict,
