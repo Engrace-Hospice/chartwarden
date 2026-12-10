@@ -11150,7 +11150,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         keyLifecycle: {
           auditBypass: m34PlatformBypassAuditor,
           keyMaterial: m34KeyMaterial ?? m34ProvisionGateway.keyMaterial,
-          storage: m34ProvisionGateway.destructionStorage,
+          storage: {
+            ...m34ProvisionGateway.destructionStorage,
+            // List-after-delete with the app credential (it holds s3:ListBucketVersions on tenant-*).
+            verifyTenantScopeEmpty: (input) => m34TenantStorage.countTenantScopeEntries(input),
+          },
           // WP 2.13: a published dek_rotation_completed drops this process's cached message-body DEKs for the org.
           outbox: {
             ...m34OutboxPublisher,
