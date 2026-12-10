@@ -46,3 +46,25 @@
 # .gitleaksignore from the scanned tree, so a PR that adds one silences its own finding.
 /package.json              @fabwebdev
 /.gitleaksignore           @fabwebdev
+# What gets installed, built and run by the gates and the images (`arch:branch-protection` lists them): the lockfile and
+# the patches applied to installed packages, every workspace manifest and tsconfig (Bun applies a tsconfig to a
+# script's own imports), the Dockerfiles and the services and clamav image they build, the boundary rules, the gate
+# scripts, and the agent-tool directories.
+/bun.lock                  @fabwebdev
+/patches/                  @fabwebdev
+/Dockerfile*               @fabwebdev
+/services/                 @fabwebdev
+/architecture/             @fabwebdev
+**/package.json            @fabwebdev
+**/tsconfig*.json          @fabwebdev
+/scripts/check-*.ts        @fabwebdev
+/deploy/clamav/            @fabwebdev
+/.archon/                  @fabwebdev
+/.codeden/                 @fabwebdev
+# The files Bun loads into a script's environment before it runs (not the checked-in example): a PR that adds one
+# would reach every gate that runs `bun run <script>`.
+/.env                      @fabwebdev
+/.env.local                @fabwebdev
+/.env.development          @fabwebdev
+/.env.production           @fabwebdev
+/.env.test                 @fabwebdev

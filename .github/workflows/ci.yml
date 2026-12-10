@@ -24,13 +24,17 @@ on:
 # Phase 0 gate (PHASE_0_SCAFFOLD_PLAN.md PR-0.6): every PR must install from the committed
 # lockfile, build the project-reference graph, pass all six fitness gates + scaffold parity,
 # and pass the Vitest fitness-gate self-test (which proves each gate goes red on a violation).
+# `github.workflow` is the CALLING workflow's name when this one is called, so the callers (deploy, tenant web
+# release) and a direct run never cancel each other's CI.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-verify:
     runs-on: [self-hosted, Linux, X64, ci]
+    # Longest observed: 203 min on the shared runner under load.
+    timeout-minutes: 300
     # Build batches run as separate tsc processes with a 6 GiB heap ceiling; other Node tools
     # retain their existing limit.
     env:
@@ -160,6 +164,7 @@ jobs:
   # Pinned binary + checksum verified against the release's own checksums file.
   secret-and-phi-scan:
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     env:
       GITLEAKS_VERSION: "8.30.1"
       GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
@@ -187,6 +192,7 @@ jobs:
   rls-live:
     name: RLS isolation — ${{ matrix.suite.name }} (live Postgres)
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -315,6 +321,7 @@ jobs:
     # halves the per-job migration replay for identical coverage.
     name: Lifecycle — ${{ matrix.suite.name }} (live Postgres)
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -1681,6 +1688,7 @@ jobs:
     # pipeline under --strict, not just a warning).
     name: Production migration path (scripts/db/migrate.ts)
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     env:
       CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_migration_gate
       DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_migration_gate
@@ -1741,6 +1749,7 @@ jobs:
   auth-live:
     name: Better Auth live (Postgres) — schema reconciliation + sign-in (AUTH-T06)
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     env:
       CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
       BETTER_AUTH_SECRET: ci-test-secret-at-least-32-characters-long
@@ -1812,6 +1821,7 @@ jobs:
     # start — by doing the one thing a gate cannot do: running the process the way production runs it.
     name: Production-configuration boot (DATABASE_PLATFORM_URL + outbox relay)
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_boot
       DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_boot
@@ -1865,6 +1875,7 @@ jobs:
   rate-limit-store-live:
     name: Rate-limit store live (Valkey) — cluster-wide counter (WX-PR-017)
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     services:
       valkey:
         image: valkey/valkey:8-alpine
@@ -1898,6 +1909,7 @@ jobs:
   object-store-conformance-live:
     name: Object-store conformance + resilience live (SeaweedFS, RustFS) — ADR-0050 D6
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Install Bun
@@ -1949,6 +1961,7 @@ jobs:
   tls-edge-live:
     name: TLS edge live (private nginx handshakes) — CW-TX-01
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Install Bun
@@ -1989,6 +2002,8 @@ jobs:
     # drift apart.
     name: Critical-workflow E2E + accessibility (Playwright, full stack)
     runs-on: [self-hosted, Linux, X64, ci]
+    # Longest observed: 138 min on the shared runner under load.
+    timeout-minutes: 240
     services:
       # `db:seed:scenario-billing` drives M27 `refresh-inputs`, which enqueues a trial-balance pull —
       # with no queue connection that port is unbound and the step fails (docs/DEVELOPMENT.md). A

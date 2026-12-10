@@ -30,6 +30,7 @@ import {
   reservedPlaceholderProblem,
   withM24LaunchGatewayDefault,
 } from "../src/bootstrap/env";
+import { inMemoryAssertReason } from "../src/bootstrap/in-memory-ledger";
 
 const GOOD: EnvLike = {
   NODE_ENV: "production",
@@ -80,6 +81,22 @@ describe("collectEnvProblems", () => {
 
   it("passes a fully-configured production env", () => {
     expect(collectEnvProblems(GOOD)).toEqual([]);
+  });
+
+  // Production is the exact string "production": every other check reads it that way, so a near-miss value would skip every
+  // production requirement without a sound. The boot refuses any run mode the code does not know.
+  it.each(["Production", "PRODUCTION", "prod", "production ", "staging", "live", ""])(
+    "refuses NODE_ENV=%j instead of treating it as a non-production mode",
+    (value) => {
+      const problems = collectEnvProblems({ ...GOOD, NODE_ENV: value });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]?.key).toBe("NODE_ENV");
+      expect(problems[0]?.problem).toMatch(/development, test, production/);
+    },
+  );
+
+  it.each(["development", "test"])("accepts NODE_ENV=%s", (value) => {
+    expect(collectEnvProblems({ NODE_ENV: value })).toEqual([]);
   });
 
   it("requires the real clamd document-upload path in production", () => {
@@ -357,6 +374,23 @@ describe("collectEnvProblems", () => {
     ]);
   });
 
+  it("flags a REDIS_URL with no password and names the variable that supplies it", () => {
+    for (const url of [
+      "redis://valkey:6379",
+      "redis://user@valkey:6379",
+      "redis://:@valkey:6379",
+    ]) {
+      const problems = collectEnvProblems({ ...GOOD, REDIS_URL: url });
+      expect(problems, url).toHaveLength(1);
+      expect(problems[0]?.key).toBe("REDIS_URL");
+      expect(problems[0]?.problem).toContain("VALKEY_PASSWORD");
+    }
+  });
+
+  it("accepts a REDIS_URL that carries the Valkey password", () => {
+    expect(collectEnvProblems({ ...GOOD, REDIS_URL: "redis://:0a1b2c@valkey:6379" })).toEqual([]);
+  });
+
   it("flags a messaging encryption key that does not decode to 32 bytes", () => {
     const problems = collectEnvProblems({
       ...GOOD,
@@ -398,6 +432,21 @@ describe("collectEnvProblems", () => {
       { key: "INTERNAL_SERVICE_TOKEN", problem: "must be at least 32 characters" },
     ]);
   });
+
+  // The example file's placeholder is 35 characters, so the length rule alone would boot production on a public value.
+  it.each(["BETTER_AUTH_SECRET", "INTERNAL_SERVICE_TOKEN"])(
+    "flags the unedited example value of %s",
+    (key) => {
+      for (const value of [
+        "REPLACE_WITH_AT_LEAST_32_CHARACTERS",
+        `${"a".repeat(16)}-replace_with_this-${"b".repeat(16)}`,
+      ]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: value })).toEqual([
+          { key, problem: "is still the .env.production.example placeholder" },
+        ]);
+      }
+    },
+  );
 });
 
 describe("assertProductionEnv", () => {
@@ -410,6 +459,13 @@ describe("assertProductionEnv", () => {
   it("does not throw for a valid production env or outside production", () => {
     expect(() => assertProductionEnv(GOOD)).not.toThrow();
     expect(() => assertProductionEnv({ NODE_ENV: "test" })).not.toThrow();
+    expect(() => assertProductionEnv({})).not.toThrow();
+  });
+
+  it("refuses to boot on a run mode it does not know, naming the variable and the allowed values", () => {
+    expect(() => assertProductionEnv({ ...GOOD, NODE_ENV: "Production" })).toThrow(
+      /NODE_ENV .*development, test, production/s,
+    );
   });
 });
 
@@ -809,6 +865,95 @@ describe("collectEnvProblems - CHARTWARDEN_MFA_ENFORCEMENT relaxation", () => {
   it("is not validated outside production (the dev stack relaxes it with no ticket)", () => {
     expect(
       collectEnvProblems({ NODE_ENV: "development", CHARTWARDEN_MFA_ENFORCEMENT: "false" }),
+    ).toEqual([]);
+  });
+});
+
+// `CHARTWARDEN_INMEM_ASSERT=warn` lets a production boot continue past in-memory bindings (per-process Maps standing behind
+// production contracts), so it needs a written reason like the other relaxations, and a value the assertion would not understand
+// (which it enforces on) is refused by the deploy check before the boot meets it.
+describe("CHARTWARDEN_INMEM_ASSERT in production", () => {
+  const keysFor = (extra: EnvLike) => collectEnvProblems({ ...GOOD, ...extra }).map((p) => p.key);
+
+  it("is optional: unset and enforce need nothing", () => {
+    expect(keysFor({})).toEqual([]);
+    expect(keysFor({ CHARTWARDEN_INMEM_ASSERT: "enforce" })).toEqual([]);
+    expect(keysFor({ CHARTWARDEN_INMEM_ASSERT: " Enforce " })).toEqual([]);
+  });
+
+  it.each(["warn", " WARN "])("refuses %j with no reason, or too short a one", (flag) => {
+    expect(keysFor({ CHARTWARDEN_INMEM_ASSERT: flag })).toEqual([
+      "CHARTWARDEN_INMEM_ASSERT_REASON",
+    ]);
+    expect(
+      keysFor({ CHARTWARDEN_INMEM_ASSERT: flag, CHARTWARDEN_INMEM_ASSERT_REASON: "  ok  " }),
+    ).toEqual(["CHARTWARDEN_INMEM_ASSERT_REASON"]);
+    expect(() => assertProductionEnv({ ...GOOD, CHARTWARDEN_INMEM_ASSERT: flag })).toThrow(
+      /CHARTWARDEN_INMEM_ASSERT_REASON.*platform\.in_memory_assertion_relaxed/s,
+    );
+  });
+
+  it("boots warn when it names the change ticket and why", () => {
+    expect(
+      keysFor({
+        CHARTWARDEN_INMEM_ASSERT: "warn",
+        CHARTWARDEN_INMEM_ASSERT_REASON: "CHG-0002 attestation challenge store is per-process",
+      }),
+    ).toEqual([]);
+  });
+
+  // The reason lands in an append-only audit row and in the boot log, so it is bounded and screened like the claims-billing reason.
+  it("refuses a reason longer than 200 characters, and accepts one of exactly 200 (or 12)", () => {
+    const warn = { CHARTWARDEN_INMEM_ASSERT: "warn" };
+    const over = collectEnvProblems({
+      ...GOOD,
+      ...warn,
+      CHARTWARDEN_INMEM_ASSERT_REASON: `CHG-1 ${"x".repeat(195)}`,
+    });
+    expect(over.map((p) => p.key)).toEqual(["CHARTWARDEN_INMEM_ASSERT_REASON"]);
+    expect(over[0]?.problem).toMatch(/at most 200 characters/);
+    for (const reason of [`CHG-1 ${"x".repeat(194)}`, "CHG-0001 ok!"]) {
+      expect(keysFor({ ...warn, CHARTWARDEN_INMEM_ASSERT_REASON: reason })).toEqual([]);
+    }
+  });
+
+  it("refuses a reason shaped like an SSN or an MBI (synthetic values), naming the rule and never the text", () => {
+    for (const reason of ["CHG-0002 ref 900-12-3456 attached", "CHG-0002 1EG4-TE5-MK73 attached"]) {
+      const problems = collectEnvProblems({
+        ...GOOD,
+        CHARTWARDEN_INMEM_ASSERT: "warn",
+        CHARTWARDEN_INMEM_ASSERT_REASON: reason,
+      });
+      expect(problems.map((p) => p.key)).toEqual(["CHARTWARDEN_INMEM_ASSERT_REASON"]);
+      expect(problems[0]?.problem).toMatch(/patient identifier/);
+      expect(JSON.stringify(problems)).not.toMatch(/900-12-3456|1EG4/);
+    }
+  });
+
+  it("reads control characters in the reason as spaces, so a multi-line value cannot split an audit entry", () => {
+    expect(
+      keysFor({
+        CHARTWARDEN_INMEM_ASSERT: "warn",
+        CHARTWARDEN_INMEM_ASSERT_REASON: "CHG-0002\r\nstanding exception\tfor now",
+      }),
+    ).toEqual([]);
+    expect(
+      inMemoryAssertReason({ CHARTWARDEN_INMEM_ASSERT_REASON: "CHG-0002\r\nstanding\tnote" }),
+    ).toBe("CHG-0002 standing note");
+  });
+
+  it.each(["wran", "off", "true", "1"])(
+    "refuses the unrecognized value %j, naming the allowed ones",
+    (flag) => {
+      const problems = collectEnvProblems({ ...GOOD, CHARTWARDEN_INMEM_ASSERT: flag });
+      expect(problems.map((p) => p.key)).toEqual(["CHARTWARDEN_INMEM_ASSERT"]);
+      expect(problems[0]?.problem).toMatch(/enforce, warn/);
+    },
+  );
+
+  it("is not validated outside production", () => {
+    expect(
+      collectEnvProblems({ NODE_ENV: "development", CHARTWARDEN_INMEM_ASSERT: "warn" }),
     ).toEqual([]);
   });
 });

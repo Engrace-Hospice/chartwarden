@@ -38,17 +38,19 @@ on:
       - "docs/UI-UX/**"
   workflow_dispatch: {}
 
-concurrency:
-  group: production-deploy
-  cancel-in-progress: true
+# There is deliberately NO workflow-level `concurrency`: a newer push used to cancel the whole older run, including
+# a `deploy` job that was already changing the production host. Supersession is now decided per stage:
+#   - `debounce` and `verify` cancel an older, still-waiting or still-verifying run in favour of the newer one;
+#   - `deploy` has its own group that never cancels a running job: a newer run waits behind it, and of several
+#     waiting deploys only the newest is kept (they would all deploy the same main).
 
 jobs:
   # ── Debounce (#257) ────────────────────────────────────────────────────────────────────────────
   # `verify` below calls the WHOLE CI matrix (~150 jobs, several spinning up their own live-Postgres
   # service container) — expensive, and this is a PRIVATE repo, so Actions minutes are metered, not
   # unlimited the way a public repo's are. Before #257, every push to `main` triggered a full run of
-  # that matrix immediately. `concurrency.cancel-in-progress` above already kills a SUPERSEDED run,
-  # but "kill" happens only after GitHub has scheduled and started billing every one of its ~150
+  # that matrix immediately. Cancelling a SUPERSEDED run kills it only after GitHub has scheduled and
+  # started billing every one of its ~150
   # jobs — so a burst of N pushes in a short window (multiple rounds landing minutes apart, which is
   # the normal shape of this repo's parallel-agent workflow) still spun up N separate 150-job
   # matrices, cancelled or not. On 2026-09-29 that burst pattern exhausted the org's included Actions
@@ -58,7 +60,7 @@ jobs:
   #
   # This job is cheap (one job, no matrix) and runs FIRST: it waits out a quiet window, then checks
   # whether `main`'s HEAD is still the commit that triggered this run. If a newer push landed during
-  # the wait, `concurrency.cancel-in-progress` will have already cancelled THIS (cheap) job before it
+  # the wait, the job-level `concurrency` below will have already cancelled THIS (cheap) job before it
   # reaches that check in the normal case — the check is a belt-and-suspenders backstop for the race
   # where a newer push lands right as the wait ends. Only the run for the LAST settled push ever
   # reaches `verify`, so a burst of pushes costs one matrix run, not one per push. `workflow_dispatch`
@@ -72,7 +74,12 @@ jobs:
   debounce:
     name: Debounce rapid pushes
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 15
     if: github.event_name != 'workflow_dispatch'
+    # The newest push wins the quiet window; an older run's wait is cancelled and its later jobs are skipped.
+    concurrency:
+      group: production-debounce
+      cancel-in-progress: true
     outputs:
       proceed: ${{ steps.check.outputs.proceed }}
     steps:
@@ -146,6 +153,9 @@ jobs:
     name: Verify (full CI)
     needs: debounce
     if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
+    concurrency:
+      group: production-verify
+      cancel-in-progress: true
     uses: ./.github/workflows/ci.yml
 
   release:
@@ -154,6 +164,7 @@ jobs:
 
     name: Build and publish immutable images
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -414,20 +425,33 @@ jobs:
     # Explicit for the same reason as `release`: a skipped `debounce` (dispatch) is an ancestor.
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
     environment: production
+    # Never cancelled by a newer push: a deploy that is already changing the host runs to its end. A newer run's deploy
+    # waits behind it (and replaces any older deploy still waiting, which would only deploy the same main).
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      # The key and the pinned host key live in a per-job directory under RUNNER_TEMP, never in the runner
+      # user's ~/.ssh, and the last step of this job removes them whatever the outcome. Every ssh/scp below
+      # names that key and that known_hosts file explicitly (IdentitiesOnly, StrictHostKeyChecking) and ignores the
+      # runner user's ssh config, the system known_hosts, any agent and any shared connection (-F /dev/null and the
+      # options after it).
       - name: Configure SSH host verification
         env:
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/deploy-ssh.XXXXXX")
+          echo "DEPLOY_SSH_DIR=$ssh_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"
       - name: Preflight (before any upload)
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -435,6 +459,8 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/chartwarden' }}
         run: |
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
           # Read-only, runs BEFORE any upload, mkdir or chmod, so a refused cutover leaves the host untouched.
           # Same preflight.sh that deploy.sh runs (INFRA_RENAME_RUNBOOK.md, "Merge order").
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
@@ -455,6 +481,10 @@ jobs:
           test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
           test -n "$DEPLOY_DIR"
           port="${DEPLOY_PORT:-22}"
+          # Same explicit key and known_hosts as the preflight step; the wrappers keep every call below unchanged.
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
+          scp() { command scp "${ssh_opts[@]}" "$@"; }
           # F-038/#98 — compose.yml and smoke.sh ride along with deploy.sh. compose.yml because the
           # worker and web healthchecks the smoke test waits on live in it, and a server still holding
           # the old copy would report those services healthy the instant they start — exactly the blind
@@ -498,3 +528,10 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/db-replication/"
           ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" \
             "chmod 700 $DEPLOY_DIR/deploy.sh $DEPLOY_DIR/smoke.sh $DEPLOY_DIR/preflight.sh && $DEPLOY_DIR/deploy.sh '$BACKEND_IMAGE' '$WEB_IMAGE' '$DOCLING_IMAGE'"
+      # Runs after success, failure and cancellation alike. A path outside this job's own directory is never removed.
+      - name: Remove the SSH key and known_hosts
+        if: ${{ always() }}
+        run: |
+          case "${DEPLOY_SSH_DIR:-}" in
+            "$RUNNER_TEMP"/deploy-ssh.??????) rm -rf -- "$DEPLOY_SSH_DIR" ;;
+          esac

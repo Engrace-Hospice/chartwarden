@@ -55,16 +55,26 @@ The stock `combined` access-log format records the full request URI, so patient 
 (`?q=Smith`), cursors and S3 presigned signatures (`X-Amz-Signature`, `X-Amz-Credential`) would land in
 `/var/log/nginx`. The repo's vhosts therefore name `chartwarden_phi_safe` (defined in
 `nginx/chartwarden-log-format.conf`, installed to `/etc/nginx/conf.d/` by `bootstrap-vps.sh`), which logs
-`$uri` (path only, no query string) and omits the Referer. The storage vhost has `access_log off`.
+the normalised path (no query string), omits the Referer, and logs `:token` in place of the one dynamic
+segment of the invitation and password-set link routes (`/invite/`, `/tenant-invite/`,
+`/api/v1/invitations/`, `/api/v1/public/tenant-invitations/`, `/api/v1/public/signup-intents/`,
+`/reset-password/`, `/api/auth/reset-password/`). The storage vhost has `access_log off`. The `web`
+container installs the same file (`Dockerfile.web`) and logs to stdout with it, so `docker logs` for
+`web` has the same shape; there a single-page-app route is logged as `/index.html` (the path after
+`try_files`), which carries no link value. Changing the file on a host needs a re-install and a reload
+(the container needs a rebuilt image):
+`sudo install -m 0644 deploy/production/nginx/chartwarden-log-format.conf /etc/nginx/conf.d/ && sudo nginx -t && sudo systemctl reload nginx`.
 
 Host requirements — the repo cannot enforce these, so check them once per host:
 
 - `/etc/nginx/nginx.conf` must include `conf.d/*.conf` **before** `sites-enabled/*` (the Debian/Ubuntu
   default), and must not set a server-wide `access_log` with the `combined`/`main` format.
-- `error_log` can still echo the request line on upstream errors (`request: "GET /x?q=..."`). Keep it at
-  `warn` or above and treat it as PHI-bearing: same retention and access controls as the application logs.
+- `error_log` is a separate sink with a fixed format. On an upstream failure it echoes the request line, the
+  upstream URL and the Referer (`request: "GET /x?q=..."`), whatever its level, so treat it as PHI-bearing:
+  same retention and access controls as the application logs.
 - Verify: `nginx -T | grep -n chartwarden_phi_safe`, then `curl -s "https://<host>/api/health?q=Smith" >/dev/null`
-  and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`.
+  and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`;
+  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000`) with no query string.
 
 ### TLS policy (CW-TX-01)
 
@@ -227,6 +237,39 @@ the first time it runs (existing values are never touched, and this happens befo
 To rotate the object store's app secret, set `SEAWEEDFS_APP_SECRET_KEY` to the new value and deploy:
 `object-store-provision` rewrites `s3.json` and `deploy.sh` recreates `seaweedfs` (it reads its identities at start only; a
 few seconds of storage downtime).
+
+## Valkey password (the queue store)
+
+Valkey holds the BullMQ queues, the rate-limit counters, step-up state, realtime fan-out and the FHIR replay guard, so it
+requires a password and only its clients can reach it.
+
+**Before the first deploy that carries this change**, add one line to `<deploy dir>/.env.production`:
+
+``` bash
+echo "VALKEY_PASSWORD=$(openssl rand -hex 32)" >> .env.production    # letters and digits only, at least 32 characters
+```
+
+(`bootstrap-vps.sh` renders it on a fresh host from `.env.production.example`.) `compose.yml` reads it three ways: the
+Valkey service's `--requirepass` and its healthcheck (`REDISCLI_AUTH`), and the `REDIS_URL` it builds for `api`, `worker`,
+`hl7-listener` and `seed-runner` (`redis://:<password>@valkey:6379`; the backend parses it for every queue, cache and
+pub/sub client). The value goes into a URL unencoded, which is why `preflight.sh` accepts only letters and digits.
+
+- **Missing or malformed**: `preflight.sh` (which `deploy.sh` runs, and the workflows run over SSH before uploading anything)
+  exits 67 with `VALKEY_PASSWORD is not set ...`, names the variable and how to make a value, never prints it, and changes
+  nothing. In production the backend also refuses to boot on a `REDIS_URL` that carries no password.
+- **Network**: Valkey now sits on its own internal `queue` network, joined only by `api`, `worker`, `hl7-listener` and
+  `seed-api`. `docling-worker` (it parses untrusted files) and everything else are no longer on a network with it;
+  `arch:compose-policy` enforces this.
+- **Order**: `deploy.sh` brings Valkey up (`up -d --no-deps --wait valkey`) just before it swaps api/worker, so the first
+  deploy recreates it with the password (a few seconds of queue downtime; the AOF volume keeps the data, BullMQ reconnects)
+  and later deploys leave it alone. The old release's containers cannot reach it between those two commands. A running
+  `hl7-listener` (profile) is not touched by `deploy.sh`, which warns when one is running: recreate it by hand after the deploy.
+- **Rollback**: `restore_previous_release` and a manual rollback with the current `compose.yml` (above) keep the password and
+  work. Do not roll back to an OLD `compose.yml`: its api/worker carry no password, so against a password-protected Valkey
+  `/ready` fails (NOAUTH) until Valkey is recreated from that old file, which drops the password.
+- **Residual**: the password is visible to anyone who can run `docker inspect` on the host or read the Valkey process
+  arguments (the image only drops privileges when the command starts with `valkey-server`, so it cannot be moved to a
+  config file without a custom entrypoint). The dev `docker-compose.yml` (`redis`) is unchanged and has no password.
 
 ## Object store: the environment contract (SeaweedFS primary)
 
@@ -701,10 +744,46 @@ alert, and the failed `deploy` workflow run is then the only signal.
 the `worker`, which builds the login's URL from it; no other service receives it, and `bun run arch:compose-policy` fails if one
 could. `preflight.sh` reads the password from `.audit-archive.env` first and refuses (exit 67, nothing changed, value never printed) when
 `AUDIT_ARCHIVE_BUCKET` is set and it is absent, and, bucket or not, when it is under 16 characters, not URL-safe or a `REPLACE_` placeholder in
-the file that supplies it, or when `.audit-archive.env` exists but the deploy user cannot read it. A password still in
-`.env.production` is read as the legacy location and works, but reaches seven containers, so `preflight.sh` warns. It needs Compose 2.24 or
+the file that supplies it, or when `.audit-archive.env` exists but the deploy user cannot read it. The worker no longer loads
+`.env.production` (see "What each service receives from `.env.production`" below), so a password that is only in `.env.production`
+is refused (exit 67) while `AUDIT_ARCHIVE_BUCKET` is set, and only warned about while it is not. It needs Compose 2.24 or
 newer for the optional `env_file` entry, as the `!reset` tags already in `compose.yml` do. Rotation, disabling and failure modes:
 `docs/runbooks/security-alert-review.md` section 7.
+
+**What each service receives from `.env.production`.** Only the one-shot services (`migrate`, `provision`, `tenant-buckets`,
+`seed-runner`) load the whole file, because they need the Postgres superuser password and the object store's admin account.
+`api`, `worker`, `hl7-listener` (and `seed-api`, which extends `api`) take an explicit list of names, `x-app-env` at the top of
+`compose.yml`: compose passes each listed name through from the file, and a name with no value there is simply not set. A variable the
+application should read is therefore delivered only when it is on that list. `bun run arch:compose-policy` fails when the backend
+source reads a name that is neither on the list nor excluded with a reason, when a key this template documents is delivered to
+nothing, or when an application service gets `.env.production`, the superuser password, the object store's admin or key-encryption
+secrets, or the backup and object-copy keys. After a deploy, the keys of `.env.production` the api does **not** hold should be exactly
+the credentials of the one-shot and overlay services plus the values only compose interpolates:
+
+``` bash
+comm -23 \
+  <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.production | sort -u) \
+  <(docker compose --env-file .env.production exec -T api bun -e 'console.log(Object.keys(process.env).join("\n"))' | sort -u)
+# expect POSTGRES_PASSWORD, SEAWEEDFS_ADMIN_*, SEAWEEDFS_SSE_KEK and the names compose interpolates; no application setting
+```
+
+A new application variable is a one-line change: add it to `x-app-env` (and to this template). Rolling back to a release built before
+this change leaves `.env.production` untouched, and the older `compose.yml` simply loads it whole again. The queue store is the
+exception: an older `compose.yml` gives api and worker no Valkey password, so recreate Valkey with the older file
+(`up -d --force-recreate valkey`) as described under "Valkey password".
+
+**In-memory binding assertion (`CHARTWARDEN_INMEM_ASSERT`).** After all wiring and before it listens, a database boot checks a ledger
+of bindings that keep their state in the process. In production an unset variable means `enforce`: any binding on the ledger refuses
+the boot and names it. `CHARTWARDEN_INMEM_ASSERT=warn` lets the boot continue; it requires `CHARTWARDEN_INMEM_ASSERT_REASON` (12 to 200
+characters: the change ticket and why; no secrets, no patient data, and nothing shaped like an SSN or an MBI is accepted), and each such
+boot, in each process role, logs the bindings and writes one critical
+`platform.in_memory_assertion_relaxed` audit row carrying the reason, the number of bindings, the process role and the run mode. A boot
+that cannot write the row refuses to start. The only accepted values are `enforce` and `warn`: any other value fails the
+environment check (the deploy's `env-validation` step and the boot itself) naming the variable. The ledger is never empty on a
+database boot today, so the production template ships `warn` with its reason line commented out: a host built from it is refused until
+you uncomment the line and record your own ticket and decision. A host that
+already runs `warn` must add the reason line **before** deploying this release (`preflight.sh` refuses, exit 67, when it is
+missing); an older release ignores the new variable, so a rollback needs nothing.
 
 ## Postgres image (`postgres/`)
 
@@ -1027,10 +1106,16 @@ release process, so the process must not stamp findings it would otherwise fail 
 returned**, so Compose cannot re-resolve the tag to something else in between. Install it once:
 
 ```sh
-curl -sSfLo /usr/local/bin/cosign   https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-chmod +x /usr/local/bin/cosign
+tmp=$(mktemp)
+curl -sSfLo "$tmp" https://github.com/sigstore/cosign/releases/download/v2.5.2/cosign-linux-amd64
+echo "bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734  $tmp" | sha256sum -c - && install -m 0755 "$tmp" /usr/local/bin/cosign
+rm -f "$tmp"
 cosign version
 ```
+
+The file is installed only if the checksum matches. v2.5.2 is the cosign that `sigstore/cosign-installer@v3` installs
+for the release workflows at the time of writing; the checksum is the one in that release's `cosign_checksums.txt`.
+Change the version and the checksum together, on purpose.
 
 If `cosign` is missing, or a signature does not verify, **the deploy refuses and restores the previous
 release**. To deploy without verification, set `CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED=1` explicitly — it
@@ -1072,9 +1157,10 @@ image references with `:latest`. Note that `.env.production` holds a digest afte
 which is a stronger rollback target than a tag: it names one artefact and cannot drift.
 
 ``` bash
-export DEPLOY_HOST="2.25.109.137"
-export DEPLOY_USER="deploy"
-export DEPLOY_PORT="22"
+# The host, account and port are in the operator vault, not in this repository.
+export DEPLOY_HOST="<production host: see the operator vault>"
+export DEPLOY_USER="<deploy account: see the operator vault>"
+export DEPLOY_PORT="<ssh port: see the operator vault>"
 export DEPLOY_DIR="/opt/chartwarden"
 
 SHA="94b4ca9dfb56e3c1d0551d08e18b78532e26728f"
