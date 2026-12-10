@@ -322,6 +322,60 @@ describe("collectEnvProblems", () => {
     ]);
   });
 
+  describe("the 2FA key set (ADR-0034 §3)", () => {
+    const keyOf = (fill: number) => Buffer.alloc(32, fill).toString("base64");
+
+    it("accepts an active key with an id and a retired list", () => {
+      const problems = collectEnvProblems({
+        ...GOOD,
+        TWO_FACTOR_ENCRYPTION_KEY: `k2:${keyOf(0x21)}`,
+        TWO_FACTOR_ENCRYPTION_KEY_RETIRED: `legacy:${keyOf(7)},k1:${keyOf(0x22)}`,
+        TWO_FACTOR_SEAL_SCHEME: "ring",
+      });
+
+      expect(problems).toEqual([]);
+    });
+
+    it("flags a retired list with a duplicate id, a missing id or a key of the wrong length", () => {
+      const withRetired = (retired: string) =>
+        collectEnvProblems({
+          ...GOOD,
+          TWO_FACTOR_ENCRYPTION_KEY: keyOf(7),
+          TWO_FACTOR_ENCRYPTION_KEY_RETIRED: retired,
+        }).map((p) => p.key);
+
+      expect(withRetired(`a:${keyOf(1)},a:${keyOf(2)}`)).toEqual([
+        "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+      ]);
+      expect(withRetired(keyOf(1))).toEqual(["TWO_FACTOR_ENCRYPTION_KEY_RETIRED"]);
+      expect(withRetired(`a:${Buffer.alloc(16, 1).toString("base64")}`)).toEqual([
+        "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+      ]);
+    });
+
+    it("flags a retired id that collides with the bare active key's id", () => {
+      const problems = collectEnvProblems({
+        ...GOOD,
+        TWO_FACTOR_ENCRYPTION_KEY: keyOf(7),
+        TWO_FACTOR_ENCRYPTION_KEY_RETIRED: `legacy:${keyOf(1)}`,
+      });
+
+      expect(problems.map((p) => p.key)).toEqual(["TWO_FACTOR_ENCRYPTION_KEY_RETIRED"]);
+    });
+
+    it("flags a seal scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, TWO_FACTOR_SEAL_SCHEME: "rign" });
+
+      expect(problems).toEqual([
+        { key: "TWO_FACTOR_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+      ]);
+    });
+
+    it("needs neither new variable (the default is the legacy scheme and no retired keys)", () => {
+      expect(collectEnvProblems(GOOD)).toEqual([]);
+    });
+  });
+
   it("flags an M24 credential KEK that does not decode to 32 bytes", () => {
     // A short KEK would still derive a DEK, so the failure has to be caught here rather than at the
     // first trading-partner write — a weak key silently protecting billing secrets is the bad outcome.

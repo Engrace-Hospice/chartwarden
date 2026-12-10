@@ -13,6 +13,7 @@ import type { RbacEngineHandle, SessionContextStore } from "@chartwarden/auth";
 // root does, then hands the registration into the boot gate before validateSeams()).
 import {
   LAB_RECOVERY_KEYS,
+  assertTwoFactorBootEnv,
   createAuditorSessionIssuer,
   createCredentialThrottle,
   createDbActorEnrichmentReader,
@@ -3256,6 +3257,9 @@ export function wireModuleSeams(
   // to open rather than falling back to anything. M36 cannot import M34 (M34 dependsOn M36); this is the one binding.
   setMessageBodyKeyProvider(() => getTenantKeyProvider());
   assertM36BodyBootEnv(process.env); // a M36_BODY_SEAL_SCHEME typo, or ring without the KEK / platform pool, stops the boot
+  // M2 / ADR-0034 §3 — a TWO_FACTOR_SEAL_SCHEME typo, a malformed or duplicated TWO_FACTOR_ENCRYPTION_KEY(_RETIRED) entry, or
+  // a retired id colliding with the active one stops the boot (a dropped retired key would leave rows sealed under it unreadable).
+  assertTwoFactorBootEnv(process.env);
   // ── TASK-001 ledger (production-readiness audit 2026-08-03, ARCH-003) ───────────────────────────
   // Every registrar above that STILL stands an in-memory store behind a published seam on a
   // db-present boot is recorded here, beside the wiring that chose it. A per-process Map wearing a
@@ -6894,6 +6898,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 access: auditorAccess,
                 onActivated: (organizationId, userId) =>
                   liveRbac.find()?.invalidateActor(organizationId, userId),
+                // Metadata only (outcome, field, key id moved to): a 2FA key rotation's progress, never the user or a value.
+                onReseal: (event) =>
+                  app.log.info({ twoFactorReseal: event }, "two-factor secret re-seal"),
               }),
               ipLimiter: auditorLimiter("auditor-enrol:ip", 60),
               userLimiter: auditorLimiter("auditor-enrol:user", 30),

@@ -210,8 +210,38 @@ export {
   createDbTotpEnrolmentStore,
   createTotpStepUpVerifier,
 } from "./totp-verifier";
-export { type EncryptableAdapter, withTwoFactorEncryption } from "./two-factor-adapter";
+export {
+  type EncryptableAdapter,
+  type TwoFactorEncryptionConfig,
+  withTwoFactorEncryption,
+} from "./two-factor-adapter";
 export { isSealed, loadTwoFactorKey, open, seal } from "./two-factor-crypto";
+export {
+  LEGACY_TWO_FACTOR_KEY_ID,
+  TWO_FACTOR_ACTIVE_KEY_ENV,
+  TWO_FACTOR_RETIRED_KEYS_ENV,
+  TWO_FACTOR_SEAL_SCHEME_ENV,
+  type TwoFactorKey,
+  TwoFactorKeyError,
+  type TwoFactorKeyOptions,
+  type TwoFactorKeySet,
+  type TwoFactorSealScheme,
+  assertTwoFactorBootEnv,
+  isTwoFactorKeyId,
+  loadTwoFactorKeySet,
+  twoFactorKeySetOfKey,
+  twoFactorSealSchemeFromEnv,
+} from "./two-factor-key-set";
+export {
+  TWO_FACTOR_SEAL_PURPOSE,
+  TwoFactorOpenError,
+  type TwoFactorResealEvent,
+  classifyTwoFactorValue,
+  isTwoFactorKeyUnavailable,
+  openTwoFactorValue,
+  resealTwoFactorValue,
+  sealTwoFactorValue,
+} from "./two-factor-ring-seal";
 export {
   VendorSessionBindError,
   type VendorSessionRow,
