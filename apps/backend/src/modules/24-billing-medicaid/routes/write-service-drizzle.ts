@@ -5119,7 +5119,7 @@ export function buildDrizzleM24WriteService(
             .orderBy(RD.serviceDate, RD.id)
             .for("share");
           const rbDayById = new Map(rbDays.map((rbDay) => [rbDay.id, rbDay]));
-          if (rbDayById.size !== rbDayIds.length) {
+          if (rbDayIds.some((rbDayId) => !rbDayById.has(rbDayId))) {
             throw new ConflictError(
               "MEDICAID_RB_DAY_CLAIM_OWNERSHIP_MISMATCH",
               "One or more Room & Board lines no longer resolve to a billed day in this claim's tenant and patient scope.",

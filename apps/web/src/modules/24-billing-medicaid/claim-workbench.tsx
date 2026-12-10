@@ -13,7 +13,8 @@ import {
   useApiClient,
 } from "@chartwarden/ui";
 import type { JSX } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { MdmEntityLookupField, PatientLookupField } from "../../shell/entity-lookups";
 // apps/web/src/modules/24-billing-medicaid — M24, the MEDICAID CLAIM WORKBENCH (R2, §5.1 #2). The biller's
 // filterable claim list (state · kind · service state · MCO · patient) over the cursor-paginated
@@ -22,6 +23,14 @@ import { MdmEntityLookupField, PatientLookupField } from "../../shell/entity-loo
 // reports per-claim inline (role="alert") and the queue reloads. Lantern: WorkQueueLayout + No-Line table
 // (§6.7) + §6.6 StatusPill via medicaid-status.ts; mono control numbers; CSS-var tokens only.
 import { MedicaidBillingTabs } from "../../shell/medicaid-billing-tabs";
+import {
+  clearStepUpDraft,
+  peekStepUpDraft,
+  stashStepUpDraft,
+  stepUpDraftKey,
+  stepUpRedirectFor,
+} from "../../shell/step-up-redirect";
+import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return";
 import {
   CLAIM_STATE_TONE,
   humanize,
@@ -100,6 +109,14 @@ const KIND_OPTIONS = [
 
 /** The pre-submission states a claim may be abandoned from (§2.2) — the bulk action disables elsewhere. */
 const ABANDONABLE = new Set(["DRAFT", "FAILED_VALIDATION", "READY"]);
+const CLAIM_ABANDON_STEP_UP_ACTION = "medicaid.claim.update_draft";
+const CLAIM_ABANDON_STEP_UP_ACTIONS = [CLAIM_ABANDON_STEP_UP_ACTION] as const;
+const CLAIM_ABANDON_STEP_UP_RESOURCE = "claim-workbench-bulk";
+
+interface ClaimAbandonStepUpDraft {
+  claimIds: string[];
+  reason: string;
+}
 
 function canAbandonClaimFromWorkbench(claim: ClaimRow): boolean {
   return (
@@ -149,6 +166,23 @@ function abandonmentBlocker(code: string): string | null {
 
 export function MedicaidClaimWorkbench(): JSX.Element {
   const client = useApiClient();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const stepUpOwner = useStepUpOwner();
+  const returningFromStepUp = useStepUpReturn(stepUpOwner, CLAIM_ABANDON_STEP_UP_ACTIONS);
+  const abandonStepUpDraftKey = stepUpDraftKey(
+    stepUpOwner,
+    CLAIM_ABANDON_STEP_UP_ACTION,
+    CLAIM_ABANDON_STEP_UP_RESOURCE,
+  );
+  const [abandonStepUpDraft] = useState<ClaimAbandonStepUpDraft | null>(() => {
+    if (!returningFromStepUp) return null;
+    const draft = peekStepUpDraft<ClaimAbandonStepUpDraft>(abandonStepUpDraftKey);
+    return draft && Array.isArray(draft.claimIds) && typeof draft.reason === "string"
+      ? draft
+      : null;
+  });
+  const stepUpRestoreApplied = useRef(false);
   const [rows, setRows] = useState<ClaimRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [state, setState] = useState("");
@@ -205,6 +239,30 @@ export function MedicaidClaimWorkbench(): JSX.Element {
   useEffect(() => {
     void load(null, false);
   }, [load]);
+
+  useEffect(() => {
+    if (
+      !returningFromStepUp ||
+      !abandonStepUpDraft ||
+      stepUpRestoreApplied.current ||
+      loading ||
+      error
+    ) {
+      return;
+    }
+    stepUpRestoreApplied.current = true;
+    const visibleClaimIds = new Set(rows.map((row) => row.id));
+    const restoredClaimIds = abandonStepUpDraft.claimIds.filter((id) => visibleClaimIds.has(id));
+    setSelected(new Set(restoredClaimIds));
+    setAbandonReason(abandonStepUpDraft.reason);
+    setAbandonConfirmOpen(true);
+    clearStepUpDraft(abandonStepUpDraftKey);
+    if (restoredClaimIds.length !== abandonStepUpDraft.claimIds.length) {
+      setActionError(
+        "Some previously selected claims are no longer in the current results. Review the visible selection before confirming.",
+      );
+    }
+  }, [returningFromStepUp, abandonStepUpDraft, loading, error, rows, abandonStepUpDraftKey]);
 
   const toggle = useCallback((id: string) => {
     setSelected((prev) => {
@@ -279,6 +337,18 @@ export function MedicaidClaimWorkbench(): JSX.Element {
           }
           const err = response.error;
           if (err) {
+            const stepUp =
+              mode === "abandon"
+                ? stepUpRedirectFor(err, `${location.pathname}${location.search}`)
+                : null;
+            if (stepUp) {
+              stashStepUpDraft(abandonStepUpDraftKey, {
+                claimIds: targets.map((target) => target.id),
+                reason: reason ?? "",
+              } satisfies ClaimAbandonStepUpDraft);
+              navigate(stepUp);
+              return;
+            }
             failed += 1;
             const envelope =
               typeof err === "object" && err !== null && "error" in err
@@ -336,7 +406,16 @@ export function MedicaidClaimWorkbench(): JSX.Element {
       }
       void load();
     },
-    [client, rows, selected, load],
+    [
+      client,
+      rows,
+      selected,
+      load,
+      location.pathname,
+      location.search,
+      navigate,
+      abandonStepUpDraftKey,
+    ],
   );
 
   const selectedClaims = useMemo(

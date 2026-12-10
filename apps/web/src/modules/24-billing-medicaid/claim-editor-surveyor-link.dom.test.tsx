@@ -185,6 +185,12 @@ describe("Medicaid claim page — surveyor view link", () => {
 
     expect(await screen.findByText(/This void claim is Submitted/)).toBeTruthy();
     expect(screen.queryByText(/This local void draft is pending/)).toBeNull();
+    expect(
+      screen.getByText(
+        /Its current state does not by itself establish payer adjustment completion/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Its draft status does not establish/)).toBeNull();
   });
 
   it("disables new void preparation when the original already has a successor", async () => {

@@ -531,7 +531,10 @@ export function MedicaidClaimEditor(): JSX.Element {
                 <a href={`/medicaid/billing/claims/${claim.replacesClaimId}`} style={linkMonoStyle}>
                   {shortId(claim.replacesClaimId)}
                 </a>
-                . Its draft status does not establish payer acceptance or cancel the original.
+                .{" "}
+                {claim.state === "DRAFT"
+                  ? "Its draft status does not establish payer acceptance or cancel the original."
+                  : "Its current state does not by itself establish payer adjustment completion or cancel the original."}
               </p>
             ) : null}
             {claim.replacedByClaimId ? (

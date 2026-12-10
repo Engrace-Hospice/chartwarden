@@ -1,8 +1,9 @@
 import { ApiClientProvider, ToastProvider, createApiClient } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { SessionProvider } from "../../shell/session";
+import { markStepUpReturn } from "../../shell/step-up-redirect";
 import { MedicaidClaimWorkbench } from "./claim-workbench";
 
 const claim = {
@@ -21,6 +22,12 @@ const claim = {
 };
 const reason =
   "Correct the draft after a verified synthetic billing configuration change before submission.";
+const WORKBENCH_PATH = "/medicaid/billing/claims";
+
+function CurrentLocation() {
+  const location = useLocation();
+  return <div data-testid="current-location">{`${location.pathname}${location.search}`}</div>;
+}
 
 describe("Medicaid claim workbench draft abandonment", () => {
   afterEach(cleanup);
@@ -198,6 +205,86 @@ describe("Medicaid claim workbench draft abandonment", () => {
     await waitFor(() => expect(listReads).toBeGreaterThan(1));
     expect(abandonRequests).toBe(1);
     expect(screen.queryByRole("button", { name: "Confirm abandonment" })).toBeNull();
+  });
+
+  it("redirects on fresh-step-up refusal and restores the selected claims and reason for confirmation", async () => {
+    let abandonRequests = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/api/v1/medicaid-claims") {
+        return Response.json({ items: [claim], nextCursor: null, hasMore: false });
+      }
+      if (request.method === "POST" && url.pathname.endsWith("/abandon")) {
+        abandonRequests += 1;
+        if (abandonRequests === 1) {
+          return Response.json({ error: { code: "STEP_UP_REQUIRED" } }, { status: 403 });
+        }
+        return Response.json({ ...claim, state: "ABANDONED", version: 5 });
+      }
+      return Response.json([], { status: 200 });
+    };
+    const mount = () =>
+      render(
+        <ApiClientProvider
+          client={createApiClient({ baseUrl: "http://localhost", fetch: fetcher })}
+        >
+          <SessionProvider
+            session={{
+              userId: "synthetic-user",
+              organizationId: "synthetic-org",
+              membershipId: "synthetic-membership",
+              roles: ["billing_manager"],
+              permissions: [],
+              isAdmin: false,
+            }}
+          >
+            <ToastProvider>
+              <MemoryRouter initialEntries={[WORKBENCH_PATH]}>
+                <Routes>
+                  <Route path={WORKBENCH_PATH} element={<MedicaidClaimWorkbench />} />
+                  <Route path="/step-up" element={<CurrentLocation />} />
+                </Routes>
+              </MemoryRouter>
+            </ToastProvider>
+          </SessionProvider>
+        </ApiClientProvider>,
+      );
+
+    mount();
+    fireEvent.click(await screen.findByLabelText("Select claim MCN-SYNTHETIC-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Abandon" }));
+    fireEvent.change(screen.getByLabelText("Reason for Room and Board draft abandonment"), {
+      target: { value: reason },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm abandonment" }));
+
+    const returnTo = encodeURIComponent(WORKBENCH_PATH);
+    await waitFor(() =>
+      expect(screen.getByTestId("current-location").textContent).toBe(
+        `/step-up?returnTo=${returnTo}`,
+      ),
+    );
+    expect(abandonRequests).toBe(1);
+
+    cleanup();
+    markStepUpReturn(WORKBENCH_PATH);
+    mount();
+    const reasonField = (await screen.findByLabelText(
+      "Reason for Room and Board draft abandonment",
+    )) as HTMLTextAreaElement;
+    expect(reasonField.value).toBe(reason);
+    expect(
+      (screen.getByLabelText("Select claim MCN-SYNTHETIC-1") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(abandonRequests).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm abandonment" }));
+    await waitFor(() => expect(abandonRequests).toBe(2));
+    await screen.findByText(/1 claim reached state ABANDONED/);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Confirm abandonment" })).toBeNull(),
+    );
   });
 
   it.each(["MEDICAID_RB_ADMISSION_END_PENDING", "MEDICAID_RB_ADMISSION_END_UNVERIFIED"])(

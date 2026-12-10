@@ -4629,6 +4629,137 @@ describe.skipIf(!DB_URL)(
       expect(lines.rows[0].n).toBe(7);
     });
 
+    it("validates an assembled R&B claim when its range also contains a legitimate voided day", async () => {
+      const patientId = randomUUID();
+      const admissionId = randomUUID();
+      const locPeriodId = randomUUID();
+      const facilityId = randomUUID();
+      const patientAddressId = randomUUID();
+      const patient = await admin.query(
+        `INSERT INTO patient
+           (id,organization_id,provider_entity_id,mrn,legal_first_name,legal_last_name,dob,
+            sex_assigned_at_birth,status)
+         VALUES ($1,$2,$3,$4,'Casey','Syntheticpatient','1940-01-01','F','active')
+         RETURNING id`,
+        [patientId, ORG, peId, `SYNTHETIC-RB-VALIDATE-${patientId}`],
+      );
+      expect(patient.rows).toHaveLength(1);
+      await admin.query(
+        `INSERT INTO admission
+           (id,organization_id,patient_id,provider_entity_id,service_address_state,status,admission_at)
+         VALUES ($1,$2,$3,$4,'OR','active','2026-07-01')`,
+        [admissionId, ORG, patientId, peId],
+      );
+      await admin.query(
+        `INSERT INTO level_of_care_period
+           (id,organization_id,admission_id,level_of_care,status,effective_at)
+         VALUES ($1,$2,$3,'routine_home_care','active','2026-07-01')`,
+        [locPeriodId, ORG, admissionId],
+      );
+      const arrangement = await admin.query(
+        `INSERT INTO rb_arrangement
+           (organization_id,patient_id,provider_entity_id,nf_facility_mdm_id,nf_facility_name_snapshot,
+            effective_from,contract_document_id,contract_started_at,nf_per_diem_routine_cents,
+            nf_per_diem_resp_cents,nf_per_diem_gip_cents,pass_through_pct,retention_pct,state,
+            created_by_membership_id,updated_by_membership_id)
+         VALUES ($1,$2,$3,$4,'Synthetic R&B Facility','2026-07-01',gen_random_uuid(),
+                 '2026-07-01',20000,25000,80000,95,5,'ACTIVE',$5,$5)
+         RETURNING id`,
+        [ORG, patientId, peId, facilityId, USER],
+      );
+      const arrangementId = arrangement.rows[0].id as string;
+      const location = await admin.query(
+        `INSERT INTO location
+           (provider_entity_id,name,address_line1,city,state,postal_code,timezone)
+         VALUES ($1,'Synthetic R&B Validation Site','1 Test Way','Test City','OR','97000',
+                 'America/Los_Angeles') RETURNING id`,
+        [peId],
+      );
+      const locationId = location.rows[0].id as string;
+      await admin.query("UPDATE rb_arrangement SET location_id=$2 WHERE id=$1", [
+        arrangementId,
+        locationId,
+      ]);
+      await admin.query(
+        `INSERT INTO patient_address
+           (id,patient_id,organization_id,provider_entity_id,kind,line1,city,state,postal_code,
+            country,is_primary,effective_from,facility_id)
+         VALUES ($1,$2,$3,$4,'facility','1 Synthetic Way','Test City','OR','97000','US',true,
+                 '2026-07-01',$5)`,
+        [patientAddressId, patientId, ORG, peId, facilityId],
+      );
+      await admin.query(
+        `INSERT INTO rb_day
+           (organization_id,provider_entity_id,location_id,patient_id,rb_arrangement_id,
+            service_date,loc_of_day,loc_period_id_snapshot,per_diem_cents_snapshot,status,exclusion_reason)
+         SELECT $1,$2,$3,$4,$5,DATE '2026-07-01' + day_offset,'RHC',$6,20000,
+                CASE WHEN day_offset=2 THEN 'excluded'::m24_rb_day_status
+                     ELSE 'billable'::m24_rb_day_status END,
+                CASE WHEN day_offset=2 THEN 'Synthetic operator-reviewed day exclusion' ELSE NULL END
+           FROM generate_series(0,2) AS day_offset`,
+        [ORG, peId, locationId, patientId, arrangementId, locPeriodId],
+      );
+      const patientAddressReader = buildPatientAddressReader(handle.db);
+      const m6Reader = createAdmissionLocPeriodsReader(handle.db);
+      const svc = buildDrizzleM24WriteServiceWithCadence(
+        m6Reader,
+        handle.db,
+        NOOP_OUTBOX,
+        OPEN_CIPHER,
+        coverage,
+        ccnReader,
+        locPeriodReader([
+          {
+            id: locPeriodId,
+            levelOfCare: "routine_home_care",
+            effectiveAt: new Date("2026-07-01"),
+            endedAt: null,
+          },
+        ]),
+        noEncounters(),
+        undefined,
+        {
+          async residenceAt(organizationId, residencePatientId, asOfDate) {
+            return patientAddressReader.residenceAt(organizationId, residencePatientId, asOfDate);
+          },
+          async residencesBetweenInTransaction(
+            transaction,
+            organizationId,
+            residencePatientId,
+            from,
+            to,
+          ) {
+            const read = patientAddressReader.residencesBetweenInTransaction;
+            if (!read) throw new Error("transaction-bound M5 residence reader unavailable");
+            const rows = await read(transaction, organizationId, residencePatientId, from, to);
+            return rows.flatMap((row) =>
+              row.addressId ? [{ ...row, addressId: row.addressId }] : [],
+            );
+          },
+        },
+      );
+      const actor = { organizationId: ORG, userId: USER, roles: [], providerEntityIds: [peId] };
+      const claim = await svc.assembleClaim(actor, {
+        patientId,
+        admissionId,
+        providerEntityId: peId,
+        serviceFrom: "2026-07-01",
+        serviceTo: "2026-07-03",
+        kind: "rb_only",
+        rbArrangementId: arrangementId,
+      });
+      const ownedLines = await admin.query(
+        `SELECT count(*)::int AS count FROM medicaid_claim_line
+          WHERE organization_id=$1 AND medicaid_claim_id=$2 AND is_rb=true`,
+        [ORG, claim.id],
+      );
+      expect(ownedLines.rows[0].count).toBe(2);
+
+      await expect(svc.validateClaim(actor, claim.id)).resolves.toMatchObject({
+        validationRunId: expect.any(String),
+      });
+    });
+
     it("rb_only with primary Medicaid writes each billable rb_day and links it back", async () => {
       const nfFacilityId = randomUUID();
       const patientAddressId = randomUUID();
