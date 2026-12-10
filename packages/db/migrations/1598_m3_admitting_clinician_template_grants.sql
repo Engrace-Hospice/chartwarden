@@ -3,9 +3,10 @@
 -- materializes tenant roles from ROLE_TEMPLATES, so newly created medical_director / director_of_nursing roles
 -- missed those documented defaults. Reapply the idempotent grant set to those existing roles; templates carry the same
 -- defaults for roles materialized after this migration. External roles remain excluded.
--- Only system_locked roles are reached (the 1599 filter). The materializer creates just medical_director and
--- director_of_nursing locked; every other key below (rn, lpn, physician, ...) is a tenant-created role that 0379 already
--- granted once and from which a tenant may remove a key, so it is neither backfilled nor re-granted here.
+-- Only system_locked roles are reached (the 1599 filter). Of the keys below the materializer creates only
+-- medical_director and director_of_nursing, both system_locked; the rest (rn, lpn, physician, ...) are tenant-created
+-- roles. 0379 granted the ones that existed when it ran, and a tenant may remove a key from a role it owns, so a
+-- tenant-created role is neither backfilled nor re-granted here.
 INSERT INTO "role_permission" ("organization_id", "role_id", "permission_key")
 SELECT r."organization_id", r."id", g."permission_key"
   FROM "role" r

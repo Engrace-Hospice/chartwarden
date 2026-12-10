@@ -5,10 +5,10 @@
  * that already exist, because the M34 template materializer only ever writes grants onto roles it creates. The roles
  * that carry those grants as TEMPLATE defaults are the two `system_locked` ones, `medical_director` and
  * `director_of_nursing`. Every other key in the list (`rn`, `lpn`, `physician`, ...) is a tenant-created role: migration
- * 0379 already granted those once, and a tenant may remove a key from a role it owns (admitting-clinician-grants.ts,
- * "NOT a `system_locked` floor"). Before the fix 1598 filtered on `organization_id IS NOT NULL` alone, so it also
- * re-added a grant a tenant had removed from such a role, and gave the three keys to a tenant-created role that never
- * held them. Its sibling 1599 already filters on `system_locked`.
+ * 0379 granted those that existed when it ran, and a tenant may remove a key from a role it owns
+ * (admitting-clinician-grants.ts, "NOT a `system_locked` floor"). Before the fix 1598 filtered on
+ * `organization_id IS NOT NULL` alone, so it also re-added a grant a tenant had removed from such a role, and gave the
+ * three keys to a tenant-created role that never held them. Its sibling 1599 already filters on `system_locked`.
  *
  * What it proves (assertions on `role_permission` rows, the migration applied exactly as the runner would):
  *   - a `system_locked` role with a matching key gets the three grants, with its own org id, and keeps its other grants;
@@ -18,15 +18,15 @@
  *   - a second application adds no row.
  *
  * Database state before 1598 is built by applying every migration below it; the rows above are then seeded and 1598
- * is applied on top, as a deploy would apply it to an existing tenant. Migration SQL runs on the migrator connection
- * (the way `db:migrate` applies it); the suite asserts on a data backfill, not on tenant isolation.
+ * is applied on top (once, in `beforeAll`, so no test depends on another having run), as a deploy would apply it to an
+ * existing tenant. Migration SQL runs on the migrator connection (the way `db:migrate` applies it); the suite asserts
+ * on a data backfill, not on tenant isolation.
  *
  *   CHARTWARDEN_TEST_DATABASE_URL=postgres://... bun run test:m3:admitting-grants-backfill:live
  * For a local PG without pgvector: also set CHARTWARDEN_TEST_NO_PGVECTOR=1.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ADMITTING_CLINICIAN_DEFAULT_GRANTS } from "@chartwarden/auth";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dropLiveRoles, resetPublicSchema } from "./_live-app-role";
@@ -40,12 +40,15 @@ const ORG_A = "77777777-7777-4777-8777-777777771598";
 const ORG_B = "88888888-8888-4888-8888-888888881598";
 const ORG_C = "99999999-9999-4999-8999-999999991598";
 
-const ADMITTING_KEYS = [...(ADMITTING_CLINICIAN_DEFAULT_GRANTS.medical_director ?? [])].sort();
+// The three keys 1598 hard-codes, spelled out here: this suite pins the frozen file, not the live constant.
+const ADMITTING_KEYS = ["admission.create", "admission.read", "billing.eligibility.read"];
 const OTHER_KEY = "patient.read";
 
 describe.skipIf(!DB_URL)("M3 migration 1598 admitting-grant backfill, LIVE Postgres", () => {
   let admin: Client;
   const roleIds = new Map<string, string>();
+  /** Admitting `role_permission` rows 1598 inserted when applied once to the seeded state. */
+  let rowsAdded = 0;
 
   async function applyMigrationsBelowBackfill() {
     const stripVector = !!process.env.CHARTWARDEN_TEST_NO_PGVECTOR;
@@ -136,6 +139,10 @@ describe.skipIf(!DB_URL)("M3 migration 1598 admitting-grant backfill, LIVE Postg
     ]);
     await seedRole("a-md-other-grant", ORG_A, "md", false, [OTHER_KEY]);
     await seedRole("c-own-medical-director", ORG_C, "medical_director", false, []);
+
+    const before = await admittingGrantCount();
+    await applyBackfill();
+    rowsAdded = (await admittingGrantCount()) - before;
   }, 600_000);
 
   afterAll(async () => {
@@ -143,16 +150,11 @@ describe.skipIf(!DB_URL)("M3 migration 1598 admitting-grant backfill, LIVE Postg
   });
 
   it("grants all three keys to a system_locked role with a matching key", async () => {
-    // Arrange: seeded above.
-    const before = await admittingGrantCount();
-    // Act
-    await applyBackfill();
-    // Assert
     expect(await grantsOf("a-medical-director")).toEqual(ADMITTING_KEYS);
     expect(await grantsOf("b-medical-director")).toEqual(ADMITTING_KEYS);
     expect(await grantsOf("a-don")).toEqual([...ADMITTING_KEYS, OTHER_KEY].sort());
     // 3 (MD A) + 3 (MD B) + 2 (DON A already held admission.read)
-    expect((await admittingGrantCount()) - before).toBe(8);
+    expect(rowsAdded).toBe(8);
   });
 
   it("writes each grant with the role's own organization id", async () => {
