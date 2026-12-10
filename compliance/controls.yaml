@@ -384,10 +384,11 @@ controls:
         test-only configuration that no deployment uses, they are proven in THIS repo by test:rust-bridge-on:live (CI job
         auth-live): the real authenticate hook, real Better Auth sessions, the real authorization routes and the NOBYPASSRLS
         chartwarden_app role, the bridge built as index.ts builds it (m02-rust-bridge-wiring.test.ts pins that), over a real
-        Unix socket, against a port of the cw-actor verifier and the cw-server read (_rust-stand-in.ts). The same suite was
-        also run once, by hand, against a real cw-server built from chartwarden-rust e793220 (CW_RUST_SERVER_BIN; not in CI,
-        because that source is not in this repo, and no artifact of that run is kept): every case that does not need a server
-        that misbehaves on demand passed, and there the HTTP status of each Rust call is the real server's.
+        Unix socket, against a port of the cw-actor verifier and the cw-server read (_rust-stand-in.ts). The same suite is run
+        by hand, against a real cw-server (CW_RUST_SERVER_BIN; not in CI, because that source is not in this repo, and no
+        artifact of these runs is kept): built from chartwarden-rust e793220 the suite as first merged (superadmin cases
+        pinning the divergence) passed, and built from 94c3943 the suite as it is now passed (the cases that need a server that
+        misbehaves on demand skipped); in these runs the HTTP status of each Rust call is the real server's.
         PROVEN with the bridge on: Bun signs only after authentication (no cookie, forged cookie, signed-out session, and a
         session whose user has no active membership in its org are refused before the handler exactly as on the Bun path,
         and Rust sees nothing); the signed identity and org are the verified session's, never a client header or query
@@ -403,14 +404,23 @@ controls:
         bridge configuration; the production client works under Bun over the real socket. Rust's own refusals (no
         assertion, an altered payload, another key, another path, an expired assertion, the header twice, a replayed jti) and
         its acceptance of the parity-sweep class on this route are asked directly in the suite: in CI of the port, and once
-        by hand of the real cw-server. FOUND by that run and still OPEN, both pinned by the suite: (1) a platform-owned
-        superadmin is answered from Bun's code catalog but from stored role_permission rows by chartwarden-rust, so in serve
-        mode that member would be answered a smaller set, and the sweep reports it unexplained; (2) chartwarden-rust embeds
-        its reserved-role data from upstream 9e0899a, which predates superadmin, so a legacy tenant-owned role keyed
-        superadmin (a row older than migration 1501) confers nothing on Bun but its stored keys on Rust: the over-granting
-        direction (runbook prerequisite 6; chartwarden-rust's verify:m02-reserved against the deployed commit should name it).
-        Serve mode also does no Bun-side cross-check of a schema-valid Rust answer (pinned): shadow soak and the sweep are
-        the only detective controls. NOT proven in this repo, and only enabling in production proves it — enforced and
+        by hand of the real cw-server. SUPERADMIN PARITY, found by the first run and fixed in chartwarden-rust by its PR #17
+        (superadmin catalog plus superadmin reserved in code; merged as 868b0de, whose tree is identical to 94c3943, the head
+        the hand runs used; a re-run against a build of 868b0de itself is still to do): a platform-owned superadmin and a
+        legacy tenant-owned role keyed superadmin are answered the same by Rust as by Bun, and the daily sweep finds no
+        difference. The suite asserts that parity and, in the hand-run only, it is a ratchet:
+        against a real cw-server built from 94c3943 it passes, and against the pre-fix e793220 those two cases fail (Rust
+        answered no key for the platform-owned role, which stores none, where Bun answers the whole catalog, and the stored key
+        of the legacy row where Bun answers none). In CI neither case can fail on a stale Rust: the stand-in takes Bun's own
+        catalog and carries its own copy of the fixed reserved-role rule, so CI shows only that the bridge serves what Rust
+        answers. Whether Rust's compiled-in snapshot (superadmin_catalog.json, and reserved_platform_roles.json) still equals
+        Bun's catalog is shown only by a real cw-server and by chartwarden-rust's verify:m02-superadmin against the deployed
+        upstream commit (its own header says it also checks reserved-key drift; verify:m02-reserved stays pinned there to the
+        M00 commit 9e0899a and is not expected to pass against a current checkout); a catalog that grows leaves Rust
+        under-granting and one that shrinks leaves it over-granting, nothing in this repo fails when either happens, and the
+        daily sweep is the detector once the bridge runs, up to a day late (runbook prerequisite 6). Serve mode also does no
+        Bun-side cross-check of a schema-valid Rust answer (pinned): shadow soak and the sweep are the only detective
+        controls. NOT proven in this repo, and only enabling in production proves it — enforced and
         tested in chartwarden-rust (cw-actor, cw-tenancy, cw-server; run 41263074320): the Rust code itself (the port in CI
         is not verify_strict and has no replay-cache capacity limit), Ed25519 key rotation, READ ONLY transactions and the
         role check at start-up as production runs them; deploy.sh already cosign-verifies the Rust image against the chartwarden-rust image workflow's identity and rolls only
@@ -419,7 +429,8 @@ controls:
         (docs/runbooks/rust-bridge-enablement.md): confirm that workflow signs under that identity; provision the signing key
         as a compose secret on api only (assertProductionEnv refuses the inline variable; never .env.production, which reaches
         seven containers); set RUST_* on api only; recreate postgres once so it joins the internal rust-db network; pass
-        chartwarden-rust's end-to-end suites AT-M02-05b/09/10/11 on a real stack; and resolve the two divergences.
+        chartwarden-rust's end-to-end suites AT-M02-05b/09/10/11 on a real stack; and run this suite against the cw-server to
+        deploy (a build of 868b0de first) and verify:m02-superadmin against the upstream commit to deploy.
       owner: platform
       review_by: 2027-03-31
 
