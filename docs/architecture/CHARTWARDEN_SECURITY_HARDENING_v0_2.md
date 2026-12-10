@@ -11,6 +11,8 @@
 
 **Document Control — 2026-11-11 reconciliation (no version bump):** §3.4 gains an M41 row; §3.6 (M41 submission confinement and its PHI seam), §3.7 (the Bun→Rust bridge trust boundary, control `CW-AC-07`) and §3.8 (four Accepted ADRs this guide did not reflect) are new. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted reconciliation, not a full review.
 
+**Document Control — 2026-12-09 reconciliation (no version bump):** §14.4 (inbound disclosure) now names GitHub private vulnerability reporting, a 3-business-day acknowledgement aim and a 90-day coordinated-disclosure aim, matching the repository's root `SECURITY.md`; the mailbox and the 24-hour acknowledgement are removed, including where §16.2 and Appendix A.1 repeated them. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted edit, not a full review.
+
 **Scope distinction:** Operations procedures live in CHARTWARDEN_OPS_RUNBOOK; AI-specific governance lives in CHARTWARDEN_AI_GOVERNANCE; vendor security reviews live in CHARTWARDEN_INTEGRATIONS. This document is the threat-and-control layer cutting across all of them.
 
 -----
@@ -1654,14 +1656,14 @@ Exceptions:
 
 ### 14.4 Vulnerability Disclosure (Inbound)
 
-Security contact: `security@wardenx.app` (PGP key published on website).
+Reporting channel: GitHub private vulnerability reporting on the repository (Security tab, "Report a vulnerability"); the public policy is the repository's root `SECURITY.md`. No email address is published for reports.
 
 Process:
 
-1. Acknowledge receipt within 24 hours
+1. Acknowledge receipt within 3 business days (an aim, as stated in `SECURITY.md`)
 1. Assess severity
 1. Assign remediation per SLA
-1. Coordinate disclosure with reporter (responsible disclosure standard 90 days)
+1. Coordinate disclosure with the reporter: we aim to fix or mitigate within 90 days, and ask the reporter to keep details private until then or until a fix is released
 1. Credit reporter (with their consent) in security advisory
 1. Bug bounty (future): financial recognition per Phase 3 program
 
@@ -1730,7 +1732,7 @@ Security incident response complements general incident response (CHARTWARDEN_DR
 |-------------------------------------------------------|---------------------------------------------------|----------------------------------|
 |Internal monitoring (Prometheus, Sentry, audit anomaly)|Alert                                              |Per rule, typically SEV-2 to SEV-1|
 |Customer report                                        |[support@wardenx.app](mailto:support@wardenx.app)  |Investigate; classify             |
-|External researcher / responsible disclosure           |[security@wardenx.app](mailto:security@wardenx.app)|Triage per §14.4                  |
+|External researcher / responsible disclosure           |GitHub private vulnerability reporting             |Triage per §14.4                  |
 |Vendor notification                                    |Email, vendor portal                               |Assess impact                     |
 |Public CVE / advisory                                  |Feeds                                              |Triage per §14.2                  |
 |Threat intelligence                                    |Manual review                                      |Investigate if relevant           |
@@ -2089,7 +2091,7 @@ All thirteen M34-owned tables (seventeen counting helper partitions) are retenti
 
 ### A.1 Security Contact
 
-`security@wardenx.app` (PGP key published)
+Vulnerability reports: GitHub private vulnerability reporting (§14.4; root `SECURITY.md`).
 
 ### A.2 Incident Severity Quick Reference
 

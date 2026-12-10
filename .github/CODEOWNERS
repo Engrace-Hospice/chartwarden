@@ -23,6 +23,8 @@
 /.github/CODEOWNERS        @fabwebdev
 /.github/workflows/        @fabwebdev
 /.github/rulesets/         @fabwebdev
+# The public vulnerability-reporting policy: an edit could redirect outside reporters, so a person reviews it.
+/SECURITY.md               @fabwebdev
 # What decides what reaches production (CW-CM-01): the agent instructions, the deploy path, the gates that
 # gate it. `arch:branch-protection` fails when one of these loses its owner.
 /CLAUDE.md                 @fabwebdev
