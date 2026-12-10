@@ -296,8 +296,8 @@ export type M22TableName =
  * `<scrubbed:N chars>` marker instead. Empty array = structural fields only (the table has no denylisted
  * column). Tables absent from the §3.6 table — `classified_page`, `extraction_job` — denylist nothing. */
 export const M22_AUDIT_DENYLIST: { readonly [K in M22TableName]: readonly string[] } = {
-  document: ["title"],
-  document_upload: ["title", "object_key", "expected_sha256_hex"],
+  document: ["title", "metadata"],
+  document_upload: ["title", "object_key", "expected_sha256_hex", "source_metadata"],
   document_version: ["byte_payload_cipher", "object_key"],
   document_tag: ["tag_value"],
   document_access_log: ["purpose", "recipient_class"],

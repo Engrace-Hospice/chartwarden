@@ -251,6 +251,7 @@ jobs:
           # #41 — not an RLS-isolation suite, but the same shape: a migrations live suite needing the
           # full replay + raised lock limit this job already provides. Had no runner.
           - { name: "M4 nested audit redaction", script: "test:audit:nested-redaction:live" }
+          - { name: "M4 audit credential scrub", script: "test:audit:credential-scrub:live" }
     env:
       CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
     steps:
