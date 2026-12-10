@@ -7,12 +7,17 @@
 import {
   type WebhookPayloadCipher,
   WebhookPayloadKeyError,
+  type WebhookSealScheme,
   createWebhookPayloadCipher as createSharedCipher,
   parseWebhookPayloadKey as parseSharedKey,
+  webhookSealSchemeFromEnv,
 } from "@chartwarden/shared";
 
 export type { WebhookPayloadCipher };
-export { WebhookPayloadKeyError };
+export { WebhookPayloadKeyError, webhookSealSchemeFromEnv };
+
+/** The vendor bound into every `bound` envelope this module writes. */
+export const M35_WEBHOOK_VENDOR = "stripe";
 
 /** Parse a base64 32-byte key, or throw (a wrong-length key must never silently weaken the cipher). */
 export function parseWebhookPayloadKey(base64Key: string): Buffer {
@@ -22,6 +27,7 @@ export function parseWebhookPayloadKey(base64Key: string): Buffer {
 export function createWebhookPayloadCipher(
   key: Buffer,
   keyId = "m35-webhook-v1",
+  scheme: WebhookSealScheme = "legacy",
 ): WebhookPayloadCipher {
-  return createSharedCipher(key, keyId);
+  return createSharedCipher(key, keyId, { vendor: M35_WEBHOOK_VENDOR, scheme });
 }

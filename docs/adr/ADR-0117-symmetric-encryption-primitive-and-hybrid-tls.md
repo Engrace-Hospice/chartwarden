@@ -79,6 +79,22 @@ resumably, behind the escrow-drill confirmation. The legacy format and its key s
 the cipher-primitive baseline) until no legacy row exists; the M23 secrets under the same key are not part of this move.
 Operations: OPS_RUNBOOK §8.3.3, "M24 credentials: operator steps".
 
+**Amendment 2026-12-10 — stored webhook payloads move (decision 5).** The payload cipher shared by the M23 Claim.MD receipts and the
+M35 Stripe events (`packages/shared/src/crypto/webhook-payload-cipher.ts`) writes a second format, `v2.<base64url envelope>`, with
+the shared primitive: the authenticated context is a fixed purpose plus the key id, the event id and the vendor, all required and
+non-empty, and every refusal to open a `v2` value is the one `SealOpenError` (a missing or oversized event id is refused earlier, as a usage error, before any envelope is read). The old `v1.<iv>.<tag>.<ciphertext>` stays readable, byte for byte, and is
+still what `WEBHOOK_PAYLOAD_SEAL_SCHEME=legacy` (the default) writes, because a build that predates `v2` cannot read it: the flag is
+flipped to `bound` only after every process that reads these rows runs the release. Reads dispatch on the prefix and never try one
+format and fall back to the other. Rows already stored are not rewritten and there is no backfill, because the binding protects what
+is written from now on. A settled Claim.MD receipt loses its cipher at 90 days, so its `v1` rows age out. A Stripe event is processed
+within minutes but its stored payload has no retention today, so `v1` Stripe rows (and the `v1` reader) stay until a retention rule
+exists; Stripe rows keep no stored digest of the plaintext. A retention rule, or a switch that refuses `v1`, is a follow-up, not part
+of this change. The vendor is fixed when a cipher is built (`claimmd`, `stripe`); the event id is passed per call (Stripe: the
+event id; Claim.MD: the row's usage, account number and event id as one JSON-encoded key). The cipher keeps its legacy code, so the file
+stays in the cipher-primitive baseline until the `v1` reader is removed. Operations: OPS_RUNBOOK §8.3.3, "Stored webhook payloads".
+The DoseSpot webhook body cipher (`12-dosespot/webhooks/body-crypto.ts`) is a separate, per-tenant-DEK cipher that already binds the
+organization; it is not part of this move.
+
 ## Out of scope
 
 - Re-encrypting data at rest for quantum reasons: it is AES-256-GCM already.

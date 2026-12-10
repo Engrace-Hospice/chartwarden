@@ -394,6 +394,24 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe("the webhook payload seal scheme", () => {
+    it("accepts legacy, bound and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "bound", " Bound "]) {
+        const problems = collectEnvProblems({ ...GOOD, WEBHOOK_PAYLOAD_SEAL_SCHEME: scheme });
+
+        expect(problems).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor bound, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, WEBHOOK_PAYLOAD_SEAL_SCHEME: "bund" });
+
+      expect(problems).toEqual([
+        { key: "WEBHOOK_PAYLOAD_SEAL_SCHEME", problem: "must be 'legacy' or 'bound'" },
+      ]);
+    });
+  });
+
   it("flags an M24 credential KEK that does not decode to 32 bytes", () => {
     // A short KEK would still derive a DEK, so the failure has to be caught here rather than at the
     // first trading-partner write — a weak key silently protecting billing secrets is the bad outcome.

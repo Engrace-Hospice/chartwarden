@@ -1526,6 +1526,40 @@ re-enter it too); and the envelope carries no row version. The legacy reader sta
 refuse legacy values, so until a tenant's cells are all on the ring the count query is the place to check their format.
 Closing the legacy reader once every tenant is `complete` is a separate change.
 
+**Stored webhook payloads — context-bound format behind `WEBHOOK_PAYLOAD_SEAL_SCHEME` (ADR-0117).** The Claim.MD receipts
+(`claimmd_webhook_event.payload_cipher`, key `CLAIMMD_WEBHOOK_PAYLOAD_KEY`) and the Stripe events
+(`stripe_webhook_event.payload_ciphertext`, key `M35_WEBHOOK_PAYLOAD_KEY`) are stored in one of two formats, told apart by their
+prefix: `v1.<iv>.<tag>.<ciphertext>` (the old format) and `v2.<envelope>` (the shared seal envelope, with the key id,
+the event id and the vendor in its context, so a ciphertext copied onto another event's row, another vendor's table or
+presented under another key id does not open). The event id is the Stripe event id for Stripe and, for Claim.MD, the row's usage,
+account number and event id together. The keys do not change and are still not rotatable (rotate only as the notes at each key say).
+
+| Variable | Holds |
+|---|---|
+| `WEBHOOK_PAYLOAD_SEAL_SCHEME` | `legacy` (the default: new payloads in `v1`) or `bound` (new payloads in `v2`). One variable for both vendors. A typo stops the boot. Reads understand both formats whatever it says |
+
+1. *Before the deploy.* `WEBHOOK_PAYLOAD_SEAL_SCHEME` is on the compose environment allow-list (`x-app-env`); a variable that
+   is not on that list never reaches the process.
+2. *The deploy (flag unset, so `legacy`).* This release reads both formats and writes the old one: nothing stored changes. EVERY
+   API and worker host must run it before step 3: a build that predates `v2` refuses a `v2.` value as an unrecognised format (the
+   Claim.MD processing job then records `payload_undecryptable` and, after `CLAIMMD_KEY_FAULT_GRACE_DAYS`, marks the receipt `failed`; the
+   Stripe handler job records an error on each pass and gives up on the event after `MAX_PROCESSING_ATTEMPTS` (5) passes, a few minutes, so
+   the event stays unprocessed even after a good build is deployed).
+3. *The flag.* Set `WEBHOOK_PAYLOAD_SEAL_SCHEME=bound` and redeploy the API and the workers. Check that the newest rows start with
+   `v2.` (`SELECT left(payload_cipher, 3), count(*) FROM claimmd_webhook_event WHERE payload_cipher IS NOT NULL GROUP BY 1`, and
+   the same over `stripe_webhook_event.payload_ciphertext`; counts only, never a value) and that the processing jobs still publish.
+4. *Rows already stored* stay `v1` and keep opening; nothing is rewritten and there is no backfill. Claim.MD `v1` rows age out (a settled
+   receipt loses its cipher at 90 days). Stripe `v1` rows do not: the stored Stripe payload has no retention today, so they, and the
+   `v1` reader, stay until a retention rule or a switch that refuses `v1` is added.
+5. *Rollback.* The flag moves freely: back to `legacy` and redeploy, and new payloads are `v1` again. **The release does not roll back
+   past the dual-read release once any `v2` row exists**: an older build cannot read it. Roll back the flag, not the release; if the
+   release must go, first wait until the `v2` rows are settled (Claim.MD: no receipt with `processed_at IS NULL` and a cipher; Stripe: no
+   `stripe_webhook_event` row with `processed_at IS NULL` and a `v2.` payload), or accept that those events are lost to that build.
+
+Scope of the context: it does not rotate the keys, it carries no row version (a restored backup brings back the rows it held), and
+the `v1` reader has no switch to refuse old values. Claim.MD also keeps a digest of the stored payload (`payload_sha256`) that is
+checked on read; Stripe rows keep none.
+
 **`M24_CREDENTIAL_ENCRYPTION_KEY`, `MESSAGING_ENCRYPTION_KEY` — not
 rotatable today.** Both HKDF-*derive* their per-scope DEK from the master key, so the master key
 is not a wrapper that can be swapped: changing it changes every derived DEK, and every existing

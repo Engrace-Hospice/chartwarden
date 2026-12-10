@@ -399,6 +399,16 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; stored webhook payloads in the old v1 format) or `bound` (v2: key id, event id and vendor in the
+    // AAD). Shared by the M23 Claim.MD receipts and the M35 Stripe events; reads understand both whatever it says.
+    key: "WEBHOOK_PAYLOAD_SEAL_SCHEME",
+    when: (env) => Boolean(env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
     // TASK-008/SEC-001 — the §7.4 witness-attestation HMAC secret (M13 emar-route-service-db.ts). Raw
     // HMAC key material (not base64), so the length rule mirrors BETTER_AUTH_SECRET, not the base64 KEKs.
     key: "M13_WITNESS_SIGNING_KEY",

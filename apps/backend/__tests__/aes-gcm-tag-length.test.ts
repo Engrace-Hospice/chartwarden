@@ -85,7 +85,13 @@ const psrStore = createPsrFileStore({
 const hearthnote = createHearthnoteCiphers(keys);
 const bereavement = createBereavementCipher(keys);
 const aiPayload = createAiPayloadCipher(keys);
-const webhookPayload = createWebhookPayloadCipher(randomBytes(32), "synthetic-key-1");
+const webhookPayload = createWebhookPayloadCipher(randomBytes(32), "synthetic-key-1", {
+  vendor: "synthetic",
+});
+const webhookPayloadBound = createWebhookPayloadCipher(randomBytes(32), "synthetic-key-2", {
+  vendor: "synthetic",
+  scheme: "bound",
+});
 const evidence = createClaimMdEvidenceCipher(keys);
 const evidenceInput = {
   evidenceId: "22222222-2222-4222-8222-222222222222",
@@ -170,8 +176,17 @@ const SITES: Record<string, Site> = {
   },
   "packages/shared webhook payload": {
     tagIndex: 2,
-    seal: async () => webhookPayload.encrypt(PLAINTEXT).ciphertext,
-    open: async (e) => webhookPayload.decrypt(e),
+    seal: async () => webhookPayload.encrypt(PLAINTEXT, "synthetic-event").ciphertext,
+    open: async (e) => webhookPayload.decrypt(e, "synthetic-event"),
+  },
+  "packages/shared webhook payload (bound v2)": {
+    // `v2.` + base64url(version ‖ nonce ‖ ciphertext ‖ tag): an empty plaintext leaves the tag as the last 16 bytes.
+    seal: async () => webhookPayloadBound.encrypt("", "synthetic-event").ciphertext,
+    open: async (e) => webhookPayloadBound.decrypt(e, "synthetic-event"),
+    truncate: (e, tagBytes) => {
+      const envelope = Buffer.from(e.slice(3), "base64url");
+      return `v2.${envelope.subarray(0, envelope.byteLength - 16 + tagBytes).toString("base64url")}`;
+    },
   },
 };
 
@@ -192,7 +207,7 @@ describe("AES-GCM decrypt sites enforce a 16-byte auth tag (CW-VM-01)", () => {
 
   it("covers the 13 flagged sites", () => {
     // 12 files; the portal file holds two sites (the room cipher and the PHI-column cipher).
-    expect(Object.keys(SITES)).toHaveLength(13);
+    expect(Object.keys(SITES)).toHaveLength(14);
   });
 
   describe.each(Object.entries(SITES))("%s", (_name, site) => {

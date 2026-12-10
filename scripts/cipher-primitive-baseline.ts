@@ -51,6 +51,6 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   // ── packages ─────────────────────────────────────────────────────────────────────────────────────
   "packages/auth/src/identity/two-factor-crypto.ts": VERSION_NONCE_CT_TAG,
   "packages/messaging/src/crypto/body-crypto.ts": `${PENDING}; binary version‖nonce‖ciphertext‖tag and a key-ring variant 0x02‖keyVersionLen‖keyVersion‖nonce‖ciphertext‖tag`,
-  "packages/shared/src/crypto/webhook-payload-cipher.ts": DOTTED,
+  "packages/shared/src/crypto/webhook-payload-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under WEBHOOK_PAYLOAD_SEAL_SCHEME=bound`,
   "packages/subscription-billing/src/pseudonym/key-envelope.ts": VERSION_NONCE_CT_TAG,
 };
