@@ -538,7 +538,7 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
 
   // ── M24 — Medicaid claim acknowledgment letter ───────────────────────────────────────────────────────
 
-  it("a Medicaid claim ACK_ACCEPTED requests + renders its acknowledgment letter", async () => {
+  it("keeps an unqualified Medicaid route blocked before adapter dispatch", async () => {
     const claimId = randomUUID();
     const submissionId = randomUUID();
     await admin.query(
@@ -570,6 +570,7 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
       [submissionId, ORG_A, claimId, providerOf[ORG_A]],
     );
 
+    let adapterSubmitCalls = 0;
     const fakeAdapter: MedicaidAdapter = {
       state: "OR",
       vendor: "fake-mmis",
@@ -593,15 +594,18 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
         channel: "direct_mmis",
         mcoId: null,
       }),
-      submit: async () => ({
-        result: "accepted_sync",
-        vendorTransactionId: "vendor-tx-1",
-        ack277ca: {
-          kind: "sync_277ca",
-          outcome: "accepted",
-          payerClaimControlNumber: "PAYER-MCD-1",
-        },
-      }),
+      submit: async () => {
+        adapterSubmitCalls += 1;
+        return {
+          result: "accepted_sync",
+          vendorTransactionId: "vendor-tx-1",
+          ack277ca: {
+            kind: "sync_277ca",
+            outcome: "accepted",
+            payerClaimControlNumber: "PAYER-MCD-1",
+          },
+        };
+      },
       poll: async () => {
         throw new Error("not used in this test");
       },
@@ -669,13 +673,25 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
     );
 
     const emitted = await outboxFor(claimId);
-    expect(emitted.map((e) => e.type)).toContain("m24.medicaid_billing.document_render_requested");
+    expect(adapterSubmitCalls).toBe(0);
+    expect(emitted.map((e) => e.type)).toContain("m24.medicaid_claim.submission_failed");
+    expect(emitted.map((e) => e.type)).not.toContain(
+      "m24.medicaid_billing.document_render_requested",
+    );
+    const claim = await admin.query("SELECT state FROM medicaid_claim WHERE id=$1", [claimId]);
+    const submission = await admin.query(
+      "SELECT result, error_code FROM medicaid_submission WHERE id=$1",
+      [submissionId],
+    );
+    expect(claim.rows[0].state).toBe("SUBMITTED");
+    expect(submission.rows[0]).toMatchObject({
+      result: "transport_failure",
+      error_code: "MEDICAID_PROGRAM_UNRESOLVED",
+    });
 
     await dispatcher.tick();
     const docs = await documentsFor(claimId);
-    expect(docs).toHaveLength(1);
-    expect(docs[0].aggregate_type).toBe("medicaid_claim_acknowledgment_letter");
-    expect(docs[0].patient_id).toBe(PATIENT);
+    expect(docs).toHaveLength(0);
   });
 
   // ── M25 — denial resolution letter ───────────────────────────────────────────────────────────────────

@@ -65,6 +65,22 @@ const BLOCKED_ARRANGEMENT_PREVIEW = {
       effectiveFrom: "2026-01-01",
       effectiveTo: null,
       billableDayCount: 0,
+      rbDayCompleteness: {
+        status: "unresolved",
+        expectedEligibleDayCount: 0,
+        availableEligibleDayCount: 0,
+        missingExpectedDayCount: 0,
+        excludedDayCount: 0,
+        nonBillableDayCount: 0,
+        assignedDayCount: 0,
+        unresolvedDayCount: 0,
+        missingExpectedDays: [],
+        excludedDays: [],
+        nonBillableDays: [],
+        assignedDays: [],
+        unresolvedDays: [],
+        detailsTruncated: false,
+      },
       status: "unresolved",
       reasonCode: "MEDICAID_LOC_PERIOD_READER_UNBOUND",
     },
@@ -413,6 +429,44 @@ describe("F-066 — the assembly wizard's admission belongs to the chosen patien
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Not applicable for the recorded primary payer")).toBeTruthy();
+  });
+
+  it("shows expected, available, and missing Room & Board dates in the assembly preview", async () => {
+    previewBody = {
+      ...BLOCKED_ARRANGEMENT_PREVIEW,
+      arrangementListStatus: "available",
+      rbArrangements: [
+        {
+          ...BLOCKED_ARRANGEMENT_PREVIEW.rbArrangements[0]!,
+          billableDayCount: 6,
+          status: "blocked",
+          reasonCode: "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+          rbDayCompleteness: {
+            ...BLOCKED_ARRANGEMENT_PREVIEW.rbArrangements[0]!.rbDayCompleteness,
+            status: "incomplete",
+            expectedEligibleDayCount: 7,
+            availableEligibleDayCount: 6,
+            missingExpectedDayCount: 1,
+            missingExpectedDays: ["2026-03-31"],
+          },
+        },
+      ],
+    };
+    mount();
+    const [patient] = comboboxes();
+    await pickFirstOption(patient as HTMLInputElement);
+    const [, admission, provider] = comboboxes();
+    await pickFirstOption(provider as HTMLInputElement);
+    await pickFirstOption(admission as HTMLInputElement);
+    fireEvent.change(screen.getByLabelText("Service from"), { target: { value: "2026-03-01" } });
+    fireEvent.change(screen.getByLabelText("Service to"), { target: { value: "2026-03-31" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Server preview loaded for this service window.");
+    fireEvent.change(screen.getByLabelText("Claim kind"), { target: { value: "rb_only" } });
+
+    expect(await screen.findByText(/6 of 7 expected eligible days are available/)).toBeTruthy();
+    expect(screen.getByText(/Missing materialization: 2026-03-31/)).toBeTruthy();
+    expect(screen.getByText(/assembly does not create missing day records/)).toBeTruthy();
   });
 });
 

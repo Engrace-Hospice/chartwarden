@@ -3,7 +3,7 @@
 > **Authority note:** This spec is an **implementation proposal** (repo authority rule): [`docs/architecture/`](../architecture/) and the ratified ADRs in [`docs/adr/`](../adr/) win on conflict, and the code plus [`docs/BUSINESS_LOGIC.md`](../BUSINESS_LOGIC.md) are ground truth for as-built behavior. Mechanism choices named here may be superseded — see ADR-0036…0040 and ADR-0030/0032/0035 for the recorded divergences (outbox not Socket.IO, TypeScript not Python sidecars, app-layer AES-256-GCM not pgcrypto, pure transition tables not XState, hand-rolled HTTP hardening not `@fastify/*`, Vite + react-router not TanStack Start).
 
 
-**Version:** 0.2.1
+**Version:** 0.2.5
 **Status:** Locked
 **Owner:** Fabrice V. Adjam (ChartWarden)
 **Dependencies (manifest):** M1 Foundation, M2 Identity, M3 Authorization, M4 Audit, M5 Patient, M6 Admission/Election/Cert, M8 Encounters, M18 EVV, M22 Documents, M23 Billing — Medicare, M26 Cap (deny-stub at this lock), M28 FHIR Gateway (forward-seam), M36 Messaging, M38 Terminology, M40 MDM
@@ -47,6 +47,11 @@
 
 |Version|Date      |Author |Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 |-------|----------|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|0.2.5  |2026-12-10|Implementation |#1072 L4 adds an audited read-only replacement preview and transaction-bound reconstruction of local TOB-817 lines for verified paid, separately billed R&B claims with unchanged day sets. The adapter derives the replacement TOB; current verified source facts and a preview digest are rechecked under the predecessor lock. The successor is a non-submittable local draft; original state, financial lines, and day ownership remain unchanged. A never-submitted adjustment draft may be locally cancelled with fresh step-up without releasing predecessor ownership. Non-R&B and day-set changes, external adjustment qualification, completion, settlement, and ownership transfer remain unsupported.|
+|0.2.4  |2026-12-10|Implementation |#1072 L3 records the current fail-closed adjustment boundary: TOB 817 is refused until a corrected-line rebuild/edit path exists; TOB 818 can be prepared only as a local draft from a PAID claim with M25 payment history and no recoupment. Preparation leaves the original state, lineage backlink, and R&B ownership unchanged. No technical acknowledgment completes an adjustment; M25 recoupment creates reconciliation-required evidence only. There is no current replacement/void completion event or ownership-transfer path. The registered submission worker remains blocked for unqualified Medicaid routes.|
+|0.2.3  |2026-12-10|Implementation |#1072 L3 safety correction: adjustment preparation no longer marks the original claim as replaced. The M24 reducer has no replacement/void acceptance edge because a technical acknowledgment is not adjudication and no authoritative Medicaid adjustment-completion contract is bound. TOB 818 is a local pending draft that retains original R&B ownership; TOB 817 is refused until corrected lines can be safely reconstructed and edited. M24 consumes M25 recoupment evidence into append-only claim history, exposes unresolved financial reconciliation, and holds void preparation. Payer-specific adjustment completion and ownership transfer remain unqualified and unimplemented.|
+|0.2.2  |2026-12-09|Codex |#1072 L2 permits atomic R&B reservation release only for never-submitted `DRAFT`, `FAILED_VALIDATION`, and `READY` claims with a current version, fresh step-up, explicit reason, and consistent two-way day ownership. Submission, acknowledgment, adjudication, Medicare-primary, replacement, void, successor, or ambiguous ownership evidence refuses release. Every owned day is re-evaluated from transaction-bound M5 residence and M6 admission/LOC evidence plus current M24 arrangement/rate facts; eligible days may become billable, nonbillable days remain excluded, authoritative stay-end days may become voided, and unresolved evidence refuses the whole operation. Claim lines/pricing and claim history remain retained. No replacement/void acceptance or payer qualification is implied.|
+|0.2.1  |2026-12-09|Codex |#1072 L1 adds a shared owner-backed R&B expected-day evaluator to advisory preview, locked assembly and validation. Assembly refuses missing eligible `rb_day` materialization before writes; preview reports expected, available, missing, excluded, non-billable, assigned and unresolved dates; validation checks the current expected line set while accepting the validating claim's own day ownership. The existing daily sweep remains the repair path. Claim ownership release, replacement and void lifecycle work remains deferred to #1072 L2/L3; no payer route or electronic submission qualification is implied.|
 |0.2.1  |2026-11-20|Codex |#876 engineering finalization: records the maintainer-reported product priority of ordinary Oregon Medicaid hospice billing through each tenant's Stedi or Claim.MD clearinghouse, with EOCCO as the initial payer target and hospice-specific enrollment. Secondary Medicare-primary R&B/COB remains deferred to #1073; R&B functionality and safeguards remain. Documents that the death-date LOC exception applies only to the unique terminal period, with confirmed M37 bed identity required for IRC/GIP. No EOCCO format, enrollment or electronic transmission is qualified by this decision.|
 |0.2.1  |2026-11-19|Codex |#876 L3 implementation note: M23 exposes scoped Medicare claim lifecycle/remittance-reference evidence through the published ClaimReader seam; unrecorded M25 amounts remain unknown. M24's ACK consumer no longer authorizes readiness, revalidation re-resolves M5 payer facts, and a read-only tenant/provider-scoped assembly preview drives the English wizard. Secondary Medicaid formats and electronic submission remain blocked; Oregon billing-owner/COB requirements remain unresolved.|
 |0.2.1  |2026-06-10|Claude |Patch: (1) duplicate `state` column in `medicaid_claim`/`medicaid_submission`/`medicaid_eligibility_check`/`state_medicaid_trading_partner_credential` renamed to `service_state` (US state); lifecycle `state` column retained on `medicaid_claim` only; unique indexes updated. (2) §2.1 owned-table count text cleaned (14 enumerated). (3) §4.3 header corrected to "Eight Published Reader Seams." (4) `medicaid_claim_line` service-date-within-claim constraint converted from cross-table CHECK to a documented BEFORE-trigger. (5) §9.7 corrected: Oregon eligibility is OHA MMIS 270/271, not "HETS-equivalent" (HETS is Medicare). (6) §3.1 Oregon CCO file enumeration replaced with M40-catalog-driven `_registry.ts` pattern (16 CCOs as of 2026 per OHA CCO 3.0; PacificSource → Trillium Lane County transition early 2026 noted as effective-dated M40 row, not code change). (7) Retention class reconciled to `billing_record` (shared with M23) with M4 `state_retention_override` for jurisdictions exceeding the 7-year federal floor. (8) §13 follow-ons expanded with M40 next-revision tasks (publish `state_medicaid_program`/`state_medicaid_mco`/`state_rate_schedule`) and M23 next-revision tasks (document M24 as confirmed subscriber to `m23.claim.*`).|
@@ -219,7 +224,7 @@ Module 24 owns **the assembly, validation, submission, and acknowledgment of sta
 - **The Medicaid validation rule registry shares M23's typed registry types and adds Medicaid-specific rules (D10).** Rule types (`ValidationRule`, `ValidationResult`, `ValidationContext`, `OverrideRoleRequired`) live in `packages/billing/src/rules/types.ts` (M23-owned, M24 imports via manifest dependency on M23). M24's rule predicates live in `packages/medicaid-adapters/src/rules/` and register into a parallel `medicaidRuleRegistry` frozen at boot. The 17 default Medicaid rules cover: full-range payer responsibility, unsupported Medicare claim-linkage refusal, state eligibility and freshness, MCO assignment routes correctly, R&B arrangement/day/contract and current-claim-snapshot coherence, hospice-line/current-M6-period coherence, state-specific documentation and modifiers, non-regulatory platform gates for unresolved secondary-Medicaid policy and unsupported Medicare linkage, rate-schedule presence, state-Medicaid EVV bracket coherence (tighter than M23 — D9), and cap coherence. Rules tagged `regulatoryRequired=true` cannot be disabled (federal Cures Act items, federal §418 items, state-specific items where the state regulation cites a federal floor); internal `platformRequired=true` gates are separately labeled and non-overridable, without implying a legal requirement. State-specific rules are tagged `applicable_states=['OR','WA',...]` and the executor short-circuits for non-applicable states.
 - **The EVV-gate is tighter for Medicaid than for Medicare (D9).** Federal Cures Act §12006 makes EVV non-negotiable for state Medicaid personal-care and home-health claims; M23's posture of "documented_missing passes with attestation" does not survive the Medicaid lift. The `medicaid_evv_bracket_coherence` rule blocks on `unresolved_missing` AND on `documented_missing` for state Medicaid claims **unless** the state's adapter declares `acceptsDocumentedMissingEvv: true` in its adapter metadata — and as a Phase-1 policy decision every active state adapter (Oregon at v0.2) declares `false`. The rule is `regulatoryRequired=true` and `compliance_officer` override role; the override path remains available for one-off edge cases (a device fault during a documented home-care visit on a state Medicaid claim — exceedingly rare in practice given the dominance of R&B-only claims, where the visit is in a NF/SNF with provider-side time clock).
 - **MAC-equivalent: per-ProviderEntity per-state trading partner credentials (D8 extended).** `state_medicaid_trading_partner_credential` is M24's per-PE per-state credential record (mirrors M23's `mac_submitter_credential`). One row per (provider_entity_id, state, channel) where `channel ∈ {direct_mmis, cco_clearinghouse, sftp, portal}`. The `client_secret_cipher` is encrypted under the per-tenant DEK per M1 §6; reads pass through the `MedicaidTradingPartnerAdmin` seam for M34's setup wizard.
-- **The TOB lifecycle and replacement chain mirrors M23 but is per-state (D13).** Most states' Medicaid 837I uses the same TOB codes (817 = replacement, 818 = void). Adapter publishes `replacementTob(originalTob)` and `voidTob(originalTob)` so a state with proprietary correction codes (rare) can render the right wire form. M24's internal state machine is identical to M23's: `DRAFT → VALIDATING → READY → SUBMITTED → ACK_PENDING → ACK_ACCEPTED | ACK_REJECTED | ACK_PARTIAL → PAID | DENIED → REPLACED | VOIDED`. The `replaces_claim_id` FK is preserved indefinitely; the chain is the audit narrative.
+- **The proposed TOB lifecycle and replacement chain mirror M23 but remain payer-specific (D13).** The adapter can derive TOB 817/818, but this does not qualify either transaction. M24 retains the lineage columns and terminal states for compatibility, while the reducer has no replacement/void acceptance transition until an authoritative payer contract, financial reconciliation and atomic R&B ownership-transfer path are implemented. Draft preparation does not mark the original replaced; 277CA technical acceptance cannot complete an adjustment.
 - **AI block on M24 is absolute, mirrors M23 D13 / M18 D13 / M19 D11 / M13 D15 (D12).** Boot validator iterates M32 prompt templates and fails boot on `outputType` match against M24-owned tables; dependency-cruiser blocks `packages/ai-platform/*` imports from M24 paths; per-route guard rejects `actor_kind='ai_*'` headers. The only AI-related surface is an optional read-only `medicaid_validation_ai_advisory` projection M32 may write (advisory remediation hints for failed rules — "your Medicaid recipient ID format looks like it's missing the check digit; verify with the patient's OHP card") that M24 reads via a typed `AiAdvisoryReader` seam; the advisory never gates a rule outcome, never transitions a claim, never appears on `medicaid_claim` or any override row. Every advisory display is audit-captured to the M4 AI-governance channel (separate from operational audit).
 
 ### 1.2 What This Module Does Not Do
@@ -321,6 +326,36 @@ submission evidence and never release their R&B day ownership through the draft 
 
 Sources: [OAR 410-142-0040](https://secure.sos.state.or.us/oard/viewSingleRule.action?ruleVrsnRsn=87222);
 [OAR Division 142, including 410-142-0290](https://secure.sos.state.or.us/oard/displayDivisionRules.action?selectedDivision=1729).
+
+#### As-built L1 — expected-day completeness (#1072, 2026-12-09)
+
+The materializer's pure `deriveRbDays` function is also the expected-day authority for assembly preview, transactional
+claim assembly and validation. The evaluator applies it to requested dates intersected with the selected
+arrangement's effective window, the M6 `admission_at` boundary and the current M6 LOC periods. Existing half-open
+LOC semantics and the corroborated death-date exception remain unchanged. RHC/CHC dates are expected eligible days;
+IRC/GIP dates use the existing system exclusion rules. Dates before admission or outside the arrangement are
+non-billable. A date inside the admission and arrangement window with no covering LOC period is unresolved evidence,
+not an implicit exclusion. Missing an expected RHC/CHC row is a materialization gap. A reasoned operator exclusion is
+honored only while its stored identity, LOC and rate snapshots still match current owner evidence. Competing
+ownership, pending rows, unexplained voids, identity conflicts, stale snapshots and contradictory classifications
+fail closed.
+
+The read-only preview returns bounded date details (30 per classification) and complete counts. It performs no
+repair, reservation, outbox write or queue operation. It uses the same classification as assembly and does not mark
+a partially materialized period as a candidate. Assembly retains the M5 patient/coverage snapshot and M6 admission
+row lock before reading M6 LOC, then locks the arrangement and the patient's date-ordered `rb_day` rows. The daily
+sweep locks M5 patient lifecycle, M6 patient admissions in stable order, the arrangement, then day rows before
+inserting derivations. M6 LOC and stay writers use the same admission lock. A concurrent sweep either completes
+before assembly evaluates the rows or waits for assembly; assembly never inserts a missing row as a side effect. If
+assembly wins while a row is absent, it returns `MEDICAID_RB_DAYS_MISSING_MATERIALIZATION` and leaves claim,
+history, lines and ownership unchanged. The existing scheduled `rb-day-daily-sweep` is the repair path; there is no
+new operator repair button.
+
+Validation derives the current expected set again under the claim/admission transaction, reads all patient days in
+the claim window, and compares the R&B line dates with currently claimable expected dates and
+`rb_day_count_snapshot`. A billed day is treated as reserved by this claim only when its line belongs to the claim
+being validated; existing detailed line/day/arrangement/LOC checks still run. Validation does not rewrite historical
+lines or snapshots. This prevents an old draft built from a previously incomplete day subset from reaching READY.
 
 ### 1.3.3 Medicare evidence boundary and assembly preview (#876 L3)
 
@@ -486,18 +521,18 @@ DRAFT
   │                           ├─[all rules pass]→ READY
   │                           ├─[has failures, no override]→ FAILED_VALIDATION
   │                           └─[failed but all overridden]→ READY
-  ├─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  ├─[user abandons a never-submitted claim; R&B days pass atomic ownership and disposition checks]→ ABANDONED (claim evidence retained)
   └─[user assembles into the wrong state's pipe]→ (rejected at route; no row written)
 
 FAILED_VALIDATION
   ├─[user edits upstream then re-validates]→ VALIDATING
   ├─[approver applies override]→ VALIDATING (re-runs to confirm only that rule was the blocker)
-  └─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  └─[user abandons a never-submitted claim; R&B days pass atomic ownership and disposition checks]→ ABANDONED (claim evidence retained)
 
 READY
   ├─[Medicare-primary not yet ACK_ACCEPTED]→ AWAITING_MEDICARE_PRIMARY
   ├─[user clicks Submit + step-up auth]→ SUBMITTED (via outbox + worker)
-  ├─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  ├─[user abandons a never-submitted claim; R&B days pass atomic ownership and disposition checks]→ ABANDONED (claim evidence retained)
   └─[upstream change triggers re-validate]→ VALIDATING
 
 AWAITING_MEDICARE_PRIMARY
@@ -524,28 +559,66 @@ ACK_PENDING
 ACK_ACCEPTED
   ├─[M25 posts remittance with payment]→ PAID
   ├─[M25 posts remittance with denial]→ DENIED
-  ├─[user builds TOB 817 replacement; replacement ACK_ACCEPTED]→ REPLACED
-  └─[user builds TOB 818 void; void ACK_ACCEPTED]→ VOIDED
+  ├─[replacement request]→ refused until an editable, safely repriced correction path exists
+  └─[qualified local void preparation after M25 remittance]→ linked TOB 818 DRAFT; original remains PAID and owns its R&B days
+
+`ACK_ACCEPTED` and `ACK_PARTIAL` represent technical acknowledgments, not payer adjudication, and cannot settle
+an adjustment. M24 currently has no authoritative replacement/void completion event contract. A technical
+acknowledgment of a successor, if a qualified route is later enabled, will not transfer ownership or mark the
+original `REPLACED`/`VOIDED`. M25 recoupment is retained as same-state claim history and exposed as
+`financialReconciliationRequired`; it blocks void preparation. No automatic R&B ownership release or financial
+reversal is implemented for submitted claims.
 
 ACK_REJECTED
   ├─[user edits and re-validates]→ VALIDATING (new submission attempt; same claim id)
-  └─[user gives up; archives]→ ABANDONED
+  └─[legacy non-R&B archive behavior only]→ ABANDONED (L2 refuses R&B release after any submission evidence)
 
 ACK_PARTIAL
-  └─[user resubmits with TOB 817 for rejected lines]→ (new claim, replaces this one's rejected portion)
+  └─[adjustment completion]→ unsupported; original claim and R&B reservations remain unchanged
 
 PAID
-  ├─[user discovers post-pay error, builds TOB 817]→ REPLACED-after-payment
-  └─[user discovers should-not-have-billed, builds TOB 818]→ VOIDED-after-payment
+  ├─[TOB 817 replacement preparation]→ refused until a complete corrected-line editor/rebuilder exists
+  └─[eligible local TOB 818 preparation]→ DRAFT successor; original remains PAID and owns its R&B days
 
-REPLACED → terminal (chain head moved to replacement; original preserved)
-VOIDED → terminal (zeroed; chain preserved)
+REPLACED / VOIDED → legacy terminal enum values; no current M24 transition or completion event produces them
 DENIED → terminal-until-appeal (M25 owns the appeal flow)
 ABANDONED → terminal (kept for retention)
 FAILED_MEDICARE_PRIMARY
   ├─[M23 primary repaired and acknowledged]→ READY
-  └─[user abandons; no submission or reserved R&B days]→ ABANDONED (claim evidence retained)
+  └─[legacy non-R&B behavior only; L2 does not release days from this state]→ ABANDONED (claim evidence retained)
 ```
+
+#### L2 as-built R&B draft correction and abandonment
+
+For an R&B claim, draft ownership release is supported only from `DRAFT`, `FAILED_VALIDATION`, or
+`READY`, and only when the claim version is current, the authorized provider/operator has fresh
+step-up, an explicit 40–500 character reason is supplied, and no submission, acknowledgment,
+adjudication, Medicare-primary, replacement, void, or successor evidence exists. `FAILED_MEDICARE_PRIMARY`,
+`ACK_REJECTED`, all other submitted/possibly-submitted states, and ambiguous lifecycle evidence are
+outside this release path. The old `medicaid_claim_line` rows and their financial snapshots remain
+immutable historical references. Current ownership is the `rb_day.medicaid_claim_line_id` pointer
+with `status='billed'`; it is not proof of external submission, payer acceptance, or payment.
+
+The operation proves the complete two-way claim-line/day ownership footprint before changing any
+day. In one transaction it transitions the claim to `ABANDONED`, clears only the verified current
+day pointers, reclassifies each day from current transaction-bound M5 residence and M6 admission/LOC
+facts plus current M24 arrangement and saved-rate evidence, and appends claim history. Eligible days
+return to `billable`; current nonbillable classifications remain excluded, and days beyond an
+authoritative stay end can become `voided`. A saved operator exclusion or billable override reason
+is retained. Unknown or contradictory evidence, incomplete/duplicate/dangling/foreign ownership,
+stale versions, or any unexpected conditional update aborts the whole transaction. No subset is
+released. A later corrected claim uses ordinary assembly and receives new lines and financial
+snapshots; the abandoned claim remains readable. This is not a TOB 817/818, external adjustment, or
+automatic successor transfer.
+
+Existing-claim lifecycle operations use the claim row as their serialization lock: validation,
+submission, and abandonment acquire it before owner facts. Abandonment then acquires M5 patient
+namespace/residence, M6 admission and LOC, M24 arrangement, and M24 day rows ordered by service date
+and id. Assembly and day reconciliation use the same owner-fact order and then create a new claim or
+finish without locking an existing claim row; they do not create a reverse lock edge to an abandoned
+claim. M5 primary-residence mutation now takes the patient row `FOR UPDATE` before replacing effective
+primary-address periods, serializing against the transaction-bound residence reader. All evidence and
+writes are re-read/checked in the transaction.
 
 #### `noe_record` / `notr_record` — **not owned by M24**
 
@@ -579,7 +652,8 @@ billable
   └─[assembly includes the day on a medicaid_claim_line]→ billed (medicaid_claim_line_id FK set)
 
 billed
-  ├─[the claim is voided/replaced]→ billable (returns to billable; the new claim line picks up)
+  ├─[never-submitted draft safely abandoned under L2]→ current evidence-derived classification; eligible days may return to billable
+  └─[submitted claim or pending/rejected/uncertain adjustment]→ billed; original claim retains current ownership
   └─[the rb_arrangement is corrected → re-evaluation cron flips the day]→ excluded + audit marker
 
 excluded → terminal-until-corrected (manual revert with reason allowed by Billing Manager)
@@ -590,7 +664,7 @@ voided → terminal (set when the underlying patient day is voided in M5 decease
 
 (Per-row, beyond the registry-driven §11.A rules in §4.5; these are the structural rules at row-write time.)
 
-- **`medicaid_claim`** — `service_from <= service_to`; `tob ∈ adapter.supportedTobs()`; `patient_payer_id` resolves to a Medicaid payer-kind at service-date (per M5 `PatientPayerReader.coverageKindOn()`); `state` matches `patient.state_at(service_date)` from M5; `medicare_claim_id` set requires `patient_payer.medicare_primary=true` on the period; `rb_arrangement_id` set requires `rb_arrangement.effective_from <= service_from AND (rb_arrangement.effective_to IS NULL OR rb_arrangement.effective_to >= service_to)`; `replaces_claim_id` set requires `tob ∈ {817, 818}` and the referenced row is ACK_ACCEPTED or PAID.
+- **`medicaid_claim`** — `service_from <= service_to`; `tob ∈ adapter.supportedTobs()`; `patient_payer_id` resolves to a Medicaid payer-kind at service-date (per M5 `PatientPayerReader.coverageKindOn()`); `state` matches `patient.state_at(service_date)` from M5; `medicare_claim_id` set requires `patient_payer.medicare_primary=true` on the period; `rb_arrangement_id` set requires `rb_arrangement.effective_from <= service_from AND (rb_arrangement.effective_to IS NULL OR rb_arrangement.effective_to >= service_to)`. As built, TOB 817 preparation is refused; the TOB 818 service accepts only a PAID predecessor with M25 payment history, no recoupment, current version, and no existing successor. A `replaces_claim_id` reference is lineage, not evidence of completion or permission to transfer R&B ownership.
 - **`medicaid_claim_line`** — inclusive service span is bounded by the parent claim; `revenue_code` and `q_code` use the applicable M38 value sets; `level_of_care ∈ {RHC, CHC, IRC, GIP, NF_RB}`; `units > 0`; non-R&B lines carry exactly one pricing identity (legacy schedule or payer-rate policy). Migration 1551 requires a payer-rate line to have an immutable, source-evidence pricing snapshot and protects its line/snapshot amounts from mutation. Migration 1554 preserves the v1 home-RHC/Q5001 snapshot and permits only the explicit v2 assisted-living RHC/Q5002 local-draft profile.
 - **`medicaid_submission`** — `medicaid_claim_control_number` matches the deterministic format per §4.X; `attempt_index >= 0`; `state` matches `claim.state`; `channel ∈ {direct_mmis, cco_clearinghouse, sftp, portal}` and matches the routing decision (M40 `state_medicaid_mco.routing_channel` for the patient's MCO).
 - **`medicaid_acknowledgment`** — bound to a `medicaid_submission_id`; `kind ∈ {sync_999, sync_277ca, async_state_specific}`; `outcome ∈ {accepted, rejected, partial}`; `error_codes` (jsonb array) populated when rejected/partial.
@@ -617,7 +691,7 @@ Mutations on M24 entities emit the following side effects, all through the outbo
 |`medicaid_claim` → ACK_ACCEPTED                         |`m24.medicaid_claim.acknowledged`                                                                                     |Document render request to M22; AR dashboard updates                                         |
 |`medicaid_claim` → ACK_REJECTED                         |`m24.medicaid_claim.rejected`                                                                                         |M36 alert critical; biller assigned                                                          |
 |`medicaid_claim` → PAID                                 |(driven by M25 `m25.remittance.claim_paid` consumer)                                                                           |AR dashboard updates; cap projection refreshed                                               |
-|`medicaid_claim` → REPLACED / VOIDED                    |`m24.medicaid_claim.replaced` / `.voided`                                                                             |Chain head moves; M26 cap projection invalidated                                             |
+|`medicaid_claim` → REPLACED / VOIDED                    |No current M24 transition or event producer; terminal enum values retained for legacy compatibility                    |No chain-head change, R&B ownership transfer, or financial completion is implemented        |
 |`medicaid_validation_override` insert                   |`m24.medicaid_claim.override_applied`                                                                                 |M4 audit-event chain extended; surveyor read-view reflects                                   |
 |`rb_arrangement` → ACTIVE                               |`m24.rb_arrangement.activated`                                                                                        |Daily sweep starts producing `rb_day` rows for the patient in the date range                 |
 |`rb_arrangement` → EXPIRED/TERMINATED/SUPERSEDED        |`m24.rb_arrangement.ended`                                                                                            |Sweep stops; pending rb_days resolve                                                         |
@@ -1428,9 +1502,9 @@ The M4 destruction-cert workflow includes M24 in the per-tenant destruction swee
 |5  |DELETE|`/medicaid-claims/:id`                                     |Legacy physical deletion is refused; use audited abandon                          |`medicaid.claim.delete_draft`                |`medicaid_claim_in_billing_manager_caseload` |—      |If-Match  |
 |6  |POST  |`/medicaid-claims/:id/validate`                            |Trigger manual re-validate                                                        |`medicaid.validation.run`                    |`medicaid_claim_in_billing_manager_caseload` |—      |—         |
 |7  |POST  |`/medicaid-claims/:id/submit`                              |Transition READY → SUBMITTED (drives outbox + worker)                             |`medicaid.claim.submit`                      |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
-|8  |POST  |`/medicaid-claims/:id/replace`                             |Build a TOB 817 replacement claim                                                 |`medicaid.claim.replace`                     |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
-|9  |POST  |`/medicaid-claims/:id/void`                                |Build a TOB 818 void                                                              |`medicaid.claim.void`                        |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
-|10 |POST  |`/medicaid-claims/:id/abandon`                             |Archive eligible pre-submission or ACK_REJECTED claim; R&B ownership is retained |`medicaid.claim.update_draft`                |`medicaid_claim_in_billing_manager_caseload` |—      |If-Match  |
+|8  |POST  |`/medicaid-claims/:id/replace`                             |Refuse until a corrected-line rebuild/edit path exists                            |`medicaid.claim.replace`                     |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
+|9  |POST  |`/medicaid-claims/:id/void`                                |Prepare a local TOB 818 draft only for an eligible PAID claim; no transmission or ownership change |`medicaid.claim.void` |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match  |
+|10 |POST  |`/medicaid-claims/:id/abandon`                             |Abandon eligible claim; R&B draft release re-evaluates all owned days atomically |`medicaid.claim.update_draft`                |`medicaid_claim_in_billing_manager_caseload` |Yes    |If-Match + idempotency; 40–500 char reason for R&B|
 |11 |GET   |`/medicaid-claims/:id/lines`                               |Read claim lines (read-only post-DRAFT)                                           |`medicaid.claim.read`                        |`medicaid_claim_in_billing_manager_caseload` |—      |—         |
 |12 |GET   |`/medicaid-claims/:id/submissions`                         |Read submission attempts for a claim                                              |`medicaid.claim.read`                        |`medicaid_claim_in_billing_manager_caseload` |—      |—         |
 |13 |GET   |`/medicaid-claims/:id/acknowledgments`                     |Read ack history for a claim                                                      |`medicaid.claim.read`                        |`medicaid_claim_in_billing_manager_caseload` |—      |—         |
@@ -2279,7 +2353,11 @@ The Oregon CCO clearinghouse goes down (the `state-channel-health` cron detects 
 
 ### 7.9 Replacement chain — paid claim discovered to be wrong, TOB 817 replacement
 
-A paid Medicaid claim is discovered to have included an extra R&B day that should have been excluded (the patient was on respite at a different facility for one day mid-month, captured after the fact). Billing Manager clicks Replace on the paid claim; a new TOB 817 is built with the correction (one R&B day removed) and `replaces_claim_id` pointing to the original. The replacement goes through validation + submission; on its ACK_ACCEPTED, the original transitions PAID → REPLACED via the self-consumer; the chain is audit-preserved.
+> Historical proposal only; it is not a supported current workflow. M24 currently refuses TOB 817
+> preparation because there is no corrected-line editor or safe R&B ownership-transfer contract. A 277CA
+> technical acceptance cannot complete an adjustment. The current route and gateway remain fail-closed.
+
+A future qualified workflow would rebuild the claim from corrected authoritative facts, bind the exact payer adjustment response to its submission and predecessor, reconcile any original payment or recoupment, and transfer ownership atomically only after supported completion evidence. No such workflow or transition is currently implemented. A synthetic or technical acknowledgment alone is insufficient.
 
 ### 7.10 Async-poll adapter outcome
 

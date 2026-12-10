@@ -179,6 +179,25 @@ export async function runClaimSubmit(
   if (!submission) throw new Error(`M24 claim.submit: submission ${job.submissionId} not found`);
   if (submission.result !== "pending") return; // already terminalized — idempotent no-op
 
+  // Defense in depth for durable jobs created before an adjustment hold or by another caller.
+  // The route refuses these submissions before attempt creation; this worker must also refuse
+  // before resolving credentials or invoking an adapter.
+  if (claim.replacesClaimId !== null || claim.tob === "817" || claim.tob === "818") {
+    const code = "MEDICAID_ADJUSTMENT_TRANSMISSION_UNQUALIFIED";
+    const message =
+      "Medicaid replacement and void adjustments are not qualified for external transmission.";
+    await terminalizeSubmissionAndTransition(
+      tx,
+      claim,
+      job.submissionId,
+      now,
+      { result: "transport_failure", errorCode: code, errorMessage: message },
+      ["submission_failed"],
+    );
+    await publishSubmissionFailed(deps, tx, claim, job.submissionId, submission.attemptIndex, code);
+    return;
+  }
+
   // A durable job can outlive route configuration. Recheck the server-owned claim program before
   // decrypting credentials or calling any adapter. Gateway presence alone is not certification.
   const routeReadiness = medicaidClaimRouteReadiness(

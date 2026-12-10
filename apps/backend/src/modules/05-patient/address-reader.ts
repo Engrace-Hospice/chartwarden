@@ -17,6 +17,7 @@ import { assertTxScopedToOrg } from "../../bootstrap/onboarding-credential-port"
 
 export function buildPatientAddressReader(db: DbClient): PatientAddressReader {
   const ADDRESS = schema.patientAddresses;
+  const PATIENT = schema.patients;
 
   const fullPrimaryAddress = async (
     organizationId: string,
@@ -155,6 +156,16 @@ export function buildPatientAddressReader(db: DbClient): PatientAddressReader {
     async residencesBetweenInTransaction(transaction, organizationId, patientId, from, to) {
       const tx = transaction as DbClient;
       await assertTxScopedToOrg(tx, organizationId);
+      // The patient row is the M5 residence-history namespace lock. Address writers acquire FOR UPDATE
+      // on this same row before closing/inserting primary spans, so a billing transaction can safely
+      // classify an entire date window without an address-history phantom appearing before commit.
+      const [patient] = await tx
+        .select({ id: PATIENT.id })
+        .from(PATIENT)
+        .where(and(eq(PATIENT.organizationId, organizationId), eq(PATIENT.id, patientId)))
+        .limit(1)
+        .for("share");
+      if (!patient) return [];
       const rows = await tx
         .select({
           addressId: ADDRESS.id,

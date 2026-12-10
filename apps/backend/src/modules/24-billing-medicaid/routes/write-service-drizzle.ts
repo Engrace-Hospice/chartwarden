@@ -9,7 +9,7 @@
 // error / queued no-op rather than crashing — assembleClaim (M5/M6/M40 readers), refreshEligibility (M5
 // unlock + the per-state 270/271 adapter), testCredential + submitClaim adapter wire I/O (the state adapter),
 // loadRateSchedule (M40), registerPlatformRule (rules are the frozen code registry). Each is noted at its site.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ClaimReader } from "@chartwarden/billing";
 import { type DbClient, schema } from "@chartwarden/db";
 import {
@@ -59,6 +59,12 @@ import {
   patientLifecycleServiceRangeIssue,
 } from "../claim-range-guards";
 import type { CredentialCipherPort } from "../credential-crypto";
+import {
+  MS_PER_DAY,
+  RB_SYSTEM_EXCLUSION_REASONS,
+  deriveRbDays,
+  utcDayStart,
+} from "../jobs/rb-day-sweep";
 import { qualifyMedicaidProgramClassification } from "../medicaid-payer-classification";
 import type {
   GipPricingStayReader,
@@ -81,6 +87,7 @@ import {
   rethrowUnlessDomainError,
   verifyStoredRhcPricingSnapshots,
 } from "../pricing/rhc-pricing-snapshot";
+import { planRbReplacementLines } from "../replacement-reconstruction";
 import type { M24Actor } from "./actor";
 import {
   ENROLLMENT_REQUIREMENTS,
@@ -105,6 +112,7 @@ import type {
   AssemblyPreviewClaimKind,
   AssemblyPreviewCoverage,
   AssemblyPreviewPricing,
+  AssemblyPreviewRbCompleteness,
   AssemblyPreviewView,
   CreateCustomRuleInput,
   CreateRbArrangementInput,
@@ -117,6 +125,8 @@ import type {
   RefreshEligibilityInput,
   RegisterPlatformRuleInput,
   ReplaceClaimInput,
+  ReplacementPreviewLine,
+  ReplacementPreviewView,
   SubmitClaimInput,
   TerminateRbArrangementInput,
   UpdateDraftClaimInput,
@@ -299,6 +309,8 @@ type RbArrangementAssemblyFacts = Pick<
   | "contractStartedAt"
   | "contractTerminatedAt"
   | "state"
+  | "nfPerDiemRespCents"
+  | "nfPerDiemGipCents"
   | "nfPerDiemRoutineCents"
 >;
 
@@ -495,7 +507,376 @@ export function rbDayLocSnapshotIssue(
   return null;
 }
 
+const RB_COMPLETENESS_DETAIL_LIMIT = 30;
+
+type RbCompletenessDayRow = Pick<
+  typeof schema.rbDay.$inferSelect,
+  | "id"
+  | "organizationId"
+  | "patientId"
+  | "providerEntityId"
+  | "locationId"
+  | "rbArrangementId"
+  | "serviceDate"
+  | "status"
+  | "locOfDay"
+  | "locPeriodIdSnapshot"
+  | "perDiemCentsSnapshot"
+  | "exclusionReason"
+  | "medicaidClaimLineId"
+>;
+
+export interface RbDayCompletenessResult {
+  readonly expectedEligibleDayCount: number;
+  readonly availableEligibleDayCount: number;
+  readonly missingExpectedDayCount: number;
+  readonly nonBillableDayCount: number;
+  readonly excludedDayCount: number;
+  readonly assignedDayCount: number;
+  readonly unresolvedDayCount: number;
+  readonly missingExpectedDays: readonly string[];
+  readonly nonBillableDays: readonly { serviceDate: string; reasonCode: string }[];
+  readonly excludedDays: readonly { serviceDate: string; reasonCode: string }[];
+  readonly assignedDays: readonly string[];
+  readonly unresolvedDays: readonly { serviceDate: string; reasonCode: string }[];
+  readonly detailsTruncated: boolean;
+  /** Internal claim-line set; the preview does not expose this unbounded list. */
+  readonly claimableServiceDates: readonly string[];
+}
+
+/**
+ * Apply the daily materializer's owner-backed day derivation to the full requested window, then compare that
+ * expected classification with every persisted patient day. Missing RHC/CHC rows are materialization gaps;
+ * no LOC coverage is not itself a billable day. This result is shared by preview, locked assembly and claim
+ * validation so each path uses the same effective-date, LOC, death-date and rate semantics.
+ */
+export function evaluateRbDayCompleteness(input: {
+  readonly arrangement: RbArrangementAssemblyFacts;
+  readonly organizationId: string;
+  readonly patientId: string;
+  readonly providerEntityId: string;
+  readonly serviceFrom: string;
+  readonly serviceTo: string;
+  readonly periods: readonly {
+    readonly id: string;
+    readonly levelOfCare:
+      | "routine_home_care"
+      | "continuous_home_care"
+      | "inpatient_respite_care"
+      | "general_inpatient_care";
+    readonly effectiveAt: Date;
+    readonly endedAt: Date | null;
+    readonly facilityId?: string | null;
+    readonly ipuBedAssignmentId?: string | null;
+  }[];
+  readonly dayRows: readonly RbCompletenessDayRow[];
+  readonly admission: RbAdmissionSnapshot;
+  /** Claim-line ids owned by this claim; used only during validation. */
+  readonly ownClaimLineIds?: ReadonlySet<string>;
+}): RbDayCompletenessResult {
+  const arrangementFrom = utcDayStart(input.arrangement.effectiveFrom);
+  const arrangementToValue = arrangementEndDate(input.arrangement);
+  const requestedFrom = Date.parse(`${input.serviceFrom}T00:00:00.000Z`);
+  const requestedTo = Date.parse(`${input.serviceTo}T00:00:00.000Z`);
+  const admissionStart = input.admission.admissionAt
+    ? utcDayStart(input.admission.admissionAt)
+    : null;
+  const fromDay = Math.max(requestedFrom, arrangementFrom, admissionStart ?? requestedFrom);
+  const toDay = Math.min(
+    requestedTo,
+    arrangementToValue ? Date.parse(`${arrangementToValue}T00:00:00.000Z`) : requestedTo,
+  );
+  const deathDate =
+    input.admission?.stayEndFacts.dischargeReason === "death"
+      ? (input.admission.stayEndFacts.deceasedDate ?? input.admission.stayEndFacts.dischargeDate)
+      : null;
+  const derivedDays =
+    admissionStart !== null && fromDay <= toDay
+      ? deriveRbDays({
+          arrangement: {
+            nfFacilityMdmId: input.arrangement.nfFacilityMdmId,
+            nfPerDiemRoutineCents: input.arrangement.nfPerDiemRoutineCents,
+            nfPerDiemRespCents: input.arrangement.nfPerDiemRespCents,
+            nfPerDiemGipCents: input.arrangement.nfPerDiemGipCents,
+          },
+          periods: input.periods.map((period) => ({
+            periodId: period.id,
+            levelOfCare: period.levelOfCare,
+            effectiveAt: period.effectiveAt,
+            endedAt: period.endedAt,
+            facilityId: period.facilityId ?? null,
+            ipuBedAssignmentId: period.ipuBedAssignmentId ?? null,
+          })),
+          fromDay,
+          toDay,
+          existingDays: new Set<number>(),
+          inclusiveEndDate: deathDate,
+        })
+      : [];
+  const expectedDays: (typeof derivedDays)[number][] = [];
+  const excludedByStayEnd: string[] = [];
+  const unresolvedByStayEnd: { serviceDate: string; reasonCode: string }[] = [];
+  for (const expected of derivedDays) {
+    const serviceDate = expected.serviceDate.toISOString().slice(0, 10);
+    const endIssue = rbDayAdmissionEndIssue({ serviceDate: expected.serviceDate }, input.admission);
+    if (endIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION") {
+      excludedByStayEnd.push(serviceDate);
+    } else if (endIssue) {
+      unresolvedByStayEnd.push({ serviceDate, reasonCode: endIssue.code });
+    } else {
+      expectedDays.push(expected);
+    }
+  }
+  const expectedByDate = new Map(
+    expectedDays.map((expected) => [expected.serviceDate.toISOString().slice(0, 10), expected]),
+  );
+  const rowsByDate = new Map<string, RbCompletenessDayRow[]>();
+  for (const row of input.dayRows) {
+    const serviceDate = day(row.serviceDate);
+    const rows = rowsByDate.get(serviceDate) ?? [];
+    rows.push(row);
+    rowsByDate.set(serviceDate, rows);
+  }
+
+  const missingExpectedDays: string[] = [];
+  const nonBillableDays: { serviceDate: string; reasonCode: string }[] = [];
+  const excludedDays: { serviceDate: string; reasonCode: string }[] = [];
+  const assignedDays: string[] = [];
+  const unresolvedDays: { serviceDate: string; reasonCode: string }[] = [];
+  const claimableServiceDates: string[] = [];
+  const seenMissing = new Set<string>();
+  const seenNonBillable = new Set<string>();
+  const seenExcluded = new Set<string>();
+  const seenAssigned = new Set<string>();
+  const seenUnresolved = new Set<string>();
+  let availableEligibleDayCount = 0;
+  let expectedEligibleDayCount = 0;
+
+  const addUnresolved = (serviceDate: string, reasonCode: string) => {
+    if (seenUnresolved.has(serviceDate)) return;
+    seenUnresolved.add(serviceDate);
+    unresolvedDays.push({ serviceDate, reasonCode });
+  };
+  const addNonBillable = (serviceDate: string, reasonCode: string) => {
+    if (seenNonBillable.has(serviceDate)) return;
+    seenNonBillable.add(serviceDate);
+    nonBillableDays.push({ serviceDate, reasonCode });
+  };
+  const addExcluded = (serviceDate: string, reasonCode: string) => {
+    if (seenExcluded.has(serviceDate)) return;
+    seenExcluded.add(serviceDate);
+    excludedDays.push({ serviceDate, reasonCode });
+  };
+  const addAssigned = (serviceDate: string) => {
+    if (seenAssigned.has(serviceDate)) return;
+    seenAssigned.add(serviceDate);
+    assignedDays.push(serviceDate);
+  };
+  for (const serviceDate of excludedByStayEnd)
+    addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+  for (const item of unresolvedByStayEnd) addUnresolved(item.serviceDate, item.reasonCode);
+  if (admissionStart === null) {
+    addUnresolved(input.serviceFrom, "MEDICAID_ADMISSION_START_UNVERIFIED");
+  }
+
+  const arrangementEnd = arrangementToValue
+    ? Date.parse(`${arrangementToValue}T00:00:00.000Z`)
+    : requestedTo;
+  for (let serviceDay = requestedFrom; serviceDay <= requestedTo; serviceDay += MS_PER_DAY) {
+    const serviceDate = new Date(serviceDay).toISOString().slice(0, 10);
+    if (serviceDay < arrangementFrom || serviceDay > arrangementEnd) {
+      addNonBillable(serviceDate, "MEDICAID_RB_OUTSIDE_ARRANGEMENT_EFFECTIVE_DATES");
+      continue;
+    }
+    if (admissionStart === null) continue;
+    if (serviceDay < admissionStart) {
+      addNonBillable(serviceDate, "MEDICAID_RB_BEFORE_ADMISSION");
+      continue;
+    }
+    if (serviceDay < fromDay || serviceDay > toDay || expectedByDate.has(serviceDate)) continue;
+    const endIssue = rbDayAdmissionEndIssue({ serviceDate: new Date(serviceDay) }, input.admission);
+    if (endIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION") {
+      addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+    } else if (endIssue) {
+      addUnresolved(serviceDate, endIssue.code);
+    } else {
+      addUnresolved(serviceDate, "MEDICAID_RB_LOC_DAY_UNRESOLVED");
+    }
+  }
+  const identityMatches = (row: RbCompletenessDayRow) =>
+    row.organizationId === input.organizationId &&
+    row.patientId === input.patientId &&
+    row.providerEntityId === input.providerEntityId &&
+    row.rbArrangementId === input.arrangement.id &&
+    row.locationId === input.arrangement.locationId;
+  const snapshotMatches = (row: RbCompletenessDayRow, expected: (typeof expectedDays)[number]) =>
+    row.locOfDay === expected.locOfDay &&
+    row.locPeriodIdSnapshot === expected.locPeriodIdSnapshot &&
+    row.perDiemCentsSnapshot === expected.perDiemCentsSnapshot;
+  const hasValidExplicitExclusion = (row: RbCompletenessDayRow) =>
+    row.status === "excluded" &&
+    typeof row.exclusionReason === "string" &&
+    row.exclusionReason.trim().length > 0 &&
+    !RB_SYSTEM_EXCLUSION_REASONS.has(row.exclusionReason);
+  const ownLine = (row: RbCompletenessDayRow) =>
+    row.medicaidClaimLineId !== null &&
+    input.ownClaimLineIds?.has(row.medicaidClaimLineId) === true;
+
+  for (const [serviceDate, expected] of expectedByDate) {
+    const rows = rowsByDate.get(serviceDate) ?? [];
+    if (expected.status === "billable") expectedEligibleDayCount += 1;
+    if (rows.length === 0) {
+      if (expected.status === "billable") {
+        if (!seenMissing.has(serviceDate)) {
+          seenMissing.add(serviceDate);
+          missingExpectedDays.push(serviceDate);
+        }
+      } else {
+        addNonBillable(serviceDate, expected.exclusionReason ?? "LOC_NOT_BILLABLE");
+      }
+      continue;
+    }
+    if (rows.length !== 1) {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_DUPLICATE_DATE");
+      continue;
+    }
+    const row = rows[0];
+    if (!row) continue;
+    if (!identityMatches(row)) {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_IDENTITY_MISMATCH");
+      continue;
+    }
+    if (expected.status === "billable" && (row.status === "billable" || row.status === "billed")) {
+      const admissionIssue = input.admission ? rbDayAdmissionEndIssue(row, input.admission) : null;
+      const locIssue = rbDayLocSnapshotIssue(row, input.periods, deathDate);
+      if (admissionIssue || locIssue) {
+        addUnresolved(
+          serviceDate,
+          admissionIssue?.code ?? locIssue?.code ?? "MEDICAID_RB_DAY_SNAPSHOT_INVALID",
+        );
+        continue;
+      }
+    }
+    if (row.status === "pending") {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAYS_PENDING_RECONCILIATION");
+      continue;
+    }
+    if (row.status === "billed") {
+      if (ownLine(row)) {
+        if (expected.status === "billable" && snapshotMatches(row, expected)) {
+          availableEligibleDayCount += 1;
+          claimableServiceDates.push(serviceDate);
+        } else {
+          addUnresolved(serviceDate, "MEDICAID_RB_DAY_LOC_SNAPSHOT_STALE");
+        }
+      } else {
+        assignedDays.push(serviceDate);
+      }
+      continue;
+    }
+    if (row.status === "voided") {
+      const endIssue = input.admission ? rbDayAdmissionEndIssue(row, input.admission) : null;
+      if (
+        row.medicaidClaimLineId === null &&
+        endIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION"
+      ) {
+        addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+      } else {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_VOIDED_WITHOUT_STAY_END_EVIDENCE");
+      }
+      continue;
+    }
+    if (row.status === "excluded") {
+      if (row.medicaidClaimLineId !== null) {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_SNAPSHOT_INVALID");
+      } else if (hasValidExplicitExclusion(row) && snapshotMatches(row, expected)) {
+        addExcluded(serviceDate, "MEDICAID_RB_DAY_OPERATOR_EXCLUDED");
+      } else if (
+        expected.status === "excluded" &&
+        row.exclusionReason === expected.exclusionReason &&
+        snapshotMatches(row, expected)
+      ) {
+        addNonBillable(serviceDate, expected.exclusionReason ?? "LOC_NOT_BILLABLE");
+      } else {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_EXCLUSION_STALE");
+      }
+      continue;
+    }
+    if (expected.status !== "billable") {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_LOC_SNAPSHOT_STALE");
+    } else if (
+      row.medicaidClaimLineId !== null ||
+      row.perDiemCentsSnapshot <= 0 ||
+      !snapshotMatches(row, expected)
+    ) {
+      addUnresolved(serviceDate, "MEDICAID_RB_DAY_SNAPSHOT_INVALID");
+    } else {
+      availableEligibleDayCount += 1;
+      claimableServiceDates.push(serviceDate);
+    }
+  }
+
+  for (const [serviceDate, rows] of rowsByDate) {
+    if (expectedByDate.has(serviceDate)) continue;
+    for (const row of rows) {
+      if (!identityMatches(row)) {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_IDENTITY_MISMATCH");
+      } else if (row.status === "billed") {
+        if (ownLine(row)) addUnresolved(serviceDate, "MEDICAID_RB_DAY_OUTSIDE_EXPECTED_PERIOD");
+        else addAssigned(serviceDate);
+      } else if (
+        row.status === "voided" &&
+        row.medicaidClaimLineId === null &&
+        input.admission &&
+        rbDayAdmissionEndIssue(row, input.admission)?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION"
+      ) {
+        addNonBillable(serviceDate, "MEDICAID_RB_DAY_VOIDED_BY_STAY_END");
+      } else if (hasValidExplicitExclusion(row)) {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_EXCLUSION_WITHOUT_EXPECTED_EVIDENCE");
+      } else {
+        addUnresolved(serviceDate, "MEDICAID_RB_DAY_WITHOUT_EXPECTED_EVIDENCE");
+      }
+    }
+  }
+
+  const sortUnique = <T extends string | { serviceDate: string }>(values: readonly T[]): T[] =>
+    [
+      ...new Map(
+        values.map((value) => [typeof value === "string" ? value : value.serviceDate, value]),
+      ).values(),
+    ].sort((a, b) => {
+      const left = typeof a === "string" ? a : a.serviceDate;
+      const right = typeof b === "string" ? b : b.serviceDate;
+      return left.localeCompare(right);
+    });
+  const allDetails = [
+    ...missingExpectedDays,
+    ...nonBillableDays.map((item) => item.serviceDate),
+    ...excludedDays.map((item) => item.serviceDate),
+    ...assignedDays,
+    ...unresolvedDays.map((item) => item.serviceDate),
+  ];
+  const result = {
+    expectedEligibleDayCount,
+    availableEligibleDayCount,
+    missingExpectedDayCount: missingExpectedDays.length,
+    nonBillableDayCount: nonBillableDays.length,
+    excludedDayCount: excludedDays.length,
+    assignedDayCount: assignedDays.length,
+    unresolvedDayCount: unresolvedDays.length,
+    missingExpectedDays: sortUnique(missingExpectedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    nonBillableDays: sortUnique(nonBillableDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    excludedDays: sortUnique(excludedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    assignedDays: sortUnique(assignedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    unresolvedDays: sortUnique(unresolvedDays).slice(0, RB_COMPLETENESS_DETAIL_LIMIT),
+    detailsTruncated: allDetails.length > RB_COMPLETENESS_DETAIL_LIMIT,
+    claimableServiceDates: sortUnique(claimableServiceDates),
+  };
+  return result;
+}
+
 type RbAdmissionSnapshot = {
+  readonly admissionAt: Date | null;
   readonly status:
     | "referred"
     | "pending"
@@ -1376,6 +1757,7 @@ export interface AdmissionCadenceReaderPort {
   ): Promise<{
     patientId: string;
     providerEntityId: string | null;
+    admissionAt: Date | null;
     version?: number;
     locationId: string | null;
     serviceAddressState: string | null;
@@ -1398,6 +1780,7 @@ export interface AdmissionCadenceReaderPort {
   ): Promise<{
     patientId: string;
     providerEntityId: string | null;
+    admissionAt: Date | null;
     version?: number;
     locationId: string | null;
     serviceAddressState: string | null;
@@ -1602,6 +1985,7 @@ export function buildDrizzleM24WriteService(
 ): M24WriteService {
   const C = schema.medicaidClaim;
   const SUB = schema.medicaidSubmission;
+  const ACK = schema.medicaidAcknowledgment;
   const VR = schema.medicaidValidationRun;
   const VRES = schema.medicaidValidationResult;
   const VOV = schema.medicaidValidationOverride;
@@ -1624,6 +2008,875 @@ export function buildDrizzleM24WriteService(
     const rows = await (lockForUpdate ? q.for("update") : q);
     if (!rows[0]) throw new NotFoundError("medicaid claim not found");
     return rows[0];
+  }
+
+  async function buildReplacementPlan(
+    tx: Tx,
+    actor: M24Actor,
+    requestedClaimId: string,
+    options: {
+      readonly lockForUpdate: boolean;
+      readonly expectedVersion?: number | null;
+      readonly allowPersistedReplacementReview?: boolean;
+    },
+  ) {
+    const requested = await loadClaim(tx, requestedClaimId);
+    if (
+      (requested.replacesClaimId !== null &&
+        (!options.allowPersistedReplacementReview || requested.tob !== "817")) ||
+      (requested.replacesClaimId === null && (requested.tob === "817" || requested.tob === "818"))
+    ) {
+      throw new ConflictError(
+        "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED",
+        "Replacement reconstruction must target the original claim. A persisted adjustment cannot be used to start another replacement chain.",
+      );
+    }
+    const originalBeforeLocks = requested.replacesClaimId
+      ? await loadClaim(tx, requested.replacesClaimId)
+      : requested;
+    const originalId = originalBeforeLocks.id;
+    if (!actor.providerEntityIds?.includes(originalBeforeLocks.providerEntityId)) {
+      throw new ForbiddenError("the actor is not authorized for this Medicaid provider entity");
+    }
+    if (originalBeforeLocks.kind !== "rb_only") {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_KIND_UNSUPPORTED",
+        "Internal replacement reconstruction currently supports separate Room & Board claims only. The original claim and its ownership remain unchanged.",
+      );
+    }
+    if (originalBeforeLocks.medicareClaimId !== null) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_COB_UNSUPPORTED",
+        "A Medicare-linked secondary claim cannot be reconstructed for Medicaid replacement preparation.",
+      );
+    }
+    // Match the established lifecycle order used by validation and L2 abandonment: M24 claim first,
+    // followed by M5, M6, arrangement, and ordered day rows. Assembly and the day reconciler do not
+    // acquire an existing claim row after their owner-fact locks, so they cannot form a reverse edge.
+    const original = options.lockForUpdate
+      ? await loadClaim(tx, originalId, true)
+      : await loadClaim(tx, originalId);
+    if (
+      original.version !== originalBeforeLocks.version ||
+      original.providerEntityId !== originalBeforeLocks.providerEntityId ||
+      original.patientId !== originalBeforeLocks.patientId ||
+      original.admissionId !== originalBeforeLocks.admissionId ||
+      original.patientPayerId !== originalBeforeLocks.patientPayerId ||
+      original.rbArrangementId !== originalBeforeLocks.rbArrangementId
+    ) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_SOURCE_CHANGED",
+        "The original claim changed while replacement evidence was being resolved. Reload the claim and review a fresh preview.",
+      );
+    }
+    if (options.expectedVersion !== undefined) assertVersion(original, options.expectedVersion);
+    if (!coverage) {
+      throw new DegradedError(
+        "MEDICAID_COVERAGE_READER_UNBOUND",
+        "replacement reconstruction requires M5's transaction-bound coverage reader",
+      );
+    }
+    if (!admissionCadenceReader?.cadenceSnapshotInTransaction) {
+      throw new DegradedError(
+        "MEDICAID_ADMISSION_CADENCE_READER_UNBOUND",
+        "replacement reconstruction requires M6's transaction-bound admission reader",
+      );
+    }
+    if (!admissionCadenceReader.periodsForAdmissionInTransaction) {
+      throw new DegradedError(
+        "MEDICAID_LOC_PERIOD_TRANSACTION_READER_UNBOUND",
+        "replacement reconstruction requires M6's transaction-bound level-of-care reader",
+      );
+    }
+
+    // Existing-claim lifecycle order: M24 claim -> M5 coverage -> M6 admission/LOC -> arrangement -> day rows.
+    const payerSnapshot = await coverage.claimCoverageSnapshotInTransaction(tx, {
+      organizationId: actor.organizationId,
+      patientId: original.patientId,
+      from: day(original.serviceFrom),
+      to: day(original.serviceTo),
+    });
+    const medicaidCoverage = requireUniformClaimCoverage(payerSnapshot.medicaid, "medicaid");
+    const primaryCoverage = requireUniformClaimCoverage(payerSnapshot.primary, "primary");
+    assertMedicaidPayerResponsibility(original.kind, medicaidCoverage, primaryCoverage);
+    const lifecycleIssue = patientLifecycleServiceRangeIssue(
+      payerSnapshot.patientLifecycle,
+      day(original.serviceTo),
+    );
+    if (lifecycleIssue) throw new ConflictError(lifecycleIssue.code, lifecycleIssue.message);
+    const admission = await admissionCadenceReader.cadenceSnapshotInTransaction(
+      tx,
+      actor.organizationId,
+      original.admissionId,
+    );
+    if (
+      !admission ||
+      admission.patientId !== original.patientId ||
+      admission.providerEntityId !== original.providerEntityId
+    ) {
+      throw new ConflictError(
+        "MEDICAID_ADMISSION_IDENTITY_MISMATCH",
+        "The original claim's patient, provider, and admission identity could not be verified.",
+      );
+    }
+    const admissionIssue = admissionServiceRangeIssue(admission, day(original.serviceTo));
+    if (admissionIssue) throw new ConflictError(admissionIssue.code, admissionIssue.message);
+    const periods = await admissionCadenceReader.periodsForAdmissionInTransaction(
+      tx,
+      actor.organizationId,
+      original.admissionId,
+    );
+    if (medicaidCoverage.id !== original.patientPayerId) {
+      throw new ConflictError(
+        "MEDICAID_COVERAGE_CHANGED",
+        "The original claim's Medicaid coverage is no longer the coverage resolved for its service period.",
+      );
+    }
+    if (original.serviceState !== admission.serviceAddressState?.trim().toUpperCase()) {
+      throw new ConflictError(
+        "MEDICAID_SERVICE_JURISDICTION_UNRESOLVED",
+        "The original claim's service jurisdiction no longer matches the admission's service address.",
+      );
+    }
+    const serviceFrom = day(original.serviceFrom);
+    const serviceTo = day(original.serviceTo);
+    if (!original.statePlanCodeId || !original.statePlanCodeSnapshot) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_STATE_PLAN_SNAPSHOT_MISSING",
+        "The original claim has no state-plan snapshot for its historical service period.",
+      );
+    }
+    const statePlanRows = await tx
+      .select({ id: SPC.id, planCode: SPC.planCode })
+      .from(SPC)
+      .where(
+        and(
+          eq(SPC.id, original.statePlanCodeId),
+          eq(SPC.stateCode, original.serviceState),
+          eq(SPC.isStateDefault, true),
+          lte(SPC.effectiveFrom, new Date(`${serviceFrom}T00:00:00.000Z`)),
+          or(
+            isNull(SPC.effectiveTo),
+            gte(SPC.effectiveTo, new Date(`${serviceFrom}T00:00:00.000Z`)),
+          ),
+        ),
+      )
+      .limit(1);
+    if (
+      statePlanRows.length !== 1 ||
+      statePlanRows[0]!.planCode !== original.statePlanCodeSnapshot
+    ) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_STATE_PLAN_SNAPSHOT_STALE",
+        "The historical state-plan snapshot no longer matches the authoritative catalog for the claim's service date.",
+      );
+    }
+    const programRows = await tx
+      .select({
+        id: PA.id,
+        programKind: PA.programKind,
+        canonicalPayerId: PA.canonicalPayerId,
+        status: PA.status,
+        effectiveFrom: PA.effectiveFrom,
+        effectiveTo: PA.effectiveTo,
+      })
+      .from(PA)
+      .where(
+        and(
+          eq(PA.organizationId, actor.organizationId),
+          eq(PA.patientId, original.patientId),
+          eq(PA.patientPayerId, medicaidCoverage.id),
+          eq(PA.admissionId, original.admissionId),
+          eq(PA.providerEntityId, original.providerEntityId),
+          eq(PA.serviceState, original.serviceState),
+          lte(PA.effectiveFrom, serviceTo),
+          or(isNull(PA.effectiveTo), gte(PA.effectiveTo, serviceFrom)),
+        ),
+      )
+      .orderBy(PA.effectiveFrom, PA.id)
+      .for("share");
+    const programResolution = resolveProgramResponsibility(
+      programRows.map((row) => ({
+        id: row.id,
+        programKind: row.programKind as
+          | "ffs_open_card"
+          | "managed_care"
+          | "other_managed_care"
+          | "unsupported",
+        canonicalPayerId: row.canonicalPayerId,
+        status: row.status,
+        effectiveFrom: day(row.effectiveFrom),
+        effectiveTo: row.effectiveTo ? day(row.effectiveTo) : null,
+      })),
+      serviceFrom,
+      serviceTo,
+    );
+    const programSnapshot = original.programResolutionSnapshot as {
+      status?: unknown;
+      assignmentIds?: unknown;
+      payerSnapshot?: { id?: unknown; kind?: unknown; stateCode?: unknown } | null;
+    } | null;
+    if (
+      programResolution.status !== "verified" ||
+      programResolution.assignmentIds.length !== 1 ||
+      programResolution.assignmentIds[0] !== original.programAssignmentId ||
+      programResolution.canonicalPayerId !== original.canonicalPayerId ||
+      programResolution.programKind !== original.medicaidProgramKind ||
+      programSnapshot?.status !== "verified" ||
+      !Array.isArray(programSnapshot.assignmentIds) ||
+      programSnapshot.assignmentIds.length !== 1 ||
+      programSnapshot.assignmentIds[0] !== programResolution.assignmentIds[0] ||
+      programSnapshot.payerSnapshot?.id !== programResolution.canonicalPayerId ||
+      programSnapshot.payerSnapshot?.kind !== "medicaid" ||
+      programSnapshot.payerSnapshot?.stateCode !== original.serviceState
+    ) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_PROGRAM_IDENTITY_CHANGED",
+        "The original claim's verified payer program no longer matches current assignment evidence for its service period.",
+      );
+    }
+    if (!canonicalPayerReader) {
+      throw new DegradedError(
+        "MEDICAID_CANONICAL_PAYER_READER_UNBOUND",
+        "replacement reconstruction requires M40's canonical payer identity reader",
+      );
+    }
+    const canonicalPayer = await canonicalPayerReader.resolvePayer(
+      actor.organizationId,
+      programResolution.canonicalPayerId,
+    );
+    if (
+      !canonicalPayer ||
+      canonicalPayer.kind !== "medicaid" ||
+      canonicalPayer.stateCode !== original.serviceState ||
+      canonicalPayer.status !== "active"
+    ) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_CANONICAL_PAYER_UNRESOLVED",
+        "The current canonical Medicaid payer identity is missing, inactive, or does not match the claim's service state.",
+      );
+    }
+    if (!canonicalPayerReader.medicaidProgramClassifications) {
+      throw new DegradedError(
+        "MEDICAID_PAYER_CLASSIFICATION_READER_UNBOUND",
+        "replacement reconstruction requires M40's verified payer-program classification reader",
+      );
+    }
+    const classifications = await canonicalPayerReader.medicaidProgramClassifications(
+      actor.organizationId,
+      canonicalPayer.id,
+      original.serviceState,
+      serviceFrom,
+      serviceTo,
+    );
+    const classification = qualifyMedicaidProgramClassification(
+      classifications,
+      programResolution.programKind,
+      canonicalPayer.id,
+      original.serviceState,
+      serviceFrom,
+      serviceTo,
+    );
+    if (!classification.qualified) {
+      throw new ConflictError(
+        classification.reasonCode,
+        "Current verified payer-program classification does not support this claim's complete historical service period.",
+      );
+    }
+    if (original.state !== "PAID") {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_REMITTANCE_REQUIRED",
+        "Replacement preparation requires a recorded M25 paid outcome. A technical acknowledgment or an uncertain, rejected, denied, or pending claim does not establish adjudication.",
+      );
+    }
+    const paidHistory = await tx
+      .select({ id: SH.id })
+      .from(SH)
+      .where(
+        and(
+          eq(SH.organizationId, actor.organizationId),
+          eq(SH.medicaidClaimId, original.id),
+          eq(SH.fromState, "ACK_ACCEPTED"),
+          eq(SH.toState, "PAID"),
+          eq(SH.triggerSource, "consumer"),
+          eq(SH.reason, "remittance_paid"),
+        ),
+      )
+      .limit(1);
+    if (paidHistory.length === 0) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_REMITTANCE_EVIDENCE_MISSING",
+        "The original claim has no matching M25 remittance history. Reconcile its financial evidence before replacement preparation.",
+      );
+    }
+    const successfulSubmissions = await tx
+      .select({ submittedAt: SUB.submittedAt })
+      .from(SUB)
+      .where(
+        and(
+          eq(SUB.organizationId, actor.organizationId),
+          eq(SUB.medicaidClaimId, original.id),
+          inArray(SUB.result, ["accepted_sync", "pending_async"]),
+        ),
+      )
+      .limit(5);
+    if (!successfulSubmissions.some((submission) => submission.submittedAt !== null)) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_SUBMISSION_EVIDENCE_MISSING",
+        "The original claim has no completed outbound submission record. A remittance history row alone does not establish the required submission provenance.",
+      );
+    }
+    const recoupments = await tx
+      .select({ id: SH.id })
+      .from(SH)
+      .where(
+        and(
+          eq(SH.organizationId, actor.organizationId),
+          eq(SH.medicaidClaimId, original.id),
+          sql`${SH.reason} LIKE 'remittance_recouped:%'`,
+        ),
+      )
+      .limit(1);
+    if (recoupments.length > 0) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_FINANCIAL_RECONCILIATION_REQUIRED",
+        "M25 recorded a remittance recoupment. Resolve the financial reconciliation before preparing a replacement.",
+      );
+    }
+
+    const adapter = adjustmentAdapters?.adapterForState(original.serviceState) ?? null;
+    if (!adapter) {
+      throw new DegradedError(
+        "MEDICAID_ADJUSTMENT_ADAPTER_UNAVAILABLE",
+        `no Medicaid adapter is available to derive the replacement TOB for ${original.serviceState}`,
+      );
+    }
+    let replacementTob: string;
+    try {
+      replacementTob = adapter.replacementTob(original.tob);
+    } catch {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_TOB_UNSUPPORTED",
+        "The configured Medicaid adapter does not define a replacement bill type for this original claim.",
+      );
+    }
+    if (!/^\d{3,4}$/.test(replacementTob)) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_TOB_UNSUPPORTED",
+        "The configured Medicaid adapter returned an invalid replacement bill type.",
+      );
+    }
+    // M24's persisted adjustment constraint currently allows only the institutional replacement family.
+    // Keep adapter derivation authoritative and refuse a new family until its schema/validator contract lands.
+    if (replacementTob !== "817") {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_TOB_SCHEMA_UNSUPPORTED",
+        "The adapter-derived replacement bill type is outside M24's currently supported local adjustment schema.",
+      );
+    }
+
+    if (original.replacesClaimId !== null || original.replacedByClaimId !== null) {
+      throw new ConflictError(
+        "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED",
+        "This claim is already part of a completed or unresolved adjustment chain.",
+      );
+    }
+    const related = await tx
+      .select({ id: C.id, state: C.state })
+      .from(C)
+      .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, original.id)))
+      .orderBy(C.createdAt, C.id)
+      .limit(21);
+    const abandonedIds = related.filter((row) => row.state === "ABANDONED").map((row) => row.id);
+    const activeIds = related.filter((row) => row.state !== "ABANDONED").map((row) => row.id);
+    if (abandonedIds.length > 0) {
+      const cancelHistory = await tx
+        .select({ medicaidClaimId: SH.medicaidClaimId, reason: SH.reason })
+        .from(SH)
+        .where(
+          and(
+            eq(SH.organizationId, actor.organizationId),
+            inArray(SH.medicaidClaimId, abandonedIds),
+            sql`${SH.reason} LIKE 'adjustment_cancelled_pre_submission:%'`,
+          ),
+        );
+      const safelyCancelled = new Set(cancelHistory.map((row) => row.medicaidClaimId));
+      const [priorSubmissions, priorAcknowledgments] = await Promise.all([
+        tx
+          .select({ medicaidClaimId: SUB.medicaidClaimId })
+          .from(SUB)
+          .where(
+            and(
+              eq(SUB.organizationId, actor.organizationId),
+              inArray(SUB.medicaidClaimId, abandonedIds),
+            ),
+          ),
+        tx
+          .select({ medicaidClaimId: ACK.medicaidClaimId })
+          .from(ACK)
+          .where(
+            and(
+              eq(ACK.organizationId, actor.organizationId),
+              inArray(ACK.medicaidClaimId, abandonedIds),
+            ),
+          ),
+      ]);
+      const externallyVisible = new Set([
+        ...priorSubmissions.map((row) => row.medicaidClaimId),
+        ...priorAcknowledgments.map((row) => row.medicaidClaimId),
+      ]);
+      const unsafeAbandoned = abandonedIds.filter(
+        (id) => !safelyCancelled.has(id) || externallyVisible.has(id),
+      );
+      if (unsafeAbandoned.length > 0) activeIds.push(...unsafeAbandoned);
+    }
+    if (activeIds.length > 0) {
+      throw new ConflictError(
+        "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+        "An uncancelled replacement or void draft already references this claim. Review its adjustment lineage before preparing another.",
+      );
+    }
+    if (related.length > 20) {
+      throw new ConflictError(
+        "MEDICAID_ADJUSTMENT_LINEAGE_LIMIT_EXCEEDED",
+        "The adjustment history exceeds the supported local review limit.",
+      );
+    }
+
+    if (!original.rbArrangementId || original.rbDayCountSnapshot === null) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_RB_SNAPSHOT_MISSING",
+        "The original Room & Board claim does not contain a complete arrangement and day-count snapshot.",
+      );
+    }
+    const arrangementQuery = tx
+      .select()
+      .from(A)
+      .where(and(eq(A.organizationId, actor.organizationId), eq(A.id, original.rbArrangementId)))
+      .limit(1);
+    const arrangementRows = options.lockForUpdate
+      ? await arrangementQuery.for("update")
+      : await arrangementQuery;
+    const arrangement = arrangementRows[0];
+    if (!arrangement) throw new NotFoundError("R&B arrangement not found");
+    const arrangementProblem = arrangementIssue(
+      arrangement,
+      actor.organizationId,
+      original.patientId,
+      original.providerEntityId,
+      day(original.serviceFrom),
+      day(original.serviceTo),
+    );
+    if (arrangementProblem)
+      throw new ConflictError(arrangementProblem.code, arrangementProblem.message);
+
+    const originalLines = await tx
+      .select()
+      .from(L)
+      .where(
+        and(
+          eq(L.organizationId, actor.organizationId),
+          eq(L.providerEntityId, original.providerEntityId),
+          eq(L.medicaidClaimId, original.id),
+        ),
+      )
+      .orderBy(L.lineNumber);
+    if (originalLines.length === 0 || originalLines.length > 5_000) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_LINE_SET_UNSUPPORTED",
+        "The original claim does not have a bounded, complete Room & Board line set for reconstruction.",
+      );
+    }
+    const originalLineIds = originalLines.map((line) => line.id);
+    const relatedDayIds = [
+      ...new Set(originalLines.flatMap((line) => (line.rbDayId ? [line.rbDayId] : []))),
+    ];
+    const dayScopes = [
+      and(
+        eq(RD.patientId, original.patientId),
+        gte(RD.serviceDate, new Date(`${day(original.serviceFrom)}T00:00:00.000Z`)),
+        lte(RD.serviceDate, new Date(`${day(original.serviceTo)}T00:00:00.000Z`)),
+      ),
+      inArray(RD.medicaidClaimLineId, originalLineIds),
+      ...(relatedDayIds.length > 0 ? [inArray(RD.id, relatedDayIds)] : []),
+    ];
+    const dayQuery = tx
+      .select()
+      .from(RD)
+      .where(and(eq(RD.organizationId, actor.organizationId), or(...dayScopes)))
+      .orderBy(RD.serviceDate, RD.id);
+    const dayRows = options.lockForUpdate ? await dayQuery.for("update") : await dayQuery;
+    if (dayRows.length > 5_000) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_DAY_SET_LIMIT_EXCEEDED",
+        "The Room & Board evidence set exceeds the supported replacement review limit.",
+      );
+    }
+
+    const completeness = evaluateRbDayCompleteness({
+      arrangement,
+      organizationId: actor.organizationId,
+      patientId: original.patientId,
+      providerEntityId: original.providerEntityId,
+      serviceFrom: day(original.serviceFrom),
+      serviceTo: day(original.serviceTo),
+      periods,
+      dayRows,
+      admission,
+      ownClaimLineIds: new Set(originalLineIds),
+    });
+    const plan = planRbReplacementLines({
+      predecessorId: original.id,
+      organizationId: actor.organizationId,
+      providerEntityId: original.providerEntityId,
+      storedLines: originalLines.map((line) => ({
+        id: line.id,
+        lineNumber: line.lineNumber,
+        serviceDate: day(line.serviceDate),
+        revenueCode: line.revenueCode,
+        qCode: line.qCode,
+        levelOfCare: line.levelOfCare,
+        units: line.units,
+        rateAtAssemblyCents: line.rateAtAssemblyCents,
+        chargesCents: line.chargesCents,
+        isRb: line.isRb,
+        rbDayId: line.rbDayId ?? null,
+        locPeriodId: line.locPeriodId,
+        locationId: line.locationId ?? null,
+        medicaidClaimId: line.medicaidClaimId,
+        providerEntityId: line.providerEntityId,
+        organizationId: line.organizationId,
+      })),
+      dayRows: dayRows.map((row) => ({
+        id: row.id,
+        serviceDate: day(row.serviceDate),
+        status: row.status,
+        locOfDay: row.locOfDay,
+        locPeriodIdSnapshot: row.locPeriodIdSnapshot,
+        perDiemCentsSnapshot: row.perDiemCentsSnapshot,
+        locationId: row.locationId ?? null,
+        medicaidClaimLineId: row.medicaidClaimLineId ?? null,
+        version: row.version,
+      })),
+      expectedEligibleDates: [
+        ...completeness.claimableServiceDates,
+        ...completeness.missingExpectedDays,
+      ],
+    });
+
+    const blockers: { code: string; message: string }[] = [];
+    const block = (code: string, message: string) => blockers.push({ code, message });
+    if (originalLines.some((line) => !line.isRb)) {
+      block(
+        "MEDICAID_REPLACEMENT_KIND_UNSUPPORTED",
+        "Internal replacement reconstruction currently supports separate Room & Board claims only.",
+      );
+    }
+    if (original.rbDayCountSnapshot !== originalLines.filter((line) => line.isRb).length) {
+      block(
+        "MEDICAID_REPLACEMENT_RB_SNAPSHOT_MISMATCH",
+        "The original Room & Board line set does not match its saved day-count snapshot.",
+      );
+    }
+    if (!plan.ownershipConsistent) {
+      block(
+        "MEDICAID_REPLACEMENT_OWNERSHIP_INCONSISTENT",
+        "The original claim lines and currently owned Room & Board days do not form one complete, unique ownership footprint.",
+      );
+    }
+    if (completeness.missingExpectedDayCount > 0) {
+      block(
+        "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+        "An authoritative eligible Room & Board day has not been materialized. Reconcile the day records before replacement preparation.",
+      );
+    }
+    if (completeness.assignedDayCount > 0) {
+      block(
+        "MEDICAID_RB_DAYS_ALREADY_ASSIGNED",
+        "An expected Room & Board day belongs to a different claim and cannot be included in this replacement proposal.",
+      );
+    }
+    if (completeness.unresolvedDayCount > 0) {
+      block(
+        "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED",
+        "Current clinical, arrangement, or Room & Board evidence does not establish a complete replacement day set.",
+      );
+    }
+    if (!plan.daySetUnchanged) {
+      block(
+        "MEDICAID_REPLACEMENT_DAY_SET_CHANGE_UNQUALIFIED",
+        "This local preparation currently requires the corrected proposal to retain the original Room & Board service-day set. Added or removed days remain under the original owner's reservation until a qualified completion workflow exists.",
+      );
+    }
+    if (plan.unresolvedDates.length > 0) {
+      block(
+        "MEDICAID_REPLACEMENT_SOURCE_PRICING_UNRESOLVED",
+        "Current Room & Board day classification or per-diem snapshot is unavailable for one or more expected dates. Reconcile the source day evidence before preparing a replacement.",
+      );
+    }
+
+    const childRows = await tx
+      .select({ id: C.id, state: C.state })
+      .from(C)
+      .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, original.id)))
+      .orderBy(C.createdAt, C.id)
+      .limit(21);
+    let persistedSuccessor: { id: string; state: string } | null = null;
+    if (requested.replacesClaimId === original.id) {
+      persistedSuccessor = { id: requested.id, state: requested.state };
+      if (
+        requested.tob !== replacementTob ||
+        requested.state === "ABANDONED" ||
+        requested.rbArrangementId !== original.rbArrangementId
+      ) {
+        block(
+          "MEDICAID_REPLACEMENT_DRAFT_STALE",
+          "The persisted local replacement draft is cancelled or no longer matches the current replacement reconstruction.",
+        );
+      }
+      const persistedLines = await tx
+        .select()
+        .from(L)
+        .where(
+          and(
+            eq(L.organizationId, actor.organizationId),
+            eq(L.providerEntityId, requested.providerEntityId),
+            eq(L.medicaidClaimId, requested.id),
+          ),
+        )
+        .orderBy(L.lineNumber);
+      const persistedRepresentationMatches =
+        persistedLines.length === plan.proposedLines.length &&
+        persistedLines.every((line, index) => {
+          const proposed = plan.proposedLines[index];
+          return (
+            proposed !== undefined &&
+            line.isRb &&
+            line.rbDayId === proposed.rbDayId &&
+            day(line.serviceDate) === proposed.serviceDate &&
+            line.revenueCode === proposed.revenueCode &&
+            line.qCode === proposed.qCode &&
+            line.levelOfCare === proposed.levelOfCare &&
+            line.units === proposed.units &&
+            line.rateAtAssemblyCents === proposed.rateAtAssemblyCents &&
+            line.chargesCents === proposed.chargesCents &&
+            line.locPeriodId === proposed.locPeriodId &&
+            (line.locationId ?? null) === proposed.locationId
+          );
+        });
+      if (!persistedRepresentationMatches) {
+        block(
+          "MEDICAID_REPLACEMENT_DRAFT_STALE",
+          "The stored replacement lines no longer match a complete reconstruction from current authoritative facts.",
+        );
+      }
+    } else {
+      const activeChildren = childRows.filter((row) => row.state !== "ABANDONED");
+      if (childRows.length > 20) {
+        block(
+          "MEDICAID_ADJUSTMENT_LINEAGE_LIMIT_EXCEEDED",
+          "The adjustment history exceeds the supported local review limit.",
+        );
+      }
+      const abandonedChildren = childRows
+        .filter((row) => row.state === "ABANDONED")
+        .map((row) => row.id);
+      if (abandonedChildren.length > 0) {
+        const [cancelHistory, priorSubmissions, priorAcknowledgments] = await Promise.all([
+          tx
+            .select({ medicaidClaimId: SH.medicaidClaimId })
+            .from(SH)
+            .where(
+              and(
+                eq(SH.organizationId, actor.organizationId),
+                inArray(SH.medicaidClaimId, abandonedChildren),
+                sql`${SH.reason} LIKE 'adjustment_cancelled_pre_submission:%'`,
+              ),
+            ),
+          tx
+            .select({ medicaidClaimId: SUB.medicaidClaimId })
+            .from(SUB)
+            .where(
+              and(
+                eq(SUB.organizationId, actor.organizationId),
+                inArray(SUB.medicaidClaimId, abandonedChildren),
+              ),
+            ),
+          tx
+            .select({ medicaidClaimId: ACK.medicaidClaimId })
+            .from(ACK)
+            .where(
+              and(
+                eq(ACK.organizationId, actor.organizationId),
+                inArray(ACK.medicaidClaimId, abandonedChildren),
+              ),
+            ),
+        ]);
+        const safelyCancelled = new Set(cancelHistory.map((row) => row.medicaidClaimId));
+        const externalEffects = new Set([
+          ...priorSubmissions.map((row) => row.medicaidClaimId),
+          ...priorAcknowledgments.map((row) => row.medicaidClaimId),
+        ]);
+        for (const id of abandonedChildren) {
+          if (!safelyCancelled.has(id) || externalEffects.has(id)) {
+            activeChildren.push({ id, state: "ABANDONED" });
+          }
+        }
+      }
+      if (activeChildren.length > 0) {
+        persistedSuccessor =
+          activeChildren.length === 1
+            ? { id: activeChildren[0]!.id, state: activeChildren[0]!.state }
+            : null;
+        block(
+          "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+          "An uncancelled replacement or void draft already references this claim. Review its adjustment lineage.",
+        );
+      }
+    }
+
+    const originalLinesView: ReplacementPreviewLine[] = originalLines.map((line) => ({
+      lineNumber: line.lineNumber,
+      serviceDate: day(line.serviceDate),
+      revenueCode: line.revenueCode,
+      qCode: line.qCode,
+      levelOfCare: line.levelOfCare,
+      units: line.units,
+      rateAtAssemblyCents: line.rateAtAssemblyCents,
+      chargesCents: line.chargesCents,
+      rbDayId: line.rbDayId ?? null,
+    }));
+    const proposedLinesView: ReplacementPreviewLine[] = plan.proposedLines.map((line) => ({
+      lineNumber: line.lineNumber,
+      serviceDate: line.serviceDate,
+      revenueCode: line.revenueCode,
+      qCode: line.qCode,
+      levelOfCare: line.levelOfCare,
+      units: line.units,
+      rateAtAssemblyCents: line.rateAtAssemblyCents,
+      chargesCents: line.chargesCents,
+      rbDayId: line.rbDayId,
+    }));
+    const digestFacts = {
+      original: {
+        id: original.id,
+        version: original.version,
+        state: original.state,
+        providerEntityId: original.providerEntityId,
+        patientId: original.patientId,
+        patientPayerId: original.patientPayerId,
+        admissionId: original.admissionId,
+        serviceState: original.serviceState,
+        serviceFrom: day(original.serviceFrom),
+        serviceTo: day(original.serviceTo),
+        programResolutionSnapshot: original.programResolutionSnapshot,
+        rbArrangementId: original.rbArrangementId,
+        rbDayCountSnapshot: original.rbDayCountSnapshot,
+      },
+      coverage: [
+        coverageResolutionKey(payerSnapshot.medicaid),
+        coverageResolutionKey(payerSnapshot.primary),
+      ],
+      program: {
+        assignmentIds: programResolution.assignmentIds,
+        programKind: programResolution.programKind,
+        canonicalPayerId: canonicalPayer.id,
+        payerDisplayName: canonicalPayer.displayName,
+        classification: {
+          id: classification.classification.id,
+          classification: classification.classification.classification,
+          effectiveFrom: classification.classification.effectiveFrom,
+          effectiveTo: classification.classification.effectiveTo,
+          verificationStatus: classification.classification.verificationStatus,
+          sourceKind: classification.classification.sourceKind,
+          sourceReference: classification.classification.sourceReference,
+        },
+      },
+      statePlan: { id: statePlanRows[0]!.id, planCode: statePlanRows[0]!.planCode },
+      admission: { version: admission.version ?? null, stayEndFacts: admission.stayEndFacts },
+      periods: periods.map((period) => ({
+        id: period.id,
+        version: period.version ?? null,
+        levelOfCare: period.levelOfCare,
+        effectiveAt: period.effectiveAt.toISOString(),
+        endedAt: period.endedAt?.toISOString() ?? null,
+      })),
+      arrangement: {
+        id: arrangement.id,
+        version: arrangement.version,
+        state: arrangement.state,
+        effectiveFrom: day(arrangement.effectiveFrom),
+        effectiveTo: dayN(arrangement.effectiveTo),
+      },
+      lines: originalLines.map((line) => ({
+        id: line.id,
+        lineNumber: line.lineNumber,
+        serviceDate: day(line.serviceDate),
+        revenueCode: line.revenueCode,
+        qCode: line.qCode,
+        levelOfCare: line.levelOfCare,
+        units: line.units,
+        rateAtAssemblyCents: line.rateAtAssemblyCents,
+        chargesCents: line.chargesCents,
+        isRb: line.isRb,
+        rbDayId: line.rbDayId ?? null,
+        locPeriodId: line.locPeriodId,
+        locationId: line.locationId ?? null,
+      })),
+      days: dayRows
+        .map((row) => ({
+          id: row.id,
+          serviceDate: day(row.serviceDate),
+          status: row.status,
+          locOfDay: row.locOfDay,
+          locPeriodIdSnapshot: row.locPeriodIdSnapshot,
+          perDiemCentsSnapshot: row.perDiemCentsSnapshot,
+          locationId: row.locationId ?? null,
+          medicaidClaimLineId: row.medicaidClaimLineId ?? null,
+          version: row.version,
+        }))
+        .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate) || a.id.localeCompare(b.id)),
+      expectedDates: [...completeness.claimableServiceDates].sort(),
+      replacementTob,
+    };
+    const previewDigest = createHash("sha256").update(JSON.stringify(digestFacts)).digest("hex");
+    const view: ReplacementPreviewView = {
+      status: blockers.length === 0 ? "reviewable" : "blocked",
+      originalClaimId: original.id,
+      originalVersion: original.version,
+      originalState: original.state,
+      replacementTob,
+      previewDigest: blockers.length === 0 ? previewDigest : null,
+      externalQualification: "not_qualified",
+      originalLines: originalLinesView,
+      proposedLines: proposedLinesView,
+      originalChargesCents: originalLines.length
+        ? originalLines.reduce((total, line) => total + line.chargesCents, 0)
+        : null,
+      originalPaidAmountCents: null,
+      proposedChargesCents: plan.proposedLines.length
+        ? plan.proposedLines.reduce((total, line) => total + line.chargesCents, 0)
+        : null,
+      retainedDays: plan.retainedDays,
+      removedDays: plan.removedDays,
+      addedDays: plan.addedDays,
+      unresolvedDates: plan.unresolvedDates,
+      changedLines: plan.changedLines,
+      blockers: blockers.slice(0, 30),
+      persistedSuccessor,
+    };
+    return {
+      original,
+      arrangement,
+      dayRows,
+      completeness,
+      plan,
+      view,
+      replacementTob,
+      programResolution,
+      canonicalPayer,
+      statePlan: statePlanRows[0]!,
+    };
   }
 
   async function facilityKindsInTransaction(
@@ -1687,47 +2940,578 @@ export function buildDrizzleM24WriteService(
     });
   }
 
+  async function releaseRbDaysForAbandonedDraft(
+    tx: Tx,
+    actor: M24Actor,
+    claim: typeof C.$inferSelect,
+    lines: (typeof L.$inferSelect)[],
+    input: import("./write-service").AbandonClaimInput,
+  ): Promise<import("./write-service").RbDayReleaseSummary> {
+    const reason = input.reason;
+    const rbLines = lines.filter((line) => line.isRb);
+    if (!new Set(["DRAFT", "FAILED_VALIDATION", "READY"]).has(claim.state)) {
+      throw new ConflictError(
+        "MEDICAID_RB_ABANDONMENT_STATE_UNSUPPORTED",
+        "Room & Board reservations can be released only from a never-submitted draft state. Submitted, rejected, replaced, voided, or unresolved claims require the established lifecycle reconciliation path.",
+      );
+    }
+    if (!actor.providerEntityIds?.includes(claim.providerEntityId)) {
+      throw new ForbiddenError("the actor is not authorized for this Medicaid provider entity");
+    }
+    if (input.expectedVersion === null) {
+      throw new ConflictError(
+        "MEDICAID_CLAIM_VERSION_REQUIRED",
+        "Reload the Room & Board draft and provide its current version before releasing day reservations.",
+      );
+    }
+    if (!reason || reason.trim().length < 40 || reason.length > 500) {
+      throw new ConflictError(
+        "MEDICAID_RB_ABANDON_REASON_REQUIRED",
+        "Provide a reason of 40 to 500 characters for releasing Room & Board reservations. Do not include clinical details or patient identifiers.",
+      );
+    }
+    if (
+      claim.kind === "hospice_only" ||
+      claim.rbArrangementId === null ||
+      claim.rbDayCountSnapshot === null ||
+      rbLines.length === 0
+    ) {
+      throw new ConflictError(
+        "MEDICAID_RB_OWNERSHIP_FOOTPRINT_INCONSISTENT",
+        "The draft's Room & Board ownership snapshot is incomplete. No day reservation was released; reconcile the claim and day references.",
+      );
+    }
+    if (
+      claim.rbDayCountSnapshot !== rbLines.length ||
+      rbLines.some((line) => line.rbDayId === null) ||
+      new Set(rbLines.map((line) => line.rbDayId)).size !== rbLines.length ||
+      lines.some((line) => !line.isRb && line.rbDayId !== null)
+    ) {
+      throw new ConflictError(
+        "MEDICAID_RB_OWNERSHIP_FOOTPRINT_INCONSISTENT",
+        "The draft's saved Room & Board line set does not match its day-count snapshot. No day reservation was released.",
+      );
+    }
+
+    const priorSubmittedStates = [
+      "SUBMITTED",
+      "POLLING",
+      "ACK_PENDING",
+      "ACK_TIMEOUT",
+      "ACK_ACCEPTED",
+      "ACK_REJECTED",
+      "ACK_PARTIAL",
+      "PAID",
+      "DENIED",
+      "AWAITING_MEDICARE_PRIMARY",
+      "FAILED_MEDICARE_PRIMARY",
+      "REPLACED",
+      "VOIDED",
+    ] as const;
+    const submissions = await tx
+      .select({ id: SUB.id })
+      .from(SUB)
+      .where(and(eq(SUB.organizationId, actor.organizationId), eq(SUB.medicaidClaimId, claim.id)))
+      .limit(1);
+    const acknowledgments = await tx
+      .select({ id: ACK.id })
+      .from(ACK)
+      .where(and(eq(ACK.organizationId, actor.organizationId), eq(ACK.medicaidClaimId, claim.id)))
+      .limit(1);
+    const priorHistory = await tx
+      .select({ id: SH.id })
+      .from(SH)
+      .where(
+        and(
+          eq(SH.organizationId, actor.organizationId),
+          eq(SH.medicaidClaimId, claim.id),
+          or(
+            inArray(SH.fromState, [...priorSubmittedStates]),
+            inArray(SH.toState, [...priorSubmittedStates]),
+          ),
+        ),
+      )
+      .limit(1);
+    if (
+      submissions.length > 0 ||
+      acknowledgments.length > 0 ||
+      priorHistory.length > 0 ||
+      claim.medicareClaimId !== null ||
+      claim.replacesClaimId !== null ||
+      claim.replacedByClaimId !== null
+    ) {
+      throw new ConflictError(
+        "MEDICAID_RB_SUBMISSION_EVIDENCE_PRESENT",
+        "This Room & Board claim has submission, acknowledgment, adjudication, or successor evidence and cannot use draft ownership release.",
+      );
+    }
+    const relatedClaim = await tx
+      .select({ id: C.id })
+      .from(C)
+      .where(
+        and(
+          eq(C.organizationId, actor.organizationId),
+          or(eq(C.replacesClaimId, claim.id), eq(C.replacedByClaimId, claim.id)),
+        ),
+      )
+      .limit(1);
+    if (relatedClaim.length > 0) {
+      throw new ConflictError(
+        "MEDICAID_RB_SUCCESSOR_RELATIONSHIP_PRESENT",
+        "This claim is connected to a replacement or void lifecycle and cannot release days through draft abandonment.",
+      );
+    }
+
+    if (!residenceReader?.residencesBetweenInTransaction) {
+      throw new DegradedError(
+        "MEDICAID_RB_RELEASE_RESIDENCE_READER_UNBOUND",
+        "Room & Board day release requires M5's transaction-bound residence history.",
+      );
+    }
+    if (!admissionCadenceReader?.periodsForAdmissionInTransaction) {
+      throw new DegradedError(
+        "MEDICAID_LOC_PERIOD_TRANSACTION_READER_UNBOUND",
+        "Room & Board day release requires M6's current level-of-care snapshot on the claim transaction.",
+      );
+    }
+
+    const from = day(claim.serviceFrom);
+    const to = day(claim.serviceTo);
+    const residenceSpans = await residenceReader.residencesBetweenInTransaction(
+      tx,
+      actor.organizationId,
+      claim.patientId,
+      from,
+      to,
+    );
+    // The persisted claim row is already locked as the lifecycle serialization point, matching
+    // validation and submission. Within the owner-backed evidence rows, preserve M5 -> M6 -> M24:
+    // the residence seam holds M5's patient namespace lock, then cadenceSnapshot locks admission.
+    // Assembly and the day sweep use that same fact-owner order and do not acquire an existing claim
+    // row afterward, so they cannot form a reverse edge back to this lifecycle lock.
+    const admission = admissionCadenceReader.cadenceSnapshotInTransaction
+      ? await admissionCadenceReader.cadenceSnapshotInTransaction(
+          tx,
+          actor.organizationId,
+          claim.admissionId,
+        )
+      : null;
+    if (
+      !admission ||
+      admission.patientId !== claim.patientId ||
+      admission.providerEntityId !== claim.providerEntityId ||
+      admission.admissionAt === null
+    ) {
+      throw new ConflictError(
+        "MEDICAID_ADMISSION_IDENTITY_MISMATCH",
+        "The admission identity could not be verified for Room & Board day release. No day reservation was released.",
+      );
+    }
+    const periods = await admissionCadenceReader.periodsForAdmissionInTransaction(
+      tx,
+      actor.organizationId,
+      claim.admissionId,
+    );
+
+    const arrangementRows = await tx
+      .select()
+      .from(A)
+      .where(and(eq(A.organizationId, actor.organizationId), eq(A.id, claim.rbArrangementId)))
+      .limit(1)
+      .for("update");
+    const arrangement = arrangementRows[0];
+    if (!arrangement) {
+      throw new ConflictError(
+        "MEDICAID_RB_ARRANGEMENT_IDENTITY_MISMATCH",
+        "The draft's Room & Board arrangement could not be verified. No day reservation was released.",
+      );
+    }
+    const arrangementIdentityIssue = arrangementIssue(
+      arrangement,
+      actor.organizationId,
+      claim.patientId,
+      claim.providerEntityId,
+      from,
+      to,
+    );
+    if (arrangementIdentityIssue) {
+      throw new ConflictError(arrangementIdentityIssue.code, arrangementIdentityIssue.message);
+    }
+
+    const lineIds = rbLines.map((line) => line.id);
+    const dayRows = await tx
+      .select()
+      .from(RD)
+      .where(
+        and(
+          eq(RD.organizationId, actor.organizationId),
+          or(
+            and(
+              eq(RD.patientId, claim.patientId),
+              lte(RD.serviceDate, new Date(`${to}T00:00:00.000Z`)),
+              gte(RD.serviceDate, new Date(`${from}T00:00:00.000Z`)),
+            ),
+            inArray(RD.medicaidClaimLineId, lineIds),
+          ),
+        ),
+      )
+      .orderBy(RD.serviceDate, RD.id)
+      .for("update");
+    const lineById = new Map(lines.map((line) => [line.id, line]));
+    const daysById = new Map(dayRows.map((row) => [row.id, row]));
+    const referencedRows = dayRows.filter(
+      (row) => row.medicaidClaimLineId !== null && lineById.has(row.medicaidClaimLineId),
+    );
+    const pointerCounts = new Map<string, number>();
+    for (const row of referencedRows) {
+      const lineId = row.medicaidClaimLineId!;
+      pointerCounts.set(lineId, (pointerCounts.get(lineId) ?? 0) + 1);
+    }
+    const footprintValid = rbLines.every((line) => {
+      const row = daysById.get(line.rbDayId!);
+      return (
+        row !== undefined &&
+        pointerCounts.get(line.id) === 1 &&
+        row.organizationId === actor.organizationId &&
+        row.providerEntityId === claim.providerEntityId &&
+        row.patientId === claim.patientId &&
+        row.rbArrangementId === claim.rbArrangementId &&
+        row.locationId === arrangement.locationId &&
+        row.medicaidClaimLineId === line.id &&
+        row.status === "billed" &&
+        line.organizationId === actor.organizationId &&
+        line.providerEntityId === claim.providerEntityId &&
+        line.medicaidClaimId === claim.id &&
+        line.isRb &&
+        line.levelOfCare === "NF_RB" &&
+        (line.serviceDateTo === null || day(line.serviceDateTo) === day(line.serviceDate)) &&
+        day(row.serviceDate) === day(line.serviceDate) &&
+        day(line.serviceDate) >= from &&
+        day(line.serviceDate) <= to &&
+        line.locPeriodId === row.locPeriodIdSnapshot &&
+        line.rateAtAssemblyCents === row.perDiemCentsSnapshot &&
+        line.chargesCents === row.perDiemCentsSnapshot &&
+        row.version > 0
+      );
+    });
+    if (!footprintValid || referencedRows.length !== rbLines.length) {
+      throw new ConflictError(
+        "MEDICAID_RB_OWNERSHIP_FOOTPRINT_INCONSISTENT",
+        "The draft's Room & Board line and current day ownership references do not match in both directions. No day reservation was released; request operator reconciliation.",
+      );
+    }
+
+    // A dangling billed pointer in this patient/service window cannot safely be attributed to a different
+    // claim. Refuse the operation instead of releasing a subset around an unknown owner.
+    const rangeRows = dayRows.filter(
+      (row) =>
+        row.patientId === claim.patientId &&
+        day(row.serviceDate) >= from &&
+        day(row.serviceDate) <= to,
+    );
+    const rangePointers = rangeRows
+      .filter((row) => row.status === "billed" && row.medicaidClaimLineId !== null)
+      .map((row) => row.medicaidClaimLineId!);
+    if (rangePointers.length > 0) {
+      const resolvedPointers = await tx
+        .select({ id: L.id })
+        .from(L)
+        .where(
+          and(
+            eq(L.organizationId, actor.organizationId),
+            inArray(L.id, [...new Set(rangePointers)]),
+          ),
+        );
+      if (resolvedPointers.length !== new Set(rangePointers).size) {
+        throw new ConflictError(
+          "MEDICAID_RB_OWNERSHIP_FOOTPRINT_INCONSISTENT",
+          "A Room & Board day in the service window has an unresolved claim-line owner. No day reservation was released; request operator reconciliation.",
+        );
+      }
+    }
+
+    const plan: {
+      row: typeof RD.$inferSelect;
+      status: "billable" | "excluded" | "voided";
+      locOfDay?: (typeof RD.$inferSelect)["locOfDay"];
+      locPeriodIdSnapshot?: string;
+      perDiemCentsSnapshot?: number;
+      exclusionReason: string | null;
+    }[] = [];
+    for (const line of rbLines) {
+      const row = daysById.get(line.rbDayId!)!;
+      const serviceDate = day(row.serviceDate);
+      const stayIssue = rbDayAdmissionEndIssue(row, admission);
+      if (stayIssue && stayIssue.code !== "MEDICAID_RB_DAY_OUTSIDE_ADMISSION") {
+        throw new ConflictError(stayIssue.code, stayIssue.message);
+      }
+      if (stayIssue?.code === "MEDICAID_RB_DAY_OUTSIDE_ADMISSION") {
+        plan.push({ row, status: "voided", exclusionReason: row.exclusionReason });
+        continue;
+      }
+      const dayArrangementIssue = arrangementIssue(
+        arrangement,
+        actor.organizationId,
+        claim.patientId,
+        claim.providerEntityId,
+        from,
+        to,
+        serviceDate,
+      );
+      if (dayArrangementIssue) {
+        throw new ConflictError(dayArrangementIssue.code, dayArrangementIssue.message);
+      }
+      const [derived] = deriveRbDays({
+        arrangement,
+        periods: periods.map((period) => ({
+          periodId: period.id,
+          levelOfCare: period.levelOfCare,
+          effectiveAt: period.effectiveAt,
+          endedAt: period.endedAt,
+          facilityId: period.facilityId,
+          ipuBedAssignmentId: period.ipuBedAssignmentId,
+        })),
+        fromDay: Date.parse(`${serviceDate}T00:00:00.000Z`),
+        toDay: Date.parse(`${serviceDate}T00:00:00.000Z`),
+        existingDays: new Set(),
+        inclusiveEndDate:
+          admission.stayEndFacts.dischargeReason === "death"
+            ? (admission.stayEndFacts.deceasedDate ?? admission.stayEndFacts.dischargeDate)
+            : null,
+      });
+      if (!derived) {
+        throw new ConflictError(
+          "MEDICAID_RB_RELEASE_CLASSIFICATION_UNRESOLVED",
+          "Current clinical evidence does not establish a safe Room & Board day classification. No day reservation was released; reconcile the admission and level-of-care history.",
+        );
+      }
+      const hasOperatorReason =
+        row.exclusionReason !== null && !RB_SYSTEM_EXCLUSION_REASONS.has(row.exclusionReason);
+      if (hasOperatorReason && derived.status !== "billable") {
+        throw new ConflictError(
+          "MEDICAID_RB_RELEASE_OVERRIDE_CONFLICT",
+          "A recorded Room & Board operator override conflicts with current clinical classification. No day reservation was released; reconcile the day while retaining its reason.",
+        );
+      }
+      if (derived.status === "billable") {
+        const coveringResidences = residenceSpans.filter(
+          (span) =>
+            span.effectiveFrom <= serviceDate &&
+            (span.effectiveTo === null || span.effectiveTo >= serviceDate),
+        );
+        if (
+          coveringResidences.length !== 1 ||
+          coveringResidences[0]?.kind !== "facility" ||
+          coveringResidences[0]?.facilityId !== arrangement.nfFacilityMdmId
+        ) {
+          throw new ConflictError(
+            "MEDICAID_RB_RELEASE_RESIDENCE_UNRESOLVED",
+            "Current residence evidence does not establish the arranged nursing-facility residence for every released billable day. No day reservation was released; reconcile the residence record.",
+          );
+        }
+      }
+      plan.push({
+        row,
+        status: derived.status,
+        locOfDay: derived.locOfDay,
+        locPeriodIdSnapshot: derived.locPeriodIdSnapshot,
+        perDiemCentsSnapshot: derived.perDiemCentsSnapshot,
+        exclusionReason: hasOperatorReason
+          ? row.exclusionReason
+          : derived.status === "excluded"
+            ? derived.exclusionReason
+            : null,
+      });
+    }
+
+    const summary: import("./write-service").RbDayReleaseSummary = {
+      releasedDayCount: 0,
+      billableDayCount: 0,
+      excludedDayCount: 0,
+      voidedDayCount: 0,
+    };
+    for (const item of plan) {
+      const updated = await tx
+        .update(RD)
+        .set({
+          status: item.status,
+          medicaidClaimLineId: null,
+          ...(item.locOfDay ? { locOfDay: item.locOfDay } : {}),
+          ...(item.locPeriodIdSnapshot ? { locPeriodIdSnapshot: item.locPeriodIdSnapshot } : {}),
+          ...(item.perDiemCentsSnapshot !== undefined
+            ? { perDiemCentsSnapshot: item.perDiemCentsSnapshot }
+            : {}),
+          exclusionReason: item.exclusionReason,
+          version: item.row.version + 1,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(RD.organizationId, actor.organizationId),
+            eq(RD.providerEntityId, claim.providerEntityId),
+            eq(RD.patientId, claim.patientId),
+            eq(RD.id, item.row.id),
+            eq(RD.rbArrangementId, claim.rbArrangementId),
+            eq(RD.status, "billed"),
+            eq(RD.medicaidClaimLineId, item.row.medicaidClaimLineId!),
+            eq(RD.version, item.row.version),
+          ),
+        )
+        .returning({ id: RD.id });
+      if (updated.length !== 1) {
+        throw new ConflictError(
+          "MEDICAID_RB_DAY_CONSUMPTION_CONFLICT",
+          "A Room & Board day changed during draft abandonment. The operation was rolled back; reload and reconcile the claim.",
+        );
+      }
+      summary.releasedDayCount += 1;
+      if (item.status === "billable") summary.billableDayCount += 1;
+      else if (item.status === "excluded") summary.excludedDayCount += 1;
+      else summary.voidedDayCount += 1;
+    }
+    return summary;
+  }
+
   async function abandonPreSubmissionClaim(
     tx: Tx,
     actor: M24Actor,
     claim: typeof C.$inferSelect,
-  ): Promise<typeof C.$inferSelect> {
-    const preSubmission = new Set([
-      "DRAFT",
-      "FAILED_VALIDATION",
-      "READY",
-      "FAILED_MEDICARE_PRIMARY",
-    ]);
-    if (preSubmission.has(claim.state) || claim.state === "ACK_REJECTED") {
-      if (preSubmission.has(claim.state)) {
-        const submissions = await tx
+    input: import("./write-service").AbandonClaimInput,
+  ): Promise<{
+    claim: typeof C.$inferSelect;
+    roomAndBoardRelease?: import("./write-service").RbDayReleaseSummary;
+  }> {
+    const preSubmission = new Set(["DRAFT", "FAILED_VALIDATION", "READY"]);
+    if (claim.organizationId !== actor.organizationId) {
+      throw new NotFoundError("medicaid claim not found");
+    }
+    if (actor.providerEntityIds && !actor.providerEntityIds.includes(claim.providerEntityId)) {
+      throw new ForbiddenError("the actor is not authorized for this Medicaid provider entity");
+    }
+    if ((claim.tob === "817" || claim.tob === "818") && claim.replacesClaimId !== null) {
+      if (!actor.providerEntityIds?.includes(claim.providerEntityId)) {
+        throw new ForbiddenError("the actor is not authorized for this Medicaid provider entity");
+      }
+      if (claim.state !== "DRAFT") {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_CANCELLATION_STATE_UNSUPPORTED",
+          "A local adjustment can be cancelled only while it remains an unsubmitted DRAFT.",
+        );
+      }
+      if (input.expectedVersion === null) {
+        throw new ConflictError(
+          "MEDICAID_CLAIM_VERSION_REQUIRED",
+          "Reload the adjustment draft and provide its current version before cancelling it.",
+        );
+      }
+      if (!input.reason || input.reason.trim().length < 40 || input.reason.length > 500) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_CANCELLATION_REASON_REQUIRED",
+          "Provide a reason of 40 to 500 characters for cancelling this local adjustment draft. Do not include clinical details or patient identifiers.",
+        );
+      }
+      const [submissions, acknowledgments] = await Promise.all([
+        tx
           .select({ id: SUB.id })
           .from(SUB)
           .where(
             and(eq(SUB.organizationId, actor.organizationId), eq(SUB.medicaidClaimId, claim.id)),
           )
-          .limit(1);
-        if (submissions.length > 0) {
-          throw new ConflictError(
-            "MEDICAID_CLAIM_SUBMISSION_EXISTS",
-            "This claim has a submission record and cannot use the pre-submission abandonment path.",
-          );
-        }
+          .limit(1),
+        tx
+          .select({ id: ACK.id })
+          .from(ACK)
+          .where(
+            and(eq(ACK.organizationId, actor.organizationId), eq(ACK.medicaidClaimId, claim.id)),
+          )
+          .limit(1),
+      ]);
+      if (submissions.length > 0 || acknowledgments.length > 0) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_EXTERNAL_EVIDENCE_PRESENT",
+          "This adjustment has submission or acknowledgment evidence and cannot be cancelled as a local draft.",
+        );
       }
-      const lines = await tx
-        .select({ isRb: L.isRb })
-        .from(L)
+      const predecessor = await loadClaim(tx, claim.replacesClaimId);
+      if (
+        predecessor.providerEntityId !== claim.providerEntityId ||
+        predecessor.patientId !== claim.patientId ||
+        predecessor.admissionId !== claim.admissionId ||
+        predecessor.patientPayerId !== claim.patientPayerId ||
+        predecessor.rbArrangementId !== claim.rbArrangementId
+      ) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_LINEAGE_IDENTITY_MISMATCH",
+          "The local adjustment does not match its predecessor identity; preserve it for reconciliation.",
+        );
+      }
+      const children = await tx
+        .select({ id: C.id })
+        .from(C)
+        .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, claim.id)))
+        .limit(1);
+      if (children.length > 0) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+          "This adjustment draft has a successor relationship and cannot be cancelled locally.",
+        );
+      }
+      const reduced = medicaidClaimMachine.reduce(claim.state, "abandon");
+      if (reduced.error) {
+        throw new ConflictError("INVALID_TRANSITION", `cannot abandon from ${claim.state}`);
+      }
+      const now = new Date();
+      const updated = await tx
+        .update(C)
+        .set({
+          state: "ABANDONED",
+          version: claim.version + 1,
+          updatedAt: now,
+          updatedByMembershipId: actor.userId,
+        })
         .where(
           and(
-            eq(L.organizationId, actor.organizationId),
-            eq(L.providerEntityId, claim.providerEntityId),
-            eq(L.medicaidClaimId, claim.id),
+            eq(C.id, claim.id),
+            eq(C.organizationId, actor.organizationId),
+            eq(C.version, claim.version),
           ),
-        );
-      if (lines.some((line) => line.isRb)) {
+        )
+        .returning();
+      if (!updated[0])
+        throw new StaleVersionError("the adjustment changed; reload before cancelling");
+      await recordHistory(
+        tx,
+        actor.organizationId,
+        claim.id,
+        claim.state,
+        "ABANDONED",
+        actor.userId,
+        `adjustment_cancelled_pre_submission:${input.reason.trim()}`,
+      );
+      return { claim: updated[0] };
+    }
+    const lines = await tx
+      .select()
+      .from(L)
+      .where(and(eq(L.organizationId, actor.organizationId), eq(L.medicaidClaimId, claim.id)));
+    const hasRb =
+      claim.kind !== "hospice_only" ||
+      claim.rbArrangementId !== null ||
+      claim.rbDayCountSnapshot !== null ||
+      lines.some((line) => line.isRb);
+    let roomAndBoardRelease: import("./write-service").RbDayReleaseSummary | undefined;
+    if (hasRb) {
+      roomAndBoardRelease = await releaseRbDaysForAbandonedDraft(tx, actor, claim, lines, input);
+    } else if (preSubmission.has(claim.state)) {
+      const submissions = await tx
+        .select({ id: SUB.id })
+        .from(SUB)
+        .where(and(eq(SUB.organizationId, actor.organizationId), eq(SUB.medicaidClaimId, claim.id)))
+        .limit(1);
+      if (submissions.length > 0) {
         throw new ConflictError(
-          "MEDICAID_RB_DAYS_REQUIRE_RECONCILIATION",
-          "This claim owns Room & Board days. Reconcile the rejected submission and day eligibility before abandoning it; the claim and its audit evidence were left unchanged.",
+          "MEDICAID_CLAIM_SUBMISSION_EXISTS",
+          "This claim has a submission record and cannot use the pre-submission abandonment path.",
         );
       }
     }
@@ -1760,9 +3544,13 @@ export function buildDrizzleM24WriteService(
       claim.state,
       "ABANDONED",
       actor.userId,
-      claim.state === "ACK_REJECTED" ? "abandon_rejected_submission" : "abandon_pre_submission",
+      roomAndBoardRelease
+        ? `abandon_rb_pre_submission: ${input.reason!.trim()}`
+        : claim.state === "ACK_REJECTED"
+          ? "abandon_rejected_submission"
+          : "abandon_pre_submission",
     );
-    return updated[0];
+    return { claim: updated[0], ...(roomAndBoardRelease ? { roomAndBoardRelease } : {}) };
   }
 
   function toClaimView(r: typeof C.$inferSelect): ClaimView {
@@ -1782,6 +3570,8 @@ export function buildDrizzleM24WriteService(
       programResolutionSnapshot: r.programResolutionSnapshot ?? null,
       medicareClaimId: r.medicareClaimId ?? null,
       rbArrangementId: r.rbArrangementId ?? null,
+      replacesClaimId: r.replacesClaimId ?? null,
+      replacedByClaimId: r.replacedByClaimId ?? null,
       medicaidClaimControlNumber: r.medicaidClaimControlNumber,
       state: r.state,
       version: r.version,
@@ -2929,46 +4719,75 @@ export function buildDrizzleM24WriteService(
           let reasonCode = arrangementError?.code ?? null;
           let billableDayCount = 0;
           let status: AssemblyPreviewArrangement["status"] = reasonCode ? "blocked" : "candidate";
+          let rbDayCompleteness: AssemblyPreviewRbCompleteness = {
+            status: "unresolved",
+            expectedEligibleDayCount: 0,
+            availableEligibleDayCount: 0,
+            missingExpectedDayCount: 0,
+            excludedDayCount: 0,
+            nonBillableDayCount: 0,
+            assignedDayCount: 0,
+            unresolvedDayCount: 0,
+            missingExpectedDays: [],
+            excludedDays: [],
+            nonBillableDays: [],
+            assignedDays: [],
+            unresolvedDays: [],
+            detailsTruncated: false,
+          };
           if (!reasonCode && !rawPeriods) {
             status = "unresolved";
             reasonCode = "MEDICAID_LOC_PERIOD_READER_UNBOUND";
           }
           if (!reasonCode && rawPeriods) {
-            const candidateInput: AssembleClaimInput = {
-              ...input,
-              kind: "rb_only",
-              rbArrangementId: arrangement.id,
+            const completeness = evaluateRbDayCompleteness({
+              arrangement,
+              organizationId: actor.organizationId,
+              patientId: input.patientId,
+              providerEntityId: input.providerEntityId,
+              serviceFrom: input.serviceFrom,
+              serviceTo: input.serviceTo,
+              periods: rawPeriods,
+              dayRows: previewReads.dayRows,
+              admission: previewReads.admissionSnapshot,
+            });
+            billableDayCount = completeness.availableEligibleDayCount;
+            rbDayCompleteness = {
+              status:
+                completeness.unresolvedDayCount > 0
+                  ? "unresolved"
+                  : completeness.missingExpectedDayCount > 0
+                    ? "incomplete"
+                    : completeness.assignedDayCount > 0
+                      ? "blocked"
+                      : "complete",
+              expectedEligibleDayCount: completeness.expectedEligibleDayCount,
+              availableEligibleDayCount: completeness.availableEligibleDayCount,
+              missingExpectedDayCount: completeness.missingExpectedDayCount,
+              excludedDayCount: completeness.excludedDayCount,
+              nonBillableDayCount: completeness.nonBillableDayCount,
+              assignedDayCount: completeness.assignedDayCount,
+              unresolvedDayCount: completeness.unresolvedDayCount,
+              missingExpectedDays: completeness.missingExpectedDays,
+              excludedDays: completeness.excludedDays,
+              nonBillableDays: completeness.nonBillableDays,
+              assignedDays: completeness.assignedDays,
+              unresolvedDays: completeness.unresolvedDays,
+              detailsTruncated: completeness.detailsTruncated,
             };
-            const deathDate =
-              previewReads.admissionSnapshot.stayEndFacts.dischargeReason === "death"
-                ? (previewReads.admissionSnapshot.stayEndFacts.deceasedDate ??
-                  previewReads.admissionSnapshot.stayEndFacts.dischargeDate)
-                : null;
-            for (const rbDay of previewReads.dayRows) {
-              if (rbDay.status === "billed" || rbDay.status === "pending") {
-                reasonCode =
-                  rbDay.status === "billed"
-                    ? "MEDICAID_RB_DAYS_ALREADY_ASSIGNED"
-                    : "MEDICAID_RB_DAYS_PENDING_RECONCILIATION";
-                break;
-              }
-              if (rbDay.status === "voided" || rbDay.status === "excluded") {
-                if (rbDay.medicaidClaimLineId !== null)
-                  reasonCode = "MEDICAID_RB_DAY_SNAPSHOT_INVALID";
-                if (reasonCode) break;
-                continue;
-              }
-              const issue =
-                rbDayIssue(rbDay, arrangement, actor.organizationId, candidateInput) ??
-                rbDayAdmissionEndIssue(rbDay, previewReads.admissionSnapshot) ??
-                rbDayLocSnapshotIssue(rbDay, rawPeriods, deathDate);
-              if (issue) {
-                reasonCode = issue.code;
-                break;
-              }
-              billableDayCount += 1;
+            if (completeness.assignedDayCount > 0) {
+              reasonCode = "MEDICAID_RB_DAYS_ALREADY_ASSIGNED";
+            } else if (completeness.unresolvedDayCount > 0) {
+              const unresolved = completeness.unresolvedDays[0]?.reasonCode;
+              reasonCode =
+                unresolved === "MEDICAID_RB_DAYS_PENDING_RECONCILIATION"
+                  ? unresolved
+                  : "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED";
+            } else if (completeness.missingExpectedDayCount > 0) {
+              reasonCode = "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION";
+            } else if (billableDayCount === 0) {
+              reasonCode = "MEDICAID_NO_BILLABLE_RB_DAYS";
             }
-            if (!reasonCode && billableDayCount === 0) reasonCode = "MEDICAID_NO_BILLABLE_RB_DAYS";
             if (reasonCode) status = "blocked";
           }
           return {
@@ -2977,6 +4796,7 @@ export function buildDrizzleM24WriteService(
             effectiveFrom: day(arrangement.effectiveFrom),
             effectiveTo: dayN(arrangement.effectiveTo),
             billableDayCount,
+            rbDayCompleteness,
             status,
             reasonCode,
           };
@@ -3248,6 +5068,32 @@ export function buildDrizzleM24WriteService(
             const locIssue = rbDayLocSnapshotIssue(rbd, rawPeriods, inclusiveDeathDate);
             if (locIssue) throwAssemblyIssue(locIssue);
             selectedRbDays.push(rbd);
+          }
+          const completeness = evaluateRbDayCompleteness({
+            arrangement: rbArrangement,
+            organizationId: actor.organizationId,
+            patientId: input.patientId,
+            providerEntityId: input.providerEntityId,
+            serviceFrom: input.serviceFrom,
+            serviceTo: input.serviceTo,
+            periods: rawPeriods,
+            dayRows,
+            admission,
+          });
+          if (completeness.missingExpectedDayCount > 0) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+              "One or more authoritative eligible Room & Board days have not been materialized. Reconcile the Room & Board day records before assembly.",
+            );
+          }
+          if (
+            completeness.unresolvedDayCount > 0 ||
+            completeness.claimableServiceDates.length !== selectedRbDays.length
+          ) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED",
+              "Room & Board day evidence does not establish a complete, consistent service period. Reconcile the day and clinical records before assembly.",
+            );
           }
           if (selectedRbDays.length === 0) {
             throw new ConflictError(
@@ -3988,6 +5834,18 @@ export function buildDrizzleM24WriteService(
         // Lock first so applyOverride (which locks the claim to check the latest run) serialises against this run.
         // Lock order is claim -> run/result inserts here; applyOverride takes only the claim lock, so no cycle.
         const claim = await loadClaim(tx, claimId, true);
+        if (claim.state === "ABANDONED") {
+          throw new ConflictError(
+            "MEDICAID_CLAIM_ABANDONED",
+            "An abandoned Medicaid claim is retained for history and cannot be validated or returned to an active billing state.",
+          );
+        }
+        if (claim.replacesClaimId !== null || claim.tob === "817" || claim.tob === "818") {
+          throw new ConflictError(
+            "MEDICAID_ADJUSTMENT_INTERNAL_REVIEW_ONLY",
+            "Local adjustment drafts use the replacement reconstruction review. Ordinary validation cannot mark an unqualified replacement or void as ready for submission.",
+          );
+        }
         const lineRows = await tx
           .select()
           .from(schema.medicaidClaimLine)
@@ -4225,6 +6083,8 @@ export function buildDrizzleM24WriteService(
             claim.admissionId,
           );
           const rbDayIds = rbLines.map((line) => line.rbDayId as string);
+          const serviceFrom = day(claim.serviceFrom);
+          const serviceTo = day(claim.serviceTo);
           const rbDays = await tx
             .select()
             .from(RD)
@@ -4232,16 +6092,61 @@ export function buildDrizzleM24WriteService(
               and(
                 eq(RD.organizationId, actor.organizationId),
                 eq(RD.patientId, claim.patientId),
-                inArray(RD.id, rbDayIds),
+                gte(RD.serviceDate, new Date(`${serviceFrom}T00:00:00.000Z`)),
+                lte(RD.serviceDate, new Date(`${serviceTo}T00:00:00.000Z`)),
               ),
             )
             .orderBy(RD.serviceDate, RD.id)
             .for("share");
           const rbDayById = new Map(rbDays.map((rbDay) => [rbDay.id, rbDay]));
-          if (rbDayById.size !== rbDayIds.length) {
+          if (rbDayIds.some((rbDayId) => !rbDayById.has(rbDayId))) {
             throw new ConflictError(
               "MEDICAID_RB_DAY_CLAIM_OWNERSHIP_MISMATCH",
               "One or more Room & Board lines no longer resolve to a billed day in this claim's tenant and patient scope.",
+            );
+          }
+          const completeness = evaluateRbDayCompleteness({
+            arrangement,
+            organizationId: actor.organizationId,
+            patientId: claim.patientId,
+            providerEntityId: claim.providerEntityId,
+            serviceFrom,
+            serviceTo,
+            periods: currentLocPeriods,
+            dayRows: rbDays,
+            admission,
+            ownClaimLineIds: new Set(rbLines.map((line) => line.id)),
+          });
+          if (completeness.missingExpectedDayCount > 0) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAYS_MISSING_MATERIALIZATION",
+              "One or more authoritative eligible Room & Board days are missing from this claim's stored day evidence. Reconcile the draft before validation.",
+            );
+          }
+          if (completeness.assignedDayCount > 0) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAYS_ALREADY_ASSIGNED",
+              "One or more expected Room & Board days belong to a different claim. Reconcile ownership before validation.",
+            );
+          }
+          if (completeness.unresolvedDayCount > 0) {
+            const detailCode = completeness.unresolvedDays[0]?.reasonCode;
+            throw new ConflictError(
+              detailCode?.startsWith("MEDICAID_RB_")
+                ? detailCode
+                : "MEDICAID_RB_DAY_COMPLETENESS_UNRESOLVED",
+              "Room & Board day evidence does not establish a complete, consistent service period. Reconcile the day and clinical records before validation.",
+            );
+          }
+          const expectedLineDates = [...completeness.claimableServiceDates].sort();
+          const actualLineDates = rbLines.map((line) => day(line.serviceDate)).sort();
+          if (
+            expectedLineDates.length !== actualLineDates.length ||
+            expectedLineDates.some((serviceDate, index) => serviceDate !== actualLineDates[index])
+          ) {
+            throw new ConflictError(
+              "MEDICAID_RB_DAY_COUNT_MISMATCH",
+              "The stored Room & Board lines do not cover the complete authoritative set of eligible service days.",
             );
           }
           for (const line of rbLines) {
@@ -4461,6 +6366,13 @@ export function buildDrizzleM24WriteService(
         // concurrent submit path is deciding whether it can create a durable attempt.
         const claim = await loadClaim(tx, claimId, true);
         assertVersion(claim, input.expectedVersion);
+        if (claim.replacesClaimId !== null || claim.tob === "817" || claim.tob === "818") {
+          throw new ChartWardenError(
+            "MEDICAID_ADJUSTMENT_TRANSMISSION_UNQUALIFIED",
+            "Medicaid replacement and void adjustments are not qualified for external transmission. No submission attempt or queue event was created.",
+            422,
+          );
+        }
         const reduced = medicaidClaimMachine.reduce(claim.state, "submit", {
           unresolvedBlockingFailures: 0,
         });
@@ -4553,19 +6465,37 @@ export function buildDrizzleM24WriteService(
       });
     },
 
+    async previewReplacementClaim(actor, claimId) {
+      return withOrgContext(
+        db,
+        actor,
+        async (tx) =>
+          (
+            await buildReplacementPlan(tx, actor, claimId, {
+              lockForUpdate: false,
+              allowPersistedReplacementReview: true,
+            })
+          ).view,
+      );
+    },
     async replaceClaim(actor, claimId, input: ReplaceClaimInput) {
-      return buildSuccessorClaim(actor, claimId, input.expectedVersion, "817", input.reason);
+      return buildReplacementClaim(actor, claimId, input);
     },
     async voidClaim(actor, claimId, input: VoidClaimInput) {
       return buildSuccessorClaim(actor, claimId, input.expectedVersion, "818", input.reason);
     },
 
-    async abandonClaim(actor, claimId, expectedVersion) {
+    async abandonClaim(actor, claimId, input) {
       return withOrgContext(db, actor, async (tx) => {
         const claim = await loadClaim(tx, claimId, true);
-        assertVersion(claim, expectedVersion);
-        const updated = await abandonPreSubmissionClaim(tx, actor, claim);
-        return toClaimView(updated);
+        assertVersion(claim, input.expectedVersion);
+        const result = await abandonPreSubmissionClaim(tx, actor, claim, input);
+        return {
+          ...toClaimView(result.claim),
+          ...(result.roomAndBoardRelease
+            ? { roomAndBoardRelease: result.roomAndBoardRelease }
+            : {}),
+        };
       });
     },
 
@@ -5557,7 +7487,151 @@ export function buildDrizzleM24WriteService(
     },
   };
 
-  /** Build a TOB 817 replacement / 818 void successor DRAFT claim by copying the original (D13 §2.5). */
+  async function buildReplacementClaim(
+    actor: M24Actor,
+    originalClaimId: string,
+    input: ReplaceClaimInput,
+  ): Promise<ClaimView> {
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion === null) {
+      throw new ConflictError(
+        "MEDICAID_CLAIM_VERSION_REQUIRED",
+        "Reload the original claim and provide its current version before preparing a replacement draft.",
+      );
+    }
+    if (input.reason.trim().length < 40 || input.reason.length > 500) {
+      throw new ConflictError(
+        "MEDICAID_ADJUSTMENT_REASON_REQUIRED",
+        "Provide a reason of 40 to 500 characters. Do not include clinical details or patient identifiers.",
+      );
+    }
+    if (!/^[0-9a-f]{64}$/.test(input.previewDigest)) {
+      throw new ConflictError(
+        "MEDICAID_REPLACEMENT_PREVIEW_REQUIRED",
+        "Review the current server-generated replacement preview before preparing this local draft.",
+      );
+    }
+
+    return withOrgContext(db, actor, async (tx) => {
+      const candidate = await buildReplacementPlan(tx, actor, originalClaimId, {
+        lockForUpdate: true,
+        expectedVersion: input.expectedVersion,
+      });
+      if (candidate.view.status !== "reviewable" || !candidate.view.previewDigest) {
+        const blocker = candidate.view.blockers[0];
+        throw new ConflictError(
+          blocker?.code ?? "MEDICAID_REPLACEMENT_RECONSTRUCTION_BLOCKED",
+          blocker?.message ??
+            "The current facts do not support a complete internal replacement draft.",
+        );
+      }
+      if (candidate.view.previewDigest !== input.previewDigest) {
+        throw new ConflictError(
+          "MEDICAID_REPLACEMENT_PREVIEW_STALE",
+          "Authoritative claim, coverage, admission, arrangement, or day facts changed after preview. Review a fresh replacement preview.",
+        );
+      }
+
+      const original = candidate.original;
+      const parsed = parseMedicaidControlNumber(original.medicaidClaimControlNumber);
+      if (!parsed) {
+        throw new ConflictError(
+          "MEDICAID_CONTROL_NUMBER_INVALID",
+          "The original control number is malformed; replacement preparation is blocked until it is reconciled.",
+        );
+      }
+      const newId = randomUUID();
+      const controlNumber = deriveMedicaidControlNumber({
+        ccn: parsed.ccn,
+        serviceState: original.serviceState,
+        serviceFrom: day(original.serviceFrom),
+        claimId: newId,
+        attemptIndex: 0,
+      });
+      const inserted = await tx
+        .insert(C)
+        .values({
+          id: newId,
+          organizationId: actor.organizationId,
+          providerEntityId: original.providerEntityId,
+          locationId: original.locationId ?? null,
+          patientId: original.patientId,
+          patientPayerId: original.patientPayerId,
+          admissionId: original.admissionId,
+          serviceState: original.serviceState,
+          kind: original.kind,
+          tob: candidate.replacementTob,
+          serviceFrom: original.serviceFrom,
+          serviceTo: original.serviceTo,
+          statePlanCodeId: candidate.statePlan.id,
+          statePlanCodeSnapshot: candidate.statePlan.planCode,
+          medicaidProgramKind: candidate.programResolution.programKind,
+          canonicalPayerId: candidate.programResolution.canonicalPayerId,
+          programAssignmentId: candidate.programResolution.assignmentIds[0]!,
+          programResolutionSnapshot: {
+            status: candidate.programResolution.status,
+            reasonCode: candidate.programResolution.reasonCode,
+            assignmentIds: candidate.programResolution.assignmentIds,
+            serviceFrom: day(original.serviceFrom),
+            serviceTo: day(original.serviceTo),
+            serviceState: original.serviceState,
+            payerSnapshot: {
+              id: candidate.canonicalPayer.id,
+              displayName: candidate.canonicalPayer.displayName,
+              stateCode: candidate.canonicalPayer.stateCode,
+              kind: candidate.canonicalPayer.kind,
+            },
+          },
+          mcoId: original.mcoId ?? null,
+          mcoSnapshot: original.mcoSnapshot ?? null,
+          medicareClaimId: null,
+          medicareSecondaryContextSnapshot: null,
+          rbArrangementId: candidate.arrangement.id,
+          rbDayCountSnapshot: candidate.plan.proposedLines.length,
+          medicaidClaimControlNumber: controlNumber,
+          state: "DRAFT",
+          replacesClaimId: original.id,
+          createdByMembershipId: actor.userId,
+          updatedByMembershipId: actor.userId,
+        })
+        .returning();
+      for (const line of candidate.plan.proposedLines) {
+        await tx.insert(L).values({
+          organizationId: actor.organizationId,
+          providerEntityId: original.providerEntityId,
+          locationId: line.locationId,
+          medicaidClaimId: newId,
+          lineNumber: line.lineNumber,
+          serviceDate: new Date(`${line.serviceDate}T00:00:00.000Z`),
+          serviceDateTo: new Date(`${line.serviceDate}T00:00:00.000Z`),
+          revenueCode: line.revenueCode,
+          qCode: line.qCode,
+          levelOfCare: line.levelOfCare,
+          locPeriodId: line.locPeriodId,
+          units: line.units,
+          rateAtAssemblyCents: line.rateAtAssemblyCents,
+          stateRateScheduleIdSnapshot: null,
+          payerRatePolicyIdSnapshot: null,
+          chargesCents: line.chargesCents,
+          cobPaidCents: null,
+          patientResponsibilityCents: null,
+          isRb: true,
+          rbDayId: line.rbDayId,
+        });
+      }
+      await recordHistory(
+        tx,
+        actor.organizationId,
+        newId,
+        null,
+        "DRAFT",
+        actor.userId,
+        `replacement_prepared:${input.reason.trim()};preview_sha256:${input.previewDigest}`,
+      );
+      return toClaimView(inserted[0]!);
+    });
+  }
+
+  /** Prepare a local TOB-818 successor draft; void preparation remains separate from replacement reconstruction. */
   async function buildSuccessorClaim(
     actor: M24Actor,
     originalClaimId: string,
@@ -5566,14 +7640,140 @@ export function buildDrizzleM24WriteService(
     reason: string,
   ): Promise<ClaimView> {
     return withOrgContext(db, actor, async (tx) => {
-      const original = await loadClaim(tx, originalClaimId);
+      // Serialize all adjustment preparation on the original claim. The predecessor is still the
+      // financial/day owner until a separately supported authoritative completion contract exists.
+      const original = await loadClaim(tx, originalClaimId, true);
       assertVersion(original, expectedVersion);
-      if (!["ACK_ACCEPTED", "ACK_PARTIAL", "PAID"].includes(original.state)) {
+      if (actor.providerEntityIds && !actor.providerEntityIds.includes(original.providerEntityId)) {
+        throw new ForbiddenError("the actor is not authorized for this Medicaid provider entity");
+      }
+      if (reason.trim().length < 40 || reason.length > 500) {
         throw new ConflictError(
-          "CLAIM_NOT_REPLACEABLE",
-          `cannot build a ${tob} from state ${original.state}`,
+          "MEDICAID_ADJUSTMENT_REASON_REQUIRED",
+          "Provide a reason of 40 to 500 characters for the adjustment request. Do not include clinical details or patient identifiers.",
         );
       }
+
+      if (original.state !== "PAID") {
+        throw new ConflictError(
+          "MEDICAID_VOID_REQUIRES_ADJUDICATED_CLAIM",
+          "A void draft can be prepared only for a claim with a recorded M25 remittance outcome. Technical acknowledgment, pending, rejected, or unknown submissions do not establish payer adjudication.",
+        );
+      }
+
+      if (original.replacesClaimId !== null || original.tob === "817" || original.tob === "818") {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED",
+          "A successor claim cannot start another replacement or void chain until the original adjustment has an authoritative, reconciled completion outcome.",
+        );
+      }
+
+      // PAID/DENIED is written by M25's remittance consumer. Require the append-only consumer
+      // evidence as well as the state so a stale or manually altered state cannot authorize a void.
+      const remittanceHistory = await tx
+        .select({ id: SH.id })
+        .from(SH)
+        .where(
+          and(
+            eq(SH.organizationId, actor.organizationId),
+            eq(SH.medicaidClaimId, original.id),
+            eq(SH.toState, "PAID"),
+            eq(SH.triggerSource, "consumer"),
+            eq(SH.reason, "remittance_paid"),
+          ),
+        )
+        .limit(1);
+      if (remittanceHistory.length === 0) {
+        throw new ConflictError(
+          "MEDICAID_VOID_REMITTANCE_EVIDENCE_MISSING",
+          "The claim state has no matching M25 remittance history. Reconcile the financial evidence before preparing a void.",
+        );
+      }
+      const recoupmentHistory = await tx
+        .select({ id: SH.id })
+        .from(SH)
+        .where(
+          and(
+            eq(SH.organizationId, actor.organizationId),
+            eq(SH.medicaidClaimId, original.id),
+            sql`${SH.reason} LIKE 'remittance_recouped:%'`,
+          ),
+        )
+        .limit(1);
+      if (recoupmentHistory.length > 0) {
+        throw new ConflictError(
+          "MEDICAID_VOID_FINANCIAL_RECONCILIATION_REQUIRED",
+          "M25 recorded a remittance recoupment for this claim. Resolve the outstanding financial reconciliation before preparing a void; the current claim and Room & Board owner remain unchanged.",
+        );
+      }
+
+      if (original.replacedByClaimId !== null) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+          "This claim already has an adjustment successor. Review its lineage before starting another adjustment.",
+        );
+      }
+      const existingSuccessors = await tx
+        .select({ id: C.id, state: C.state })
+        .from(C)
+        .where(and(eq(C.organizationId, actor.organizationId), eq(C.replacesClaimId, original.id)))
+        .orderBy(C.createdAt, C.id)
+        .limit(21)
+        .for("update");
+      const abandonedSuccessors = existingSuccessors
+        .filter((row) => row.state === "ABANDONED")
+        .map((row) => row.id);
+      let activeSuccessors = existingSuccessors.filter((row) => row.state !== "ABANDONED");
+      if (abandonedSuccessors.length > 0) {
+        const [cancelHistory, priorSubmissions, priorAcknowledgments] = await Promise.all([
+          tx
+            .select({ medicaidClaimId: SH.medicaidClaimId })
+            .from(SH)
+            .where(
+              and(
+                eq(SH.organizationId, actor.organizationId),
+                inArray(SH.medicaidClaimId, abandonedSuccessors),
+                sql`${SH.reason} LIKE 'adjustment_cancelled_pre_submission:%'`,
+              ),
+            ),
+          tx
+            .select({ medicaidClaimId: SUB.medicaidClaimId })
+            .from(SUB)
+            .where(
+              and(
+                eq(SUB.organizationId, actor.organizationId),
+                inArray(SUB.medicaidClaimId, abandonedSuccessors),
+              ),
+            ),
+          tx
+            .select({ medicaidClaimId: ACK.medicaidClaimId })
+            .from(ACK)
+            .where(
+              and(
+                eq(ACK.organizationId, actor.organizationId),
+                inArray(ACK.medicaidClaimId, abandonedSuccessors),
+              ),
+            ),
+        ]);
+        const cancellationIds = new Set(cancelHistory.map((row) => row.medicaidClaimId));
+        const externalIds = new Set([
+          ...priorSubmissions.map((row) => row.medicaidClaimId),
+          ...priorAcknowledgments.map((row) => row.medicaidClaimId),
+        ]);
+        activeSuccessors = [
+          ...activeSuccessors,
+          ...abandonedSuccessors
+            .filter((id) => !cancellationIds.has(id) || externalIds.has(id))
+            .map((id) => ({ id, state: "ABANDONED" as const })),
+        ];
+      }
+      if (activeSuccessors.length > 0 || existingSuccessors.length > 20) {
+        throw new ConflictError(
+          "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+          "This claim has an uncancelled or unreconciled adjustment successor. Review its lineage before starting another adjustment.",
+        );
+      }
+
       const newId = randomUUID();
       const parsed = parseMedicaidControlNumber(original.medicaidClaimControlNumber);
       if (!parsed) {
@@ -5596,8 +7796,7 @@ export function buildDrizzleM24WriteService(
           `no Medicaid adapter is available to derive the ${tob} adjustment TOB for ${original.serviceState}`,
         );
       }
-      const successorTob =
-        tob === "817" ? adapter.replacementTob(original.tob) : adapter.voidTob(original.tob);
+      const successorTob = adapter.voidTob(original.tob);
       const inserted = await tx
         .insert(C)
         .values({
@@ -5633,10 +7832,6 @@ export function buildDrizzleM24WriteService(
           updatedByMembershipId: actor.userId,
         })
         .returning();
-      await tx
-        .update(C)
-        .set({ replacedByClaimId: newId, updatedAt: new Date() })
-        .where(eq(C.id, originalClaimId));
       await recordHistory(
         tx,
         actor.organizationId,
@@ -5644,7 +7839,7 @@ export function buildDrizzleM24WriteService(
         null,
         "DRAFT",
         actor.userId,
-        `${tob}:${reason}`,
+        `818:void_prepared:${reason}`,
       );
       return toClaimView(inserted[0]!);
     });

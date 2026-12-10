@@ -336,6 +336,29 @@ const AssemblyPreviewPricingSegment = Type.Object({
   ),
   reasonCodes: Type.Array(Type.String()),
 });
+const AssemblyPreviewRbCompleteness = Type.Object({
+  status: lit(["complete", "incomplete", "blocked", "unresolved"] as const),
+  expectedEligibleDayCount: Type.Integer({ minimum: 0 }),
+  availableEligibleDayCount: Type.Integer({ minimum: 0 }),
+  missingExpectedDayCount: Type.Integer({ minimum: 0 }),
+  excludedDayCount: Type.Integer({ minimum: 0 }),
+  nonBillableDayCount: Type.Integer({ minimum: 0 }),
+  assignedDayCount: Type.Integer({ minimum: 0 }),
+  unresolvedDayCount: Type.Integer({ minimum: 0 }),
+  missingExpectedDays: Type.Array(isoDate(), { maxItems: 30 }),
+  excludedDays: Type.Array(Type.Object({ serviceDate: isoDate(), reasonCode: Type.String() }), {
+    maxItems: 30,
+  }),
+  nonBillableDays: Type.Array(Type.Object({ serviceDate: isoDate(), reasonCode: Type.String() }), {
+    maxItems: 30,
+  }),
+  assignedDays: Type.Array(isoDate(), { maxItems: 30 }),
+  unresolvedDays: Type.Array(Type.Object({ serviceDate: isoDate(), reasonCode: Type.String() }), {
+    maxItems: 30,
+  }),
+  detailsTruncated: Type.Boolean(),
+});
+
 export const AssemblyPreviewResponse = Type.Object({
   primaryCoverage: AssemblyPreviewCoverage,
   medicaidCoverage: AssemblyPreviewCoverage,
@@ -367,6 +390,7 @@ export const AssemblyPreviewResponse = Type.Object({
       effectiveFrom: isoDate(),
       effectiveTo: Type.Union([isoDate(), Type.Null()]),
       billableDayCount: Type.Integer({ minimum: 0 }),
+      rbDayCompleteness: AssemblyPreviewRbCompleteness,
       status: lit(["candidate", "blocked", "unresolved"] as const),
       reasonCode: nullableStr(),
     }),
@@ -491,15 +515,67 @@ export const SubmitClaimBody = Type.Object(
   { additionalProperties: false },
 );
 
-/** POST …/:id/replace — builds the TOB-817 replacement draft. Reason ≥40 chars (server CHECK-enforced). */
+/** POST …/:id/replace — replacement preparation is currently fail-closed; reason is bounded for audit safety. */
 export const ReplaceClaimBody = Type.Object(
-  { reason: Type.String({ minLength: 40 }) },
+  {
+    reason: Type.String({ minLength: 40, maxLength: 500 }),
+    previewDigest: Type.String({ pattern: "^[0-9a-f]{64}$" }),
+  },
   { additionalProperties: false },
 );
 
-/** POST …/:id/void — builds the TOB-818 void draft. Reason ≥40 chars (server CHECK-enforced). */
+const ReplacementPreviewLine = Type.Object({
+  lineNumber: Type.Integer({ minimum: 1 }),
+  serviceDate: isoDate(),
+  revenueCode: Type.String({ minLength: 1, maxLength: 4 }),
+  qCode: Type.String({ minLength: 1, maxLength: 8 }),
+  levelOfCare: Type.String({ minLength: 1, maxLength: 16 }),
+  units: Type.Integer({ minimum: 1 }),
+  rateAtAssemblyCents: cents(),
+  chargesCents: cents(),
+  rbDayId: Type.Union([uuid(), Type.Null()]),
+});
+
+/** Read-only authoritative replacement reconstruction; never means payer adjustment qualification. */
+export const ReplacementPreviewResponse = Type.Object({
+  status: lit(["reviewable", "blocked"] as const),
+  originalClaimId: uuid(),
+  originalVersion: Type.Integer({ minimum: 1 }),
+  originalState: Type.String(),
+  replacementTob: Type.Union([Type.String(), Type.Null()]),
+  previewDigest: Type.Union([Type.String({ pattern: "^[0-9a-f]{64}$" }), Type.Null()]),
+  externalQualification: lit(["not_qualified"] as const),
+  originalLines: Type.Array(ReplacementPreviewLine, { maxItems: 5000 }),
+  proposedLines: Type.Array(ReplacementPreviewLine, { maxItems: 5000 }),
+  originalChargesCents: nullableInt(),
+  originalPaidAmountCents: nullableInt(),
+  proposedChargesCents: nullableInt(),
+  retainedDays: Type.Array(isoDate(), { maxItems: 5000 }),
+  removedDays: Type.Array(isoDate(), { maxItems: 5000 }),
+  addedDays: Type.Array(isoDate(), { maxItems: 5000 }),
+  unresolvedDates: Type.Array(isoDate(), { maxItems: 5000 }),
+  changedLines: Type.Array(
+    Type.Object({
+      rbDayId: uuid(),
+      fields: Type.Array(Type.String(), { maxItems: 16 }),
+    }),
+    { maxItems: 5000 },
+  ),
+  blockers: Type.Array(Type.Object({ code: Type.String(), message: Type.String() }), {
+    maxItems: 30,
+  }),
+  persistedSuccessor: Type.Union([Type.Object({ id: uuid(), state: Type.String() }), Type.Null()]),
+});
+
+/** POST …/:id/void — prepares a local TOB-818 draft. Reason is bounded for audit safety. */
 export const VoidClaimBody = Type.Object(
-  { reason: Type.String({ minLength: 40 }) },
+  { reason: Type.String({ minLength: 40, maxLength: 500 }) },
+  { additionalProperties: false },
+);
+
+/** POST …/:id/abandon — the reason is required by the service when an R&B reservation is released. */
+export const AbandonClaimBody = Type.Object(
+  { reason: Type.Optional(Type.String({ maxLength: 500 })) },
   { additionalProperties: false },
 );
 
@@ -827,6 +903,13 @@ export const ClaimDto = Type.Object({
   programResolutionSnapshot: Type.Union([Type.Unknown(), Type.Null()]),
   medicareClaimId: Type.Union([uuid(), Type.Null()]),
   rbArrangementId: Type.Union([uuid(), Type.Null()]),
+  replacesClaimId: Type.Optional(Type.Union([uuid(), Type.Null()])),
+  replacedByClaimId: Type.Optional(Type.Union([uuid(), Type.Null()])),
+  adjustmentSuccessor: Type.Optional(
+    Type.Union([Type.Object({ id: uuid(), tob: lit(TOB), state: lit(CLAIM_STATE) }), Type.Null()]),
+  ),
+  adjustmentLineageConflict: Type.Optional(Type.Boolean()),
+  financialReconciliationRequired: Type.Optional(Type.Boolean()),
   medicaidClaimControlNumber: Type.String(),
   state: lit(CLAIM_STATE),
   version: Type.Integer(),
@@ -837,6 +920,18 @@ export const ClaimDto = Type.Object({
   createdAt: isoInstant(),
   updatedAt: isoInstant(),
 });
+
+export const RbDayReleaseSummaryDto = Type.Object({
+  releasedDayCount: Type.Integer({ minimum: 1 }),
+  billableDayCount: Type.Integer({ minimum: 0 }),
+  excludedDayCount: Type.Integer({ minimum: 0 }),
+  voidedDayCount: Type.Integer({ minimum: 0 }),
+});
+
+export const AbandonClaimDto = Type.Composite([
+  ClaimDto,
+  Type.Object({ roomAndBoardRelease: Type.Optional(RbDayReleaseSummaryDto) }),
+]);
 
 /** The §F09 cursor page envelope every M24 cursor-paginated read returns. */
 export const ClaimListResponse = Type.Object({

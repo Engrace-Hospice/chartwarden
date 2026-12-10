@@ -186,7 +186,9 @@ export const M25_OUTBOX_EVENTS: ModuleEventContribution = [
       serviceTo: Type.Union([str, Type.Null()]),
       postedAt: isoInstant,
     }),
-    declaredConsumers: ["m23", "m26"],
+    // M24 records the recoupment as unresolved financial reconciliation evidence. It does not release
+    // R&B ownership or mark an adjustment complete; M23 and M26 retain their existing consumers.
+    declaredConsumers: ["m23", "m24", "m26"],
     isOutboxOnly: true,
   },
   // ── denial worklist (§2.4) ──────────────────────────────────────────────────────────────────────────

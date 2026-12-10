@@ -41,6 +41,8 @@ const arrangement = (
   contractTerminatedAt: null,
   state: "ACTIVE",
   nfPerDiemRoutineCents: 21000,
+  nfPerDiemGipCents: 31000,
+  nfPerDiemRespCents: 12000,
   ...overrides,
 });
 
@@ -170,6 +172,7 @@ describe("M24 Room & Board claim assembly integrity", () => {
       serviceFrom: "2026-02-01",
       serviceTo: "2026-02-28",
       admission: {
+        admissionAt: new Date("2026-01-01T00:00:00.000Z"),
         status: "active" as const,
         stayEndFacts: {
           dischargeDate: null,
@@ -283,6 +286,7 @@ describe("M24 Room & Board claim assembly integrity", () => {
 
   it("refuses R&B on or after a non-death admission end date", () => {
     const admission = {
+      admissionAt: new Date("2026-01-01T00:00:00.000Z"),
       status: "discharged" as const,
       stayEndFacts: {
         dischargeDate: "2026-02-15",
@@ -306,6 +310,7 @@ describe("M24 Room & Board claim assembly integrity", () => {
 
   it("retains the death date and refuses later R&B days", () => {
     const admission = {
+      admissionAt: new Date("2026-01-01T00:00:00.000Z"),
       status: "bereavement" as const,
       stayEndFacts: {
         dischargeDate: "2026-02-15",
@@ -330,6 +335,7 @@ describe("M24 Room & Board claim assembly integrity", () => {
     ["revocation", { dischargeDate: null, revocationDate: "2026-02-15" }],
   ] as const)("refuses R&B on the effective %s date", (_kind, overrides) => {
     const admission = {
+      admissionAt: new Date("2026-01-01T00:00:00.000Z"),
       status: "closed" as const,
       stayEndFacts: {
         dischargeReason: null,
@@ -354,6 +360,7 @@ describe("M24 Room & Board claim assembly integrity", () => {
 
   it("blocks R&B on or after a for-cause discharge date while cosign is pending", () => {
     const admission = {
+      admissionAt: new Date("2026-01-01T00:00:00.000Z"),
       status: "active" as const,
       stayEndFacts: {
         dischargeDate: null,
@@ -378,6 +385,7 @@ describe("M24 Room & Board claim assembly integrity", () => {
   it("refuses terminal admissions whose effective end cannot be verified", () => {
     expect(
       rbDayAdmissionEndIssue(rbDay(), {
+        admissionAt: new Date("2026-01-01T00:00:00.000Z"),
         status: "closed",
         stayEndFacts: {
           dischargeDate: null,

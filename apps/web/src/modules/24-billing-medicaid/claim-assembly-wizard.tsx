@@ -161,6 +161,22 @@ interface AssemblyPreview {
     effectiveFrom: string;
     effectiveTo: string | null;
     billableDayCount: number;
+    rbDayCompleteness: {
+      status: "complete" | "incomplete" | "blocked" | "unresolved";
+      expectedEligibleDayCount: number;
+      availableEligibleDayCount: number;
+      missingExpectedDayCount: number;
+      excludedDayCount: number;
+      nonBillableDayCount: number;
+      assignedDayCount: number;
+      unresolvedDayCount: number;
+      missingExpectedDays: string[];
+      excludedDays: { serviceDate: string; reasonCode: string }[];
+      nonBillableDays: { serviceDate: string; reasonCode: string }[];
+      assignedDays: string[];
+      unresolvedDays: { serviceDate: string; reasonCode: string }[];
+      detailsTruncated: boolean;
+    };
     status: "candidate" | "blocked" | "unresolved";
     reasonCode: string | null;
   }[];
@@ -288,6 +304,29 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const hasStrings = (value: unknown, keys: readonly string[]): boolean =>
   isRecord(value) && keys.every((key) => typeof value[key] === "string");
+const isRbDayCompleteness = (value: unknown): boolean =>
+  isRecord(value) &&
+  [
+    "expectedEligibleDayCount",
+    "availableEligibleDayCount",
+    "missingExpectedDayCount",
+    "excludedDayCount",
+    "nonBillableDayCount",
+    "assignedDayCount",
+    "unresolvedDayCount",
+  ].every((key) => typeof value[key] === "number") &&
+  ["complete", "incomplete", "blocked", "unresolved"].includes(String(value.status)) &&
+  Array.isArray(value.missingExpectedDays) &&
+  value.missingExpectedDays.every((date) => typeof date === "string") &&
+  Array.isArray(value.assignedDays) &&
+  value.assignedDays.every((date) => typeof date === "string") &&
+  Array.isArray(value.unresolvedDays) &&
+  value.unresolvedDays.every((item) => hasStrings(item, ["serviceDate", "reasonCode"])) &&
+  Array.isArray(value.excludedDays) &&
+  value.excludedDays.every((item) => hasStrings(item, ["serviceDate", "reasonCode"])) &&
+  Array.isArray(value.nonBillableDays) &&
+  value.nonBillableDays.every((item) => hasStrings(item, ["serviceDate", "reasonCode"])) &&
+  typeof value.detailsTruncated === "boolean";
 
 /**
  * Runtime check of the preview before the wizard reads it. The response is untyped at the boundary, so a new web bundle
@@ -305,6 +344,9 @@ function isAssemblyPreview(value: unknown): value is AssemblyPreview {
     hasStrings(value.recordedEligibility, ["status"]) &&
     Array.isArray(value.claimKinds) &&
     Array.isArray(value.rbArrangements) &&
+    value.rbArrangements.every(
+      (arrangement) => isRecord(arrangement) && isRbDayCompleteness(arrangement.rbDayCompleteness),
+    ) &&
     typeof value.arrangementListStatus === "string" &&
     hasStrings(value.medicareEvidence, ["match"]) &&
     typeof value.stateBillingPolicy === "string" &&
@@ -977,6 +1019,44 @@ export function MedicaidAssemblyWizard(): JSX.Element {
                       })}
                     </output>
                   ) : null}
+                  {preview?.rbArrangements.map((arrangement) => {
+                    const completeness = arrangement.rbDayCompleteness;
+                    return (
+                      <output
+                        key={arrangement.id}
+                        aria-live="polite"
+                        style={{ ...mutedStyle, display: "block", marginTop: "0.5rem" }}
+                      >
+                        <strong>{arrangement.facilityName} day completeness:</strong>{" "}
+                        {completeness.status === "unresolved"
+                          ? "The expected day set could not be verified."
+                          : `${completeness.availableEligibleDayCount} of ${completeness.expectedEligibleDayCount} expected eligible days are available.`}
+                        {completeness.nonBillableDayCount > 0
+                          ? ` ${completeness.nonBillableDayCount} dates are legitimately non-billable.`
+                          : ""}
+                        {completeness.excludedDayCount > 0
+                          ? ` ${completeness.excludedDayCount} dates have an authorized exclusion.`
+                          : ""}
+                        {completeness.missingExpectedDayCount > 0
+                          ? ` Missing materialization: ${completeness.missingExpectedDays.join(", ")}${completeness.detailsTruncated ? ", and more" : ""}. Review `
+                          : ""}
+                        {completeness.missingExpectedDayCount > 0 ? (
+                          <>
+                            <a href="/medicaid/billing/rb-arrangements">
+                              Billing → R&amp;B Arrangements
+                            </a>
+                            ; assembly does not create missing day records.
+                          </>
+                        ) : null}
+                        {completeness.assignedDayCount > 0
+                          ? ` ${completeness.assignedDayCount} dates are already assigned to a claim.`
+                          : ""}
+                        {completeness.unresolvedDayCount > 0
+                          ? ` ${completeness.unresolvedDayCount} dates have unresolved evidence; review the day grid and admission level-of-care history.`
+                          : ""}
+                      </output>
+                    );
+                  })}
                   {previewLoadState === "loaded" &&
                   preview?.arrangementListStatus === "unavailable" ? (
                     <output aria-live="polite" style={{ ...mutedStyle, display: "block" }}>
