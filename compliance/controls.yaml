@@ -3049,9 +3049,11 @@ controls:
       # verifies and detaches it (the booted worker's wiring, its pool and boot warning, is not exercised by a test; the URL it builds is
       # unit-tested), and that applying 1582 over an older grant (twice) and a provisioner re-run take the old access back.
       # The archive password reaches the provision step and the worker only: it lives in the optional .audit-archive.env, not in
-      # .env.production (loaded into seven services), and arch:compose-policy fails if any other service, in compose.yml or an overlay,
-      # names it or loads that file, if a consumer loads it as required, or if the .env.production example carries it. preflight.sh warns
-      # (never fails) when a live .env.production still holds it, which no offline check can see.
+      # .env.production (read whole only by the one-shot services; api, worker and hl7-listener take a named allow-list), and
+      # arch:compose-policy fails if any other service, in compose.yml or an overlay, names it or loads that file, if a consumer loads it as
+      # required, or if the .env.production example carries it. preflight.sh refuses (exit 67) a live .env.production that holds it as the
+      # only copy while AUDIT_ARCHIVE_BUCKET is set, and warns (never fails) when it is there with the bucket unset; no offline check can
+      # see the live file.
       - script: test:m1:audit-archive-duty:live
       - ci: "M1 audit.archive duty role"
       - script: arch:compose-policy
@@ -3077,10 +3079,14 @@ controls:
       - file: apps/backend/src/bootstrap/jobs/audit-archive.ts
       # The deploy preflight reads CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD from .audit-archive.env first (the file compose loads into provision and
       # worker; a line for it there decides, even an empty one, as the later env_file does) and from .env.production only as the legacy
-      # location (still accepted, with a warning), and refuses (exit 67, nothing changed) AUDIT_ARCHIVE_BUCKET set with it missing,
+      # location, accepted with a warning while AUDIT_ARCHIVE_BUCKET is unset. With the bucket set the password must be in .audit-archive.env
+      # (mode 0600): a password only in .env.production or the environment is refused, because the worker no longer loads that file. The
+      # preflight also refuses (exit 67, nothing changed) AUDIT_ARCHIVE_BUCKET set with it missing,
       # shorter than 16 characters, not URL-safe or the REPLACE_ placeholder in the file that supplies it (the provisioner's own rule), a
       # present password that is unusable even with the bucket unset, and an .audit-archive.env the deploy user cannot read. Proved offline
-      # against the script with a stubbed docker; it never prints the value. It does not check the file's mode (0600 is a documented
+      # against the script with a stubbed docker (the refusal of a bucket-set deploy whose password is only in .env.production is the
+      # preflight-states test "refuses the bucket set with the password only in .env.production, naming the variable and the file to move it
+      # to"); it never prints the value. It does not check the file's mode (0600 is a documented
       # install step, #1235 ships no check for it).
       - file: deploy/production/preflight.sh
       - file: scripts/__tests__/preflight-states.test.ts
@@ -3149,7 +3155,7 @@ controls:
         listing is recorded but has no rule;
         the archive login also holds EXECUTE on audit_writer_insert_platform_event, which writes any org-less audit row (no wider than
         the platform login or the tenant pool already hold); a deploy with the archive on and no usable archive password is refused by
-        the preflight, but that check reads the shape of the value in the file that supplies it, .audit-archive.env or the legacy .env.production (length and character set, the provisioner's rule: not strength or reuse; it does not prove the login exists or that the
+        the preflight, but that check reads the shape of the value in the file that supplies it, which must be .audit-archive.env when the archive is on (length and character set, the provisioner's rule: not strength or reuse; it does not prove the login exists or that the
         password matches the database, and it does not see a worker started outside the deploy path, where the boot warning and the failed
         run on the 2nd of the month are the signals); and the job's detach step is opt-in
         (AUDIT_ARCHIVE_DETACH). Migrations 1566 and 1582 are contract migrations that deploy.sh holds for an operator
