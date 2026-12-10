@@ -47,6 +47,8 @@ Final cumulative checks: `NODE_OPTIONS=--max-old-space-size=8192 bun run typeche
 
 The final focused combined command `CHARTWARDEN_TEST_DATABASE_URL=<disposable private PostgreSQL URL> bunx vitest run apps/backend/__tests__/m24-claim-line-assembly.live.test.ts apps/backend/__tests__/m24-replacement-reconstruction.test.ts apps/web/src/modules/24-billing-medicaid/claim-editor-replacement.dom.test.tsx apps/backend/__tests__/m24-payer-readiness-write-service.test.ts --reporter=dot` passed 69 tests and skipped 3 existing payer-qualified pricing cases. The disposable PostgreSQL container used the NOBYPASSRLS `chartwarden_app` role. No full `bun run test` rerun was made.
 
+The focused M25-to-M24 remittance consumer regression `CHARTWARDEN_TEST_DATABASE_URL=<disposable private PostgreSQL URL> bun run test:m24:remittance-feedback:live` passed 48/48 against a separate fresh disposable PostgreSQL container, including idempotent recoupment evidence and unchanged M24 claim state.
+
 No schema migration or environment variable was added. No vendor endpoint, production database, `bilch1t`, `bilch2r1`, or external credential was used.
 
 ## Remaining qualification and cumulative gates
