@@ -55,16 +55,26 @@ The stock `combined` access-log format records the full request URI, so patient 
 (`?q=Smith`), cursors and S3 presigned signatures (`X-Amz-Signature`, `X-Amz-Credential`) would land in
 `/var/log/nginx`. The repo's vhosts therefore name `chartwarden_phi_safe` (defined in
 `nginx/chartwarden-log-format.conf`, installed to `/etc/nginx/conf.d/` by `bootstrap-vps.sh`), which logs
-`$uri` (path only, no query string) and omits the Referer. The storage vhost has `access_log off`.
+the normalised path (no query string), omits the Referer, and logs `:token` in place of the one dynamic
+segment of the invitation and password-set link routes (`/invite/`, `/tenant-invite/`,
+`/api/v1/invitations/`, `/api/v1/public/tenant-invitations/`, `/api/v1/public/signup-intents/`,
+`/reset-password/`, `/api/auth/reset-password/`). The storage vhost has `access_log off`. The `web`
+container installs the same file (`Dockerfile.web`) and logs to stdout with it, so `docker logs` for
+`web` has the same shape; there a single-page-app route is logged as `/index.html` (the path after
+`try_files`), which carries no link value. Changing the file on a host needs a re-install and a reload
+(the container needs a rebuilt image):
+`sudo install -m 0644 deploy/production/nginx/chartwarden-log-format.conf /etc/nginx/conf.d/ && sudo nginx -t && sudo systemctl reload nginx`.
 
 Host requirements — the repo cannot enforce these, so check them once per host:
 
 - `/etc/nginx/nginx.conf` must include `conf.d/*.conf` **before** `sites-enabled/*` (the Debian/Ubuntu
   default), and must not set a server-wide `access_log` with the `combined`/`main` format.
-- `error_log` can still echo the request line on upstream errors (`request: "GET /x?q=..."`). Keep it at
-  `warn` or above and treat it as PHI-bearing: same retention and access controls as the application logs.
+- `error_log` is a separate sink with a fixed format. On an upstream failure it echoes the request line, the
+  upstream URL and the Referer (`request: "GET /x?q=..."`), whatever its level, so treat it as PHI-bearing:
+  same retention and access controls as the application logs.
 - Verify: `nginx -T | grep -n chartwarden_phi_safe`, then `curl -s "https://<host>/api/health?q=Smith" >/dev/null`
-  and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`.
+  and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`;
+  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000`) with no query string.
 
 ### TLS policy (CW-TX-01)
 

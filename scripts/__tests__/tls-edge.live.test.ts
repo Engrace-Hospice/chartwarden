@@ -251,10 +251,15 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
       [80, 443],
       80,
     );
-    // The SPA's own nginx exactly as Dockerfile.web wires it (conf.d/default.conf + snippets/security-headers.conf).
+    // The SPA's own nginx exactly as Dockerfile.web wires it (the shared log format as
+    // conf.d/00-chartwarden-log-format.conf, conf.d/default.conf, snippets/security-headers.conf).
     await startNginx(
       "web",
       [
+        {
+          host: join(DEPLOY, "nginx/chartwarden-log-format.conf"),
+          container: "/etc/nginx/conf.d/00-chartwarden-log-format.conf",
+        },
         { host: join(DEPLOY, "web-nginx.conf"), container: "/etc/nginx/conf.d/default.conf" },
         {
           host: join(DEPLOY, "web-security-headers.conf"),
