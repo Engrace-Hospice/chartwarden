@@ -103,6 +103,9 @@ export const GATES = [
   // CW-VM-01 - offline half of the SAST ratchet: pins, a reason on every baselined finding, and a sast.yml that is cheap and
   // unreachable from release/deploy. The scan itself (`sast:scan`, docker + network) runs in sast.yml, not here.
   "arch:sast",
+  // ADR-0117 - symmetric encryption goes through the shared seal/open module; no new hand-rolled cipher, and the baseline of
+  // existing ones only shrinks.
+  "arch:cipher-primitive",
   "docs:ui",
   "openapi:check",
   "arch:openapi-provenance",

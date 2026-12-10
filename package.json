@@ -557,6 +557,7 @@
     "arch:design-tokens": "bun run scripts/check-design-tokens.ts",
     "arch:abac-predicates": "bun run scripts/check-abac-predicates.ts",
     "arch:abac-composed": "bun run scripts/check-abac-composed.ts",
+    "arch:cipher-primitive": "bun run scripts/check-cipher-primitive.ts",
     "arch:live-suites": "bun run scripts/check-live-suite-coverage.ts",
     "arch:release-gate": "bun run scripts/check-release-gate.ts",
     "arch:queue-names": "bun run scripts/check-queue-names.ts",
