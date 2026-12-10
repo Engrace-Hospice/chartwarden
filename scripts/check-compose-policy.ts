@@ -686,6 +686,10 @@ export const APP_ENV_NOT_DELIVERED: Readonly<Record<string, string>> = {
   CW_ACTOR_SIGNING_KEY_FILE:
     "a file secret path, part of api's reviewed Rust bridge edit, not an env-file value",
   STEDI_TEST_API_KEY: "contract-test runner only (scripts/run-stedi-contract-test.ts)",
+  M36_BODY_BACKFILL_ESCROW_DRILL_CONFIRMED:
+    "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
+  M24_CREDENTIAL_BACKFILL_ESCROW_DRILL_CONFIRMED:
+    "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
 };
 const APP_ENV_NOT_DELIVERED_PREFIXES: readonly (readonly [string, string])[] = [
   ["RUST_", "the Rust bridge settings are literals in api's environment: only (checkRustEnvScope)"],
