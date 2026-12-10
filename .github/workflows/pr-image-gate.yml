@@ -63,6 +63,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.10"
       - name: pytest (locked test extra)
         working-directory: services/docling-worker
         run: uv run --locked --extra test pytest -q

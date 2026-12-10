@@ -1027,10 +1027,16 @@ release process, so the process must not stamp findings it would otherwise fail 
 returned**, so Compose cannot re-resolve the tag to something else in between. Install it once:
 
 ```sh
-curl -sSfLo /usr/local/bin/cosign   https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-chmod +x /usr/local/bin/cosign
+tmp=$(mktemp)
+curl -sSfLo "$tmp" https://github.com/sigstore/cosign/releases/download/v2.5.2/cosign-linux-amd64
+echo "bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734  $tmp" | sha256sum -c - && install -m 0755 "$tmp" /usr/local/bin/cosign
+rm -f "$tmp"
 cosign version
 ```
+
+The file is installed only if the checksum matches. v2.5.2 is the cosign that `sigstore/cosign-installer@v3` installs
+for the release workflows at the time of writing; the checksum is the one in that release's `cosign_checksums.txt`.
+Change the version and the checksum together, on purpose.
 
 If `cosign` is missing, or a signature does not verify, **the deploy refuses and restores the previous
 release**. To deploy without verification, set `CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED=1` explicitly — it
