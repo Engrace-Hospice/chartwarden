@@ -406,6 +406,7 @@ import {
   ACK_PICKER_RATE_LIMIT_KEY_PREFIX,
   buildAckRateLimit,
 } from "./bootstrap/plugins/ack-rate-limit";
+import { limitVerificationSends } from "./bootstrap/plugins/endpoint-verification-rate-limit";
 import { buildGlobalSearchRateLimit } from "./bootstrap/plugins/global-search-rate-limit";
 import {
   ACK_BROADCAST_ROUTE_RATE_LIMIT,
@@ -4264,7 +4265,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // M24 (WX-PR-011) — the Oregon launch-gateway, gated the same way as M23's (unset in dev/test/CI so
   // nothing calls out by accident). The adapter registry always constructs (WA/ID/CA/NV deny-stubs register
   // regardless); only Oregon's wire I/O gets a real gateway when one resolves.
-  // GAP-146 — in production an unset M24_LAUNCH_GATEWAY_ENABLED means enabled (opt-out, like M23's switch).
+  // GAP-146 — M24 is opt-in in every environment: only the literal `true` in M24_LAUNCH_GATEWAY_ENABLED binds the gateway
+  // (unlike M23's opt-out switch); `withM24LaunchGatewayDefault` leaves the environment as given.
   const m24LaunchConfig = m24LaunchGatewayConfigFromEnv(
     withM24LaunchGatewayDefault(process.env) as NodeJS.ProcessEnv,
   );
@@ -7395,8 +7397,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 : {}),
               warn: (event, context) => app.log.warn(context, event),
             },
-            // GAP-063 — delivers the sms/email endpoint OTP; unbound => registration answers 503.
-            sendEndpointVerificationCode: outOfBandBinding.sendEndpointVerificationCode,
+            // GAP-063 — delivers the sms/email endpoint OTP; with no binding, registration answers 503. Every send passes the per-target,
+            // per-user and per-organisation limits first.
+            sendEndpointVerificationCode: limitVerificationSends(
+              outOfBandBinding.sendEndpointVerificationCode,
+              rateLimitStore ?? createInMemoryRateLimitStore(),
+              {
+                onStoreError: (err) =>
+                  app.log.warn({ err }, "endpoint verification rate-limit store unavailable"),
+              },
+            ),
             outbox: m36OutboxPublisher,
             // WP 6.3 (ADR-0094) - voice notes are attachments; audio is refused at authorize unless the tenant flag `messaging.voice_notes` is on.
             attachments: {

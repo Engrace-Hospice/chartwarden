@@ -1,6 +1,6 @@
 // GAP-062 / GAP-063 — the env-gated binding of the out-of-band vendor transports and the endpoint-verification
 // sender. Driven with a fake fetch; the real adapters' wire behaviour is covered in packages/messaging.
-import { createECDH, generateKeyPairSync } from "node:crypto";
+import { createECDH, generateKeyPairSync, randomBytes } from "node:crypto";
 import {
   TRANSPORT_NOT_CONFIGURED,
   encodeNativeDestination,
@@ -107,6 +107,25 @@ describe("bindOutOfBandTransports", () => {
       destination: "rn@example.test",
     });
     expect(email.vendorMessageId).toBe("pm-1");
+  });
+
+  it("sends web push through the destination check when no fetch is injected: a loopback endpoint is refused, terminally, with no socket opened", async () => {
+    const logs: string[] = [];
+    const b = bindOutOfBandTransports({ env: FULL_ENV, log: (l) => logs.push(l) });
+    const browserKey = createECDH("prime256v1");
+    browserKey.generateKeys();
+    const destination = JSON.stringify({
+      endpoint: "https://127.0.0.1:9/push",
+      keys: {
+        p256dh: browserKey.getPublicKey().toString("base64url"),
+        auth: randomBytes(16).toString("base64url"),
+      },
+    });
+
+    await expect(
+      b.transports.push.send({ notification: NOTIFICATION, destination }),
+    ).rejects.toMatchObject({ reason: "webpush_destination_refused", retryable: false });
+    expect(logs.join("\n")).toContain("web push destination refused");
   });
 
   it("binds channels independently: Twilio missing its public callback base never half-binds sms/voice", async () => {

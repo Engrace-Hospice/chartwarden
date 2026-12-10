@@ -285,7 +285,13 @@ export function mountMessagingRoutes(
   app: FastifyInstance,
   db: DbClient,
   opts: {
-    sendEndpointVerificationCode?: EndpointVerificationSender;
+    /** The caller it is sent for rides along: the composition root scopes the send limits to it. */
+    sendEndpointVerificationCode?: (
+      input: Parameters<EndpointVerificationSender>[0] & {
+        readonly organizationId: string;
+        readonly userId: string;
+      },
+    ) => Promise<void>;
     outbox?: MessagingOutboxPort;
     /** WP 1.5: object storage + malware scanner. No scanner => attachments stay pending (nothing is delivered). */
     attachments?: {
