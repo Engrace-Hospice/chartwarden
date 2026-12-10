@@ -63,6 +63,22 @@ at the edge, with the classical groups kept as fallback. Data at rest is AES-256
    The webhook cipher holds short-lived payloads and changes format for new writes only. The v1 message-body
    format is retired by the key-ring move in decision 4 rather than adopted.
 
+**Amendment 2026-12-10 — Medicaid trading-partner credentials move (decisions 4 and 5).** The two secrets of
+`state_medicaid_trading_partner_credential` (`client_secret_cipher`, `sftp_key_cipher`) are sealed with the shared primitive under a
+per-column key (HKDF-SHA256 from the tenant's key-ring DEK), bound to the organization, the row id, the column and the DEK version,
+and stored as `<DEK version>:<base64 envelope>`. Decision 4 said "a new version byte"; the primitive's 0x80 layout has no key id and
+changing it would fork the primitive, so the DEK version sits beside the envelope (and is also bound in the authenticated context),
+the same shape as the two-factor secrets (ADR-0034 amendment) and for the same reasons: an operator can count cells per DEK version
+without decrypting, a version the ring can no longer supply is refused by name, and the primitive's non-committing property is not
+exercised because the one key a value names is the one tried. The row id is the primary key the application generates before it
+seals, so a row being created is bound to the id it is inserted with. `M24_CREDENTIAL_SEAL_SCHEME` (`legacy`, the default, or `ring`)
+chooses what new writes use and every read understands both formats, so the release that reads the ring format ships before any
+value is written in it. With `ring`, a credential save that leaves a secret alone moves it onto the active DEK (a compare-and-set
+in the same UPDATE, never failing the save); `scripts/m24-credential-backfill.ts` moves the rows nobody edits, per tenant,
+resumably, behind the escrow-drill confirmation. The legacy format and its key stay in service (`credential-crypto.ts` remains in
+the cipher-primitive baseline) until no legacy row exists; the M23 secrets under the same key are not part of this move.
+Operations: OPS_RUNBOOK §8.3.3, "M24 credentials: operator steps".
+
 ## Out of scope
 
 - Re-encrypting data at rest for quantum reasons: it is AES-256-GCM already.

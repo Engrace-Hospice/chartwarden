@@ -389,6 +389,16 @@ const REQUIREMENTS: readonly Requirement[] = [
     rule: (v) => twoFactorSealSchemeProblem(v),
   },
   {
+    // Optional: `legacy` (the default; the old trading-partner credential format) or `ring` (the tenant key ring). The boot assertion
+    // in 24-billing-medicaid/credential-cipher.ts adds what `ring` needs (M34_TENANT_KEK, DATABASE_PLATFORM_URL); a typo is named here.
+    key: "M24_CREDENTIAL_SEAL_SCHEME",
+    when: (env) => Boolean(env.M24_CREDENTIAL_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
     // TASK-008/SEC-001 — the §7.4 witness-attestation HMAC secret (M13 emar-route-service-db.ts). Raw
     // HMAC key material (not base64), so the length rule mirrors BETTER_AUTH_SECRET, not the base64 KEKs.
     key: "M13_WITNESS_SIGNING_KEY",

@@ -1416,6 +1416,7 @@ import {
   M24_OUTBOX_EVENTS,
   M24_PLATFORM_JOB_ID,
   M24_SUBMISSION_REQUEST_EVENTS,
+  assertM24CredentialBootEnv,
   buildCredentialCipherPort,
   buildDrizzleActivePeStatesLister,
   buildDrizzleCredentialResolver,
@@ -1437,6 +1438,7 @@ import {
   buildStateChannelHealthProbe,
   createChcPricingPreparationService,
   createDrizzleMedicaidRedactStore,
+  lazyCredentialKeys,
   mountM24Routes,
   registerM24AbacPredicates,
   registerM24CronWorkers,
@@ -3260,6 +3262,8 @@ export function wireModuleSeams(
   // M2 / ADR-0034 §3 — a TWO_FACTOR_SEAL_SCHEME typo, a malformed or duplicated TWO_FACTOR_ENCRYPTION_KEY(_RETIRED) entry, or
   // a retired id colliding with the active one stops the boot (a dropped retired key would leave rows sealed under it unreadable).
   assertTwoFactorBootEnv(process.env);
+  // M24 / ADR-0117 — an M24_CREDENTIAL_SEAL_SCHEME typo, or ring without the platform KEK / pool / legacy key, stops the boot.
+  assertM24CredentialBootEnv(process.env);
   // ── TASK-001 ledger (production-readiness audit 2026-08-03, ARCH-003) ───────────────────────────
   // Every registrar above that STILL stands an in-memory store behind a published seam on a
   // db-present boot is recorded here, beside the wiring that chose it. A per-process Map wearing a
@@ -5779,9 +5783,21 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // ONE trimmed "is the key set" test for M24 and M23, so a whitespace-only value is "unset" for both.
   const billingCredentialKeyConfigured =
     (process.env.M24_CREDENTIAL_ENCRYPTION_KEY?.trim() ?? "") !== "";
+  // M24_CREDENTIAL_SEAL_SCHEME (legacy by default; `ring` writes under the tenant key ring, ADR-0117) chooses the format NEW
+  // writes use; reads understand both. The tenant ring is resolved per use, so building this before M34 registers is safe, and a
+  // ring-scheme write for a tenant without a usable ring fails closed (never falls back to legacy). `report` is metadata only
+  // (outcome, column, reason): a re-seal's progress, never the org, the row, a key or a value.
   const m24CredentialCipher = billingCredentialKeyConfigured
-    ? buildCredentialCipherPort()
+    ? buildCredentialCipherPort({
+        keys: lazyCredentialKeys(() => getTenantKeyProvider()),
+        report: (event) => console.info(JSON.stringify({ m24CredentialReseal: event })),
+      })
     : undefined;
+  // The scheme this process writes in, once at boot: a process whose M24_CREDENTIAL_SEAL_SCHEME was dropped (a compose allow-list)
+  // would write legacy cells for a tenant already on the ring, and nothing else would show the fleet is mixed.
+  if (m24CredentialCipher) {
+    console.info(JSON.stringify({ m24CredentialSealScheme: m24CredentialCipher.scheme }));
+  }
   // M23 — the MAC-portal client-secret cipher (`POST /billing/mac-credentials`). Same custody model and KEK as the M24
   // cipher above (domain-separated per module); built once at boot so a malformed key fails the boot, not the first
   // write. Unset => the write path answers 503 SEAM_UNBOUND (production requires the key via env.ts).

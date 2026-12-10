@@ -1088,7 +1088,7 @@ Maintained in `infra/secrets/inventory.yaml` (encrypted via SOPS):
 | `M34_TENANT_KEK` (platform KEK wrapping every tenant DEK) | Backend, workers | Annual — **rotatable**, see §8.3.3 | | |
 | `M34_TENANT_KEK_RETIRED` (prior KEKs, unwrap-only) | Backend, workers | Pruned only after re-wrap, §8.3.3 | | |
 | `TWO_FACTOR_ENCRYPTION_KEY` (TOTP secrets + backup codes; `TWO_FACTOR_ENCRYPTION_KEY_RETIRED` holds the prior keys, `TWO_FACTOR_SEAL_SCHEME` the write format) | Backend | Annual — **rotatable once `TWO_FACTOR_SEAL_SCHEME=ring` is live** (until then **not rotatable**), see §8.3.3 | | |
-| `M24_CREDENTIAL_ENCRYPTION_KEY` (Medicaid trading-partner secrets AND M23 MAC-portal client secrets) | Backend | **Not rotatable today**, §8.3.3. Required in production (boot refuses without it); unset elsewhere, `POST /api/v1/billing/mac-credentials` and M24 credential writes answer 503 `SEAM_UNBOUND` and store nothing | | |
+| `M24_CREDENTIAL_ENCRYPTION_KEY` (the legacy format of Medicaid trading-partner secrets, AND M23 MAC-portal client secrets; `M24_CREDENTIAL_SEAL_SCHEME` chooses the Medicaid write format) | Backend | **The key is not rotatable**, §8.3.3: it stays required while any legacy-format row or any M23 secret exists. The Medicaid trading-partner secrets themselves become **rotatable through the tenant key ring** once `M24_CREDENTIAL_SEAL_SCHEME=ring` is live and the backfill is complete (§8.3.3, "M24 credentials: operator steps"). Required in production (boot refuses without it); unset elsewhere, `POST /api/v1/billing/mac-credentials` and M24 credential writes answer 503 `SEAM_UNBOUND` and store nothing | | |
 | `CLEARINGHOUSE_VENDOR` + the vendor's own credential (clearinghouse binding, ADR-0053 D3) | Backend | Per vendor contract. Not a secret itself; unset = unbound (`CH_NOT_WIRED`). A vendor named with no adapter in the build, a missing credential, or no database refuses to boot. `stedi` reads `STEDI_API_KEY` and records every submission in `clearinghouse_submission_attempt` (submit side only today). A `stedi` claim goes on Stedi's JSON route (it carries no ISA13); the ISA13 of every other 837I is a number remembered per submission in `clearinghouse_interchange_number`, so a redelivered job re-sends the same one (ADR-0053 amendment 2026-10-26). The in-process authoritative 837I renderer and common M23 claim submit/retry workers do not require the legacy launch gateway. `direct_mac` does: it wraps the gateway and needs its X12 and MAC endpoints plus the database. The legacy gateway remains required for NOE/NOTR generation, direct-MAC health/upload and legacy raw-file 999/277CA work; Claim.MD/Stedi acknowledgment polling uses their native transport path. Platform Claim.MD sends are held unless response capture, identity resolution, and acknowledgment apply mode are ready, so boot/worker registration is not transmission readiness. Per organization this platform vendor serves ONLY organizations named in `CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS` that have no config of their own; see §8.6. Claim.MD claim routing is durable and tenant/account scoped in `claimmd_medicare_payer_route`; `claimmd_medicare_payer_enrollment` separately records 837I authorization evidence. `CLAIMMD_M23_PAYER_ROUTES` is transitional only and cannot authorize claim dispatch. Both verified enrollment and an explicitly evidenced exemption are required by the current conservative gate in test and production modes. `CLEARINGHOUSE_USAGE` remains optional for non-Claim.MD; Claim.MD usage follows `CLAIMMD_ACCOUNT_USAGE` or the tenant's persisted mode. While a vendor is set, 8xC/8xD transfer notices are not submitted (fail closed, #750), and a `direct_mac` upload that may have landed is `CH_IN_DOUBT`: it is never auto-retried; settle it through the clearinghouse attempt resolution routes | | |
 | `EPISODE_ALERT_API_KEY` + `EPISODE_ALERT_BASE_URL` (Episode Alert eligibility transport, #758) and `DDE_PROVIDER` (ADR-0103 D2) | Backend | Proposed 90 days or the vendor contract, whichever is shorter. Not read by `apps/` yet (wiring is #760); no credential issued until the BAA is signed. `DDE_PROVIDER` is not a secret and stays unset (`manual`) until an Episode Alert DDE adapter exists. See `docs/audits/clearinghouse-integration/EPISODE_ALERT_SECRETS_RUNBOOK_20261025.md` | | |
 | `MESSAGING_ENCRYPTION_KEY` (message bodies) | Backend, workers | **Not rotatable today**, §8.3.3 | | |
@@ -1214,7 +1214,8 @@ Which procedure, by what leaked (order secrets by what they open: data and other
 | Off-site backup keys (S3 access keys, pgBackRest passphrases, SSE-C key) | DR_BCP §4.8.5, "Leaked-key response" | Rotation is not retroactive: pgBackRest history stays readable to a holder of the leaked key and bucket access for about 7 months, and the object mirror has no expiry (read the bucket's live lock and lifecycle first) |
 | `M34_TENANT_KEK` | §8.3.3 | Rotatable: active key, retired list, re-wrap, prune last |
 | `TWO_FACTOR_ENCRYPTION_KEY` | §8.3.3 | Rotatable once `TWO_FACTOR_SEAL_SCHEME=ring` is live: stage the new key, swap, re-seal on sign-in, prune last. Rotation re-encrypts the same TOTP seeds and backup codes under the new key and does not change them, and an old key left in the retired list still opens rows. When a key is replaced for cause, rotate AND force re-enrolment of every user (the recovery transaction in §8.3.3) and prune the old key at once. Until the ring scheme is live there is no rotation: treat it as the two keys below |
-| `MESSAGING_ENCRYPTION_KEY`, `M24_CREDENTIAL_ENCRYPTION_KEY` | §8.3.3 | **No rotation exists**: step 3 cannot be done. Escalate to the breach assessment and the re-encryption project; record it as a blocking item |
+| `MESSAGING_ENCRYPTION_KEY`, `M24_CREDENTIAL_ENCRYPTION_KEY` | §8.3.3 | **No rotation of either key exists**: step 3 cannot be done. Escalate to the breach assessment and the re-encryption project; record it as a blocking item. For `M24_CREDENTIAL_ENCRYPTION_KEY`, the secrets that have moved onto the tenant key ring (next row) rotate with the tenant DEK; the M23 secrets have no ring path |
+| Medicaid trading-partner secrets on the tenant key ring (`M24_CREDENTIAL_SEAL_SCHEME=ring`) | §8.3.3 | Rotatable: rotate the tenant DEK (M34), let the lazy re-seal and the backfill move every secret onto it, drop the old DEK version last. A backup from before the move still opens under the old key (and a legacy-format backup under the master key). When `M24_CREDENTIAL_ENCRYPTION_KEY` is replaced for cause, finish the backfill so no live row depends on it, then have each tenant re-enter its secrets |
 | `BETTER_AUTH_SECRET` | §8.2.1 | Every session of every tenant is invalidated; a customer-visible decision for the IC |
 | Operator account or workstation | DR_BCP §10.4.2 | Containment before rotation; evidence in the same hour |
 | `SOPS_AGE_KEY` | §8.4 | Rotating it re-encrypts every SOPS file; treat everything it opened as exposed |
@@ -1435,6 +1436,96 @@ the recovery transaction above, and remove the old key from the retired list at 
   (`x-app-env`), beside `TWO_FACTOR_ENCRYPTION_KEY`; a variable that is not on that list never reaches the process, so a
   host without the retired list cannot read rows sealed under those keys.
 
+**Medicaid trading-partner secrets — rotatable through the tenant key ring once `M24_CREDENTIAL_SEAL_SCHEME=ring` is live
+(ADR-0117).** The two secrets of `state_medicaid_trading_partner_credential` (`client_secret_cipher`, `sftp_key_cipher`; the third
+column, `additional_config_cipher`, has no writer) are sealed under the tenant's M34 DEK instead of a key derived from
+`M24_CREDENTIAL_ENCRYPTION_KEY`, so they rotate with the tenant DEK (`tenant.dek_rotate`, above) and are shredded with the ring.
+A stored value is `<DEK version>:<base64 envelope>` (for example `v1:g…`): the version names the DEK that sealed it, and the
+envelope binds the organization, the row id, the column and that version, so a value copied to another row, column or tenant
+does not open. A legacy value is plain base64 with no `:`. Reads understand both formats whatever the flag says.
+
+| Variable | Holds |
+|---|---|
+| `M24_CREDENTIAL_ENCRYPTION_KEY` | unchanged and still required: legacy rows open with it, the backfill reads them with it, and M23 uses it |
+| `M24_CREDENTIAL_SEAL_SCHEME` | `legacy` (the default: new values in the old format) or `ring` (new values in the ring envelope, and a save that leaves a secret alone moves it onto the ring). A typo stops the boot; `ring` also needs `M34_TENANT_KEK`, `DATABASE_PLATFORM_URL` and the legacy key, or the boot refuses |
+| `M24_CREDENTIAL_BACKFILL_ESCROW_DRILL_CONFIRMED` | `true`, set in the operator's shell only, never in `.env.production`: records that the `M34_TENANT_KEK` escrow restore drill has passed. A real backfill refuses without it unless the shell's `NODE_ENV` is `development` or `test` (it fails closed: an operator's shell usually has no `NODE_ENV`, so do not rely on it being `production`). It is a self-attestation, not proof that the drill happened |
+
+**M24 credentials: operator steps.** Counts, never values: the command and the query below print numbers per column, format and
+DEK version, and the audit rows carry ids and counts only.
+
+1. *Before the deploy.* Confirm the M34 ring exists for every tenant that holds a credential (the dry run in step 4 fails for a
+   tenant without one, before it touches a row), that the `M34_TENANT_KEK` escrow restore drill has passed and is on record, and
+   that `M24_CREDENTIAL_ENCRYPTION_KEY` is in the secret store. `M24_CREDENTIAL_SEAL_SCHEME` is on the compose environment
+   allow-list (`x-app-env`); a variable that is not on that list never reaches the process. Take the baseline count (below): every cell is `legacy`.
+2. *The deploy (flag unset, so `legacy`).* This release reads both formats and writes the old one: nothing stored changes. Every
+   API and worker host must run it before step 3. Save a credential for a test tenant and open it (a submission, or the
+   state-channel health probe).
+3. *The flag.* Set `M24_CREDENTIAL_SEAL_SCHEME=ring` and redeploy the API and the workers. Save a credential with a secret for a
+   test tenant (the count shows one `ring` cell under `v1`) and save another that leaves its secrets alone (its `legacy` cells
+   move to `ring`; the log shows `{"m24CredentialReseal":{"outcome":"resealed","column":…}}`, no org, row or value; it is written
+   before the save commits, so it is a hint and the count is the proof). A tenant with no usable ring gets a 503
+   `CREDENTIAL_KEY_UNAVAILABLE` on a secret save, never a legacy value. Check that EVERY API and worker process booted with
+   the flag: each logs `{"m24CredentialSealScheme":"ring"}` once at start-up. A process that logs `legacy` (the variable was
+   dropped by an allow-list) keeps writing legacy cells for tenants already on the ring, and those cells reappear in the count.
+4. *The backfill, one tenant at a time* (rows nobody edits). In a shell with the app environment and
+   `M24_CREDENTIAL_SEAL_SCHEME=ring`: `bun run m24:credential-backfill -- --org <uuid> --check` (counts only), then `--dry-run`
+   (opens, seals and reads back every stale value, writes nothing, `wouldMigrate`), then the real run with
+   `M24_CREDENTIAL_BACKFILL_ESCROW_DRILL_CONFIRMED=true` (knobs: `--batch 100`, `--pause-ms 250`, `--max-rows 5000`,
+   `--deadline-sec 600`; the first three are the defaults). It is safe to stop and re-run; a save that lands in between is kept (`skippedConcurrent`, the next run
+   moves it); a value that cannot be opened is counted (`failedUnreadable`, `failedKeyUnavailable`), left as it is, and makes the
+   command exit 1. The report's `complete` is true only when no cell is left outside the active DEK version by its stored
+   prefix. The audit rows (`m24.credential_backfill.batch` and `.run`) name the run, not the person who ran it (they are
+   written as the system actor): record who ran it, and when, in your change ticket. A batch or run that could not move a cell is
+   audited as a `failure` at `warn`.
+5. *Verification.* The count query shows only `ring` cells under the active DEK version (and `placeholder` rows, which hold
+   nothing), and **no `unrecognised` cell** (`complete` looks only at the stored prefix, so a damaged value that happens to carry
+   the active version prefix counts as moved; the count query is what shows it); the `m24.credential_backfill.run` audit row
+   says `complete`. Do none of the following until this holds for every tenant: retiring the legacy key, dropping an old DEK
+   version. The legacy key is still needed by M23 and by any backup of the old rows. The label verifier (`crypto-labels:smoke`)
+   skips ring cells; it judges only the legacy ones.
+6. *A DEK rotation* (M34 `tenant.dek_rotate`): old cells keep opening by the version they name, new saves seal under the new
+   version, and the backfill moves the rest (its "stale" test is "not under the active version"). Do not drop an old DEK version
+   from the ring while the count query still shows a cell under it: that cell then fails closed with a refusal that names only
+   the public version (`v1`), and the fix is to restore the version, not to re-run anything.
+7. *Rollback.* The flag moves freely: back to `legacy` and redeploy, and new values are legacy again; rows already moved stay
+   on the ring and the dual-read release still opens them. **The release does not roll back past the dual-read release once
+   any ring cell exists**: an older build cannot read `v1:…` values (the value is refused, so a submission for that tenant fails
+   until the secret is re-entered), and nothing converts ring cells back to legacy. Before step 3 any rollback is free (every
+   cell is legacy). After it, roll back the flag, not the release; if the release must go, the tenant re-enters its secrets
+   under `legacy`.
+
+The baseline and verification query (read-only; run as the application role with the tenant set,
+`SELECT set_config('app.org_id', '<org uuid>', false);`, so row-level security limits it to that tenant; the command's `--check`
+runs the same text for one tenant). A test holds it equal to `CREDENTIAL_FORMAT_COUNT_SQL`:
+
+```sql
+SELECT t.organization_id, c.col AS "column",
+  CASE
+    WHEN c.v = 'ENC:deferred' THEN 'placeholder'
+    WHEN c.v ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:g[A-Za-z0-9+/]*={0,2}$' THEN 'ring'
+    WHEN c.v ~ '^A[Q-Za-f][A-Za-z0-9+/]*={0,2}$' THEN 'legacy'
+    ELSE 'unrecognised'
+  END AS format,
+  CASE WHEN c.v <> 'ENC:deferred' AND c.v ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:g[A-Za-z0-9+/]*={0,2}$' THEN split_part(c.v, ':', 1) END AS dek_version,
+  count(*) AS cells
+FROM state_medicaid_trading_partner_credential t
+CROSS JOIN LATERAL (VALUES
+  ('client_secret_cipher', t.client_secret_cipher),
+  ('sftp_key_cipher', t.sftp_key_cipher),
+  ('additional_config_cipher', t.additional_config_cipher)
+) AS c(col, v)
+WHERE c.v IS NOT NULL AND c.v <> ''
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4
+```
+
+An `unrecognised` row is neither format (investigate; the backfill leaves it alone). Scope of the move: the row-level context
+applies to ring values only (a legacy value is tied to its tenant by the key derivation, not to its row); it re-encrypts the
+same secret (a backup from before still opens under the old key, so when a secret is replaced for cause have the tenant
+re-enter it too); and the envelope carries no row version. The legacy reader stays on in every scheme and has no switch to
+refuse legacy values, so until a tenant's cells are all on the ring the count query is the place to check their format.
+Closing the legacy reader once every tenant is `complete` is a separate change.
+
 **`M24_CREDENTIAL_ENCRYPTION_KEY`, `MESSAGING_ENCRYPTION_KEY` — not
 rotatable today.** Both HKDF-*derive* their per-scope DEK from the master key, so the master key
 is not a wrapper that can be swapped: changing it changes every derived DEK, and every existing
@@ -1442,7 +1533,9 @@ ciphertext becomes unreadable at once. Their at-rest format reserves a version b
 two-key read path (ADR-0034 §3), and nothing implements one. Until it does, treat a compromise of either
 as requiring a **re-encryption project**, not a rotation — and note that the affected
 data is recoverable by re-entry (an operator re-enters a trading-partner
-secret) except for message bodies, which are not.
+secret) except for message bodies, which are not. Medicaid trading-partner secrets are the exception once they sit on the tenant
+key ring (above); the M23 MAC-portal and clearinghouse secrets under `M24_CREDENTIAL_ENCRYPTION_KEY` are not, and the key itself
+stays unrotatable.
 
 `M24_CREDENTIAL_ENCRYPTION_KEY` also keys the M23 tenant clearinghouse credentials and their **fingerprints** (migrations
 1434–1436: an HMAC under a key derived from it, held unique across organizations so one credential belongs to one tenant). Every

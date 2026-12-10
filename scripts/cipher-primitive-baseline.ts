@@ -35,7 +35,9 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   "apps/backend/src/modules/23-billing-medicare/services/claim-preview-integrity.ts": `${PENDING}; dotted token with the tag last`,
   "apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher.ts":
     VERSION_NONCE_CT_TAG,
-  "apps/backend/src/modules/24-billing-medicaid/credential-crypto.ts": VERSION_NONCE_CT_TAG,
+  // The legacy format: still written under M24_CREDENTIAL_SEAL_SCHEME=legacy (the default) and read for every row not yet moved onto
+  // the tenant ring (credential-ring-seal.ts, which uses the shared seal module). Delete this entry once no legacy row exists.
+  "apps/backend/src/modules/24-billing-medicaid/credential-crypto.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every row is on the ring`,
   "apps/backend/src/modules/26-cap/psr/psr-file-store.ts": DOTTED,
   "apps/backend/src/modules/29-external-interfaces/inbound/inbound-crypto.ts": DOTTED,
   "apps/backend/src/modules/29-external-interfaces/outbound/dispatch-crypto.ts": DOTTED,

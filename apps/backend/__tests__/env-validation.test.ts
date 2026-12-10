@@ -376,6 +376,24 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe("the M24 credential seal scheme", () => {
+    it("accepts legacy, ring and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {
+        const problems = collectEnvProblems({ ...GOOD, M24_CREDENTIAL_SEAL_SCHEME: scheme });
+
+        expect(problems).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, M24_CREDENTIAL_SEAL_SCHEME: "rign" });
+
+      expect(problems).toEqual([
+        { key: "M24_CREDENTIAL_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+      ]);
+    });
+  });
+
   it("flags an M24 credential KEK that does not decode to 32 bytes", () => {
     // A short KEK would still derive a DEK, so the failure has to be caught here rather than at the
     // first trading-partner write — a weak key silently protecting billing secrets is the bad outcome.
