@@ -93,9 +93,12 @@ The required repository-pinned toolchain was used: `uv 0.9.10` was installed int
 | `bun run test:f144:render-requests:live` | Pass: 11/11; the unqualified Medicaid route refuses before adapter dispatch or acknowledgment rendering. |
 | `bunx vitest run apps/backend/__tests__/m24-rb-assembly-integrity.test.ts apps/backend/__tests__/m24-payer-readiness-write-service.test.ts packages/medicaid-adapters/__tests__/machines.test.ts apps/web/src/modules/24-billing-medicaid/claim-editor-surveyor-link.dom.test.tsx` | Pass: 72 tests across payer-readiness writes, assembly-integrity rules, claim machine and claim-editor DOM tests. |
 | `bunx vitest run apps/backend/__tests__/rb-day-lifecycle.test.ts` | Pass: 3/3. |
+| `bunx vitest run apps/web/src/modules/24-billing-medicaid/claim-workbench-abandon.dom.test.tsx apps/web/src/modules/24-billing-medicaid/claim-editor-surveyor-link.dom.test.tsx` | Pass: 15/15. Covers lost abandonment response, refreshed list and unknown outcome state; both admission-end blocker messages; and state-accurate successor links. |
 | `bun run check:boot:platform` | Pass: backend booted with `DATABASE_PLATFORM_URL`; `/health` returned 200 and the outbox relay polled. |
 | `bun run openapi:check`; `bun run client:check` | Pass: OpenAPI current at 2169 routes; generated TypeScript client matches. |
 | `bun run arch:migration-numbering`; `bun run arch:migration-compat` | Pass: 841 migrations have unique claimed ordinals apart from frozen historical pairs; all 231 post-1288 migrations declare valid compatibility. No migration was added. |
-| Changed-file `bunx biome check` | Pass with no errors; 7 warnings and 4 informational suggestions remain in touched files. |
+| Changed-file `bunx biome check` | Pass: no errors; 11 warnings remain in touched files. |
+
+The React review identified a bulk-abandon network failure that could leave the busy state active, two admission-end blocker codes with generic guidance, and a successor link labelled as a draft after submission. The request loop now treats thrown responses as unknown, clears busy state, continues independent selected requests and refreshes the workbench; admission-end codes have explicit guidance; successor link wording follows its state. The focused DOM suite above covers these corrections.
 
 All live PostgreSQL commands used the disposable `cw-m24-1072-l3-pg` container on port 55457 with the suite's `NOBYPASSRLS chartwarden_app` role. The tests were run sequentially against that database. `bilch1t`, `bilch2r1`, production databases, vendor credentials and external payer endpoints were not accessed. No environment variable or migration was added.

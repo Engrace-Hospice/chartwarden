@@ -145,6 +145,112 @@ describe("Medicaid claim workbench draft abandonment", () => {
     );
   });
 
+  it("refreshes the workbench and reports an unknown outcome after a lost response", async () => {
+    let listReads = 0;
+    let abandonRequests = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/api/v1/medicaid-claims") {
+        listReads += 1;
+        return Response.json({ items: [claim], nextCursor: null, hasMore: false });
+      }
+      if (request.method === "POST" && url.pathname.endsWith("/abandon")) {
+        abandonRequests += 1;
+        throw new TypeError("synthetic network failure");
+      }
+      return Response.json([], { status: 200 });
+    };
+    render(
+      <ApiClientProvider client={createApiClient({ baseUrl: "http://localhost", fetch: fetcher })}>
+        <SessionProvider
+          session={{
+            userId: "synthetic-user",
+            organizationId: "synthetic-org",
+            membershipId: "synthetic-membership",
+            roles: ["billing_manager"],
+            permissions: [],
+            isAdmin: false,
+          }}
+        >
+          <ToastProvider>
+            <MemoryRouter initialEntries={["/medicaid/billing/claims"]}>
+              <MedicaidClaimWorkbench />
+            </MemoryRouter>
+          </ToastProvider>
+        </SessionProvider>
+      </ApiClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByLabelText("Select claim MCN-SYNTHETIC-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Abandon" }));
+    fireEvent.change(screen.getByLabelText("Reason for Room and Board draft abandonment"), {
+      target: { value: reason },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm abandonment" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The outcome is unknown for 1 request");
+    expect(alert.textContent).toContain(
+      "review each claim's current state and history before retrying",
+    );
+    expect(alert.textContent).not.toContain("could not be abandoned");
+    await waitFor(() => expect(listReads).toBeGreaterThan(1));
+    expect(abandonRequests).toBe(1);
+    expect(screen.queryByRole("button", { name: "Confirm abandonment" })).toBeNull();
+  });
+
+  it.each(["MEDICAID_RB_ADMISSION_END_PENDING", "MEDICAID_RB_ADMISSION_END_UNVERIFIED"])(
+    "explains how to resolve admission evidence blocker %s",
+    async (code) => {
+      const fetcher: typeof fetch = async (input, init) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = new URL(request.url);
+        if (request.method === "GET" && url.pathname === "/api/v1/medicaid-claims") {
+          return Response.json({ items: [claim], nextCursor: null, hasMore: false });
+        }
+        if (request.method === "POST" && url.pathname.endsWith("/abandon")) {
+          return Response.json({ error: { code } }, { status: 409 });
+        }
+        return Response.json([], { status: 200 });
+      };
+      render(
+        <ApiClientProvider
+          client={createApiClient({ baseUrl: "http://localhost", fetch: fetcher })}
+        >
+          <SessionProvider
+            session={{
+              userId: "synthetic-user",
+              organizationId: "synthetic-org",
+              membershipId: "synthetic-membership",
+              roles: ["billing_manager"],
+              permissions: [],
+              isAdmin: false,
+            }}
+          >
+            <ToastProvider>
+              <MemoryRouter initialEntries={["/medicaid/billing/claims"]}>
+                <MedicaidClaimWorkbench />
+              </MemoryRouter>
+            </ToastProvider>
+          </SessionProvider>
+        </ApiClientProvider>,
+      );
+
+      fireEvent.click(await screen.findByLabelText("Select claim MCN-SYNTHETIC-1"));
+      fireEvent.click(screen.getByRole("button", { name: "Abandon" }));
+      fireEvent.change(screen.getByLabelText("Reason for Room and Board draft abandonment"), {
+        target: { value: reason },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm abandonment" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(
+        "The admission discharge or stay end is pending or unverified. Reconcile the admission and stay evidence before releasing any Room & Board days.",
+      );
+    },
+  );
+
   it("keeps validation available while hiding abandonment for submitted R&B claims", async () => {
     const submittedClaim = { ...claim, state: "ACK_REJECTED" };
     const fetcher: typeof fetch = async (input, init) => {

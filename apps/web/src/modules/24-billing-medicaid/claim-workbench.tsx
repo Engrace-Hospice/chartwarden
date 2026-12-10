@@ -4,7 +4,6 @@ import {
   CursorPagination,
   EmptyState,
   FilterBar,
-  Glyph,
   LoadingSpinner,
   PageHeader,
   RightDetailPanel,
@@ -39,7 +38,6 @@ import {
   linkMonoStyle,
   mutedStyle,
   rowLine,
-  selectStyle,
   tableStyle,
   td,
   tdMono,
@@ -137,6 +135,9 @@ function abandonmentBlocker(code: string): string | null {
     case "MEDICAID_RB_RELEASE_RESIDENCE_READER_UNBOUND":
     case "MEDICAID_LOC_PERIOD_TRANSACTION_READER_UNBOUND":
       return "Current clinical, arrangement, or residence evidence does not establish a safe day disposition. Review the admission and Room & Board arrangements.";
+    case "MEDICAID_RB_ADMISSION_END_PENDING":
+    case "MEDICAID_RB_ADMISSION_END_UNVERIFIED":
+      return "The admission discharge or stay end is pending or unverified. Reconcile the admission and stay evidence before releasing any Room & Board days.";
     case "MEDICAID_CLAIM_VERSION_REQUIRED":
     case "STALE_VERSION":
     case "MEDICAID_RB_DAY_CONSUMPTION_CONFLICT":
@@ -231,64 +232,76 @@ export function MedicaidClaimWorkbench(): JSX.Element {
       setActionError(null);
       setActionNotice(null);
       let failed = 0;
+      let unknown = 0;
       const abandonmentBlockers = new Set<string>();
       let succeeded = 0;
       let releasedDays = 0;
       let billableDays = 0;
       let excludedDays = 0;
       let voidedDays = 0;
-      for (const claim of targets) {
-        if (mode === "abandon" && !canAbandonClaimFromWorkbench(claim)) {
-          failed += 1;
-          continue;
-        }
-        const init =
-          mode === "abandon"
-            ? {
-                params: { path: { id: claim.id }, header: { "If-Match": String(claim.version) } },
-                headers: freshIdempotencyKeyHeaders(),
-              }
-            : // A validation run checks the claim as it is now: never replay an earlier (lost-reply) answer.
-              { params: { path: { id: claim.id } }, headers: freshIdempotencyKeyHeaders() };
-        const path =
-          mode === "abandon"
-            ? "/api/v1/medicaid-claims/{id}/abandon"
-            : "/api/v1/medicaid-claims/{id}/validate";
-        const request = mode === "abandon" && reason ? { ...init, body: { reason } } : init;
-        const response = (await client.POST(path as never, request as never)) as {
-          error?: unknown;
-          data?: {
-            roomAndBoardRelease?: {
-              releasedDayCount: number;
-              billableDayCount: number;
-              excludedDayCount: number;
-              voidedDayCount: number;
+      try {
+        for (const claim of targets) {
+          if (mode === "abandon" && !canAbandonClaimFromWorkbench(claim)) {
+            failed += 1;
+            continue;
+          }
+          const init =
+            mode === "abandon"
+              ? {
+                  params: { path: { id: claim.id }, header: { "If-Match": String(claim.version) } },
+                  headers: freshIdempotencyKeyHeaders(),
+                }
+              : // A validation run checks the claim as it is now: never replay an earlier (lost-reply) answer.
+                { params: { path: { id: claim.id } }, headers: freshIdempotencyKeyHeaders() };
+          const path =
+            mode === "abandon"
+              ? "/api/v1/medicaid-claims/{id}/abandon"
+              : "/api/v1/medicaid-claims/{id}/validate";
+          const request = mode === "abandon" && reason ? { ...init, body: { reason } } : init;
+          let response: {
+            error?: unknown;
+            data?: {
+              roomAndBoardRelease?: {
+                releasedDayCount: number;
+                billableDayCount: number;
+                excludedDayCount: number;
+                voidedDayCount: number;
+              };
             };
           };
-        };
-        const err = response.error;
-        if (err) {
-          failed += 1;
-          const envelope =
-            typeof err === "object" && err !== null && "error" in err
-              ? (err as { error?: { code?: unknown } }).error
-              : undefined;
-          if (typeof envelope?.code === "string") {
-            const blocker = abandonmentBlocker(envelope.code);
-            if (blocker) abandonmentBlockers.add(blocker);
+          try {
+            response = (await client.POST(path as never, request as never)) as typeof response;
+          } catch {
+            // A lost response does not prove that the server did not commit. Keep it separate from
+            // explicit refusals so the operator reviews refreshed state before choosing to retry.
+            unknown += 1;
+            continue;
           }
-        } else {
-          succeeded += 1;
-          const release = response.data?.roomAndBoardRelease;
-          if (release) {
-            releasedDays += release.releasedDayCount;
-            billableDays += release.billableDayCount;
-            excludedDays += release.excludedDayCount;
-            voidedDays += release.voidedDayCount;
+          const err = response.error;
+          if (err) {
+            failed += 1;
+            const envelope =
+              typeof err === "object" && err !== null && "error" in err
+                ? (err as { error?: { code?: unknown } }).error
+                : undefined;
+            if (typeof envelope?.code === "string") {
+              const blocker = abandonmentBlocker(envelope.code);
+              if (blocker) abandonmentBlockers.add(blocker);
+            }
+          } else {
+            succeeded += 1;
+            const release = response.data?.roomAndBoardRelease;
+            if (release) {
+              releasedDays += release.releasedDayCount;
+              billableDays += release.billableDayCount;
+              excludedDays += release.excludedDayCount;
+              voidedDays += release.voidedDayCount;
+            }
           }
         }
+      } finally {
+        setBusy(false);
       }
-      setBusy(false);
       setAbandonConfirmOpen(false);
       setAbandonReason("");
       if (mode === "abandon" && succeeded > 0) {
@@ -299,17 +312,27 @@ export function MedicaidClaimWorkbench(): JSX.Element {
             : " Historical claim evidence remains available.";
         setActionNotice(`${claimLabel}.${releaseLabel}`);
       }
-      if (failed > 0) {
+      if (failed > 0 || unknown > 0) {
         const blockerText = [...abandonmentBlockers].join(" ");
-        setActionError(
-          `${failed} of ${targets.length} claim${targets.length === 1 ? "" : "s"} could not be ${
-            mode === "abandon" ? "abandoned" : "validated"
-          } — ${blockerText || "check each claim's state and your permissions."} ${
-            succeeded > 0
-              ? "Other selected claims may already have been processed; review the refreshed list."
-              : ""
-          }`,
-        );
+        const messages: string[] = [];
+        if (failed > 0) {
+          messages.push(
+            `${failed} of ${targets.length} claim${targets.length === 1 ? "" : "s"} could not be ${
+              mode === "abandon" ? "abandoned" : "validated"
+            } — ${blockerText || "check each claim's state and your permissions."}`,
+          );
+        }
+        if (unknown > 0) {
+          messages.push(
+            `The outcome is unknown for ${unknown} request${unknown === 1 ? "" : "s"} because no response was received. The workbench will refresh; review each claim's current state and history before retrying.`,
+          );
+        }
+        if (succeeded > 0) {
+          messages.push(
+            "Other selected claims may already have been processed; review the refreshed list.",
+          );
+        }
+        setActionError(messages.join(" "));
       }
       void load();
     },

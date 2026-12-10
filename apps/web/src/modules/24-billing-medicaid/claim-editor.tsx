@@ -509,10 +509,11 @@ export function MedicaidClaimEditor(): JSX.Element {
                   : "Adjustment successor"}
                 : {claim.adjustmentSuccessor.tob} ({humanize(claim.adjustmentSuccessor.state)}).
                 <a
-                  href={"/medicaid/billing/claims/" + claim.adjustmentSuccessor.id}
+                  href={`/medicaid/billing/claims/${claim.adjustmentSuccessor.id}`}
                   style={linkMonoStyle}
                 >
-                  Review draft {shortId(claim.adjustmentSuccessor.id)}
+                  Review {claim.adjustmentSuccessor.state === "DRAFT" ? "draft" : "claim"}{" "}
+                  {shortId(claim.adjustmentSuccessor.id)}
                 </a>
                 . This successor does not complete the adjustment or change current Room &amp; Board
                 ownership.

@@ -245,7 +245,7 @@ describe("Medicaid claim page — surveyor view link", () => {
           }}
         >
           <ToastProvider>
-            <MemoryRouter initialEntries={["/medicaid/billing/claims/" + CLAIM_ID]}>
+            <MemoryRouter initialEntries={[`/medicaid/billing/claims/${CLAIM_ID}`]}>
               <Routes>
                 <Route path="/medicaid/billing/claims/:claimId" element={<MedicaidClaimEditor />} />
               </Routes>
@@ -257,10 +257,49 @@ describe("Medicaid claim page — surveyor view link", () => {
 
     expect(await screen.findByText(/Local adjustment draft: 818/)).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "Review draft " + ADJUSTMENT_ID.slice(0, 8) }),
-    ).toHaveProperty("href", "http://localhost:3000/medicaid/billing/claims/" + ADJUSTMENT_ID);
+      screen.getByRole("link", { name: `Review draft ${ADJUSTMENT_ID.slice(0, 8)}` }),
+    ).toHaveProperty("href", `http://localhost:3000/medicaid/billing/claims/${ADJUSTMENT_ID}`);
     expect(screen.getByRole("button", { name: "Prepare void" })).toHaveProperty("disabled", true);
     expect(screen.getByText(/does not complete the adjustment/)).toBeTruthy();
+  });
+
+  it("labels a submitted successor as a claim rather than a draft", async () => {
+    render(
+      <ApiClientProvider
+        client={createApiClient({
+          baseUrl: "http://localhost",
+          fetch: (input) =>
+            stubFetch(input, {
+              state: "PAID",
+              adjustmentSuccessor: { id: ADJUSTMENT_ID, tob: "818", state: "SUBMITTED" },
+            }),
+        })}
+      >
+        <SessionProvider
+          session={{
+            userId: "u",
+            organizationId: "o",
+            membershipId: "m",
+            roles: ["biller"],
+            permissions: [],
+            isAdmin: false,
+          }}
+        >
+          <ToastProvider>
+            <MemoryRouter initialEntries={[`/medicaid/billing/claims/${CLAIM_ID}`]}>
+              <Routes>
+                <Route path="/medicaid/billing/claims/:claimId" element={<MedicaidClaimEditor />} />
+              </Routes>
+            </MemoryRouter>
+          </ToastProvider>
+        </SessionProvider>
+      </ApiClientProvider>,
+    );
+
+    const link = await screen.findByRole("link", {
+      name: `Review claim ${ADJUSTMENT_ID.slice(0, 8)}`,
+    });
+    expect(link.getAttribute("href")).toBe(`/medicaid/billing/claims/${ADJUSTMENT_ID}`);
   });
 
   it("does not start another adjustment from a paid void successor", async () => {
