@@ -336,9 +336,35 @@ controls:
       - file: apps/backend/src/modules/22-documents/routes/verified-upload.test.ts
       - file: scripts/__tests__/preflight-states.test.ts
       - file: docs/runbooks/object-store-sse-cutover.md
+      # ADR-0117: one shared seal/open primitive (AES-256-GCM, a version byte, a required context of organisation, row, column and
+      # key id) and arch:cipher-primitive, which fails a new file that calls a cipher primitive directly; the existing per-module
+      # formats sit in a baseline that only shrinks.
+      - script: arch:cipher-primitive
+      - file: packages/shared/src/crypto/seal-envelope.ts
+      - file: packages/shared/__tests__/seal-envelope.test.ts
+      - file: scripts/cipher-primitive-baseline.ts
+      # Two-factor secrets: TWO_FACTOR_SEAL_SCHEME=ring seals them with the shared primitive under a context of user, field and key
+      # id, with the prior keys in TWO_FACTOR_ENCRYPTION_KEY_RETIRED; a value is re-sealed on the next successful verification.
+      - file: packages/auth/src/identity/two-factor-ring-seal.ts
+      - file: packages/auth/__tests__/two-factor-ring-seal.test.ts
+      - script: test:auth:live
+      - script: test:m2:auditor-enrolment:live
+      # Medicaid trading-partner credentials: M24_CREDENTIAL_SEAL_SCHEME=ring seals them under the tenant key-ring DEK with a context
+      # of organisation, row, column and DEK version; bun run m24:credential-backfill moves stored values per tenant.
+      - script: test:m24:credential-ring:live
+      - ci: "M24 Credential key ring"
+      - script: m24:credential-backfill
+      - file: apps/backend/src/modules/24-billing-medicaid/credential-ring-seal.ts
+      - file: docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md
+      - file: docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md
     gap:
       reason: >-
         Document objects (M22) can be stored encrypted by the object store (SSE-S3, AES256; SeaweedFS's key-encryption key is SEAWEEDFS_SSE_KEK, the RustFS copy's comes from its KMS) but this is OFF until an operator completes docs/runbooks/object-store-sse-cutover.md (key, OBJECT_STORE_REQUIRE_SSE=1, scripts/storage/reencrypt-objects.ts for the objects already stored, then purging the plaintext versions it lists and vacuuming the volume); nothing in the repo shows that cutover has been done on a host, so until it is, production documents are still plaintext at rest. After it, a copy of the volume without the key is ciphertext. What it does not give, and nothing here builds, is a key per tenant: the store has ONE key-encryption key, so M34's tenant DEK shred does not seal documents; the key is held in the environment of the host that runs the store (a host compromise reads it) with no rotation procedure; losing it loses every encrypted object (escrow is a runbook step, not checked), preflight checks its shape but cannot see it replaced or removed after the flag is turned off, it is plain compose environment (readable through docker inspect on the host), and the restore script and coordinated drill restore into a scratch store that does not use it, so they do not prove the key is recoverable. Only the M22 upload completion refuses an object the store reports unencrypted: other presigned writers into a tenant bucket (M36 attachments) rely on the bucket default alone, and the app key can remove that default (AWS ties DeleteBucketEncryption to the Put action) until the next provisioning run restores it. The re-encryption tool and the purge run with the store admin key, outside the application's audit trail. The RustFS second copy (not enabled in production) uses RustFS's local KMS backend, its development tier, with key files beside the data sealed under a master key in the host's environment. A new bucket whose name is not `tenant-*` gets no default from the provisioner (the re-encryption tool's apply step sets it on existing ones; adapter writes name SSE themselves, a direct client write to such a bucket does not). A plaintext copy of every document remains in the retired MinIO volume (`<prefix>_minio-data`) on any host that went through the SeaweedFS cutover and has not removed it, outside the backups and no longer visible to the stack (CW-DS-01). Host disk encryption (LUKS or provider volume encryption) is still not asserted by any gate on either host.
+        The shared seal format for two-factor secrets (TWO_FACTOR_SEAL_SCHEME) and Medicaid credentials (M24_CREDENTIAL_SEAL_SCHEME) is
+        selected by settings that default to `legacy` and are enabled by nothing in the repo (the production environment file is not observed here); stored values stay in the legacy format until
+        they are re-sealed (on the next verification for two-factor values; on a credential save or the backfill for Medicaid credentials),
+        and a build older than this release cannot read a re-sealed value. The other modules' ciphers are listed in
+        scripts/cipher-primitive-baseline.ts and move to the shared primitive in later changes.
       owner: platform
       review_by: 2027-01-31
 
@@ -359,6 +385,16 @@ controls:
       - file: packages/shared/src/crypto/webhook-payload-cipher.ts
       - file: apps/backend/__tests__/aes-gcm-tag-length.test.ts
       - ci: "M23 Claim.MD webhook"
+      # Two stored formats, told apart by prefix: v1.<iv>.<tag>.<ciphertext> and v2.<envelope>, the shared seal primitive with the key
+      # id, the event id and the vendor as its context. WEBHOOK_PAYLOAD_SEAL_SCHEME=legacy|bound (default legacy) selects the write
+      # format for the Claim.MD receipts and the Stripe event payloads; reads understand both. Enabled by nothing in the repo. Stored v1
+      # rows are not rewritten: Claim.MD v1 rows age out with the 90-day clear, and Stripe v1 rows have no retention rule, so they
+      # and the v1 reader stay until one exists. A build older than this release cannot read a v2 value.
+      - file: packages/shared/__tests__/webhook-payload-cipher.test.ts
+      - file: apps/backend/__tests__/webhook-payload-binding.test.ts
+      - script: test:m35:billing-runtime:live
+      - file: docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md
+      - file: docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md
 
   - id: CW-AC-07
     title: Bun-to-Rust trust boundary (CW-RUST-M02), as enforced in THIS repo — Bun signs an Ed25519 actor assertion only for a request that has already passed authentication and requireSession, or (class parity-sweep) for the daily parity sweep's audited comparison; a client-supplied assertion header is stripped in Bun and nginx; the Rust service is topology-limited to one instance on an internal network with postgres, reachable from api only through a shared socket; the bridge config and key fail closed
@@ -2245,10 +2281,14 @@ controls:
       # the object-store second copy refuses a plain http:// target
       - file: scripts/__tests__/object-store-copy.test.ts
       # #1138: the documented edge TLS policy is one committed nginx snippet. arch:tls-policy holds it equal to SECURITY_HARDENING
-      # §4.3 (TLS 1.2 floor, TLS 1.3, the four ECDHE+AEAD suites, tickets off), requires every committed `listen 443 ssl` server to
-      # include it, 308-to-https for committed redirects and at least a year of HSTS with includeSubDomains on both emitters.
-      # test:tls-edge:live handshakes against a private nginx loaded with those exact files (each refusal paired with a
-      # permissive-nginx control) and checks the legacy-host 308s and SPA HSTS on 200 and 404 responses.
+      # §4.3 (TLS 1.2 floor, TLS 1.3, the four ECDHE+AEAD suites, the key-exchange group list X25519MLKEM768:X25519:prime256v1
+      # (hybrid post-quantum plus classical fallback; a classical-only list fails), tickets off), requires every committed
+      # `listen 443 ssl` server to include it, 308-to-https for committed redirects and at least a year of HSTS with
+      # includeSubDomains on both emitters. test:tls-edge:live handshakes against a private nginx loaded with those exact files
+      # (each refusal paired with a permissive-nginx control), checks the legacy-host 308s and SPA HSTS on 200 and 404 responses,
+      # and proves on the pinned image that nginx runs on OpenSSL 3.5+, that nginx -t loads the group list, that classical
+      # clients still connect, that an OpenSSL 3.5 client negotiates X25519MLKEM768 and that a client offering only a dropped
+      # group is refused.
       - script: arch:tls-policy
       - script: test:tls-edge:live
       - ci: "TLS edge live"
@@ -2256,7 +2296,7 @@ controls:
       - file: scripts/__tests__/check-tls-policy.test.ts
       - file: scripts/__tests__/tls-edge.live.test.ts
     gap:
-      reason: The documented edge TLS policy is asserted for the COMMITTED nginx config only (arch:tls-policy, and test:tls-edge:live against a private alpine nginx running the same files, not the host's distro nginx and OpenSSL). Reach is narrow - the only committed TLS-terminating servers are the three legacy-host redirect servers, a file a stock install does not use; every other committed vhost is plain listen 80 behind a terminator, so no production vhost is covered. Not proven is what the LIVE edge runs. Production TLS ends at certbot's host nginx, whose own options file decides the suites until the operator replaces it with chartwarden-tls.conf (deploy/production/README.md, "TLS policy"), or at Pangolin/Traefik, whose config is not in the repo; no scan of a real host runs in CI or has been recorded, so the TLS 1.2 floor, the suite list, the http-to-https redirect on the plain listen 80 vhosts and HSTS reaching a client through that edge are unobserved (add a scan, e.g. testssl.sh, of a staging host once one exists). HSTS comes from the application tier only - the storage vhost (storage.chartwarden.cloud, presigned URLs) emits none - and the values differ across documents and emitters (SECURITY_HARDENING §4.3 31536000, §9.6.2 63072000, the SPA 63072000 without preload, the API 31536000 with preload); the gate asserts only a one-year floor with includeSubDomains, and §4.3's "submitted to the HSTS preload list" has no evidence in the repo. Several internal hops (edge to backend mTLS, Postgres, Valkey, workers, replication) are stated as current policy in SECURITY_HARDENING §4.3 but are plain on the Compose network TODAY (DATABASE_URL carries no sslmode, REDIS_URL is redis://), with no gate; SYSTEM_DESIGN labels only the object-store hop TARGET/TODAY. The object-store replica's Nginx TLS and firewall (deploy/production/README.md, second copy) are manual operator steps with no repo evidence. Open owner decisions, not made here - the architecture and system-design documents say "TLS 1.3" while §4.3 allows a TLS 1.2 fallback (the gate asserts the 1.2 floor), and which HSTS value and preload stance is the standard.
+      reason: The documented edge TLS policy is asserted for the COMMITTED nginx config only (arch:tls-policy, and test:tls-edge:live against a private alpine nginx running the same files, not the host's distro nginx and OpenSSL). Reach is narrow - the only committed TLS-terminating servers are the three legacy-host redirect servers, a file a stock install does not use; every other committed vhost is plain listen 80 behind a terminator, so no production vhost is covered. Not proven is what the LIVE edge runs. Production TLS ends at certbot's host nginx, whose own options file decides the suites until the operator replaces it with chartwarden-tls.conf (deploy/production/README.md, "TLS policy"), or at Pangolin/Traefik, whose config is not in the repo; no scan of a real host runs in CI or has been recorded, so the TLS 1.2 floor, the suite list, the http-to-https redirect on the plain listen 80 vhosts and HSTS reaching a client through that edge are unobserved (add a scan, e.g. testssl.sh, of a staging host once one exists). The key-exchange group list (X25519MLKEM768:X25519:prime256v1, hybrid post-quantum plus classical fallback) is asserted the same narrow way, and needs OpenSSL 3.5 or newer - the test image's nginx is asserted to run on OpenSSL 3.5 or newer, but the HOST nginx's OpenSSL version is unobserved (an older one fails nginx -t on the line); whether the live edge (host nginx, or Pangolin/Traefik whose Go build and TLS options are not in the repo) negotiates the hybrid group is unobserved until the operator checklist is run and a real-browser capture is kept; the explicit list drops OpenSSL's other default groups (X448, secp384r1, secp521r1, ffdhe), so a client that offers only those is refused; nginx does not enforce the list order (ssl_prefer_server_ciphers is off, the client's preference decides); and the outbound partners (DoseSpot, the claims clearinghouse, Anthropic, off-site backup storage) are recorded as classical until the vendor upgrades (INTEGRATIONS §3.10), an assumption and not a measurement, with the backend's own TLS client unverified. HSTS comes from the application tier only - the storage vhost (storage.chartwarden.cloud, presigned URLs) emits none - and the values differ across documents and emitters (SECURITY_HARDENING §4.3 31536000, §9.6.2 63072000, the SPA 63072000 without preload, the API 31536000 with preload); the gate asserts only a one-year floor with includeSubDomains, and §4.3's "submitted to the HSTS preload list" has no evidence in the repo. Several internal hops (edge to backend mTLS, Postgres, Valkey, workers, replication) are stated as current policy in SECURITY_HARDENING §4.3 but are plain on the Compose network TODAY (DATABASE_URL carries no sslmode, REDIS_URL is redis://), with no gate; SYSTEM_DESIGN labels only the object-store hop TARGET/TODAY. The object-store replica's Nginx TLS and firewall (deploy/production/README.md, second copy) are manual operator steps with no repo evidence. Open owner decisions, not made here - the architecture and system-design documents say "TLS 1.3" while §4.3 allows a TLS 1.2 fallback (the gate asserts the 1.2 floor), and which HSTS value and preload stance is the standard.
       owner: platform
       review_by: 2027-01-31
 
