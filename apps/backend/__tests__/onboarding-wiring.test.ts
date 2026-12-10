@@ -41,9 +41,9 @@ describe("the composition root hands the identity routes the authenticate hook's
     expect(index).toMatch(
       /onboardingTenants: createOnboardingTenantReader\(dbHandle\.db\),\s*(\/\/[^\n]*\n\s*)*\.\.\.\(organizationStage \? \{ organizationStage \} : \{\}\),/,
     );
-    // the very reader the authenticate hook is built with
+    // the very reader the authenticate hook is built with (it also takes an options object of synthetic-access hooks)
     expect(index).toMatch(
-      /const organizationStage = dbHandle\s*\?\s*createOrganizationStageReader\(readOrganizationStatus!\)/,
+      /const organizationStage = dbHandle\s*\?\s*createOrganizationStageReader\(readOrganizationStatus!\s*[,)]/,
     );
   });
 });
