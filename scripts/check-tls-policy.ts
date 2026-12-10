@@ -7,10 +7,12 @@
  * the repo never saw. The policy now lives in ONE committed file, deploy/production/nginx/chartwarden-tls.conf, and this
  * gate keeps it, the documentation and every committed TLS server in step:
  *  1. the snippet offers exactly TLSv1.2 + TLSv1.3 (so TLS 1.1 and earlier are refused) and `ssl_ciphers` equals the list
- *     documented in §4.3, every suite of which is ECDHE (forward secrecy) with an AEAD cipher; session tickets are off;
+ *     documented in §4.3, every suite of which is ECDHE (forward secrecy) with an AEAD cipher; `ssl_ecdh_curve` is exactly
+ *     the documented hybrid-first group list (X25519MLKEM768:X25519:prime256v1), so a classical-only or hybrid-only list
+ *     fails; session tickets are off;
  *  2. every `server` that terminates TLS (`listen ... ssl` or port 443) in any committed *.conf under deploy/ includes the
- *     snippet, and none of those files sets `ssl_protocols` / `ssl_ciphers` itself or includes certbot's options file (the
- *     repo cannot see that file);
+ *     snippet, and none of those files sets `ssl_protocols` / `ssl_ciphers` / `ssl_ecdh_curve` itself or includes certbot's
+ *     options file (the repo cannot see that file);
  *  3. a `return 30x <scheme>://...` redirect in those files goes to https:// and is a 308 (the legacy-host file's documented
  *     choice: a redirected POST/PUT keeps its method and body; a temporary redirect would need a deliberate exception here);
  *  4. both HSTS emitters, the SPA's nginx snippet and the API's security plugin, carry max-age of at least one year and
@@ -41,6 +43,13 @@ const ALLOWED_PROTOCOLS = ["TLSv1.2", "TLSv1.3"];
 /** The only TLS 1.2 shape the policy allows: ECDHE key exchange (forward secrecy) with an AEAD cipher. */
 const STRICT_SUITE = /^ECDHE-(ECDSA|RSA)-(AES256-GCM-SHA384|AES128-GCM-SHA256|CHACHA20-POLY1305)$/;
 const CIPHER_HEADING = "**Cipher suite restrictions (TLS 1.2 fallback):**";
+/**
+ * Key-exchange groups, listed hybrid first: the hybrid post-quantum group (X25519 + ML-KEM-768), then X25519 and prime256v1 so a client without the hybrid group still connects. The
+ * order is the committed text, not enforcement: nginx leaves the pick to the client's preference.
+ * The hybrid group needs OpenSSL 3.5 or newer; an older nginx refuses the unknown name at `nginx -t` (see README "TLS policy").
+ */
+export const REQUIRED_KEY_EXCHANGE_GROUPS = ["X25519MLKEM768", "X25519", "prime256v1"] as const;
+const GROUP_HEADING = "**Key-exchange groups (TLS 1.3; the ECDHE curve of the TLS 1.2 fallback):**";
 
 export interface TlsPolicyInput {
   readonly tlsSnippet: string;
@@ -80,18 +89,26 @@ function serverBlocks(conf: string): string[] {
 const terminatesTls = (listenArgs: string): boolean =>
   /\b(ssl|quic)\b/.test(listenArgs) || /(^|[:\s])443(\s|$)/.test(listenArgs);
 
-/** The bullet list under §4.3's "Cipher suite restrictions" heading. */
-export function documentedCipherSuites(doc: string): string[] {
-  const start = doc.indexOf(CIPHER_HEADING);
+/** The bare `- NAME` bullets under a §4.3 heading (blank lines before the first bullet are skipped; the list ends at the first other line). */
+function bulletsUnder(doc: string, heading: string, bullet: RegExp): string[] {
+  const start = doc.indexOf(heading);
   if (start < 0) return [];
-  const suites: string[] = [];
+  const names: string[] = [];
   for (const line of doc.slice(start).split("\n").slice(1)) {
-    const suite = line.match(/^-\s+([A-Z0-9-]+)\s*$/)?.[1];
-    if (suite !== undefined) suites.push(suite);
-    else if (line.trim() !== "" || suites.length > 0) break;
+    const name = line.match(bullet)?.[1];
+    if (name !== undefined) names.push(name);
+    else if (line.trim() !== "" || names.length > 0) break;
   }
-  return suites;
+  return names;
 }
+
+/** The bullet list under §4.3's "Cipher suite restrictions" heading. */
+export const documentedCipherSuites = (doc: string): string[] =>
+  bulletsUnder(doc, CIPHER_HEADING, /^-\s+([A-Z0-9-]+)\s*$/);
+
+/** The bullet list under §4.3's "Key-exchange groups" heading, in the order the document lists them. */
+export const documentedKeyExchangeGroups = (doc: string): string[] =>
+  bulletsUnder(doc, GROUP_HEADING, /^-\s+([A-Za-z0-9]+)\s*$/);
 
 function snippetProblems(snippetText: string, doc: string): string[] {
   const problems: string[] = [];
@@ -131,15 +148,44 @@ function snippetProblems(snippetText: string, doc: string): string[] {
       );
   }
 
+  problems.push(...keyExchangeGroupProblems(snippet, doc));
+
   if (!directives(snippet, "ssl_session_tickets").includes("off"))
     problems.push(`${TLS_SNIPPET_PATH}: ssl_session_tickets must be off`);
+  return problems;
+}
+
+/** `ssl_ecdh_curve` must be the exact required list, and §4.3 must document the same list in the same order. */
+function keyExchangeGroupProblems(snippet: string, doc: string): string[] {
+  const problems: string[] = [];
+  const required = REQUIRED_KEY_EXCHANGE_GROUPS.join(":");
+  const documented = documentedKeyExchangeGroups(doc);
+  if (documented.length === 0)
+    problems.push(`${HARDENING_DOC_PATH}: no group list found under "${GROUP_HEADING}"`);
+
+  const lists = directives(snippet, "ssl_ecdh_curve");
+  if (lists.length !== 1) {
+    problems.push(
+      `${TLS_SNIPPET_PATH}: must set ssl_ecdh_curve exactly once (found ${lists.length})`,
+    );
+    return problems;
+  }
+  const configured = lists[0] ?? "";
+  if (configured !== required)
+    problems.push(
+      `${TLS_SNIPPET_PATH}: ssl_ecdh_curve is "${configured}", must be exactly "${required}" (the hybrid post-quantum group first, then X25519 and prime256v1 as the classical fallback: a classical-only list leaves recorded traffic open to harvest-now-decrypt-later, and the hybrid group alone would lock out clients that lack it)`,
+    );
+  if (documented.length > 0 && configured !== documented.join(":"))
+    problems.push(
+      `${TLS_SNIPPET_PATH}: ssl_ecdh_curve (${configured}) differs from the list documented in ${HARDENING_DOC_PATH} §4.3 (${documented.join(":")}); change both together`,
+    );
   return problems;
 }
 
 function nginxConfigProblems(path: string, text: string): string[] {
   const problems: string[] = [];
   const conf = stripComments(text);
-  for (const name of ["ssl_protocols", "ssl_ciphers"])
+  for (const name of ["ssl_protocols", "ssl_ciphers", "ssl_ecdh_curve"])
     if (directives(conf, name).length > 0)
       problems.push(`${path}: sets ${name}; the TLS policy lives only in ${TLS_SNIPPET_PATH}`);
   if (conf.includes("options-ssl-nginx.conf"))

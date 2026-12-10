@@ -80,13 +80,29 @@ Host requirements — the repo cannot enforce these, so check them once per host
 
 The documented edge policy (SECURITY_HARDENING §4.3) is one committed file, `nginx/chartwarden-tls.conf`, which
 `bootstrap-vps.sh` installs to `/etc/nginx/snippets/`: TLS 1.3 offered, TLS 1.2 as the fallback with only
-`ECDHE-{ECDSA,RSA}-AES256-GCM-SHA384` and `ECDHE-{ECDSA,RSA}-CHACHA20-POLY1305`, TLS 1.1 and earlier refused, session tickets
-off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
+`ECDHE-{ECDSA,RSA}-AES256-GCM-SHA384` and `ECDHE-{ECDSA,RSA}-CHACHA20-POLY1305`, key exchange `X25519MLKEM768:X25519:prime256v1`
+(hybrid post-quantum plus classical fallback, **needs OpenSSL 3.5 or newer on the host**: see the host check below), TLS 1.1 and
+earlier refused, session tickets off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
 includes it, committed redirects are `308` to https, both HSTS emitters carry at least a year plus `includeSubDomains`) and
 `bun run test:tls-edge:live` (handshakes against a private nginx loaded with these exact files; CI job "TLS edge live").
 
 What the repo cannot see is the **live** edge. certbot's `--nginx` writes `include /etc/letsencrypt/options-ssl-nginx.conf;`
-into each vhost it touches, and that file (not ours) decides what the host negotiates. Operator steps, once per host:
+into each vhost it touches, and that file (not ours) decides what the host negotiates.
+
+**Host check before the snippet reaches an edge host (once per host, first).** The snippet's `ssl_ecdh_curve` line names a group
+that only OpenSSL 3.5 or newer knows. Run `nginx -V 2>&1 | grep -i openssl` and read the `built with OpenSSL` version; nginx adds a
+`running with OpenSSL` part only when the runtime library differs from the build, and then that one counts. `openssl version` is
+informational. On an older nginx the unknown name fails `nginx -t` and nginx will not reload; the running master keeps serving until
+its next restart, which then fails. This applies to step 1 below too: installing the new snippet on a host whose vhosts already
+include it activates the line at the very next reload, including certbot's deploy hook. Nothing in a deploy does that: `deploy.yml`
+and `deploy.sh` never touch the host's nginx, and only an operator running `bootstrap-vps.sh` (which installs the snippet, runs the
+config test and puts the previous snippet back if it fails, then reloads) or copying the file by hand moves the snippet. On a host
+below 3.5, upgrade nginx first and leave the old snippet in place. Rollback is removing the one `ssl_ecdh_curve` line, then
+`nginx -t && systemctl reload nginx`. The list offers only `X25519MLKEM768`, `X25519` and `prime256v1`: a TLS 1.2 client that
+supports only `secp384r1` or `secp521r1` can no longer connect, so check the clients that matter (monitoring, partner callers) before
+the rollout.
+
+Operator steps, once per host:
 
 1. Install the snippet only (do **not** re-run `bootstrap-vps.sh` on a live host, and never copy a repo vhost over the live
    one: certbot edited it in place): `sudo install -m 0644 deploy/production/nginx/chartwarden-tls.conf /etc/nginx/snippets/`.
@@ -99,11 +115,16 @@ into each vhost it touches, and that file (not ours) decides what the host negot
 3. Scan the hostnames you operate, from your own workstation, and keep the output with the change record: for example
    `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`. Expect TLS 1.2 and 1.3 offered, SSLv3, TLS 1.0 and
    1.1 not offered, only the four suites under TLS 1.2, and `Strict-Transport-Security` present. Nothing in CI scans a real host.
+   For the hybrid group, from a client with OpenSSL 3.5 or newer, run `openssl s_client -connect <host>:443 -groups X25519MLKEM768
+   -tls1_3 </dev/null` and expect `Negotiated TLS1.3 group: X25519MLKEM768`; with `-groups X25519` it must still connect.
 4. Behind Pangolin (Traefik) the terminator is not nginx, so the snippet does not apply there. The equivalent Traefik TLS option is
    `minVersion: VersionTLS12` plus `cipherSuites` set to the four Go names (`TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`,
    `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`,
    `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`). That key layout is from Traefik's documentation and is **not verified against the
-   Pangolin version in production**: confirm it with the scan in step 3.
+   Pangolin version in production**: confirm it with the scan in step 3. The hybrid group is not set by this repo there either:
+   Traefik terminates TLS with Go's `crypto/tls`, which per Go's release notes offers `X25519MLKEM768` by default from Go 1.24, so it
+   depends on the Go version Traefik was built with (also unverified here). Run the `s_client` check above against the public
+   hostname and keep the output with the change record.
 
 The plain `listen 80` vhosts in this directory proxy behind a terminator and carry no redirect: the http-to-https redirect for
 them is whatever certbot (`--redirect`) or Pangolin adds at the edge, also checked by the scan. The only redirects committed
