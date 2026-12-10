@@ -85,8 +85,13 @@ export function needsActor(relativePath: string): boolean {
   return ACTOR_PATHS.has(relativePath);
 }
 
+/** `::ffff:203.0.113.7`: how a dual-stack socket reports an IPv4 client. */
+const IPV4_MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+
 /** Coarsen an address to its network prefix (v4 /24, v6 /48) - enough to correlate, not to identify. */
-export function ipPrefixOf(ip: string): string {
+export function ipPrefixOf(rawIp: string): string {
+  // Unwrap an IPv4-mapped address first: as IPv6 every such client would share the one prefix `::ffff::/48`.
+  const ip = IPV4_MAPPED.exec(rawIp)?.[1] ?? rawIp;
   if (ip.includes(".") && !ip.includes(":")) {
     const parts = ip.split(".");
     return parts.length === 4 ? `${parts.slice(0, 3).join(".")}.0/24` : "unknown";
