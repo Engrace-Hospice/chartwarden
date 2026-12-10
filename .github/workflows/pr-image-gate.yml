@@ -30,6 +30,7 @@ jobs:
   deploy-path:
     name: Deploy script and compose dry run
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Shell syntax
@@ -58,6 +59,7 @@ jobs:
   docling-pytest:
     name: Docling worker pytest
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
@@ -69,6 +71,7 @@ jobs:
     name: Docling image CVE scan
     needs: docling-pytest
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     if: ${{ !cancelled() && needs.docling-pytest.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
@@ -99,6 +102,7 @@ jobs:
   clamav-scan:
     name: ClamAV image smoke and CVE scan
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Build and smoke-test
@@ -128,6 +132,7 @@ jobs:
   postgres-scan:
     name: Postgres image smoke and CVE scan
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Build and smoke-test

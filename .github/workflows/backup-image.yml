@@ -23,6 +23,7 @@ jobs:
     name: Weekly backup image rebuild and scan
     if: ${{ github.event_name == 'schedule' }}
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: read
@@ -67,6 +68,7 @@ jobs:
     name: Publish, scan, sign and attest backup image
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write

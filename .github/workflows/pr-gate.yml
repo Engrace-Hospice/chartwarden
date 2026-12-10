@@ -34,6 +34,7 @@ jobs:
   secret-and-phi-scan:
     name: Secret and PHI scan
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 15
     # Same pinned binary and checksum as `secret-and-phi-scan` in ci.yml (a test keeps them equal).
     env:
       GITLEAKS_VERSION: "8.30.1"
@@ -78,6 +79,7 @@ jobs:
   compliance-gates:
     name: Compliance gates
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
