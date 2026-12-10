@@ -295,9 +295,13 @@ controls:
       review_by: 2027-01-31
 
   - id: CW-AC-04
-    title: Automatic logoff / session lock and device session management
+    title: Automatic logoff by server idle and absolute session timeouts, a client-side screen-lock overlay, and device session management
     hipaa: ["164.312(a)(2)(iii)"]
     soc2: ["CC6.1"]
+    # What the code does: the server ends a session on its idle and absolute timeouts (SESSION_POLICY). The screen lock is a
+    # client overlay after 5 minutes idle, held in page state only (apps/web/src/modules/02-identity/screen-lock.tsx); the
+    # server does not record it (no code writes session.screen_locked_at). Unlock re-proves the password for the same session
+    # (POST /api/v1/auth/unlock, test:m2:screen-unlock:live). A server-held lock state is not implemented.
     status: implemented
     evidence:
       - script: test:m2:screen-unlock:live
@@ -417,8 +421,8 @@ controls:
         the verified digest, never under the unverified opt-out (scripts/__tests__/deploy-rust-image-verify.test.ts), but that
         the rust-image.yml workflow exists and signs is not verifiable from this repo. Still to do before P2
         (docs/runbooks/rust-bridge-enablement.md): confirm that workflow signs under that identity; provision the signing key
-        as a compose secret on api only (assertProductionEnv refuses the inline variable; never .env.production, which reaches
-        seven containers); set RUST_* on api only; recreate postgres once so it joins the internal rust-db network; pass
+        as a compose secret on api only (assertProductionEnv refuses the inline variable; never .env.production, which the
+        one-shot services read whole); set RUST_* on api only; recreate postgres once so it joins the internal rust-db network; pass
         chartwarden-rust's end-to-end suites AT-M02-05b/09/10/11 on a real stack; and resolve the two divergences.
       owner: platform
       review_by: 2027-03-31
@@ -3502,8 +3506,9 @@ controls:
       fingerprint itself (configuration the platform already requires; no key in code). The secret is trimmed, like
       the production env gate, and must be at least 32 characters after the trim and contain no RFC 2606 reserved host (the production
       env gate's placeholder rule; it is a host check, so a non-host placeholder such as the production example's
-      REPLACE_WITH_AT_LEAST_32_CHARACTERS is not recognised by it, and bootstrap-vps.sh generating the value is operating practice, not a
-      machine check); an injected empty key is refused. Production refuses to boot without a valid secret; a non-production process with
+      REPLACE_WITH_AT_LEAST_32_CHARACTERS is not recognised by it, and a non-production process accepts such a value; the production
+      env gate separately refuses a BETTER_AUTH_SECRET containing REPLACE_WITH, and bootstrap-vps.sh generating the value is operating
+      practice, not a machine check); an injected empty key is refused. Production refuses to boot without a valid secret; a non-production process with
       no valid secret (absent, under 32 characters after the trim, or a reserved-host placeholder) uses a process-local random key (one
       warning is logged); records written by another process or before a restart are then IDEMPOTENCY_KEY_STALE (409), never replayed or
       re-run. Only that keyed fingerprint matches a stored record: the plain SHA-256 the middleware wrote before the keyed hash (over the
