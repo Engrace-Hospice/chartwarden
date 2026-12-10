@@ -23,7 +23,8 @@
 --
 -- LOCKS. Plain CREATE INDEX, not CONCURRENTLY: the runner applies each file inside BEGIN/COMMIT and CONCURRENTLY cannot run in a
 -- transaction block (1600, 1453 and 1080 made the same call). Each build takes a SHARE lock that blocks writes to its table
--- until the file commits. The three tables are recent qualification/evidence tables (1562, 1564, 1601), not high-volume ones.
+-- until the file commits. The three tables were created by 1562, 1564 and 1601, so they are recent; production sizes are not
+-- known here (as in 1600).
 -- The wait for the locks is bounded: a lock timeout (SQLSTATE 55P03) rolls the file back whole and it is safe to run again.
 -- The timeout bounds the wait, not the index builds. On a large table an operator may pre-build the exact index CONCURRENTLY
 -- out of band first (dropping any INVALID leftover): IF NOT EXISTS then records it without a rebuild.
