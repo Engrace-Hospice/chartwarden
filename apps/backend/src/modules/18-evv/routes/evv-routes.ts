@@ -29,7 +29,7 @@ import {
   ValidationError,
 } from "@chartwarden/types";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { requestStepUpFresh } from "../../../bootstrap/index";
+import { getSeam, requestStepUpFresh } from "../../../bootstrap/index";
 import { clinicianCapture } from "../capture-guards";
 import {
   AggregatorListQuery,
@@ -58,6 +58,7 @@ import {
   VisitIdParams,
   parse,
 } from "./evv-typebox";
+import { type EvvCaseloadPatientIds, evvReadScopeOf } from "./read-scope";
 import type { EvvRoutePort, OfflineCaptureResult } from "./service";
 
 export interface EvvRouteDeps {
@@ -79,7 +80,15 @@ export interface EvvRouteDeps {
    * check-in batches ungated, so every mount site must say what it asks (a test that does not care passes a function that resolves).
    */
   assertMayStartVisit: (actor: EvvVisitStartActor) => Promise<void>;
+  /**
+   * The patients on a clinician's caseload, for the `evv.read` scope (`userId` is the M2 USER id). Defaults to M5's
+   * published `CaseloadProvider` seam; a caseload that cannot be resolved narrows the caller to their own events.
+   */
+  caseloadPatientIds?: EvvCaseloadPatientIds;
 }
+
+const defaultCaseloadPatientIds: EvvCaseloadPatientIds = (q) =>
+  getSeam("CaseloadProvider").caseloadPatientIds(q);
 
 /** Who is posting an offline batch, as the closure gate needs it (ids only). */
 export interface EvvVisitStartActor {
@@ -186,6 +195,10 @@ const sessionAttestationIdOf = (request: FastifyRequest): string | null =>
 
 export function registerEvvRoutes(app: FastifyInstance, deps: EvvRouteDeps): void {
   const { service } = deps;
+  // The declared `caseload_or_scope` of `evv.read`: every event read is narrowed to the caller (see ./read-scope).
+  const caseloadPatientIds = deps.caseloadPatientIds ?? defaultCaseloadPatientIds;
+  const readScope = (request: FastifyRequest, membershipId: string) =>
+    evvReadScopeOf(request, membershipId, caseloadPatientIds);
   /**
    * ADR-0113 D6: a batch that carries any `check_in` event starts a visit, so it is held to the same closure verdict as
    * `POST /evv/check-in` (see {@link EvvRouteDeps.assertMayStartVisit}); a check-out-only batch passes without asking.
@@ -495,26 +508,33 @@ export function registerEvvRoutes(app: FastifyInstance, deps: EvvRouteDeps): voi
       config: { auditRead: { resourceKind: "evv_visit_event", resourceIdParam: "eventId" } },
     },
     async (request) => {
-      const { organizationId } = membershipActorOf(request);
+      const { organizationId, userId } = membershipActorOf(request);
       const { eventId } = parse(EventIdParams, request.params);
       parse(EventGetQuery, request.query);
-      return service.getEvent(organizationId, eventId);
+      return service.getEvent(organizationId, eventId, await readScope(request, userId));
     },
   );
 
-  // 5 — list events by filters.
+  // 5 — list events by filters, narrowed to the caller's scope and bounded (newest first; page back with `to`).
   app.get(
     "/api/v1/evv/events",
     { preHandler: [READ], config: { auditRead: { resourceKind: "evv_visit_event", list: true } } },
     async (request) => {
-      const { organizationId } = membershipActorOf(request);
+      const { organizationId, userId } = membershipActorOf(request);
       const q = parse(EventListQuery, request.query);
-      return service.listEvents(organizationId, {
-        visit: q.visit,
-        clinician: q.clinician,
-        patient: q.patient,
-        kind: q.kind,
-      });
+      return service.listEvents(
+        organizationId,
+        {
+          visit: q.visit,
+          clinician: q.clinician,
+          patient: q.patient,
+          kind: q.kind,
+          from: q.from,
+          to: q.to,
+          gpsQuality: q.gpsQuality,
+        },
+        await readScope(request, userId),
+      );
     },
   );
 
@@ -561,9 +581,9 @@ export function registerEvvRoutes(app: FastifyInstance, deps: EvvRouteDeps): voi
       config: { auditRead: { resourceKind: "evv_visit_bracket", resourceIdParam: "visitId" } },
     },
     async (request) => {
-      const { organizationId } = membershipActorOf(request);
+      const { organizationId, userId } = membershipActorOf(request);
       const { visitId } = parse(VisitIdParams, request.params);
-      return service.bracketForVisit(organizationId, visitId);
+      return service.bracketForVisit(organizationId, visitId, await readScope(request, userId));
     },
   );
 

@@ -8,8 +8,8 @@
 // channels — ships in @chartwarden/messaging and is exercised by the §7.2 golden test.
 //
 // M36-T08 (./routes/webhook-routes) adds the three inbound vendor webhook routes (§4.9) — the
-// only M36 routes NOT session-authenticated; they authenticate by the §4.9 two-layer defense
-// (replay window + Twilio HMAC / Postmark IP-allowlist + bearer token) before reconciling
+// only M36 routes NOT session-authenticated; they authenticate by the §4.9 verification
+// (Twilio HMAC / Postmark IP-allowlist + bearer token) before reconciling
 // `notification_delivery`. The realtime event/room CONTRACT (§4.3), the §4.4 job queue catalog +
 // pure processors (hash_verify / retention legal-hold filter / DLQ OPS-035 record), and the §4.8
 // cache grammar ship in @chartwarden/messaging; the §8.1.2 job-emitted audit events are catalogued

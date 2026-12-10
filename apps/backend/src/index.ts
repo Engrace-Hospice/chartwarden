@@ -7599,7 +7599,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               : {}),
           }); // M36 — channel/thread/alert-inbox/prefs reads (FB-T04; writes → FB-T05) + WP 1.5 attachments
           // GAP-101 — the §4.9 inbound vendor webhooks (Twilio sms/voice status, Postmark event): signature-authenticated
-          // (replay window + HMAC / IP allowlist + bearer), reconciling `notification_delivery`. FAIL-CLOSED: a vendor
+          // (HMAC / IP allowlist + bearer), reconciling `notification_delivery`. FAIL-CLOSED: a vendor
           // secret that is not configured answers 503 and never verifies against a default.
           mountMessagingWebhookRoutes(app, { db: dbHandle.db, outbox: m36OutboxPublisher });
           // M34 (Phase 2D) — mount the platform-ops + tenant-scoped surfaces over the DRIZZLE route services

@@ -3,8 +3,8 @@
 // Pure. A Twilio SMS/voice status callback or a Postmark event is mapped to the `notification_delivery`
 // transition it implies, or to `null` when it implies none (an in-flight status, an open/click event, an
 // unknown value — ignored, never guessed). {@link canTransition} makes the update IDEMPOTENT and replay-safe:
-// a row only ever moves forward (`pending → sent → delivered | failed`), so a duplicate or out-of-order
-// callback — or a replayed one inside the timestamp window — can never regress or re-settle a terminal row.
+// a row only ever moves forward (`pending → sent → delivered | failed`), so a duplicate, replayed or
+// out-of-order callback can never regress or re-settle a terminal row.
 import type { NotificationStatus } from "../interfaces/kinds";
 
 /** Which vendor callback a status string came from. */

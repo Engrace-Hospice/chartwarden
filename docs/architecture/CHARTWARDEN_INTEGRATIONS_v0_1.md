@@ -234,7 +234,7 @@ Every integration inherits these patterns unless its §6 section explicitly over
 For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth):
 
 - **Signature verification** on every request using the vendor's signing scheme; reject unsigned/invalid.
-- **Replay protection** via timestamp tolerance + persisted event-ID dedup (idempotent handlers).
+- **Replay protection** via timestamp tolerance + persisted event-ID dedup (idempotent handlers), where the vendor signs a timestamp or an event id. A vendor that signs neither (Twilio, Postmark) is held to its signature, or IP allowlist plus bearer token, and a forward-only idempotent state reconcile; an unsigned header is never used as a freshness check (SYSTEM_DESIGN §6.7, M36 §4.9.1).
 - **Allowlisting** of source where the vendor publishes stable egress ranges; otherwise rely on signature.
 - Handlers are **idempotent** — the same event delivered twice produces one effect.
 - Webhook receipt is audited; PHI-bearing webhook bodies (DoseSpot) are processed inside the perimeter and never logged in the clear (Pino redaction rules, Security Hardening).
