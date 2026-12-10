@@ -85,19 +85,55 @@ export function needsActor(relativePath: string): boolean {
   return ACTOR_PATHS.has(relativePath);
 }
 
-/** `::ffff:203.0.113.7`: how a dual-stack socket reports an IPv4 client. */
-const IPV4_MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+const HEX_GROUP = /^[0-9a-f]{1,4}$/i;
+/** The `203.0.113.7` at the end of `::ffff:203.0.113.7`; the leading colon keeps `a1.2.3.4` from matching. */
+const DOTTED_IPV4_TAIL = /:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const MAX_OCTET = 255;
+const IPV4_MAPPED_GROUP = 0xffff;
+
+/** An IPv6 literal as its eight 16-bit groups: `%zone` dropped, `::` expanded, a dotted-IPv4 tail folded into two
+ *  groups; null when malformed. (`packages/shared` has a twin for the SSRF policy; `packages/auth` does not depend on it.) */
+function ipv6Groups(rawIp: string): readonly number[] | null {
+  let text = rawIp.split("%", 1)[0] ?? "";
+  const tail = DOTTED_IPV4_TAIL.exec(text);
+  if (tail) {
+    const [a = 0, b = 0, c = 0, d = 0] = tail.slice(1).map(Number);
+    if ([a, b, c, d].some((octet) => octet > MAX_OCTET)) return null;
+    text = `${text.slice(0, tail.index + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const sideOf = (half: string | undefined): string[] => (half ? half.split(":") : []);
+  const head = sideOf(halves[0]);
+  const rest = sideOf(halves[1]);
+  const missing = 8 - head.length - rest.length;
+  const compressed = halves.length === 2;
+  if (compressed ? missing < 1 : missing !== 0) return null; // `::` stands for at least one group
+  const groups = [...head, ...Array<string>(compressed ? missing : 0).fill("0"), ...rest];
+  return groups.every((group) => HEX_GROUP.test(group))
+    ? groups.map((group) => Number.parseInt(group, 16))
+    : null;
+}
 
 /** Coarsen an address to its network prefix (v4 /24, v6 /48) - enough to correlate, not to identify. */
 export function ipPrefixOf(rawIp: string): string {
-  // Unwrap an IPv4-mapped address first: as IPv6 every such client would share the one prefix `::ffff::/48`.
-  const ip = IPV4_MAPPED.exec(rawIp)?.[1] ?? rawIp;
-  if (ip.includes(".") && !ip.includes(":")) {
-    const parts = ip.split(".");
+  if (!rawIp.includes(":")) {
+    const parts = rawIp.split(".");
     return parts.length === 4 ? `${parts.slice(0, 3).join(".")}.0/24` : "unknown";
   }
-  if (ip.includes(":")) return `${ip.split(":").slice(0, 3).join(":")}::/48`;
-  return "unknown";
+  const groups = ipv6Groups(rawIp);
+  if (groups === null) return "unknown";
+  // IPv4-mapped (`::ffff:203.0.113.7` or `::ffff:cb00:710b`, how a dual-stack socket reports an IPv4 client) is the
+  // IPv4 it wraps: as IPv6 every such client would share the one prefix `::ffff::/48`.
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === IPV4_MAPPED_GROUP) {
+    const [high = 0, low = 0] = groups.slice(6);
+    return `${high >> 8}.${high & 0xff}.${low >> 8}.0/24`;
+  }
+  // The first three groups, as written in a canonical /48: trailing zero groups fold into the `::`, so two hosts of one
+  // /48 share one string however their address was written.
+  const network = groups.slice(0, 3).map((group) => group.toString(16));
+  const significant = network.slice(0, network.findLastIndex((group) => group !== "0") + 1);
+  return `${significant.join(":")}::/48`;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>

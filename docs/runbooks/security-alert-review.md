@@ -461,10 +461,10 @@ add one only on purpose.
 - Only exports that write an audit event are seen by `export.request_burst`; bulk reads are covered by `access.bulk_record_access`.
 - Review runs every 15 minutes: an alert reaches the destination within one run of the event, not instantly.
 - The sign-in rules count the network prefix the auth bridge records (a /24 or /48). An address it cannot parse is recorded as
-  `unknown` and is ignored by the rules; a dotted IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is recorded as the /24 of the IPv4
-  address it wraps (rows written before that fix carry the shared prefix `::ffff::/48`). The hex mapped form (`::ffff:cb00:710b`) and
-  compressed IPv6 (`2001:db8::1`) are still mis-prefixed (#1309), so the backend is expected to see plain IPv4 addresses (it listens
-  on `0.0.0.0`).
+  `unknown` and is ignored by the rules; an IPv4-mapped IPv6 address (`::ffff:a.b.c.d` or `::ffff:cb00:710b`) is recorded as the /24
+  of the IPv4 address it wraps, and a compressed or zoned IPv6 address (`2001:db8::1`, `fe80::1%en0`) as its /48 (`2001:db8::/48`,
+  `fe80::/48`). Rows written before that fix (#1309) carry the old strings: the shared `::ffff::/48` for mapped clients, and for a
+  compressed address a prefix with host bits in it (`2001::1::/48`), so a window that spans the fix may count one network as two.
 - Reads are row-capped (20,000 new rows and 5,000 look-back rows per scope per run, and one shared cap across the rule event types),
   so a flood of one event type can crowd out another within a run. The caps are recorded and raised (`review.incomplete_scan`), not silent.
 - Suspended organizations are reviewed; closed ones, and the tenant-offboarding shred event, are not.
