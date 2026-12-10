@@ -461,9 +461,10 @@ add one only on purpose.
 - Only exports that write an audit event are seen by `export.request_burst`; bulk reads are covered by `access.bulk_record_access`.
 - Review runs every 15 minutes: an alert reaches the destination within one run of the event, not instantly.
 - The sign-in rules count the network prefix the auth bridge records (a /24 or /48). An address it cannot parse is recorded as
-  `unknown` and is ignored by the rules; an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is recorded as one shared prefix, which would
-  pool every such client, so the backend is expected to see plain IPv4 addresses (it listens on `0.0.0.0`). Fixing `ipPrefixOf` for
-  mapped addresses is a one-line follow-up in the auth package.
+  `unknown` and is ignored by the rules; a dotted IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is recorded as the /24 of the IPv4
+  address it wraps (rows written before that fix carry the shared prefix `::ffff::/48`). The hex mapped form (`::ffff:cb00:710b`) and
+  compressed IPv6 (`2001:db8::1`) are still mis-prefixed (#1309), so the backend is expected to see plain IPv4 addresses (it listens
+  on `0.0.0.0`).
 - Reads are row-capped (20,000 new rows and 5,000 look-back rows per scope per run, and one shared cap across the rule event types),
   so a flood of one event type can crowd out another within a run. The caps are recorded and raised (`review.incomplete_scan`), not silent.
 - Suspended organizations are reviewed; closed ones, and the tenant-offboarding shred event, are not.
