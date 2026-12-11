@@ -82,7 +82,7 @@ if (!gates.ready) {
   };
   const nodeVersion = spawnSync("node", ["--version"], {
     cwd: resolve(dirname(fileURLToPath(import.meta.url)), ".."),
-    env,
+    env: { PATH: process.env.PATH ?? "" },
     encoding: "utf8",
   });
   const version = nodeVersion.stdout?.trim().match(/^v(\d+)\.(\d+)\.(\d+)$/);
