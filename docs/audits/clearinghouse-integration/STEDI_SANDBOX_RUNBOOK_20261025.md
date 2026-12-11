@@ -199,12 +199,14 @@ reference `STEDI-20261209` for the written support response, not as a vendor-iss
 Do not run the contract command until all these gates are satisfied.
 
 The earlier copyable command for the saved `39b090...1684` artifact is withdrawn and must not be
-executed. Do not run the single-institutional contract command against this candidate, even if its
-authorization flags are supplied. After the builder/test correction, create and inspect a new
-private artifact, verify its digest, and prepare a new exact-artifact approval record before writing
-any dispatch command. The approved digest is required by the current runner. Any future Test key must
-be supplied through the private ephemeral environment, never in a command, shell history, repository,
-or result artifact.
+executed. Do not run the single-institutional contract command against that rejected candidate, even
+if its authorization flags are supplied. The corrected private artifact now has digest
+`6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af` and CLM01 `CW261211002`; its
+exact approval record remains **NOT GRANTED** while current Test-key/account verification and the
+authenticated payer lookup are outstanding. Do not create or execute a dispatch command until a
+separate approval is recorded. The current runner requires the approved artifact digest. Any future
+Test key must be supplied through the approved private ephemeral environment, never in a command,
+workspace `.env`, shell history, repository, or result artifact.
 
 ## What this does not prove
 
@@ -350,35 +352,38 @@ separate encrypted, append-only qualification evidence store and prevent posting
 
 ## BIL-CH2-PREFLIGHT (2026-12-11)
 
-The conditional read-only `GXSZD` payer lookup was **not made**. The current process had neither
-`STEDI_TEST_API_KEY` nor `STEDI_API_KEY`; the available Stedi-named private files were probe artifacts
-and sanitized run records only. The prior portal observation for the Engrace Production account and
-Test key is historical; current Test designation, account binding and key/reference correspondence
-were not reverified. Therefore this task's condition for making the GET was not established. Stedi
-request count: zero.
+No Stedi GET or POST was made in this execution; the latest operator instruction prohibited all
+requests. Current Test-key identity and `GXSZD` metadata remain unverified. The inherited shell had no
+Stedi key variable, but the ignored workspace `.env` defines `STEDI_TEST_API_KEY` and
+`CLEARINGHOUSE_VENDOR`; values were not read or printed. Bun loads `.env` by default. A direct
+`bun --no-env-file` runner check confirmed `test_key_missing`, accepted the corrected digest, and
+returned sanitized `NOT_RUN`, exit 2, `liveSendingEnabled: false`. Do not use the workspace `.env` as
+the approved credential source. The 2026-12-09 record does not name the private secret-store locator;
+the account owner must confirm the existing key in the portal and inject it from the existing private
+store into a single isolated process only, without copying it into `.env` or command history.
 
-Offline artifact inspection confirmed the saved candidate's expected size, mode and SHA-256 and that
-its bytes match the checked-in synthetic fixture builder. It also found a structural defect: the
-builder writes `261211001` to `IEA01` instead of functional-group count `1`, and leaves `IEA02` at
-`000000901` rather than matching interchange control number `261211001`. The existing test asserts
-the wrong field. The existing X12 evidence parser rejected the saved candidate as
-`CONTROL_MISMATCH`. The candidate must not be submitted or modified in place. Correct the
-builder/test, create a new protected artifact and digest, and review a fresh record before any later
-dispatch.
+The original 06014 candidate (`...20261210.x12`, digest
+`39b09089e15feed4d4b0698bada7cdea0f0aabce149e9a799b5713742b411684`) remains preserved but rejected:
+its `IEA01` held the run ID and its `IEA02` did not match `ISA13`; the independent X12 evidence
+parser returned `CONTROL_MISMATCH`. The standalone probe builder and regression were corrected.
+The new private artifact is `...20261211.x12`, 922 bytes, mode `0600`, digest
+`6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af`, with `ISA15=T`, payer `06014`,
+control `261211002`, and unique `CLM01=CW261211002`. The independent parser accepts the single 837I
+claim. Envelope counts and correlations are checked: `GE01=1`, `GE02=GS06`, `SE01=27`, `SE02=ST02`,
+`IEA01=1`, and `IEA02=ISA13`. The earlier 12M41 and malformed 06014 artifacts remain unchanged.
 
-The dedicated runner also lacked an exact approval-digest input. The local source change adds
-`STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256` and verifies the file bytes before transport. This does not
-grant dispatch; all final authorization flags remain unset. The runner uses an in-memory attempt
-store, so its one-POST limit is per invocation, not durable across process restarts. Do not rerun
-after an uncertain result until separate authorized reconciliation. Runner expiry/revocation is not
-machine-supported; one-run approval and withholding the key/flags are the available controls.
+The defect was isolated to the standalone probe builder. The production M23 writer
+`wrapTransaction` already emits correct `GE` and `IEA` counts/control correlations, and its focused
+golden claim-loader regression passed. The runner now requires the exact approved artifact digest.
+Its one-POST guard is in-memory and applies per invocation only; it has no machine-enforced expiry or
+revocation. A timeout remains uncertain and must not be retried without separately authorized
+reconciliation.
 
-Focused suites passed 86 tests in four files with two vendor-gated tests skipped. A credential-free
-dedicated-runner invocation returned sanitized `NOT_RUN`, exit 2, and `liveSendingEnabled: false`;
-no Stedi request was made.
-
-See the [BIL-CH2-T1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md). Dispatch is
-**NOT GRANTED**. Current payer metadata remains unverified, and no claim POST occurred.
+Focused suites passed 122 tests across five files; two vendor-gated tests were skipped. The targeted
+`x12-837-client` typecheck, changed-file Biome check, synthetic fixture PHI scan and independent
+artifact parser passed. Dispatch remains **NOT GRANTED**. See the [BIL-CH2-T1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md)
+for the exact artifact and outstanding account, credential and payer-metadata prerequisites. No
+claim POST occurred.
 
 ## Before declaring #727 complete
 

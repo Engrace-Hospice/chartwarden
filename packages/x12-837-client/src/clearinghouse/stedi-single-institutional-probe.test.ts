@@ -8,6 +8,7 @@ import {
   buildStediSingleInstitutionalProbe,
   matchesApprovedStediSingleInstitutionalProbeDigest,
 } from "./stedi-single-institutional-probe";
+import { extractX12SubmissionEvidence } from "./submission-evidence";
 
 describe("single institutional Stedi probe artifact", () => {
   it("builds a unique, completed-date Test 837I for the confirmed Oregon hospice payer route", () => {
@@ -50,8 +51,17 @@ describe("single institutional Stedi probe artifact", () => {
       String(segments.findIndex((segment) => segment[0] === "SE") - 1),
     );
     expect(one("SE")[0]?.[2]).toBe("123456789");
+    expect(one("GE")[0]?.[1]).toBe("1");
     expect(one("GE")[0]?.[2]).toBe("123456789");
-    expect(one("IEA")[0]?.[1]).toBe("123456789");
+    expect(one("GE")[0]?.[2]).toBe(one("GS")[0]?.[6]);
+    expect(one("ST")[0]?.[2]).toBe(one("SE")[0]?.[2]);
+    expect(one("IEA")[0]?.[1]).toBe("1");
+    expect(one("IEA")[0]?.[2]).toBe(one("ISA")[0]?.[13]);
+    expect(one("IEA")[0]?.[2]).toBe("123456789");
+    const evidence = extractX12SubmissionEvidence(artifact.x12, "123456789");
+    expect(evidence.transactionSet).toBe("837I");
+    expect(evidence.claims).toHaveLength(1);
+    expect(evidence.claims[0]?.pcn).toBe(artifact.patientControlNumber);
     expect(artifact.artifactSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(
       matchesApprovedStediSingleInstitutionalProbeDigest(artifact.x12, artifact.artifactSha256),

@@ -48,10 +48,16 @@ export function buildStediSingleInstitutionalProbe(
   );
 
   const segments = x12.split("~").filter(Boolean);
+  const indexesFor = (tag: string) =>
+    segments.flatMap((segment, index) => (segment.startsWith(`${tag}*`) ? [index] : []));
+  const singleIndex = (tag: string) => {
+    const indexes = indexesFor(tag);
+    if (indexes.length !== 1)
+      throw new Error(`single institutional probe fixture has invalid ${tag} count`);
+    return indexes[0]!;
+  };
   const setDate = (qualifier: "434" | "472", value: string) => {
-    const indexes = segments.flatMap((segment, index) =>
-      segment.startsWith(`DTP*${qualifier}*`) ? [index] : [],
-    );
+    const indexes = indexesFor(`DTP*${qualifier}`);
     if (indexes.length !== 1)
       throw new Error(`single institutional probe fixture has invalid DTP ${qualifier} count`);
     const parts = segments[indexes[0]!]!.split("*");
@@ -63,25 +69,35 @@ export function buildStediSingleInstitutionalProbe(
   // the statement period and line service date to the explicitly selected completed date.
   setDate("434", serviceDate);
   setDate("472", serviceDate);
-  const seIndex = segments.findIndex((segment) => segment.startsWith("SE*"));
-  if (seIndex < 0) throw new Error("single institutional probe fixture lacks SE");
-  const transactionSegmentCount = seIndex + 1 - 2; // ST through SE inclusive.
-  segments[seIndex] = segments[seIndex]!.replace(/^SE\*\d+\*/, `SE*${transactionSegmentCount}*`);
-  const setControl = (tag: string, fieldIndex: number) => {
-    const indexes = segments.flatMap((segment, index) =>
-      segment.startsWith(`${tag}*`) ? [index] : [],
+  const stIndex = singleIndex("ST");
+  const seIndex = singleIndex("SE");
+  if (stIndex >= seIndex)
+    throw new Error("single institutional probe fixture has invalid ST/SE order");
+  const transactionSegmentCount = seIndex - stIndex + 1; // ST through SE inclusive.
+  const se = segments[seIndex]!.split("*");
+  se[1] = String(transactionSegmentCount);
+  segments[seIndex] = se.join("*");
+
+  const groupCount = indexesFor("GS").length;
+  const transactionSetCount = indexesFor("ST").length;
+  if (groupCount !== 1 || transactionSetCount !== 1)
+    throw new Error(
+      "single institutional probe fixture must contain one functional group and transaction set",
     );
-    if (indexes.length !== 1)
-      throw new Error(`single institutional probe fixture has invalid ${tag} count`);
-    const parts = segments[indexes[0]!]!.split("*");
-    parts[fieldIndex] = runId;
-    segments[indexes[0]!] = parts.join("*");
+
+  const setField = (tag: string, fieldIndex: number, value: string) => {
+    const index = singleIndex(tag);
+    const fields = segments[index]!.split("*");
+    fields[fieldIndex] = value;
+    segments[index] = fields.join("*");
   };
-  setControl("GS", 6);
-  setControl("ST", 2);
-  setControl("SE", 2);
-  setControl("GE", 2);
-  setControl("IEA", 1);
+  setField("GS", 6, runId);
+  setField("ST", 2, runId);
+  setField("SE", 2, runId);
+  setField("GE", 1, String(transactionSetCount));
+  setField("GE", 2, runId);
+  setField("IEA", 1, String(groupCount));
+  setField("IEA", 2, runId);
   x12 = `${segments.join("~")}~`;
   return {
     x12,
