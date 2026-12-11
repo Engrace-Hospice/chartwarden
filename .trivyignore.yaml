@@ -119,3 +119,21 @@ vulnerabilities:
       release scan on 2026-11-06. No application source calls the gz* file API or loads libz through
       FFI (Bun ships its own compression), so the path is reached only by Debian tools in the base
       image. Remove this when the Bun base image carries a patched zlib1g, or re-examine by the expiry.
+  - id: CVE-2026-136270
+    expired_at: 2026-12-25
+    statement: >
+      libc6 2.41-12 in the Debian 13 base of
+      oven/bun:1.3.5-distroless@sha256:1f24d26e134e3bafa14fe5fc8fc630473f86b3a5c660b8049534c0948a9adbe4
+      (glibc privilege escalation in AT_SECURE programs through the OUTPUT_CHARSET environment
+      variable). The fixed Debian package is 2.41-12+deb13u6. That base tag was last pushed on
+      2025-12-17 and has no patched rebuild; Bun stays on 1.3.5. The entry is not limited to one
+      image, but the checks were made on the backend image only, as built, at
+      sha256:b65f7d1d0b6bd0777afe58b62bf9d13e707063a0938e292182c58f6958c5b7c3: no file has the setuid
+      or setgid bit (mode bits listed from the exported filesystem); no file capabilities (zero
+      occurrences of security.capability in all 17 layer tars of the saved image); no shell in the
+      exported filesystem; the image user is uid 1000 with no entrypoint. The advisory concerns
+      programs started in AT_SECURE mode, which the kernel sets for setuid, setgid and
+      file-capability executables, so the image as built holds no executable that starts that way.
+      Container runtime settings (user, added capabilities, security profiles) were not examined.
+      Remove this entry when the base is rebuilt with the patched package, or by its expiry,
+      whichever comes first.
