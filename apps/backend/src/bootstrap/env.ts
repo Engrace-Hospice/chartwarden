@@ -24,6 +24,11 @@ import {
 import { rustBridgeEnvProblems } from "./rust-bridge/config";
 import { STRICT_KEY_LIST_PROBLEM, parseStrictKeyList } from "./strict-key-base64";
 import { inspectTrustedProxies } from "./trusted-proxies";
+import {
+  twoFactorActiveKeyProblem,
+  twoFactorRetiredKeysProblem,
+  twoFactorSealSchemeProblem,
+} from "./two-factor-env";
 
 /** Environment surface this validator reads — `process.env` in production, an injected map in tests. */
 export type EnvLike = Record<string, string | undefined>;
@@ -367,13 +372,40 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // ADR-0034 §3 — `<base64 32 bytes>` (a bare key, id `legacy`) or `<keyId>:<base64 32 bytes>`; see two-factor-env.ts.
     key: "TWO_FACTOR_ENCRYPTION_KEY",
+    rule: (v) => twoFactorActiveKeyProblem(v),
+  },
+  {
+    // Optional: the keys a rotation retired, read-only, so rows sealed under them still open until they are re-sealed.
+    key: "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+    when: (env) => Boolean(env.TWO_FACTOR_ENCRYPTION_KEY_RETIRED?.trim()),
+    rule: (v, env) => twoFactorRetiredKeysProblem(v, env.TWO_FACTOR_ENCRYPTION_KEY),
+  },
+  {
+    // Optional: `legacy` (the default; new rows in the old format) or `ring` (new rows in the ring envelope + re-seal on sign-in).
+    key: "TWO_FACTOR_SEAL_SCHEME",
+    when: (env) => Boolean(env.TWO_FACTOR_SEAL_SCHEME?.trim()),
+    rule: (v) => twoFactorSealSchemeProblem(v),
+  },
+  {
+    // Optional: `legacy` (the default; the old trading-partner credential format) or `ring` (the tenant key ring). The boot assertion
+    // in 24-billing-medicaid/credential-cipher.ts adds what `ring` needs (M34_TENANT_KEK, DATABASE_PLATFORM_URL); a typo is named here.
+    key: "M24_CREDENTIAL_SEAL_SCHEME",
+    when: (env) => Boolean(env.M24_CREDENTIAL_SEAL_SCHEME?.trim()),
     rule: (v) => {
-      try {
-        return Buffer.from(v, "base64").length === 32 ? null : "must decode to 32 base64 bytes";
-      } catch {
-        return "must be valid base64";
-      }
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; stored webhook payloads in the old v1 format) or `bound` (v2: key id, event id and vendor in the
+    // AAD). Shared by the M23 Claim.MD receipts and the M35 Stripe events; reads understand both whatever it says.
+    key: "WEBHOOK_PAYLOAD_SEAL_SCHEME",
+    when: (env) => Boolean(env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
     },
   },
   {

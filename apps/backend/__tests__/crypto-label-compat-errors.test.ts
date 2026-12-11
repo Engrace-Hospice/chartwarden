@@ -12,7 +12,7 @@ import {
   createPatientIdentifierCipher,
 } from "../src/modules/05-patient/identifiers/identifier-cipher";
 import { buildMacSecretCipher } from "../src/modules/23-billing-medicare/routes/secret-cipher";
-import { buildCredentialCipherPort } from "../src/modules/24-billing-medicaid/credential-crypto";
+import { buildCredentialCipherPort } from "../src/modules/24-billing-medicaid/credential-cipher";
 
 const ORG = "00000000-0000-4000-8000-00000000000a";
 const KEK = randomBytes(32);
@@ -76,16 +76,21 @@ describe("unknown and legacy labels fail exactly like a tampered ciphertext", ()
   });
 
   it("M24", async () => {
-    const port = buildCredentialCipherPort(KEK);
+    const port = buildCredentialCipherPort({ kek: KEK, scheme: "legacy" });
+    const slot = {
+      organizationId: ORG,
+      rowId: "c0000000-0000-4000-8000-0000000000cc",
+      column: "client_secret_cipher",
+    } as const;
     const mk = (prefix: string) => {
       const dek = hkdf(KEK, `${prefix}-m24-trading-partner-dek:${ORG}`);
       const { nonce, ct, tag } = gcm(dek, Buffer.from("x"));
       return Buffer.concat([Buffer.from([1]), nonce, ct, tag]);
     };
-    const wrong = await errorOf(() => port.open(ORG, b64(mk("otherapp"))));
-    const tampered = await errorOf(() => port.open(ORG, b64(flip(mk("chartwarden")))));
-    const legacy = await errorOf(() => port.open(ORG, b64(mk("wardenx"))));
-    expect(port.open(ORG, b64(mk("chartwarden")))).toBe("x");
+    const wrong = await errorOf(() => port.open(slot, b64(mk("otherapp"))));
+    const tampered = await errorOf(() => port.open(slot, b64(flip(mk("chartwarden")))));
+    const legacy = await errorOf(() => port.open(slot, b64(mk("wardenx"))));
+    expect(await port.open(slot, b64(mk("chartwarden")))).toBe("x");
     sameFailure(wrong, tampered);
     sameFailure(legacy, tampered);
   });

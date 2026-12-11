@@ -322,6 +322,96 @@ describe("collectEnvProblems", () => {
     ]);
   });
 
+  describe("the 2FA key set (ADR-0034 §3)", () => {
+    const keyOf = (fill: number) => Buffer.alloc(32, fill).toString("base64");
+
+    it("accepts an active key with an id and a retired list", () => {
+      const problems = collectEnvProblems({
+        ...GOOD,
+        TWO_FACTOR_ENCRYPTION_KEY: `k2:${keyOf(0x21)}`,
+        TWO_FACTOR_ENCRYPTION_KEY_RETIRED: `legacy:${keyOf(7)},k1:${keyOf(0x22)}`,
+        TWO_FACTOR_SEAL_SCHEME: "ring",
+      });
+
+      expect(problems).toEqual([]);
+    });
+
+    it("flags a retired list with a duplicate id, a missing id or a key of the wrong length", () => {
+      const withRetired = (retired: string) =>
+        collectEnvProblems({
+          ...GOOD,
+          TWO_FACTOR_ENCRYPTION_KEY: keyOf(7),
+          TWO_FACTOR_ENCRYPTION_KEY_RETIRED: retired,
+        }).map((p) => p.key);
+
+      expect(withRetired(`a:${keyOf(1)},a:${keyOf(2)}`)).toEqual([
+        "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+      ]);
+      expect(withRetired(keyOf(1))).toEqual(["TWO_FACTOR_ENCRYPTION_KEY_RETIRED"]);
+      expect(withRetired(`a:${Buffer.alloc(16, 1).toString("base64")}`)).toEqual([
+        "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+      ]);
+    });
+
+    it("flags a retired id that collides with the bare active key's id", () => {
+      const problems = collectEnvProblems({
+        ...GOOD,
+        TWO_FACTOR_ENCRYPTION_KEY: keyOf(7),
+        TWO_FACTOR_ENCRYPTION_KEY_RETIRED: `legacy:${keyOf(1)}`,
+      });
+
+      expect(problems.map((p) => p.key)).toEqual(["TWO_FACTOR_ENCRYPTION_KEY_RETIRED"]);
+    });
+
+    it("flags a seal scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, TWO_FACTOR_SEAL_SCHEME: "rign" });
+
+      expect(problems).toEqual([
+        { key: "TWO_FACTOR_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+      ]);
+    });
+
+    it("needs neither new variable (the default is the legacy scheme and no retired keys)", () => {
+      expect(collectEnvProblems(GOOD)).toEqual([]);
+    });
+  });
+
+  describe("the M24 credential seal scheme", () => {
+    it("accepts legacy, ring and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {
+        const problems = collectEnvProblems({ ...GOOD, M24_CREDENTIAL_SEAL_SCHEME: scheme });
+
+        expect(problems).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, M24_CREDENTIAL_SEAL_SCHEME: "rign" });
+
+      expect(problems).toEqual([
+        { key: "M24_CREDENTIAL_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+      ]);
+    });
+  });
+
+  describe("the webhook payload seal scheme", () => {
+    it("accepts legacy, bound and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "bound", " Bound "]) {
+        const problems = collectEnvProblems({ ...GOOD, WEBHOOK_PAYLOAD_SEAL_SCHEME: scheme });
+
+        expect(problems).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor bound, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, WEBHOOK_PAYLOAD_SEAL_SCHEME: "bund" });
+
+      expect(problems).toEqual([
+        { key: "WEBHOOK_PAYLOAD_SEAL_SCHEME", problem: "must be 'legacy' or 'bound'" },
+      ]);
+    });
+  });
+
   it("flags an M24 credential KEK that does not decode to 32 bytes", () => {
     // A short KEK would still derive a DEK, so the failure has to be caught here rather than at the
     // first trading-partner write — a weak key silently protecting billing secrets is the bad outcome.

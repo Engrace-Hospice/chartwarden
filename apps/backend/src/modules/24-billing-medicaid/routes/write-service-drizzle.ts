@@ -43,6 +43,7 @@ import {
   type PatientCoverageReader,
 } from "@chartwarden/types";
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { assertTxScopedToOrg } from "../../../bootstrap/onboarding-credential-port";
 import type { MedicaidElectionHistoryReader } from "../../06-admission/seams/medicaid-election-history";
 import {
@@ -58,7 +59,12 @@ import {
   inclusiveLocEndDateForAdmission,
   patientLifecycleServiceRangeIssue,
 } from "../claim-range-guards";
-import type { CredentialCipherPort } from "../credential-crypto";
+import { type CredentialCipherPort, carryCredential } from "../credential-cipher";
+import {
+  type CredentialColumn,
+  CredentialKeyUnavailableError,
+  type CredentialSlot,
+} from "../credential-ring-seal";
 import { qualifyMedicaidProgramClassification } from "../medicaid-payer-classification";
 import type {
   GipPricingStayReader,
@@ -684,20 +690,80 @@ export function rbClaimLineIssue(input: {
  * accepted the secret and wrote a sentinel — the caller believed it was saved. Failing loudly is the only
  * honest option when the KEK is absent.
  */
+function unboundCredentialCipher(verb: "stored" | "read"): never {
+  throw new DegradedError(
+    "CREDENTIAL_CRYPTO_UNBOUND",
+    `credential secrets cannot be ${verb} — M24_CREDENTIAL_ENCRYPTION_KEY is not configured`,
+  );
+}
 const UNBOUND_CIPHER: CredentialCipherPort = {
-  seal() {
-    throw new DegradedError(
-      "CREDENTIAL_CRYPTO_UNBOUND",
-      "credential secrets cannot be stored — M24_CREDENTIAL_ENCRYPTION_KEY is not configured",
-    );
-  },
-  open() {
-    throw new DegradedError(
-      "CREDENTIAL_CRYPTO_UNBOUND",
-      "credential secrets cannot be read — M24_CREDENTIAL_ENCRYPTION_KEY is not configured",
-    );
-  },
+  scheme: "legacy",
+  seal: () => unboundCredentialCipher("stored"),
+  open: () => unboundCredentialCipher("read"),
+  reseal: () => unboundCredentialCipher("read"),
+  activeKeyId: () => unboundCredentialCipher("read"),
 };
+
+/** What one credential column should do in a write: take a value, stay as it is, or move onto the tenant ring in the same UPDATE. */
+type CredentialColumnWrite =
+  | { readonly kind: "set"; readonly value: string }
+  | { readonly kind: "keep" }
+  | { readonly kind: "reseal"; readonly value: string; readonly replaces: string };
+
+/**
+ * Decide one secret column of a credential save. A SUBMITTED secret is sealed (under the configured scheme, bound to the row id the
+ * row will carry). An omitted one stays exactly as stored, except that under the ring scheme it is moved onto the tenant's active DEK
+ * (`carryCredential`: never throws, a failed move keeps the stored value). A tenant whose ring cannot supply a key is a 503 for the
+ * submitted case: there is no fallback to the legacy format.
+ */
+async function planCredentialColumn(
+  cipher: CredentialCipherPort,
+  slot: CredentialSlot,
+  submitted: string | null | undefined,
+  stored: string | null | undefined,
+): Promise<CredentialColumnWrite> {
+  if (submitted != null) {
+    try {
+      return { kind: "set", value: await cipher.seal(slot, submitted) };
+    } catch (error) {
+      if (error instanceof CredentialKeyUnavailableError) {
+        throw new DegradedError(
+          "CREDENTIAL_KEY_UNAVAILABLE",
+          "credential secrets cannot be stored — the tenant key ring is not available for this organization",
+        );
+      }
+      throw error;
+    }
+  }
+  const carried = await carryCredential(cipher, slot, stored);
+  return carried.replaces !== undefined && carried.value !== null
+    ? { kind: "reseal", value: carried.value, replaces: carried.replaces }
+    : { kind: "keep" };
+}
+
+/** The UPDATE value for a column: the new value, or the same value only where the column still holds what was read (compare-and-set). */
+function credentialColumnValue(
+  column: AnyPgColumn,
+  write: Exclude<CredentialColumnWrite, { kind: "keep" }>,
+) {
+  return write.kind === "set"
+    ? write.value
+    : sql`CASE WHEN ${column} = ${write.replaces} THEN ${write.value} ELSE ${column} END`;
+}
+
+/** Tell the cipher's observer how a lazy re-seal ended (metadata only). The compare-and-set lost if the column no longer holds our value. */
+function reportCredentialReseal(
+  cipher: CredentialCipherPort,
+  columnName: CredentialColumn,
+  write: CredentialColumnWrite,
+  storedAfter: string | null | undefined,
+): void {
+  if (write.kind !== "reseal") return;
+  cipher.report?.({
+    outcome: storedAfter === write.value ? "resealed" : "conflict",
+    column: columnName,
+  });
+}
 
 /**
  * How the write path resolves a patient's Medicaid and actual primary coverage. Bound at the composition root to M5's §3.4
@@ -1847,33 +1913,50 @@ export function buildDrizzleM24WriteService(
         ),
       )
       .limit(1);
-    // §8.7 envelope encryption under the per-tenant HKDF DEK. A submitted secret is SEALED (never
-    // stored plaintext, never returned by any read); an omitted secret leaves the existing cipher
-    // untouched, so a PATCH-shaped upsert cannot silently blank a credential. With no KEK bound the
-    // seal THROWS — storing a sentinel and reporting success is what the placeholder did wrong.
-    const clientSecretCipher =
-      input.clientSecret != null
-        ? cipher.seal(actor.organizationId, input.clientSecret)
-        : (existing[0]?.clientSecretCipher ?? null);
-    const sftpKeyCipher =
-      input.sftpKey != null
-        ? cipher.seal(actor.organizationId, input.sftpKey)
-        : (existing[0]?.sftpKeyCipher ?? null);
-    let id: string;
+    // §8.7 envelope encryption. A submitted secret is SEALED (never stored plaintext, never returned by any read); an omitted secret
+    // leaves the stored cipher untouched, so a PATCH-shaped upsert cannot silently blank a credential. With no key bound the seal
+    // THROWS — storing a sentinel and reporting success is what the placeholder did wrong. The row id is decided BEFORE sealing
+    // (the application supplies it on insert; the column default is unused) because a ring value is bound to it (credential-
+    // ring-seal.ts); the existing row's id is used on update. Under `M24_CREDENTIAL_SEAL_SCHEME=ring` an omitted secret is also
+    // moved onto the tenant's active DEK in the UPDATE below, as a compare-and-set that cannot overwrite a concurrent save.
+    const existingRow = existing[0];
+    const id = existingRow?.id ?? randomUUID();
+    const slot = (column: CredentialColumn): CredentialSlot => ({
+      organizationId: actor.organizationId,
+      rowId: id,
+      column,
+    });
+    const clientSecretWrite = await planCredentialColumn(
+      cipher,
+      slot("client_secret_cipher"),
+      input.clientSecret,
+      existingRow?.clientSecretCipher,
+    );
+    const sftpKeyWrite = await planCredentialColumn(
+      cipher,
+      slot("sftp_key_cipher"),
+      input.sftpKey,
+      existingRow?.sftpKeyCipher,
+    );
     let version: number;
-    if (existing[0]) {
-      id = existing[0].id;
-      version = existing[0].version + 1;
-      await tx
+    if (existingRow) {
+      version = existingRow.version + 1;
+      const updated = await tx
         .update(TP)
         .set({
           mcoId: input.mcoId ?? null,
           tradingPartnerId: input.tradingPartnerId,
           clientId: input.clientId ?? null,
-          clientSecretCipher,
+          ...(clientSecretWrite.kind === "keep"
+            ? {}
+            : {
+                clientSecretCipher: credentialColumnValue(TP.clientSecretCipher, clientSecretWrite),
+              }),
           sftpHost: input.sftpHost ?? null,
           sftpUser: input.sftpUser ?? null,
-          sftpKeyCipher,
+          ...(sftpKeyWrite.kind === "keep"
+            ? {}
+            : { sftpKeyCipher: credentialColumnValue(TP.sftpKeyCipher, sftpKeyWrite) }),
           portalUrl: input.portalUrl ?? null,
           activeFrom: new Date(input.activeFrom),
           activeTo: input.activeTo ? new Date(input.activeTo) : null,
@@ -1881,9 +1964,16 @@ export function buildDrizzleM24WriteService(
           updatedAt: new Date(),
           updatedByMembershipId: actor.userId,
         })
-        .where(eq(TP.id, id));
+        .where(eq(TP.id, id))
+        .returning({ clientSecretCipher: TP.clientSecretCipher, sftpKeyCipher: TP.sftpKeyCipher });
+      reportCredentialReseal(
+        cipher,
+        "client_secret_cipher",
+        clientSecretWrite,
+        updated[0]?.clientSecretCipher,
+      );
+      reportCredentialReseal(cipher, "sftp_key_cipher", sftpKeyWrite, updated[0]?.sftpKeyCipher);
     } else {
-      id = randomUUID();
       version = 1;
       await tx.insert(TP).values({
         id,
@@ -1894,10 +1984,10 @@ export function buildDrizzleM24WriteService(
         mcoId: input.mcoId ?? null,
         tradingPartnerId: input.tradingPartnerId,
         clientId: input.clientId ?? null,
-        clientSecretCipher,
+        clientSecretCipher: clientSecretWrite.kind === "set" ? clientSecretWrite.value : null,
         sftpHost: input.sftpHost ?? null,
         sftpUser: input.sftpUser ?? null,
-        sftpKeyCipher,
+        sftpKeyCipher: sftpKeyWrite.kind === "set" ? sftpKeyWrite.value : null,
         portalUrl: input.portalUrl ?? null,
         activeFrom: new Date(input.activeFrom),
         activeTo: input.activeTo ? new Date(input.activeTo) : null,

@@ -60,6 +60,7 @@
 
 **Changelog:**
 
+- **2026-12-10 (no version bump):** §3.10 records the transport key-exchange posture of DoseSpot, the claims clearinghouse, Anthropic and the off-site backup storage as classical until the vendor upgrades. "Last reviewed" is unchanged.
 - **v0.1:** Initial integration catalog. Establishes the cross-cutting integration patterns, the master integration inventory, the BAA register, the credential/secrets model, the consolidated webhook catalog, the per-integration contracts, the failure/degraded-mode matrix, and per-integration tenant onboarding flows.
 
 **Scope distinction:** This document is the **vendor- and protocol-facing contract layer**. It owns the *what* and *how* of each external connection. It is the document referenced when:
@@ -250,6 +251,19 @@ For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth
 - PHI leaves the perimeter only to PHI-cleared, BAA-covered destinations, and only the minimum necessary (architecture §164.502(b)).
 - **Redaction-before-send** for Anthropic per AI Governance — narrative content is sent under ZDR + redaction rules; this catalog enforces the *wire* contract, AI Governance owns the *redaction policy*.
 - **No-PHI-in-payload rule** for Twilio/Postmark/Web Push is enforced in the notification builder: outbound notifications carry "You have a new message" + authenticated deep link, never clinical content (architecture Module 36 HIPAA constraints).
+
+### 3.10 Transport Key Exchange of External Partners (post-quantum posture)
+
+The edge offers a hybrid post-quantum key exchange (`X25519MLKEM768`, with `X25519` and `prime256v1` as the classical fallback) to inbound clients ([SECURITY_HARDENING §4.3](./CHARTWARDEN_SECURITY_HARDENING_v0_2.md)). The other direction, ChartWarden's calls to its external partners, is recorded as **classical until the vendor upgrades**. That is a working assumption, not a measurement: a key exchange needs both ends, so it depends on the partner's TLS terminator accepting the hybrid group and on ChartWarden's own outbound TLS client offering it, and nothing in this repository configures or tests either. A partner behind a current CDN may already negotiate the hybrid group. Recorded 2026-12-10 so a security review gets an exact answer rather than an implied "post-quantum everywhere". This subsection adds no inventory row and changes no contract in §6.
+
+|Partner|Inventory row|PHI?|Recorded posture|
+|-------|-------------|----|----------------|
+|DoseSpot|1 (§6.1)|Yes|Classical until DoseSpot upgrades|
+|Claims clearinghouse (Stedi or Claim.MD, per tenant)|35 (§6.26)|Yes|Classical until the clearinghouse upgrades|
+|Anthropic API|16 (§6.16)|Yes (with ZDR + redaction)|Classical until Anthropic upgrades|
+|Off-site backup storage (the Object Lock bucket in `deploy/production/README.md`, "Backups and restore")|none (infrastructure, not an integration)|Yes (backups are encrypted before upload)|Classical until the storage provider upgrades|
+
+Nothing is actionable on the ChartWarden side. To measure a row, run `openssl s_client -connect <vendor-host>:443 -groups X25519MLKEM768 -tls1_3` from a client with OpenSSL 3.5 or newer: a `Negotiated TLS1.3 group: X25519MLKEM768` line means that partner accepts the group, and the row and the date above change. That shows the partner's side only: whether ChartWarden's own outbound TLS client offers the group has not been verified.
 
 -----
 

@@ -106,6 +106,36 @@ export async function replacePendingSecret(
   });
 }
 
+/**
+ * Move the secret to `next` (the same secret sealed under the active key) when the row still holds the ciphertext the caller
+ * read: a compare-and-set, so a concurrent re-seal or re-enrolment makes this a no-op (false) and a second call is a no-op
+ * too. It runs in a SAVEPOINT and never throws: a database error here rolls back only the savepoint, so the verification
+ * that triggered the re-seal still succeeds and the next one tries again.
+ */
+export async function resealSecret(
+  tx: DbClient,
+  state: Pick<TwoFactorState, "id" | "secretEncrypted">,
+  next: string,
+): Promise<boolean> {
+  try {
+    const moved = await tx.transaction((savepoint) =>
+      savepoint
+        .update(schema.twoFactor)
+        .set({ secretEncrypted: next })
+        .where(
+          and(
+            eq(schema.twoFactor.id, state.id),
+            eq(schema.twoFactor.secretEncrypted, state.secretEncrypted),
+          ),
+        )
+        .returning({ id: schema.twoFactor.id }),
+    );
+    return moved.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export interface FailureOutcome {
   readonly failedCount: number;
   readonly lockedUntil: Date | null;

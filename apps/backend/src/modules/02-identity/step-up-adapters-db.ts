@@ -1,4 +1,5 @@
 import {
+  type TwoFactorResealEvent,
   createDbPasskeyCredentialStore,
   createDbTotpEnrolmentStore,
   createTotpStepUpVerifier,
@@ -192,9 +193,13 @@ export function createDbMfaEnrollmentReader(db: DbClient): MfaEnrollmentReader {
  * the same reason every branch inside the two verifiers is: a throw becomes a 500, and the route's
  * contract turns a false into the 401 the lockout counter is built on.
  */
-export function createDbMfaVerifier(db: DbClient): MfaVerifier {
+export function createDbMfaVerifier(
+  db: DbClient,
+  /** One event per TOTP-secret re-seal attempt (metadata only), so rotation progress is visible in the logs. */
+  options: { readonly onReseal?: (event: TwoFactorResealEvent) => void } = {},
+): MfaVerifier {
   const webauthn = createWebauthnAssertionVerifier(createDbPasskeyCredentialStore(db));
-  const totp = createTotpStepUpVerifier(createDbTotpEnrolmentStore(db));
+  const totp = createTotpStepUpVerifier(createDbTotpEnrolmentStore(db), options);
   return {
     async verify({ userId, factor, webauthnChallenge, assertion, totpCode, requestOrigin }) {
       if (factor === "totp") {

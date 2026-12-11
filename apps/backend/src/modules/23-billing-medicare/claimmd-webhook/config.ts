@@ -6,6 +6,7 @@ import {
   type WebhookPayloadCipher,
   createWebhookPayloadCipher,
   parseWebhookPayloadKey,
+  webhookSealSchemeFromEnv,
 } from "@chartwarden/shared";
 import type { ClaimMdPlatformRunner, ClaimMdUsage } from "./receipt-store";
 
@@ -19,6 +20,8 @@ export const CLAIMMD_WEBHOOK_PAYLOAD_KEY_ENV = "CLAIMMD_WEBHOOK_PAYLOAD_KEY";
  * cipher at 90 days anyway. (CW-AC-05B, ADR-0053 amendment "Key rotation")
  */
 export const CLAIMMD_WEBHOOK_KEY_ID = "claimmd-webhook-v1";
+/** The vendor bound into every `bound` payload envelope (`WEBHOOK_PAYLOAD_SEAL_SCHEME`, shared with M35). */
+export const CLAIMMD_WEBHOOK_VENDOR = "claimmd";
 
 export interface ClaimMdWebhookConfig {
   readonly usage: ClaimMdUsage | null;
@@ -55,6 +58,7 @@ export function claimMdWebhookConfigFromEnv(
   const cipher = createWebhookPayloadCipher(
     parseWebhookPayloadKey(payloadKey, CLAIMMD_WEBHOOK_PAYLOAD_KEY_ENV),
     CLAIMMD_WEBHOOK_KEY_ID,
+    { vendor: CLAIMMD_WEBHOOK_VENDOR, scheme: webhookSealSchemeFromEnv(env) },
   );
   return { usage, bound: { usage, accountKey, cipher, runner }, missing: [] };
 }

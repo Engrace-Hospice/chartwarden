@@ -11,6 +11,8 @@
 
 **Document Control — 2026-11-11 reconciliation (no version bump):** §3.4 gains an M41 row; §3.6 (M41 submission confinement and its PHI seam), §3.7 (the Bun→Rust bridge trust boundary, control `CW-AC-07`) and §3.8 (four Accepted ADRs this guide did not reflect) are new. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted reconciliation, not a full review.
 
+**Document Control — 2026-12-10 (no version bump):** §4.3 gains the key-exchange group list (hybrid post-quantum `X25519MLKEM768` first, `X25519` and `prime256v1` as the classical fallback) that the edge TLS snippet now sets and `arch:tls-policy` asserts. "Last reviewed" is unchanged: a targeted change to one hop's policy, not a review.
+
 **Scope distinction:** Operations procedures live in CHARTWARDEN_OPS_RUNBOOK; AI-specific governance lives in CHARTWARDEN_AI_GOVERNANCE; vendor security reviews live in CHARTWARDEN_INTEGRATIONS. This document is the threat-and-control layer cutting across all of them.
 
 -----
@@ -512,9 +514,29 @@ Four Accepted ADRs change what this guide describes and were not reflected in it
 
 All non-PFS, non-AEAD suites disabled.
 
+**Key-exchange groups (TLS 1.3; the ECDHE curve of the TLS 1.2 fallback):**
+
+- X25519MLKEM768
+- X25519
+- prime256v1
+
+The list is the whole offer: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;`. `X25519MLKEM768` is the hybrid post-quantum key
+agreement (X25519 combined with ML-KEM-768, FIPS 203): the session key stays secret if either half holds, and the classical half still
+carries the assurance if ML-KEM is later weakened. It is **not mandatory**: a client without it negotiates `X25519` or `prime256v1`, which every mainstream browser, `curl`,
+Go and Java client supports, so older clients and monitoring tools keep working. The order is documentation, not enforcement:
+`ssl_prefer_server_ciphers` stays off, so the client's own preference picks among the groups both sides offer. The hybrid group exists
+only in TLS 1.3; the TLS 1.2 fallback uses the two classical groups. OpenSSL 3.5 and newer already offer the hybrid group in their
+default list (on the pinned test image a client offering only the hybrid group negotiates it with or without this line), so on a
+current host the line pins the offer instead of adding it. What it changes: X448, secp384r1, secp521r1 and the ffdhe groups are no
+longer offered (a client that supports only those is refused), and a host whose nginx runs on an older OpenSSL rejects the unknown
+name at `nginx -t` and will not reload, instead of serving classical unnoticed. The host is therefore checked before the line is
+applied (`deploy/production/README.md`, "TLS policy"). Pangolin/Traefik, which terminates TLS in front of nginx where it is deployed,
+is outside this file and must be checked separately.
+
 **Enforcement (CW-TX-01).** The Internet → Edge row above is defined for the host nginx by one committed file,
 `deploy/production/nginx/chartwarden-tls.conf` (TLS 1.3 offered, TLS 1.2 as the fallback with exactly the four suites listed above,
-TLS 1.1 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that file and this list differ, when a committed
+the three key-exchange groups listed above, TLS 1.1 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that
+file and either list differ (a classical-only group list fails too), when a committed
 TLS server does not include it, when a committed redirect is not a `308` to https, or when either HSTS emitter (the SPA's nginx, the
 API's `security.ts`) carries less than one year of `max-age` or drops `includeSubDomains`. `bun run test:tls-edge:live` handshakes against a
 real nginx loaded with those files. Neither reaches the *live* edge (the host's certbot nginx, or Pangolin/Traefik): applying the snippet

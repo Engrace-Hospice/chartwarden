@@ -9,6 +9,7 @@
 //   M35_WEBHOOK_PAYLOAD_KEY     base64 32-byte AES key for the stored webhook payload (D15). Unset => the
 //                               webhook route is 503 (a payload is never stored in the clear) and the
 //                               handler sweep is not scheduled.
+//   WEBHOOK_PAYLOAD_SEAL_SCHEME `legacy` (default) or `bound`: the format NEW payloads are stored in (shared with M23).
 //   STRIPE_API_BASE_URL         optional override (Stripe's mock server / a sandbox proxy).
 import {
   type StripeClient,
@@ -19,6 +20,7 @@ import {
   type WebhookPayloadCipher,
   createWebhookPayloadCipher,
   parseWebhookPayloadKey,
+  webhookSealSchemeFromEnv,
 } from "./webhook-payload-crypto";
 
 export interface M35StripeConfig {
@@ -43,6 +45,12 @@ export function loadM35StripeConfig(env: NodeJS.ProcessEnv): M35StripeConfig {
         )
       : undefined,
     webhookSecret: nonEmpty(env.STRIPE_WEBHOOK_SECRET),
-    cipher: payloadKey ? createWebhookPayloadCipher(parseWebhookPayloadKey(payloadKey)) : undefined,
+    cipher: payloadKey
+      ? createWebhookPayloadCipher(
+          parseWebhookPayloadKey(payloadKey),
+          undefined,
+          webhookSealSchemeFromEnv(env),
+        )
+      : undefined,
   };
 }

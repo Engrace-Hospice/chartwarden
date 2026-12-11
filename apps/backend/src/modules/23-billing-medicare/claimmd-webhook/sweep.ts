@@ -29,7 +29,7 @@ import type { WebhookPayloadCipher } from "@chartwarden/shared";
 import { sql } from "drizzle-orm";
 import { providerEntityByNpi } from "../../../bootstrap/provider-entity-npi-lookup";
 import { isNpiVerified } from "../routes/npi-verification-service";
-import type { ClaimMdPlatformRunner } from "./receipt-store";
+import { type ClaimMdPlatformRunner, claimMdPayloadBinding } from "./receipt-store";
 
 /** The Billing add-on capability (M35). Bound at the composition root; see index.ts. */
 export interface BillingEntitlementPort {
@@ -282,7 +282,10 @@ async function settle(deps: ClaimMdSweepDeps, tx: DbClient, row: PendingRow): Pr
   }
   let element: Json;
   try {
-    const plaintext = deps.cipher.decrypt(row.payload_cipher);
+    const plaintext = deps.cipher.decrypt(
+      row.payload_cipher,
+      claimMdPayloadBinding(row.usage, row.acct_number, row.event_id),
+    );
     // The digest stored at receipt binds this ciphertext to this row: one moved from another row is refused.
     if (createHash("sha256").update(plaintext).digest("hex") !== row.payload_sha256) {
       throw Object.assign(new Error("payload digest mismatch"), { name: "PayloadDigestMismatch" });
