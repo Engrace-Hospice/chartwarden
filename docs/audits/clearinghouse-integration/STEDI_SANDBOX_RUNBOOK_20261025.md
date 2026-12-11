@@ -538,9 +538,31 @@ occurred. The new artifact's exact single-POST approval remains **NOT GRANTED**.
 [R1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md#bil-ch2-t1-r1-offline-correction-2026-12-12)
 for the exact proposed scope and verification evidence.
 
-Do not resend the rejected T1 artifact: its durable attempt marker is present. The R1 candidate has
-not been dispatched and has no attempt marker. Any later attempt requires a newly prepared artifact
-whose BHT transaction date is on or after its service date, fresh controls and a unique CLM01,
-independent X12 validation, a new digest, and a new explicit one-POST authorization.
-Do not automatically regenerate, poll, or submit. The exact T1 outcome is
+At the offline-preparation checkpoint, the R1 candidate had not been dispatched and had no attempt
+marker. The later live attempt is recorded below. The rejected T1 artifact remains consumed; do not
+resend it. Do not automatically regenerate, poll, or submit. The exact original T1 outcome is
 `BIL_CH2_T1_REJECTED`; PR #1301 remains unchanged and unpublished.
+
+## BIL-CH2-T1-R1 live attempt (2026-12-12)
+
+The operator authorized exactly one POST of the corrected R1 artifact under authorization reference
+`BIL-CH2-T1-R1-LIVE`, using the existing operator-verified Test credential and written confirmation
+reference `STEDI-20261209`. The dedicated runner passed its final exact-digest, independent X12,
+identity, Test-indicator and semantic-date checks. It wrote the digest-bound one-shot attempt marker
+before invoking fetch. One POST invocation reached the approved Raw X12 fetch boundary; no retry,
+redirect, GET, poll or other external request occurred.
+
+The runner result is `BLOCKED / ambiguous_vendor_outcome` with `requestSent=true`. The attempt marker
+records `POST_MAY_HAVE_BEEN_SENT`. No HTTP response or raw response body was captured, so there is no
+HTTP status, Stedi identifier, response digest or correlated 277CA evidence. Whether the vendor
+received or processed the request is unknown. The corrected service/transaction date relationship
+passed offline but its live acceptance is unverified. This is `BIL_CH2_T1_R1_IN_DOUBT`, not accepted
+or rejected.
+
+The corrected artifact and its one-shot marker are consumed for dispatch. Do not retry, poll, or
+submit this artifact again. Any reconciliation or subsequent transaction requires a fresh explicit
+authorization for that operation. The prior T1 rejection artifact, marker and response remain
+preserved. No application worker, production transport, enrollment, Medicare adjudication or
+financial state was changed. See the
+[R1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md#bil-ch2-t1-r1-live-execution-2026-12-12)
+for protected evidence paths and digests.

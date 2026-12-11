@@ -1,8 +1,9 @@
 # BIL-CH2-T1 single institutional Test claim approval record
 
-**Current disposition:** `BIL_CH2_T1_REJECTED`
-**T1 dispatch approval:** Granted for one exact POST and consumed by that attempt.
-**Further dispatch approval:** **NOT GRANTED**
+**Original T1 disposition:** `BIL_CH2_T1_REJECTED`
+**Original T1 dispatch approval:** Granted for one exact POST and consumed by that attempt.
+**Latest corrected R1 disposition:** `BIL_CH2_T1_R1_IN_DOUBT`
+**Further dispatch or reconciliation approval:** **NOT GRANTED**
 **Local written-evidence reference:** `STEDI-20261209` (repository reference, not a Stedi ticket)
 **Vendor confirmation date:** 2026-12-09
 
@@ -259,7 +260,8 @@ Do not poll, retry, or make another request under the consumed T1 authorization.
 ## BIL-CH2-T1-R1 offline correction (2026-12-12)
 
 **Disposition:** `BIL_CH2_T1_R1_READY` for a new, separately authorized Test attempt.
-**New dispatch approval:** **NOT GRANTED**.
+**Dispatch approval at this offline-preparation checkpoint:** **NOT GRANTED**; superseded by the
+separately authorized execution recorded in the later R1 Live section.
 **External requests in this correction:** zero.
 
 ### Rejection cause and date scope
@@ -364,5 +366,48 @@ The exact proposed next transaction is: Engrace Hospice; operator-confirmed Test
 maximum one POST, no retry, no alternate route, and a durable pre-dispatch attempt marker. Expected
 evidence is a correlated clearinghouse-stage response only, not Medicare acceptance or financial
 evidence. The December 9 written support reference remains `STEDI-20261209`, not a vendor ticket.
-The new authorization is **NOT GRANTED** and the previous T1 authorization is consumed. A fresh,
-explicit one-POST authorization for this exact artifact is required before any outbound request.
+At this offline-preparation checkpoint, the new authorization was **NOT GRANTED** and the previous
+T1 authorization was consumed. The R1 Live section below records the subsequent exact authorization
+and its one-shot outcome.
+
+## BIL-CH2-T1-R1 Live execution (2026-12-12)
+
+**Disposition:** `BIL_CH2_T1_R1_IN_DOUBT`.
+**Operator authorization:** Granted for one POST under reference `BIL-CH2-T1-R1-LIVE`.
+**Vendor confirmation reference:** `STEDI-20261209`.
+**Outbound request attempts:** exactly one POST invocation to the approved institutional Raw X12 endpoint.
+**Retries, redirects, GETs and polls:** zero.
+
+### Pre-dispatch and attempt evidence
+
+Immediately before execution, the protected R1 artifact still matched SHA-256
+`96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e`, size 922 bytes and mode
+`0600`. The independent X12 parser accepted one 837I with CLM01 `CW261212001`, payer `06014`, and
+service date `2026-12-10`; the probe-specific chronology gate passed with transaction date
+`2026-12-11`. ISA15 was `T`; ISA13, GS06, ST02, SE02, GE02 and IEA02 matched `261212001`; GE01 and
+IEA01 were `1`. The new artifact marker and response paths were absent before dispatch. The earlier
+T1 rejection marker and response remained present. The existing Test credential was loaded only
+into the isolated runner process; `STEDI_API_KEY` remained unset, Bun env-file loading was disabled,
+and Vitest used Node `v22.23.5` with retry count zero.
+
+The runner wrote the protected attempt marker before calling fetch:
+
+| Evidence | Value |
+|---|---|
+| Attempt marker | `/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/.stedi-dispatch-attempt-96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e.json` |
+| Marker state | `POST_MAY_HAVE_BEEN_SENT`; mode `0600`; SHA-256 `c5ac3908eedc2dd3f550f7a5f5d6903417f0dc974a9782ada5a8d0d42c93e6a8` |
+| Marker timestamp | `2026-12-11T23:39:39.759Z` |
+| Sanitized runner result | `/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261212-r1-live-result.json`; mode `0600`; SHA-256 `638468b98d9af656d78ed510c4fcc000c24a39e6b47632023e4c0235743dff98` |
+
+The runner's local assertion recorded exactly one fetch-boundary invocation. Its vendor result was
+`BLOCKED / ambiguous_vendor_outcome`, with `requestSent=true`; the wrapper process exited 1. No
+HTTP response was returned to the runner. The protected raw-response file was not created, so HTTP
+status, vendor error, Stedi transaction identifier, response digest and 277CA correlation are
+unavailable. This is an in-doubt attempt: the client handed one POST to the network fetch, but this
+evidence cannot establish whether Stedi received or processed it. Do not infer that the prior
+`A8:510` date rejection was resolved, and do not classify this outcome as accepted or rejected.
+
+The one-shot marker is permanent. No retry, poll, second POST, alternate endpoint or other external
+request was made. The corrected artifact must not be resent. Any reconciliation request requires a
+new explicit authorization for that specific operation. No application worker, production transport,
+enrollment, claim state, payer adjudication or financial state was changed.
