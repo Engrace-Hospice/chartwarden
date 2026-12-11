@@ -16,7 +16,12 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT, PLATFORM_OPS_ACCOUNT, PRESCRIBER_ACCOUNT } from "../fixtures/credentials";
-import { expectNoAxeViolations, signInAs, signOut } from "../fixtures/helpers";
+import {
+  declinePasskeyPromptAfter,
+  expectNoAxeViolations,
+  signInAs,
+  signOut,
+} from "../fixtures/helpers";
 
 const RESPONSIVE_VIEWPORTS = [
   { name: "mobile", width: 375, height: 812 },
@@ -29,7 +34,8 @@ let cachedAdminCookies: Parameters<ReturnType<Page["context"]>["addCookies"]>[0]
 async function signInAsAdmin(page: Page): Promise<void> {
   if (cachedAdminCookies) {
     await page.context().addCookies(cachedAdminCookies);
-    await page.goto("/");
+    // A fresh context has its own sessionStorage, so the passkey prompt opens again: decline it here too.
+    await declinePasskeyPromptAfter(page, () => page.goto("/").then(() => undefined));
     await expect(
       page.getByRole("button", { name: /Ada Administrator.*account menu/ }),
     ).toBeVisible();
