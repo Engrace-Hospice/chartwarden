@@ -495,6 +495,120 @@ describe.skipIf(!DB_URL)("GAP-091 M30 PHI scope + keyset paging — LIVE Postgre
     });
   });
 
+  // #1311 — `submit` derives the V-15 mandatory-report gate from the STORED exposure subkind by exact string,
+  // so a PATCH that stored an unrecognised one (`NEEDLE_STICK`) switched the gate off. Create and update now
+  // refuse it with a 422, and `submit` independently refuses a row that reached the table another way.
+  describe("V-15 exposure subkind gate on the write path (#1311)", () => {
+    const reporter: M30WriteActor = {
+      ...actorOf(CLINICIAN, ["rn_case_manager"]),
+      membershipId: REPORTER,
+    };
+    const write = () =>
+      buildDrizzleM30WriteService(handle.db, {
+        providerEntity: { primaryProviderEntityId: async () => PE_A },
+        patientScope: scopeFor,
+      });
+    const exposure = (data: Record<string, unknown>) => ({
+      kind: "exposure_event" as const,
+      severity: "moderate" as const,
+      occurredAt: new Date(BASE + 1500 * MINUTE).toISOString(),
+      data,
+    });
+    const narrativeText = "synthetic narrative";
+    const storedSubkind = async (id: string): Promise<unknown> =>
+      (
+        await admin.query("SELECT kind_data->>'subkind' AS s FROM incident_report WHERE id = $1", [
+          id,
+        ])
+      ).rows[0].s;
+    const refused = { code: "VALIDATION_FAILED", statusCode: 422 };
+
+    it("PATCH with a casing-variant subkind is 422 and leaves the stored subkind untouched", async () => {
+      const draft = await write().createIncident(
+        reporter,
+        exposure({ subkind: "needle_stick", narrativeText }),
+      );
+      await expect(
+        write().updateIncident(reporter, draft.incidentId, {
+          data: { subkind: "NEEDLE_STICK", narrativeText },
+        }),
+      ).rejects.toMatchObject(refused);
+      expect(await storedSubkind(draft.incidentId)).toBe("needle_stick");
+    });
+
+    it("PATCH with a non-string subkind is 422, and so is create", async () => {
+      const draft = await write().createIncident(
+        reporter,
+        exposure({ subkind: "needle_stick", narrativeText }),
+      );
+      await expect(
+        write().updateIncident(reporter, draft.incidentId, {
+          data: { subkind: 42, narrativeText },
+        }),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        write().createIncident(reporter, exposure({ subkind: 42, narrativeText })),
+      ).rejects.toMatchObject(refused);
+      expect(await storedSubkind(draft.incidentId)).toBe("needle_stick");
+    });
+
+    it("PATCH to another allowed subkind is accepted, and a severity-only PATCH is unaffected", async () => {
+      const draft = await write().createIncident(
+        reporter,
+        exposure({ subkind: "needle_stick", narrativeText }),
+      );
+      await write().updateIncident(reporter, draft.incidentId, {
+        data: { subkind: "phi_breach", narrativeText },
+      });
+      expect(await storedSubkind(draft.incidentId)).toBe("phi_breach");
+      await expect(
+        write().updateIncident(reporter, draft.incidentId, { severity: "severe" }),
+      ).resolves.toBeDefined();
+    });
+
+    it("a null subkind (an unselected form field) still saves as a draft but cannot be submitted", async () => {
+      const draft = await write().createIncident(
+        reporter,
+        exposure({ subkind: null, narrativeText }),
+      );
+      await expect(
+        write().updateIncident(reporter, draft.incidentId, {
+          data: { subkind: null, narrativeText },
+        }),
+      ).resolves.toBeDefined();
+      await expect(write().submitIncident(reporter, draft.incidentId)).rejects.toMatchObject({
+        code: "INCIDENT_REQUIRED_FIELDS_INCOMPLETE",
+        statusCode: 422,
+      });
+    });
+
+    it("a mandatory subkind still cannot be submitted without the mandatory-report flag", async () => {
+      const draft = await write().createIncident(
+        reporter,
+        exposure({ subkind: "needle_stick", narrativeText }),
+      );
+      await expect(write().submitIncident(reporter, draft.incidentId)).rejects.toMatchObject({
+        code: "INCIDENT_MANDATORY_REPORT_FLAG_REQUIRED",
+        statusCode: 422,
+      });
+    });
+
+    it("submit refuses a stored unrecognised subkind itself (defence in depth, no reliance on the write path)", async () => {
+      const draft = await write().createIncident(
+        reporter,
+        exposure({ subkind: "needle_stick", narrativeText }),
+      );
+      await admin.query(
+        `UPDATE incident_report SET kind_data = jsonb_set(kind_data, '{subkind}', '"NEEDLE_STICK"') WHERE id = $1`,
+        [draft.incidentId],
+      );
+      await expect(write().submitIncident(reporter, draft.incidentId)).rejects.toMatchObject({
+        code: "INCIDENT_REQUIRED_FIELDS_INCOMPLETE",
+        statusCode: 422,
+      });
+    });
+  });
+
   describe("M30 org-wide READ arm (spec §6.5 / §6.6 check cells)", () => {
     it("qapi_coordinator reads every incident; infection_control_lead reads incidents + infection events org-wide", async () => {
       const all = await allIncidentIds(actorOf(MEDICAL_DIRECTOR, ["medical_director"]));
