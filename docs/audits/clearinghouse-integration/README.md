@@ -7,7 +7,8 @@ acks → 835 → posting → denials → NOTR).
 |---|---|
 | [`ADAPTER_EXPANSION_PLAN_20261011.md`](./ADAPTER_EXPANSION_PLAN_20261011.md) | Plan: `ClearinghouseTransport` port, conformance suite, Stedi first, further clearinghouses after. |
 | [`STEDI_QUESTIONS_20261008.md`](./STEDI_QUESTIONS_20261008.md) | Historical questions/replies plus the current Q1–Q33 evidence matrix; statuses preserve provenance and the 2026-11-06 ADR-0053 tenant-choice decision. |
-| [`STEDI_ARCHITECTURE_AND_EVIDENCE_20261118.md`](./STEDI_ARCHITECTURE_AND_EVIDENCE_20261118.md) | 2026-11-18 consolidation of maintainer-reported answers, official sources, OAuth target, development/activation matrix, issue roadmap, and outstanding vendor/legal evidence. |
+| [`STEDI_ARCHITECTURE_AND_EVIDENCE_20261118.md`](./STEDI_ARCHITECTURE_AND_EVIDENCE_20261118.md) | 2026-11-18 consolidation, reconciled 2026-12-11 with written support evidence, official sources, OAuth target, development/activation matrix, issue roadmap, and outstanding vendor/legal evidence. |
+| [`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md) | 2026-12-09 Stedi Support response retained with scoped evidence classifications, unresolved account and payer verification, and no transaction claim. |
 | [`STEDI_WRITTEN_MESSAGE_20261011.md`](./STEDI_WRITTEN_MESSAGE_20261011.md) | Send-ready written message to Stedi (blocking items first). Draft, not yet sent. |
 | [`STEDI_SANDBOX_FINDINGS_20261009.md`](./STEDI_SANDBOX_FINDINGS_20261009.md) | Sandbox probe results (edit rules, payer records, error shapes), D/O/U-labelled answers. |
 | [`STEDI_TRANSPORT_CONTRACT_20261011.md`](./STEDI_TRANSPORT_CONTRACT_20261011.md) | What the `StediTransport` adapter may rely on, by source, and what is still unverified. |
@@ -29,8 +30,10 @@ acks → 835 → posting → denials → NOTR).
 | [`DDE_STEDI_REVIEW_20261008.md`](./DDE_STEDI_REVIEW_20261008.md) | Review that fed ADR-0052. |
 
 Per-tenant clearinghouse (2026-11-06): each tenant chooses `stedi`, `claimmd` or `outside` with its own sealed credential;
-see the amendment of the same date in ADR-0053. The vendor connection test is the Claim.MD `uploadlist` probe (no PHI); Stedi has
-no safe probe, so its verification is an attestation with evidence.
+see the amendment of the same date in ADR-0053. The vendor connection test is the Claim.MD `uploadlist` probe (no PHI).
+Stedi has no equivalent credential-only connection probe in this workflow; a separately authorized Test-mode synthetic
+claim probe is a transaction, not a connection check. This evidence lot prepared an offline artifact only and made no
+Stedi request.
 
 Decisions: [ADR-0052](../../adr/ADR-0052-dde-work-queue.md) (DDE work queue); ADR-0053 (clearinghouse
 transport port) is the first item of the plan.

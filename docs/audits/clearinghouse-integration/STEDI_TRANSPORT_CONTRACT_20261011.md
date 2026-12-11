@@ -1,6 +1,7 @@
 # Stedi transport contract (input to the `StediTransport` adapter)
 
-What the adapter may rely on, with its source. **D** = Stedi documentation, **O** = observed in our sandbox
+What the adapter may rely on, with its source. Reconciled with Stedi Support's 2026-12-09 written response on 2026-12-11.
+**D** = Stedi documentation, **O** = observed in our sandbox
 (`STEDI_SANDBOX_FINDINGS_20261009.md`), **U** = unverified: do not build wire behaviour on a U row, and do not
 mark it done until a live or documented answer exists. Checked against the public docs on 2026-10-11.
 
@@ -77,9 +78,10 @@ The real CMS payer record shows eligibility `ENROLLMENT_REQUIRED`. HETS specific
 
 | Open item | Blocks |
 |---|---|
-| Q14 `ACCOUNT_NOT_PROVISIONED` on every claim that passes edits | any observed success body, 277CA, claim id, idempotency replay, events |
-| Q15/Q16 payer id and enrollment for Part A (Oregon: `MDCKC` / `12M41`, `ptanRequired: true`; the findings' list of other states' Part A payers is for comparison) | production use; NOE/NOTR before enrollment |
-| Q17 frequency 7/8 (Stedi's resubmit page says Medicare does not take 7/8 for resubmissions; whether that covers adjusting paid hospice claims is **U**, and the Stedi edit itself accepts 7/8 with `REF*F8`) | adjustment and cancel stay `not supported` |
+| Q14 historical `ACCOUNT_NOT_PROVISIONED` on the earlier free-Sandbox key is superseded in scope by Stedi's 2026-12-09 confirmation that Engrace's Production account supports synthetic 837I with a Test key and test 277CA before Medicare enrollment | current key validity/account-mode evidence, a successful raw-X12 Test transaction, receipt and retrieved 277CA |
+| Q15/Q16 Oregon hospice route: Stedi Support confirms `06014` / `GXSZD`; `12M41` is general Oregon Part A. NOE/NOTR use institutional 837I with active `06014` institutional enrollment | authenticated current payer metadata, provider-specific enrollment/status, notice payload and acceptance qualification; the old `MDCKC` / `12M41` metadata is not the hospice route |
+| Q17/Q28 Stedi Support distinguishes corrected original-frequency resubmission for pre-processing rejection from processed hospice frequency 7 replacement and 8 void | adjustment/void remain `not supported` until exact references, payer/MAC workflow and authoritative completion evidence are qualified |
+| Q29 Stedi Support says real-time 276/277 is unavailable for `06014`; RTP status requires FISS/DDE | M41 Stedi status inquiry must not be used for this payer; an authorized FISS/DDE workflow remains separate |
 | BHT06 `CH` vs `RP` for NOE/NOTR (Stedi rejects `CH` with $0 charge) | notice builders |
 | signature signed-content format (above) | `verifyAndParseEvent` |
 

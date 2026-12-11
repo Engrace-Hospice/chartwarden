@@ -125,24 +125,27 @@ Vitest's exit status and vendor qualification are recorded independently. The wr
 
 ## BIL-CH2-LIVE-PREFLIGHT (2026-12-09)
 
-The read-only Stedi Test-account preflight did not run: `STEDI_TEST_API_KEY` was absent from the
-current process and the inspected private configuration key names. No Stedi request was made. The
-current Stedi Payers API requires an API key, so account authentication, account attribution,
-transaction provisioning, and an account-scoped payer record remain unverified.
+The initial read-only Stedi Test-account preflight did not run because `STEDI_TEST_API_KEY` was
+absent from that process and the inspected private configuration key names. A separate later
+BIL-CH2-ACCOUNT-VERIFY did make one authenticated read-only request for `MDCKC`, documented below.
+That prior request did not establish current key validity, account attribution, transaction
+provisioning, or metadata for the hospice payer `GXSZD`.
 
-The public Stedi Payer Network currently lists **Medicare Oregon Part A** with primary payer ID
-`12M41`, Stedi payer ID `MDCKC`, Medicare program, Oregon coverage, and institutional claim (837I)
-submission supported with enrollment required. This is a candidate for the Test payer-specific
-edits workflow only. Test claims are not sent to a payer; this directory record is not proof of
-ChartWarden's Medicare hospice MAC route, account provisioning, enrollment, or production
-qualification. Recheck it with the authenticated Payers API before dispatch because payer records
-can change. Sources: [Stedi payer record](https://www.stedi.com/healthcare/network/MDCKC),
-[Stedi Payers API](https://www.stedi.com/docs/healthcare/api-reference/get-payers), and
-[Test claim workflows](https://www.stedi.com/docs/healthcare/test-claims-workflow).
+The earlier read-only lookup verified the distinct **Medicare Oregon Part A** record `MDCKC` / `12M41`.
+That remains historical payer-directory evidence for general Part A; it is not the Oregon hospice
+route. Stedi Support's 2026-12-09 written response identifies `GXSZD` / `06014` as Medicare J6 Home
+Health and Hospice. No authenticated lookup of `GXSZD` was made in this lot. Recheck the current
+record through the authenticated Retrieve Payer endpoint before a separately approved dispatch.
+Sources: [historical Medicare Oregon Part A record](https://www.stedi.com/healthcare/network/MDCKC),
+[Retrieve Payer API](https://www.stedi.com/docs/healthcare/api-reference/get-payer),
+[Test claim workflows](https://www.stedi.com/docs/healthcare/test-claims-workflow), and
+the [retained written confirmation](./STEDI_WRITTEN_CONFIRMATION_20261209.md).
 
-The separate one-claim contract probe now targets primary payer ID `12M41`; the Stedi Test Payer
-`STEDI` remains reserved for a later, separately enrolled ERA scenario. Its controlled synthetic
-artifact is stored outside the checkout at
+The original one-claim contract probe targeted primary payer ID `12M41`. Preserve it as historical
+evidence only: Stedi Support's 2026-12-09 written response identifies `06014` / `GXSZD` as Oregon
+hospice and clarifies `12M41` is the general Oregon Part A record. The Stedi Test Payer `STEDI`
+remains reserved for a later, separately enrolled ERA scenario. The superseded controlled synthetic
+artifact remains outside the checkout at
 `/home/jacob/.local/share/chartwarden/private/stedi-single-institutional-probe-20261209.x12`:
 
 - Run ID: `609120001`; patient control number: `CW609120001`.
@@ -169,14 +172,36 @@ credential was created, and no corrected application submission was authorized. 
 probe is the recommended first external transaction after all listed account and operator gates are
 met; the application claim is not ready.
 
-The runner is fail-closed until the private Test key is recovered and independently verified in the
-Stedi account, account-scoped payer metadata is checked, Stedi's required written confirmation is
-recorded, and the operator approves the exact probe artifact. The narrow command is:
+The original `12M41` artifact and its authorization are not reusable for the corrected hospice
+probe. The replacement offline artifact is:
+
+- Private file: `/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261210.x12`.
+- Run ID: `261211001`; PCN/CLM01: `CW261211001`.
+- Service date: 2026-12-10; the admission date remains 2026-12-08.
+- Route: primary payer ID `06014`; Stedi payer ID `GXSZD`; payer name `Medicare J6 Home Health and Hospice`.
+- ISA15=`T`; one institutional 837I claim; same synthetic RHC line and $213.21 test charge.
+- Raw-X12 endpoint: `https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/institutionalclaims/v1/raw-x12-submission`.
+- SHA-256: `39b09089e15feed4d4b0698bada7cdea0f0aabce149e9a799b5713742b411684`.
+- File mode `0600`; no dispatch authorization is attached. The old artifact remains unchanged with its original digest.
+
+The replacement was generated locally from the checked-in synthetic fixture and passed the focused
+probe-builder tests. It is not a vendor edit result or transaction. Current payer metadata for
+`GXSZD` has not been authenticated in this lot.
+
+The runner remains fail-closed. Before a separately authorized dispatch, confirm the intended Engrace
+account and Test-key mode in the vendor console; resolve only `STEDI_TEST_API_KEY` from private
+ephemeral configuration and refuse production-key fallback; perform a separately authorized
+read-only payer lookup `GET https://payers.us.stedi.com/2024-04-01/payer/GXSZD`; reconcile the
+sanitized payer response; then obtain fresh approval for this exact digest/PCN and a genuine recorded
+vendor-evidence reference. The supplied December 9 response has no vendor ticket/reference number,
+so none is invented here. Do not run the contract command until all these gates are satisfied.
+
+The narrow command for that later, separately approved run is:
 
 ```bash
 STEDI_CONTRACT_SCOPE=single-institutional-raw \
-STEDI_CONTRACT_RUN_ID=609120001 \
-STEDI_CONTRACT_ARTIFACT_FILE=/home/jacob/.local/share/chartwarden/private/stedi-single-institutional-probe-20261209.x12 \
+STEDI_CONTRACT_RUN_ID=261211001 \
+STEDI_CONTRACT_ARTIFACT_FILE=/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261210.x12 \
 STEDI_CONTRACT_RESULTS_FILE=/home/jacob/.local/share/chartwarden/private/stedi-single-institutional-contract-result.json \
 STEDI_CONTRACT_CONFIRM=synthetic-only \
 STEDI_CONTRACT_KEY_IS_TEST=yes \
@@ -208,7 +233,6 @@ Stedi's documented Retrieve Payer endpoint:
 The sanitized payer record matched the requested identity:
 
 - Stedi payer ID `MDCKC`; primary payer ID and alias `12M41`.
-- Display name `Medicare Oregon Part A`; operating state `OR`; program `MEDICARE`; coverage type `medical`.
 - `institutionalClaimSubmission`: `ENROLLMENT_REQUIRED`.
 - `claimPayment`: `ENROLLMENT_REQUIRED`, with a multi-step enrollment process whose listed timeframe is days.
 - The response contained no account-specific restriction or provisioning fields. The Payers endpoint
@@ -233,9 +257,13 @@ line (0651 / Q5001) for 2026-12-08, billed $213.21, payer `12M41`. SHA-256 remai
 `14401b8cd45ae55c7042601c7ae1eaecebfd5c67c58c7e533c97978543013318`. No claim POST, enrollment,
 ERA retrieval, or production operation occurred.
 
-No new written Stedi answers were supplied. The Test-account applicability, Medicare enrollment,
-frequency 7/8 adjustment and cancellation, and account/provider ownership answers remain open under
-#727; no confirmation reference was invented.
+This historical 2026-12-09 account-verification section predates the written response received that
+day. The new written response resolves the vendor-stated Test-account applicability, Oregon hospice
+route, adjustment-frequency distinction, shared-account/OAuth recommendation, and related boundaries
+only within its stated scope. It does not supply an authenticated `GXSZD` payer record, current key
+validity, provider enrollment, account/provider identifiers observed in responses, or a vendor
+confirmation reference. The vendor-reference requirement is therefore still unsatisfied; none is
+invented here. See [`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md).
 
 Local credential hygiene remains pending. The isolated `bilch2r1` database identifies the active
 synthetic `operator@stedi-test.example.test` org administrator and
@@ -245,6 +273,92 @@ API health endpoint on port 3001 was unavailable, so no reset was performed and 
 was reused. Do not reuse either account until both passwords have been reset through the normal
 application flow. No Claim.MD configuration or credential was changed or used.
 
+## BIL-STEDI-EVIDENCE-01 (2026-12-11)
+
+The operator-supplied Stedi Support response dated 2026-12-09 is retained in
+[`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md). It is written
+vendor evidence, not a transaction. Q14/Q15/Q16/Q17/Q27-Q29/Q32/Q33 and the architecture record
+classify its exact scope. The response confirms that Engrace's Production account can use Test-mode
+keys for synthetic institutional 837I claims without a separate testing setting, Test submissions
+are not forwarded to Medicare, a fictional RHC claim can receive a Test 277CA before enrollment,
+Oregon hospice uses payer `06014` / Stedi ID `GXSZD`, and the distinct `12M41` record is general
+Oregon Part A. The response also distinguishes Test Payer ERA enrollment from live Medicare ERA,
+states that 276/277 status is unavailable for `06014`, and describes notice and adjustment boundaries.
+No Stedi request, claim POST, enrollment, ERA retrieval, or production activity occurred in this lot.
+
+The replacement offline artifact was generated from the checked-in synthetic RHC fixture with unique
+run/control identifiers, `ISA15=T`, service date 2026-12-10 and payer `06014` in the payer loop. It is
+outside Git at
+`/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261210.x12`,
+mode `0600`, 930 bytes, run ID `261211001`, CLM01 `CW261211001`, and SHA-256
+`39b09089e15feed4d4b0698bada7cdea0f0aabce149e9a799b5713742b411684`. The original `12M41` artifact
+and digest are unchanged. The previous artifact-specific dispatch authorization was not reused, and
+the new artifact has no dispatch authorization.
+
+The current key and account require a separately authorized read-only preflight. An earlier successful
+authenticated payer lookup covered only `MDCKC`; it does not establish current key validity or the
+`GXSZD` metadata. Before any later claim POST, an authorized account owner must verify the account and
+Test-key designation in the vendor console; an operator must authorize the read-only `GET` for
+`GXSZD`; the sanitized metadata must be reconciled; and the exact artifact digest/CLM01 must receive
+fresh dispatch approval plus a genuine vendor-reference identifier. The response supplied here has
+no ticket/reference number. Do not run the single-institutional runner until those independent gates
+are met.
+
+### Synthetic 835 path assessment
+
+Stedi documents polling/reference discovery returning transaction and file-execution identifiers,
+then raw file-execution input retrieval. That documented path may provide raw X12 to a future M25
+adapter; it does not require inventing a JSON-to-835 mapper. The current Stedi `fetchRemittances`
+method is not wired, and M25 `ReceiveAdviceInput` has no Stedi account/provider/transaction/file
+execution provenance fields. M25's existing `receiveAdvice` is not an evidence-only capture path: it
+persists the envelope and emits `m25.edi.835_received`, whose worker can parse and post financial
+rows. It must not be connected to Stedi Test responses until a controlled non-posting qualification
+boundary, response-to-account/provider/claim correlation, mismatch hold, duplicate protection and
+explicit posting authorization are established.
+
+The current M25 raw-advice store writes under the tenant bucket at a server-generated
+`m25-835/<adviceId>` key and configures/verifies SSE-S3 only when
+`OBJECT_STORE_REQUIRE_SSE` is enabled; this lot did not inspect or change runtime configuration. Its
+staged object is subject to a prefix expiry and is deleted after successful posting. The database
+persists envelope identity, hashes, payer/provider scope and parsed remittance records, while the raw
+object is not an immutable archive. Existing envelope uniqueness and duplicate-payment serialization
+are useful safeguards but do not substitute for Stedi account/provider/CLM01 attribution. Reuse the
+M25 parser/posting path only after those boundaries are designed; otherwise keep retrieval in a
+separate encrypted, append-only qualification evidence store and prevent posting.
+
+### Follow-up qualification sequence
+
+1. Obtain current console confirmation for the intended Engrace Test key/account, without copying the
+   key into repository evidence.
+2. Under separate read-only authorization, retrieve `GXSZD` metadata and preserve only a sanitized
+   allowlist; stop on payer identity mismatch.
+3. Obtain fresh approval naming the exact artifact digest, CLM01, Test key/account, endpoint and
+   allowed single POST, plus a genuine vendor correspondence/ticket reference. A vendor response
+   should be recorded separately from the operator authorization.
+4. Execute only the single-institutional Test runner; inspect sanitized status and response
+   classification. Do not treat Test 277CA as payer adjudication or CMS acceptance.
+5. Qualify synthetic 835 separately: obtain Test Payer ERA enrollment for the intended billing
+   identity, identify the Stedi payer `STEDI`, then submit a distinct Test claim and discover/poll its
+   transaction and file-execution identifiers. Do not enroll or alter live Medicare ERA delivery.
+6. Before any M25 ingestion, add/test explicit account, provider-record, NPI, tax ID and CLM01
+   correlation, mismatch quarantine, idempotency and a non-posting review boundary. Only a separately
+   authorized financial qualification may proceed to the existing M25 posting service.
+
+### Notices, status and adjustments
+
+- NOE/NOTR transport remains unimplemented/disabled. A later work item must bind notice rendering to
+  the institutional 837I transport and enforce active `06014` institutional enrollment; local render
+  or 277CA receipt cannot establish notice filing or CMS acceptance.
+- Do not use the generic M41 276/277 status inquiry for `06014`. The vendor response says it is
+  unavailable; separately qualify an operational FISS/DDE workflow for Medicare Return to Provider
+  status.
+- Preserve 277CA as a technical acknowledgment stage. It is not a 276/277 adjudication inquiry,
+  remittance, payment, or financial-posting evidence.
+- Pre-processing rejection corrections use the original frequency; processed hospice adjustments
+  use frequency 7 for replacement and frequency 8 for void per the written response. Keep existing
+  dispatch/completion gates fail-closed pending payer/MAC-specific transaction and completion
+  qualification. Do not infer payment, release ownership or post adjustments from a technical receipt.
+
 ## Before declaring #727 complete
 
-Attach the sanitized artifact, verify all mandatory vendor scenarios are `PASS`, preserve the Vitest exit code, and file Stedi's written Q14, Q16, Q17/Q28, Q27/Q32 and Q33 answers with references. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED` or `NOT_RUN` artifact keeps #727 open.
+The written Q14/Q15/Q16/Q17/Q27-Q29/Q32/Q33 scope is now filed in the dated confirmation record, but no vendor-issued ticket/reference identifier was supplied. Keep that absence explicit. Attach the sanitized artifact only after the separately approved run; verify all mandatory vendor scenarios are `PASS` and preserve the Vitest exit code. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED` or `NOT_RUN` artifact keeps #727 open.

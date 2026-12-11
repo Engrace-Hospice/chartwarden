@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
 
 export const STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER = {
-  primaryPayerId: "12M41",
-  stediPayerId: "MDCKC",
-  name: "MEDICARE OREGON PART A",
+  primaryPayerId: "06014",
+  stediPayerId: "GXSZD",
+  name: "Medicare J6 Home Health and Hospice",
 } as const;
 
+/** Completed synthetic service date selected for the replacement Test-mode probe. */
+export const STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE = "2026-12-10" as const;
+
 const RUN_ID_PATTERN = /^\d{9}$/;
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** A deterministic, synthetic one-claim artifact for the narrowly scoped Stedi vendor probe. */
 export function buildStediSingleInstitutionalProbe(
@@ -18,6 +22,9 @@ export function buildStediSingleInstitutionalProbe(
   readonly artifactSha256: string;
 } {
   if (!RUN_ID_PATTERN.test(runId)) throw new Error("single institutional probe run id is invalid");
+  const serviceDateParts = STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE.match(ISO_DATE_PATTERN);
+  if (!serviceDateParts) throw new Error("single institutional probe service date is invalid");
+  const serviceDate = `${serviceDateParts[1]}${serviceDateParts[2]}${serviceDateParts[3]}`;
   const patientControlNumber = `CW${runId}`;
   let x12 = fixture.trim().replace(/\r?\n/g, "");
 
@@ -41,6 +48,21 @@ export function buildStediSingleInstitutionalProbe(
   );
 
   const segments = x12.split("~").filter(Boolean);
+  const setDate = (qualifier: "434" | "472", value: string) => {
+    const indexes = segments.flatMap((segment, index) =>
+      segment.startsWith(`DTP*${qualifier}*`) ? [index] : [],
+    );
+    if (indexes.length !== 1)
+      throw new Error(`single institutional probe fixture has invalid DTP ${qualifier} count`);
+    const parts = segments[indexes[0]!]!.split("*");
+    if (qualifier === "434") parts[3] = `${value}-${value}`;
+    else parts[3] = value;
+    segments[indexes[0]!] = parts.join("*");
+  };
+  // Keep the fixture's admission date (DTP*435) as historical context while moving both
+  // the statement period and line service date to the explicitly selected completed date.
+  setDate("434", serviceDate);
+  setDate("472", serviceDate);
   const seIndex = segments.findIndex((segment) => segment.startsWith("SE*"));
   if (seIndex < 0) throw new Error("single institutional probe fixture lacks SE");
   const transactionSegmentCount = seIndex + 1 - 2; // ST through SE inclusive.

@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
+  STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
   buildStediSingleInstitutionalProbe,
 } from "../packages/x12-837-client/src/clearinghouse/stedi-single-institutional-probe";
 
@@ -40,7 +41,7 @@ process.stdout.write(
     liveSendingEnabled: false,
     runId,
     patientControlNumber: artifact.patientControlNumber,
-    serviceDate: "2026-12-08",
+    serviceDate: STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
     payerName: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.name,
     primaryPayerId: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId,
     stediPayerId: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.stediPayerId,

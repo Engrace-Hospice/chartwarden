@@ -4,11 +4,17 @@ import { describe, expect, it } from "vitest";
 import { tokenizeInterchange } from "../eligibility/x12-envelope";
 import {
   STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
+  STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
   buildStediSingleInstitutionalProbe,
 } from "./stedi-single-institutional-probe";
 
 describe("single institutional Stedi probe artifact", () => {
-  it("builds a unique, past-date Test 837I for the current payer-specific edits candidate", () => {
+  it("builds a unique, completed-date Test 837I for the confirmed Oregon hospice payer route", () => {
+    expect(STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER).toEqual({
+      primaryPayerId: "06014",
+      stediPayerId: "GXSZD",
+      name: "Medicare J6 Home Health and Hospice",
+    });
     const fixture = readFileSync(
       join(__dirname, "__fixtures__", "stedi-single-institutional-probe.x12"),
       "utf8",
@@ -30,7 +36,12 @@ describe("single institutional Stedi probe artifact", () => {
     expect(one("NM1").find((segment) => segment[1] === "PR")?.[9]).toBe(
       STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId,
     );
-    expect(one("DTP").find((segment) => segment[1] === "434")?.[3]).toBe("20261208-20261208");
+    const serviceDate = STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE.replaceAll("-", "");
+    expect(one("DTP").find((segment) => segment[1] === "434")?.[3]).toBe(
+      `${serviceDate}-${serviceDate}`,
+    );
+    expect(one("DTP").find((segment) => segment[1] === "435")?.[3]).toBe("20261208");
+    expect(one("DTP").find((segment) => segment[1] === "472")?.[3]).toBe(serviceDate);
     expect(one("SV2")).toHaveLength(1);
     expect(one("SV2")[0]?.[1]).toBe("0651");
     expect(one("SV2")[0]?.[3]).toBe("213.21");
