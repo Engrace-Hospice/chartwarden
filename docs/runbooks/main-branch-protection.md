@@ -38,7 +38,7 @@ Nothing here has been run.
    unchanged (`deploy.yml`).
 5. **Repository visibility.** Trigger: the repository moves to private before the first production tenant with real
    patient data, or before the first customer security review, whichever comes first. Owner: the organization owner.
-   Review date: <DATE TO BE SET BY THE OWNER>.
+   Review date: `<DATE TO BE SET BY THE OWNER>`.
 
 ## 2. Pre-flight (read-only)
 
