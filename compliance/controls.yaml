@@ -154,6 +154,12 @@ controls:
       - script: arch:abac-composed
       - script: arch:request-header-auth
       - script: test:auth:live
+      # Provider-entity scope on remittance writes, organisation scope on membership role assignment, caseload scope on EVV
+      # event lists, and location and requester scope on supply state changes.
+      - file: apps/backend/src/modules/25-remittance/routes/__tests__/write-scope.test.ts
+      - file: apps/backend/__tests__/authz-membership-org-scope.test.ts
+      - file: apps/backend/__tests__/evv-read-scope-inject.test.ts
+      - file: apps/backend/__tests__/supplies-row-scope.test.ts
       # M24-1075-L6B: ERA review details and mutations require financial-review permission; evaluation
       # requires match-review permission, and the public API exposes no posting operation.
       - file: apps/backend/src/modules/25-remittance/routes/medicaid-era-review.routes.ts
@@ -609,6 +615,8 @@ controls:
     soc2: ["CC6.1", "CC6.7"]
     status: partial
     evidence:
+      # A list read's audit row keeps the names of the filters used, not the value of a search term or a document tag.
+      - file: apps/backend/__tests__/read-audit-list-search-text.test.ts
       - file: apps/backend/src/modules/05-patient/patient-admission-identity.ts
       - file: packages/audit/src/query/drizzle-audit-query.ts
       - file: apps/backend/src/modules/03-authorization/staff-at-location-for-org.ts
@@ -2105,6 +2113,12 @@ controls:
     soc2: ["CC7.2", "CC4.1"]
     status: implemented
     evidence:
+      # The write-audit trigger functions withhold token-hash and provenance-metadata columns from new images (migrations 1610 and
+      # 1611), and the audit read field list covers the same columns.
+      - file: packages/db/migrations/1610_m2_audit_scrub_token_hash_columns.sql
+      - file: packages/db/migrations/1611_m22_document_provenance_audit_scrub.sql
+      - script: test:audit:credential-scrub:live
+      - file: packages/audit/__tests__/denylist-credentials.test.ts
       # CW-MON-01 reviews this trail (scheduled detections and alerts). Its org lane reads under RLS as chartwarden_app; its org-less lane
       # reads the sign-in events through three bounded SECURITY DEFINER readers (migration 1566): the platform login has no SELECT on audit_event,
       # and since migration 1582 no EXECUTE on the audit.archive functions either (a closed month read whole, a closed month detached): only the
@@ -2281,6 +2295,14 @@ controls:
       - file: packages/auth/src/identity/credential-throttle.ts
       - file: packages/auth/src/identity/auth.ts
       - file: packages/auth/__tests__/identity-auth-config.test.ts
+      # Factor changes need a first enrolment or a fresh step-up, a passkey add is announced, the e-mailed sign-in link is
+      # limited to accounts with nothing stronger, and the auth handler decides only on canonical request paths.
+      - file: apps/backend/src/modules/02-identity/factor-mutation-guard.ts
+      - file: apps/backend/__tests__/factor-mutation-guard.test.ts
+      - file: packages/auth/src/identity/magic-link-policy.ts
+      - file: packages/auth/__tests__/magic-link-gate.test.ts
+      - file: apps/backend/__tests__/identity-auth-mount.test.ts
+      - script: test:m31:portal-signin:live
 
   - id: CW-TX-01
     title: Transmission security — TLS/HSTS at the edge, certificate pinning to external interfaces
@@ -2292,6 +2314,11 @@ controls:
       # presigned storage URL from the browser); a build with CSP_STORAGE_ORIGIN narrows it to that origin
       - file: deploy/production/web-security-headers.conf
       - file: scripts/__tests__/web-nginx-headers.test.ts
+      # Inbound messaging webhooks are accepted on vendor-verified values (the Twilio signature; the Postmark source address and
+      # bearer token), and the delivery reconcile moves rows forward only.
+      - file: packages/messaging/src/webhooks/verify-twilio.ts
+      - file: packages/messaging/src/webhooks/verify-postmark.ts
+      - file: packages/messaging/__tests__/webhooks.test.ts
       - file: apps/backend/src/modules/29-external-interfaces/__tests__/m29-cert-pin-and-destination-policy.test.ts
       # #1254: the SMART JWKS fetch dials a partner-supplied uri, so it refuses a non-public destination (loopback,
       # RFC1918, link-local, cloud metadata, by literal or by resolved name) before any connect and dials only an
@@ -3600,11 +3627,18 @@ controls:
       IDEMPOTENCY_KEY_STALE, whose message says the first request may or may not have taken effect and to retry with a new key (the same
       key with another body stays IDEMPOTENCY_CONFLICT), never a replay or a re-run. Because of the key id, this control's strength against
       someone who can read idempotency_key rests on BETTER_AUTH_SECRET being high-entropy: it must be generated (at least 32 random bytes),
-      never chosen. Production boot enforces that the secret is present and at least 32 characters long, not its entropy, so this is
-      operating policy and not a machine check. The subkey does not change that: its derivation is public, so a reader of the table can
-      apply it to a candidate secret and test the result against the key id (and, for a request whose body is guessable, the tag).
-      Routes that return a one-time secret opt out of response capture (noIdempotencyCapture). Scope: the request fingerprint, not the
-      cached response body.
+      never chosen. Production boot enforces that the secret is present, at least 32 characters long and not a REPLACE_WITH placeholder,
+      not its entropy, so this is operating policy and not a machine check. The subkey does not change that: its derivation is public,
+      so a reader of the table can apply it to a candidate secret and test the result against the key id (and, for a request whose body
+      is guessable, the tag).
+      Routes that return a one-time secret opt out of response replay, either with noIdempotencyCapture (no claim, no stored response)
+      or with idempotencyReplayMode "conflict" (the claim fence stays, the stored body is null and a retry answers 409). The routes are
+      declared in apps/backend/__tests__/one-time-secret-routes.test.ts, which fails when a declared route loses its opt-out or is no
+      longer registered. The list is kept by hand and the guard is file-level: a file under a routes/ directory that names a known
+      secret response field (temporaryPassword, inviteUrl, plaintextSecret, inviteToken, verificationCode) must be declared there,
+      but a new route in a file that is already declared, or a secret under a new field name, is not detected. Stored responses
+      expire with the 24 h TTL (the hourly idempotency.cleanup job deletes the row afterwards). Scope: the request fingerprint, not the
+      cached response body of a route outside that list.
     hipaa: ["164.312(a)(2)(iv)", "164.312(c)(1)"]
     soc2: ["CC6.1", "CC6.7"]
     status: implemented
@@ -3618,6 +3652,7 @@ controls:
       - file: apps/backend/src/bootstrap/jobs/__tests__/idempotency-cleanup-safety.test.ts
       - file: apps/backend/__tests__/idempotency-keyed-fingerprint.test.ts
       - file: apps/backend/__tests__/idempotency-scope.test.ts
+      - file: apps/backend/__tests__/one-time-secret-routes.test.ts
       - file: packages/shared/__tests__/idempotency.test.ts
 
   - id: CW-BA-01
@@ -3652,6 +3687,9 @@ controls:
     status: partial
     evidence:
       - script: test:m10:retention:live
+      # The shred worker destroys a tenant key only after a recognisable, empty listing of the tenant bucket (unit-tested with fakes).
+      - file: apps/backend/__tests__/m34-shred-blocked-audit.test.ts
+      - file: apps/backend/__tests__/m34-tenant-scope-verification.test.ts
       # The HOPE legal hold fails CLOSED: when a held patient id is unreadable (not a uuid), that organization's retention
       # scan flags and publishes nothing for the run (HopeLegalHoldUnreadableError) instead of judging patients against a
       # hold of unknown scope.
