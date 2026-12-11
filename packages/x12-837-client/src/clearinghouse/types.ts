@@ -258,6 +258,8 @@ export type SubmissionState =
 /** Read-only 276/277 categories that must remain distinct from claim-submission acknowledgment states. */
 export type ClaimStatusState =
   | SubmissionState
+  | "claim_received"
+  | "accepted_for_adjudication"
   | "acknowledged"
   | "rejected"
   | "waiting_for_information"

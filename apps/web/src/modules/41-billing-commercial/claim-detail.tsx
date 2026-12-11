@@ -611,6 +611,13 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
                       : "Inquiry unresolved"}
               </h3>
               {claimStatusResult.message ? <p>{claimStatusResult.message}</p> : null}
+              {claimStatusResult.state === "finalized_paid" ? (
+                <p role="note">
+                  This 277 status reports that the payer considers the claim or line paid. It is not
+                  835 remittance evidence and does not confirm that funds were received or posted.
+                  Review the remittance reconciliation below for 835 evidence.
+                </p>
+              ) : null}
               <dl className="wx-kv">
                 <dt>Result state</dt>
                 <dd>

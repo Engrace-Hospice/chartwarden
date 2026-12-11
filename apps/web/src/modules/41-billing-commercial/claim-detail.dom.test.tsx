@@ -68,15 +68,16 @@ describe("CommercialClaimDetail", () => {
             claimId: CLAIM_ID,
             available: true,
             reasonCode: null,
-            message: "Payer claim status received. No payment was posted.",
+            message:
+              "Payer claim status received. This result does not create an acknowledgment, ERA or payment posting.",
             clearinghouseKey: "stedi",
             payerId: "payer-123",
             submissionId: "77777777-7777-4777-8777-777777777777",
             requestedAt: "2026-12-09T10:00:00.000Z",
             result: "matched",
-            state: "pending",
-            categoryCode: "P1",
-            statusCode: "P1",
+            state: "finalized_paid",
+            categoryCode: "F1",
+            statusCode: "65",
             payerClaimNumber: "PCN-88",
             transactionControlNumber: "STEDI-123",
           },
@@ -100,6 +101,12 @@ describe("CommercialClaimDetail", () => {
       ),
     );
     expect(screen.getByText("PCN-88")).toBeTruthy();
+    expect(screen.getByText("Finalized: payer reports paid")).toBeTruthy();
+    expect(
+      screen.getByText(
+        /not 835 remittance evidence and does not confirm that funds were received or posted/i,
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText(/does not create an acknowledgment, ERA, payment or claim submission/i),
     ).toBeTruthy();

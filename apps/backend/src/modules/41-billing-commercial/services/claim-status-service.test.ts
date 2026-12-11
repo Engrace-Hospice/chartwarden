@@ -65,6 +65,7 @@ function makeContext(usage: "test" | "production" = "production"): Clearinghouse
 function setup(
   options: {
     readonly accepted?: boolean;
+    readonly status?: ClaimStatus["state"];
     readonly usage?: "test" | "production";
     readonly failure?: "credential" | "enrollment";
     readonly accountReference?: string | null;
@@ -141,11 +142,11 @@ function setup(
             ok: true as const,
             data: {
               controlNumber,
-              state: "pending",
+              state: options.status ?? "pending",
               latest: null,
               match: "matched",
-              categoryCode: "P1",
-              statusCode: "P1",
+              categoryCode: options.status === "finalized_paid" ? "F1" : "P1",
+              statusCode: options.status === "finalized_paid" ? "65" : "P1",
               payerClaimNumber: "PCN-PAYER-7",
               transactionControlNumber: "STEDI-TXN-1",
             } satisfies ClaimStatus,
@@ -316,5 +317,28 @@ describe("M41 claim-status service", () => {
     });
     expect(sent).toEqual([{ context: makeContext(), controlNumber: PCN }]);
     expect(rowsByTable.get("commercial_acknowledgment")).toEqual([{ id: "ack-1" }]);
+  });
+
+  it("returns payer-reported finalized payment status without writing financial or acknowledgment evidence", async () => {
+    const { service, sent } = setup({ status: "finalized_paid" });
+    await expect(service.request(actor, CLAIM)).resolves.toMatchObject({
+      result: "matched",
+      state: "finalized_paid",
+      categoryCode: "F1",
+      statusCode: "65",
+      message:
+        "Payer claim status received. This result does not create an acknowledgment, ERA or payment posting.",
+    });
+    expect(sent).toHaveLength(1);
+    expect(rowsByTable.get("commercial_acknowledgment")).toEqual([{ id: "ack-1" }]);
+    expect(rowsByTable.get("commercial_claim")).toEqual([
+      {
+        id: CLAIM,
+        organizationId: ORG,
+        providerEntityId: PROVIDER,
+        patientId: "patient-1",
+        claimControlNumber: PCN,
+      },
+    ]);
   });
 });

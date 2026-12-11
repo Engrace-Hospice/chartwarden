@@ -113,11 +113,13 @@ export function buildClaimStatusRequest(
 /** X12 277 categories stay separate from acknowledgment states; the original codes remain available for operator review. */
 const CATEGORY_STATE: Readonly<Record<string, ClaimStatusState>> = {
   A0: "acknowledged",
-  A1: "acknowledged",
-  A2: "acknowledged",
+  // X12 A1 is receipt only; it explicitly does not mean acceptance for adjudication.
+  A1: "claim_received",
+  A2: "accepted_for_adjudication",
   A3: "rejected",
   A4: "not_found",
-  A5: "acknowledged",
+  // X12 A5 describes a split upon acceptance into adjudication.
+  A5: "accepted_for_adjudication",
   A6: "rejected",
   A7: "rejected",
   A8: "rejected",

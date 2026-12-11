@@ -11,10 +11,12 @@ export { dollars, statusLabel };
 
 const CLAIM_STATUS_LABELS: Readonly<Record<string, string>> = {
   acknowledged: "Acknowledged",
+  claim_received: "Payer reports receipt",
+  accepted_for_adjudication: "Accepted for adjudication",
   rejected: "Rejected",
   waiting_for_information: "Waiting for information",
   finalized: "Finalized",
-  finalized_paid: "Finalized: paid",
+  finalized_paid: "Finalized: payer reports paid",
   finalized_denied: "Finalized: denied",
   finalized_revised: "Finalized: revised",
   finalized_no_payment: "Finalized: no payment",

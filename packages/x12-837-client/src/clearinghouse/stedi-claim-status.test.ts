@@ -76,7 +76,10 @@ describe("Stedi claim status (unverified, unbound)", () => {
   });
 
   it("maps known category codes to a status state", () => {
-    expect(state(answer("A2"))).toBe("acknowledged");
+    expect(state(answer("A0"))).toBe("acknowledged");
+    expect(state(answer("A1", "19"))).toBe("claim_received");
+    expect(state(answer("A2", "20"))).toBe("accepted_for_adjudication");
+    expect(state(answer("A5"))).toBe("accepted_for_adjudication");
     expect(state(answer("F1"))).toBe("finalized_paid");
     expect(state(answer("F2"))).toBe("finalized_denied");
     expect(state(answer("F3"))).toBe("finalized_revised");
@@ -84,6 +87,25 @@ describe("Stedi claim status (unverified, unbound)", () => {
     expect(state(answer("A7"))).toBe("rejected");
     expect(state(answer("P1"))).toBe("pending");
     expect(state(answer("P3"))).toBe("waiting_for_information");
+  });
+
+  it("uses claim-level status and does not promote a paid service-line status to the claim", () => {
+    const claimLevelPending = answer("P1", "P1");
+    const response = {
+      ...claimLevelPending,
+      claims: [
+        {
+          ...claimLevelPending.claims[0],
+          serviceDetails: [
+            {
+              service: { procedureId: "SYNTHETIC-HCPCS" },
+              status: [{ statusCategoryCode: "F1", statusCode: "65" }],
+            },
+          ],
+        },
+      ],
+    };
+    expect(state(response)).toBe("pending");
   });
 
   it("returns a correlated status without inventing an acknowledgment", () => {

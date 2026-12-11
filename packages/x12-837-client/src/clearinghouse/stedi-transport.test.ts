@@ -809,7 +809,7 @@ describe("StediTransport.fetchClaimStatus (documented production-only 276/277 co
       ok: true,
       data: {
         controlNumber: "CW-CLAIM-42",
-        state: "payer_accepted",
+        state: "finalized_paid",
         latest: null,
         match: "matched",
         categoryCode: "F1",

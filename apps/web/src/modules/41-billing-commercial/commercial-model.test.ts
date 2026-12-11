@@ -70,7 +70,9 @@ describe("claim state tone", () => {
 
 describe("payer claim-status labels", () => {
   it("keeps finalized outcomes separate from submission acceptance", () => {
-    expect(claimStatusLabel("finalized_paid")).toBe("Finalized: paid");
+    expect(claimStatusLabel("claim_received")).toBe("Payer reports receipt");
+    expect(claimStatusLabel("accepted_for_adjudication")).toBe("Accepted for adjudication");
+    expect(claimStatusLabel("finalized_paid")).toBe("Finalized: payer reports paid");
     expect(claimStatusLabel("finalized_denied")).toBe("Finalized: denied");
     expect(claimStatusLabel("finalized_revised")).toBe("Finalized: revised");
     expect(claimStatusLabel("finalized_no_payment")).toBe("Finalized: no payment");
