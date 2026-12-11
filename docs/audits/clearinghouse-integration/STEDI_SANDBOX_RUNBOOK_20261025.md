@@ -439,4 +439,57 @@ operator-confirmed. No claim POST occurred.
 
 ## Before declaring #727 complete
 
-The written Q14/Q15/Q16/Q17/Q27-Q29/Q32/Q33 scope is filed under local evidence reference `STEDI-20261209`; do not represent it as a vendor ticket number. Attach the sanitized artifact only after the separately approved run; verify all mandatory vendor scenarios are `PASS` and preserve the Vitest exit code. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED` or `NOT_RUN` artifact keeps #727 open.
+The written Q14/Q15/Q16/Q17/Q27-Q29/Q32/Q33 scope is filed under local evidence reference `STEDI-20261209`; do not represent it as a vendor ticket number. The first T1 result is a correlated Test rejection, so #727 remains open. Preserve the failed result and Vitest exit code; a future attempt needs a corrected offline artifact and separate one-POST authorization. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED`, `FAIL`, or `NOT_RUN` artifact keeps #727 open.
+
+## BIL-CH2-T1 outcome (2026-12-11)
+
+This section supersedes the earlier pre-dispatch statements in this runbook that no claim POST had
+occurred. The operator authorized one exact Test-mode institutional Raw X12 request; that
+authorization was consumed by one POST and does not authorize a retry or another vendor request.
+See the [T1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md) for the full evidence.
+
+The request used the unchanged protected 922-byte artifact with SHA-256
+`6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af`, CLM01 `CW261211002`,
+`ISA15=T`, payer `06014`, and service date `2026-12-10`. Exactly one POST went to the approved
+institutional Raw X12 endpoint; no other Stedi API operation, retry, or poll occurred. The private
+attempt marker was fsynced before the request and now prevents reuse of this artifact across later
+process starts. The raw response, sanitized result, and marker remain outside the repository with
+mode `0600`.
+
+The Test endpoint returned HTTP `400 BAD_REQUEST` and a correlated synchronous one-claim 277CA. The
+response control/transaction/claim identifier was `261211002`; the trace ID was
+`749676d8-3039-4a03-b8f9-9acc9e5f0f4e`; returned PCN `CW261211002` and payer `06014` matched the
+approved request. The claim-level status was `A8:510`, effective `2026-12-11`. The API's JSON
+`errors[].code=33` was accompanied by the sanitized message that service date `2026-12-10` was later
+than transaction date `2026-12-08`. The artifact's 837I has `BHT04=2026-12-08`, earlier than its
+service date. X12 defines category A8 as rejection for a relational-field error and status 510 as a
+future date ([category list](https://x12.org/codes/claim-status-category-codes),
+[status list](https://x12.org/codes/claim-status-codes)). The JSON error code 33 is not being
+misidentified as X12 status 33.
+
+Disposition: the Test transport/response contract was exercised and a correlated 277CA rejection was
+received; the claim failed Stedi's Test edits. The earlier A1 receipt indication is not adjudication
+acceptance. This is not Medicare acceptance, adjudication, payment, remittance, or financial
+evidence. No external or application financial state changed.
+
+The payer route remains narrowly reconciled for this exact probe. CMS contractor code `06014` and
+J6 HH+H coverage include both Oregon and California; the authenticated Stedi directory's California
+display name and `CA` operating-state value remain unchanged and inconsistent with broader coverage.
+Stedi's December 9 written confirmation explicitly names GXSZD/06014 as the Oregon hospice Test
+route. This does not correct the catalog metadata or qualify production routing. The directory's
+`ENROLLMENT_REQUIRED` values remain payer-level production metadata; the written support response
+permits this synthetic RHC Test probe before Medicare enrollment. No Medicare institutional or ERA
+enrollment was created or verified.
+
+The initial runner invocation failed before its test body because Vitest 5 was started through Bun;
+there was no attempt marker or response, and no request occurred. The dedicated runner now launches
+Vitest under the repository CI Node 22.23.5 runtime and refuses unsupported Node versions. Offline
+focused suites passed 19 tests with two vendor-gated cases skipped. Changed-file Biome, targeted
+TypeScript, staged PHI/secret scans, and `git diff --check` passed. The actual live test had two local
+assertions pass and the vendor rejection caused the overall qualification status to be `FAIL`.
+
+Do not resend this artifact: its durable attempt marker is present. A future attempt requires a newly
+prepared artifact whose BHT transaction date is on or after its service date, fresh controls and a
+unique CLM01, independent X12 validation, a new digest, and a new explicit one-POST authorization.
+Do not automatically regenerate, poll, or submit. The exact T1 outcome is
+`BIL_CH2_T1_REJECTED`; PR #1301 remains unchanged and unpublished.
