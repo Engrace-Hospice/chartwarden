@@ -8,6 +8,8 @@ name: Release and deploy
 # now pins the topology. The release SHA is baked into both immutable GHCR tags, then the `deploy` job
 # updates the VPS through SSH.
 #
+# While the dated `release-gate: ci-waived` line below stands, the `quality` job replaces `verify`.
+#
 # STILL OUTSTANDING (owner decision, #16): `main` has no branch protection and the `production`
 # GitHub Environment has no protection rules — both need a paid plan. The gate below is a repo-level
 # control, so it raises the floor but does not make the deploy path tamper-proof.
@@ -149,18 +151,64 @@ jobs:
   # `!cancelled()` rather than the implicit `success()`: on `workflow_dispatch` `debounce` is SKIPPED,
   # and a skipped dependency makes the implicit `success()` false. The explicit result check keeps the
   # gate: dispatch skips only the debounce WAIT, never `verify`.
-  verify:
-    name: Verify (full CI)
+  # release-gate: ci-waived until 2026-12-13 — owner decision 2026-12-11: until then, release on typecheck, lint and a few cheap gates (`quality` below) because the full `verify` matrix has jobs that are not green yet; restore `verify` (below) and `release` needs to lift this
+  # verify:
+  #   name: Verify (full CI)
+  #   needs: debounce
+  #   if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
+  #   concurrency:
+  #     group: production-verify
+  #     cancel-in-progress: true
+  #   uses: ./.github/workflows/ci.yml
+
+  # While the full CI above is waived, a deploy still has to typecheck (`tsc -b` + the test programs) and
+  # lint. Same toolchain and steps as ci.yml's `build-and-verify`, minus the tests and live suites.
+  quality:
+    name: Typecheck and lint
     needs: debounce
     if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
     concurrency:
       group: production-verify
       cancel-in-progress: true
-    uses: ./.github/workflows/ci.yml
+    runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.23.5"
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Type-check (src + the test tree)
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+      # Cheap offline gates from `arch:fitness`. The waiver check lives here so it still fails the release path
+      # after its date; migrations auto-apply on deploy, so the tenancy and migration-compat gates run too.
+      - name: Release gate (waiver date)
+        run: bun run arch:release-gate
+      - name: Tenancy gate
+        run: bun run arch:tenancy
+      - name: Migration compat gate
+        run: bun run arch:migration-compat
+      - name: Compliance register gate
+        run: bun run arch:compliance
 
   release:
-    needs: [debounce, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    # Full CI is waived (see the release-gate line above). Restore with:
+    # needs: [debounce, verify]
+    # if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    needs: [debounce, quality]
+    if: ${{ !cancelled() && needs.quality.result == 'success' }}
 
     name: Build and publish immutable images
     runs-on: [self-hosted, Linux, X64, hostinger]
