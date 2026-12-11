@@ -1947,6 +1947,7 @@ jobs:
           docker logs cw-osc-fluent-bit 2>&1 | tail -50 || true
           docker logs cw-osc-audit-sink 2>&1 | tail -50 || true
           docker logs cw-osc-rustfs 2>&1 | tail -100 || true
+          docker logs cw-osc-rustfs-audit-sink 2>&1 | tail -50 || true
       - name: Cleanup stores
         if: always()
         run: |
