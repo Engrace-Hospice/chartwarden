@@ -1073,7 +1073,9 @@ jobs:
           # CW-AC-55 - the two tenant Part 2 intake reads behind the enforced second factor (org_admin passkey, administrator
           # second factor), the administrator override closed to clinicians, break-glass and auditor sessions, read audit landing.
           - { name: "M22 Part 2 reads behind the enforced second factor", scripts: "test:m22:part2-admin-factor:live" }
-          - { name: "M3 role-template materialization", scripts: "test:m3:role-templates:live" }
+          # The second script pins migration 1598 (admitting-clinician grants reach system_locked roles only; a tenant-created
+          # role with a matching key gets nothing and a grant a tenant removed from it is not re-added).
+          - { name: "M3 role-template materialization", scripts: "test:m3:role-templates:live test:m3:admitting-grants-backfill:live" }
           - { name: "M4 legal-hold supremacy at destruction", scripts: "test:m4:legal-hold-supremacy:live" }
           # GAP-008 - a legal hold is an append-only overlay, not a retention_class flip (ADR-0043): materialiser, DELETE guard,
           # BEFORE DELETE trigger as the real chartwarden_destruction role, partition-detach attestation, tenant isolation.
