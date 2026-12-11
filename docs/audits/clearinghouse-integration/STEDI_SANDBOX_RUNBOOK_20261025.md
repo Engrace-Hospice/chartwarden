@@ -352,28 +352,61 @@ separate encrypted, append-only qualification evidence store and prevent posting
 
 ## BIL-CH2-PREFLIGHT (2026-12-11)
 
-The operator authorized exactly one read-only `GET https://payers.us.stedi.com/2024-04-01/payer/GXSZD`
-after confirming in the Stedi portal that `wardenx-stedi-api` is the Test key for the intended Engrace
-account. The agent did not independently view the portal; HTTP success is not treated as proof of key
-mode or account identity. The ignored workspace `.env` is a symlink to the existing private
-`/home/jacob/.local/share/chartwarden/private/chartwarden.env` (target mode `0600`, parent mode
-`0700`). Only the relevant variable names and the nonempty Test-key presence were inspected; no secret
-was printed. The one isolated process used `env -i`, loaded only `STEDI_TEST_API_KEY` from that file,
-kept `STEDI_API_KEY` unset, and invoked Bun with `--no-env-file`. The workspace entry was preserved.
-The root `.dockerignore` excludes `.env`, `.env.*`, and `**/.env*`; root Compose does not pass the Test
-key to API or worker. No credential was copied, generated, rotated, or relocated.
+The operator corrected the credential reference: the key actually used for this qualification is
+`chartwarden-stedi-api-key`; `wardenx-stedi-api` is a separate key in the portal and was not used. The
+operator confirmed the exact key's Test designation for the intended Engrace account and its mapping
+to the private `STEDI_TEST_API_KEY` value. This confirmation is key-specific and is not inferred from
+the portal TEST toggle or either HTTP response. The agent did not independently view the portal.
+Earlier runbook observations naming `wardenx-stedi-api` are retained as historical observations of
+that separate key; the earlier qualification credential reference is corrected here.
 
-The request returned HTTP 200 at `2026-12-11T21:04:16.347Z`; there was exactly one request, no retry,
-and redirects were refused. The response sanitizer dropped the top-level `payer` object before
-recursive filtering, so payer identity, capabilities, enrollment, ERA, status and account-specific
-values were not captured. It retained only these field names:
-`payer.enrollment.transactionEnrollmentProcesses.institutionalClaim`, `payer.coverageTypes`,
-`payer.operatingStates`, `payer.transactionSupport.professionalClaimSubmission`,
-`payer.transactionSupport.dentalClaimSubmission`, and
-`payer.transactionSupport.claimPaymentAdviceWithElectronicFundsTransfer`. The raw response was
-discarded and must not be reconstructed. The one-request authorization is exhausted; a new explicit
-authorization is required before another GET with a corrected sanitizer. No claim POST or other
-external operation occurred.
+The ignored workspace `.env` is a symlink to the existing private
+`/home/jacob/.local/share/chartwarden/private/chartwarden.env` (target mode `0600`, parent mode
+`0700`). Inspection found one nonempty `STEDI_TEST_API_KEY` entry and no `STEDI_API_KEY` entry; values
+were not printed. The process used an empty inherited environment, loaded only `STEDI_TEST_API_KEY`
+from that file, kept `STEDI_API_KEY` unset, and invoked Bun with `--no-env-file`. The workspace entry
+was preserved. The root `.dockerignore` excludes `.env`, `.env.*`, and `**/.env*`; root Compose does
+not pass the Test key to API or worker. No credential was copied, generated, rotated, or relocated.
+
+The first authorized GET returned HTTP 200 at `2026-12-11T21:04:16.347Z`, but the sanitizer dropped
+the top-level `payer` object before recursive filtering. That raw response was discarded and no values
+were retained; this earlier attempt is recorded as a sanitizer failure. After offline fixture tests
+passed with the corrected typed allowlist, the operator authorized exactly one additional request.
+The second GET returned HTTP 200 at `2026-12-11T21:42:42.265Z`; there was exactly one request, no
+retry, and redirects were refused. The sanitized evidence captured:
+
+| Field | Returned value |
+|---|---|
+| `payer.stediId` | `GXSZD` |
+| `payer.primaryPayerId` | `06014` |
+| `payer.displayName` | California Home Health And Hospice (Medicare California Part A) |
+| `payer.aliases` | `06014`, `1947` |
+| `payer.names` | `HH+H Region D`, `Noridian (NHS) - California` |
+| `payer.operatingStates` | `CA` |
+| `payer.programs` | `MEDICARE` |
+| `payer.coverageTypes` | `dental`, `medical` |
+| `payer.transactionSupport.institutionalClaimSubmission` | `ENROLLMENT_REQUIRED` |
+| `payer.transactionSupport.claimPayment` | `ENROLLMENT_REQUIRED` |
+| `payer.transactionSupport.claimStatus` | `NOT_SUPPORTED` |
+| `payer.enrollment.ptanRequired` | `true` |
+| `payer.enrollment.transactionEnrollmentProcesses.institutionalClaim` | `MULTI_STEP`, `WEEKS`; `requestedEffectiveDate` absent |
+| `payer.enrollment.transactionEnrollmentProcesses.claimPayment` | `MULTI_STEP`, `WEEKS`; `requestedEffectiveDate` and `supportedAggregationPreferences` absent |
+
+The authenticated IDs match the written confirmation, but display name, aliases/names, and operating
+state identify California rather than Oregon. The hospice payer identity is therefore unresolved.
+The API's institutional and ERA enrollment statuses are payer-directory capabilities, not this
+account's enrollment status. Vendor-written Test-mode support before Medicare enrollment does not
+establish whether separate Stedi transaction enrollment is required for this account's Test workflow.
+The status `NOT_SUPPORTED` agrees with the written 276/277 limitation. Do not infer unreturned
+account-specific restrictions or provider enrollment. The API's documented payer record includes
+names, aliases, supported use cases, transaction support, and enrollment-process information
+([Retrieve Payer API](https://www.stedi.com/docs/healthcare/api-reference/get-payer)); this is not
+account-specific provisioning evidence.
+
+The single additional GET authorized for this continuation is complete. A further GET requires fresh
+explicit authorization. No claim POST or other Stedi API operation occurred. Dispatch remains
+**NOT GRANTED** pending resolution of the Oregon/California payer-directory discrepancy and
+account/provider transaction-enrollment questions.
 
 The exact corrected artifact was reverified before the request: 922 bytes, mode `0600`, SHA-256
 `6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af`, `ISA15=T`, payer `06014`,
@@ -400,8 +433,9 @@ reconciliation.
 Focused suites passed 122 tests across five files; two vendor-gated tests were skipped. The targeted
 `x12-837-client` typecheck, changed-file Biome check, synthetic fixture PHI scan and independent
 artifact parser passed. Dispatch remains **NOT GRANTED**. See the [BIL-CH2-T1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md)
-for the exact artifact and outstanding account, credential and payer-metadata prerequisites. No
-claim POST occurred.
+for the exact artifact and current blockers: resolve the Oregon/California payer-directory
+discrepancy and establish account/provider transaction-enrollment evidence. Credential identity is
+operator-confirmed. No claim POST occurred.
 
 ## Before declaring #727 complete
 
