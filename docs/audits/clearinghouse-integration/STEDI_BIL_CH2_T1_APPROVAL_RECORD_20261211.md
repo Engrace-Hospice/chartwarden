@@ -5,61 +5,64 @@
 **Local written-evidence reference:** `STEDI-20261209` (repository reference, not a Stedi ticket)
 **Vendor confirmation date:** 2026-12-09
 
-This is a preflight record, not authorization to send. The operator's latest instruction explicitly
-prohibited all Stedi GET and POST requests in this execution. No Stedi HTTP request was made.
+This is a preflight record, not authorization to send. One explicitly authorized read-only payer
+lookup was made. It returned HTTP 200, but the response sanitizer filtered the top-level `payer`
+object before recursion, so no payer values were retained. The raw response was discarded and this
+execution's one-request allowance is exhausted. No second request or claim POST was made.
 
 ## Account and credential
 
 | Item | Current evidence |
 |---|---|
-| Intended account | Engrace Hospice Production account, per the prior operator portal observation; not reverified in this execution. |
-| Prior key reference | `wardenx-stedi-api`, recorded from the 2026-12-09 portal observation; historical, not current verification. |
-| Current Test designation | `NOT VERIFIED`; no current portal review. |
-| Workspace shell | Neither `STEDI_TEST_API_KEY` nor `STEDI_API_KEY` was present in the inherited shell environment. |
-| Ignored workspace `.env` | Defines `STEDI_TEST_API_KEY` and `CLEARINGHOUSE_VENDOR`; values were not read or printed. This is not treated as verified account binding or as the documented approved private credential source. |
-| No-env runner check | A direct `bun --no-env-file` invocation reported `test_key_missing`; the corrected artifact digest was accepted by the gate, but authorization and Test-mode attestations were absent. It returned `NOT_RUN`, `liveSendingEnabled: false`, exit 2. |
-| Production fallback | `STEDI_API_KEY` was absent from the shell and root `.env`; the runner refuses this fallback. |
-| Account authorization | Not established from current portal evidence. |
+| Intended account | Engrace Hospice Production account, per the operator's current portal confirmation and prior documented portal observation; the agent did not independently view the portal in this execution. |
+| Key reference and mode | Operator confirms `wardenx-stedi-api` is the existing Test key for the intended Engrace account. This is operator-provided portal evidence, not independently re-attested by the agent. |
+| Private configuration | Workspace `.env` is a symlink to `/home/jacob/.local/share/chartwarden/private/chartwarden.env`; target mode `0600`, private parent mode `0700`. Only relevant key names and nonempty Test-key presence were inspected; no value was printed. |
+| Isolated process | The one GET ran with `env -i`, the existing `STEDI_TEST_API_KEY` loaded from that private file, `STEDI_API_KEY` unset, and Bun invoked with `--no-env-file`. The value was not placed in an argument, output, or repository file. |
+| Current request | HTTP 200 at `2026-12-11T21:04:16.347Z`. This establishes a successful endpoint response only; it does not independently establish key mode or account identity. |
+| Account authorization | Supported by the operator's portal confirmation for this explicitly authorized read-only preflight; no claim dispatch authorization follows from it. |
 
-Bun automatically loads `.env` unless `--no-env-file` is used. An initial fail-closed wrapper check
-under `bun run` therefore had the `.env` variable available, but lacked authorization and returned
-`NOT_RUN`; it made no request. Subsequent verification used `bun --no-env-file`. No credential value
-was read or printed by the operator agent, copied, or used for a network operation. Earlier Bun-based
-offline tests and local artifact preparation may also have had the `.env` variable in their process
-environment; those tests used controlled transport, and the focused suite was rerun with
-`--no-env-file` (122 passed, two vendor-gated skips).
+The workspace `.env` entry was preserved. Its target is the existing private runtime configuration,
+not a credential copied into this checkout. The root `.dockerignore` excludes `.env`, `.env.*`, and
+`**/.env*`; root Compose does not pass `STEDI_TEST_API_KEY` to the API or worker. The relevant key
+consumers were reviewed, and the dedicated process received only the Test key. No key value was
+printed, logged, placed in an argument, or added to a committed artifact. The isolated invocation
+used `env -i` and `bun --no-env-file`; `STEDI_API_KEY` was absent. No credential was generated,
+rotated, or relocated.
 
-The runbook records only a generic “private configuration” mechanism and does not identify its
-secret-store locator or retrieval command. To make the existing key available for a future
-separately authorized preflight, the account owner must (1) confirm `wardenx-stedi-api` is still a
-Test key under the intended Engrace account in Stedi's portal, then (2) use the existing approved
-private secret store outside the checkout to inject that same key as `STEDI_TEST_API_KEY` into the
-single isolated process environment, without putting it in `.env`, a command argument, shell history,
-or output. Keep `STEDI_API_KEY` unset and run Bun with `--no-env-file`. The exact private-store
-locator is not in the repository record and must be supplied by the operator; no other credential
-location was searched. Do not rotate or generate a key for this purpose.
-
-Do not use the previously identified synthetic application personas while their password-rotation
+The key was available in the existing private configuration target with restrictive permissions. The
+operator's portal confirmation associates it with the Test key reference above. No separate private
+credential file was needed. The endpoint's HTTP 200 is not used as proof of this association. Do not
+use the previously identified synthetic application personas while their password-rotation
 requirement remains pending.
 
 ## Payer lookup
 
 Authorized endpoint in the original conditional scope: `GET https://payers.us.stedi.com/2024-04-01/payer/GXSZD`
-Request count in this execution: **0**. HTTP status and retrieval timestamp: **not available**.
+Request count in this execution: **1**, with no retry or redirect. HTTP status: **200**. Retrieval
+timestamp: `2026-12-11T21:04:16.347Z`. Sanitized field paths observed in the response were
+`payer.enrollment.transactionEnrollmentProcesses.institutionalClaim`, `payer.coverageTypes`,
+`payer.operatingStates`, `payer.transactionSupport.professionalClaimSubmission`,
+`payer.transactionSupport.dentalClaimSubmission`, and
+`payer.transactionSupport.claimPaymentAdviceWithElectronicFundsTransfer`. The sanitizer rejected
+the parent `payer` object before recursion, so none of these fields' values were retained. The raw
+response was discarded; no second GET is authorized by this execution.
 
 | Field | Written confirmation | Authenticated response |
 |---|---|---|
-| Stedi payer ID | `GXSZD` | Not retrieved |
-| Primary hospice payer ID | `06014` | Not retrieved |
-| Alias/display name | Medicare J6 Home Health and Hospice | Not retrieved |
-| Geography/program | Oregon; Medicare/J6 | Not retrieved |
-| Institutional claim support/enrollment | Written support permits a fictional RHC Test 837I before Medicare enrollment | Not retrieved; account/provider enrollment remains unknown |
-| Claim payment/ERA | Test Payer ERA enrollment is separate from live Medicare ERA enrollment | Not retrieved |
-| Real-time claim status | Written support says 276/277 is unavailable for `06014` | Not retrieved |
-| Account-specific restrictions | Unknown | Not retrieved |
+| Stedi payer ID | `GXSZD` | Not captured by the defective sanitizer |
+| Primary hospice payer ID | `06014` | Not captured by the defective sanitizer |
+| Alias/display name | Medicare J6 Home Health and Hospice | Not captured by the defective sanitizer |
+| Geography/program | Oregon; Medicare/J6 | Not captured by the defective sanitizer |
+| Institutional claim support/enrollment | Written support permits a fictional RHC Test 837I before Medicare enrollment | Not captured; account/provider enrollment remains unknown |
+| Claim payment/ERA | Test Payer ERA enrollment is separate from live Medicare ERA enrollment | Not captured |
+| Real-time claim status | Written support says 276/277 is unavailable for `06014` | Not captured |
+| Account-specific restrictions | Unknown | Not captured |
 
-The payer identity and capabilities above remain vendor-written evidence only. Do not infer provider
-enrollment or account-specific transaction capability from a future payer-directory response.
+The payer identity and capabilities in the written-confirmation column remain vendor-written evidence
+only. The authenticated response values were lost to the sanitizer defect; do not infer them from the
+request path, HTTP 200, or written confirmation. A new explicitly authorized one-time GET using a
+corrected sanitizer is required to capture and reconcile those values. Do not infer provider
+enrollment or account-specific transaction capability from a payer-directory response.
 
 ## Offline artifacts
 
@@ -125,13 +128,13 @@ test passed as part of that run. No migration or production configuration change
 ## Dispatch approval fields
 
 The following is the exact proposed Test transaction shape, not dispatch authorization. Approval
-remains **NOT GRANTED** while the account/key portal verification and authenticated `GXSZD` metadata
-are outstanding.
+remains **NOT GRANTED**. The operator has confirmed the account/key association for the preflight,
+but authenticated `GXSZD` metadata was not captured because of the sanitizer defect.
 
 | Approval field | Value/status |
 |---|---|
-| Account/key | Intended Engrace account; existing Test key reference `wardenx-stedi-api`, pending current portal verification and private injection. |
-| Payer | `GXSZD` / `06014` per written confirmation; authenticated response pending. |
+| Account/key | Operator-confirmed intended Engrace account; Test key reference `wardenx-stedi-api`; loaded from existing private configuration for the authorized GET. |
+| Payer | `GXSZD` / `06014` per written confirmation; response HTTP 200, metadata values not captured. |
 | Written evidence | 2026-12-09 / local reference `STEDI-20261209` (not a vendor ticket). |
 | Exact artifact | Corrected private path above; SHA-256 `6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af`; CLM01 `CW261211002`. |
 | Service date | 2026-12-10; synthetic-only. |
@@ -142,6 +145,7 @@ are outstanding.
 | Expiry/revocation | Not machine-supported. Any future action needs a fresh, one-run human authorization. |
 | Final dispatch approval | **NOT GRANTED** |
 
-No claim POST was authorized or made. The exact credential locator, current Test-key designation,
-account binding and authenticated `GXSZD` metadata remain prerequisites for another separately
-authorized preflight. Any claim POST requires a further explicit approval after those checks.
+No claim POST was authorized or made. The single authorized GET is complete, but the sanitizer defect
+means payer metadata reconciliation is incomplete. A new explicit authorization is required before
+another one-time GET with a corrected allowlist can be made. Any claim POST requires a further
+explicit approval after payer metadata and all dispatch prerequisites are reviewed.

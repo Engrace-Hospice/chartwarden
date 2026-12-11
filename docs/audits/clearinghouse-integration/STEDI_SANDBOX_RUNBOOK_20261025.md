@@ -352,15 +352,33 @@ separate encrypted, append-only qualification evidence store and prevent posting
 
 ## BIL-CH2-PREFLIGHT (2026-12-11)
 
-No Stedi GET or POST was made in this execution; the latest operator instruction prohibited all
-requests. Current Test-key identity and `GXSZD` metadata remain unverified. The inherited shell had no
-Stedi key variable, but the ignored workspace `.env` defines `STEDI_TEST_API_KEY` and
-`CLEARINGHOUSE_VENDOR`; values were not read or printed. Bun loads `.env` by default. A direct
-`bun --no-env-file` runner check confirmed `test_key_missing`, accepted the corrected digest, and
-returned sanitized `NOT_RUN`, exit 2, `liveSendingEnabled: false`. Do not use the workspace `.env` as
-the approved credential source. The 2026-12-09 record does not name the private secret-store locator;
-the account owner must confirm the existing key in the portal and inject it from the existing private
-store into a single isolated process only, without copying it into `.env` or command history.
+The operator authorized exactly one read-only `GET https://payers.us.stedi.com/2024-04-01/payer/GXSZD`
+after confirming in the Stedi portal that `wardenx-stedi-api` is the Test key for the intended Engrace
+account. The agent did not independently view the portal; HTTP success is not treated as proof of key
+mode or account identity. The ignored workspace `.env` is a symlink to the existing private
+`/home/jacob/.local/share/chartwarden/private/chartwarden.env` (target mode `0600`, parent mode
+`0700`). Only the relevant variable names and the nonempty Test-key presence were inspected; no secret
+was printed. The one isolated process used `env -i`, loaded only `STEDI_TEST_API_KEY` from that file,
+kept `STEDI_API_KEY` unset, and invoked Bun with `--no-env-file`. The workspace entry was preserved.
+The root `.dockerignore` excludes `.env`, `.env.*`, and `**/.env*`; root Compose does not pass the Test
+key to API or worker. No credential was copied, generated, rotated, or relocated.
+
+The request returned HTTP 200 at `2026-12-11T21:04:16.347Z`; there was exactly one request, no retry,
+and redirects were refused. The response sanitizer dropped the top-level `payer` object before
+recursive filtering, so payer identity, capabilities, enrollment, ERA, status and account-specific
+values were not captured. It retained only these field names:
+`payer.enrollment.transactionEnrollmentProcesses.institutionalClaim`, `payer.coverageTypes`,
+`payer.operatingStates`, `payer.transactionSupport.professionalClaimSubmission`,
+`payer.transactionSupport.dentalClaimSubmission`, and
+`payer.transactionSupport.claimPaymentAdviceWithElectronicFundsTransfer`. The raw response was
+discarded and must not be reconstructed. The one-request authorization is exhausted; a new explicit
+authorization is required before another GET with a corrected sanitizer. No claim POST or other
+external operation occurred.
+
+The exact corrected artifact was reverified before the request: 922 bytes, mode `0600`, SHA-256
+`6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af`, `ISA15=T`, payer `06014`,
+control `261211002`, `CLM01=CW261211002`, service date 2026-12-10. The earlier 12M41 and malformed
+06014 artifacts remain unchanged. Dispatch remains **NOT GRANTED**.
 
 The original 06014 candidate (`...20261210.x12`, digest
 `39b09089e15feed4d4b0698bada7cdea0f0aabce149e9a799b5713742b411684`) remains preserved but rejected:
