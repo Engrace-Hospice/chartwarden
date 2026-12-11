@@ -80,12 +80,25 @@ if (!gates.ready) {
     STEDI_CONTRACT_RUNNER: "dedicated-command",
     STEDI_CONTRACT_RESULTS_FILE: partialPath,
   };
+  const nodeVersion = spawnSync("node", ["--version"], {
+    cwd: resolve(dirname(fileURLToPath(import.meta.url)), ".."),
+    env,
+    encoding: "utf8",
+  });
+  const version = nodeVersion.stdout?.trim().match(/^v(\d+)\.(\d+)\.(\d+)$/);
+  const major = version ? Number(version[1]) : 0;
+  const minor = version ? Number(version[2]) : 0;
+  if (
+    nodeVersion.status !== 0 ||
+    !version ||
+    !(major >= 26 || (major === 24 && minor >= 0) || (major === 22 && minor >= 12))
+  ) {
+    throw new Error("Stedi contract runner requires supported Node.js for Vitest 5");
+  }
   const command = spawnSync(
-    process.execPath,
+    "node",
     [
-      "--no-env-file",
-      "run",
-      "vitest",
+      "node_modules/vitest/vitest.mjs",
       "run",
       "--retry=0",
       "packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts",

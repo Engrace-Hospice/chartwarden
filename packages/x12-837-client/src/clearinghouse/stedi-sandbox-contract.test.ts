@@ -153,7 +153,7 @@ describe("single Stedi probe durable one-send budget", () => {
         try { const fd = openSync(${JSON.stringify(markerPath)}, "wx", 0o600); closeSync(fd); process.exit(7); }
         catch (error) { process.exit(error && error.code === "EEXIST" ? 0 : 8); }
       `;
-      const retry = spawnSync(process.execPath, ["--no-env-file", "--eval", retrySource], {
+      const retry = spawnSync(process.execPath, ["--eval", retrySource], {
         env: { PATH: process.env.PATH ?? "" },
         encoding: "utf8",
       });
