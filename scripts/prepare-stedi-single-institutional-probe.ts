@@ -33,8 +33,13 @@ const fixture = readFileSync(
   ),
   "utf8",
 );
-const artifact = buildStediSingleInstitutionalProbe(fixture, runId);
+const createdAt = new Date();
+const artifact = buildStediSingleInstitutionalProbe(fixture, runId, createdAt);
 writeFileSync(resolve(artifactPath), artifact.x12, { flag: "wx", mode: 0o600 });
+const written = lstatSync(resolve(artifactPath));
+if (!written.isFile() || (written.mode & 0o777) !== 0o600) {
+  throw new Error("single institutional probe artifact was not created as a private regular file");
+}
 process.stdout.write(
   `${JSON.stringify({
     preparedLocally: true,
@@ -42,6 +47,12 @@ process.stdout.write(
     runId,
     patientControlNumber: artifact.patientControlNumber,
     serviceDate: STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
+    transactionCreatedAt: artifact.transactionCreatedAt,
+    transactionTimezone: "UTC",
+    statementPeriod: {
+      from: STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
+      through: STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
+    },
     payerName: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.name,
     primaryPayerId: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId,
     stediPayerId: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.stediPayerId,

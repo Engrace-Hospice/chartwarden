@@ -255,3 +255,114 @@ date consistently to on or after the service date, retain the service dates, gen
 interchange/group/set controls and a unique CLM01, then independently parse the new artifact and
 record a new digest. Any further POST requires separate explicit authorization for that new artifact.
 Do not poll, retry, or make another request under the consumed T1 authorization.
+
+## BIL-CH2-T1-R1 offline correction (2026-12-12)
+
+**Disposition:** `BIL_CH2_T1_R1_READY` for a new, separately authorized Test attempt.
+**New dispatch approval:** **NOT GRANTED**.
+**External requests in this correction:** zero.
+
+### Rejection cause and date scope
+
+The retained T1 artifact has transaction creation date `2026-12-08` in ISA09, GS04 and BHT04,
+while its statement period (`DTP*434`) and only service line (`DTP*472`) are both `2026-12-10`.
+Stedi's documented edit rejects applicable claim and service dates later than the transaction date;
+its example maps the JSON edit code `33` to 277CA `A8:510` ([Stedi future-date edit](https://www.stedi.com/changelog/new-claim-edit-invalid-future-dates)).
+The response contains two repeated edit descriptions naming the 2026-12-10 service date. The retained
+claim contains two relevant future-date occurrences: the statement-period date in `DTP*434` and the
+service-line date in `DTP*472`. The response text does not identify the DTP qualifier for each
+description, so this mapping is based on the artifact's two applicable occurrences. JSON error code
+`33` remains distinct from X12 status `510`; `A8:510` is the correlated clearinghouse rejection, not
+an adjudication or payment result ([X12 category list](https://x12.org/codes/claim-status-category-codes),
+[X12 status list](https://x12.org/codes/claim-status-codes)). The A1 receipt indication does not
+reverse the A8 rejection.
+
+The source defect was the standalone probe fixture's fixed creation values `2026-12-08 12:00`.
+The builder changed service dates but had left ISA, GS and BHT creation fields untouched. X12 BHT04
+is the transaction's business-application creation date and BHT05 its time ([Stedi BHT reference](https://www.stedi.com/edi/x12-005010/segment/BHT)).
+The builder now takes one real `createdAt` instant, uses UTC consistently, and derives ISA09/ISA10,
+GS04/GS05 and BHT04/BHT05 from that instant. Tests inject a fixed date; production/test preparation
+does not install a fake clock. It refuses a service date after the created date.
+
+The probe-specific date gate validates Gregorian dates, matching creation stamps, ordered statement
+dates, admission not after the transaction or the service-period end, each service date within the
+statement period and not after transaction date, and the fixture DOB's calendar validity under its
+separate DOB rule. The artifact has no discharge date, treatment date or date-bearing diagnosis
+element; `DTP*096` would be a discharge time, not a date. Unknown date-bearing DTP qualifiers fail
+closed. The gate is intentionally limited to the supported probe fields and does not establish a
+general rule for every possible DTP qualifier. Same-day service and transaction dates are allowed.
+
+### Corrected private artifact
+
+| Property | R1 candidate |
+|---|---|
+| Private artifact | `/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261212-r1.x12` |
+| Size and mode | 922 bytes; `0600` |
+| SHA-256 | `96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e` |
+| ISA13 / GS06 / ST02 / SE02 / GE02 / IEA02 | `261212001` |
+| CLM01 / BHT03 | `CW261212001` |
+| ISA15 / payer | `T`; `06014` (Stedi payer `GXSZD`) |
+| Service and statement dates | `2026-12-10`; one RHC service line |
+| Transaction creation instant | `2026-12-11T23:03:06.085Z` (UTC), encoded as ISA09 `261211`, ISA10 `2303`, GS04/BHT04 `20261211`, GS05/BHT05 `2303` |
+| Financial and clinical claim data | Unchanged from the rejected probe, including frequency 3 and `$213.21`; the 2026-12-08 admission date remains historical context. |
+| Independent parser | Accepted one `837I` claim, expected PCN/payer/service range and control correlations. |
+| Envelope counts | `SE01=27`, `GE01=1`, `IEA01=1`; SE02=ST02, GE02=GS06, IEA02=ISA13. |
+| Date semantics | Passed: transaction date `2026-12-11`; statement/service `2026-12-10`; admission `2026-12-08`; no invalid or future applicable dates. |
+
+The structured comparison found only the intended differences from the rejected probe: fresh
+interchange/group/transaction controls and CLM01/BHT03, and UTC creation stamps changed from the stale
+December 8 fixture value to the actual December 11 UTC generation instant. The already corrected
+`06014` payer identity is unchanged, as are service/statement dates, admission, clinical, frequency
+and financial facts. No diagnosis, provider identity, claim amount or frequency was edited.
+All three earlier private artifacts remain byte-identical: `14401b8c…13318` (12M41),
+`39b09089…11684` (malformed IEA candidate), and `6decdb6d…852af` (the consumed T1 artifact).
+The T1 attempt marker and response are preserved; the new artifact has no attempt marker because it
+has not been dispatched.
+
+### Renderer and runner disposition
+
+No stale-creation-stamp defect was found in the authoritative M23 renderer. `build837iClaim` uses the
+supplied envelope creation time for ISA/GS/BHT. M23 passes the durable `renderedAt` from the first
+interchange-number allocation into the claim loader and renderer. The audited cases are:
+
+| Case | Existing behavior and disposition |
+|---|---|
+| Historical service period rendered today | A new worker render stamps the envelope from that attempt's first durable render time; historical claim/service dates remain unchanged. |
+| Corrected draft rendered again | A new submission attempt increments its attempt identity/control number, so it allocates a new interchange memo and render time. A redelivery of the same attempt reuses its existing memo. |
+| Claim spanning multiple service dates | The renderer serializes the persisted service range/lines and uses one shared creation stamp across ISA, GS and BHT. This audit did not add a general future-service-date rule to M23. |
+| Submission job delayed before first render | `renderedAt` is allocated during worker rendering, not when the submit job is queued; queue delay does not preserve an earlier queue timestamp. |
+| Already rendered/reserved artifact retried or reconciled | The saved render time and artifact identity remain stable; do not rewrite an existing or uncertain artifact to make dates appear current. |
+
+Thus the M23 transaction-creation stamp is current for a new attempt and stable for its retry. The
+probe-specific chronology gate does not replace ordinary M23 claim validation. No M23 production
+source change was needed.
+
+The dedicated runner is now bound to the R1 digest, control and PCN. A shared pre-dispatch verifier
+checks exact digest and size, approved-digest equality, independent X12 structure and identity,
+control relationships, `ISA15=T`, and the probe-specific chronology. The same verifier is called
+before the transport submission is constructed and again at its isolated fetch boundary. A stale
+date candidate with otherwise structurally accepted X12 is refused before the network call. The old
+T1 artifact does not match the R1 digest, and its consumed attempt marker is untouched. No Test or
+Production credential was loaded in offline tests or artifact preparation, and no Stedi request was
+made.
+
+### Verification and next approval
+
+Focused offline tests passed **117** across five files; **2** vendor-gated cases were skipped. The
+package production TypeScript build passed, changed probe tests typechecked, and the preparation
+script typechecked in isolation. Changed-file Biome passed. The full `scripts/tsconfig.json` check
+remains blocked by the pre-existing unrelated diagnostic
+`scripts/openapi/enrichments.ts:1465` (`AckQuarantineScopeBodySchema` is not exported; the suggestion
+is `AckQuarantineResolveBodySchema`). That issue did not occur in the directly targeted preparation
+script check. No secrets or credentials were loaded. No migration or permanent configuration change
+was made.
+
+The exact proposed next transaction is: Engrace Hospice; operator-confirmed Test credential reference
+`chartwarden-stedi-api-key`; payer `06014` / `GXSZD`; R1 private artifact and SHA-256 above; CLM01
+`CW261212001`; service date `2026-12-10`; ISA15 `T`; the institutional Raw X12 endpoint
+`https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/institutionalclaims/v1/raw-x12-submission`;
+maximum one POST, no retry, no alternate route, and a durable pre-dispatch attempt marker. Expected
+evidence is a correlated clearinghouse-stage response only, not Medicare acceptance or financial
+evidence. The December 9 written support reference remains `STEDI-20261209`, not a vendor ticket.
+The new authorization is **NOT GRANTED** and the previous T1 authorization is consumed. A fresh,
+explicit one-POST authorization for this exact artifact is required before any outbound request.

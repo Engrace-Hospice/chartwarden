@@ -488,8 +488,59 @@ focused suites passed 19 tests with two vendor-gated cases skipped. Changed-file
 TypeScript, staged PHI/secret scans, and `git diff --check` passed. The actual live test had two local
 assertions pass and the vendor rejection caused the overall qualification status to be `FAIL`.
 
-Do not resend this artifact: its durable attempt marker is present. A future attempt requires a newly
-prepared artifact whose BHT transaction date is on or after its service date, fresh controls and a
-unique CLM01, independent X12 validation, a new digest, and a new explicit one-POST authorization.
+## BIL-CH2-T1-R1 offline date correction (2026-12-12)
+
+This continuation is preparation only. It made no Stedi request and grants no dispatch approval.
+The confirmed source defect was the standalone probe fixture's hardcoded `2026-12-08 12:00` creation
+stamp surviving after the service and statement dates were set to `2026-12-10`. Stedi's future-date
+edit evaluates applicable claim and service dates against transaction date. In the rejected payload,
+the two relevant `2026-12-10` occurrences are `DTP*434` (statement period) and `DTP*472` (the RHC
+line); the retained repeated vendor descriptions do not identify the qualifier individually. Stedi's
+published BHT definition says BHT04/BHT05 are the business-application creation date/time
+([future-date edit](https://www.stedi.com/changelog/new-claim-edit-invalid-future-dates),
+[BHT reference](https://www.stedi.com/edi/x12-005010/segment/BHT)).
+
+The probe builder now receives one actual creation instant and writes its UTC date/time consistently
+to ISA09/ISA10, GS04/GS05 and BHT04/BHT05. A probe-specific chronology validator checks real calendar
+dates, matched creation stamps, statement ordering, service-in-period, admission/service chronology,
+and DOB validity separately; unknown date-bearing qualifiers fail closed. It allows same-day service
+and creation dates. The date validator runs in the builder and in the exact-digest pre-dispatch gate,
+in addition to the independent X12 evidence parser. The prior `A8:510` rejection and JSON error code
+33 remain clearly distinguished; no response status is converted into adjudication evidence.
+
+The new protected candidate is
+`/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261212-r1.x12`:
+922 bytes, mode `0600`, SHA-256
+`96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e`, CLM01 `CW261212001`,
+control `261212001`, `ISA15=T`, payer `06014`, service and statement `2026-12-10`, transaction
+creation `2026-12-11T23:03:06.085Z`. The independent parser accepted one 837I claim and its control
+relationships; the semantic date gate passed. The only payload changes from the rejected probe were
+fresh controls/PCN and coherent actual envelope/BHT creation stamps. Claim frequency, amount, provider,
+diagnosis, admission and service facts were preserved. Earlier 12M41, malformed-IEA and consumed T1
+artifacts remain unchanged; the T1 attempt marker and response remain preserved.
+
+The production M23 renderer already derives ISA/GS/BHT stamps from the durable first-allocation
+`renderedAt`; retries of an existing attempt reuse its saved number and timestamp, while a new attempt
+gets a new memo. The M23 render path did not need a source change. This confirms fresh, stable
+envelope creation stamps for a new attempt and byte-stable stamps for its retry; it does not add a
+general M23 rule for future service dates. The dedicated runner now binds the new digest and calls
+the shared exact-digest, independent-structure, identity, Test-mode and date pre-dispatch verifier
+before constructing transport and again at its isolated fetch boundary. It remains fail-closed until
+fresh exact-artifact authorization is supplied. Existing previous-attempt markers are not reset or
+removed.
+
+Focused tests: **117 passed, 2 vendor-gated skipped** across the probe builder, sandbox boundary,
+837I writer, claim loader and M23 submit-render tests. The x12 client build, changed probe test type
+check, preparation-script typecheck and changed-file Biome passed. A broader scripts-project typecheck
+is blocked by the separately existing `scripts/openapi/enrichments.ts:1465` missing
+`AckQuarantineScopeBodySchema` export. No credential was loaded; no Stedi GET, POST or polling
+occurred. The new artifact's exact single-POST approval remains **NOT GRANTED**. See the
+[R1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md#bil-ch2-t1-r1-offline-correction-2026-12-12)
+for the exact proposed scope and verification evidence.
+
+Do not resend the rejected T1 artifact: its durable attempt marker is present. The R1 candidate has
+not been dispatched and has no attempt marker. Any later attempt requires a newly prepared artifact
+whose BHT transaction date is on or after its service date, fresh controls and a unique CLM01,
+independent X12 validation, a new digest, and a new explicit one-POST authorization.
 Do not automatically regenerate, poll, or submit. The exact T1 outcome is
 `BIL_CH2_T1_REJECTED`; PR #1301 remains unchanged and unpublished.

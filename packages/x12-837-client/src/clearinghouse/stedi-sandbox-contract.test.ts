@@ -35,8 +35,8 @@ import {
 } from "./stedi-contract-qualification";
 import {
   STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
-  buildStediSingleInstitutionalProbe,
-  matchesApprovedStediSingleInstitutionalProbeDigest,
+  validateStediSingleInstitutionalProbeDates,
+  verifyStediSingleInstitutionalProbeForDispatch,
 } from "./stedi-single-institutional-probe";
 import { StediTransport } from "./stedi-transport";
 import { extractX12SubmissionEvidence } from "./submission-evidence";
@@ -56,12 +56,13 @@ const STEDI_ORIGIN = "https://healthcare.us.stedi.com";
 const STEDI_PATH = "/2024-04-01/change/medicalnetwork/institutionalclaims/v1";
 const STEDI_RAW_X12_ENDPOINT = `${STEDI_ORIGIN}${STEDI_PATH}/raw-x12-submission`;
 const PRIVATE_ROOT = `${resolve(homedir(), ".local/share/chartwarden/private")}${sep}`;
-const APPROVED_PROBE_SHA256 = "6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af";
-const APPROVED_PROBE_RUN_ID = "261211002";
-const APPROVED_PROBE_PCN = "CW261211002";
+const APPROVED_PROBE_SHA256 = "96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e";
+const APPROVED_PROBE_RUN_ID = "261212001";
+const APPROVED_PROBE_PCN = "CW261212001";
+const APPROVED_PROBE_SIZE = 922;
 const APPROVED_PROBE_PATH = join(
   resolve(homedir(), ".local/share/chartwarden/private/stedi-20261209-confirmation"),
-  "stedi-oregon-hospice-raw-837i-20261211.x12",
+  "stedi-oregon-hospice-raw-837i-20261212-r1.x12",
 );
 
 function pathExistsIncludingSymlinks(path: string): boolean {
@@ -204,22 +205,24 @@ function submission(
     if (!stat.isFile() || (stat.mode & 0o077) !== 0)
       throw new Error("prepared single institutional artifact permissions are too broad");
     const x12 = readFileSync(artifactPath, "utf8");
-    const built = buildStediSingleInstitutionalProbe(fixture("single-institutional-probe"), RUN_ID);
-    if (
-      x12 !== built.x12 ||
-      createHash("sha256").update(x12, "utf8").digest("hex") !== built.artifactSha256 ||
-      !matchesApprovedStediSingleInstitutionalProbeDigest(
-        x12,
-        process.env.STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256?.trim(),
-      )
-    )
+    const verification = verifyStediSingleInstitutionalProbeForDispatch({
+      x12,
+      approvedSha256: process.env.STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256?.trim(),
+      expectedSha256: APPROVED_PROBE_SHA256,
+      expectedByteLength: APPROVED_PROBE_SIZE,
+      expectedControlNumber: APPROVED_PROBE_RUN_ID,
+      expectedPatientControlNumber: APPROVED_PROBE_PCN,
+      expectedPayerId: "06014",
+      expectedServiceDate: "20261210",
+    });
+    if (RUN_ID !== APPROVED_PROBE_RUN_ID || !verification.valid)
       throw new Error(
-        "prepared single institutional artifact does not match the current probe inputs",
+        `prepared single institutional artifact failed exact digest, structural, identity, or date checks: ${verification.issues.join(",")}`,
       );
     return {
       kind: "claim",
-      controlNumber: built.patientControlNumber,
-      idempotencyKey: `contract-${built.patientControlNumber}`,
+      controlNumber: APPROVED_PROBE_PCN,
+      idempotencyKey: `contract-${APPROVED_PROBE_PCN}`,
       payload: { format: "x12", x12 },
     };
   }
@@ -319,7 +322,7 @@ function safeLiveFetch(): typeof fetch {
           approvedDigest !== APPROVED_PROBE_SHA256 ||
           RUN_ID !== APPROVED_PROBE_RUN_ID ||
           typeof x12 !== "string" ||
-          Buffer.byteLength(x12, "utf8") !== 922 ||
+          Buffer.byteLength(x12, "utf8") !== APPROVED_PROBE_SIZE ||
           createHash("sha256").update(x12, "utf8").digest("hex") !== APPROVED_PROBE_SHA256 ||
           readFileSync(SINGLE_ARTIFACT_FILE ?? "", "utf8") !== x12
         ) {
@@ -329,6 +332,17 @@ function safeLiveFetch(): typeof fetch {
         const independentEvidence = extractX12SubmissionEvidence(x12, APPROVED_PROBE_RUN_ID);
         const claim = independentEvidence.claims[0];
         const isa = tokenizeInterchange(x12).segments.find((segment) => segment[0] === "ISA");
+        const dateEvidence = validateStediSingleInstitutionalProbeDates(x12);
+        const preDispatch = verifyStediSingleInstitutionalProbeForDispatch({
+          x12,
+          approvedSha256: approvedDigest,
+          expectedSha256: APPROVED_PROBE_SHA256,
+          expectedByteLength: APPROVED_PROBE_SIZE,
+          expectedControlNumber: APPROVED_PROBE_RUN_ID,
+          expectedPatientControlNumber: APPROVED_PROBE_PCN,
+          expectedPayerId: "06014",
+          expectedServiceDate: "20261210",
+        });
         if (
           independentEvidence.transactionSet !== "837I" ||
           independentEvidence.claims.length !== 1 ||
@@ -336,9 +350,13 @@ function safeLiveFetch(): typeof fetch {
           claim.payerId !== "06014" ||
           claim.serviceFrom !== "20261210" ||
           claim.serviceTo !== "20261210" ||
-          isa?.[15] !== "T"
+          isa?.[15] !== "T" ||
+          !dateEvidence.valid ||
+          !preDispatch.valid
         ) {
-          throw new Error("single institutional probe failed independent artifact evidence checks");
+          throw new Error(
+            "single institutional probe failed independent identity or date evidence checks",
+          );
         }
 
         const artifactDirectory = dirname(APPROVED_PROBE_PATH);
