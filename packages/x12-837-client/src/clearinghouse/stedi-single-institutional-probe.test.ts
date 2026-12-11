@@ -6,6 +6,7 @@ import {
   STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
   STEDI_SINGLE_INSTITUTIONAL_PROBE_SERVICE_DATE,
   buildStediSingleInstitutionalProbe,
+  matchesApprovedStediSingleInstitutionalProbeDigest,
 } from "./stedi-single-institutional-probe";
 
 describe("single institutional Stedi probe artifact", () => {
@@ -52,6 +53,13 @@ describe("single institutional Stedi probe artifact", () => {
     expect(one("GE")[0]?.[2]).toBe("123456789");
     expect(one("IEA")[0]?.[1]).toBe("123456789");
     expect(artifact.artifactSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      matchesApprovedStediSingleInstitutionalProbeDigest(artifact.x12, artifact.artifactSha256),
+    ).toBe(true);
+    expect(matchesApprovedStediSingleInstitutionalProbeDigest(artifact.x12, "f".repeat(64))).toBe(
+      false,
+    );
+    expect(matchesApprovedStediSingleInstitutionalProbeDigest(artifact.x12, undefined)).toBe(false);
   });
 
   it("refuses a non-numeric or wrong-length interchange control seed", () => {

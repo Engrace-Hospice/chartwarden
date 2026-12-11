@@ -170,6 +170,8 @@ export function contractRunGates(
       reasons.push("prepared_single_claim_artifact_missing");
     if (!/^\d{9}$/.test(env.STEDI_CONTRACT_RUN_ID?.trim() ?? ""))
       reasons.push("prepared_single_claim_run_id_missing_or_invalid");
+    if (!/^[0-9a-f]{64}$/.test(env.STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256?.trim() ?? ""))
+      reasons.push("approved_artifact_digest_missing_or_invalid");
   }
   if (env.CLEARINGHOUSE_VENDOR && env.CLEARINGHOUSE_VENDOR !== "in_memory") {
     reasons.push("platform_clearinghouse_binding_present");

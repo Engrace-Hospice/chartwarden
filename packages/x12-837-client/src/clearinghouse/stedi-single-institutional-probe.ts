@@ -89,3 +89,12 @@ export function buildStediSingleInstitutionalProbe(
     artifactSha256: createHash("sha256").update(x12, "utf8").digest("hex"),
   };
 }
+
+/** Verify the caller-approved digest against the exact private artifact bytes before transport. */
+export function matchesApprovedStediSingleInstitutionalProbeDigest(
+  x12: string,
+  approvedSha256: string | undefined,
+): boolean {
+  if (!approvedSha256 || !/^[0-9a-f]{64}$/.test(approvedSha256)) return false;
+  return createHash("sha256").update(x12, "utf8").digest("hex") === approvedSha256;
+}

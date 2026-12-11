@@ -9,6 +9,7 @@ acks → 835 → posting → denials → NOTR).
 | [`STEDI_QUESTIONS_20261008.md`](./STEDI_QUESTIONS_20261008.md) | Historical questions/replies plus the current Q1–Q33 evidence matrix; statuses preserve provenance and the 2026-11-06 ADR-0053 tenant-choice decision. |
 | [`STEDI_ARCHITECTURE_AND_EVIDENCE_20261118.md`](./STEDI_ARCHITECTURE_AND_EVIDENCE_20261118.md) | 2026-11-18 consolidation, reconciled 2026-12-11 with written support evidence, official sources, OAuth target, development/activation matrix, issue roadmap, and outstanding vendor/legal evidence. |
 | [`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md) | 2026-12-09 Stedi Support response retained with scoped evidence classifications, unresolved account and payer verification, and no transaction claim. |
+| [`STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md`](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md) | Single-Test-claim dispatch approval draft; current account/key and payer preflight must be verified first; dispatch remains not granted. |
 | [`STEDI_WRITTEN_MESSAGE_20261011.md`](./STEDI_WRITTEN_MESSAGE_20261011.md) | Send-ready written message to Stedi (blocking items first). Draft, not yet sent. |
 | [`STEDI_SANDBOX_FINDINGS_20261009.md`](./STEDI_SANDBOX_FINDINGS_20261009.md) | Sandbox probe results (edit rules, payer records, error shapes), D/O/U-labelled answers. |
 | [`STEDI_TRANSPORT_CONTRACT_20261011.md`](./STEDI_TRANSPORT_CONTRACT_20261011.md) | What the `StediTransport` adapter may rely on, by source, and what is still unverified. |

@@ -249,19 +249,30 @@ describe("Stedi contract execution gates", () => {
     expect(contractRunGates({ ...readyEnv, NODE_ENV: "production" }).ready).toBe(false);
   });
 
-  it("requires the exact prepared artifact and stable run id for the one-claim probe", () => {
+  it("requires the exact approved artifact digest and stable run id for the one-claim probe", () => {
     const singleScope = { ...readyEnv, STEDI_CONTRACT_SCOPE: "single-institutional-raw" };
     expect(contractRunGates(singleScope).reasonCodes).toEqual(
       expect.arrayContaining([
         "prepared_single_claim_artifact_missing",
         "prepared_single_claim_run_id_missing_or_invalid",
+        "approved_artifact_digest_missing_or_invalid",
       ]),
     );
+    const withArtifact = {
+      ...singleScope,
+      STEDI_CONTRACT_ARTIFACT_FILE: "/private/probe.x12",
+      STEDI_CONTRACT_RUN_ID: "123456789",
+    };
     expect(
       contractRunGates({
-        ...singleScope,
-        STEDI_CONTRACT_ARTIFACT_FILE: "/private/probe.x12",
-        STEDI_CONTRACT_RUN_ID: "123456789",
+        ...withArtifact,
+        STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256: "not-a-digest",
+      }).ready,
+    ).toBe(false);
+    expect(
+      contractRunGates({
+        ...withArtifact,
+        STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256: "a".repeat(64),
       }).ready,
     ).toBe(true);
   });

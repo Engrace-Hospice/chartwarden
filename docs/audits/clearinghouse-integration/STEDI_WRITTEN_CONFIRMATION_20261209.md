@@ -5,6 +5,8 @@ No vendor-issued ticket/reference number, email tracking URL, sender contact det
 were supplied or added to this record. This record is a scoped transcription of the response, not an
 observed vendor transaction.
 
+**Local evidence reference:** `STEDI-20261209` (repository reference only; not a vendor ticket number).
+
 ## Confirmed statements
 
 - Engrace's production account supports synthetic institutional claims using a Test API key.

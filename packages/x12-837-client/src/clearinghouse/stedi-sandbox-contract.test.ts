@@ -22,6 +22,7 @@ import {
 import {
   STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
   buildStediSingleInstitutionalProbe,
+  matchesApprovedStediSingleInstitutionalProbeDigest,
 } from "./stedi-single-institutional-probe";
 import { StediTransport } from "./stedi-transport";
 import type { ClearinghouseContext, ClearinghouseSubmission } from "./types";
@@ -80,7 +81,11 @@ function submission(
     const built = buildStediSingleInstitutionalProbe(fixture("single-institutional-probe"), RUN_ID);
     if (
       x12 !== built.x12 ||
-      createHash("sha256").update(x12, "utf8").digest("hex") !== built.artifactSha256
+      createHash("sha256").update(x12, "utf8").digest("hex") !== built.artifactSha256 ||
+      !matchesApprovedStediSingleInstitutionalProbeDigest(
+        x12,
+        process.env.STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256?.trim(),
+      )
     )
       throw new Error(
         "prepared single institutional artifact does not match the current probe inputs",

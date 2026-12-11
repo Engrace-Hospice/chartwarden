@@ -71,7 +71,7 @@ Claim.MD `bilch1t` database and target claim were not accessed or modified.
 | Production-mode API key | Can send real payer transactions | Prohibited |
 | OAuth Integrated Account token | Separate future customer-onboarding path; not the API-key Test-mode contract path described by Stedi's test-claim workflow | Prohibited for this contract runner |
 
-Public docs explain these product modes; they do not prove that ChartWarden's account is enabled or that its hospice workflows are supported. Q14 written confirmation and a vendor authorization reference are prerequisites.
+Public docs explain these product modes; they do not prove that ChartWarden's account is enabled or that its hospice workflows are supported. Written confirmation and a documented, non-sensitive evidence reference are prerequisites.
 
 ## Human authorization and environment isolation
 
@@ -86,7 +86,7 @@ The runner fails closed unless all gates are present:
 - `STEDI_CONTRACT_KEY_IS_TEST=yes`: operator attests key mode was verified in the vendor-controlled console.
 - `STEDI_CONTRACT_OPERATOR_AUTHORIZED=yes`: operator explicitly authorizes this run.
 - `STEDI_CONTRACT_AUTHORIZATION_REF`: a non-sensitive ticket reference such as `OPS-727`.
-- `STEDI_CONTRACT_VENDOR_CONFIRMATION_REF`: a non-sensitive vendor confirmation reference such as `VENDOR-727`.
+- `STEDI_CONTRACT_VENDOR_CONFIRMATION_REF`: a non-sensitive reference to the retained written vendor confirmation (a local evidence reference is acceptable; do not invent a vendor ticket number).
 - `STEDI_CONTRACT_RESULTS_FILE`: a protected path for the sanitized JSON artifact.
 - `CLEARINGHOUSE_VENDOR` must be unset or `in_memory`; `STEDI_API_KEY` must be unset; `NODE_ENV=production` is refused.
 
@@ -185,37 +185,26 @@ probe. The replacement offline artifact is:
 - File mode `0600`; no dispatch authorization is attached. The old artifact remains unchanged with its original digest.
 
 The replacement was generated locally from the checked-in synthetic fixture and passed the focused
-probe-builder tests. It is not a vendor edit result or transaction. Current payer metadata for
-`GXSZD` has not been authenticated in this lot.
+probe-builder tests then in place. The 2026-12-11 preflight found that the builder test asserted an
+incorrect `IEA01` value and the saved candidate fails the repository evidence parser with
+`CONTROL_MISMATCH`. It is not suitable for dispatch. It is not a vendor edit result or transaction.
+Current payer metadata for `GXSZD` has not been authenticated in this lot.
 
 The runner remains fail-closed. Before a separately authorized dispatch, confirm the intended Engrace
 account and Test-key mode in the vendor console; resolve only `STEDI_TEST_API_KEY` from private
-ephemeral configuration and refuse production-key fallback; perform a separately authorized
+ephemeral configuration and refuse production-key fallback; perform the separately authorized
 read-only payer lookup `GET https://payers.us.stedi.com/2024-04-01/payer/GXSZD`; reconcile the
-sanitized payer response; then obtain fresh approval for this exact digest/PCN and a genuine recorded
-vendor-evidence reference. The supplied December 9 response has no vendor ticket/reference number,
-so none is invented here. Do not run the contract command until all these gates are satisfied.
+sanitized payer response; then obtain fresh approval for this exact digest/PCN. Use local evidence
+reference `STEDI-20261209` for the written support response, not as a vendor-issued ticket number.
+Do not run the contract command until all these gates are satisfied.
 
-The narrow command for that later, separately approved run is:
-
-```bash
-STEDI_CONTRACT_SCOPE=single-institutional-raw \
-STEDI_CONTRACT_RUN_ID=261211001 \
-STEDI_CONTRACT_ARTIFACT_FILE=/home/jacob/.local/share/chartwarden/private/stedi-20261209-confirmation/stedi-oregon-hospice-raw-837i-20261210.x12 \
-STEDI_CONTRACT_RESULTS_FILE=/home/jacob/.local/share/chartwarden/private/stedi-single-institutional-contract-result.json \
-STEDI_CONTRACT_CONFIRM=synthetic-only \
-STEDI_CONTRACT_KEY_IS_TEST=yes \
-STEDI_CONTRACT_OPERATOR_AUTHORIZED=yes \
-STEDI_CONTRACT_AUTHORIZATION_REF=replace-with-approved-reference \
-STEDI_CONTRACT_VENDOR_CONFIRMATION_REF=replace-with-written-confirmation \
-bun run test:stedi:single-institutional
-```
-
-Supply `STEDI_TEST_API_KEY` through the private ephemeral environment, never in this command, shell
-history, repository, or result artifact. Replace the two reference values with actual approved opaque
-references before running; the placeholders deliberately fail the authorization and vendor evidence
-gates. This command makes exactly one upload only after its gates are independently satisfied; do not
-run it before explicit approval of this artifact.
+The earlier copyable command for the saved `39b090...1684` artifact is withdrawn and must not be
+executed. Do not run the single-institutional contract command against this candidate, even if its
+authorization flags are supplied. After the builder/test correction, create and inspect a new
+private artifact, verify its digest, and prepare a new exact-artifact approval record before writing
+any dispatch command. The approved digest is required by the current runner. Any future Test key must
+be supplied through the private ephemeral environment, never in a command, shell history, repository,
+or result artifact.
 
 ## What this does not prove
 
@@ -261,9 +250,9 @@ This historical 2026-12-09 account-verification section predates the written res
 day. The new written response resolves the vendor-stated Test-account applicability, Oregon hospice
 route, adjustment-frequency distinction, shared-account/OAuth recommendation, and related boundaries
 only within its stated scope. It does not supply an authenticated `GXSZD` payer record, current key
-validity, provider enrollment, account/provider identifiers observed in responses, or a vendor
-confirmation reference. The vendor-reference requirement is therefore still unsatisfied; none is
-invented here. See [`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md).
+validity, provider enrollment, or account/provider identifiers observed in responses. The local
+written-evidence reference is `STEDI-20261209`; this is not a vendor ticket. See
+[`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md).
 
 Local credential hygiene remains pending. The isolated `bilch2r1` database identifies the active
 synthetic `operator@stedi-test.example.test` org administrator and
@@ -300,9 +289,9 @@ authenticated payer lookup covered only `MDCKC`; it does not establish current k
 `GXSZD` metadata. Before any later claim POST, an authorized account owner must verify the account and
 Test-key designation in the vendor console; an operator must authorize the read-only `GET` for
 `GXSZD`; the sanitized metadata must be reconciled; and the exact artifact digest/CLM01 must receive
-fresh dispatch approval plus a genuine vendor-reference identifier. The response supplied here has
-no ticket/reference number. Do not run the single-institutional runner until those independent gates
-are met.
+fresh dispatch approval. The documented local response reference is `STEDI-20261209`; the supplied
+response has no vendor-issued ticket number. Do not run the single-institutional runner until those
+independent gates are met.
 
 ### Synthetic 835 path assessment
 
@@ -359,6 +348,38 @@ separate encrypted, append-only qualification evidence store and prevent posting
   dispatch/completion gates fail-closed pending payer/MAC-specific transaction and completion
   qualification. Do not infer payment, release ownership or post adjustments from a technical receipt.
 
+## BIL-CH2-PREFLIGHT (2026-12-11)
+
+The conditional read-only `GXSZD` payer lookup was **not made**. The current process had neither
+`STEDI_TEST_API_KEY` nor `STEDI_API_KEY`; the available Stedi-named private files were probe artifacts
+and sanitized run records only. The prior portal observation for the Engrace Production account and
+Test key is historical; current Test designation, account binding and key/reference correspondence
+were not reverified. Therefore this task's condition for making the GET was not established. Stedi
+request count: zero.
+
+Offline artifact inspection confirmed the saved candidate's expected size, mode and SHA-256 and that
+its bytes match the checked-in synthetic fixture builder. It also found a structural defect: the
+builder writes `261211001` to `IEA01` instead of functional-group count `1`, and leaves `IEA02` at
+`000000901` rather than matching interchange control number `261211001`. The existing test asserts
+the wrong field. The existing X12 evidence parser rejected the saved candidate as
+`CONTROL_MISMATCH`. The candidate must not be submitted or modified in place. Correct the
+builder/test, create a new protected artifact and digest, and review a fresh record before any later
+dispatch.
+
+The dedicated runner also lacked an exact approval-digest input. The local source change adds
+`STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256` and verifies the file bytes before transport. This does not
+grant dispatch; all final authorization flags remain unset. The runner uses an in-memory attempt
+store, so its one-POST limit is per invocation, not durable across process restarts. Do not rerun
+after an uncertain result until separate authorized reconciliation. Runner expiry/revocation is not
+machine-supported; one-run approval and withholding the key/flags are the available controls.
+
+Focused suites passed 86 tests in four files with two vendor-gated tests skipped. A credential-free
+dedicated-runner invocation returned sanitized `NOT_RUN`, exit 2, and `liveSendingEnabled: false`;
+no Stedi request was made.
+
+See the [BIL-CH2-T1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md). Dispatch is
+**NOT GRANTED**. Current payer metadata remains unverified, and no claim POST occurred.
+
 ## Before declaring #727 complete
 
-The written Q14/Q15/Q16/Q17/Q27-Q29/Q32/Q33 scope is now filed in the dated confirmation record, but no vendor-issued ticket/reference identifier was supplied. Keep that absence explicit. Attach the sanitized artifact only after the separately approved run; verify all mandatory vendor scenarios are `PASS` and preserve the Vitest exit code. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED` or `NOT_RUN` artifact keeps #727 open.
+The written Q14/Q15/Q16/Q17/Q27-Q29/Q32/Q33 scope is filed under local evidence reference `STEDI-20261209`; do not represent it as a vendor ticket number. Attach the sanitized artifact only after the separately approved run; verify all mandatory vendor scenarios are `PASS` and preserve the Vitest exit code. Keep outstanding payer/MAC, enrollment and legal approvals explicit. A `BLOCKED` or `NOT_RUN` artifact keeps #727 open.
