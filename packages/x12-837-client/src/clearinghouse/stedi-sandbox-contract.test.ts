@@ -1,11 +1,25 @@
 // Vendor-facing qualification contract for issue #727. Ordinary Vitest and CI skip all network calls.
 // See docs/audits/clearinghouse-integration/STEDI_SANDBOX_RUNBOOK_20261025.md.
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import {
+  closeSync,
+  constants as fsConstants,
+  fsyncSync,
+  lstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { read277caStatusDates } from "../acks/ack-dates";
 import { build837iClaim } from "../claims/build-837i-claim";
 import { CLAIM_INPUT } from "../claims/claim-fixture-input";
 import { tokenizeInterchange } from "../eligibility/x12-envelope";
@@ -25,6 +39,7 @@ import {
   matchesApprovedStediSingleInstitutionalProbeDigest,
 } from "./stedi-single-institutional-probe";
 import { StediTransport } from "./stedi-transport";
+import { extractX12SubmissionEvidence } from "./submission-evidence";
 import type { ClearinghouseContext, ClearinghouseSubmission } from "./types";
 import { CH } from "./types";
 
@@ -39,6 +54,117 @@ const REQUIRED_VENDOR_SCENARIOS = SINGLE_RAW_CLAIM
   : ["raw_x12_claim", "json_837i_claim", "noe_81a"];
 const STEDI_ORIGIN = "https://healthcare.us.stedi.com";
 const STEDI_PATH = "/2024-04-01/change/medicalnetwork/institutionalclaims/v1";
+const STEDI_RAW_X12_ENDPOINT = `${STEDI_ORIGIN}${STEDI_PATH}/raw-x12-submission`;
+const PRIVATE_ROOT = `${resolve(homedir(), ".local/share/chartwarden/private")}${sep}`;
+const APPROVED_PROBE_SHA256 = "6decdb6da05c97d179816ae7dd39b7967d3ab2f916100a595068a821c29852af";
+const APPROVED_PROBE_RUN_ID = "261211002";
+const APPROVED_PROBE_PCN = "CW261211002";
+const APPROVED_PROBE_PATH = join(
+  resolve(homedir(), ".local/share/chartwarden/private/stedi-20261209-confirmation"),
+  "stedi-oregon-hospice-raw-837i-20261211.x12",
+);
+
+function pathExistsIncludingSymlinks(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw new Error("protected qualification evidence path could not be checked");
+  }
+}
+
+function assertFreshPrivateEvidencePath(path: string): void {
+  const absolute = resolve(path);
+  const parent = dirname(absolute);
+  if (!absolute.startsWith(PRIVATE_ROOT))
+    throw new Error("single institutional evidence must remain in private storage");
+  const parentStat = lstatSync(parent);
+  if (
+    !parentStat.isDirectory() ||
+    (parentStat.mode & 0o077) !== 0 ||
+    realpathSync(parent) !== parent
+  ) {
+    throw new Error("single institutional evidence directory is not privately protected");
+  }
+  if (pathExistsIncludingSymlinks(absolute))
+    throw new Error("single institutional evidence path already exists");
+}
+
+/** Exclusive creation is the durable one-send budget; a crash leaves the marker in place. */
+function writePrivateFileOnce(path: string, contents: string): void {
+  const fd = openSync(path, "wx", 0o600);
+  try {
+    writeSync(fd, contents, undefined, "utf8");
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  const directoryFd = openSync(dirname(path), fsConstants.O_RDONLY);
+  try {
+    fsyncSync(directoryFd);
+  } finally {
+    closeSync(directoryFd);
+  }
+}
+
+function reserveSingleProbeAttempt(input: {
+  readonly markerPath: string;
+  readonly artifactSha256: string;
+  readonly patientControlNumber: string;
+  readonly authorizationRef: string;
+  readonly attemptedAt: string;
+}): void {
+  try {
+    writePrivateFileOnce(
+      input.markerPath,
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          artifactSha256: input.artifactSha256,
+          patientControlNumber: input.patientControlNumber,
+          payerId: STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId,
+          endpoint: STEDI_RAW_X12_ENDPOINT,
+          authorizationRef: input.authorizationRef,
+          attemptedAt: input.attemptedAt,
+          disposition: "POST_MAY_HAVE_BEEN_SENT",
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw new Error("single institutional artifact already has a dispatch attempt");
+    throw new Error("single institutional dispatch attempt could not be durably recorded");
+  }
+}
+
+describe("single Stedi probe durable one-send budget", () => {
+  it("refuses a repeated invocation in a fresh process after reserving the artifact", () => {
+    const directory = mkdtempSync(join(tmpdir(), "stedi-one-shot-test-"));
+    try {
+      const markerPath = join(directory, "attempt.json");
+      writePrivateFileOnce(markerPath, '{"disposition":"POST_MAY_HAVE_BEEN_SENT"}\n');
+      expect(lstatSync(markerPath).mode & 0o777).toBe(0o600);
+
+      const retrySource = `
+        const { openSync, closeSync } = require("node:fs");
+        try { const fd = openSync(${JSON.stringify(markerPath)}, "wx", 0o600); closeSync(fd); process.exit(7); }
+        catch (error) { process.exit(error && error.code === "EEXIST" ? 0 : 8); }
+      `;
+      const retry = spawnSync(process.execPath, ["--no-env-file", "--eval", retrySource], {
+        env: { PATH: process.env.PATH ?? "" },
+        encoding: "utf8",
+      });
+      expect(retry.status).toBe(0);
+      expect(retry.stdout).toBe("");
+      expect(retry.stderr).toBe("");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 const fixture = (name: string): string =>
   readFileSync(join(__dirname, "__fixtures__", `stedi-${name}.x12`), "utf8");
@@ -61,6 +187,7 @@ const vendorScenarios: ContractScenarioResult[] = [];
 const localScenarios: ContractScenarioResult[] = [];
 const sentByScenario = new Map<string, number>();
 let currentScenario = "unassigned";
+let testResponseEvidence: Record<string, unknown> | undefined;
 
 function submission(
   kind: ClearinghouseSubmission["kind"],
@@ -71,9 +198,8 @@ function submission(
     if (kind !== "claim" || !SINGLE_ARTIFACT_FILE)
       throw new Error("single institutional probe requires its prepared artifact");
     const artifactPath = resolve(SINGLE_ARTIFACT_FILE);
-    const privateRoot = `${resolve(homedir(), ".local/share/chartwarden/private")}${sep}`;
-    if (!artifactPath.startsWith(privateRoot))
-      throw new Error("prepared single institutional artifact must stay in private storage");
+    if (artifactPath !== APPROVED_PROBE_PATH)
+      throw new Error("prepared single institutional artifact path is not the approved file");
     const stat = lstatSync(artifactPath);
     if (!stat.isFile() || (stat.mode & 0o077) !== 0)
       throw new Error("prepared single institutional artifact permissions are too broad");
@@ -166,7 +292,8 @@ function safeLiveFetch(): typeof fetch {
     }
     if (
       SINGLE_RAW_CLAIM &&
-      (!url.pathname.endsWith("/raw-x12-submission") ||
+      (url.href !== STEDI_RAW_X12_ENDPOINT ||
+        !url.pathname.endsWith("/raw-x12-submission") ||
         [...sentByScenario.values()].reduce((sum, count) => sum + count, 0) >= 1)
     )
       throw new Error("single institutional probe refused an additional transaction");
@@ -180,6 +307,61 @@ function safeLiveFetch(): typeof fetch {
             tokenizeInterchange(x12).segments.filter((s) => s[0] === "CLM").length !== 1))
       ) {
         throw new Error("Stedi contract network boundary refused non-Test X12");
+      }
+      if (SINGLE_RAW_CLAIM) {
+        const authorization = new Headers(init.headers).get("Authorization");
+        const approvedDigest = process.env.STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256?.trim();
+        if (
+          process.env.STEDI_API_KEY !== undefined ||
+          process.env.NODE_ENV === "production" ||
+          authorization !== KEY ||
+          init.keepalive !== false ||
+          approvedDigest !== APPROVED_PROBE_SHA256 ||
+          RUN_ID !== APPROVED_PROBE_RUN_ID ||
+          typeof x12 !== "string" ||
+          Buffer.byteLength(x12, "utf8") !== 922 ||
+          createHash("sha256").update(x12, "utf8").digest("hex") !== APPROVED_PROBE_SHA256 ||
+          readFileSync(SINGLE_ARTIFACT_FILE ?? "", "utf8") !== x12
+        ) {
+          throw new Error("single institutional probe failed exact credential or artifact checks");
+        }
+
+        const independentEvidence = extractX12SubmissionEvidence(x12, APPROVED_PROBE_RUN_ID);
+        const claim = independentEvidence.claims[0];
+        const isa = tokenizeInterchange(x12).segments.find((segment) => segment[0] === "ISA");
+        if (
+          independentEvidence.transactionSet !== "837I" ||
+          independentEvidence.claims.length !== 1 ||
+          claim?.pcn !== APPROVED_PROBE_PCN ||
+          claim.payerId !== "06014" ||
+          claim.serviceFrom !== "20261210" ||
+          claim.serviceTo !== "20261210" ||
+          isa?.[15] !== "T"
+        ) {
+          throw new Error("single institutional probe failed independent artifact evidence checks");
+        }
+
+        const artifactDirectory = dirname(APPROVED_PROBE_PATH);
+        const markerPath = join(
+          artifactDirectory,
+          `.stedi-dispatch-attempt-${APPROVED_PROBE_SHA256}.json`,
+        );
+        const rawResponsePath = join(
+          artifactDirectory,
+          `.stedi-raw-response-${APPROVED_PROBE_SHA256}.body`,
+        );
+        if (!RESULTS_FILE || !gates.authorizationRef)
+          throw new Error("single institutional probe evidence authorization is missing");
+        assertFreshPrivateEvidencePath(RESULTS_FILE);
+        assertFreshPrivateEvidencePath(rawResponsePath);
+        assertFreshPrivateEvidencePath(markerPath);
+        reserveSingleProbeAttempt({
+          markerPath,
+          artifactSha256: APPROVED_PROBE_SHA256,
+          patientControlNumber: APPROVED_PROBE_PCN,
+          authorizationRef: gates.authorizationRef,
+          attemptedAt: new Date().toISOString(),
+        });
       }
     } else if (body.usageIndicator !== "T") {
       throw new Error("Stedi contract network boundary refused non-Test JSON");
@@ -491,10 +673,88 @@ describe.skipIf(!RUN || !SINGLE_RAW_CLAIM)(
       );
       expect(localValid).toBe(true);
       currentScenario = "raw_x12_claim";
+      const artifactDirectory = dirname(APPROVED_PROBE_PATH);
+      const responsePath = join(
+        artifactDirectory,
+        `.stedi-raw-response-${APPROVED_PROBE_SHA256}.body`,
+      );
       const transport = new StediTransport({
         apiKey: KEY ?? "",
         attempts: new InMemoryAttemptStore(),
         fetch: safeLiveFetch(),
+        onTestClaimResponse: async (response) => {
+          assertFreshPrivateEvidencePath(responsePath);
+          writePrivateFileOnce(responsePath, response.rawBody);
+          const responseDigest = createHash("sha256")
+            .update(response.rawBody, "utf8")
+            .digest("hex");
+          let parsed: Record<string, unknown> | null = null;
+          try {
+            const candidate: unknown = JSON.parse(response.rawBody);
+            if (candidate !== null && typeof candidate === "object" && !Array.isArray(candidate))
+              parsed = candidate as Record<string, unknown>;
+          } catch {
+            parsed = null;
+          }
+          const reference =
+            parsed?.claimReference !== null && typeof parsed?.claimReference === "object"
+              ? (parsed.claimReference as Record<string, unknown>)
+              : null;
+          const responseX12 = typeof parsed?.x12 === "string" ? parsed.x12 : undefined;
+          let acknowledgmentRows: ReturnType<typeof read277caStatusDates> = [];
+          if (responseX12) {
+            try {
+              acknowledgmentRows = read277caStatusDates(responseX12);
+            } catch {
+              acknowledgmentRows = [];
+            }
+          }
+          const stringField = (value: unknown): string | undefined =>
+            typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : undefined;
+          const errors = Array.isArray(parsed?.errors) ? parsed.errors : [];
+          const errorCodes = [
+            parsed?.code,
+            ...errors.map((entry) =>
+              entry !== null && typeof entry === "object"
+                ? (entry as Record<string, unknown>).code
+                : undefined,
+            ),
+          ]
+            .filter(
+              (value): value is string =>
+                typeof value === "string" && /^[A-Za-z0-9_.-]{1,24}$/.test(value),
+            )
+            .slice(0, 5);
+          testResponseEvidence = {
+            httpStatus: response.httpStatus,
+            responseSha256: responseDigest,
+            rawResponseFile: responsePath,
+            initialAckState: response.initialAckState,
+            ...(response.vendorSubmissionId === null
+              ? {}
+              : { stediClaimIdentifier: response.vendorSubmissionId }),
+            ...(stringField(reference?.patientControlNumber) === undefined
+              ? {}
+              : { returnedPatientControlNumber: stringField(reference?.patientControlNumber) }),
+            ...(stringField(reference?.payerId) === undefined
+              ? {}
+              : { returnedPayerId: stringField(reference?.payerId) }),
+            errorCodes,
+            synchronous277ca: {
+              present: responseX12 !== undefined,
+              claimCount: acknowledgmentRows.length,
+              ...(acknowledgmentRows.length === 1
+                ? {
+                    claimControlNumber: acknowledgmentRows[0]?.claimControlNumber,
+                    statusCategoryCode: acknowledgmentRows[0]?.statusCategoryCode,
+                    statusEffectiveDate: acknowledgmentRows[0]?.statusEffectiveDate,
+                    correlatedToApprovedClaim:
+                      acknowledgmentRows[0]?.claimControlNumber === APPROVED_PROBE_PCN,
+                  }
+                : {}),
+            },
+          };
+        },
       });
       recordVendor("raw_x12_claim", await transport.submitClaim(CTX, rawClaim));
       const requests = sentByScenario.get("raw_x12_claim") ?? 0;
@@ -524,6 +784,9 @@ describe.skipIf(!RUN || !SINGLE_RAW_CLAIM)(
             process: { runner: "vitest", exitCode: null },
             localAssertions: localScenarios,
             vendorObservations: vendorScenarios,
+            ...(testResponseEvidence === undefined
+              ? {}
+              : { responseEvidence: testResponseEvidence }),
             requiredVendorScenarios: REQUIRED_VENDOR_SCENARIOS,
             responseRetrieval: {
               initial277ca: "NOT_RUN",
@@ -535,7 +798,7 @@ describe.skipIf(!RUN || !SINGLE_RAW_CLAIM)(
           null,
           2,
         )}\n`,
-        { mode: 0o600 },
+        { flag: "wx", mode: 0o600 },
       );
       expect(summary.overall).toBe("PASS");
     });

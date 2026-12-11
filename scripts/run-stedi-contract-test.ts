@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /** Runs the explicitly gated vendor contract and finalizes its artifact with Vitest's actual exit status. */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contractRunGates } from "../packages/x12-837-client/src/clearinghouse/stedi-contract-qualification";
@@ -22,12 +23,30 @@ const gates = contractRunGates({
     ? outputPath
     : undefined,
 });
+const privateRoot = `${resolve(homedir(), ".local/share/chartwarden/private")}/`;
+
+function requireFreshPrivateResult(path: string): void {
+  const absolute = resolve(path);
+  const directory = dirname(absolute);
+  if (!absolute.startsWith(privateRoot))
+    throw new Error("single institutional results must stay in private storage");
+  const stat = lstatSync(directory);
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0 || realpathSync(directory) !== directory) {
+    throw new Error("single institutional results directory is not privately protected");
+  }
+  try {
+    lstatSync(absolute);
+    throw new Error("single institutional results file already exists");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
 
 function writeArtifact(value: Record<string, unknown>): void {
   const serialized = `${JSON.stringify(value, null, 2)}\n`;
   const key = process.env.STEDI_TEST_API_KEY?.trim();
   if (key && serialized.includes(key)) throw new Error("contract artifact contains a credential");
-  writeFileSync(outputPath, serialized, { mode: 0o600 });
+  writeFileSync(outputPath, serialized, { flag: "wx", mode: 0o600 });
 }
 
 if (!gates.ready) {
@@ -50,6 +69,12 @@ if (!gates.ready) {
   process.stderr.write(`Stedi contract NOT_RUN; see sanitized artifact: ${outputPath}\n`);
   process.exitCode = 2;
 } else {
+  if (singleRawClaim) {
+    if (!process.versions.bun)
+      throw new Error("single institutional dispatch requires the pinned Bun runtime");
+    requireFreshPrivateResult(outputPath);
+    requireFreshPrivateResult(partialPath);
+  }
   const env = {
     ...process.env,
     STEDI_CONTRACT_RUNNER: "dedicated-command",
@@ -58,9 +83,11 @@ if (!gates.ready) {
   const command = spawnSync(
     process.execPath,
     [
+      "--no-env-file",
       "run",
       "vitest",
       "run",
+      "--retry=0",
       "packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts",
     ],
     { cwd: resolve(dirname(fileURLToPath(import.meta.url)), ".."), env, stdio: "inherit" },
