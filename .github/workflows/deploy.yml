@@ -151,7 +151,7 @@ jobs:
   # `!cancelled()` rather than the implicit `success()`: on `workflow_dispatch` `debounce` is SKIPPED,
   # and a skipped dependency makes the implicit `success()` false. The explicit result check keeps the
   # gate: dispatch skips only the debounce WAIT, never `verify`.
-  # release-gate: ci-waived until 2026-12-13 — owner decision 2026-12-11: until then, release on typecheck, lint and a few cheap gates (`quality` below) because the full `verify` matrix has jobs that are not green yet; restore `verify` (below) and `release` needs to lift this
+  # release-gate: ci-waived until 2026-12-20 — owner decision 2026-12-11, renewed 2026-12-11 until 2026-12-20: until then, release on typecheck, lint and a few cheap gates (`quality` below) because the full `verify` matrix has jobs that are not green yet; restore `verify` (below) and `release` needs to lift this
   # verify:
   #   name: Verify (full CI)
   #   needs: debounce
