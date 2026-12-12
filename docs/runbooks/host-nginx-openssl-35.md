@@ -70,8 +70,8 @@ ls -l /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ /etc/nginx/snippets/
 sudo grep -rIl 'PRIVATE KEY\|auth_basic_user_file' /etc/nginx/ || echo "no key material or htpasswd references under /etc/nginx"
 ```
 
-The names this nginx serves, and whether they point at this machine. The block sets `SITES`, which 6.4 and section 8 use (the root shell of
-section 3 is a new shell: set `SITES` again there, with the same line, before 6.4).
+The names this nginx serves, and whether they point at this machine. The block sets `SITES`, which 6.4 and section 8 use. The root shell of
+section 3 is a new shell: before 6.4, paste the printed `SITES="..."` line there (the whole line, quotes included; not only the part after `ALL=`).
 
 One command block that reads the real `server_name` values from the running configuration (nothing is typed in), keeps the real hostnames in `SITES`,
 and resolves each:
@@ -79,7 +79,7 @@ and resolves each:
 ```bash
 ALL=$(sudo nginx -T 2>/dev/null | sed -n 's/^[[:space:]]*server_name[[:space:]]\+\([^;]*\);.*/\1/p' | tr -s ' \t' '\n' | sort -u)
 echo "not looked up (catch-all _, wildcards, regular expressions, empty):"; echo "$ALL" | grep -E '^(_|~|"")|\*' || echo "  none"
-SITES=$(echo "$ALL" | grep -vE '^(_|~|"")' | grep -v '\*' | sed 's/^\.//' | sort -u | tr '\n' ' '); echo "SITES=$SITES"
+SITES=$(echo "$ALL" | grep -vE '^(_|~|"")' | grep -v '\*' | sed 's/^\.//' | sort -u | tr '\n' ' '); echo "SITES=\"$SITES\""
 for n in $SITES; do ips=$(getent ahosts "$n" | awk '{print $1}' | sort -u | tr '\n' ' '); echo "$n -> ${ips:-DOES NOT RESOLVE}"; done
 echo "addresses on this machine:"; ip -4 -o addr show scope global; ip -6 -o addr show scope global
 ```
@@ -91,6 +91,9 @@ What the output means:
 - `_`, a name with `*`, a `~` regular expression and `""` are catch-all or pattern entries, not hostnames; they are listed, not looked up. A name written with
   a leading dot (`.example.org`) is looked up without the dot (it also covers the subdomains). A wildcard line such as `*.example.org` means the vhost answers
   any subdomain: check one real subdomain by hand if that vhost matters to you.
+- The block reads a `server_name ...;` that ends on the same line. A `server_name` continued on the next line is missed: compare the list with
+  `sudo nginx -T | grep -A2 server_name` by eye. `localhost` and IP addresses are not public names: take them out of `SITES`. An empty `SITES` (`SITES=" "`) means
+  the block found no name: read the names from `nginx -T` by hand.
 - **`DOES NOT RESOLVE`** means the name exists only in another DNS view (an internal name, a name that is served by the front end only, or a name that is
   not live). It is not a stop by itself when the listener check above already shows that nginx owns port 443. 6.4 does not need DNS (it connects to
   `127.0.0.1`), but the Mac check of section 8 does: run it only with the names that **do** resolve to this host (take the others out of `SITES` on the
@@ -131,20 +134,23 @@ Stay in one root shell: `sudo -i`.
 
 **3.0 GO / NO-GO (required, before any package is installed): simulate the install, read the result, send the output**
 
-The simulation changes nothing (`apt-get -s`). Run it and send the whole output of this block to whoever prepared this runbook **before** running the install in 3.1.
+The simulation installs and removes nothing (`apt-get -s`; the `apt-get update` before it only refreshes the package lists). Run it and **send the whole output of this block
+and wait for the reply before running 3.1**: the stop rule below is the minimum, not the decision. If you wait long, run this block again right before 3.1 (the package state can move).
 
 ```bash
 apt-get update
 PKGS="build-essential perl libpcre2-dev zlib1g-dev libgd-dev libgeoip-dev libperl-dev libxslt1-dev dpkg-dev gnupg curl ca-certificates"
-SIM=$(mktemp); apt-get -s install --no-install-recommends $PKGS > $SIM 2>&1; echo "simulation saved in $SIM"
+SIM=$(mktemp); LC_ALL=C apt-get -s install --no-install-recommends $PKGS > $SIM 2>&1 || echo "STOP: apt-get -s failed"; echo "simulation saved in $SIM"
+echo "--- apt errors:";               grep -E '^E:' $SIM || echo "none"
 echo "--- Remv lines:";               grep -E '^Remv' $SIM || echo "none"
-echo "--- protected upgrades:";       grep -E '^Inst (openssh|docker|containerd|systemd|libsystemd|libssl3|nginx|libnginx)[^ ]* \[' $SIM || echo "none"
+echo "--- protected upgrades:";       grep -E '^Inst (openssh|openssl|docker|containerd|systemd|libsystemd|libssl3|nginx|libnginx)[^ ]* \[' $SIM || echo "none"
 echo "--- all upgraded packages:";    grep -E '^Inst [^ ]+ \[' $SIM || echo "none"
 echo "--- size:";                     grep -c '^Inst' $SIM; grep -E 'upgraded,|Need to get|additional disk space' $SIM
 ```
 
-**The stop rule.** GO only if both `Remv lines` and `protected upgrades` print `none`. **NO-GO, change nothing and send the output, if there is any `Remv` line, or any
-upgrade of an `openssh`, `docker`/`containerd`, `systemd`/`libsystemd`, `libssl3` (Ubuntu 24.04 names it `libssl3t64`) or `nginx`/`libnginx` package**: an upgrade of
+**The stop rule.** GO only if `apt errors`, `Remv lines` and `protected upgrades` all print `none`, the `size` section shows an `Inst` count above 0 and an `upgraded,` line (without
+them the simulation did not run). **NO-GO, change nothing and send the output, if there is an `E:` line, any `Remv` line, or any
+upgrade of an `openssh`, `openssl`, `docker`/`containerd`, `systemd`/`libsystemd`, `libssl3` (Ubuntu 24.04 names it `libssl3t64`) or `nginx`/`libnginx` package**: an upgrade of
 one of those would restart or replace a running service or change the system OpenSSL, which this runbook promises not to do. Other upgrades (see below) are fine.
 
 In the rehearsal, a bare Ubuntu image, the simulation listed 147 `Inst` lines (125 MB to download, 457 MB of disk after install) and upgraded 6 already-installed packages:
@@ -153,9 +159,10 @@ in `build-essential` need the matching `libc6`); a host kept current has few or 
 Ubuntu's `needrestart` offer to restart services, so the real install sets `NEEDRESTART_MODE=l` (list only; nothing is restarted,
 and you restart later in a window you pick).
 
-**3.1 Install and build**, only after a GO:
+**3.1 Install and build**, only after a GO that you have been sent back (same shell as 3.0):
 
 ```bash
+: "${PKGS:?run 3.0 first}"
 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PKGS
 install -d -m 0755 /opt/nginx-ossl35/bin
 tee /opt/nginx-ossl35/bin/build.sh >/dev/null <<'SCRIPT_END'
@@ -389,6 +396,7 @@ Rehearsed, followed by a second swap, with 0 failed of 257,096 requests across d
 **6.4 Both masters are serving: check, then drain the old one**
 
 ```bash
+set -- $SITES; if [ $# -eq 0 ]; then echo "STOP: SITES is empty: set it as in section 2, run nothing else of this block"; fi
 for n in $SITES; do echo "$n $(curl -sk -o /dev/null -m 15 -w '%{http_code}' --resolve $n:443:127.0.0.1 https://$n/)"; done
 tail -n 20 /var/log/nginx/error.log
 kill -WINCH $OLD; sleep 5              # old workers finish their requests and exit; the old master stays as the way back
@@ -419,8 +427,8 @@ new connections refused for **about 30 to 40 ms** (66 to 78 failed of ~36,000 to
 ## 7. Put the TLS policy live (README "TLS policy", steps 1 and 2)
 
 **Who edits what.** The repo's `deploy/production/nginx/chartwarden-tls.conf` is only the **source of one snippet file**: it is copied to
-`/etc/nginx/snippets/` from a checkout of the deployed commit. The live vhosts of this host are certbot-managed files (`sites-enabled/` holds symlinks into
-`sites-available/`); they are **edited in place on the VPS** by the blocks below, one line each: certbot's `options-ssl-nginx.conf` include becomes the snippet include
+`/etc/nginx/snippets/` from a checkout of the deployed commit. Where certbot manages the vhosts (the usual case; the section 2 listing of `sites-enabled/` shows it: symlinks into
+`sites-available/`) they are live files that are **edited in place on the VPS** by the blocks below, one line each: certbot's `options-ssl-nginx.conf` include becomes the snippet include
 (backups first: section 5). The repo's own vhost templates are **not** copied over the live files.
 
 **Order.** The swap (section 6) is a separate step and can be done first: the new binary alone already offers the hybrid group (OpenSSL 3.5's default list contains it),
@@ -431,7 +439,7 @@ not only the curve. A client that speaks only older protocols or other suites is
 
 **Later `certbot --nginx` runs.** Section 11 covers renewals: a plain `certbot renew` renews certificates and reloads (**UNVERIFIED** end to end). A `certbot --nginx` run (a new vhost or certificate install)
 can write certbot's options include back; whether it also does so into a vhost you already edited was not tried (**UNVERIFIED**). After any `certbot --nginx` run, repeat the
-listing at the end of this section and fix a server that went back to certbot's include.
+`nginx -T | grep ...` listing in this section and fix a server that went back to certbot's include.
 
 Only after 6.5: the master must be the new binary, otherwise the old one refuses the hybrid curve at reload and the reload fails. From the repo
 checkout of the commit you deploy (README step 1; if the checkout is on your Mac, `scp` that one file to the VPS first):
@@ -500,7 +508,7 @@ Expect, per name (the loop was run against a public server that offers the hybri
 - `tls1.2: Verification: OK New, TLSv1.2, Cipher is ECDHE-...-GCM-SHA...`: a TLS 1.2 handshake with one of the policy suites.
 - `http: 200` (or the code the site normally returns). A vhost that restricts by network or login may answer `401`, `403` or a redirect: **that is fine, as long as the
   three handshake lines above are right**; only `000` (no HTTP answer at all) means the connection failed.
-- Any `alert` or `errno` in a handshake line, or no group on the hybrid line, is a failure: section 9. A `Verification` line that reports an error is a
+- Any `alert` or `errno` in a handshake line, an **empty** text after a colon (no connection or no DNS from the Mac), or no group on the hybrid line, is a failure: section 9. A `Verification` line that reports an error is a
   certificate-chain problem, not a policy one: send it back, but it does not by itself call for the rollback.
 
 Browser check: a current Chrome or Firefox should negotiate the hybrid group; Chrome's DevTools Security tab
@@ -652,7 +660,7 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
   with a throwaway certificate deployed it, ran the test and reload with the private binary, and kept the snippet include. **Not exercised**: a real
   `certbot renew` against Let's Encrypt (needs the ACME service), so the renewal timer and its deploy hook are **UNVERIFIED** end to end; the
   `--dry-run` in section 8 is the check. certbot may write `include /etc/letsencrypt/options-ssl-nginx.conf;` into a **new** vhost: fix it as README step 2 says.
-  A `certbot --nginx` run is the case to watch: it can bring certbot's include back, so after one, repeat the listing at the end of section 7 (whether it touches a vhost
+  A `certbot --nginx` run is the case to watch: it can bring certbot's include back, so after one, repeat the `nginx -T` listing of section 7 (whether it touches a vhost
   you already edited was not tried: **UNVERIFIED**). A plain `certbot renew` is expected to leave the vhosts alone (the certificate paths in them do not change), **UNVERIFIED** until `certbot renew --dry-run` and the next real renewal have passed.
 - **logrotate**: `/etc/logrotate.d/nginx` calls `invoke-rc.d nginx rotate`, which sends USR1 to the pid in `/run/nginx.pid` by process name `nginx`. Rehearsed
   with `logrotate -f`: workers reopened the new log file. Keep the binary named `nginx` (it is).
@@ -673,8 +681,8 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
 - `ss -ltnp 'sport = :443'` shows a listener that is not nginx; or `modules-enabled`/`load_module` names a module that is not one of the upstream
   modules built here; or `/opt` is mounted `noexec`.
 - The OS is not Ubuntu 24.04, or `uname -m` is neither `x86_64` nor `aarch64`. (The rehearsal covered arm64 only; on `x86_64` sections 3 and 4 are the first amd64 proof, so do not go past section 4 unless every expected line there appeared.)
-- The required go/no-go at the top of section 3 (`apt-get -s install`) shows a `Remv` line, or an upgrade of an `openssh`, `docker*`/`containerd*`, `systemd*`/`libsystemd*`,
-  `libssl3*` or `nginx*`/`libnginx*` package, or the simulation was not sent back before the install: do not install anything.
+- The required go/no-go at the top of section 3 (`apt-get -s install`) shows a `Remv` line, or an upgrade of an `openssh*`, `openssl`, `docker*`/`containerd*`, `systemd*`/`libsystemd*`,
+  `libssl3*` or `nginx*`/`libnginx*` package, or an `E:` line, or the simulation was not sent back (and answered) before the install: do not install anything.
 - Less than 3 GB free for `/opt`, or the build is killed (out of memory): add swap or `JOBS=1`; do not install a partial result.
 - `sha256sum -c` or the signature check fails, or the signing key is not the pinned fingerprint.
 - The new binary is not `built with OpenSSL 3.5.10`, or `/opt/nginx-ossl35/sbin/nginx -t` fails on the live config.
@@ -702,7 +710,9 @@ upgrade: 0 of 36,087. Policy reload: 0 of 35,778. `apt --reinstall`: 0 of 74,468
 
 The command blocks of sections 2 to 10 were also replayed (extracted from this file by script) in a fresh container, with these exceptions: the host name
 and docker network in section 8 were swapped for the container's, `BK` was set by hand, the rollback and abort blocks ran in the same shell as the swap,
-and certbot and the cron job were not part of the replay. Results: build 49 s, the abort path returned to Ubuntu's binary, a second swap and the policy reload
+and certbot and the cron job were not part of the replay. The hostname block of section 2, the go/no-go of 3.0 (its patterns were only tried on sample lines),
+the per-name check of 6.4 and the section 8 loop (run once against a public server, not this nginx) were written afterwards and were not replayed
+against the rehearsal container (**UNVERIFIED** there). Results: build 49 s, the abort path returned to Ubuntu's binary, a second swap and the policy reload
 gave 0 failures of 257,096 and 33,740, the rollback 0 of 40,393 and the hybrid group refused again afterwards (the rehearsal log, kept by the
 person who prepared this runbook, not on the VPS). All load figures are for short HTTP/1.1 requests with `Connection: close` from a client on the
 same Docker network: long-lived connections and real network latency were not covered (**UNVERIFIED**). Disk and memory: scratch tree 1.9 GB and result
