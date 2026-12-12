@@ -28,6 +28,8 @@ import { LIVE_DROP_ROLES } from "./_live-app-role";
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
 const ROLES = LIVE_DROP_ROLES;
+/** The migration that keeps provenance metadata out of the document and upload audit images. */
+const DOCUMENT_AUDIT_SCRUB_MIGRATION = "1611_m22_document_provenance_audit_scrub.sql";
 const ORG_A = "11111111-1111-1111-1111-111111111111";
 const ORG_B = "22222222-2222-2222-2222-222222222222";
 const MEMBER = "33333333-3333-3333-3333-333333333333"; // document created_by etc. carry no FK — literal ok
@@ -518,6 +520,117 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
         ])
       ).rows[0].n,
     ).toBe(1);
+  });
+
+  it("document and upload audit images carry no provenance metadata; re-applying the scrub migration leaves earlier rows and function settings as they were", async () => {
+    const provenance = {
+      originalFilename: "Zzyzx-Testpatient-fax.pdf",
+      sender: "Zzyzx Test Clinic fax line",
+      faxReference: "Zzyzx-fax-ref-0001",
+      notes: "Zzyzx synthetic free-text note",
+    };
+    const sha256Hex = "c".repeat(64);
+    const initiated = await verifiedUpload.initiate({
+      organizationId: ORG_A,
+      userId: MEMBER,
+      membershipId: MEMBER,
+      input: {
+        mode: "new_document",
+        targetDocumentId: null,
+        patientId: PATIENT,
+        admissionId: null,
+        retentionClass: "intake_artifact",
+        aggregateType: "referral",
+        aggregateId: REFERRAL,
+        title: "Provenance scrub packet",
+        patientFacing: false,
+        mimeType: "application/pdf",
+        byteSize: 1024,
+        sha256Hex,
+        sourceMetadata: {
+          sourceChannel: "fax",
+          receivedAt: "2026-06-21T12:00:00.000Z",
+          ...provenance,
+        },
+      },
+    });
+    if (!lastStagedObject) throw new Error("presign did not capture staged object");
+    objectMetadata.set(`${lastStagedObject.bucket}/${lastStagedObject.objectKey}`, {
+      byteSize: 1024,
+      mimeType: "application/pdf",
+      sha256Hex,
+    });
+    const completed = await verifiedUpload.complete({
+      organizationId: ORG_A,
+      userId: MEMBER,
+      membershipId: MEMBER,
+      uploadId: initiated.uploadId,
+    });
+
+    const images = (
+      await admin.query(
+        `SELECT resource_kind, event_type, before::text AS before_text, after::text AS after_text,
+                after->>'metadata' AS after_metadata, after->>'source_metadata' AS after_source_metadata
+           FROM audit_event
+          WHERE organization_id = $1 AND resource_kind IN ('document', 'document_upload')
+            AND resource_id IN ($2, $3)`,
+        [ORG_A, completed.documentId, initiated.uploadId],
+      )
+    ).rows as {
+      resource_kind: string;
+      before_text: string | null;
+      after_text: string | null;
+      after_metadata: string | null;
+      after_source_metadata: string | null;
+    }[];
+    expect(new Set(images.map((r) => r.resource_kind))).toEqual(
+      new Set(["document", "document_upload"]),
+    );
+    for (const row of images) {
+      expect(`${row.before_text ?? ""}${row.after_text ?? ""}`).not.toContain("Zzyzx");
+    }
+    const documentImages = images.filter((r) => r.resource_kind === "document" && r.after_text);
+    const uploadImages = images.filter(
+      (r) => r.resource_kind === "document_upload" && r.after_text,
+    );
+    expect(documentImages.length).toBeGreaterThan(0);
+    expect(uploadImages.length).toBeGreaterThan(0);
+    for (const row of documentImages) expect(row.after_metadata).toBe("<changed>");
+    for (const row of uploadImages) expect(row.after_source_metadata).toBe("<changed>");
+
+    // The migration rewrites no existing audit row (audit_event is append-only) and is safe to apply again.
+    const earlierRowId = (
+      await admin.query(
+        `INSERT INTO audit_event (organization_id, actor_kind, event_type, resource_kind, resource_id,
+                                  correlation_id, outcome, severity, after, retention_class)
+         VALUES ($1, 'system', 'document.insert', 'document', gen_random_uuid(), 'earlier-row', 'success', 'info',
+                 $2::jsonb, 'compliance') RETURNING id`,
+        [ORG_A, JSON.stringify({ metadata: provenance })],
+      )
+    ).rows[0].id as string;
+    const functionState = async () =>
+      (
+        await admin.query(
+          `SELECT proname, pg_get_userbyid(proowner) AS owner, proconfig::text AS config
+             FROM pg_proc
+            WHERE proname IN ('audit_phi_write_document', 'audit_phi_write_document_upload')
+            ORDER BY proname`,
+        )
+      ).rows;
+    const before = await functionState();
+    expect(before).toHaveLength(2);
+    for (const fn of before) expect(fn.config).toMatch(/pg_temp"?\}$/);
+
+    const migration = readFileSync(join(MIGRATIONS_DIR, DOCUMENT_AUDIT_SCRUB_MIGRATION), "utf8");
+    await admin.query(`BEGIN;\n${migration}\nCOMMIT;`);
+
+    expect(await functionState()).toEqual(before);
+    const earlierRow = (
+      await admin.query("SELECT after::text AS after_text FROM audit_event WHERE id = $1", [
+        earlierRowId,
+      ])
+    ).rows[0];
+    expect(earlierRow.after_text).toContain("Zzyzx-Testpatient-fax.pdf");
   });
 
   it("verified upload keeps PDF/images accepted and rejects unsupported MIME", async () => {

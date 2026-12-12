@@ -151,7 +151,15 @@ export const M2_ACTION_CATALOG: ModuleActionCatalog = [
   compliance("m2.device.attestation_revoked", "A device attestation was revoked by an administrator."),
   // GAP-002 / GAP-004 - the M2 section 8.1 authentication trail. Payloads carry hashes and ip prefixes only:
   // never a password, token, TOTP / backup code or raw email.
-  compliance("m2.auth.login_succeeded", "A sign-in completed (password, passkey or second factor)."),
+  compliance(
+    "m2.auth.login_succeeded",
+    "A sign-in completed (password, passkey, second factor or e-mailed link).",
+  ),
+  compliance("m2.auth.magic_link_requested", "A sign-in link was requested for an address."),
+  compliance(
+    "m2.auth.magic_link_refused",
+    "An e-mailed sign-in link was not honoured because the account signs in with its second factor.",
+  ),
   compliance("m2.auth.login_failed", "A sign-in credential or second factor was refused."),
   compliance("m2.auth.account_locked", "A sign-in was refused because the failed-attempt budget is spent."),
   compliance("m2.auth.logout", "A user signed out."),

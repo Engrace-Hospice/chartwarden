@@ -74,6 +74,9 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
     "/api/v1/admin/portal-invitations",
     {
       preHandler: [P("portal.invitation.issue"), issueScope, IDEMPOTENT],
+      // Without a bound mail transport the response carries the invitation link (a bearer credential): keep the
+      // double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
     },
     async (request, reply) => {
       await issueScope(request, reply);
@@ -90,6 +93,7 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
         ...(body.inviteePhone ? { inviteePhone: body.inviteePhone } : {}),
         proposedScopeSet: body.proposedScopeSet,
       });
+      reply.header("cache-control", "no-store");
       return reply.code(202).send({
         invitationId: issued.invitationId,
         portalAccountId: issued.portalAccountId,
@@ -130,6 +134,8 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
     "/api/v1/admin/portal-accounts/:id/invite-bereaved",
     {
       preHandler: [P("portal.invitation.invite_bereaved"), inviteBereavedScope, IDEMPOTENT],
+      // Same as the invitation above: the link is returned only when no mail transport is bound.
+      config: { idempotencyReplayMode: "conflict" },
     },
     async (request, reply) => {
       await inviteBereavedScope(request, reply);
@@ -159,6 +165,7 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
         inviteeEmail: body.inviteeEmail,
         proposedScopeSet: [],
       });
+      reply.header("cache-control", "no-store");
       return reply.code(202).send({
         ok: true,
         invitationId: issued.invitationId,

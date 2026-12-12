@@ -13,6 +13,13 @@ import net from "node:net";
 import tls from "node:tls";
 import { type MllpConnectionDeps, handleMllpConnection } from "./connection";
 import {
+  ConnectionGate,
+  type ConnectionRefusal,
+  DEFAULT_LISTENER_LIMITS,
+  type ListenerLimits,
+  normalizePeer,
+} from "./connection-limits";
+import {
   PlainListenerRefusedError,
   inboundPlainAllowed,
   listenerProtocolRefusal,
@@ -22,6 +29,7 @@ import type { ListenerRegistryPort, SupervisorFeedDescriptor } from "./superviso
 export * from "./ack";
 export * from "./circuit-breaker";
 export * from "./connection";
+export * from "./connection-limits";
 export * from "./mllp-framing";
 export * from "./protocol-policy";
 export * from "./supervisor";
@@ -45,6 +53,46 @@ export interface TlsListenerRegistryDeps {
   /** F-182 — may a `mllp_plain` listener bind? Omitted ⇒ `inboundPlainAllowed(process.env)` (never in
    *  production, opt-in elsewhere) — FAIL CLOSED. */
   allowPlainProtocol?: boolean;
+  /** Per-feed connection limits; each omitted value takes {@link DEFAULT_LISTENER_LIMITS} (spec values, see that file). */
+  limits?: Partial<ListenerLimits>;
+}
+
+/** How long a TLS peer has to complete the handshake before its socket is dropped. */
+const MLLP_TLS_HANDSHAKE_TIMEOUT_MS = 10_000;
+/** A refusal is logged at most this often per reason per feed, so a flood cannot also flood the log. */
+const REFUSAL_LOG_INTERVAL_MS = 10_000;
+
+/**
+ * The per-connection handler for ONE feed: admit the connection through the feed's {@link ConnectionGate} (feed-wide cap,
+ * per-peer cap, per-peer rate), or close it with one throttled log line naming the feed, the rule and the peer address.
+ */
+function admittingHandler(
+  feed: SupervisorFeedDescriptor,
+  connDeps: MllpConnectionDeps,
+  deps: TlsListenerRegistryDeps,
+): (socket: net.Socket) => void {
+  const gate = new ConnectionGate({ ...DEFAULT_LISTENER_LIMITS, ...deps.limits });
+  const lastLoggedAt = new Map<ConnectionRefusal, number>();
+  return (socket) => {
+    // Captured now: `remoteAddress` is undefined once the socket has closed, and the release must use the same key.
+    const peer = socket.remoteAddress;
+    const refusal = gate.admit(peer);
+    if (refusal !== null) {
+      const now = Date.now();
+      if (now - (lastLoggedAt.get(refusal) ?? 0) >= REFUSAL_LOG_INTERVAL_MS) {
+        lastLoggedAt.set(refusal, now);
+        deps.log("warn", "hl7.listener.connection_refused", {
+          feedId: feed.id,
+          reason: refusal,
+          peer: normalizePeer(peer),
+        });
+      }
+      socket.destroy();
+      return;
+    }
+    socket.once("close", () => gate.release(peer));
+    handleMllpConnection(socket, feed, connDeps);
+  };
 }
 
 /**
@@ -67,12 +115,13 @@ export function createTlsListenerRegistry(deps: TlsListenerRegistryDeps): Listen
         throw new PlainListenerRefusedError(feed.id);
       }
       const connDeps = deps.connectionDeps(feed);
+      const handleAdmitted = admittingHandler(feed, connDeps, deps);
 
       let server: net.Server;
       if (feed.protocol === "mllp_plain") {
         // Non-production plain TCP only (F-182: refused above unless the explicit opt-in is set outside
         // production — the arch posture is mTLS, §8.7).
-        server = net.createServer((socket) => handleMllpConnection(socket, feed, connDeps));
+        server = net.createServer(handleAdmitted);
       } else {
         const cred = await deps.loadCredential(feed);
         server = tls.createServer(
@@ -83,8 +132,10 @@ export function createTlsListenerRegistry(deps: TlsListenerRegistryDeps): Listen
             requestCert: true,
             rejectUnauthorized: true,
             minVersion: "TLSv1.3",
+            // A connection that has not completed the handshake is closed after the handshake timeout, not the 120 s default.
+            handshakeTimeout: MLLP_TLS_HANDSHAKE_TIMEOUT_MS,
           },
-          (socket) => handleMllpConnection(socket, feed, connDeps),
+          handleAdmitted,
         );
       }
 

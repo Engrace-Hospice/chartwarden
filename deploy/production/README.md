@@ -625,17 +625,18 @@ its pg-socket volume and its archiving flags), so finish "Backups and restore" a
 Prove changes to any of these files with `bun run backup:replication-drill` (private containers; it starts the overlay's real
 `postgres` command and the standby's real command, and writes `audit/restore-drill/<date>-replication-drill.md`).
 
-## OWNER DECISION: production now enables the Oregon Medicaid gateway (GAP-146)
+## The Oregon Medicaid gateway is opt-in in production (GAP-146)
 
-`M24_LAUNCH_GATEWAY_ENABLED` used to be opt-in, so a production deploy that never set it silently built no Medicaid
-submit/poll workers. It is now **opt-out in production: an unset value means ENABLED** (dev/test/CI are unchanged:
-unset = off). Consequences, so the owner can veto:
+`M24_LAUNCH_GATEWAY_ENABLED` is **opt-in in every environment, production included**: the gateway is bound only when the
+value is `true`. Unset, `false` or any other value leaves it off, and no Medicaid submit or acknowledgement-poll workers are
+built or scheduled (a value other than `true`/`false` also refuses to boot). `compose.yml` sets nothing for it: the backend
+containers read `.env.production` through `env_file`, so a production deploy turns it on only by a line there. Turning it on:
 
-- With the gate on and `M24_CREDENTIAL_ENCRYPTION_KEY` set (already required in production), the M24 Medicaid
-  submission and acknowledgement-poll workers are built and scheduled. They contact an Oregon endpoint only for a
+- With `M24_LAUNCH_GATEWAY_ENABLED=true` and `M24_CREDENTIAL_ENCRYPTION_KEY` set (already required in production), the M24
+  Medicaid submission and acknowledgement-poll workers are built and scheduled. They contact an Oregon endpoint only for a
   provider entity that has its own state trading-partner credential configured; with no credential nothing calls out.
-- To veto and keep the previous behaviour, set `M24_LAUNCH_GATEWAY_ENABLED=false` in `.env.production` (any value other
-  than `true`/`false` refuses to boot). `.env.example` documents the switch.
+- Configuration alone is not state certification: enable it only for a deployment that is cleared to submit. `.env.example`
+  documents the switch.
 
 ## Post-deploy verification (`smoke.sh`)
 

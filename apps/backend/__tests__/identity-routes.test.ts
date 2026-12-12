@@ -1173,6 +1173,7 @@ describe("M2-T06 identity route inventory", () => {
         payload: { email: "new@example.com" },
       });
       expect(res.statusCode).toBe(201);
+      expect(res.headers["cache-control"]).toBe("no-store");
       const body = res.json() as { inviteUrl?: string };
       expect(body.inviteUrl).toMatch(/^https:\/\/app\.chartwarden\.example\/invite\//);
       expect(transport.sent).toHaveLength(1);
@@ -1276,6 +1277,7 @@ describe("M2-T06 identity route inventory", () => {
         headers: ADMIN,
       });
       expect(resend.statusCode).toBe(200);
+      expect(resend.headers["cache-control"]).toBe("no-store");
       expect(transport.sent).toHaveLength(2); // create + resend
 
       // The OLD token is dead now.
