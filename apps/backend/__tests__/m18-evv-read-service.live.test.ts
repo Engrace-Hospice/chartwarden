@@ -28,6 +28,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { createDbEvvBackend, registerEvvRoutes } from "../src/modules/18-evv/index";
+import { UNRESTRICTED_EVV_READ_SCOPE } from "../src/modules/18-evv/routes/read-scope";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -211,7 +212,7 @@ describe.skipIf(!DB_URL)("M18 EVV Drizzle read service — LIVE Postgres", () =>
   });
 
   it("listEvents returns the org's EVV event, coordinate-free on the wire (§4.3, RLS-scoped)", async () => {
-    const events = await service.listEvents(ORG_A, {});
+    const events = await service.listEvents(ORG_A, {}, UNRESTRICTED_EVV_READ_SCOPE);
     expect(events.length).toBe(1);
     const dto = events[0];
     expect(dto.id).toBe(seeded[ORG_A].evvEvent);
@@ -223,6 +224,48 @@ describe.skipIf(!DB_URL)("M18 EVV Drizzle read service — LIVE Postgres", () =>
     expect("coordsCipher" in dto).toBe(false);
   });
 
+  describe("event reads narrow to the caller's scope", () => {
+    const STRANGER = "99999999-9999-4999-8999-999999999999";
+    const OTHER_PATIENT = "88888888-8888-4888-8888-888888888888";
+    const idsOf = (rows: readonly { id: string }[]) => rows.map((r) => r.id);
+
+    it("lists the caller's own events and their caseload's, nothing else", async () => {
+      const own = { patientIds: [], membershipId: seeded[ORG_A].membership };
+      const caseload = { patientIds: [PATIENT], membershipId: STRANGER };
+      const elsewhere = { patientIds: [OTHER_PATIENT], membershipId: STRANGER };
+      const none = { patientIds: [], membershipId: STRANGER };
+      expect(idsOf(await service.listEvents(ORG_A, {}, own))).toEqual([seeded[ORG_A].evvEvent]);
+      expect(idsOf(await service.listEvents(ORG_A, {}, caseload))).toEqual([
+        seeded[ORG_A].evvEvent,
+      ]);
+      expect(await service.listEvents(ORG_A, {}, elsewhere)).toEqual([]);
+      expect(await service.listEvents(ORG_A, {}, none)).toEqual([]);
+    });
+
+    it("answers an out-of-scope event as absent and an in-scope one as found", async () => {
+      const stranger = { patientIds: [], membershipId: STRANGER };
+      await expect(service.getEvent(ORG_A, seeded[ORG_A].evvEvent, stranger)).rejects.toMatchObject(
+        { statusCode: 404 },
+      );
+      const caseload = { patientIds: [PATIENT], membershipId: STRANGER };
+      expect((await service.getEvent(ORG_A, seeded[ORG_A].evvEvent, caseload)).id).toBe(
+        seeded[ORG_A].evvEvent,
+      );
+    });
+
+    it("applies the date range and GPS-quality filters, and an unknown quality matches nothing", async () => {
+      const all = UNRESTRICTED_EVV_READ_SCOPE;
+      const future = new Date(Date.now() + 86_400_000).toISOString();
+      const past = new Date(Date.now() - 86_400_000).toISOString();
+      expect(await service.listEvents(ORG_A, { from: future }, all)).toEqual([]);
+      expect(await service.listEvents(ORG_A, { to: past }, all)).toEqual([]);
+      expect(await service.listEvents(ORG_A, { from: past, to: future }, all)).toHaveLength(1);
+      expect(await service.listEvents(ORG_A, { gpsQuality: "high" }, all)).toHaveLength(1);
+      expect(await service.listEvents(ORG_A, { gpsQuality: "acceptable" }, all)).toEqual([]);
+      expect(await service.listEvents(ORG_A, { gpsQuality: "nonsense" }, all)).toEqual([]);
+    });
+  });
+
   it("listDevices returns the org's device roster (RLS-scoped)", async () => {
     const devices = await service.listDevices(ORG_A);
     expect(devices.length).toBe(1);
@@ -232,11 +275,13 @@ describe.skipIf(!DB_URL)("M18 EVV Drizzle read service — LIVE Postgres", () =>
   });
 
   it("RLS: org B cannot see org A's event through the read service", async () => {
-    const bEvents = await service.listEvents(ORG_B, {});
+    const bEvents = await service.listEvents(ORG_B, {}, UNRESTRICTED_EVV_READ_SCOPE);
     expect(bEvents.every((e) => e.id !== seeded[ORG_A].evvEvent)).toBe(true);
     expect(bEvents.every((e) => e.organizationId === ORG_B)).toBe(true);
     // getEvent scopes by app.org_id too → org A's event is a 404 for org B (NotFoundError, statusCode 404).
-    await expect(service.getEvent(ORG_B, seeded[ORG_A].evvEvent)).rejects.toMatchObject({
+    await expect(
+      service.getEvent(ORG_B, seeded[ORG_A].evvEvent, UNRESTRICTED_EVV_READ_SCOPE),
+    ).rejects.toMatchObject({
       statusCode: 404,
     });
   });

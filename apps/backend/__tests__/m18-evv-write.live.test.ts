@@ -45,6 +45,7 @@ import {
   registerEvvRoutes,
   systemCapture,
 } from "../src/modules/18-evv/index";
+import { UNRESTRICTED_EVV_READ_SCOPE } from "../src/modules/18-evv/routes/read-scope";
 
 // GAP-055 — these fixtures drive M18 state through the service, not the capture guards (covered in
 // evv-capture-guards.test.ts / evv-inject.test.ts); the explicit typed system marker says so.
@@ -391,9 +392,25 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
     expect(await eventsFor(co.eventId)).toContain("m18.evv.check_out_recorded");
 
     // §4.3 the event projection is coordinate-free; the bracket is present.
-    const bracket = await svc.bracketForVisit(ORG_A, visit);
+    const bracket = await svc.bracketForVisit(ORG_A, visit, UNRESTRICTED_EVV_READ_SCOPE);
     expect(bracket.bracketState).toBe("present");
     expect("coordsCipher" in (bracket.checkInEvent ?? {})).toBe(false);
+
+    // The bracket narrows to the caller: found for the assignee and for a caseload patient's visit, absent otherwise.
+    const stranger = "99999999-9999-4999-8999-999999999999";
+    await expect(
+      svc.bracketForVisit(ORG_A, visit, { patientIds: [], membershipId: stranger }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    const asAssignee = await svc.bracketForVisit(ORG_A, visit, {
+      patientIds: [],
+      membershipId: member,
+    });
+    expect(asAssignee.bracketState).toBe("present");
+    const asCaseload = await svc.bracketForVisit(ORG_A, visit, {
+      patientIds: [PATIENT],
+      membershipId: stranger,
+    });
+    expect(asCaseload.bracketState).toBe("present");
 
     // GAP-032 — the coordinate-bearing read recovers what the capture actually stored. This returned a
     // hardcoded (0, 0) for every clinician in every tenant, and `lat`/`lng` were non-nullable, so no
@@ -1176,7 +1193,7 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
     expect(open[0].detected_by_source).toBe("correction_of_record");
 
     // The bracket follows the live head, not the row that was corrected away.
-    const bracket = await svc.bracketForVisit(ORG_A, visit);
+    const bracket = await svc.bracketForVisit(ORG_A, visit, UNRESTRICTED_EVV_READ_SCOPE);
     expect(bracket.checkInEvent?.id).toBe(corrected.eventId);
   });
 

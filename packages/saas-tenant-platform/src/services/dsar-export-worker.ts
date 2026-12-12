@@ -35,6 +35,11 @@
 import { createHash } from "node:crypto";
 import { listTenantExportShards } from "../seam-bootstrap";
 import type { FhirResourceSink } from "../seams";
+import {
+  type ExportBlockedReport,
+  hasChartDataShard,
+  requireChartDataShard,
+} from "./export-shard-coverage";
 
 /** The two `m34.dsar_export.*` outbox events this worker emits (§4.9 catalog, verbatim wire names). */
 export const M34_DSAR_EXPORT_REQUESTED = "m34.dsar_export.requested" as const;
@@ -103,6 +108,8 @@ export interface DsarExportRunResult {
   readonly bundlePresignedUrlExpiresAt: Date;
   /** The M22 document id the chart PDF rendered under (returned synchronously, GAP-048). */
   readonly bundleDocumentId: string;
+  /** True only when every chart-data shard attested its own Part 2 segmentation. */
+  readonly partTwoRedactionApplied: boolean;
   /** The status the job was driven to (`review_pending` on the happy path, §7.3 step 3). */
   readonly status: "review_pending";
 }
@@ -126,7 +133,7 @@ export interface DsarExportWorkerPorts {
   resolveSubject(orgId: string, patientId: string): Promise<DsarSubject>;
 
   /** Open the encrypted, MinIO-backed {@link FhirResourceSink} the shards stream FHIR resources into, plus
-   *  the object key it writes under (`tenants/<orgId>/exports/dsar/<jobId>.ndjson.gz`, §3.7). Backed by
+   *  the object key it writes under (`exports/dsar/<jobId>.ndjson.gz` in the `tenant-<orgId>` bucket, §3.7). Backed by
    *  the M1 envelope helper (the worker holds no MinIO client code — M1 owns the primitive). */
   openBundleSink(args: {
     readonly orgId: string;
@@ -173,6 +180,10 @@ export interface DsarExportWorkerPorts {
    *  dedup-keyed by jobId). The ONLY outbox event this worker still emits (§164.524 completion signal for
    *  M36's DSAR-officer queue + M33 throughput) — the render step no longer round-trips through the outbox. */
   publishOutbox(event: string, payload: Record<string, unknown>): Promise<void>;
+
+  /** Record that the run was refused for want of a chart-data shard: a ledger row on the job's own event
+   *  table plus an operator alert. The job row stays in its open status (it is not flipped or failed). */
+  recordExportBlocked(report: ExportBlockedReport): Promise<void>;
 }
 
 /**
@@ -207,6 +218,13 @@ export async function runDsarExportJob(
 ): Promise<DsarExportRunResult> {
   const { jobId, orgId, tenantAccountId } = input;
 
+  // 0. Refuse before any state change when no registered shard covers chart data: the bundle would be
+  //    empty yet look complete. The job stays `requested`; the refusal is recorded and the run throws.
+  const registeredShards = listTenantExportShards();
+  await requireChartDataShard(registeredShards, { orgId, jobId }, (report) =>
+    ports.recordExportBlocked(report),
+  );
+
   // 1. Resolve the subject through M5 (follow `merged_into_id`) — the bundle follows the survivor.
   const subject = await ports.resolveSubject(orgId, input.patientId);
   const patientId = subject.resolvedPatientId;
@@ -231,9 +249,12 @@ export async function runDsarExportJob(
   let resourceCount = 0;
 
   // Deterministic shard order (by moduleKey) so the bundle digest is reproducible for fixture input.
-  const shards = [...listTenantExportShards()].sort((a, b) =>
+  const shards = [...registeredShards].sort((a, b) =>
     a.moduleKey < b.moduleKey ? -1 : a.moduleKey > b.moduleKey ? 1 : 0,
   );
+  // Part 2 redaction is recorded only when a chart-data shard is registered and every one of them says it ran its
+  // own segmentation. (M34's own shard emits request-history tasks, no chart content, so it is not asked.)
+  let partTwoRedactionApplied = hasChartDataShard(registeredShards);
 
   for (const shard of shards) {
     // Wrap the sink so we can fold each emitted resource into the running bundle digest without the
@@ -253,6 +274,9 @@ export async function runDsarExportJob(
     };
     shardReceipts.push(receipt);
     resourceCount += result.resourceCount;
+    if (shard.coversChartData === true && result.partTwoRedactionApplied !== true) {
+      partTwoRedactionApplied = false;
+    }
     // Per-module shard-execution receipt on the §164.528 ledger (§7.3 step 7).
     await ports.appendEvent({
       orgId,
@@ -291,7 +315,7 @@ export async function runDsarExportJob(
     retentionClass: DSAR_DOCUMENT_RETENTION_CLASS,
     bundleObjectKey: objectKey,
     bundleSha256,
-    partTwoRedactionApplied: true,
+    partTwoRedactionApplied,
     title: `DSAR export — patient ${patientId}`,
   };
   const { documentId: bundleDocumentId } = await ports.renderBundleDocument(uploadRequest);
@@ -334,6 +358,7 @@ export async function runDsarExportJob(
     bundleObjectKey: objectKey,
     bundlePresignedUrlExpiresAt,
     bundleDocumentId,
+    partTwoRedactionApplied,
     status: "review_pending",
   };
 }

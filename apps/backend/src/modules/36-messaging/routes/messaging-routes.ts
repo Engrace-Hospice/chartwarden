@@ -45,6 +45,7 @@ import {
   UnauthorizedError,
 } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { webPushTargetRefusal } from "../delivery/web-push-destination";
 import { rejectIfUnderLegalHold } from "../governance/under-hold";
 import { createRoleSendService } from "../oncall-directory/role-send-service";
 import { resolveRichWrite } from "../rich-body-codec";
@@ -982,6 +983,17 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
         throw new ChartWardenError(
           "VALIDATION_FAILED",
           "a native push destination must be registered with its provider",
+          422,
+        );
+      // A web push endpoint is a URL the delivery worker sends to: https, on a public host (the shared destination policy).
+      if (
+        body.channel === "push" &&
+        provider === "web" &&
+        webPushTargetRefusal(body.target) !== null
+      )
+        throw new ChartWardenError(
+          "VALIDATION_FAILED",
+          "a web push endpoint must be an https address on a public host",
           422,
         );
       if (provider !== "web") {

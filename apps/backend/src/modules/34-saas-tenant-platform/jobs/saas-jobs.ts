@@ -47,6 +47,7 @@ import type {
 //     port-binding + the worker call in that envelope, never a platform bypass for an org-scoped job.
 import {
   DsarExportRepository,
+  EXPORT_BLOCKED_EVENT_KIND,
   OnboardingRepository,
   TenantAccountRepository,
   TenantExportRepository,
@@ -66,6 +67,7 @@ import { acceptBaseUrlForOrg, mintInvitationToken } from "../invitation-token";
 import { createTenantShredEraserCallback } from "../shred-eraser-adapter";
 import { assertM34ShredPreflight } from "../shred-preflight";
 import { createTenantExportBundleSink } from "../tenant-export-bundle-sink";
+import { recordExportRefusal } from "./export-blocked-alert";
 import {
   M34_JOB_SCHEDULES,
   M34_QUEUES,
@@ -104,6 +106,12 @@ export interface M34WorkerDeps {
    * cross-tenant pool the spec mandates — F03/F09). Left optional so a dev boot wires without it.
    */
   readonly platformDb?: DbClient;
+  /**
+   * The base platform pool, used only for records that must survive a job transaction that rolls back (the
+   * shred's blocked-destruction audit row: the job then throws, and a row written on the job's own transaction
+   * would go with it). Each write on it commits by itself. Defaults to `platformDb`.
+   */
+  readonly committedAuditDb?: DbClient;
   /**
    * The organization this port bag is bound to, for the ORG-SCOPED jobs (dsar_export / tenant.export).
    * The per-job registrars set it from the job payload's `orgId` before building the bag, so every
@@ -165,6 +173,10 @@ export interface M34WorkerDeps {
       destroyTenantScope(input: {
         readonly organizationId: string;
       }): Promise<{ readonly prefix: string; readonly objectsDeleted: number }>;
+      /** List-after-delete: versions and delete markers still in the tenant's bucket. Must throw, never return 0, when it cannot tell. */
+      verifyTenantScopeEmpty(input: {
+        readonly organizationId: string;
+      }): Promise<{ readonly remainingEntries: number }>;
     };
     readonly outbox: NonNullable<M34WorkerDeps["provision"]>["outbox"];
     destroyTenantKeyRing(input: {
@@ -553,6 +565,8 @@ export function buildM34WorkerPorts(deps: M34WorkerDeps): {
       });
       return { prefix: receipt.prefix, objectsDeleted: receipt.objectsDeleted };
     },
+    verifyTenantStorageScopeEmpty: ({ orgId }) =>
+      requireKeyLifecycle().storage.verifyTenantScopeEmpty({ organizationId: orgId }),
     async destroyTenantKeyRing({ tenantAccountId, destructionCertId, actorMembershipId }) {
       // THE IRREVERSIBLE EVENT — the SECURITY DEFINER fn alone may null the ciphertext (table grants block
       // any other path). Commit this boundary on the base platform pool, independently of the outer
@@ -623,6 +637,30 @@ export function buildM34WorkerPorts(deps: M34WorkerDeps): {
             context: {
               actorMembershipId: entry.actorMembershipId,
               refusedRowsByModule: [...entry.refusedRowsByModule],
+            },
+          },
+        ),
+      // Written on the base pool so it commits on its own: the job throws right after, which rolls back `platformDb`.
+      recordDestructionBlocked: (entry) =>
+        audit(
+          deps.committedAuditDb ?? platformDb,
+          {
+            organizationId: entry.orgId,
+            userId: null,
+            actorKind: "system",
+            actorRole: "platform_ops",
+            correlationId: randomUUID(),
+          },
+          {
+            eventType: "data.destruction_blocked",
+            resourceKind: "destruction_certificate",
+            resourceId: entry.destructionCertId,
+            outcome: "failure",
+            severity: "critical",
+            context: {
+              actorMembershipId: entry.actorMembershipId,
+              reasonCode: entry.reasonCode,
+              remainingEntries: entry.remainingEntries,
             },
           },
         ),
@@ -807,6 +845,27 @@ export function buildM34WorkerPorts(deps: M34WorkerDeps): {
       }
       return deps.dsarExport.render.render(args);
     },
+    // The refusal is a ledger row on the job's own event table (the job stays `requested`, so it remains an open
+    // request the SLA check escalates) plus an operator alert. The row commits and closes before the alert's own
+    // transaction opens; both are attempted whatever the other does, and the alert is best-effort (see
+    // export-blocked-alert.ts).
+    recordExportBlocked: (report) =>
+      recordExportRefusal("dsar_export", report, () =>
+        inOrgTx((tx) =>
+          new DsarExportRepository(tx).appendEvent({
+            organizationId: report.orgId,
+            dsarExportJobId: report.jobId,
+            eventKind: EXPORT_BLOCKED_EVENT_KIND,
+            fromStatus: "requested",
+            toStatus: "requested",
+            occurredAt: now(),
+            shardReceipt: {
+              reasonCode: report.reasonCode,
+              registeredModuleKeys: report.registeredModuleKeys,
+            },
+          }),
+        ),
+      ),
     async publishOutbox(event, payload) {
       if (!deps.dsarExport?.outbox) {
         return unbound(
@@ -922,6 +981,22 @@ export function buildM34WorkerPorts(deps: M34WorkerDeps): {
         });
       });
     },
+    // Same refusal as the DSAR bag: a ledger row (the job stays `requested`) plus an operator alert.
+    recordExportBlocked: (report) =>
+      recordExportRefusal("tenant_export", report, () =>
+        inOrgTx((tx) =>
+          new TenantExportRepository(tx).appendEvent({
+            organizationId: report.orgId,
+            tenantExportJobId: report.jobId,
+            eventKind: EXPORT_BLOCKED_EVENT_KIND,
+            shardReceipt: {
+              reasonCode: report.reasonCode,
+              registeredModuleKeys: report.registeredModuleKeys,
+            },
+            occurredAt: now(),
+          }),
+        ),
+      ),
     // SEC-052 — records the hold; deliberately does NOT flip status to 'fulfilled'. The tenant-scoped
     // download route (service-drizzle.ts `tenantExportDownloadUrl`) already 409s any job whose status
     // isn't 'fulfilled', so the hold is enforced by omission — no new status/column needed. GAP-097 built
@@ -1115,6 +1190,14 @@ export function registerM34DekRotateWorker(deps: M34WorkerDeps): Worker {
   );
 }
 
+/**
+ * The shred job's port bag: everything runs on the job's platform transaction `tx` except the records that must
+ * outlive a rollback of it, which go to the base pool (`committedAuditDb`).
+ */
+export function buildM34ShredJobPorts(deps: M34WorkerDeps, tx: DbClient): ShredWorkerPorts {
+  return buildM34WorkerPorts({ ...deps, platformDb: tx, committedAuditDb: deps.platformDb }).shred;
+}
+
 /** Construct the single-concurrency irreversible shred worker under the audited platform credential. */
 export function registerM34ShredWorker(deps: M34WorkerDeps): Worker {
   if (!deps.platformDb || !deps.keyLifecycle) {
@@ -1131,9 +1214,7 @@ export function registerM34ShredWorker(deps: M34WorkerDeps): Worker {
         { jobId: "m34.platform_ops", reason: "m34 certified tenant shred", crossTenant: true },
         deps.keyLifecycle?.auditBypass as PlatformBypassAuditor<DbClient>,
         async (tx) =>
-          shredProcessor(
-            buildM34WorkerPorts({ ...deps, platformDb: tx as unknown as DbClient }).shred,
-          )(job.data),
+          shredProcessor(buildM34ShredJobPorts(deps, tx as unknown as DbClient))(job.data),
       ),
     { connection: deps.connection, concurrency: 1 },
   );

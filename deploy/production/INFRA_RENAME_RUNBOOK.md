@@ -270,8 +270,8 @@ nothing on this host changes for them.
    CW-TX-01: the file includes it instead of certbot's options file, so `nginx -t` fails without it), then remove
    `sites-enabled/wardenx-*`, install that file, `nginx -t && systemctl reload nginx`,
    `curl -sI https://wardenx.chartwarden.cloud/` shows `308` to `app.chartwarden.cloud`. Notify any FHIR/HL7 partner and
-   mobile build that holds the old base URL before this step, and tell them the TLS 1.2 suite set is now the four documented
-   ECDHE + AEAD suites (a client that offers only AES128-GCM or DHE suites gets a handshake failure instead of the 308). Then `certbot renew --dry-run`: the redirect vhosts keep using the
+   mobile build that holds the old base URL before this step, and tell them the edge policy is TLS 1.3 only
+   (a client limited to TLS 1.2 gets a handshake failure instead of the 308). Then `certbot renew --dry-run`: the redirect vhosts keep using the
    legacy lineage `wardenx.chartwarden.cloud` (expires 2027-01-16), whose renewal needs the old names to keep resolving to this
    host and port 80 to answer the ACME challenge (the redirect file's `listen 80` blocks 308 everything, so certbot's
    `--nginx` authenticator injects its challenge location; confirm the dry run passes). If you retire the old DNS names before
