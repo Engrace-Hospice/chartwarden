@@ -97,17 +97,17 @@ its next restart, which then fails. This applies to step 1 below too: installing
 include it activates the line at the very next reload, including certbot's deploy hook. Nothing in a deploy does that: `deploy.yml`
 and `deploy.sh` never touch the host's nginx, and only an operator running `bootstrap-vps.sh` (which installs the snippet, runs the
 config test and puts the previous snippet back if it fails, then reloads) or copying the file by hand moves the snippet. On a host
-below 3.5, upgrade nginx first and leave the old snippet in place.
+below 3.5, upgrade nginx first and leave the old snippet in place. Rollback is removing the one `ssl_ecdh_curve` line, then
+`nginx -t && systemctl reload nginx`. The list offers only `X25519MLKEM768`, `X25519` and `prime256v1`: a TLS 1.2 client that
+supports only `secp384r1` or `secp521r1` can no longer connect, so check the clients that matter (monitoring, partner callers) before
+the rollout.
 
 **Prerequisite: nginx must run with OpenSSL 3.5 or newer.** The Ubuntu 24.04 package is built with OpenSSL 3.0 and fails the check above.
 Two ways to meet it: a distribution release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS does), or an nginx built from the distribution's own
 source package against a privately built OpenSSL 3.5.x that is linked statically and installed under its own prefix, leaving the system
 OpenSSL, `apt` and ssh untouched: [`docs/runbooks/host-nginx-openssl-35.md`](../../docs/runbooks/host-nginx-openssl-35.md) (prechecks, build,
-test, swap by nginx's binary upgrade, rollback, patching duties). With the second way the operator, not `apt`, patches that OpenSSL and that nginx.
-Rollback is removing the one `ssl_ecdh_curve` line, then
-`nginx -t && systemctl reload nginx`. The list offers only `X25519MLKEM768`, `X25519` and `prime256v1`: a TLS 1.2 client that
-supports only `secp384r1` or `secp521r1` can no longer connect, so check the clients that matter (monitoring, partner callers) before
-the rollout.
+test, swap by nginx's binary upgrade, a rollback of the swap, patching duties). With the second way the operator, not `apt`, patches that OpenSSL
+and that nginx. The runbook's rollback undoes the binary swap; the rollback above undoes only the policy line.
 
 Operator steps, once per host:
 

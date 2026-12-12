@@ -299,6 +299,7 @@ if test -x /opt/nginx-ossl35/sbin/nginx && test -s $BK/nginx.ubuntu && test -s /
   dpkg-divert --add --rename --divert /usr/sbin/nginx.distrib /usr/sbin/nginx && ln -s /opt/nginx-ossl35/sbin/nginx /usr/sbin/nginx && nginx -t && echo "SWAP READY"
 else
   echo "STOP: a precondition failed, nothing was changed"
+  systemctl start apt-daily.timer apt-daily-upgrade.timer || true
 fi
 ```
 
@@ -337,7 +338,8 @@ else echo "no second master: nothing to abort (if nginx is down, see section 12)
 M=$(readlink /proc/$(cat /run/nginx.pid)/exe); echo "master runs $M"; ls /run/nginx.pid.oldbin 2>&1 | head -1
 case "$M" in
   /opt/nginx-ossl35/*) echo "the master still runs the NEW build: the divert stays (if oldbin still exists the new master is draining long connections: wait and run this block again); to go back after that use section 9";;
-  *) if [ -L /usr/sbin/nginx ]; then rm /usr/sbin/nginx; fi; if [ -n "$(dpkg-divert --list /usr/sbin/nginx)" ]; then dpkg-divert --remove --rename /usr/sbin/nginx; fi; nginx -V 2>&1 | sed -n 2p;;
+  *) if [ -L /usr/sbin/nginx ]; then rm /usr/sbin/nginx; fi; if [ -n "$(dpkg-divert --list /usr/sbin/nginx)" ]; then dpkg-divert --remove --rename /usr/sbin/nginx; fi; nginx -V 2>&1 | sed -n 2p
+     systemctl start apt-daily.timer apt-daily-upgrade.timer || true;;   # an undone swap: the timers stopped in 6.1 run again
 esac
 ```
 
@@ -412,8 +414,8 @@ if [ "$(readlink /proc/$(cat /run/nginx.pid)/exe)" = /opt/nginx-ossl35/sbin/ngin
 
 Then run the section 8 check at once. If the reload was refused and a vhost is wrong, section 9's tar restores the vhosts as they were.
 
-The README's step 2 check (`grep -rn options-ssl-nginx.conf /etc/nginx/` must print nothing) also matches the snippet's own comment line, which
-names that file; the `include` form above is the real test. Rehearsed: reload under load, 0 failed of 35,778 (first run) and 33,740 (replay of these blocks). This `reload` is the ordinary
+The README's step 2 check uses the same `include` form, because a bare `grep` for the file name also matches the snippet's own comment line, which
+names that file. Rehearsed: reload under load, 0 failed of 35,778 (first run) and 33,740 (replay of these blocks). This `reload` is the ordinary
 zero-downtime reload. (The new binary alone already offered the hybrid group by default, because OpenSSL 3.5's default list contains it; the
 snippet pins the list.)
 
@@ -451,12 +453,13 @@ tar -C / -xzf $BK/etc-nginx.tgz        # vhosts and certbot options as they were
 /usr/sbin/nginx.distrib -t             # Ubuntu's binary must accept the restored config; if this fails, stop and read it
 rm /usr/sbin/nginx
 dpkg-divert --remove --rename /usr/sbin/nginx
-rm -f /etc/cron.d/nginx-ossl35-check   # the periodic check of section 10 has nothing to check any more
 invoke-rc.d nginx upgrade              # USR2 + QUIT of the old master, as nginx(8) describes
 sleep 1
 test "$(readlink /proc/$(cat /run/nginx.pid)/exe)" = /usr/sbin/nginx    # the running master is Ubuntu's binary again
 nginx -V 2>&1 | sed -n 2p                  # says OpenSSL 3.0.13
 test "$(systemctl is-active nginx)" = active
+rm -f /etc/cron.d/nginx-ossl35-check   # the periodic check of section 10 has nothing to check any more
+systemctl start apt-daily.timer apt-daily-upgrade.timer || true
 echo "ROLLBACK OK"
 )
 ```
@@ -504,7 +507,7 @@ from with the package candidate; exit 0 current, 1 rebuild due, 2 could not deci
 ```bash
 tee /opt/nginx-ossl35/bin/check-patch-level.sh >/dev/null <<'SCRIPT_END'
 #!/bin/bash
-# Monthly patch check for the privately built nginx: is the OpenSSL inside the binary the newest 3.5.x, and has Ubuntu published
+# Periodic (weekly) patch check for the privately built nginx: is the OpenSSL inside the binary the newest 3.5.x, and has Ubuntu published
 # a newer nginx source package than the one this binary was built from?
 # One line on stdout. Exit 0 = current, 1 = a rebuild is due, 2 = could not decide (network, parse). Sends nothing but one
 # anonymous GET to the public GitHub tags API (no token, no host data).
@@ -514,7 +517,7 @@ export LC_ALL=C
 NGINX_BIN=${NGINX_BIN:-/opt/nginx-ossl35/sbin/nginx}
 BUILD_INFO=${BUILD_INFO:-/opt/nginx-ossl35/BUILD-INFO}
 SERIES=3.5
-TAGS_URL="https://api.github.com/repos/openssl/openssl/git/matching-refs/tags/openssl-$SERIES."
+TAGS_URL="https://api.github.com/repos/openssl/openssl/git/matching-refs/tags/openssl-$SERIES.?per_page=100"
 
 built=$("$NGINX_BIN" -V 2>&1 | sed -n 's/^built with OpenSSL \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
 [ -n "$built" ] || { echo "ERROR cannot read 'built with OpenSSL' from $NGINX_BIN -V"; exit 2; }
@@ -548,7 +551,7 @@ Output is one line, for example `OK openssl_built=3.5.10 openssl_latest=3.5.10 n
 unless you wire it, so also put a monthly look at that line in your calendar. **Exit 2 (`ERROR ...`) is not "fine": the check could not decide, so treat it like
 a rebuild due until you know why.** A new OpenSSL tag can exist a few hours before its tarball is attached; the build then stops at the download or checksum
 and changes nothing, so retry later. Rehearsed against the real feed and five fake inputs (older OpenSSL build, older source version, empty reply, a binary with
-no OpenSSL line, a rebuilt file not yet swapped in): each gave the expected line and exit code (the rehearsal log, last block; the older `19-check-test.log` is the previous script version).
+no OpenSSL line, a rebuilt file not yet swapped in): each gave the expected line and exit code (rehearsed in the final replay).
 
 Rebuild procedure (also after any Ubuntu nginx security update):
 
@@ -558,7 +561,7 @@ Rebuild procedure (also after any Ubuntu nginx security update):
 2. In `/opt/nginx-ossl35/bin/build.sh` change `OSSL_VER` and `OSSL_SHA256` only; `apt-get update`; `/opt/nginx-ossl35/bin/build.sh new`.
 3. `/opt/nginx-ossl35/sbin/nginx -t`, then swap with the steps 6.2 to 6.5 (the build replaced the file atomically, and `/usr/sbin/nginx` already points at it,
    so the USR2 starts the new file) and keep the human go between WINCH and QUIT. `invoke-rc.d nginx upgrade` does USR2 and QUIT in one step: rehearsed
-   in the drop-in layout (**1.0 s, 0 failed requests of 36,087**, `18-inplace.log`) and, through the diverted symlink, only by the `apt-get install --reinstall nginx`
+   in the drop-in layout (**1.0 s, 0 failed requests of 36,087**) and, through the diverted symlink, only by the `apt-get install --reinstall nginx`
    postinst (0 of 74,468); that exact command in the diverted layout was not replayed (**UNVERIFIED**, same mechanism). Afterwards
    `readlink /proc/$(cat /run/nginx.pid)/exe` must print `/opt/nginx-ossl35/sbin/nginx` (the check script compares the same thing).
 4. `/opt/nginx-ossl35/bin/check-patch-level.sh` must print `OK`. Update the records (section 13). `rm -rf /opt/nginx-ossl35-build` (about 1.9 GB).
@@ -593,7 +596,7 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
   `Type`, `PIDFile`, `ExecStart` or `ExecReload`.
 - `ss -ltnp 'sport = :443'` shows a listener that is not nginx; or `modules-enabled`/`load_module` names a module that is not one of the upstream
   modules built here; or `/opt` is mounted `noexec`.
-- The OS is not Ubuntu 24.04, or `uname -m` is not the architecture you have verified a build for (the rehearsal covered arm64 only; amd64 is **UNVERIFIED**).
+- The OS is not Ubuntu 24.04, or `uname -m` is neither `x86_64` nor `aarch64`. (The rehearsal covered arm64 only; on `x86_64` sections 3 and 4 are the first amd64 proof, so do not go past section 4 unless every expected line there appeared.)
 - `apt-get -s install` lists a `Remv`, or upgrades `openssh`, `docker*`, `systemd` or `libssl3` packages.
 - Less than 3 GB free for `/opt`, or the build is killed (out of memory): add swap or `JOBS=1`; do not install a partial result.
 - `sha256sum -c` or the signature check fails, or the signing key is not the pinned fingerprint.
