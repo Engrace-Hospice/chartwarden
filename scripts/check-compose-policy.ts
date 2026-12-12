@@ -42,12 +42,20 @@
  *     (api, worker, hl7-listener, seed-api) share a network with it, so a service that handles untrusted input (the
  *     document converter) cannot reach it.
  *
+ * 10. Every service that boots the backend meets the production env contract (`checkBackendEnvContract`): api, worker, hl7-listener
+ *     and seed-api all run apps/backend/src/index.ts, which calls `assertProductionEnv` before anything else, but deploy.sh evaluates
+ *     only api's environment. The real `collectEnvProblems` is run against each such service's effective environment (literals plus
+ *     `x-app-env` pass-throughs, resolved against the rendered env template), so an optional service nobody starts (the hl7-listener
+ *     profile once lacked CLAMD_HOST) fails here, naming the service and the variable, and not on a host.
+ *
  * Run:  bun run arch:compose-policy   (in `arch:fitness`)
  */
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
+import { collectEnvProblems } from "../apps/backend/src/bootstrap/env";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_PATH = "deploy/production/compose.yml";
@@ -369,7 +377,7 @@ const RUST_ENV_KEY = /^RUST_/;
 const RUST_LOG_OWNER = "rust";
 
 /** `environment` as compose merges it through `extends`: maps and `K=V` lists, a `!reset` value drops the key. */
-function effectiveEnvKeys(
+export function effectiveEnvKeys(
   services: Readonly<Record<string, Svc>>,
   name: string,
   seen = new Set<string>(),
@@ -639,6 +647,78 @@ export function checkNodeEnvPinned(doc: ComposeDoc): string[] {
     return [
       `${name}: runs the application image but NODE_ENV is ${got}; pin the literal \`NODE_ENV: production\` (any other value skips every production requirement)`,
     ];
+  });
+}
+
+/** The entry point every service that boots the backend runs (api, worker, hl7-listener and seed-api all share it). */
+const BACKEND_ENTRY = "apps/backend/src/index.ts";
+
+/**
+ * What a host adds to the rendered template before a first boot: values the template documents only as a comment or not at all
+ * (the in-memory-store reason line, the three clearinghouse/provisioning gateway origins). Synthetic, same as deploy-env-validation-step.test.ts.
+ */
+const OPERATOR_FILLED_ENV: Readonly<Record<string, string>> = {
+  CHARTWARDEN_INMEM_ASSERT_REASON: "CHG-0002 synthetic standing exception",
+  M23_X12_GATEWAY_URL: "https://x12.gateway.chartwarden.health",
+  M23_MAC_GATEWAY_URL: "https://mac.gateway.chartwarden.health",
+  M34_PROVISION_GATEWAY_URL: "https://provision.gateway.chartwarden.health",
+};
+
+/** What bootstrap-vps.sh does with the template: every placeholder becomes its own fresh synthetic secret; the host's own values are added. */
+export function renderProductionEnvFile(template: string): Record<string, string> {
+  const rendered = Object.fromEntries(
+    template.split("\n").flatMap((line) => {
+      const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
+      if (!m?.[1]) return [];
+      const value = (m[2] ?? "").replace(/REPLACE_WITH_[A-Z0-9_]+/g, (token) =>
+        token === "REPLACE_WITH_BASE64_32_BYTES"
+          ? randomBytes(32).toString("base64")
+          : randomBytes(32).toString("hex"),
+      );
+      return [[m[1], value]];
+    }),
+  );
+  return { ...rendered, ...OPERATOR_FILLED_ENV };
+}
+
+/** `${NAME}`, `${NAME:-default}` and `${NAME:?message}` resolved the way `docker compose --env-file .env.production` does (unset = empty). */
+function interpolateFromEnvFile(value: string, file: Readonly<Record<string, string>>): string {
+  return value.replace(
+    /\$\{([A-Z][A-Z0-9_]*)(?:(:?-)([^}]*)|:?\?[^}]*)?\}/g,
+    (_m, name: string, op: string | undefined, fallback: string | undefined) => {
+      const set = file[name];
+      if (op === undefined) return set ?? "";
+      return op === ":-" ? set || (fallback ?? "") : (set ?? fallback ?? "");
+    },
+  );
+}
+
+/**
+ * Every service that boots the backend (its command runs apps/backend/src/index.ts: api, worker, hl7-listener, and seed-api through
+ * `extends`) runs `assertProductionEnv` first, and deploy.sh only ever evaluates api's. So the real contract (`collectEnvProblems`) is
+ * evaluated here against each such service's effective environment: its literals and `x-app-env` pass-throughs, resolved against the
+ * rendered `.env.production` template (what a host starts from). NODE_ENV is forced to production so a service that fails to pin it is
+ * still judged, never skipped. An optional service nobody starts (a compose profile) fails here too: it would crash-loop at boot.
+ */
+export function checkBackendEnvContract(
+  doc: ComposeDoc,
+  envFile: Readonly<Record<string, string>>,
+): string[] {
+  const raw = (doc.services ?? {}) as Readonly<Record<string, Svc>>;
+  return Object.keys(raw).flatMap((name) => {
+    const command = resolveService(raw, name).command;
+    const commandLine = Array.isArray(command) ? command.join(" ") : String(command ?? "");
+    if (!commandLine.includes(BACKEND_ENTRY)) return [];
+    const env: Record<string, string> = {};
+    for (const [key, value] of effectiveEnvKeys(raw, name)) {
+      // A value-less entry (`NAME:`) is a pass-through from the env file; a name the file does not carry is not set at all.
+      const resolved = value === "" ? envFile[key] : interpolateFromEnvFile(value, envFile);
+      if (resolved !== undefined) env[key] = resolved;
+    }
+    return collectEnvProblems({ ...env, NODE_ENV: "production" }).map(
+      ({ key, problem }) =>
+        `${name}: runs ${BACKEND_ENTRY} but the production env contract refuses its environment: ${key} ${problem}`,
+    );
   });
 }
 
@@ -912,6 +992,7 @@ if (import.meta.main) {
     ...checkCompose(compose),
     ...checkAppEnvIsolation(compose),
     ...checkNodeEnvPinned(compose),
+    ...checkBackendEnvContract(compose, renderProductionEnvFile(read(ENV_EXAMPLE_PATH))),
     ...checkAppEnvCoverage(compose, scanEnvNamesRead()),
     ...checkEnvTemplateDelivery(
       compose,
@@ -936,6 +1017,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   console.log(
-    "arch:compose-policy OK: every literal image is digest-pinned, every service is resource-bounded, the Rust topology holds, the application services take an explicit env allow-list (never the whole env file) with NODE_ENV pinned, the audit-archive password reaches provision and worker only, Valkey requires its password and only its clients reach it, and the published backup image builds on the pinned Postgres.",
+    "arch:compose-policy OK: every literal image is digest-pinned, every service is resource-bounded, the Rust topology holds, the application services take an explicit env allow-list (never the whole env file) with NODE_ENV pinned, every service that boots the backend satisfies the production env contract, the audit-archive password reaches provision and worker only, Valkey requires its password and only its clients reach it, and the published backup image builds on the pinned Postgres.",
   );
 }
