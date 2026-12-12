@@ -6,7 +6,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
  * the M34 ring DEK (ADR-0117, ops runbook §8.3.3 "M23 secrets: operator steps").
  *
  * OPERATOR TOOL. Never run in CI, never scheduled. Read the runbook first: a real run is REFUSED unless
- * M23_SECRET_SEAL_SCHEME=ring is set in this shell (the deployment must already write the ring format), and unless
+ * M23_SECRET_SEAL_SCHEME=ring is set in this shell (the fleet's own setting is checked in the boot log, runbook step 3), and unless
  * M23_SECRET_BACKFILL_ESCROW_DRILL_CONFIRMED=true (waived only when NODE_ENV is development or test: a host shell usually has no
  * NODE_ENV, so it is required there), which you set only after the M34_TENANT_KEK escrow restore drill has passed and is on record.
  * A dry run and a check are always allowed.

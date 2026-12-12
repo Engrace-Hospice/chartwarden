@@ -47,6 +47,7 @@ import {
   type TransmittingClearinghouseVendor,
 } from "@chartwarden/types";
 import type { ConnectionProbeOutcome } from "@chartwarden/x12-837-client";
+import { sealOrDegrade } from "../secret-ring";
 import {
   BAA_CLEARED,
   BAA_REVOCATION_CLEARED,
@@ -373,11 +374,13 @@ export function createTenantClearinghouseService(
     if (credential.some((f) => deps.platformCredentialFingerprints?.has(f.fingerprint)))
       throw accountInUse();
     const sealed = input.secret
-      ? await requireCipher().encrypt(actor.organizationId, input.secret, {
-          vendor: input.vendor,
-          mode,
-          rowId,
-        })
+      ? await sealOrDegrade(() =>
+          requireCipher().encrypt(actor.organizationId, input.secret as string, {
+            vendor: input.vendor,
+            mode,
+            rowId,
+          }),
+        )
       : null;
     const current = credential[0];
     const patch: ConfigPatch = {

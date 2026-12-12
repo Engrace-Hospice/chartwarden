@@ -94,7 +94,8 @@ prefix, so no migration is needed. `ring` needs `M34_TENANT_KEK`, `DATABASE_PLAT
 `scripts/m23-secret-backfill.ts` moves the values nobody saves again, per tenant, resumably, behind the same escrow-drill confirmation;
 it is a sibling of the M24 command because the tables, the cipher ports and the audit events differ and M23 holds no import of M24.
 Both legacy files stay in the cipher-primitive baseline, and `M24_CREDENTIAL_ENCRYPTION_KEY` stays required, until no legacy value of
-M24 or M23 exists. Operations: OPS_RUNBOOK §8.3.3, "M23 secrets: operator steps".
+M24 or M23 exists. The key also stays required after that for the clearinghouse credential fingerprints, which are derived from it
+and are not part of this move. A save for a tenant whose ring cannot supply a key answers 503 and writes nothing. Operations: OPS_RUNBOOK §8.3.3, "M23 secrets: operator steps".
 
 **Amendment 2026-12-10 — stored webhook payloads move (decision 5).** The payload cipher shared by the M23 Claim.MD receipts and the
 M35 Stripe events (`packages/shared/src/crypto/webhook-payload-cipher.ts`) writes a second format, `v2.<base64url envelope>`, with

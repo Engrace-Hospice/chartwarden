@@ -5,6 +5,7 @@
 // bytes made here and every id a placeholder uuid.
 import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
+import { DegradedError } from "@chartwarden/types";
 import { describe, expect, it } from "vitest";
 import {
   MAC_SECRET_RING_FORMAT_VERSION,
@@ -19,11 +20,14 @@ import {
   isRingSecret,
   lazySecretKeys,
   m23SecretSealSchemeFromEnv,
+  sealOrDegrade,
 } from "../src/modules/23-billing-medicare/secret-ring";
+import { createInMemoryConfigStore } from "../src/modules/23-billing-medicare/tenant-clearinghouse/config-store-memory";
 import {
   CLEARINGHOUSE_SECRET_RING_FORMAT_VERSION,
   buildClearinghouseSecretCipher,
 } from "../src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher";
+import { createTenantClearinghouseService } from "../src/modules/23-billing-medicare/tenant-clearinghouse/service";
 
 const KEK = randomBytes(32);
 const ORG_A = "11111111-1111-4111-8111-1111111123a1";
@@ -378,6 +382,67 @@ describe("moving a value onto the tenant's active key", () => {
     await expect(ring.reseal(ORG_A, chCtx({ vendor: "claimmd" }), old)).rejects.toBeInstanceOf(
       M23SecretRingError,
     );
+  });
+});
+
+describe("a save for a tenant whose ring cannot supply a key", () => {
+  it("answers 503 (a degraded dependency) and never a legacy value", async () => {
+    const mac = buildMacSecretCipher(KEK, { scheme: "ring", keys: ringOf() });
+
+    const refusal = await sealOrDegrade(() => mac.encrypt(ORG_A, MAC_SECRET, macCtx())).catch(
+      (e: unknown) => e as DegradedError,
+    );
+
+    expect(refusal).toBeInstanceOf(DegradedError);
+    expect((refusal as DegradedError).statusCode).toBe(503);
+    expect((refusal as DegradedError).message).not.toContain(ORG_A);
+  });
+
+  it("passes every other refusal through unchanged", async () => {
+    const mac = buildMacSecretCipher(KEK, { scheme: "ring", keys: ringOf(ORG_A) });
+
+    await expect(
+      sealOrDegrade(() => mac.encrypt(ORG_A, MAC_SECRET, macCtx({ rowId: "" }))),
+    ).rejects.toBeInstanceOf(M23SecretRingError);
+  });
+});
+
+describe("the clearinghouse service seals under the row id it inserts", () => {
+  const actor = {
+    organizationId: ORG_A,
+    userId: "77777777-7777-4777-8777-777777777777",
+    membershipId: "88888888-8888-4888-8888-888888888888",
+    lane: "tenant" as const,
+  };
+
+  it("a first save under ring is bound to the stored row's id and opens with it, and to no other", async () => {
+    // Arrange
+    const store = createInMemoryConfigStore();
+    const cipher = buildClearinghouseSecretCipher(KEK, [], {
+      scheme: "ring",
+      keys: ringOf(ORG_A),
+    });
+    const service = createTenantClearinghouseService({ cipher, probes: {} });
+
+    // Act
+    await service.put(
+      store,
+      actor,
+      { vendor: "claimmd", mode: "test", secret: CH_SECRET },
+      undefined,
+    );
+
+    // Assert
+    const row = await store.find(ORG_A);
+    expect(row?.secretCipher).toMatch(/^v1:g/);
+    expect(row?.secretDekVersion).toBe(CLEARINGHOUSE_SECRET_RING_FORMAT_VERSION);
+    const context = { vendor: "claimmd" as const, mode: "test" as const };
+    expect(
+      await cipher.decrypt(ORG_A, { ...context, rowId: row?.id }, row?.secretCipher as string),
+    ).toBe(CH_SECRET);
+    await expect(
+      cipher.decrypt(ORG_A, { ...context, rowId: ROW_2 }, row?.secretCipher as string),
+    ).rejects.toThrow(/did not open/);
   });
 });
 

@@ -1567,7 +1567,9 @@ version, and the audit rows carry ids and counts only.
    report's `complete` is true only when no cell is left outside the active DEK version by its stored prefix. The audit rows
    (`m23.secret_backfill.batch` and `.run`) name the run, not the person who ran it: record who ran it, and when, in your change ticket.
 5. *Verification.* The count query shows only `ring` cells under the active DEK version (and `shredded` rows, which hold nothing),
-   and **no `unrecognised` cell**; the `m23.secret_backfill.run` audit row says `complete`.
+   and **no `unrecognised` cell**; the `m23.secret_backfill.run` audit row says `complete`. `complete` looks only at the stored
+   prefix, so a damaged value that happens to carry the active version prefix counts as moved; the count query shows the shape, and
+   a connection test per tenant shows that the value opens.
 6. *A DEK rotation* (M34 `tenant.dek_rotate`): old values keep opening by the version they name, new saves seal under the new
    version, and the backfill moves the rest. Do not drop an old DEK version from the ring while the count query still shows a cell
    under it: that cell then fails closed, and the fix is to restore the version.
@@ -1579,7 +1581,9 @@ version, and the audit rows carry ids and counts only.
 8. *The master key.* `M24_CREDENTIAL_ENCRYPTION_KEY` stays required until EVERY legacy value of both modules is on the ring. To
    prove it, run the M24 count query above and the M23 count query below for every tenant: neither may show a `legacy` or an
    `unrecognised` cell, and both backfill runs must report `complete`. A backup taken before the move still holds legacy values,
-   and they open only with the old key.
+   and they open only with the old key. The key is also still the root of the clearinghouse credential fingerprints (see the
+   paragraph on `M23_CLEARINGHOUSE_RETIRED_FINGERPRINT_KEYS` below), which this setting does not move, so the key stays required
+   for them even after every value is on the ring.
 
 The baseline and verification query (read-only; run as the application role with the tenant set,
 `SELECT set_config('app.org_id', '<org uuid>', false);`, so row-level security limits it to that tenant; the command's `--check`
@@ -1675,7 +1679,7 @@ as requiring a **re-encryption project**, not a rotation — and note that the a
 data is recoverable by re-entry (an operator re-enters a trading-partner
 secret) except for message bodies, which are not. Medicaid trading-partner secrets and the M23 MAC-portal and clearinghouse secrets
 are the exception once they sit on the tenant key ring (above); the key itself stays unrotatable, and stays required until every
-legacy value of both modules is on the ring.
+legacy value of both modules is on the ring and, for the clearinghouse credential fingerprints, for as long as they derive from it.
 
 `M24_CREDENTIAL_ENCRYPTION_KEY` also keys the M23 tenant clearinghouse credentials and their **fingerprints** (migrations
 1434–1436: an HMAC under a key derived from it, held unique across organizations so one credential belongs to one tenant). Every

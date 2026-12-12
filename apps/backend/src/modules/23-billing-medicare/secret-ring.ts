@@ -27,6 +27,7 @@ import {
   sealRingValue,
   splitRingValue,
 } from "@chartwarden/shared";
+import { DegradedError } from "@chartwarden/types";
 
 /** The variable that chooses the format NEW writes use. Reads understand both whatever it says. */
 export const M23_SECRET_SEAL_SCHEME_ENV = "M23_SECRET_SEAL_SCHEME";
@@ -116,6 +117,24 @@ export class M23SecretRingError extends Error {
     );
     this.name = "M23SecretRingError";
     this.reason = reason;
+  }
+}
+
+/**
+ * A save under the ring setting for a tenant whose ring cannot supply a key answers 503 (the same answer M24 gives), never a legacy
+ * value. Any other refusal is passed on unchanged.
+ */
+export async function sealOrDegrade<T>(seal: () => Promise<T>): Promise<T> {
+  try {
+    return await seal();
+  } catch (error) {
+    if (error instanceof M23SecretRingError && error.reason === "key_unavailable") {
+      throw new DegradedError(
+        "CREDENTIAL_KEY_UNAVAILABLE",
+        "stored secrets cannot be saved: the tenant key ring is not available for this organization",
+      );
+    }
+    throw error;
   }
 }
 

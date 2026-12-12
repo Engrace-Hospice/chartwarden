@@ -46,7 +46,7 @@ import {
   buildMacSecretCipher,
 } from "../src/modules/23-billing-medicare/routes/secret-cipher";
 import { buildDrizzleM23WriteService } from "../src/modules/23-billing-medicare/routes/write-service-drizzle";
-import { M23SecretRingError, lazySecretKeys } from "../src/modules/23-billing-medicare/secret-ring";
+import { lazySecretKeys } from "../src/modules/23-billing-medicare/secret-ring";
 import { createDrizzleConfigStore } from "../src/modules/23-billing-medicare/tenant-clearinghouse/config-store";
 import {
   type ClearinghouseSecretRingCipher,
@@ -464,7 +464,7 @@ describe.skipIf(!DB_URL)("ADR-0117 — M23 secrets on the M34 ring — LIVE Post
         clientId: "client-1",
         clientSecret: synthetic("no-ring"),
       }),
-    ).rejects.toBeInstanceOf(M23SecretRingError);
+    ).rejects.toMatchObject({ statusCode: 503 });
     const saved = await q("SELECT 1 FROM mac_submitter_credential WHERE provider_entity_id=$1", [
       provider,
     ]);
@@ -788,14 +788,14 @@ describe.skipIf(!DB_URL)("ADR-0117 — M23 secrets on the M34 ring — LIVE Post
       expect(refusal).toBeInstanceOf(Error);
       const message = (refusal as Error).message;
       expect(message).toBe("MAC secret cipher: ciphertext failed authentication");
-      for (const leak of [
+      for (const carried of [
         secret,
         stored.client_secret_cipher,
         org("D"),
         stored.id,
         KEK.toString("base64"),
       ]) {
-        expect(message).not.toContain(leak);
+        expect(message).not.toContain(carried);
       }
       const report = await backfill("D");
       expect(report.counts.mac_credential.failedKeyUnavailable).toBe(1);

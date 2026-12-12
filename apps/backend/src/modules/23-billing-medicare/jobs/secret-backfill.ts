@@ -5,7 +5,7 @@
 // port and no audit event, and module 23 may not import module 24.
 //
 // An operator runs it per tenant (scripts/m23-secret-backfill.ts) after `M23_SECRET_SEAL_SCHEME=ring` is live. A secret that is saved
-// again is sealed in the ring format by the save itself; this moves the ones nobody re-enters, so the legacy master key can be retired.
+// again is sealed in the ring format by the save itself; this moves the ones nobody re-enters, so no stored value depends on the legacy master key any more (the clearinghouse fingerprints still do).
 //   * ONE PASS PER KIND, each resumable and idempotent: the work list is "rows whose secret is not a ring value under the tenant's ACTIVE
 //     DEK version", a killed run is resumed by running it again, and a finished row is never seen twice.
 //   * SAFE UNDER CONCURRENT WRITES: the new value is computed (and read back) OUTSIDE the write transaction and written with a
