@@ -195,6 +195,17 @@ const HISTORICAL_FILENAME_RENAMES: ReadonlyMap<string, string> = new Map([
     "1507_m23_claim_submission_hold_reasons_and_rls.sql",
     "1499_m23_claim_submission_hold_reasons_and_rls.sql",
   ],
+  // The Stedi qualification branch used 1605-1608 before main's migrations occupied those ordinals.
+  // Main's M41 migration also used 1605. These are filename-only changes; adoption below still
+  // requires the recorded legacy checksum to match the canonical file byte-for-byte.
+  ["1612_m41_submission_source_binding.sql", "1605_m41_submission_source_binding.sql"],
+  [
+    "1613_m23_stedi_test_authorization_artifact.sql",
+    "1605_m23_stedi_test_authorization_artifact.sql",
+  ],
+  ["1614_m23_stedi_test_artifact_audit.sql", "1606_m23_stedi_test_artifact_audit.sql"],
+  ["1615_m23_stedi_test_response_evidence.sql", "1607_m23_stedi_test_response_evidence.sql"],
+  ["1616_m23_stedi_test_report_evidence.sql", "1608_m23_stedi_test_report_evidence.sql"],
 ]);
 
 const HISTORICAL_FILENAME_RENAME_LEGACY_CHECKSUMS: ReadonlyMap<string, readonly string[]> = new Map(
@@ -300,8 +311,15 @@ export async function applyMigrations(
     }
 
     // A few locally recovered ledgers already contain both aliases. The current filename is the
-    // canonical entry, so remove only the byte-identical obsolete duplicate.
+    // canonical entry, so remove only the byte-identical obsolete duplicate. Do not retire the
+    // legacy row if the canonical row itself is drifted: preserve both pieces of evidence and fail.
     if (applied.has(currentFilename)) {
+      const canonicalChecksum = applied.get(currentFilename);
+      if (canonicalChecksum !== currentChecksum) {
+        throw new Error(
+          `cannot retire historical migration alias ${legacyFilename}: canonical ${currentFilename} has checksum drift`,
+        );
+      }
       await db.query(`DELETE FROM ${TRACK_TABLE} WHERE filename = $1`, [legacyFilename]);
       applied.delete(legacyFilename);
       console.log(`  ↻ retired historical migration alias ${legacyFilename}`);

@@ -733,3 +733,12 @@ After these prerequisites pass, prepare a fresh exact-digest single-attempt appr
 authorization, encrypted artifact, queue evidence, migration ledger and all prior standalone
 artifacts/attempt markers. Perform the remote branch/migration reconciliation separately; the local
 qualification branch remains unpublished.
+
+## BIL-INTEGRATION-02A reconciliation (2026-12-12)
+
+The local Stedi branch was reconciled with the fetched PR #1301 branch and current main using ordinary
+local merges. The final unpublished integration commit is `9224ab906467558cb9d5c43291b61790ce43b16d`.
+PR #1301 remains Draft. See the [integration and migration-compatibility audit](./BIL_INTEGRATION_02A_MIGRATION_COMPATIBILITY.md)
+for conflict resolutions, verified full-filename checksum mappings, the read-only `bilch2r1` ledger,
+the unresolved applied 1598 checksum drift, and the per-database transition procedure. No persistent
+qualification migration or service start occurred, and T2-PREP remains partial.
