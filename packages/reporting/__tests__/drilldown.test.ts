@@ -122,14 +122,20 @@ function makeAuditPorts(opts: { dekThrows?: boolean } = {}) {
   const calls: string[] = [];
   const appended: DrilldownAuditRow[] = [];
   const emitted: unknown[] = [];
+  const sealedForRows: string[] = [];
   return {
     calls,
     appended,
     emitted,
+    sealedForRows,
     ports: {
       encryption: {
-        encryptFilters: async ({ plaintext }: { organizationId: string; plaintext: string }) => {
+        encryptFilters: async ({
+          plaintext,
+          rowId,
+        }: { organizationId: string; rowId: string; plaintext: string }) => {
           calls.push("encrypt");
+          sealedForRows.push(rowId);
           if (opts.dekThrows) throw new Error("per-tenant DEK unbound");
           return `cipher(${plaintext})`;
         },
@@ -190,6 +196,13 @@ describe("M33 §3.6 / W-R-05 audit writer — FAIL-CLOSED when the per-tenant DE
     expect(row).not.toHaveProperty("queryFilters"); // the plaintext object is never persisted on the row
     expect(row.isConsentNarrowed).toBe(true);
     expect(row.consentNarrowingReason).toBe("sud_redaction");
+  });
+
+  it("seals the filters for the id of the row it then inserts", async () => {
+    const { ports, appended, sealedForRows } = makeAuditPorts();
+    await writeDrilldownAudit(AUDIT_INPUT, ports);
+    expect(sealedForRows).toEqual(["row_1"]);
+    expect(appended[0]!.id).toBe("row_1");
   });
 
   it("an un-narrowed drilldown still records the row, with a null narrowing reason", async () => {

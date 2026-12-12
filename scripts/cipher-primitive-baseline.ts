@@ -34,7 +34,6 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   // The legacy format: still written under M23_SECRET_SEAL_SCHEME=legacy (the default) and read for every value not yet moved onto the
   // tenant ring (secret-ring.ts, which uses the shared seal module). Delete this entry once no legacy value exists.
   "apps/backend/src/modules/23-billing-medicare/routes/secret-cipher.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every value is on the ring`,
-  "apps/backend/src/modules/23-billing-medicare/services/claim-preview-integrity.ts": `${PENDING}; dotted token with the tag last`,
   // The same legacy format for the clearinghouse account key, with the same two settings and the same exit condition.
   "apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every value is on the ring`,
   // The legacy format: still written under M24_CREDENTIAL_SEAL_SCHEME=legacy (the default) and read for every row not yet moved onto
@@ -46,9 +45,7 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   "apps/backend/src/modules/30-quality/cahps/phi-cipher.ts": DOTTED,
   "apps/backend/src/modules/31-portal/portal-crypto.ts": DOTTED,
   "apps/backend/src/modules/32-ai-platform/invocation/payload-cipher.ts": VERSION_LEN_PREFIXED,
-  "apps/backend/src/modules/33-reporting/drilldown-crypto.ts": DOTTED,
   "apps/backend/src/modules/36-messaging/export/export-crypto.ts": VERSION_NONCE_CT_TAG,
-  "apps/backend/src/modules/39-consent/consent-crypto.ts": DOTTED,
 
   // ── packages ─────────────────────────────────────────────────────────────────────────────────────
   "packages/auth/src/identity/two-factor-crypto.ts": VERSION_NONCE_CT_TAG,
