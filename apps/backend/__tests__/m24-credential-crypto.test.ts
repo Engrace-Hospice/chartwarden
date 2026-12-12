@@ -7,9 +7,9 @@
 // placeholder row reports the truth rather than a comfortable lie.
 import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
+import { buildCredentialCipherPort } from "../src/modules/24-billing-medicaid/credential-cipher";
 import {
   LEGACY_DEFERRED_SENTINEL,
-  buildCredentialCipherPort,
   deriveOrgCredentialDek,
   isUsableCipher,
   loadCredentialKek,
@@ -21,6 +21,7 @@ const KEK = Buffer.alloc(32, 7);
 const KEK_B64 = KEK.toString("base64");
 const ORG_A = "a0000000-0000-4000-8000-0000000000aa";
 const ORG_B = "b0000000-0000-4000-8000-0000000000bb";
+const ROW = "c0000000-0000-4000-8000-0000000000cc";
 const SECRET = "tp-client-secret-9f3a::not-a-real-credential";
 
 describe("M24 §8.7 credential envelope crypto", () => {
@@ -85,10 +86,11 @@ describe("M24 §8.7 credential envelope crypto", () => {
     );
   });
 
-  it("exposes an org-scoped port that seals and opens without leaking the DEK", () => {
-    const port = buildCredentialCipherPort(loadCredentialKek(KEK_B64));
-    const cipher = port.seal(ORG_A, SECRET);
-    expect(port.open(ORG_A, cipher)).toBe(SECRET);
-    expect(() => port.open(ORG_B, cipher)).toThrow();
+  it("exposes an org-scoped legacy port that seals and opens without revealing the DEK", async () => {
+    const port = buildCredentialCipherPort({ kek: loadCredentialKek(KEK_B64), scheme: "legacy" });
+    const slot = { organizationId: ORG_A, rowId: ROW, column: "client_secret_cipher" } as const;
+    const cipher = await port.seal(slot, SECRET);
+    expect(await port.open(slot, cipher)).toBe(SECRET);
+    await expect(port.open({ ...slot, organizationId: ORG_B }, cipher)).rejects.toThrow();
   });
 });

@@ -8,6 +8,7 @@ import {
   isUsableCipher,
   openCredentialSecret,
 } from "../../../apps/backend/src/modules/24-billing-medicaid/credential-crypto";
+import { parseStoredCredential } from "../../../apps/backend/src/modules/24-billing-medicaid/credential-ring-seal";
 import { type RowClass, type Scan, inOrg, rowsOf, tryOpen } from "./core";
 
 const COLUMNS = ["client_secret_cipher", "sftp_key_cipher", "additional_config_cipher"] as const;
@@ -24,10 +25,14 @@ export function m24TradingPartnerScan(
 ): Scan<CredentialRow> {
   const { db, kek } = deps;
   const dek = deriveOrgCredentialDek(kek, organizationId);
+  // A cell on the tenant key ring (`<DEK version>:<envelope>`, ADR-0117) is not under this HKDF label at all: opening it needs the
+  // key ring and the row's own slot, which this standalone verifier does not have, so it is left out rather than reported
+  // "unreadable" (the ring cells are counted by the backfill's `--check`, runbook §8.3.3).
   const usable = (row: CredentialRow): Array<[Column, string]> =>
     COLUMNS.flatMap((c) => {
       const value = row.ciphers[c];
-      return isUsableCipher(value) ? [[c, value as string] as [Column, string]] : [];
+      if (!isUsableCipher(value) || parseStoredCredential(value).kind === "ring") return [];
+      return [[c, value as string] as [Column, string]];
     });
 
   return {

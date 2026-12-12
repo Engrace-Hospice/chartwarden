@@ -13,9 +13,9 @@ operator approval. The broader `test:stedi:contract` command still includes addi
 
 **PR #1301 local application evidence:** The isolated `bilch2r1` database on loopback port 55441 and
 Valkey on 55442/2 contain a synthetic tenant, provider, clinical records and claims assembled through
-the normal Billing API. Migration 1605 adds a separate `stedi_test` authorization and protected
-artifact reservation; 1607 protects the original synchronous response; 1608 allows later protected
-277CA report evidence beside that synchronous response. Migration 1608 replaces one-per-submission
+the normal Billing API. Migration 1613 adds a separate `stedi_test` authorization and protected
+artifact reservation; 1615 protects the original synchronous response; 1616 allows later protected
+277CA report evidence beside that synchronous response. Migration 1616 replaces one-per-submission
 uniqueness with separate idempotency keys for the original response and each vendor report, so the
 deployment migration gate classifies it as `contract` and holds automatic application until the
 operator applies it using the held-migration procedure documented in

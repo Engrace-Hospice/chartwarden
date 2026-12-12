@@ -208,6 +208,32 @@ describe("CODEOWNERS", () => {
     expect(CHANGE_MANAGEMENT_CODEOWNED).toContain("/deploy/production/");
   });
 
+  // What a PR can change to alter what the gates and the images run, without touching a path owned above.
+  const INSTALL_BUILD_AND_GATE_INPUTS = [
+    "/bun.lock",
+    "/patches/",
+    "/Dockerfile*",
+    "/services/",
+    "/architecture/",
+    "**/package.json",
+    "**/tsconfig*.json",
+    "/scripts/check-*.ts",
+    "/deploy/clamav/",
+    "/.archon/",
+    "/.codeden/",
+  ];
+
+  it("owns the install, build and gate inputs", () => {
+    for (const p of INSTALL_BUILD_AND_GATE_INPUTS) expect(CHANGE_MANAGEMENT_CODEOWNED).toContain(p);
+    const lines = read(".github/CODEOWNERS").split("\n");
+    for (const p of INSTALL_BUILD_AND_GATE_INPUTS) {
+      const withoutPath = lines.filter((l) => !l.startsWith(`${p} `)).join("\n");
+      expect(codeownersProblems(withoutPath), p).toContain(
+        `.github/CODEOWNERS has no owner for \`${p}\``,
+      );
+    }
+  });
+
   it("reports a path that lost its owner, one with no owner, and a missing file", () => {
     const lines = read(".github/CODEOWNERS")
       .split("\n")
@@ -258,6 +284,23 @@ describe("pr-gate.yml", () => {
     expect(checkouts).toHaveLength(2);
     for (const c of checkouts)
       expect(c.split("- name:")[0]).toContain("persist-credentials: false");
+  });
+
+  it("runs every repo script with Bun's config, env file and tsconfig switched off", () => {
+    // A PR's own bunfig.toml, .env or tsconfig must not change what these checks execute.
+    const flags = ["--config=/dev/null", "--no-env-file", "--tsconfig-override=/dev/null"];
+    const bunRuns = prGate.split("\n").filter((l) => /^\s+run: bun /.test(l));
+    // A package script would start a second bun without the flags, so each step runs the file itself, except the
+    // one command the compliance register cites by name, whose script body carries the flags.
+    const packaged = bunRuns.filter((l) => !l.includes(" scripts/"));
+    expect(packaged.map((l) => l.trim())).toEqual(["run: bun run arch:branch-protection"]);
+    const body = (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts[
+      "arch:branch-protection"
+    ];
+    for (const f of flags) expect(body, f).toContain(f);
+    const direct = bunRuns.filter((l) => l.includes(" scripts/"));
+    expect(direct.length).toBeGreaterThanOrEqual(4);
+    for (const l of direct) for (const f of flags) expect(l, l).toContain(f);
   });
 
   it("runs on pull_request, never pull_request_target, with a read-only token", () => {

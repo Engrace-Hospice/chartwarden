@@ -18,6 +18,222 @@ name: ${CHARTWARDEN_COMPOSE_PROJECT:-chartwarden}
 # sets `mem_limit` and `cpus` (plain `docker compose up` honours both; reservations are `mem_reservation`).
 # The numbers are single-host defaults (16 GiB / 8 vCPU), not load-tested: see README "Resource budget".
 
+# The variables the application services (api, worker, hl7-listener; seed-api inherits api's) take from .env.production.
+# Compose passes each name through from the env file; a name with no value there is not set at all. .env.production is NOT
+# an `env_file` of these services: that file also carries what only the one-shot and overlay services need (the Postgres
+# superuser password, the object store's admin account and key-encryption key, the backup and object-copy keys), and the
+# application never holds those. arch:compose-policy keeps this list complete: every variable the backend source reads is
+# listed here or excluded with a reason (APP_ENV_NOT_DELIVERED in scripts/check-compose-policy.ts), and every key the
+# .env.production template documents is listed, interpolated by a compose file, or read by a deploy script.
+x-app-env: &app-env
+  AI_MAX_OUTPUT_TOKENS:
+  AI_PROMPT_ROOT:
+  ALLOW_BUILTIN_ATTACHMENT_SCANNER:
+  ANTHROPIC_API_KEY:
+  ANTHROPIC_MODELS:
+  ANTHROPIC_ZDR_CONTRACT_REF:
+  ANTHROPIC_ZDR_EXPIRES_AT:
+  ANTHROPIC_ZDR_VERIFIED_AT:
+  APNS_BUNDLE_ID:
+  APNS_ENVIRONMENT:
+  APNS_KEY_ID:
+  APNS_KEY_P8:
+  APNS_TEAM_ID:
+  AUDIT_ARCHIVE_BUCKET:
+  AUDIT_ARCHIVE_DETACH:
+  AUDIT_ARCHIVE_HOT_MONTHS:
+  AUDIT_ARCHIVE_PREFIX:
+  AUDIT_ARCHIVE_ROWS_PER_PART:
+  AUDIT_INTEGRITY_SAMPLE_SIZE:
+  BETTER_AUTH_SECRET:
+  BETTER_AUTH_URL:
+  CHARTWARDEN_GLOBAL_SEARCH_FLOOR_MS:
+  CHARTWARDEN_GLOBAL_SEARCH_JITTER_MS:
+  CHARTWARDEN_INMEM_ASSERT:
+  CHARTWARDEN_INMEM_ASSERT_REASON:
+  CHARTWARDEN_MFA_ENFORCEMENT:
+  CHARTWARDEN_MFA_RELAXATION_REASON:
+  CHARTWARDEN_OPS_PAGE_WEBHOOK_TOKEN:
+  CHARTWARDEN_OPS_PAGE_WEBHOOK_URL:
+  CHARTWARDEN_SIGNUP_REQUIRES_INVITE:
+  CHARTWARDEN_SINGLE_TENANT_DEPLOYMENT:
+  CHARTWARDEN_SOFTWARE_PRODUCT_NAME:
+  CHARTWARDEN_SOFTWARE_VENDOR_EMAIL:
+  CHARTWARDEN_SOFTWARE_VENDOR_ID:
+  CHARTWARDEN_SOFTWARE_VENDOR_NAME:
+  CHARTWARDEN_SOS_CONTACT_DIAL:
+  CLAIMMD_ACCOUNT_KEY:
+  CLAIMMD_ACCOUNT_REFERENCE:
+  CLAIMMD_ACCOUNT_USAGE:
+  CLAIMMD_ACK_DISPATCH_ENABLED:
+  CLAIMMD_ACK_SHADOW_ENABLED:
+  CLAIMMD_API_KEY:
+  CLAIMMD_ERA_AUTO_POST_ENABLED:
+  CLAIMMD_ERA_CAPTURE_ENABLED:
+  CLAIMMD_ERA_CONTROLLED_POSTING_ENABLED:
+  CLAIMMD_ERA_M25_DELIVERY_ENABLED:
+  CLAIMMD_ERA_OWNERSHIP_RESOLUTION_ENABLED:
+  CLAIMMD_IDENTITY_RESOLUTION_ENABLED:
+  CLAIMMD_M23_PAYER_ROUTES:
+  CLAIMMD_RESPONSE_CAPTURE_ENABLED:
+  CLAIMMD_RESPONSE_INBOX_KEYRING:
+  CLAIMMD_WEBHOOK_ENABLED:
+  CLAIMMD_WEBHOOK_PAYLOAD_KEY:
+  CLAIMS_BILLING_ENFORCEMENT:
+  CLAIMS_BILLING_LOG_ONLY_REASON:
+  CLAIM_PREVIEW_INTEGRITY_KEY:
+  CLAMD_HOST:
+  CLAMD_PORT:
+  CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS:
+  CLEARINGHOUSE_PAYER_ID:
+  CLEARINGHOUSE_USAGE:
+  CLEARINGHOUSE_VENDOR:
+  CURSOR_SIGNING_KEY:
+  DDE_PROVIDER:
+  DEVICE_ENROLLMENT_SECRET:
+  DOCLING_TIMEOUT_MS:
+  DOCLING_WORKER_TOKEN:
+  DOCLING_WORKER_URL:
+  DOCUMENT_UPLOAD_SCAN_REQUIRED:
+  DOSESPOT_BASE_URL_PRODUCTION:
+  DOSESPOT_BASE_URL_SANDBOX:
+  DOSESPOT_PRODUCTION_ENABLED:
+  DOSESPOT_SANDBOX_ENABLED:
+  DOSESPOT_SUBSCRIPTION_KEY_PRODUCTION:
+  DOSESPOT_SUBSCRIPTION_KEY_SANDBOX:
+  DOSESPOT_TENANT_CONFIGS:
+  DOSESPOT_WEBHOOK_SEAL_SCHEME:
+  DOSESPOT_WEBHOOK_SECRETS:
+  ELIGIBILITY_VENDOR:
+  EPISODE_ALERT_API_KEY:
+  EPISODE_ALERT_BASE_URL:
+  EPISODE_ALERT_DDE_API_KEY:
+  EPISODE_ALERT_DDE_BASE_URL:
+  ESCALATION_ROUTER_ORGS:
+  EVV_AGGREGATOR_CREDENTIALS:
+  EVV_AGGREGATOR_STATES:
+  EVV_DEVICE_ATTESTATION_ENFORCED:
+  EVV_OFFLINE_FINGERPRINT_KEY:
+  FAX_PROVIDER:
+  FCM_SERVICE_ACCOUNT_JSON:
+  FHIR_CAPABILITY_SIGNING_KEY:
+  FHIR_TOKEN_ENDPOINT_ENABLED:
+  FHIR_TOKEN_ENDPOINT_URL:
+  GEOCODER_API_KEY:
+  GEOCODER_BAA_ATTESTED:
+  GEOCODER_VENDOR:
+  INTERNAL_SERVICE_TOKEN:
+  LOG_LEVEL:
+  M11_HELD_CRITICAL_AFTER_HOURS:
+  M11_HELD_WARN_AFTER_HOURS:
+  M11_RECOVERY_ESCALATION_THRESHOLD:
+  M11_RECOVERY_ORG_RATE_THRESHOLD:
+  M13_WITNESS_SIGNING_KEY:
+  M16_MAILING_FILE_PURGE_EXECUTE:
+  M16_MAILING_FILE_PURGE_MAX_PER_RUN:
+  M16_MAILING_FILE_RETENTION_DAYS:
+  M23_CLAIMMD_NOTICE_UPLOAD_ENABLED:
+  M23_CLEARINGHOUSE_RETIRED_FINGERPRINT_KEYS:
+  M23_GATEWAY_TIMEOUT_MS:
+  M23_HETS_AUTH_TOKEN:
+  M23_HETS_CLIENT_CERT_FILE:
+  M23_HETS_CLIENT_KEY_FILE:
+  M23_HETS_ENDPOINT_URL:
+  M23_HETS_SANDBOX_SCENARIO:
+  M23_HETS_SUBMITTER_ID:
+  M23_HETS_TIMEOUT_MS:
+  M23_HETS_TRANSPORT:
+  M23_HETS_USAGE:
+  M23_LAUNCH_GATEWAY_ENABLED:
+  M23_MAC_GATEWAY_TOKEN:
+  M23_MAC_GATEWAY_URL:
+  M23_X12_GATEWAY_TOKEN:
+  M23_X12_GATEWAY_URL:
+  M24_CREDENTIAL_ENCRYPTION_KEY:
+  M24_CREDENTIAL_SEAL_SCHEME:
+  M24_GATEWAY_TIMEOUT_MS:
+  M24_LAUNCH_GATEWAY_ENABLED:
+  M25_EVALUATOR_ENABLED:
+  M25_EVALUATOR_PORT:
+  M25_EVALUATOR_SIGNING_KEY_FILE:
+  M25_EVALUATOR_SIGNING_KEY_ID:
+  M25_EVALUATOR_URL:
+  M29_ALERT_STORM_THRESHOLD:
+  M29_ALLOW_MLLP_PLAIN:
+  M29_LISTENER_PROBE_HOST:
+  M29_LISTENER_WATCH_ENABLED:
+  M29_MLLP_LISTENER_ENABLED:
+  M34_INVITATION_ACCEPT_URL:
+  M34_PROVISION_GATEWAY_ENABLED:
+  M34_PROVISION_GATEWAY_TIMEOUT_MS:
+  M34_PROVISION_GATEWAY_TOKEN:
+  M34_PROVISION_GATEWAY_URL:
+  M34_TENANT_KEK:
+  M34_TENANT_KEK_RETIRED:
+  M35_PSEUDONYM_KEY_KEK:
+  M35_PSEUDONYM_KEY_KEK_RETIRED:
+  M35_WEBHOOK_PAYLOAD_KEY:
+  M36_BODY_SEAL_SCHEME:
+  M36_RETENTION_DESTRUCTION_EXECUTE:
+  MESSAGING_ATTACHMENT_ORG_QUOTA_BYTES:
+  MESSAGING_ATTACHMENT_RETENTION_DAYS:
+  MESSAGING_ATTACHMENT_SCANNER:
+  MESSAGING_ATTACHMENT_USER_QUOTA_BYTES:
+  MESSAGING_ENCRYPTION_KEY:
+  MESSAGING_FAMILY_CODE_PEPPER:
+  MESSAGING_WEBHOOK_PUBLIC_BASE_URL:
+  MOBILE_AUTH_TRUSTED_ORIGINS:
+  NPPES_SYNC_DISABLED:
+  OLLAMA_BASE_URL:
+  OLLAMA_MODELS:
+  OLLAMA_NUM_CTX:
+  OPS_ALERT_WEBHOOK_URL:
+  OUTBOX_DISPATCHER_DISABLED:
+  OUTBOX_READY_DEPTH_THRESHOLD:
+  PASSKEY_RP_ID:
+  PLATFORM_CONSOLE_ALLOWED_CIDRS:
+  PORTAL_ALLOW_UNREVIEWED_TEMPLATES:
+  PORTAL_APP_URL:
+  POSTMARK_FROM_ADDRESS:
+  POSTMARK_MESSAGE_STREAM:
+  POSTMARK_SENDER_VERIFIED:
+  POSTMARK_SERVER_TOKEN:
+  POSTMARK_WEBHOOK_SOURCE_IPS:
+  POSTMARK_WEBHOOK_TOKEN:
+  RATE_LIMIT_AUTHENTICATED_PER_MINUTE:
+  RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE:
+  REALTIME_ENABLED:
+  SANDATA_API_BASE_URL:
+  STEDI_API_KEY:
+  STRIPE_API_BASE_URL:
+  STRIPE_SECRET_KEY:
+  STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS:
+  STRIPE_WEBHOOK_SECRET:
+  TELEHEALTH_DAILY_API_KEY:
+  TELEHEALTH_DAILY_ENDPOINT:
+  TELEHEALTH_DAILY_WEBHOOK_SECRET:
+  TELEHEALTH_ROOM_NAME_SECRET:
+  TENANT_BASE_DOMAIN:
+  TERMINOLOGY_LOADER_EGRESS:
+  TERMINOLOGY_PLATFORM_BUCKET:
+  TRUSTED_ORIGINS:
+  TRUSTED_PROXY_CIDRS:
+  TWILIO_ACCOUNT_SID:
+  TWILIO_AUTH_TOKEN:
+  TWILIO_MESSAGING_SERVICE_SID:
+  TWILIO_SMS_FROM:
+  TWILIO_VOICE_FROM:
+  TWO_FACTOR_ENCRYPTION_KEY:
+  TWO_FACTOR_ENCRYPTION_KEY_RETIRED:
+  TWO_FACTOR_SEAL_SCHEME:
+  VAPID_PRIVATE_KEY:
+  VAPID_PUBLIC_KEY:
+  VAPID_SUBJECT:
+  WEBAUTHN_RP_ID:
+  WEBHOOK_PAYLOAD_ACCEPT_V1:
+  WEBHOOK_PAYLOAD_SEAL_SCHEME:
+  WEB_APP_URL:
+
 services:
   postgres:
     # Published by .github/workflows/postgres-image.yml (Wolfi, glibc 2.44). Switching from the Debian image is the
@@ -46,17 +262,24 @@ services:
     # max_locks_per_transaction (the same setting is proven in CI).
     command: ["postgres", "-c", "max_locks_per_transaction=4096"]
 
+  # Valkey holds the BullMQ queues, the rate-limit counters and the FHIR replay guard, so it requires a password
+  # (VALKEY_PASSWORD from .env.production; preflight.sh refuses to deploy without it) and sits on its own `internal` network
+  # with its clients only (api, worker, hl7-listener): no other container (docling-worker, seaweedfs, clamav, ...) can reach
+  # the port. The clients take the password through REDIS_URL below (arch:compose-policy pins both).
   valkey:
     image: valkey/valkey:8-alpine@sha256:2602ace2be6569bc2bbb06f873776516ab9089821525be34f4305c67eb9db02a
     mem_limit: 1g
     cpus: 1
     mem_reservation: 128m
     restart: unless-stopped
-    command: ["valkey-server", "--appendonly", "yes"]
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set in .env.production}
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${VALKEY_PASSWORD:?set in .env.production}"]
+    networks: [queue]
     volumes:
       - valkey-data:/data
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -143,6 +366,7 @@ services:
       - /tmp
     command: ["bun", "scripts/storage/seaweedfs-identities.ts", "/config/s3.json"]
     environment:
+      NODE_ENV: production
       S3_CONFIG_OWNER: "1000:1000"
       SEAWEEDFS_ADMIN_ACCESS_KEY: ${SEAWEEDFS_ADMIN_ACCESS_KEY:?set in .env.production}
       SEAWEEDFS_ADMIN_SECRET_KEY: ${SEAWEEDFS_ADMIN_SECRET_KEY:?set in .env.production}
@@ -214,7 +438,7 @@ services:
   # `api` alone. arch:compose-policy enforces the topology around it: no published ports, no CW_RUST_TCP, no env_file,
   # only the internal `rust-db` network (postgres alone, no egress), one replica, a digest-pinned image. Exactly one replica, because its
   # replay cache is per process. Image signing + deploy.sh rolling are prerequisites for switching on P2.
-  # It takes no env_file: .env.production reaches seven containers, so nothing Rust-related may live there.
+  # It takes no env_file: .env.production is read by the one-shot containers, so nothing Rust-related may live there.
   rust:
     profiles: ["rust"]
     # The default is digest-pinned to an all-zero digest that cannot be pulled, so the profile can never start an
@@ -274,7 +498,7 @@ services:
     mem_limit: 256m
     cpus: 1
     # CW-MON-01 follow-up 2 (migration 1582): .audit-archive.env carries CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD, the audit.archive job's own
-    # login. It is read by this service and the worker ONLY (arch:compose-policy): .env.production reaches seven containers, so the
+    # login. It is read by this service and the worker ONLY (arch:compose-policy): .env.production is read by the one-shot containers, so the
     # password must not live there, and it is deliberately not an `environment:` interpolation either (that would read it from
     # .env.production). OPTIONAL (`required: false`): no file = this run neither creates nor rotates the login (an existing login keeps
     # working until the provisioner runs with CHARTWARDEN_AUDIT_ARCHIVE_REVOKE=true); needed only where AUDIT_ARCHIVE_BUCKET is set.
@@ -284,6 +508,7 @@ services:
         required: false
     command: ["bun", "run", "scripts/db/provision-runtime-roles.ts"]
     environment:
+      NODE_ENV: production
       PROVISION_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       CHARTWARDEN_PLATFORM_PASSWORD: ${CHARTWARDEN_PLATFORM_PASSWORD:?set in .env.production}
       CHARTWARDEN_DESTRUCTION_PASSWORD: ${CHARTWARDEN_DESTRUCTION_PASSWORD:?set in .env.production}
@@ -335,6 +560,7 @@ services:
     env_file: .env.production
     command: ["bun", "run", "scripts/backfill-tenant-buckets.ts"]
     environment:
+      NODE_ENV: production
       DATABASE_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       # The application contract is OBJECT_STORE_*, from the canonical SeaweedFS app credentials.
       OBJECT_STORE_ENDPOINT: http://seaweedfs:8333
@@ -353,9 +579,13 @@ services:
     cpus: 2
     mem_reservation: 512m
     restart: unless-stopped
-    env_file: .env.production
+    # No env_file: the application takes the x-app-env allow-list at the top of this file, never the whole .env.production.
     command: ["bun", "run", "apps/backend/src/index.ts"]
     environment:
+      <<: *app-env
+      # Production is the exact string "production" (bootstrap/env.ts); a service on the application image pins it as a literal
+      # rather than inheriting whatever the image or an env file says (arch:compose-policy: checkNodeEnvPinned).
+      NODE_ENV: production
       PROCESS_ROLE: api
       PORT: "3000"
       DATABASE_URL: postgresql://chartwarden_app:${CHARTWARDEN_APP_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
@@ -368,7 +598,7 @@ services:
       MESSAGING_ATTACHMENT_SCANNER: clamd
       CLAMD_HOST: clamav
       CLAMD_PORT: "3310"
-      REDIS_URL: redis://valkey:6379
+      REDIS_URL: redis://:${VALKEY_PASSWORD:?set in .env.production}@valkey:6379
       # The application contract is OBJECT_STORE_*.
       OBJECT_STORE_ENDPOINT: http://seaweedfs:8333
       OBJECT_STORE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ORIGIN:?set in .env.production}
@@ -383,7 +613,7 @@ services:
       DOCLING_WORKER_URL: http://docling-worker:8000
       DOCLING_WORKER_TOKEN: ${DOCLING_WORKER_TOKEN:?set in .env.production}
       # CW-RUST-M02 P2 prerequisite 3 - the Rust bridge, OFF: no route, sweep off. Literals on purpose and on `api` alone
-      # (arch:compose-policy): .env.production is injected into seven containers, and `${VAR}` here would be read from
+      # (arch:compose-policy): .env.production is read by the one-shot containers, and `${VAR}` here would be read from
       # it. Turning shadow on is a reviewed edit of RUST_ROUTES below, plus the CW_ACTOR_SIGNING_KEY_FILE secret.
       RUST_ROUTES: ""
       RUST_ROUTE_MODE: shadow
@@ -406,7 +636,7 @@ services:
         volume: { nocopy: true }
     # M36: clamd is reachable only over the dedicated `scan` network (joined by clamav, api and worker alone), so a
     # compromised sidecar (postgres, seaweedfs, docling, ...) cannot reach it and clamd cannot reach them.
-    networks: [default, scan, audit]
+    networks: [default, scan, audit, queue]
     depends_on:
       provision:
         condition: service_completed_successfully
@@ -432,12 +662,14 @@ services:
     # login's URL itself (auditArchiveDatabaseUrl: DATABASE_URL's host and database, the archive login, this password) from
     # CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD in .audit-archive.env, which only this service and `provision` load (arch:compose-policy).
     # No file = no credential: with AUDIT_ARCHIVE_BUCKET set the boot warns and the job fails loudly.
+    # The rest of its configuration is the x-app-env allow-list at the top of this file, never the whole .env.production.
     env_file:
-      - .env.production
       - path: .audit-archive.env
         required: false
     command: ["bun", "run", "apps/backend/src/worker.ts"]
     environment:
+      <<: *app-env
+      NODE_ENV: production
       WORKER_PORT: "3001"
       # GAP-043 / M29 §4.11.5 — the listener-health WATCHER (decides listener_down / listener_recovered from the listener's
       # heartbeat + a TCP probe + the newest frame, so a DEAD listener still pages). Read from the SAME variable as the
@@ -452,7 +684,7 @@ services:
       MESSAGING_ATTACHMENT_SCANNER: clamd
       CLAMD_HOST: clamav
       CLAMD_PORT: "3310"
-      REDIS_URL: redis://valkey:6379
+      REDIS_URL: redis://:${VALKEY_PASSWORD:?set in .env.production}@valkey:6379
       # The application contract is OBJECT_STORE_*.
       OBJECT_STORE_ENDPOINT: http://seaweedfs:8333
       OBJECT_STORE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ORIGIN:?set in .env.production}
@@ -467,8 +699,8 @@ services:
       DOCLING_WORKER_URL: http://docling-worker:8000
       DOCLING_WORKER_TOKEN: ${DOCLING_WORKER_TOKEN:?set in .env.production}
     # M36: clamd is reachable only over the dedicated `scan` network (joined by clamav, api and worker alone), so a
-    # compromised sidecar (postgres, seaweedfs, docling, ...) cannot reach it and clamd cannot reach them.
-    networks: [default, scan]
+    # compromised sidecar (postgres, seaweedfs, docling, ...) cannot reach it and clamd cannot reach them. `queue` is Valkey's.
+    networks: [default, scan, queue]
     depends_on:
       provision:
         condition: service_completed_successfully
@@ -510,9 +742,11 @@ services:
     mem_limit: 1g
     cpus: 1
     restart: unless-stopped
-    env_file: .env.production
+    # No env_file: the application takes the x-app-env allow-list at the top of this file, never the whole .env.production.
     command: ["bun", "run", "apps/backend/src/index.ts"]
     environment:
+      <<: *app-env
+      NODE_ENV: production
       PROCESS_ROLE: listener
       LISTENER_HEALTH_PORT: "3002"
       M29_MLLP_LISTENER_ENABLED: ${M29_MLLP_LISTENER_ENABLED:-false}
@@ -521,7 +755,7 @@ services:
       DATABASE_URL: postgresql://chartwarden_app:${CHARTWARDEN_APP_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       DATABASE_PLATFORM_URL: postgresql://chartwarden_platform_login:${CHARTWARDEN_PLATFORM_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       DATABASE_DESTRUCTION_URL: postgresql://chartwarden_destruction_login:${CHARTWARDEN_DESTRUCTION_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      REDIS_URL: redis://valkey:6379
+      REDIS_URL: redis://:${VALKEY_PASSWORD:?set in .env.production}@valkey:6379
       # The application contract is OBJECT_STORE_*.
       OBJECT_STORE_ENDPOINT: http://seaweedfs:8333
       OBJECT_STORE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ORIGIN:?set in .env.production}
@@ -531,6 +765,7 @@ services:
       # CW-AC-05 — 1 once the store's key is in place (SEAWEEDFS_SSE_KEK): every write names SSE-S3 and fails if the store
       # does not confirm it, tenant buckets get an encryption default, and an unencrypted upload is refused.
       OBJECT_STORE_REQUIRE_SSE: ${OBJECT_STORE_REQUIRE_SSE:-0}
+    networks: [default, queue]
     ports:
       - "${M29_MLLP_BIND_ADDRESS:-127.0.0.1}:11000-11019:11000-11019"
     depends_on:
@@ -606,11 +841,12 @@ services:
     network_mode: "service:seed-api"
     command: ["bun", "run", "scripts/db/seed-all.ts"] # db:seed:all, shell-free (distroless image)
     environment:
+      NODE_ENV: production
       BETTER_AUTH_URL: http://localhost:3000
       DATABASE_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       DATABASE_URL: postgresql://chartwarden_app:${CHARTWARDEN_APP_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       DATABASE_PLATFORM_URL: postgresql://chartwarden_platform_login:${CHARTWARDEN_PLATFORM_PASSWORD}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      REDIS_URL: redis://valkey:6379
+      REDIS_URL: redis://:${VALKEY_PASSWORD:?set in .env.production}@valkey:6379
       CHARTWARDEN_SEED_CREDENTIALS_FILE: /tmp/CREDENTIALS.production.md
       CHARTWARDEN_SEED_ALLOW_PRODUCTION: "yes-reseed-demo"
     depends_on:
@@ -626,6 +862,10 @@ networks:
   scan:
   # CW-RUST-M02: the Rust API's only network, shared with postgres alone. `internal`: no route out of the host.
   rust-db:
+    internal: true
+  # Valkey and its clients (api, worker, hl7-listener) only; docling-worker, seaweedfs and the rest stay on `default`.
+  # `internal`: Valkey needs no route out, and the clients keep theirs through `default`.
+  queue:
     internal: true
 
 # Volume names are explicit (not derived from `name:` above) so the project rename keeps the live data. The prefix

@@ -26,7 +26,7 @@ function signedRequest(rawBody: string, atSeconds: number, secret = SECRET) {
   };
 }
 
-function harness() {
+function harness(scheme: "legacy" | "bound" = "legacy") {
   const rows: Array<{
     id: string;
     payloadCiphertext: string;
@@ -39,7 +39,7 @@ function harness() {
       return { inserted: true };
     },
   };
-  const cipher = createWebhookPayloadCipher(parseWebhookPayloadKey(KEY));
+  const cipher = createWebhookPayloadCipher(parseWebhookPayloadKey(KEY), undefined, scheme);
   const nowMs = Date.UTC(2026, 9, 8, 12, 0, 0);
   const app = Fastify();
   registerWebhookRoutes(app, {
@@ -69,7 +69,18 @@ describe("POST /api/v1/webhooks/stripe (GAP-058)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.derivedOrganizationId).toBe("11111111-1111-4111-8111-111111111111");
     expect(rows[0]?.payloadCiphertext).not.toContain("invoice.paid");
-    expect(JSON.parse(cipher.decrypt(rows[0]?.payloadCiphertext ?? "")).id).toBe("evt_1");
+    expect(JSON.parse(cipher.decrypt(rows[0]?.payloadCiphertext ?? "", "evt_1")).id).toBe("evt_1");
+    await app.close();
+  });
+
+  it("under the bound scheme stores a v2 payload that opens only for its own event id", async () => {
+    const { app, rows, cipher, nowSeconds } = harness("bound");
+    const res = await app.inject(signedRequest(EVENT(nowSeconds), nowSeconds));
+    expect(res.statusCode).toBe(200);
+    const stored = rows[0]?.payloadCiphertext ?? "";
+    expect(stored.startsWith("v2.")).toBe(true);
+    expect(JSON.parse(cipher.decrypt(stored, "evt_1")).id).toBe("evt_1");
+    expect(() => cipher.decrypt(stored, "evt_2")).toThrow("sealed envelope could not be opened");
     await app.close();
   });
 

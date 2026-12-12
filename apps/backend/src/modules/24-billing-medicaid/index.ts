@@ -19,17 +19,35 @@ export {
 } from "./abac-predicates";
 // §4.4 — the upstream-event subscription declaration (the live bindings are under ./outbox-consumers/).
 export { M24_UPSTREAM_SUBSCRIPTIONS } from "./consumers/subscription-map";
-// §8.7 trading-partner secret envelope crypto (per-tenant HKDF DEK + AES-256-GCM). The composition root
-// binds the port into the WRITE service; `isUsableCipher` backs the read surface's presence flags.
+// §8.7 trading-partner secret envelope crypto. The cipher PORT (`credential-cipher.ts`) chooses the format new writes use
+// (`M24_CREDENTIAL_SEAL_SCHEME`, legacy by default) and reads both; the composition root binds it into the WRITE service and the
+// resolvers. `credential-crypto.ts` is the legacy format (per-tenant HKDF DEK from the master key); `isUsableCipher` backs the read
+// surface's presence flags.
 export {
+  CREDENTIAL_SEAL_SCHEME_ENV,
   type CredentialCipherPort,
+  type CredentialKeyProvider,
+  type CredentialResealEvent,
+  type CredentialSealScheme,
+  assertM24CredentialBootEnv,
   buildCredentialCipherPort,
+  carryCredential,
+  credentialSealSchemeFromEnv,
+  lazyCredentialKeys,
+} from "./credential-cipher";
+export {
   deriveOrgCredentialDek,
   isUsableCipher,
   loadCredentialKek,
   openCredentialSecret,
   sealCredentialSecret,
 } from "./credential-crypto";
+export {
+  type CredentialColumn,
+  CredentialKeyUnavailableError,
+  type CredentialSlot,
+  CredentialUnreadableError,
+} from "./credential-ring-seal";
 // §3.7 / §8.4 — the M4 destruction-registry `medicaid_billing_record` eraser (registerEraser INJECTED).
 export {
   MEDICAID_BILLING_DATA_CLASS,
@@ -41,6 +59,20 @@ export {
 } from "./erasers/medicaid-eraser";
 // §4.11 — the M24 outbox-event catalog (the dispatcher validates each `m24.*` publish against it).
 export { M24_OUTBOX_EVENTS } from "./events-by-m24";
+// The operator backfill that moves idle credential rows onto the tenant key ring (scripts/m24-credential-backfill.ts).
+export {
+  CREDENTIAL_BACKFILL_ESCROW_DRILL_ENV,
+  CREDENTIAL_FORMAT_COUNT_FOR_ORG_SQL,
+  CREDENTIAL_FORMAT_COUNT_SQL,
+  CredentialBackfillError,
+  type CredentialBackfillOptions,
+  CredentialBackfillRefusedError,
+  type CredentialBackfillReport,
+  type CredentialFormatCount,
+  assertCredentialBackfillAllowed,
+  backfillCredentialsForOrg,
+  countCredentialFormats,
+} from "./jobs/credential-backfill";
 // §4.9 — the BullMQ queue/cron catalog + the worker/schedule construction (boot wiring deferred — adapter).
 export {
   type ActiveOrgListPort as M24ActiveOrgListPort,

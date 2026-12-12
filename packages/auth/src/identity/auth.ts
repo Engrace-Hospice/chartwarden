@@ -35,7 +35,12 @@ import { argon2idHash, argon2idVerify } from "./password-hash";
 import { SESSION_MAX_ABSOLUTE_SEC, isUserStatusBlocked } from "./session-timeout";
 import { type TenantOriginMatcher, rewriteLinkToRequestOrigin } from "./tenant-origin";
 import { type EncryptableAdapter, withTwoFactorEncryption } from "./two-factor-adapter";
-import { loadTwoFactorKey } from "./two-factor-crypto";
+import {
+  type TwoFactorKeySet,
+  loadTwoFactorKeySet,
+  twoFactorSealSchemeFromEnv,
+} from "./two-factor-key-set";
+import type { TwoFactorResealEvent } from "./two-factor-ring-seal";
 
 /**
  * The Drizzle database handle Better Auth reads/writes through. Typed as the adapter's
@@ -307,6 +312,22 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
   // The delivery transport for reset + magic-link links (no-op unless the host injects one).
   const emailTransport = options.emailTransport ?? createNoopEmailTransport();
   const requireInvite = options.requireInviteForSignUp ?? resolveSignUpRequiresInvite(process.env);
+  // ADR-0034 §3: the 2FA at-rest keys (active + retired) load lazily and once, on the first 2FA operation, so building the
+  // auth instance never needs them. The write scheme is read NOW, so a typo in TWO_FACTOR_SEAL_SCHEME stops the boot.
+  const twoFactorScheme = twoFactorSealSchemeFromEnv(process.env);
+  let twoFactorKeySet: TwoFactorKeySet | undefined;
+  const twoFactorKeys = (): TwoFactorKeySet =>
+    (twoFactorKeySet ??= loadTwoFactorKeySet(process.env));
+  // Metadata only: the outcome, the fields moved and the key id moved to. No user id, no key material, no value.
+  const logTwoFactorReseal = (event: TwoFactorResealEvent): void =>
+    options.authLogger?.(
+      event.outcome === "failed" ? "warn" : "info",
+      `two-factor re-seal ${event.outcome}: fields=${event.fields.join(",")} to=${event.toKeyId}`,
+    );
+  // Better Auth turns a refused read of a 2FA row into a generic server error, so the reason is logged here: the message names
+  // the key id and the variable to put it in (a row whose key was removed), and carries no ciphertext or key material.
+  const logTwoFactorRefusal = (error: Error): void =>
+    options.authLogger?.("error", `two-factor value refused: ${error.message}`);
   return betterAuth({
     appName: "ChartWarden",
     secret: process.env.BETTER_AUTH_SECRET,
@@ -369,9 +390,11 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
     // text id. (ADR-0033.)
     advanced: { database: { generateId: () => crypto.randomUUID() }, ...hostOnlyCookieOptions() },
     // ADR-0034: wrap the Drizzle adapter so the twoFactor secret + backup codes are AES-256-GCM-encrypted
-    // at rest (Better Auth's plugin stores them plaintext). The key loads lazily (only on a 2FA op), so
+    // at rest (Better Auth's plugin stores them plaintext). The keys load lazily (only on a 2FA op), so
     // construction never requires TWO_FACTOR_ENCRYPTION_KEY. `database` accepts an adapter factory
-    // (options) => Adapter; the wrapper decorates the inner Drizzle adapter per request.
+    // (options) => Adapter; the wrapper decorates the inner Drizzle adapter per request. Reads understand the legacy and
+    // the ring format under the active and retired keys; TWO_FACTOR_SEAL_SCHEME picks what new writes use (and `ring`
+    // re-seals a row on its next successful sign-in verification).
     database: ((options: unknown) =>
       withTwoFactorEncryption(
         (
@@ -379,7 +402,12 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
             o: unknown,
           ) => EncryptableAdapter
         )(options),
-        () => loadTwoFactorKey(),
+        {
+          keySet: twoFactorKeys,
+          scheme: twoFactorScheme,
+          onReseal: logTwoFactorReseal,
+          onRefusal: logTwoFactorRefusal,
+        },
       )) as never,
     emailAndPassword: {
       // M2 §3.1 (AUTH-T04): NIST 800-63B-aligned — length floor (no composition rules), Argon2id

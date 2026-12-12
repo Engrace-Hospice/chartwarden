@@ -2153,7 +2153,8 @@ const noticeStyle = {
   fontSize: ".875rem",
 };
 const errorStyle = {
-  color: "var(--color-error)",
+  // The text-only variant: --color-error on its own 10% tint is under 4.5:1 (index.css, #243).
+  color: "var(--color-error-pill-fg)",
   padding: ".75rem 1rem",
   borderRadius: "var(--radius-md)",
   background: "color-mix(in srgb, var(--color-error) 10%, transparent)",

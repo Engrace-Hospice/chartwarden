@@ -2,6 +2,13 @@
 // Per the manifest, packages/shared owns the outbox publish/dispatcher and the
 // idempotency middleware (HELPER-ONLY writers of outbox_event / idempotency_key).
 
+export { type SealContext, SealUsageError } from "./crypto/seal-context";
+export {
+  SEAL_ENVELOPE_VERSION,
+  SealOpenError,
+  openEnvelope,
+  sealEnvelope,
+} from "./crypto/seal-envelope";
 export * from "./crypto/webhook-payload-cipher";
 export * from "./idempotency/idempotency";
 export * from "./outbox/publish";

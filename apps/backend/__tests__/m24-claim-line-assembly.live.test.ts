@@ -327,7 +327,13 @@ describe.skipIf(!DB_URL)(
       };
     }
     const NOOP_OUTBOX = { async publish() {} };
-    const OPEN_CIPHER = { seal: (_o: string, p: string) => p, open: (_o: string, c: string) => c };
+    const OPEN_CIPHER = {
+      scheme: "legacy" as const,
+      seal: async (_slot: unknown, p: string) => p,
+      open: async (_slot: unknown, c: string) => c,
+      reseal: async (_slot: unknown, c: string) => ({ stored: c, changed: false }),
+      activeKeyId: async () => "v1",
+    };
     const PAYER = "dddddddd-dddd-dddd-dddd-dddddddddddd";
     const coverageForRank = (rank: number) => ({
       id: PAYER,

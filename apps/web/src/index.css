@@ -2048,13 +2048,26 @@
     margin-bottom: 0.6rem;
     padding: 0;
   }
+  /* At most --wx-tile-cols columns, fewer when the column is too narrow to keep a tile at least 13rem
+     wide. The width that matters is the workspace column (viewport minus the app sidebar, the step
+     navigator and the context rail), which a viewport breakpoint cannot see. */
   .wx-tile-grid {
     display: grid;
-    grid-template-columns: repeat(var(--wx-tile-cols, 3), minmax(0, 1fr));
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(
+          max(
+            min(100%, 13rem),
+            calc((100% - (var(--wx-tile-cols, 3) - 1) * 0.625rem) / var(--wx-tile-cols, 3))
+          ),
+          1fr
+        )
+      );
     gap: 0.625rem;
   }
   .wx-tile {
     display: flex;
+    min-width: 0;
     align-items: flex-start;
     gap: 0.625rem;
     padding: 0.7rem 0.8rem;
@@ -2091,8 +2104,12 @@
     accent-color: var(--color-primary);
     flex-shrink: 0;
   }
+  /* min-width: 0 lets the label wrap inside the tile; with the flex default (auto) the label kept its
+     longest word and pushed the code badge out of the tile, over the next tile's checkbox. */
   .wx-tile-text {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -2325,12 +2342,16 @@
     outline-offset: 2px;
   }
   /* Option 2 (show all): sticky jump bar + section headings on one long page. */
+  /* One row, scrolling sideways when the section pills do not fit: a wrapped bar grew taller than the
+     72px the scroll helpers (use-hope-workspace-scrolling.ts) reserve for it, so a jump landed under it. */
   .wx-hope-jumpbar {
     position: sticky;
     top: 0;
     z-index: 5;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
     gap: 0.5rem;
     margin: 0 -1.5rem;
     padding: 0.625rem 1.5rem;
@@ -2339,6 +2360,7 @@
     border-bottom: 1px solid var(--color-card-border);
   }
   .wx-hope-jumpbar button {
+    flex-shrink: 0;
     display: inline-flex;
     align-items: baseline;
     gap: 0.375rem;
@@ -2515,11 +2537,6 @@
     color: var(--color-on-surface);
   }
 
-  @media (max-width: 1100px) {
-    .wx-tile-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
   @media (max-width: 820px) {
     .wx-hope-workspace {
       grid-template-columns: 1fr;

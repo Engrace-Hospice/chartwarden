@@ -15,7 +15,7 @@ import {
   STEDI_TEST_RAW_ENDPOINT,
   syntheticStediTestRuntimeAllowed,
 } from "../services/synthetic-claim-transport";
-import type { ClaimSubmitJob, M23ClaimSubmissionWorkerDeps } from "./m23-jobs";
+import type { ClaimSubmitJob, StediTestClaimWorkerDeps } from "./claim-submit-types";
 
 const A = schema.syntheticClaimTransportAuthorization;
 const { ClaimSubmissionRepository, ClaimAcknowledgmentRepository } = repositories;
@@ -23,7 +23,7 @@ type NewClaimAck = Parameters<InstanceType<typeof ClaimAcknowledgmentRepository>
 
 /** Isolated Test upload. Its grant, encrypted bytes and dispatch fence are rechecked before the one POST. */
 export async function runSyntheticStediClaimSubmit(
-  deps: M23ClaimSubmissionWorkerDeps,
+  deps: StediTestClaimWorkerDeps,
   job: ClaimSubmitJob,
   env: Readonly<Record<string, string | undefined>>,
   options: { readonly reconcileOnly?: boolean } = {},
@@ -429,7 +429,7 @@ export async function runSyntheticStediClaimSubmit(
 
 /** Explicit operator action: read Stedi's transaction inventory, never repeat the upload. */
 export function reconcileSyntheticStediClaimSubmit(
-  deps: M23ClaimSubmissionWorkerDeps,
+  deps: StediTestClaimWorkerDeps,
   job: ClaimSubmitJob,
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<void> {
@@ -437,8 +437,8 @@ export function reconcileSyntheticStediClaimSubmit(
 }
 
 async function persistLaterStedi277ca(input: {
-  readonly deps: M23ClaimSubmissionWorkerDeps;
-  readonly adapter: NonNullable<M23ClaimSubmissionWorkerDeps["syntheticStediTestTransport"]>;
+  readonly deps: StediTestClaimWorkerDeps;
+  readonly adapter: NonNullable<StediTestClaimWorkerDeps["syntheticStediTestTransport"]>;
   readonly job: ClaimSubmitJob;
   readonly auth: typeof A.$inferSelect;
   readonly billingNpi: string;

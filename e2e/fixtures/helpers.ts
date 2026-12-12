@@ -2,20 +2,70 @@
 // workflow suite. Plain functions (not custom Playwright fixtures) so each spec stays explicit
 // about which account it signs in as, matching the "deterministic users" implementation step.
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { DEMO_ORG_NAME, type DemoAccount } from "./credentials";
 
-/** Signs in as `account`, binds the shared demo org, and waits for the shell to land on Home. */
+// The shell asks a signed-in user with no passkey to set one up (passkey-onboarding-prompt.tsx) once
+// this lookup answers with an empty list. A seeded demo account has none, so the prompt opens over
+// every first screen and a modal scrim swallows the next click.
+const PASSKEY_LOOKUP_PATH = "/api/auth/passkey/list-user-passkeys";
+const PASSKEY_LOOKUP_TIMEOUT_MS = 20_000;
+// Only reached when the lookup said "no passkey" yet no prompt opens: the user already snoozed it in
+// this tab (sessionStorage outlives `signOut`, which calls the API directly), so none is left to dismiss.
+const PASSKEY_PROMPT_WAIT_MS = 5_000;
+
+/**
+ * Runs `reach`, a navigation that ends on the signed-in shell, then declines the passkey prompt it
+ * opens, as a user would ("Later"). The lookup is awaited rather than slept on: it is registered
+ * before `reach` because it fires from the page that navigation loads. Any sign-in path that does not
+ * go through `signInAs` (a spec replaying cached cookies into a fresh context) needs the same wrap.
+ */
+export async function declinePasskeyPromptAfter(
+  page: Page,
+  reach: () => Promise<void>,
+): Promise<void> {
+  const lookup = page
+    .waitForResponse((response) => response.url().includes(PASSKEY_LOOKUP_PATH), {
+      timeout: PASSKEY_LOOKUP_TIMEOUT_MS,
+    })
+    .catch(() => undefined);
+  await reach();
+  await declinePasskeyPrompt(page, lookup);
+}
+
+async function declinePasskeyPrompt(
+  page: Page,
+  lookup: Promise<Response | undefined>,
+): Promise<void> {
+  const response = await lookup;
+  const passkeys: unknown = await response?.json().catch(() => undefined);
+  if (!response?.ok() || !Array.isArray(passkeys) || passkeys.length > 0) return;
+  const prompt = page.getByRole("dialog", { name: "Set up a passkey" });
+  const opened = await prompt
+    .waitFor({ state: "visible", timeout: PASSKEY_PROMPT_WAIT_MS })
+    .then(() => true)
+    .catch(() => false);
+  if (!opened) return;
+  await prompt.getByRole("button", { name: "Later" }).click();
+  await expect(prompt).toBeHidden();
+}
+
+/**
+ * Signs in as `account`, binds the shared demo org, and waits for the shell to land on Home with the
+ * optional passkey prompt declined, so the first screen a spec drives is not behind a modal.
+ */
 export async function signInAs(page: Page, account: DemoAccount): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Username or Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL("**/login/organization");
-  await page.getByRole("button", { name: new RegExp(DEMO_ORG_NAME) }).click();
-  // organization-select does a hard `window.location.assign("/")` — wait for the real navigation.
-  await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+  await declinePasskeyPromptAfter(page, async () => {
+    await page.getByRole("button", { name: new RegExp(DEMO_ORG_NAME) }).click();
+    // organization-select does a hard `window.location.assign("/")` — wait for the real navigation.
+    await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+  });
 }
 
 /**
@@ -45,18 +95,21 @@ const normalizedPath = (path: string): string =>
  * Prove an authenticated route walk actually reached the requested screen before axe scans it.
  * SPA auth/error redirects can otherwise render a perfectly accessible fallback and create a false
  * green. Query/hash differences are deliberately ignored; the routed pathname is the contract.
+ * `redirectsTo` names a screen that resumes into one of its own (the onboarding wizard opens at the
+ * first unsettled step): the requested path or a path matching it counts as reached; anything else
+ * (a fallback screen included) still fails.
  */
 export async function expectRouteReached(
   page: Page,
   requested: string,
-  options: { readonly allowFallbackScreen?: boolean } = {},
+  options: { readonly allowFallbackScreen?: boolean; readonly redirectsTo?: RegExp } = {},
 ): Promise<void> {
   const expected = normalizedPath(new URL(requested, page.url()).pathname);
   const actual = normalizedPath(new URL(page.url()).pathname);
   if (!options.allowFallbackScreen && FAILURE_PATHS.has(actual)) {
     throw new Error(`route ${requested} redirected to fallback ${actual}`);
   }
-  if (actual !== expected) {
+  if (actual !== expected && !options.redirectsTo?.test(actual)) {
     throw new Error(`route ${requested} resolved to ${actual}; expected ${expected}`);
   }
   const fallback = page.getByRole("heading", {

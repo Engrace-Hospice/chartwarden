@@ -9,8 +9,8 @@
 //   OBJECT_STORE_ENDPOINT, OBJECT_STORE_REGION (default us-east-1)
 //   OBJECT_STORE_ADMIN_ACCESS_KEY / _SECRET_KEY   store admin: bucket versioning + the out-of-scope bucket
 //   OBJECT_STORE_APP_ACCESS_KEY / _SECRET_KEY     the app's scoped key (tenant-* / chartwarden-*), as in prod
-//   OBJECT_STORE_AUDIT_SINK_PORT                  direct HTTP sink port (RustFS)
-//   OBJECT_STORE_AUDIT_SINK_FILE                  authenticated deliveries from the isolated SeaweedFS sink sidecar
+//   OBJECT_STORE_AUDIT_SINK_PORT                  direct HTTP sink port: the suite starts the sink itself (a store that can reach the host)
+//   OBJECT_STORE_AUDIT_SINK_FILE                  authenticated deliveries from the sink sidecar on the store's private network (both up-scripts)
 //   OBJECT_STORE_AUDIT_TOKEN                      optional: the bearer the store's audit delivery must present
 //                                                 the store (or its log shipper) POSTs as JSON
 import { execFileSync } from "node:child_process";

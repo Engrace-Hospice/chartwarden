@@ -3,6 +3,7 @@
 # `VITE_TENANT_BASE_DOMAIN` is baked into the web bundle, so this environment cannot reuse the demo's
 # `chartwarden-web` image. This builds a separate `chartwarden-web-tenant` image, scanned and signed like the demo's.
 # It is MANUAL ONLY (workflow_dispatch): Actions minutes are metered and the real environment is not auto-deployed.
+# Each dispatch, on `main` only, runs the full CI on the dispatched commit before anything is built (`verify`).
 # The backend image is the same one the demo uses (`chartwarden:sha-<sha>`, built by deploy.yml); only the web differs.
 name: Release tenant web image
 
@@ -21,9 +22,19 @@ permissions:
   contents: read
 
 jobs:
+  # Same gate as deploy.yml: the whole of ci.yml has to pass on the dispatched commit before an image is built and
+  # signed, and only the head of `main` is released (`arch:release-gate` pins the same topology for deploy.yml).
+  verify:
+    name: Verify (full CI)
+    if: ${{ github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/ci.yml
+
   release:
     name: Build, scan and sign the tenant web image
+    needs: verify
+    if: ${{ github.ref == 'refs/heads/main' && needs.verify.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -39,8 +50,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
+      # CI above ran on the dispatched commit, so that is the only commit this job may build.
       - name: Resolve release SHA
-        run: echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: |
+          release_sha=$(git rev-parse HEAD)
+          test "$release_sha" = "$GITHUB_SHA" || { echo "ref must resolve to the dispatched commit (the one CI verified)" >&2; exit 1; }
+          echo "RELEASE_SHA=$release_sha" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:

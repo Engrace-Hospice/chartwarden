@@ -34,17 +34,20 @@ test.describe("Billing — Medicare (M23, reachability only — rate tables are 
   test("main path: the AR dashboard renders its KPI shell", async ({ page }) => {
     await signInAs(page, ADMIN_ACCOUNT());
     await page.goto("/billing");
-    // The 2026-09-25 redesign (#235) folded the AR dashboard into the "Billing / Claims" landing:
-    // a KPI tile row over the claim list, with the A/R aging buckets in the "Receivables" rail.
+    // KPI tile row over the claim list; the "Financial reporting" rail beside it holds the (deliberately
+    // unavailable) authoritative A/R panel and the claim pipeline.
     await expect(page.getByRole("heading", { name: "Billing / Claims", level: 1 })).toBeVisible();
     const kpis = page.getByLabel("Billing summary");
-    for (const kpi of ["Submitted", "Paid", "Denied", "A/R > 30 days"]) {
+    for (const kpi of ["Submitted", "Paid claims", "Denied", "Authoritative open A/R"]) {
       await expect(kpis.getByText(kpi, { exact: true })).toBeVisible();
     }
-    const receivables = page.getByRole("complementary", { name: "Receivables" });
-    await expect(receivables.getByRole("heading", { name: "A/R Aging" })).toBeVisible();
-    // The aging read really answered: a failed ar-dashboard call renders "A/R aging is unavailable."
-    await expect(receivables.getByText("A/R aging is unavailable.")).toHaveCount(0);
+    const rail = page.getByRole("complementary", { name: "Financial reporting" });
+    await expect(rail.getByRole("heading", { name: "Authoritative A/R" })).toBeVisible();
+    await expect(rail.getByRole("heading", { name: "Claim Pipeline" })).toBeVisible();
+    // The pipeline read really answered: once the panels stop loading, a failed claim-count call would render
+    // "Claim counts are unavailable."
+    await expect(rail.getByRole("status", { name: "Loading" })).toHaveCount(0);
+    await expect(rail.getByText("Claim counts are unavailable.")).toHaveCount(0);
   });
 
   test("accessibility: the Claim Workbench has no WCAG 2A/AA violations", async ({ page }) => {

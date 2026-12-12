@@ -16,7 +16,20 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createOTP } from "@better-auth/utils/otp";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-import { isSealed, loadTwoFactorKey, open, seal } from "./two-factor-crypto";
+import {
+  type TwoFactorKeyOptions,
+  type TwoFactorKeySet,
+  type TwoFactorSealScheme,
+  resolveTwoFactorKeySet,
+  resolveTwoFactorScheme,
+} from "./two-factor-key-set";
+import {
+  classifyTwoFactorValue,
+  isTwoFactorKeyUnavailable,
+  openTwoFactorValue,
+  resealTwoFactorValue,
+  sealTwoFactorValue,
+} from "./two-factor-ring-seal";
 
 const TOTP_DIGITS = 6;
 export const TOTP_PERIOD_SEC = 30;
@@ -31,9 +44,12 @@ const RECOVERY_CODE_GROUPS = 4;
 const RECOVERY_CODE_GROUP_LEN = 5;
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 symbols, no 0/O/1/I
 
-export interface TotpSecretOptions {
+/**
+ * `betterAuthSecret` is the vendor envelope's key. The ADR-0034 at-rest keys come from `keySet` (active + retired) or one bare
+ * `encryptionKey`, and `scheme` picks the write format; all three default to the environment (see two-factor-key-set.ts).
+ */
+export interface TotpSecretOptions extends TwoFactorKeyOptions {
   readonly betterAuthSecret?: string;
-  readonly encryptionKey?: Buffer;
 }
 
 function betterAuthSecretOf(options: TotpSecretOptions): string {
@@ -51,22 +67,37 @@ export interface NewTotpEnrolment {
   readonly manualEntryKey: string;
 }
 
-/** Generate a fresh TOTP secret for `accountLabel` (the auditor's email). */
+/**
+ * Generate a fresh TOTP secret for the auditor `userId` (`accountLabel` is their email). The stored secret is sealed for that
+ * user: in the ring envelope when the scheme is `ring`, else in the legacy format.
+ */
 export async function createTotpEnrolment(
+  userId: string,
   accountLabel: string,
   options: TotpSecretOptions = {},
 ): Promise<NewTotpEnrolment> {
   const secret = generateRandomString(TOTP_SECRET_LENGTH);
   const envelope = await symmetricEncrypt({ key: betterAuthSecretOf(options), data: secret });
-  const key = options.encryptionKey ?? loadTwoFactorKey();
+  const keySet = resolveTwoFactorKeySet(options);
+  const scheme = resolveTwoFactorScheme(options);
   const otp = createOTP(secret, { digits: TOTP_DIGITS, period: TOTP_PERIOD_SEC });
   const uri = otp.url(TOTP_ISSUER, accountLabel);
   const manualEntryKey = new URL(uri).searchParams.get("secret") ?? "";
-  return { storedSecret: seal(envelope, key), otpauthUri: uri, manualEntryKey };
+  const storedSecret = sealTwoFactorValue(envelope, { keySet, scheme, userId, field: "secret" });
+  return { storedSecret, otpauthUri: uri, manualEntryKey };
 }
 
 export type TotpStepResult =
-  | { readonly ok: true; readonly step: number }
+  | {
+      readonly ok: true;
+      readonly step: number;
+      /**
+       * Present when the scheme is `ring` and the stored secret is legacy or under another key: the same secret sealed under
+       * the active key. The caller writes it (compare-and-set on what it read) once it has accepted the step; it is only an
+       * offer, so ignoring it is always safe.
+       */
+      readonly resealedSecret?: string;
+    }
   | { readonly ok: false; readonly reason: string };
 
 /** Constant-time equality over two equal-purpose strings. */
@@ -82,6 +113,7 @@ function safeEqual(a: string, b: string): boolean {
  * an allow.
  */
 export async function matchTotpStep(
+  userId: string,
   storedSecret: string,
   code: string,
   nowMs: number,
@@ -89,12 +121,20 @@ export async function matchTotpStep(
 ): Promise<TotpStepResult> {
   if (!/^[0-9]{6}$/.test(code)) return { ok: false, reason: "totp_code_malformed" };
   let secret: string;
+  let keySet: TwoFactorKeySet;
+  let scheme: TwoFactorSealScheme;
   try {
-    const key = options.encryptionKey ?? loadTwoFactorKey();
-    const inner = isSealed(storedSecret) ? open(storedSecret, key) : storedSecret;
+    keySet = resolveTwoFactorKeySet(options);
+    scheme = resolveTwoFactorScheme(options);
+    const inner =
+      classifyTwoFactorValue(storedSecret) === "plain"
+        ? storedSecret
+        : openTwoFactorValue(storedSecret, { keySet, userId, field: "secret" }).plaintext;
     secret = await symmetricDecrypt({ key: betterAuthSecretOf(options), data: inner });
-  } catch {
-    return { ok: false, reason: "totp_secret_unreadable" };
+  } catch (error) {
+    // A row naming a key this host no longer holds is a refusal with its own reason (the recovery path), never an allow.
+    const keyGone = isTwoFactorKeyUnavailable(error);
+    return { ok: false, reason: keyGone ? "totp_key_unavailable" : "totp_secret_unreadable" };
   }
   const otp = createOTP(secret, { digits: TOTP_DIGITS, period: TOTP_PERIOD_SEC });
   const current = Math.floor(nowMs / 1000 / TOTP_PERIOD_SEC);
@@ -106,9 +146,28 @@ export async function matchTotpStep(
       matched = step;
     }
   }
-  return matched === null
-    ? { ok: false, reason: "totp_code_invalid" }
-    : { ok: true, step: matched };
+  if (matched === null) return { ok: false, reason: "totp_code_invalid" };
+  // The offer rides along only on a verified step: a wrong code never gets to move a row.
+  const resealedSecret = resealOffer(storedSecret, { keySet, scheme, userId });
+  return resealedSecret === undefined
+    ? { ok: true, step: matched }
+    : { ok: true, step: matched, resealedSecret };
+}
+
+/**
+ * The stored secret re-sealed under the active key, or undefined when there is nothing to move (or it cannot be made). It runs
+ * after the code verified and is outside the verdict's error handling: a failure here is a missing offer, never a refusal.
+ */
+function resealOffer(
+  storedSecret: string,
+  context: { keySet: TwoFactorKeySet; scheme: TwoFactorSealScheme; userId: string },
+): string | undefined {
+  try {
+    const moved = resealTwoFactorValue(storedSecret, { ...context, field: "secret" });
+    return moved.changed ? moved.stored : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The wall-clock instant a TOTP step starts (what the replay guard stores as `last_used_at`). */
