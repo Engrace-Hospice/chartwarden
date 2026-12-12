@@ -19,13 +19,15 @@
 // it builds the cipher; the EVENT ID is passed per call. A direct key, not a KMS-wrapped envelope: the key id leaves room for
 // that hardening.
 //
+// READING `v1`: `WEBHOOK_PAYLOAD_ACCEPT_V1` (default `true`) says whether a stored `v1.` value may still be opened. `false` refuses it with
+// the same opaque `SealOpenError` and reports the vendor and a count (`onV1Refused`), nothing from the row; it needs the `bound` scheme.
 // NO BACKFILL. A `v1` row stays `v1` until its payload is deleted: M23 drops the cipher of a settled receipt at 90 days and M35
 // processes a Stripe event within minutes, so the legacy reader goes away with the last such row, not with a rewrite job.
 //
 // The `v1` code below is the one hand-rolled cipher left in this file (arch:cipher-primitive baseline): it exists to read, and
 // under `legacy` to write, the old format byte for byte.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { openEnvelope, sealEnvelope } from "./seal-envelope";
+import { SealOpenError, openEnvelope, sealEnvelope } from "./seal-envelope";
 
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
@@ -56,6 +58,23 @@ export function webhookSealSchemeFromEnv(
   );
 }
 
+/** The variable that says whether a stored `v1.` payload may still be READ (both callers read it). Default `true`. */
+export const WEBHOOK_PAYLOAD_ACCEPT_V1_ENV = "WEBHOOK_PAYLOAD_ACCEPT_V1";
+
+/** `WEBHOOK_PAYLOAD_ACCEPT_V1`: `true` (the default) or `false`. Any other value refuses (and never echoes the value). */
+export function webhookAcceptV1FromEnv(env: Readonly<Record<string, string | undefined>>): boolean {
+  const raw = env[WEBHOOK_PAYLOAD_ACCEPT_V1_ENV]?.trim().toLowerCase();
+  if (!raw || raw === "true") return true;
+  if (raw === "false") return false;
+  throw new WebhookPayloadKeyError(`${WEBHOOK_PAYLOAD_ACCEPT_V1_ENV} must be 'true' or 'false'`);
+}
+
+/** What one refused `v1.` read reports: the vendor and how many this cipher has refused so far. Nothing from the row. */
+export interface WebhookV1Refusal {
+  readonly vendor: string;
+  readonly count: number;
+}
+
 /** Parse a base64 32-byte key, or throw (a wrong-length key must never silently weaken the cipher). */
 export function parseWebhookPayloadKey(base64Key: string, envName: string): Buffer {
   const key = Buffer.from(base64Key, "base64");
@@ -72,6 +91,27 @@ export interface WebhookPayloadCipherOptions {
   readonly vendor: string;
   /** The format NEW writes use. Default `legacy`. */
   readonly scheme?: WebhookSealScheme;
+  /**
+   * Whether a stored `v1.` payload may be read. Default `true`. `false` refuses every `v1.` read with the opaque `SealOpenError`
+   * and needs the `bound` scheme (a cipher that writes `v1.` must be able to read it back).
+   */
+  readonly acceptV1?: boolean;
+  /** Called on each refused `v1.` read. A throwing callback never changes the refusal. */
+  readonly onV1Refused?: (refusal: WebhookV1Refusal) => void;
+}
+
+/** The options both vendors build their cipher from: the seal scheme and the accept-`v1` switch, read from one environment. */
+export function webhookCipherOptionsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  vendor: string,
+  onV1Refused?: (refusal: WebhookV1Refusal) => void,
+): WebhookPayloadCipherOptions {
+  return {
+    vendor,
+    scheme: webhookSealSchemeFromEnv(env),
+    acceptV1: webhookAcceptV1FromEnv(env),
+    ...(onV1Refused ? { onV1Refused } : {}),
+  };
 }
 
 export interface WebhookPayloadCipher {
@@ -118,6 +158,13 @@ export function createWebhookPayloadCipher(
   if (!options.vendor) throw new WebhookPayloadKeyError("a webhook payload cipher needs a vendor");
   const scheme = options.scheme ?? "legacy";
   const vendor = options.vendor;
+  const acceptV1 = options.acceptV1 ?? true;
+  if (!acceptV1 && scheme === "legacy") {
+    throw new WebhookPayloadKeyError(
+      `${WEBHOOK_PAYLOAD_ACCEPT_V1_ENV}=false needs ${WEBHOOK_PAYLOAD_SEAL_SCHEME_ENV}=bound: the legacy scheme writes v1 payloads`,
+    );
+  }
+  let refused = 0;
   const contextFor = (eventId: string) => ({
     purpose: SEAL_PURPOSE,
     fields: { keyId, eventId, vendor },
@@ -137,7 +184,18 @@ export function createWebhookPayloadCipher(
       return { ciphertext: `${BOUND_FORMAT}.${envelope.toString("base64url")}`, dekRef: keyId };
     },
     decrypt(stored, eventId) {
-      if (!stored.startsWith(`${BOUND_FORMAT}.`)) return legacyOpen(key, stored);
+      if (!stored.startsWith(`${BOUND_FORMAT}.`)) {
+        if (!acceptV1 && stored.startsWith(`${LEGACY_FORMAT}.`)) {
+          refused += 1;
+          try {
+            options.onV1Refused?.({ vendor, count: refused });
+          } catch {
+            // the report is a log line: a failing sink must not turn the refusal into a different error
+          }
+          throw new SealOpenError();
+        }
+        return legacyOpen(key, stored);
+      }
       const opened = openEnvelope(
         key,
         Buffer.from(stored.slice(BOUND_FORMAT.length + 1), "base64url"),

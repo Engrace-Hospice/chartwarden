@@ -6,15 +6,18 @@
 // - a SEPARATE secret from the Stripe credentials and the pseudonym KEK.
 import {
   type WebhookPayloadCipher,
+  type WebhookPayloadCipherOptions,
   WebhookPayloadKeyError,
   type WebhookSealScheme,
+  type WebhookV1Refusal,
   createWebhookPayloadCipher as createSharedCipher,
   parseWebhookPayloadKey as parseSharedKey,
+  webhookCipherOptionsFromEnv,
   webhookSealSchemeFromEnv,
 } from "@chartwarden/shared";
 
-export type { WebhookPayloadCipher };
-export { WebhookPayloadKeyError, webhookSealSchemeFromEnv };
+export type { WebhookPayloadCipher, WebhookV1Refusal };
+export { WebhookPayloadKeyError, webhookCipherOptionsFromEnv, webhookSealSchemeFromEnv };
 
 /** The vendor bound into every `bound` envelope this module writes. */
 export const M35_WEBHOOK_VENDOR = "stripe";
@@ -24,10 +27,12 @@ export function parseWebhookPayloadKey(base64Key: string): Buffer {
   return parseSharedKey(base64Key, "M35_WEBHOOK_PAYLOAD_KEY");
 }
 
+/** `reads` is `WEBHOOK_PAYLOAD_ACCEPT_V1` and its refusal report (see the shared cipher); the default reads `v1.` payloads. */
 export function createWebhookPayloadCipher(
   key: Buffer,
   keyId = "m35-webhook-v1",
   scheme: WebhookSealScheme = "legacy",
+  reads: Pick<WebhookPayloadCipherOptions, "acceptV1" | "onV1Refused"> = {},
 ): WebhookPayloadCipher {
-  return createSharedCipher(key, keyId, { vendor: M35_WEBHOOK_VENDOR, scheme });
+  return createSharedCipher(key, keyId, { vendor: M35_WEBHOOK_VENDOR, scheme, ...reads });
 }

@@ -87,9 +87,12 @@ still what `WEBHOOK_PAYLOAD_SEAL_SCHEME=legacy` (the default) writes, because a 
 flipped to `bound` only after every process that reads these rows runs the release. Reads dispatch on the prefix and never try one
 format and fall back to the other. Rows already stored are not rewritten and there is no backfill, because the binding protects what
 is written from now on. A settled Claim.MD receipt loses its cipher at 90 days, so its `v1` rows age out. A Stripe event is processed
-within minutes but its stored payload has no retention today, so `v1` Stripe rows (and the `v1` reader) stay until a retention rule
-exists; Stripe rows keep no stored digest of the plaintext. A retention rule, or a switch that refuses `v1`, is a follow-up, not part
-of this change. The vendor is fixed when a cipher is built (`claimmd`, `stripe`); the event id is passed per call (Stripe: the
+within minutes; Stripe rows keep no stored digest of the plaintext. Two settings, both off by default, close the `v1` tail:
+`STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS` (unset keeps every stored Stripe payload; a whole number of days from 1 to 3650 clears the
+sealed payload of an event that finished processing that long ago, leaving the row and its write-audit rows) and
+`WEBHOOK_PAYLOAD_ACCEPT_V1` (`true` by default; `false` refuses to open a `v1.` value, for both vendors, with the one opaque open error
+and a log line naming only the vendor and a count; it needs `WEBHOOK_PAYLOAD_SEAL_SCHEME=bound`). Both are validated at boot, both are on
+the compose allow-list, and each is undone by putting the value back (a cleared payload is not restored). The vendor is fixed when a cipher is built (`claimmd`, `stripe`); the event id is passed per call (Stripe: the
 event id; Claim.MD: the row's usage, account number and event id as one JSON-encoded key). The cipher keeps its legacy code, so the file
 stays in the cipher-primitive baseline until the `v1` reader is removed. Operations: OPS_RUNBOOK §8.3.3, "Stored webhook payloads".
 The DoseSpot webhook body cipher (`12-dosespot/webhooks/body-crypto.ts`) is a separate, per-tenant-DEK cipher that already binds the

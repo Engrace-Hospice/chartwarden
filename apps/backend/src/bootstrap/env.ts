@@ -29,6 +29,7 @@ import {
   twoFactorRetiredKeysProblem,
   twoFactorSealSchemeProblem,
 } from "./two-factor-env";
+import { stripePayloadRetentionProblem } from "./webhook-retention-env";
 
 /** Environment surface this validator reads — `process.env` in production, an injected map in tests. */
 export type EnvLike = Record<string, string | undefined>;
@@ -407,6 +408,26 @@ const REQUIREMENTS: readonly Requirement[] = [
       const scheme = v.trim().toLowerCase();
       return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
     },
+  },
+  {
+    // Optional: `true` (the default) or `false`. `false` refuses to open a stored `v1.` webhook payload (both vendors), so the formats
+    // it writes must all be `v2.`: it needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound.
+    key: "WEBHOOK_PAYLOAD_ACCEPT_V1",
+    when: (env) => Boolean(env.WEBHOOK_PAYLOAD_ACCEPT_V1?.trim()),
+    rule: (v, env) => {
+      const accept = v.trim().toLowerCase();
+      if (accept === "true") return null;
+      if (accept !== "false") return "must be 'true' or 'false'";
+      return env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim().toLowerCase() === "bound"
+        ? null
+        : "'false' needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound";
+    },
+  },
+  {
+    // Optional: whole days after which a processed Stripe webhook event's sealed payload is cleared. Unset keeps every payload.
+    key: "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS",
+    when: (env) => Boolean(env.STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS?.trim()),
+    rule: (v) => stripePayloadRetentionProblem(v),
   },
   {
     // TASK-008/SEC-001 — the §7.4 witness-attestation HMAC secret (M13 emar-route-service-db.ts). Raw

@@ -5673,7 +5673,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m35OutboxPublisher = bindCallerModule(txOutboxPublisher, "m35");
   // GAP-058 — Stripe bindings (all optional, each fail-closed when its env is absent) and the ONE audited
   // platform runner every M35 platform-table touch shares (admin routes, webhook ingest, workers).
-  const m35Stripe = loadM35StripeConfig(process.env);
+  // WEBHOOK_PAYLOAD_ACCEPT_V1=false: a refused `v1.` read is logged by vendor and running count only, never the row. The logger exists
+  // once buildServer has run, so the sink is bound there; a refusal happens in a worker, long after that.
+  let logWebhookV1Refusal: ((refusal: { vendor: string; count: number }) => void) | undefined;
+  const onWebhookV1Refused = (refusal: { vendor: string; count: number }) =>
+    logWebhookV1Refusal?.(refusal);
+  const m35Stripe = loadM35StripeConfig(process.env, onWebhookV1Refused);
   // Slice 5: a tenant that bills outside ChartWarden pays no billing percentage. The M34 wizard's post-commit clearinghouse sync and the
   // hourly statement sweep both set the billing mode to `none` through the pricing contract service, which is built later (when the pricing
   // routes mount; M34 has no edge to M35). A lost binding must be loud, never a silent no-op: `get()` throws and boot asserts it.
@@ -5708,7 +5713,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           fn,
         )
     : undefined;
-  const m23ClaimMdWebhook = claimMdWebhookConfigFromEnv(process.env, m23ClaimMdRunner);
+  const m23ClaimMdWebhook = claimMdWebhookConfigFromEnv(
+    process.env,
+    m23ClaimMdRunner,
+    onWebhookV1Refused,
+  );
   const m37OutboxPublisher = bindCallerModule(txOutboxPublisher, "m37");
   const m39OutboxPublisher = bindCallerModule(txOutboxPublisher, "m39");
   // GAP-101 — M36's first publisher: the out-of-band dispatcher + vendor-webhook reconcile emit
@@ -10185,6 +10194,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         destructionDb: destructionDbHandle?.db,
       }),
   });
+  logWebhookV1Refusal = ({ vendor, count }) =>
+    app.log.warn({ vendor, count }, "webhook.v1_payload_refused");
   // CW-AC-45 - a boot that runs with the second-factor matrix relaxed says so loudly and leaves one critical audit row;
   // production refuses to serve a relaxation it could not record (the reason itself is required by collectEnvProblems).
   // Only the roles that serve sessions say it: a worker has no session to relax, so it neither warns nor writes a row.
@@ -11390,6 +11401,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             }),
         },
         ...(m35Stripe.cipher ? { cipher: m35Stripe.cipher } : {}),
+        ...(m35Stripe.payloadRetentionDays !== undefined
+          ? { payloadRetentionDays: m35Stripe.payloadRetentionDays }
+          : {}),
         ...(m35Stripe.client
           ? {
               refunds: {

@@ -412,6 +412,71 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe("the accept-v1 setting for stored webhook payloads", () => {
+    it("accepts true, and false only with the bound scheme, and an unset value", () => {
+      for (const env of [
+        { WEBHOOK_PAYLOAD_ACCEPT_V1: undefined },
+        { WEBHOOK_PAYLOAD_ACCEPT_V1: "" },
+        { WEBHOOK_PAYLOAD_ACCEPT_V1: " TRUE " },
+        { WEBHOOK_PAYLOAD_ACCEPT_V1: "true", WEBHOOK_PAYLOAD_SEAL_SCHEME: "legacy" },
+        { WEBHOOK_PAYLOAD_ACCEPT_V1: "false", WEBHOOK_PAYLOAD_SEAL_SCHEME: "bound" },
+        { WEBHOOK_PAYLOAD_ACCEPT_V1: " False ", WEBHOOK_PAYLOAD_SEAL_SCHEME: " Bound " },
+      ]) {
+        expect(collectEnvProblems({ ...GOOD, ...env })).toEqual([]);
+      }
+    });
+
+    it("flags a value that is neither true nor false, without repeating it", () => {
+      expect(collectEnvProblems({ ...GOOD, WEBHOOK_PAYLOAD_ACCEPT_V1: "flase" })).toEqual([
+        { key: "WEBHOOK_PAYLOAD_ACCEPT_V1", problem: "must be 'true' or 'false'" },
+      ]);
+    });
+
+    it("flags false while the seal scheme is not bound", () => {
+      for (const scheme of [undefined, "legacy"]) {
+        expect(
+          collectEnvProblems({
+            ...GOOD,
+            WEBHOOK_PAYLOAD_ACCEPT_V1: "false",
+            WEBHOOK_PAYLOAD_SEAL_SCHEME: scheme,
+          }),
+        ).toEqual([
+          {
+            key: "WEBHOOK_PAYLOAD_ACCEPT_V1",
+            problem: "'false' needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound",
+          },
+        ]);
+      }
+    });
+  });
+
+  describe("the Stripe webhook payload retention setting", () => {
+    it("accepts an unset value and a whole number of days", () => {
+      for (const days of [undefined, "", "1", " 90 ", "3650"]) {
+        expect(
+          collectEnvProblems({ ...GOOD, STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS: days }),
+        ).toEqual([]);
+      }
+    });
+
+    it("flags anything else, without repeating it", () => {
+      for (const days of ["0", "-1", "1.5", "ninety", "3651"]) {
+        const problems = collectEnvProblems({
+          ...GOOD,
+          STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS: days,
+        });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]?.key).toBe("STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS");
+        expect(problems[0]?.problem).toContain("whole number of days");
+      }
+      const echoed = collectEnvProblems({
+        ...GOOD,
+        STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS: "ninety",
+      });
+      expect(echoed[0]?.problem).not.toContain("ninety");
+    });
+  });
+
   it("flags an M24 credential KEK that does not decode to 32 bytes", () => {
     // A short KEK would still derive a DEK, so the failure has to be caught here rather than at the
     // first trading-partner write — a weak key silently protecting billing secrets is the bad outcome.
