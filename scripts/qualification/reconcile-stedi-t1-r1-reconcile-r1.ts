@@ -300,6 +300,8 @@ async function main(): Promise<void> {
       throw new Error("pre-request resume evidence permissions changed");
     const resumeCandidate = jsonObject(await readFile(NEW_JOURNAL, "utf8"));
     const lockCandidate = jsonObject(await readFile(NEW_LOCK, "utf8"));
+    const lockStartedAt = Date.parse(String(lockCandidate.startedAt ?? ""));
+    const journalStartedAt = Date.parse(String(resumeCandidate.startedAt ?? ""));
     const logText = await readFile(APPEND_ONLY_LOG, "utf8");
     const logRows = logText
       .split("\n")
@@ -313,9 +315,11 @@ async function main(): Promise<void> {
       resumeCandidate.claimControlNumber !== PCN ||
       resumeCandidate.previousJournalSha256 !== digest(priorLedgerBytes) ||
       resumeCandidate.state !== "IN_PROGRESS" ||
-      typeof resumeCandidate.startedAt !== "string" ||
+      !Number.isFinite(journalStartedAt) ||
       lockCandidate.campaign !== "BIL-CH2-T1-R1-RECONCILE-R1" ||
-      lockCandidate.startedAt !== resumeCandidate.startedAt ||
+      !Number.isFinite(lockStartedAt) ||
+      lockStartedAt > journalStartedAt ||
+      journalStartedAt - lockStartedAt > 5_000 ||
       !Array.isArray(resumeCandidate.requests) ||
       resumeCandidate.requests.length !== 0 ||
       !Array.isArray(resumeCandidate.safeRefusals) ||
