@@ -1,5 +1,5 @@
 // apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts — the per-tenant DEK envelope for
-// `dosespot_webhook_event.raw_body_cipher` (M12 §7.4.5 / §7.6; F-230, #248). The tenant DEK is resolved through M34's
+// `dosespot_webhook_event.raw_body_cipher` (M12 §7.4.5 / §7.6). The tenant DEK is resolved through M34's
 // `TenantKeyProvider` (the same provider M39 consent notes / M31 portal ciphers use); the DEK VERSION is stored in
 // `raw_body_dek` (the column is "wrapped DEK ref"; the DEK itself is never persisted here). The body is PHI-bearing vendor
 // traffic and is never logged in the clear (§7.4.7).
@@ -17,8 +17,12 @@
 // that predates `v2` cannot read a `v2.` value, so `bound` is switched on only after every process that reads these rows runs this
 // release, and setting it back does not rewrite what `bound` wrote. READS understand both. No backfill: a `v1.` row stays `v1.`.
 //
+// A `v1.` value keeps its old context (the organisation only): it opens for whatever row id is passed, so the row binding applies to
+// `v2.` values, and a `v1.` row stays `v1.` until its receipt is deleted.
+//
 // ONE REFUSAL SHAPE. Anything that does not open (an unknown prefix, a malformed or altered value, another row, organisation or
-// version, a DEK the ring cannot supply) throws the shared `SealOpenError`: one constant message, no cause.
+// version, a DEK the ring cannot supply, including a ring failure) throws the shared `SealOpenError`: one constant message, no cause.
+// A caller that must tell a ring outage from a refused value checks the ring itself.
 //
 // The `v1` code below is the hand-rolled cipher left in this file (arch:cipher-primitive baseline): it exists to read, and under
 // `legacy` to write, the old format byte for byte.

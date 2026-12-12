@@ -1585,7 +1585,9 @@ DoseSpot webhook is stored in `dosespot_webhook_event.raw_body_cipher`, sealed u
 `raw_body_dek`). Two formats, told apart by prefix: `v1.<nonce>.<tag>.<ciphertext>` (the organisation in its context) and
 `v2.<envelope>` (the shared seal envelope under a per-column subkey of the tenant DEK, with the organisation id, the receipt row id, the
 column and the DEK version in its context, so a value copied onto another row or organisation, or relabelled under another DEK version,
-does not open). A value that does not open is refused with one constant error.
+does not open). A `v1.` value keeps its organisation-only context, so the row binding applies to `v2.` values. A value that does not open is
+refused with one constant error, a failure of the key ring included. No code path reads a stored body back today (the table keeps the
+receipt); the format rules below protect whatever reads it next.
 
 | Variable | Holds |
 |---|---|
