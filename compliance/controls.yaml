@@ -1514,7 +1514,16 @@ controls:
       - script: test:m23:notr-draft:live
       - script: test:m23:transfer-notice:live
       - ci: "M23 tenant clearinghouse"
+      - ci: "M23 NOE draft"
+      - ci: "M23 NOTR draft"
       - ci: "M23 transfer notice"
+      - file: apps/backend/src/index.ts
+      - file: apps/backend/src/modules/23-billing-medicare/services/application-notice-services.ts
+      - file: apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/register.ts
+      - file: apps/backend/__tests__/_m23-outside-notice-route-app.ts
+      - file: apps/backend/__tests__/m23-outside-notice-composition.test.ts
+      - file: apps/backend/__tests__/m23-noe-draft.live.test.ts
+      - file: apps/backend/__tests__/m23-notr-draft.live.test.ts
       - file: apps/backend/__tests__/m23-transfer-notice.live.test.ts
       - file: apps/backend/__tests__/m23-transfer-notice-outside.test.ts
       - file: apps/backend/__tests__/m23-notice-external-filing.test.ts
@@ -1525,17 +1534,28 @@ controls:
       - file: apps/backend/src/modules/34-saas-tenant-platform/routes/platform/onboarding-data-routes.ts
     gap:
       reason: >-
-        The refusal of a transfer notice for an outside tenant is proven live at the service: m23-transfer-notice.live, over real
-        Postgres as the NOBYPASSRLS app role, reads the choice from the real tenant_clearinghouse_config row through
-        createTenantClearinghouseReader with the same billsOutside expression index.ts binds (the non-live
-        m23-transfer-notice-outside.test.ts uses a stub port). An outside tenant's submit-ready notice is refused 409
-        CLAIMS_FILE_WITH_YOUR_BILLER with no submission row, no outbox event, no queued job and its state and version unchanged;
-        another tenant with no choice recorded is not held back; deleting the row lets the same notice queue (nothing is cached
-        or latched); a choice that cannot be read is a typed 503 that touches nothing. What stays unproven is the route and the
-        composition root: the suite rebuilds the expression instead of booting the API, so a root wiring change (a service
-        built without the port) would not fail it, and it builds the reader with no platform-env fallback (production adds one,
-        which cannot name outside).
-        A recorded filing is the tenant's own claim about the filed date; nothing reads back from CMS that the notice was accepted, and recording it takes the notice out of the window watch's scan, so a false or mistaken record is caught only by the late-record alert or a platform operator's withdrawal (tenant_notice_filing.withdraw_platform is a separate permission key held by the one platform_ops role). A recorded NOTR also clears the prior-election gate on the tenant's word alone.
+        The M23 composition root and route-level qualification use the same application service factories for NOE/NOTR and
+        transfer-notice writes. Those factories bind createM23BillsOutsidePort, which resolves the live TenantClearinghouseReader
+        seam for every call. The m23-outside-notice-composition test asserts the mountM23Routes composition root passes that port
+        through both service factories. The m23-transfer-notice.live suite boots wireModuleSeams and the registered transfer-submit
+        HTTP route against real Postgres as NOBYPASSRLS chartwarden_app. With an explicit `outside`
+        tenant choice and a platform Claim.MD fallback configured for that same org, POST /api/v1/billing/transfer-notices/:id/submit
+        returns 409 CLAIMS_FILE_WITH_YOUR_BILLER and leaves submission rows, outbox events, queued jobs, state and version unchanged;
+        a second tenant without that choice can still queue. The suite also retains service-level coverage for a choice-read failure
+        (typed 503, no mutation), choice-row removal, and cross-tenant isolation. The live NOE/NOTR suites now also boot the
+        production seam composition and exercise the registered notice HTTP routes: outside-billed submit parks without a
+        submission, outbox event or queue job; recording the tenant's external filing date succeeds; and a later ChartWarden
+        submit is refused with NOTICE_FILED_EXTERNALLY. Existing worker preflight regressions prove a queued NOE/NOTR recorded as
+        externally filed never reaches generation or transport. These application results describe the tenant-reported filing
+        state only, not CMS acceptance.
+        A tenant-recorded filing remains a report of its own filing date: no supported CMS or clearinghouse evidence path currently
+        verifies acceptance for a notice filed by an outside biller. Recording it removes it from the window watch, so a false or
+        mistaken report is caught only by the late-record alert or a platform operator's withdrawal; the platform_ops withdrawal
+        path preserves watchdog breach evidence and audits the actor, tenant, reason and withdrawn date. A recorded NOTR also clears
+        the prior-election gate on the tenant's report alone. Keep the control partial until an authoritative outside-filing
+        acceptance source or an explicit operational decision closes this evidence gap. Issue #1146's original title and body
+        refer to clearinghouse webhook authenticity, but its latest status and this control concern outside-biller notice filing;
+        webhook authenticity remains CW-TX-02 under #1147 and is not changed by this work.
       owner: engineering
       review_by: 2027-01-31
 
