@@ -103,6 +103,19 @@ describe("docs", () => {
     }
   });
 
+  it("the two read-side settings are named by the runbook, the ADR, both env examples and the compose allow-list", () => {
+    const compose = read("deploy/production/compose.yml");
+    for (const name of ["WEBHOOK_PAYLOAD_ACCEPT_V1", "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS"]) {
+      expect(RUNBOOK).toContain(name);
+      expect(read("docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md")).toContain(
+        name,
+      );
+      expect(read(".env.example")).toContain(name);
+      expect(read("deploy/production/.env.production.example")).toContain(`# ${name}=`);
+      expect(compose).toMatch(new RegExp(`^ {2}${name}:$`, "m"));
+    }
+  });
+
   it("the ADR amendment, the env examples and the production template name the flag", () => {
     expect(read("docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md")).toContain(
       WEBHOOK_PAYLOAD_SEAL_SCHEME_ENV,

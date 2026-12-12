@@ -4,9 +4,10 @@
 // missing (names only, never a value). A payload key of the wrong length throws: it must never silently weaken the cipher.
 import {
   type WebhookPayloadCipher,
+  type WebhookV1Refusal,
   createWebhookPayloadCipher,
   parseWebhookPayloadKey,
-  webhookSealSchemeFromEnv,
+  webhookCipherOptionsFromEnv,
 } from "@chartwarden/shared";
 import type { ClaimMdPlatformRunner, ClaimMdUsage } from "./receipt-store";
 
@@ -41,6 +42,7 @@ type Env = Record<string, string | undefined>;
 export function claimMdWebhookConfigFromEnv(
   env: Env,
   runner: ClaimMdPlatformRunner | undefined,
+  onV1Refused?: (refusal: WebhookV1Refusal) => void,
 ): ClaimMdWebhookConfig {
   const rawUsage = env.CLAIMMD_ACCOUNT_USAGE?.trim();
   const usage: ClaimMdUsage | null =
@@ -58,7 +60,7 @@ export function claimMdWebhookConfigFromEnv(
   const cipher = createWebhookPayloadCipher(
     parseWebhookPayloadKey(payloadKey, CLAIMMD_WEBHOOK_PAYLOAD_KEY_ENV),
     CLAIMMD_WEBHOOK_KEY_ID,
-    { vendor: CLAIMMD_WEBHOOK_VENDOR, scheme: webhookSealSchemeFromEnv(env) },
+    webhookCipherOptionsFromEnv(env, CLAIMMD_WEBHOOK_VENDOR, onV1Refused),
   );
   return { usage, bound: { usage, accountKey, cipher, runner }, missing: [] };
 }
