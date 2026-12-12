@@ -1580,6 +1580,33 @@ Scope of the context: it does not rotate the keys, it carries no row version (a 
 `WEBHOOK_PAYLOAD_ACCEPT_V1=false` refuses the `v1` format as a whole, with no per-row exception. Claim.MD also keeps a digest of the stored payload (`payload_sha256`) that is
 checked on read; Stripe rows keep none.
 
+**Stored DoseSpot webhook bodies — row-bound format behind `DOSESPOT_WEBHOOK_SEAL_SCHEME` (ADR-0117).** Each signature-verified
+DoseSpot webhook is stored in `dosespot_webhook_event.raw_body_cipher`, sealed under the tenant's own key-ring DEK (the DEK version is in
+`raw_body_dek`). Two formats, told apart by prefix: `v1.<nonce>.<tag>.<ciphertext>` (the organisation in its context) and
+`v2.<envelope>` (the shared seal envelope under a per-column subkey of the tenant DEK, with the organisation id, the receipt row id, the
+column and the DEK version in its context, so a value copied onto another row or organisation, or relabelled under another DEK version,
+does not open). A `v1.` value keeps its organisation-only context, so the row binding applies to `v2.` values. A value that does not open is
+refused with one constant error, a failure of the key ring included. No code path reads a stored body back today (the table keeps the
+receipt); the format rules below protect whatever reads it next.
+
+| Variable | Holds |
+|---|---|
+| `DOSESPOT_WEBHOOK_SEAL_SCHEME` | `legacy` (the default: new bodies in `v1.`) or `bound` (new bodies in `v2.`). It changes what the API process writes; reads open both formats whatever it says. A typo stops the boot. It is on the compose environment allow-list (`x-app-env`) |
+
+1. *Deploy first, flag unset.* This release writes `v1.` and opens both. Every API and worker host must run it before the flag is set: a
+   release that predates `v2.` cannot open a `v2.` value.
+2. *The flag.* Add `DOSESPOT_WEBHOOK_SEAL_SCHEME=bound` to `.env.production` and recreate the API and the workers (a restart does not re-read
+   the file): `docker compose --env-file .env.production -f compose.yml up -d --no-deps --pull never --wait api worker`. Check the formats
+   (counts only, never a value, as the database owner role because the table is under row-level security):
+   `SELECT left(raw_body_cipher, 3) AS format, count(*) FROM dosespot_webhook_event GROUP BY 1`. A new receipt appears as `v2.`; rows already
+   stored stay `v1.`, nothing is rewritten, and there is no backfill.
+3. *Where it can be seen.* A webhook is stored only for a tenant that has a secret in `DOSESPOT_WEBHOOK_SECRETS`, and DoseSpot is in use only
+   for a tenant whose registration is active. Where there is none, the counts stay empty and the setting changes nothing observable; the
+   unit and live suites are the evidence.
+4. *Rollback.* Set `DOSESPOT_WEBHOOK_SEAL_SCHEME=legacy` (or remove the line) and recreate the API and the workers; new bodies are `v1.` again.
+   `v2.` rows already written stay `v2.`: this release opens them and an older release does not, so after a `v2.` row exists roll the flag
+   back, not the release below the one that introduced it.
+
 **`M24_CREDENTIAL_ENCRYPTION_KEY`, `MESSAGING_ENCRYPTION_KEY` — not
 rotatable today.** Both HKDF-*derive* their per-scope DEK from the master key, so the master key
 is not a wrapper that can be swapped: changing it changes every derived DEK, and every existing

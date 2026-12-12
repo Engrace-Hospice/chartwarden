@@ -355,6 +355,12 @@ controls:
       - ci: "M24 Credential key ring"
       - script: m24:credential-backfill
       - file: apps/backend/src/modules/24-billing-medicaid/credential-ring-seal.ts
+      # Stored DoseSpot webhook bodies: DOSESPOT_WEBHOOK_SEAL_SCHEME=bound writes a v2. value under a per-column subkey of the tenant
+      # key-ring DEK with a context of organisation, receipt row, column and DEK version; v1. values keep opening and are not rewritten.
+      - file: apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts
+      - file: apps/backend/__tests__/m12-dosespot-webhook-body-seal.test.ts
+      - file: apps/backend/__tests__/m12-dosespot-webhook-ingest-row-id.test.ts
+      - script: test:m12:vendor-boundary:live
       - file: docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md
       - file: docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md
     gap:
@@ -363,7 +369,9 @@ controls:
         The shared seal format for two-factor secrets (TWO_FACTOR_SEAL_SCHEME) and Medicaid credentials (M24_CREDENTIAL_SEAL_SCHEME) is
         selected by settings that default to `legacy` and are enabled by nothing in the repo (the production environment file is not observed here); stored values stay in the legacy format until
         they are re-sealed (on the next verification for two-factor values; on a credential save or the backfill for Medicaid credentials),
-        and a build older than this release cannot read a re-sealed value. The other modules' ciphers are listed in
+        and a build older than this release cannot read a re-sealed value. Stored DoseSpot webhook bodies follow the same rule
+        (DOSESPOT_WEBHOOK_SEAL_SCHEME, default `legacy`, enabled by nothing in the repo; existing v1. rows are not rewritten, and a build
+        older than this release cannot read a v2. value). The other modules' ciphers are listed in
         scripts/cipher-primitive-baseline.ts and move to the shared primitive in later changes.
       owner: platform
       review_by: 2027-01-31

@@ -100,6 +100,8 @@ const evidenceInput = {
   attemptKey: "attempt-synthetic",
 };
 
+const WEBHOOK_ROW = "33333333-3333-4333-8333-333333333333";
+
 /** Bytes before the AI payload's tag: format, version length, the version label, the 12-byte nonce. */
 const aiHeaderBytes = (envelope: Buffer): number => 2 + (envelope[1] as number) + 12;
 
@@ -111,10 +113,10 @@ const SITES: Record<string, Site> = {
   "12-dosespot webhook body": {
     tagIndex: 2,
     seal: async () => {
-      const { cipher } = await createWebhookBodyCipher(keys).encrypt(ORG, PLAINTEXT);
+      const { cipher } = await createWebhookBodyCipher(keys).encrypt(ORG, WEBHOOK_ROW, PLAINTEXT);
       return cipher;
     },
-    open: (e) => createWebhookBodyCipher(keys).decrypt(ORG, e, "k1"),
+    open: (e) => createWebhookBodyCipher(keys).decrypt(ORG, WEBHOOK_ROW, e, "k1"),
   },
   "16-bereavement": {
     seal: () => bereavement.encrypt(ORG, "bereaved_contact.email", PLAINTEXT),
