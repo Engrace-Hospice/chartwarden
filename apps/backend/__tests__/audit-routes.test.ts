@@ -366,6 +366,80 @@ describe("M4-T06 audit query route inventory", () => {
       }
       await app.close();
     });
+
+    it("blanks the credential columns of a raw account, session and two_factor image, in the list and by id, and keeps the metadata", async () => {
+      // The generic write-audit trigger records rows as to_jsonb(row) (snake_case keys); the read path applies the field list
+      // to every image it returns, whichever migration wrote it (1597, 1610).
+      const userId = "33333333-3333-4333-8333-333333333333";
+      const images: Record<string, { kind: string; image: Record<string, unknown> }> = {
+        [EVT(1)]: {
+          kind: "account",
+          image: {
+            id: "acc-1",
+            user_id: userId,
+            provider_id: "credential",
+            password_hash: "synthetic-password-hash-canary",
+            access_token_encrypted: "synthetic-access-token-canary",
+            refresh_token_encrypted: "synthetic-refresh-token-canary",
+            id_token: "synthetic-id-token-canary",
+          },
+        },
+        [EVT(2)]: {
+          kind: "session",
+          image: {
+            id: "ses-1",
+            user_id: userId,
+            expires_at: "2026-06-02",
+            token: "synthetic-session-token-canary",
+          },
+        },
+        [EVT(3)]: {
+          kind: "two_factor",
+          image: {
+            id: "tf-1",
+            user_id: userId,
+            verified: true,
+            secret_encrypted: "synthetic-totp-secret-canary",
+            backup_codes_encrypted: [{ hash: "synthetic-recovery-code-canary" }],
+          },
+        },
+      };
+      const raw: AuditEventRecord[] = Object.entries(images).map(([id, { kind, image }]) => ({
+        ...seedRecords()[0]!,
+        id,
+        eventType: `${kind}.update`,
+        resourceKind: kind,
+        resourceId: id,
+        before: image,
+        after: { ...image },
+      }));
+      const { app } = makeServer(raw);
+
+      const list = await app.inject({
+        method: "GET",
+        url: "/api/v1/audit/events",
+        headers: COMPLIANCE,
+      });
+      expect(list.statusCode).toBe(200);
+      expect(list.body).not.toContain("canary");
+      for (const [id, { image }] of Object.entries(images)) {
+        const detail = await app.inject({
+          method: "GET",
+          url: `/api/v1/audit/events/${id}`,
+          headers: COMPLIANCE,
+        });
+        const blanked = Object.fromEntries(
+          Object.keys(image)
+            .filter((k) => JSON.stringify(image[k]).includes("canary"))
+            .map((k) => [k, "[REDACTED]"]),
+        );
+        expect(detail.statusCode).toBe(200);
+        expect(detail.body).not.toContain("canary");
+        expect(detail.json().before).toEqual({ ...image, ...blanked });
+        expect(detail.json().after).toEqual({ ...image, ...blanked });
+      }
+      await app.close();
+    });
   });
 
   describe("§2.6 audit-of-audit", () => {

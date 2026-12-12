@@ -2,14 +2,14 @@
 /**
  * ChartWarden - transmission-security policy gate (CW-TX-01), `bun run arch:tls-policy`.
  * ---------------------------------------------------------------------------
- * SECURITY_HARDENING §4.3 documents the edge TLS policy (TLS 1.2 as the floor with a strict suite list, HSTS on every
+ * SECURITY_HARDENING §4.3 documents the edge TLS policy (TLS 1.3 only, an owner decision; no TLS 1.2 fallback; HSTS on every
  * customer-facing endpoint) and nothing asserted it: production's TLS came from certbot's options file on the host, which
  * the repo never saw. The policy now lives in ONE committed file, deploy/production/nginx/chartwarden-tls.conf, and this
  * gate keeps it, the documentation and every committed TLS server in step:
- *  1. the snippet offers exactly TLSv1.2 + TLSv1.3 (so TLS 1.1 and earlier are refused) and `ssl_ciphers` equals the list
- *     documented in §4.3, every suite of which is ECDHE (forward secrecy) with an AEAD cipher; `ssl_ecdh_curve` is exactly
- *     the documented hybrid-first group list (X25519MLKEM768:X25519:prime256v1), so a classical-only or hybrid-only list
- *     fails; session tickets are off;
+ *  1. the snippet offers exactly TLSv1.3 (so TLS 1.2 and earlier are refused), sets no `ssl_ciphers` (the TLS 1.3 suites are
+ *     fixed by OpenSSL and all AEAD; a list would only describe TLS 1.2), and §4.3's Internet -> Edge row says TLS 1.3 only;
+ *     `ssl_ecdh_curve` is exactly the documented hybrid-first group list (X25519MLKEM768:X25519:prime256v1), so a
+ *     classical-only or hybrid-only list fails; session tickets are off;
  *  2. every `server` that terminates TLS (`listen ... ssl` or port 443) in any committed *.conf under deploy/ includes the
  *     snippet, and none of those files sets `ssl_protocols` / `ssl_ciphers` / `ssl_ecdh_curve` itself or includes certbot's
  *     options file (the repo cannot see that file);
@@ -48,17 +48,17 @@ const BUILD_ROUTE_DOC_PATHS = [
 export const TLS_SNIPPET_INCLUDE = "/etc/nginx/snippets/chartwarden-tls.conf";
 /** One year: the lower of the two documented values (§4.3 31536000, §9.6.2 63072000). */
 export const MIN_HSTS_MAX_AGE_SECONDS = 31_536_000;
-const ALLOWED_PROTOCOLS = ["TLSv1.2", "TLSv1.3"];
-/** The only TLS 1.2 shape the policy allows: ECDHE key exchange (forward secrecy) with an AEAD cipher. */
-const STRICT_SUITE = /^ECDHE-(ECDSA|RSA)-(AES256-GCM-SHA384|AES128-GCM-SHA256|CHACHA20-POLY1305)$/;
-const CIPHER_HEADING = "**Cipher suite restrictions (TLS 1.2 fallback):**";
+/** TLS 1.3 only (owner decision): TLS 1.2 and earlier are refused. */
+const ALLOWED_PROTOCOLS = ["TLSv1.3"];
+/** The row of §4.3's hop table that states the edge protocol. */
+const EDGE_ROW_PREFIX = "|Internet → Edge (Pangolin)";
 /**
  * Key-exchange groups, listed hybrid first: the hybrid post-quantum group (X25519 + ML-KEM-768), then X25519 and prime256v1 so a client without the hybrid group still connects. The
  * order is the committed text, not enforcement: nginx leaves the pick to the client's preference.
  * The hybrid group needs OpenSSL 3.5 or newer; an older nginx refuses the unknown name at `nginx -t` (see README "TLS policy").
  */
 export const REQUIRED_KEY_EXCHANGE_GROUPS = ["X25519MLKEM768", "X25519", "prime256v1"] as const;
-const GROUP_HEADING = "**Key-exchange groups (TLS 1.3; the ECDHE curve of the TLS 1.2 fallback):**";
+const GROUP_HEADING = "**Key-exchange groups (TLS 1.3):**";
 
 export interface TlsPolicyInput {
   readonly tlsSnippet: string;
@@ -115,10 +115,6 @@ function bulletsUnder(doc: string, heading: string, bullet: RegExp): string[] {
   return names;
 }
 
-/** The bullet list under §4.3's "Cipher suite restrictions" heading. */
-export const documentedCipherSuites = (doc: string): string[] =>
-  bulletsUnder(doc, CIPHER_HEADING, /^-\s+([A-Z0-9-]+)\s*$/);
-
 /** The bullet list under §4.3's "Key-exchange groups" heading, in the order the document lists them. */
 export const documentedKeyExchangeGroups = (doc: string): string[] =>
   bulletsUnder(doc, GROUP_HEADING, /^-\s+([A-Za-z0-9]+)\s*$/);
@@ -136,36 +132,31 @@ function snippetProblems(snippetText: string, doc: string): string[] {
     const offered = (protocols[0] ?? "").split(/\s+/).sort().join(" ");
     if (offered !== [...ALLOWED_PROTOCOLS].sort().join(" "))
       problems.push(
-        `${TLS_SNIPPET_PATH}: ssl_protocols is "${protocols[0]}", must be exactly "${ALLOWED_PROTOCOLS.join(" ")}" (TLS 1.1 and earlier are prohibited, §4.1; TLS 1.3 is the preferred protocol)`,
+        `${TLS_SNIPPET_PATH}: ssl_protocols is "${protocols[0]}", must be exactly "${ALLOWED_PROTOCOLS.join(" ")}" (TLS 1.2 and earlier are refused: an owner decision, §4.3)`,
       );
   }
 
-  const cipherLists = directives(snippet, "ssl_ciphers");
-  const documented = documentedCipherSuites(doc);
-  if (documented.length === 0)
-    problems.push(`${HARDENING_DOC_PATH}: no cipher list found under "${CIPHER_HEADING}"`);
-  if (cipherLists.length !== 1) {
+  if (directives(snippet, "ssl_ciphers").length > 0)
     problems.push(
-      `${TLS_SNIPPET_PATH}: must set ssl_ciphers exactly once (found ${cipherLists.length})`,
+      `${TLS_SNIPPET_PATH}: must not set ssl_ciphers (only TLS 1.3 is offered, whose suites are fixed by OpenSSL and all AEAD; a list would only describe TLS 1.2)`,
     );
-  } else {
-    const suites = (cipherLists[0] ?? "").split(":");
-    for (const suite of suites)
-      if (!STRICT_SUITE.test(suite))
-        problems.push(
-          `${TLS_SNIPPET_PATH}: suite ${suite} is not ECDHE + AEAD (forward secrecy and authenticated encryption)`,
-        );
-    if (documented.length > 0 && [...suites].sort().join(" ") !== [...documented].sort().join(" "))
-      problems.push(
-        `${TLS_SNIPPET_PATH}: ssl_ciphers (${suites.join(", ")}) differs from the list documented in ${HARDENING_DOC_PATH} §4.3 (${documented.join(", ")}); change both together`,
-      );
-  }
-
+  problems.push(...edgeRowProblems(doc));
   problems.push(...keyExchangeGroupProblems(snippet, doc));
 
   if (!directives(snippet, "ssl_session_tickets").includes("off"))
     problems.push(`${TLS_SNIPPET_PATH}: ssl_session_tickets must be off`);
   return problems;
+}
+
+/** §4.3's Internet -> Edge row must state the protocol the snippet enforces: TLS 1.3 only, with no TLS 1.2 fallback. */
+function edgeRowProblems(doc: string): string[] {
+  const row = doc.split("\n").find((line) => line.startsWith(EDGE_ROW_PREFIX));
+  if (row === undefined) return [`${HARDENING_DOC_PATH}: no Internet → Edge row found in §4.3`];
+  if (!/TLS 1\.3 only/.test(row) || /fallback/i.test(row))
+    return [
+      `${HARDENING_DOC_PATH}: the Internet → Edge row must say TLS 1.3 only and mention no TLS 1.2 fallback (the snippet offers TLSv1.3 only)`,
+    ];
+  return [];
 }
 
 /** `ssl_ecdh_curve` must be the exact required list, and §4.3 must document the same list in the same order. */

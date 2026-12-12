@@ -521,6 +521,12 @@ export function registerAuthorizationRoutes(app: FastifyInstance, deps: AuthzRou
       const { id: membershipId } = parse(MembershipIdParams, request.params);
       const body = parse(AssignRoleBody, request.body);
 
+      // A role is granted only on a membership of the caller's own organisation; another organisation's id and an
+      // id that does not exist answer alike, before anything else is looked up or decided.
+      if (!(await deps.membershipRoles.membershipInOrg(organizationId, membershipId))) {
+        throw notFound("membership");
+      }
+
       const role = await deps.roles.get(body.roleId);
       if (!role) throw notFound("role");
       const boundedSyntheticRole =

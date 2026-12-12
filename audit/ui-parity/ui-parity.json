@@ -2808,6 +2808,14 @@
       "app": "web",
       "module": "41-billing-commercial",
       "moduleId": 41,
+      "id": "commercial.acknowledgments",
+      "path": "/commercial/billing/acknowledgments",
+      "permission": "commercial_billing.read"
+    },
+    {
+      "app": "web",
+      "module": "41-billing-commercial",
+      "moduleId": 41,
       "id": "commercial.payers",
       "path": "/commercial/billing/payers",
       "permission": "commercial_billing.read"

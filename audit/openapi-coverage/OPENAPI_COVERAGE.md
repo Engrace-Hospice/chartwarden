@@ -5,7 +5,7 @@
 
 `openapi:check` proves openapi.json was regenerated and that no enrichment targets a dead route. It does NOT prove a route carries a request contract — an unenriched route is still emitted, with no `requestBody` and a bare `200: OK`, and the generated client then types its body as `never`. This report is the coverage half.
 
-**Totals:** 2169/2169 routes enriched (100%) · **1/1244 mutating routes read a body they publish none for** · 10/871 GETs carry no response schema
+**Totals:** 2171/2171 routes enriched (100%) · **1/1245 mutating routes read a body they publish none for** · 10/872 GETs carry no response schema
 
 `Deficit` = routes with no enrichment entry; it is the ratcheted number (see `baseline.json`). `Mut. unpublished body` counts a POST/PUT/PATCH whose HANDLER READS a payload and whose contract publishes none — `client:gen` then types that body `never`, so the generated client cannot express the call. It used to count every mutating route with no body schema, which could never honestly reach 0 (an action POST correctly publishes none) and made shipping an empty `{}` schema the cheapest way to move it — 25 routes did exactly that. The reverse direction — a published body no handler reads, which returns 200 and discards the payload — is enforced by `arch:request-body-contract`, not counted here.
 
@@ -50,5 +50,5 @@
 | 38-terminology | 19 | 19 (100%) | 0 | 6 | 0 | 12 | 0 |
 | 39-consent | 27 | 27 (100%) | 0 | 13 | 0 | 13 | 0 |
 | 40-mdm | 25 | 25 (100%) | 0 | 17 | 0 | 8 | 0 |
-| 41-billing-commercial | 31 | 31 (100%) | 0 | 18 | 0 | 13 | 0 |
+| 41-billing-commercial | 33 | 33 (100%) | 0 | 19 | 0 | 14 | 0 |
 | bootstrap | 15 | 15 (100%) | 0 | 3 | 0 | 12 | 1 |

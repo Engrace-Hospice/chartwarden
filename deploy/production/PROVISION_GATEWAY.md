@@ -104,7 +104,7 @@ fewer is a hard failure. Ensure-semantics — this is called on re-provision and
 
 | | |
 |---|---|
-| Request | `{ "organizationId": "<uuid>", "expectedPrefix": "tenants/<organizationId>/", "includeVersionsAndDeleteMarkers": true }` |
+| Request | `{ "organizationId": "<uuid>", "expectedPrefix": "tenant-<organizationId>/", "includeVersionsAndDeleteMarkers": true }` |
 | Response | `{ "prefix": "<must equal expectedPrefix>", "objectsDeleted": <non-negative safe integer> }` |
 | Called by | the tenant shred worker |
 | Rejected if | `prefix` differs from `expectedPrefix`, or `objectsDeleted` is not a non-negative safe integer |
@@ -114,6 +114,14 @@ a bug on your side and delete nothing** — the echo exists so that a gateway wh
 different scope than the caller intended cannot destroy it silently. `includeVersionsAndDeleteMarkers`
 is always `true`: object versions and delete markers survive an ordinary delete, and a retained
 version of a PHI object defeats the destruction certificate this call is issued for.
+
+The scope is the tenant's bucket, `tenant-<organizationId>`: one bucket per tenant, with object keys
+inside it that carry no tenant prefix (`documents/…`, `exports/…`). Remove every object, every
+version and every delete marker in that bucket. The response is a report, not the proof: after the
+call returns, the platform lists the bucket's versions and delete markers itself, and refuses to
+destroy the DEK unless that listing is empty (or the bucket is gone). A gateway that reports success
+over a non-empty bucket therefore blocks the shred rather than completing it, and the tenant stays
+in `destruction_pending` until a retry finds the bucket empty.
 
 This is irreversible and is one half of tenant offboarding; the other half is the DEK destruction
 above.

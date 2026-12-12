@@ -212,6 +212,18 @@ describe.skipIf(!DB_URL)(
       const oldPw = `Wx9$${Math.random().toString(36).slice(2)}${Date.now()}Qz!`;
       const newPw = `Zr7#${Math.random().toString(36).slice(2)}${Date.now()}Lp!`;
       await authR.api.signUpEmail({ body: { email, password: oldPw, name: "PR User" } });
+      // Two live sessions exist for the account (the sign-up one and a second sign-in) when the reset happens.
+      await authR.api.signInEmail({ body: { email, password: oldPw } });
+      const sessionsOf = async (): Promise<number> =>
+        Number(
+          (
+            await admin.query(
+              'SELECT count(*)::int AS n FROM session s JOIN "user" u ON u.id = s.user_id WHERE u.email = $1',
+              [email],
+            )
+          ).rows[0].n,
+        );
+      expect(await sessionsOf()).toBeGreaterThanOrEqual(2);
 
       // Step 1 — request the reset; the override captures the single-use token.
       await authR.api.requestPasswordReset({
@@ -223,6 +235,9 @@ describe.skipIf(!DB_URL)(
 
       // Step 2 — consume the token to set the new password.
       await authR.api.resetPassword({ body: { newPassword: newPw, token } });
+
+      // A reset ends every live session of the account: whoever held one before must sign in again.
+      expect(await sessionsOf()).toBe(0);
 
       // The credential rotated: the new password signs in; the old one no longer does.
       const ok = await authR.api.signInEmail({

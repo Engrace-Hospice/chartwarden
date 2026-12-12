@@ -26,11 +26,18 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { haveIBeenPwned, magicLink, twoFactor, username } from "better-auth/plugins";
 import { eq, sql } from "drizzle-orm";
-import { type AuthAuditEvent, type AuthAuditSink, buildPasswordResetEvent } from "./auth-audit";
+import {
+  type AuthAuditEvent,
+  type AuthAuditSink,
+  buildMagicLinkRefusedEvent,
+  buildMagicLinkSignInEvent,
+  buildPasswordResetEvent,
+} from "./auth-audit";
 import { credentialAdminPlugin, isAllowedUsername, normalizeUsername } from "./credential-admin";
 import { type EmailTransport, createNoopEmailTransport } from "./email-transport";
 import { hostOnlyCookieOptions } from "./host-only-cookies";
 import { linkSessionPlugin } from "./link-session";
+import { type MagicLinkPolicy, createDbMagicLinkPolicy } from "./magic-link-policy";
 import { argon2idHash, argon2idVerify } from "./password-hash";
 import { SESSION_MAX_ABSOLUTE_SEC, isUserStatusBlocked } from "./session-timeout";
 import { type TenantOriginMatcher, rewriteLinkToRequestOrigin } from "./tenant-origin";
@@ -92,6 +99,11 @@ export interface IdentityAuthOptions {
   /** Called when the audit sink rejects; a failed audit write never fails the password reset. */
   readonly onAuditError?: (err: unknown, event: AuthAuditEvent) => void;
   /**
+   * Who may sign in with a stock magic link. Defaults to {@link createDbMagicLinkPolicy} over `db`: refused for any
+   * account with an enrolled second factor or a staff/platform membership. Tests inject a stub.
+   */
+  readonly magicLinkPolicy?: MagicLinkPolicy;
+  /**
    * ADR-0049 D6 — subdomain mode. A request whose Origin is `https://<live tenant>.<base domain>` is trusted by
    * rule on top of the static allowlist, and the passkey ceremony takes the (already validated) request origin.
    * Omitted in single-host mode, which keeps the static allowlist byte for byte.
@@ -100,6 +112,9 @@ export interface IdentityAuthOptions {
   /** Does this email hold an active membership in the organization served at this host? Gates the reset / magic-link host rewrite. */
   readonly userMayUseTenantHost?: (email: string, host: string) => Promise<boolean>;
 }
+
+/** Better Auth's stock magic-link verification endpoint (the one that creates the session from the e-mailed token). */
+const MAGIC_LINK_VERIFY_PATH = "/magic-link/verify";
 
 /** The header the invitee's sign-up carries; its value is the one-time invitation token. */
 export const INVITE_TOKEN_HEADER = "x-invite-token";
@@ -328,6 +343,17 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
   // the key id and the variable to put it in (a row whose key was removed), and carries no ciphertext or key material.
   const logTwoFactorRefusal = (error: Error): void =>
     options.authLogger?.("error", `two-factor value refused: ${error.message}`);
+  const magicLinkPolicy =
+    options.magicLinkPolicy ?? createDbMagicLinkPolicy(db as unknown as DbClient);
+  // Audit writes from Better Auth's own callbacks: a lost write is reported, never fatal to the request.
+  const emitAudit = async (event: AuthAuditEvent): Promise<void> => {
+    if (!options.auditSink) return;
+    try {
+      await options.auditSink(event);
+    } catch (err) {
+      options.onAuditError?.(err, event);
+    }
+  };
   return betterAuth({
     appName: "ChartWarden",
     secret: process.env.BETTER_AUTH_SECRET,
@@ -414,6 +440,9 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
       // hashing, and the HIBP k-anonymity breach check (haveIBeenPwned plugin below). No upper-bound
       // truncation surprises (max well above any real passphrase).
       enabled: true,
+      // A reset ends every live session of the account (Better Auth keeps them by default): a session opened before the
+      // credential changed signs in again.
+      revokeSessionsOnPasswordReset: true,
       minPasswordLength: 12,
       maxPasswordLength: 256,
       password: {
@@ -511,6 +540,10 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
         // Subdomain mode: Better Auth's global origin check (trustedOrigins above) has already validated the
         // request Origin, and `null` makes the ceremony expect exactly that origin.
         origin: options.tenantOrigins ? null : [...resolvePasskeyOrigins()],
+        // A passkey counts as a proved second factor, so the authenticator must verify the user (PIN or biometric),
+        // not just their presence. Better Auth sends this to the browser and enforces it on the server when it
+        // verifies a registration and an authentication; the step-up verifier already requires it.
+        authenticatorSelection: { userVerification: "required" },
         // Field-map: Better Auth's `credentialID` → M1's drizzle property `credentialId` (the other
         // passkey fields — publicKey/deviceType/backedUp/transports/counter/aaguid — already match the
         // M1 bindings). The WebAuthn ceremony is browser-only, so this is e2e- (not CI-) verified.
@@ -526,6 +559,17 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
           { email, url: rawUrl }: { email: string; url: string },
           ctx?: { request?: Request },
         ) => {
+          // An account that must sign in with its second factor gets no link (the answer to the caller is the
+          // same either way, so this reveals nothing); verification refuses it again for a link issued earlier.
+          const [account] = await (db as unknown as DbClient)
+            .select({ id: schema.users.id })
+            .from(schema.users)
+            .where(eq(schema.users.email, normalizeEmail(email)))
+            .limit(1);
+          if (account && !(await magicLinkPolicy.mayUseMagicLink(account.id))) {
+            await emitAudit(buildMagicLinkRefusedEvent({ userId: account.id, stage: "request" }));
+            return;
+          }
           const url = await rewriteLinkToRequestOrigin(
             rawUrl,
             ctx?.request,
@@ -579,7 +623,7 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
     databaseHooks: {
       session: {
         create: {
-          before: async (session: { userId: string }) => {
+          before: async (session: { userId: string }, ctx?: { path?: string } | null) => {
             const [user] = await (db as unknown as DbClient)
               .select({ status: schema.users.status })
               .from(schema.users)
@@ -587,6 +631,30 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
               .limit(1);
             if (user && isUserStatusBlocked(user.status))
               throw new APIError("FORBIDDEN", { message: "USER_INACTIVE", code: "USER_INACTIVE" });
+            // The stock magic link signs in on the inbox alone, so it is accepted only for an account with no second
+            // factor and no staff/platform membership. Only the verify endpoint: the auditor, collaborator and
+            // funeral-home sessions are minted server-side and never reach this path.
+            if (
+              ctx?.path === MAGIC_LINK_VERIFY_PATH &&
+              !(await magicLinkPolicy.mayUseMagicLink(session.userId))
+            ) {
+              await emitAudit(
+                buildMagicLinkRefusedEvent({ userId: session.userId, stage: "verify" }),
+              );
+              throw new APIError("FORBIDDEN", {
+                message: "MAGIC_LINK_NOT_ALLOWED",
+                code: "MAGIC_LINK_NOT_ALLOWED",
+              });
+            }
+          },
+          after: async (
+            session: { id: string; userId: string } | null,
+            ctx?: { path?: string } | null,
+          ) => {
+            if (session && ctx?.path === MAGIC_LINK_VERIFY_PATH)
+              await emitAudit(
+                buildMagicLinkSignInEvent({ userId: session.userId, sessionId: session.id }),
+              );
           },
         },
       },

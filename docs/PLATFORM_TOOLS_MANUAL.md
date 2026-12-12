@@ -312,7 +312,7 @@ so Envoy never holds a public certificate. cert-manager issues and renews every 
 
 - Traffic path: Pangolin (public TLS, wildcard resource, `Host` preserved) → Newt tunnel → Envoy Gateway → services.
 - One Gateway in `ingress` with listeners for the public hostnames only. Internal tools (Grafana, Argo CD, Harbor) get a separate internal Gateway on the management network.
-- TLS 1.2 minimum, TLS 1.3 preferred; HSTS on all public hosts.
+- TLS 1.3 only at the edge (owner decision, SECURITY_HARDENING §4.3); HSTS on all public hosts.
 - ACME ClusterIssuer using DNS-01 through the DNS provider's API token (scoped to the ChartWarden zones, stored as a secret).
 - Rate limits on `auth.` and login endpoints; request body size limits on upload routes.
 - Restore the real client IP (PROXY protocol or X-Forwarded-For from trusted load balancers only) so audit events record the correct source IP.

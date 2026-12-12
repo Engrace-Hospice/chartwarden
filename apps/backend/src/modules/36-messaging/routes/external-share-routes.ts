@@ -138,6 +138,8 @@ export function registerExternalShareRoutes(
     {
       preHandler: [requireUuidParams("id"), MANAGE, flagOn, MANAGE_STEP_UP],
       schema: { response: { 200: CreatedExternalShareResponseSchema } },
+      // The 200 holds the new invitation token AND the code (as the create above): keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
     },
     async (request, reply) => {
       const { id } = parse(ExternalShareIdParamsSchema, request.params);

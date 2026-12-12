@@ -65,7 +65,11 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
   // R24 — propose a new client (D12: the proposer is stamped as the FIRST of the two distinct approvers).
   app.post(
     "/api/v1/fhir/clients",
-    { preHandler: [P("fhir.client.admin"), ABAC_IN_ORG("fhir.client.admin")] },
+    {
+      preHandler: [P("fhir.client.admin"), ABAC_IN_ORG("fhir.client.admin")],
+      // The response carries the API key once: keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
+    },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const body = parse(CreateClientBody, request.body);
@@ -128,6 +132,7 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
         baaContractReference: body.baaContractReference,
         proposedByMembershipId: actor.membershipId,
       });
+      reply.header("cache-control", "no-store");
       return reply.code(201).send(result);
     },
   );
@@ -179,10 +184,15 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
   // R28 — rotate the API-key credential (plaintext returned ONCE; the prior credential is retired).
   app.post(
     "/api/v1/fhir/clients/:id/credentials/rotate",
-    { preHandler: [P("fhir.client.admin"), ABAC_CLIENT_ORG("fhir.client.admin")] },
-    async (request) => {
+    {
+      preHandler: [P("fhir.client.admin"), ABAC_CLIENT_ORG("fhir.client.admin")],
+      // The response carries the new API key once: keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
+    },
+    async (request, reply) => {
       const actor = writeActorOf(request);
       const { id } = parse(ClientIdParams, request.params);
+      reply.header("cache-control", "no-store");
       return store.rotateCredential(actor.organizationId, id, actor.membershipId);
     },
   );

@@ -37,6 +37,7 @@ import {
   buildEvvAbacPredicates,
   registerEvvRoutes,
 } from "../src/modules/18-evv/index";
+import { UNRESTRICTED_EVV_READ_SCOPE } from "../src/modules/18-evv/routes/read-scope";
 
 /** A fresh Idempotency-Key — every M17/M18 mutating route requires one (ADR-0021). */
 const idem = () => ({ "idempotency-key": randomUUID() });
@@ -171,6 +172,8 @@ const CLINICIAN_PERMS = [
 ];
 const SUPERVISOR_PERMS = [
   "evv.read",
+  // M17 §4.6: the Clinical Supervisor reads the whole team's visits, so their EVV reads are team-wide too.
+  "visit.read_team",
   "evv.correct_record",
   "evv.device.read",
   "evv.device.approve",
@@ -520,7 +523,7 @@ describe("§4.1 routes 1-7 — capture + event reads", () => {
       retryable: 0,
     });
     expect(replay.json().results[0].eventId).toBe(first.json().results[0].eventId);
-    expect(backend.listEvents(ORG, {})).toHaveLength(1);
+    expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(1);
     await app.close();
   });
 
@@ -552,7 +555,7 @@ describe("§4.1 routes 1-7 — capture + event reads", () => {
       status: "rejected",
       code: "IDEMPOTENCY_CONFLICT",
     });
-    expect(backend.listEvents(ORG, {})).toHaveLength(1);
+    expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(1);
     await app.close();
   });
 
@@ -595,7 +598,7 @@ describe("§4.1 routes 1-7 — capture + event reads", () => {
       },
     });
     expect(result.statusCode).toBe(422);
-    expect(backend.listEvents(ORG, {})).toHaveLength(0);
+    expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(0);
     await app.close();
   });
 
@@ -633,7 +636,7 @@ describe("§4.1 routes 1-7 — capture + event reads", () => {
       code: "EVV_CAUSAL_ORDER_INVALID",
       correlationId: expect.any(String),
     });
-    expect(backend.listEvents(ORG, {})).toHaveLength(1);
+    expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(1);
     await app.close();
   });
 
@@ -1431,7 +1434,8 @@ describe("GAP-055 — capture guards: device attestation + offline-sync per-even
       headers,
       payload: { evvDeviceId: DEVICE_UUID, events },
     });
-  const written = async (backend: EvvRouteService) => (await backend.listEvents(ORG, {})).length;
+  const written = async (backend: EvvRouteService) =>
+    (await backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).length;
 
   const OTHER_DEVICE = "33333333-3333-4333-8333-333333333388";
 
@@ -1581,7 +1585,8 @@ describe("GAP-055 — capture guards with device attestation NOT enforced", () =
       headers: { ...headers, ...idem() },
       payload: payload as Record<string, unknown>,
     });
-  const written = async (backend: EvvRouteService) => (await backend.listEvents(ORG, {})).length;
+  const written = async (backend: EvvRouteService) =>
+    (await backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).length;
 
   it("check-in / check-out succeed for an un-attested session on the resolved (most-recent approved) device", async () => {
     const { app, backend } = off();
@@ -1779,7 +1784,7 @@ describe("§4.1 routes 3 and V2 — offline-sync does not let a note-blocked cli
         userId: "rn_1",
         membershipId: "rn_1",
       });
-      expect(backend.listEvents(ORG, {})).toHaveLength(0);
+      expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(0);
       await app.close();
     },
   );
@@ -1795,7 +1800,7 @@ describe("§4.1 routes 3 and V2 — offline-sync does not let a note-blocked cli
         payload: body([checkOut(), checkIn()]),
       });
       expect(res.statusCode, res.body).toBe(403);
-      expect(backend.listEvents(ORG, {})).toHaveLength(0);
+      expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(0);
       await app.close();
     },
   );
@@ -1813,7 +1818,7 @@ describe("§4.1 routes 3 and V2 — offline-sync does not let a note-blocked cli
       });
       expect(res.statusCode, res.body).toBe(200);
       expect(guard).not.toHaveBeenCalled();
-      expect(backend.listEvents(ORG, {})).toHaveLength(1);
+      expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(1);
       await app.close();
     },
   );
@@ -1831,7 +1836,7 @@ describe("§4.1 routes 3 and V2 — offline-sync does not let a note-blocked cli
       });
       expect(res.statusCode, res.body).toBe(200);
       expect(guard).toHaveBeenCalledTimes(1);
-      expect(backend.listEvents(ORG, {})).toHaveLength(1);
+      expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(1);
       await app.close();
     },
   );
@@ -1851,7 +1856,7 @@ describe("§4.1 routes 3 and V2 — offline-sync does not let a note-blocked cli
       });
       expect(res.statusCode, res.body).toBe(503);
       expect(res.json().error.code).toBe("NOTE_CLOSURE_UNAVAILABLE");
-      expect(backend.listEvents(ORG, {})).toHaveLength(0);
+      expect(backend.listEvents(ORG, {}, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(0);
       await app.close();
     },
   );

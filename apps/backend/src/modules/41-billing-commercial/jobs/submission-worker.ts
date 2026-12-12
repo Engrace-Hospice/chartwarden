@@ -63,6 +63,8 @@ export const FAILURE = {
   RECORD_FAULT: "COMMERCIAL_RECORD_FAULT",
   /** The facts the 837I is built from changed since the first attempt: void the claim and assemble it again. */
   PAYLOAD_CHANGED: "COMMERCIAL_PAYLOAD_CHANGED",
+  SOURCE_BINDING_CHANGED: "COMMERCIAL_SOURCE_BINDING_CHANGED",
+  SOURCE_BINDING_UNAVAILABLE: "COMMERCIAL_SOURCE_BINDING_UNAVAILABLE",
   INTERRUPTED: "COMMERCIAL_SEND_INTERRUPTED",
 } as const;
 
@@ -106,6 +108,8 @@ const safeCode = (code: string): string => (SAFE_CODE.test(code) ? code : FAILUR
 export interface SubmissionBinding {
   readonly vendor: string | null;
   readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
+  /** Opaque fingerprint of the credential/account used by this resolved binding. */
+  readonly accountReference?: string;
   /** `tenant` = built from the organization's own sealed credential: its Claim.MD evidence goes to its own store. */
   readonly account?: "tenant";
   readonly forOrg?: (organizationId: string) => Promise<SubmissionBinding>;
@@ -458,6 +462,9 @@ export async function bindPayloadAndMarkCallStarted(
   deps: SubmissionWorkerDeps,
   sub: SubmissionRow,
   payloadHash: string,
+  accountReference: string | undefined,
+  usage: "test" | "production",
+  accountRequired: boolean,
 ): Promise<"bound" | "changed"> {
   return inOrg(deps, sub.organizationId, async (tx) => {
     const S = schema.commercialSubmissions;
@@ -466,6 +473,30 @@ export async function bindPayloadAndMarkCallStarted(
       .from(schema.commercialClaims)
       .where(eq(schema.commercialClaims.id, sub.claimId))
       .for("update");
+    const [current] = await tx
+      .select({
+        hash: S.payloadHash,
+        accountReference: S.clearinghouseAccountReference,
+        usage: S.clearinghouseUsage,
+      })
+      .from(S)
+      .where(eq(S.id, sub.id))
+      .for("update");
+    if (!current) return "changed";
+    // A legacy artifact cannot be attributed retroactively to the account and mode that sent it.
+    if (
+      current.hash !== null &&
+      (current.usage === null || (accountRequired && current.accountReference === null))
+    ) {
+      return "changed";
+    }
+    if (
+      (current.accountReference !== null &&
+        current.accountReference !== (accountReference ?? null)) ||
+      (current.usage !== null && current.usage !== usage)
+    ) {
+      return "changed";
+    }
     const [first] = await tx
       .select({ hash: S.payloadHash })
       .from(S)
@@ -481,7 +512,12 @@ export async function bindPayloadAndMarkCallStarted(
     if (first?.hash != null && first.hash !== payloadHash) return "changed";
     await tx
       .update(S)
-      .set({ transportCallStartedAt: nowOf(deps), payloadHash })
+      .set({
+        transportCallStartedAt: nowOf(deps),
+        payloadHash,
+        clearinghouseAccountReference: accountReference ?? null,
+        clearinghouseUsage: usage,
+      })
       .where(and(eq(S.id, sub.id), eq(S.status, "queued")));
     return "bound";
   });
@@ -550,8 +586,26 @@ async function sendOne(deps: SubmissionWorkerDeps, sub: SubmissionRow): Promise<
   // Freeze what was sent: the facts this 837I is built from (address, coverage, ...) may have changed since an earlier attempt. Then
   // the transport would answer an opaque idempotency conflict forever; say so in a stable code instead, before anything is sent.
   const payloadHash = hashOf(rendered.x12);
-  if ((await bindPayloadAndMarkCallStarted(deps, sub, payloadHash)) === "changed") {
-    return endWithoutSend(deps, sub, FAILURE.PAYLOAD_CHANGED);
+  const accountRequired = deps.binding.vendor === "stedi" || deps.binding.vendor === "claimmd";
+  const sourceReference = deps.binding.accountReference;
+  if (accountRequired && !sourceReference) {
+    return endWithoutSend(deps, sub, FAILURE.SOURCE_BINDING_UNAVAILABLE);
+  }
+  if (
+    (await bindPayloadAndMarkCallStarted(
+      deps,
+      sub,
+      payloadHash,
+      sourceReference,
+      context.usage,
+      accountRequired,
+    )) === "changed"
+  ) {
+    return endWithoutSend(
+      deps,
+      sub,
+      sub.payloadHash ? FAILURE.SOURCE_BINDING_CHANGED : FAILURE.PAYLOAD_CHANGED,
+    );
   }
   // A tenant's own Claim.MD account records under its own store, the platform account under the platform's (never crossed).
   const claimMdEvidence = claimMdEvidenceFor(deps, sub.organizationId, context.usage).submission;

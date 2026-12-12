@@ -85892,15 +85892,23 @@
         "tags": [
           "41-billing-commercial"
         ],
-        "summary": "The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none",
+        "summary": "Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none",
         "parameters": [
           {
             "name": "providerEntityId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "name": "includeResolved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -85921,14 +85929,21 @@
                         "type": "object",
                         "required": [
                           "id",
+                          "providerEntityId",
                           "reason",
                           "controlNumber",
                           "clearinghouseKey",
                           "hasEvent",
-                          "createdAt"
+                          "createdAt",
+                          "resolvedAt",
+                          "resolution"
                         ],
                         "properties": {
                           "id": {
+                            "type": "string"
+                          },
+                          "providerEntityId": {
+                            "format": "uuid",
                             "type": "string"
                           },
                           "reason": {
@@ -85952,6 +85967,26 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "resolvedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "resolution": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -86043,11 +86078,29 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "providerEntityId"
+                  "providerEntityId",
+                  "reasonCode",
+                  "confirmation"
                 ],
                 "properties": {
                   "providerEntityId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "reasonCode": {
+                    "anyOf": [
+                      {
+                        "const": "malformed_event_reviewed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "reconciled_outside_chartwarden",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "confirmation": {
+                    "const": "RESOLVE_HELD_ACKNOWLEDGMENT",
                     "type": "string"
                   }
                 }
@@ -86108,7 +86161,20 @@
               "schema": {
                 "additionalProperties": false,
                 "type": "object",
-                "properties": {}
+                "required": [
+                  "reasonCode",
+                  "confirmation"
+                ],
+                "properties": {
+                  "reasonCode": {
+                    "const": "foreign_stream_not_current_binding",
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "const": "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS",
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -86171,11 +86237,16 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "providerEntityId"
+                  "providerEntityId",
+                  "confirmation"
                 ],
                 "properties": {
                   "providerEntityId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "const": "REPLAY_HELD_ACKNOWLEDGMENTS",
                     "type": "string"
                   }
                 }
@@ -87737,6 +87808,466 @@
           },
           "5XX": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/commercial/claims/{id}/status-capability": {
+      "get": {
+        "operationId": "getApiV1BillingCommercialClaimsByIdStatuscapability",
+        "tags": [
+          "41-billing-commercial"
+        ],
+        "summary": "Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "claimId",
+                    "available",
+                    "reasonCode",
+                    "message",
+                    "clearinghouseKey",
+                    "payerId",
+                    "submissionId"
+                  ],
+                  "properties": {
+                    "claimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "reasonCode": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "claim_not_received",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_not_accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unbound",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unsupported",
+                              "type": "string"
+                            },
+                            {
+                              "const": "production_only",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_context_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "claim_information_incomplete",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_identity_mismatch",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_ambiguous",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unrecognized",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_enrollment_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "account_not_provisioned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "credential_rejected",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_request_invalid",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "clearinghouseKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "submissionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/commercial/claims/{id}/status-inquiry": {
+      "post": {
+        "operationId": "postApiV1BillingCommercialClaimsByIdStatusinquiry",
+        "tags": [
+          "41-billing-commercial"
+        ],
+        "summary": "Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated key (1-128 chars). A retried request with the same key + body returns the cached result instead of re-executing (§4.1.1). The same key with a different body is 409 IDEMPOTENCY_CONFLICT. A duplicate that arrives while the first request is still running is 409 IDEMPOTENCY_IN_FLIGHT: keep the key and retry with the SAME key for at most 15 minutes (renewing it would start a second write). A claim still pending after 15 minutes answers 409 IDEMPOTENCY_KEY_STUCK: the first request's outcome is unknown, so do not retry with this key and do not assume it failed; read the resource to see whether the change was applied, and use a new key only if it was not.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "claimId",
+                    "available",
+                    "reasonCode",
+                    "message",
+                    "clearinghouseKey",
+                    "payerId",
+                    "submissionId",
+                    "requestedAt",
+                    "result",
+                    "state",
+                    "categoryCode",
+                    "statusCode",
+                    "payerClaimNumber",
+                    "transactionControlNumber"
+                  ],
+                  "properties": {
+                    "claimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "reasonCode": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "claim_not_received",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_not_accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unbound",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unsupported",
+                              "type": "string"
+                            },
+                            {
+                              "const": "production_only",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_context_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "claim_information_incomplete",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_identity_mismatch",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_ambiguous",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unrecognized",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_enrollment_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "account_not_provisioned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "credential_rejected",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_request_invalid",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "clearinghouseKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "submissionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "requestedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "result": {
+                      "anyOf": [
+                        {
+                          "const": "matched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_match",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unavailable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "categoryCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "statusCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerClaimNumber": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transactionControlNumber": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "confirmation"
+                ],
+                "properties": {
+                  "confirmation": {
+                    "const": "CHECK_PAYER_CLAIM_STATUS",
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       }

@@ -1460,9 +1460,11 @@ import {
   AckQuarantineAbandonForeignResponseSchema as M41AckAbandonForeignResponseSchema,
   AckQuarantineListQuerySchema as M41AckQuarantineListQuerySchema,
   AckQuarantineListResponseSchema as M41AckQuarantineListResponseSchema,
+  AckQuarantineReplayBodySchema as M41AckReplayBodySchema,
   AckQuarantineReplayResponseSchema as M41AckReplayResponseSchema,
+  AckQuarantineResolveBodySchema as M41AckResolveBodySchema,
+  AckQuarantineResolveParamsSchema as M41AckResolveParamsSchema,
   AckQuarantineResolveResponseSchema as M41AckResolveResponseSchema,
-  AckQuarantineScopeBodySchema as M41AckScopeBodySchema,
   AssembleCommercialClaimBodySchema as M41AssembleBodySchema,
   AssembleCommercialClaimResponseSchema as M41AssembleResponseSchema,
   AuthorizationListQuerySchema as M41AuthorizationListQuerySchema,
@@ -1470,6 +1472,10 @@ import {
   AuthorizationViewSchema as M41AuthorizationViewSchema,
   ClaimListQuerySchema as M41ClaimListQuerySchema,
   ClaimListResponseSchema as M41ClaimListResponseSchema,
+  CommercialClaimStatusRequestBodySchema as M41ClaimStatusBodySchema,
+  CommercialClaimStatusCapabilityResponseSchema as M41ClaimStatusCapabilitySchema,
+  CommercialClaimStatusParamsSchema as M41ClaimStatusParamsSchema,
+  CommercialClaimStatusResponseSchema as M41ClaimStatusResponseSchema,
   CommercialClaimViewSchema as M41ClaimViewSchema,
   InDoubtSubmissionListQuerySchema as M41InDoubtSubmissionListQuerySchema,
   InDoubtSubmissionListResponseSchema as M41InDoubtSubmissionListResponseSchema,
@@ -16654,6 +16660,20 @@ Object.assign(ROUTE_ENRICHMENTS, {
       "Every reason a commercial claim cannot be sent right now, before the user clicks (commercial_billing.read; provider entity and caseload scope; read-audited). Fixed order: claim state, submission already in flight, validation, authorization, eligibility, transport bound (CH_NOT_WIRED), payer route, enrollment. Each reason has a stable code, a fixed message that says what to do next, and for rule-backed reasons the rule keys. Judged on the claim's current facts, not the stored validation run",
     response: M41SendGateViewSchema,
   },
+  "GET /api/v1/billing/commercial/claims/:id/status-capability": {
+    summary:
+      "Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped",
+    params: M41ClaimStatusParamsSchema,
+    response: M41ClaimStatusCapabilitySchema,
+  },
+  "POST /api/v1/billing/commercial/claims/:id/status-inquiry": {
+    summary:
+      "Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required",
+    params: M41ClaimStatusParamsSchema,
+    body: M41ClaimStatusBodySchema,
+    response: M41ClaimStatusResponseSchema,
+    headers: IDEMPOTENCY_KEY_HEADER,
+  },
   "GET /api/v1/billing/commercial/claims/:id/timeline": {
     summary:
       "A commercial claim's history in order: state changes (from, to, actor kind), submissions (status, control number, attempts, failure code, sent time) and acknowledgments (stage clearinghouse or payer, disposition, reason codes, payer claim number). Ids, dates and codes only; bounded (200 state changes, 50 submissions and 100 acknowledgments, newest kept; `truncated` says when older rows were cut). Read-audited (commercial_billing.read; caseload scope)",
@@ -16668,21 +16688,22 @@ Object.assign(ROUTE_ENRICHMENTS, {
   },
   "GET /api/v1/billing/commercial/ack-quarantine": {
     summary:
-      "The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none",
+      "Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none",
     query: M41AckQuarantineListQuerySchema,
     response: M41AckQuarantineListResponseSchema,
   },
   "POST /api/v1/billing/commercial/ack-quarantine/replay": {
     summary:
       "Run the held-acknowledgment replay for ONE provider entity now instead of waiting for the next pull: each unresolved no_receipt, scope_mismatch or vendor_mismatch row is re-applied if its blocking condition has cleared, otherwise it stays held (past 45 days it is asked about once, then abandoned with an m41.claim.ack_abandoned event). Idempotent. commercial_billing.submit + provider scope + a FRESH step-up, never an AI actor, Idempotency-Key required",
-    body: M41AckScopeBodySchema,
+    body: M41AckReplayBodySchema,
     response: M41AckReplayResponseSchema,
     headers: IDEMPOTENCY_KEY_HEADER,
   },
   "POST /api/v1/billing/commercial/ack-quarantine/:id/resolve": {
     summary:
       "Close ONE unresolved quarantine row (the only exit for a `malformed` row, which keeps nothing to replay) with the resolution abandoned_operator and an m41.claim.ack_abandoned event naming the acting user. 404 for a row that is not this provider entity's; an already-closed row answers outcome already_resolved and publishes nothing. commercial_billing.submit + provider scope + a FRESH step-up, never an AI actor, Idempotency-Key required",
-    body: M41AckScopeBodySchema,
+    params: M41AckResolveParamsSchema,
+    body: M41AckResolveBodySchema,
     response: M41AckResolveResponseSchema,
     headers: IDEMPOTENCY_KEY_HEADER,
   },

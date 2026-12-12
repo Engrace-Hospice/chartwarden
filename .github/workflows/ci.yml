@@ -251,6 +251,7 @@ jobs:
           # #41 — not an RLS-isolation suite, but the same shape: a migrations live suite needing the
           # full replay + raised lock limit this job already provides. Had no runner.
           - { name: "M4 nested audit redaction", script: "test:audit:nested-redaction:live" }
+          - { name: "M4 audit credential scrub", script: "test:audit:credential-scrub:live" }
     env:
       CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
     steps:
@@ -1962,8 +1963,8 @@ jobs:
 
   # CW-TX-01 — the documented edge TLS policy, on the wire. Loads the committed deploy/production/nginx/chartwarden-tls.conf,
   # the legacy-host redirect file and the SPA's nginx config into private nginx containers (loopback ports, throwaway
-  # certificates, a digest-pinned image) and handshakes: TLS 1.3 by default, TLS 1.2 only with the documented suites, TLS 1.1 /
-  # 1.0 and undocumented suites refused (each refusal paired with a permissive-nginx control), 308 redirects, HSTS on 404s.
+  # certificates, a digest-pinned image) and handshakes: TLS 1.3 only, TLS 1.2, 1.1 and 1.0 refused whatever suite the client
+  # offers (each refusal paired with a permissive-nginx control), 308 redirects, HSTS on 404s.
   # Probes only its own containers. What it cannot cover is the live edge (host certbot nginx / Pangolin): CW-TX-01's remaining gap.
   tls-edge-live:
     name: TLS edge live (private nginx handshakes) — CW-TX-01

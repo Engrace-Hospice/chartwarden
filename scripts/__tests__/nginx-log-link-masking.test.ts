@@ -32,6 +32,9 @@ describe("chartwarden_phi_safe log format (text)", () => {
     "body_bytes_sent",
     "http_user_agent",
     "request_time",
+    // The negotiated TLS protocol and cipher: connection properties, no request content.
+    "ssl_protocol",
+    "ssl_cipher",
   ]);
 
   it("logs the masked path variable and no raw request target or Referer", () => {

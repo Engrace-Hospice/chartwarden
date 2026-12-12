@@ -40,6 +40,7 @@ import {
   createStediTransportFromEnv,
 } from "@chartwarden/x12-837-client";
 import { eq } from "drizzle-orm";
+import { credentialAccountReference } from "../credential-account-reference";
 import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "./baa";
 import type { ConfigRow } from "./config-store";
 import { bindTransportToOrg } from "./org-bound-transport";
@@ -197,6 +198,7 @@ export function createTenantClearinghouseRuntime(
     return {
       vendor,
       account: "tenant",
+      accountReference: credentialAccountReference(vendor, secret),
       transport: bindTransportToOrg(transport, row.organizationId, mode),
     };
   }

@@ -39,6 +39,9 @@ export interface TenantExportShardResult {
 export interface DsarExportShardResult {
   readonly resourceCount: number;
   readonly sha256: string;
+  /** True only when this shard ran its own Part 2 (M39) segmentation over what it emitted. The worker
+   *  records Part 2 redaction on the bundle only when every chart-data shard attests it. */
+  readonly partTwoRedactionApplied?: boolean;
 }
 
 /**
@@ -48,6 +51,11 @@ export interface DsarExportShardResult {
 export interface TenantExportShard {
   /** The owning module's stable key — `'m5'`, `'m6'`, … — used to order + label the manifest. */
   readonly moduleKey: string;
+
+  /** Declares that this shard exports real chart data (clinical records read from the module's own
+   *  tables). Absent or false means it does not: a job that has no registered shard declaring `true`
+   *  is refused before it changes state, so a bundle never claims completeness over an empty export. */
+  readonly coversChartData?: boolean;
 
   /** Streams NDJSON for every tenant-scoped row this module owns, returning the row/table tally and a
    *  content hash for the manifest. */

@@ -20,6 +20,9 @@ const CommercialClaimSendGate = lazy(() =>
 const CommercialClaimTimeline = lazy(() =>
   import("./claim-timeline").then((m) => ({ default: m.CommercialClaimTimeline })),
 );
+const CommercialAcknowledgments = lazy(() =>
+  import("./acknowledgments").then((m) => ({ default: m.CommercialAcknowledgments })),
+);
 const SupportedPayers = lazy(() =>
   import("./supported-payers").then((m) => ({ default: m.SupportedPayers })),
 );
@@ -79,6 +82,14 @@ export const commercialBillingScreens: ScreenRegistryModule<ComponentType> = {
       navGroup: "Billing",
       requiredPermission: "commercial_billing.read",
       screen: CommercialClaimTimeline,
+    },
+    {
+      id: "commercial.acknowledgments",
+      path: "/commercial/billing/acknowledgments",
+      title: "Acknowledgment Recovery",
+      navGroup: "Billing",
+      requiredPermission: "commercial_billing.read",
+      screen: CommercialAcknowledgments,
     },
     {
       id: "commercial.payers",

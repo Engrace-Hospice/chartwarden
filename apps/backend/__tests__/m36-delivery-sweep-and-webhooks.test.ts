@@ -207,7 +207,7 @@ describe("mountMessagingWebhookRoutes (§4.9)", () => {
     await app.close();
   });
 
-  it("rejects a forged signature (401), a stale timestamp (400) and a missing timestamp (400) without reconciling", async () => {
+  it("rejects an invalid signature (401) whatever timestamp header it carries, and reconciles nothing", async () => {
     const { app, calls } = await appWith(config);
     const body = { MessageSid: "SM1", MessageStatus: "delivered" };
     const send = (headers: Record<string, string>) =>
@@ -218,22 +218,30 @@ describe("mountMessagingWebhookRoutes (§4.9)", () => {
         payload: form(body),
       });
     expect(
-      (await send({ "x-twilio-signature": "forged", "x-twilio-timestamp": ts() })).statusCode,
+      (await send({ "x-twilio-signature": "invalid", "x-twilio-timestamp": ts() })).statusCode,
     ).toBe(401);
+    expect((await send({ "x-twilio-signature": "invalid" })).statusCode).toBe(401);
+    expect(calls).toHaveLength(0);
+    await app.close();
+  });
+
+  it("decides on the signature alone: a signed callback with a stale or absent timestamp header is forwarded", async () => {
+    const { app, calls } = await appWith(config);
+    const body = { MessageSid: "SM1", MessageStatus: "delivered" };
+    const signature = computeTwilioSignature(URL_SMS, body, "tw-token");
+    const send = (headers: Record<string, string>) =>
+      app.inject({
+        method: "POST",
+        url: "/webhooks/twilio/sms-status",
+        headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+        payload: form(body),
+      });
     const stale = String(Math.floor(Date.now() / 1000) - 3600);
     expect(
-      (
-        await send({
-          "x-twilio-signature": computeTwilioSignature(URL_SMS, body, "tw-token"),
-          "x-twilio-timestamp": stale,
-        })
-      ).statusCode,
-    ).toBe(400);
-    expect(
-      (await send({ "x-twilio-signature": computeTwilioSignature(URL_SMS, body, "tw-token") }))
-        .statusCode,
-    ).toBe(400);
-    expect(calls).toHaveLength(0);
+      (await send({ "x-twilio-signature": signature, "x-twilio-timestamp": stale })).statusCode,
+    ).toBe(204);
+    expect((await send({ "x-twilio-signature": signature })).statusCode).toBe(204);
+    expect(calls).toHaveLength(2);
     await app.close();
   });
 

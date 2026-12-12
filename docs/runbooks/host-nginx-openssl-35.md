@@ -436,14 +436,29 @@ new connections refused for **about 30 to 40 ms** (66 to 78 failed of ~36,000 to
 **Order.** The swap (section 6) is a separate step and can be done first: the new binary alone already offers the hybrid group (OpenSSL 3.5's default list contains it),
 and until section 7 the vhosts keep certbot's protocol and cipher settings. Section 7 can be a later quiet hour.
 
-**What the snippet changes.** It also fixes the **protocols and the ciphers** to the TLS policy (TLS 1.2 floor, TLS 1.3, the four ECDHE+AEAD suites, session tickets off),
-not only the curve. A client that speaks only older protocols or other suites is refused after this step, so the classical and TLS 1.2 checks of section 8 matter as much as the hybrid one.
+**What the snippet changes.** It also fixes the **protocol** to the TLS policy, not only the curve: **TLS 1.3 only** (owner decision; session tickets off, no `ssl_ciphers`,
+because the three TLS 1.3 suites are fixed by OpenSSL). After this step a client that speaks nothing newer than TLS 1.2 (Android 9 and older, an old monitoring probe or partner
+integration) is **refused at the handshake**: it gets no certificate and no HTTP answer (a failed connection, not an error page; a request to a plain `http://` port still gets its redirect, and the client then fails on the https side). Browsers and
+tools from the last several years speak TLS 1.3. The negative TLS 1.2 line of section 8 matters as much as the hybrid one, and the revert to a TLS 1.2 floor is one block (7.3).
+
+**Inbound webhook senders.** Before enabling any inbound webhook sender, verify that it delivers to a TLS 1.3-only endpoint with its own test event (the edge refuses TLS 1.2). Documented to support TLS 1.3 for webhook delivery: Stripe, Twilio. Not settled (no vendor statement found): Postmark, DoseSpot, Claim.MD, Daily.co; ask the vendor and test before enabling, with the revert block (7.3 (a)) ready. This step applies only to the senders enabled at the time: today none is configured (the owner's check of the host found no sender secret and no Claim.MD webhook switch), so the step is a no-op to record.
 
 **Later `certbot --nginx` runs.** Section 11 covers renewals: a plain `certbot renew` renews certificates and reloads (**UNVERIFIED** end to end). A `certbot --nginx` run (a new vhost or certificate install)
 can write certbot's options include back; whether it also does so into a vhost you already edited was not tried (**UNVERIFIED**). After any `certbot --nginx` run, repeat the
 `nginx -T | grep ...` listing in this section and fix a server that went back to certbot's include.
 
-Only after 6.5: the master must be the new binary, otherwise the old one refuses the hybrid curve at reload and the reload fails. From the repo
+**7.1 Save the state first (before any edit below; one minute).** Section 5's backup may be days old, and certbot or you may have touched a vhost since. This takes a fresh copy of
+`/etc/nginx` (vhosts, snippets, `nginx.conf`) and of the live snippet if one exists, and remembers where it is, so both reverts in 7.3 need no thinking:
+
+```bash
+SNAP=/root/tls-policy-before-$(date +%Y%m%d-%H%M%S)
+mkdir -p "$SNAP" && tar -C / -czf "$SNAP/etc-nginx.tgz" etc/nginx && { cp -p /etc/nginx/snippets/chartwarden-tls.conf "$SNAP/" 2>/dev/null || true; } \
+  && test -s "$SNAP/etc-nginx.tgz" && echo "$SNAP" > /root/tls-policy-snapshot.path && echo "SNAPSHOT $SNAP"
+```
+
+Continue only if `SNAPSHOT /root/tls-policy-before-...` was printed.
+
+**7.2 Install and switch the vhosts.** Only after 6.5: the master must be the new binary, otherwise the old one refuses the hybrid curve at reload and the reload fails. From the repo
 checkout of the commit you deploy (README step 1; if the checkout is on your Mac, `scp` that one file to the VPS first):
 
 ```bash
@@ -476,7 +491,40 @@ carry its own `ssl_protocols`, `ssl_ciphers` or `ssl_ecdh_curve`. A 443 server w
 if [ "$(readlink /proc/$(cat /run/nginx.pid)/exe)" = /opt/nginx-ossl35/sbin/nginx ]; then nginx -t && systemctl reload nginx && echo "RELOADED"; else echo "STOP: the master is not the new build"; fi
 ```
 
-Then run the section 8 check at once. If the reload was refused and a vhost is wrong, section 9's tar restores the vhosts as they were.
+Then run the section 8 check at once. If the reload was refused and a vhost is wrong, the 7.3 full undo (or section 9's tar) restores the vhosts as they were.
+
+**7.3 Two reverts, for a vendor or client that breaks.**
+
+*(a) Back to a TLS 1.2 floor, keeping everything else (recommended first).* TLS 1.3 only is the owner's decision, so this is the owner's call: get the go-ahead first unless the outage is live, and record the change. In the live snippet it restores `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`
+(the four ECDHE + AEAD suites of the earlier design), tests, and reloads. It keeps a copy first and puts the copy back if the check or the test fails. Run it as one block as root:
+
+```bash
+f=/etc/nginx/snippets/chartwarden-tls.conf
+cp -p "$f" "$f.tls13" \
+  && sed -i 's/^ssl_protocols TLSv1\.3;$/ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;/' "$f" \
+  && grep -q '^ssl_protocols TLSv1\.2 TLSv1\.3;$' "$f" \
+  && nginx -t \
+  && systemctl reload nginx \
+  && echo "TLS 1.2 FLOOR LIVE" \
+  || { cp -p "$f.tls13" "$f"; echo "REVERT REFUSED, snippet put back"; }
+```
+
+Expect `TLS 1.2 FLOOR LIVE`. Measured on a throwaway nginx (the repo's snippet and the pinned nginx image) under a 4-worker request loop with a new connection per request: the block ran in
+**0.04 s** (including the container exec), **0 failed of 10,598 requests** across it; a TLS 1.2-only client was refused before and served after, and a TLS 1.3 client was served throughout.
+`systemctl reload nginx` was `nginx -s reload` there (no systemd in the container): the same signal, **UNVERIFIED** on the real host, where it also reloads the certificates. The refusal path was tried too:
+on a snippet whose `ssl_protocols` line did not match, it printed `REVERT REFUSED, snippet put back` and left the file as it was. Running the block twice is harmless. The block does not edit
+`ssl_ecdh_curve`, so the hybrid group stays. The repo's committed snippet stays TLS 1.3 only, so a host reverted this way serves TLS 1.2 while the repo says TLS 1.3 only, and the repo's gates cannot see it:
+only a scan of the host (section 8) shows which. A copy of the snippet from a later checkout (7.2) puts TLS 1.3 only back. Once the revert is confirmed, delete the `chartwarden-tls.conf.tls13` copy the block leaves in `/etc/nginx/snippets/`.
+
+*(b) Full undo of this step (back to certbot's options on every vhost).* It restores `/etc/nginx` from the 7.1 snapshot, tests, and reloads. The new binary stays; section 9 undoes that.
+
+```bash
+SNAP=$(cat /root/tls-policy-snapshot.path) && test -s "$SNAP/etc-nginx.tgz" \
+  && tar -C / -xzf "$SNAP/etc-nginx.tgz" && nginx -t && systemctl reload nginx && echo "POLICY UNDONE, vhosts as before 7.1"
+```
+
+The extract puts back every file of the snapshot, so a vhost edit made after 7.1 (a certbot certificate install, say) is lost too. The new snippet file is not deleted (nothing includes it any more).
+The extract and reload mechanism is the one section 9 rehearsed (0 failures); this exact block was not run on its own (**UNVERIFIED**).
 
 The README's step 2 check uses the same `include` form, because a bare `grep` for the file name also matches the snippet's own comment line, which
 names that file. Rehearsed: reload under load, 0 failed of 35,778 (first run) and 33,740 (replay of these blocks). This `reload` is the ordinary
@@ -497,25 +545,44 @@ for n in $SITES; do
   for g in X25519MLKEM768 X25519; do
     echo "$n tls1.3 $g: $(openssl s_client -connect $n:443 -servername $n -tls1_3 -groups $g </dev/null 2>&1 | grep -E "Negotiated TLS1.3 group|Peer Temp Key|Verification|alert|errno" | tr "\n" " ")"
   done
-  echo "$n tls1.2: $(openssl s_client -connect $n:443 -servername $n -tls1_2 -cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384 </dev/null 2>&1 | grep -E "Cipher is|Verification|alert|errno" | tr "\n" " ")"
-  echo "$n http: $(curl -s -o /dev/null -m 15 -w "%{http_code}" https://$n/)"
+  echo "$n tls1.2 (must be REFUSED): $(openssl s_client -connect $n:443 -servername $n -tls1_2 </dev/null 2>&1 | grep -E "Cipher is|alert|errno" | tr "\n" " ")"
+  echo "$n http over tls1.3: $(curl -s -o /dev/null -m 15 -w "%{http_code}" --tlsv1.3 https://$n/)"
 done'
 ```
 
-Expect, per name (the loop was run against a public server that offers the hybrid group; the shape below is what it printed, **UNVERIFIED** against this nginx):
+Expect, per name. The loop text above was extracted from this file and run as written against a private nginx loaded with the repo's snippet (its certificate was self-signed there, so the
+rehearsal printed `Verification error: self-signed certificate` and `curl` needed `-k`; with your Let's Encrypt chain expect `Verification: OK`). It is **UNVERIFIED** against the production host:
 
 - `OpenSSL 3.5.x` on the first line.
 - `tls1.3 X25519MLKEM768: Negotiated TLS1.3 group: X25519MLKEM768 Verification: OK`: the hybrid group. This is the line that matters.
 - `tls1.3 X25519: Peer Temp Key: X25519, 253 bits Verification: OK`: a classical client still works.
-- `tls1.2: Verification: OK New, TLSv1.2, Cipher is ECDHE-...-GCM-SHA...`: a TLS 1.2 handshake with one of the policy suites.
-- `http: 200` (or the code the site normally returns). A vhost that restricts by network or login may answer `401`, `403` or a redirect: **that is fine, as long as the
-  three handshake lines above are right**; only `000` (no HTTP answer at all) means the connection failed.
-- Any `alert` or `errno` in a handshake line, an **empty** text after a colon (no connection or no DNS from the Mac), or no group on the hybrid line, is a failure: section 9. A `Verification` line that reports an error is a
-  certificate-chain problem, not a policy one: send it back, but it does not by itself call for the rollback.
+- `tls1.2 (must be REFUSED): ...:error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version:...:SSL alert number 70 New, (NONE), Cipher is (NONE)`: the **negative** test. The TLS 1.2
+  handshake **must fail**, and this is what the failure looks like (rehearsed with OpenSSL 3.5.10 against a private nginx loaded with the repo's snippet; the leading hex id and the source line number vary). A line that
+  instead shows `New, TLSv1.2, Cipher is ECDHE-...` means TLS 1.2 is still offered: the snippet is not live on that name (7.2 listing, or a server still on certbot's options include). Do **not** read the `Verification:
+  OK` that the full `s_client` output prints even on a refused handshake as success: judge by `Cipher is (NONE)` and the alert. The same command alone, for one name:
+  `openssl s_client -connect <name>:443 -servername <name> -tls1_2 </dev/null` (no certificate, `no peer certificate available`).
+- `http over tls1.3: 200` (or the code the site normally returns): TLS 1.3 and an HTTP answer. A vhost that restricts by network or login may answer `401`, `403` or a redirect: **that is fine, as long as the
+  handshake lines above are right**; only `000` (no HTTP answer at all) means the connection failed.
+- Any `alert` or `errno` in a **positive** (tls1.3) line, an **empty** text after a colon (no connection or no DNS from the Mac), or no group on the hybrid line, is a failure: section 9 (or the revert 7.3(a) when it is
+  a client that needs TLS 1.2). A `Verification` line that reports an error is a certificate-chain problem, not a policy one: send it back, but it does not by itself call for the rollback.
+
+**Vendor test events.** The vendor test-event step of section 7 applies only to the senders enabled at the time. Today none is configured, so record "no sender enabled" and nothing more. Once a sender is enabled, the `tls=` field at the end of each access-log line is the way to see the version it negotiated, provided the host's vhosts log with the `chartwarden_phi_safe` format and the format file with that field is installed (`nginx -T | grep -n chartwarden_phi_safe`; README "Nginx logging"):
+`cat /var/log/nginx/chartwarden-*.access.log | grep -o 'tls=[^ ]*$' | sort | uniq -c` counts the negotiated `protocol/cipher` pairs; add a `grep` for the sender's webhook path first to look at one sender. A sender whose test event is never delivered (its dashboard shows a TLS error) or does not show `tls=TLSv1.3/...` cannot use this endpoint: do not enable it, or use 7.3 (a) with the owner's go-ahead.
 
 Browser check: a current Chrome or Firefox should negotiate the hybrid group; Chrome's DevTools Security tab
 names the key exchange (**UNVERIFIED**: not run in a browser). Run `testssl.sh --protocols --server-defaults --headers https://<name>` for each name
-(README step 3) and keep the output. Watch `/var/log/nginx/error.log` for handshake errors for an hour: a hybrid ClientHello is larger (about 1.2 KB)
+(README step 3) and keep the output. With TLS 1.3 only, `--protocols` should print (rehearsed with testssl.sh 3.2.5, the `ghcr.io/testssl/testssl.sh:3.2` image, against a private nginx loaded with the repo's snippet; your testssl.sh version may word it differently):
+
+```
+ SSLv2      not offered (OK)
+ SSLv3      not offered (OK)
+ TLS 1      not offered
+ TLS 1.1    not offered
+ TLS 1.2    not offered
+ TLS 1.3    offered (OK): final
+```
+
+Any line saying `TLS 1.2    offered` means the snippet is not live on that name. Watch `/var/log/nginx/error.log` for handshake errors for an hour: a hybrid ClientHello is larger (about 1.2 KB)
 and an old firewall or proxy could drop it (**UNVERIFIED**; the client then falls back or fails visibly). Run `certbot renew --dry-run` once and keep the output.
 
 ## 9. ROLLBACK (copy this block into a second terminal before section 6)
@@ -552,8 +619,8 @@ Expect `ROLLBACK OK`. If it does not print and the failing line was the `-t`, no
 (for example `nginx.distrib` vanished), nginx is still running on the old master, but run `cp -a $BK/nginx.ubuntu /usr/sbin/nginx` at once so that
 the name exists, then `invoke-rc.d nginx upgrade`.
 The extracted tar also puts back any vhost edit made after the backup (a certbot certificate install on a vhost,
-for example): compare with what you expect. The snippet file stays on disk, unused. To roll back only the policy and keep the new binary: extract the tar,
-`nginx -t && systemctl reload nginx`, stop there.
+for example): compare with what you expect. The snippet file stays on disk, unused. To roll back only the policy and keep the new binary: use 7.3 (a) to go back to a TLS 1.2 floor (the usual need, a client that cannot speak TLS 1.3) or 7.3 (b) to put every vhost back
+as it was before 7.1; or extract the section 5 tar and `nginx -t && systemctl reload nginx`, stop there.
 
 Alternative if you do not want `dpkg-divert` (rehearsed too): leave `/usr/sbin/nginx` alone; use a systemd drop-in and a `PATH` symlink. The first swap then
 needs a restart (the old master would re-execute `/usr/sbin/nginx`), and anything calling `/usr/sbin/nginx` by absolute path still gets Ubuntu's binary:
@@ -695,6 +762,8 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
   action needs a running master; **UNVERIFIED** for a stopped nginx, it was only rehearsed with a running one). If 6.1 ran and neither 6.3 nor 6.5 did afterwards, the apt timers
   are still stopped: `systemctl start apt-daily.timer apt-daily-upgrade.timer` once nginx runs again.
 - After the swap: any rise in 5xx or TLS handshake errors from a known client, or the Mac check not showing `X25519MLKEM768`: section 9.
+- After section 7: the Mac check's TLS 1.2 line showing a real cipher instead of `Cipher is (NONE)` (the snippet is not live on that name: do not call it done, repeat the 7.2 listing), or a known client or vendor that fails the
+  handshake because it speaks nothing newer than TLS 1.2: ask the owner, then revert with 7.3 (a) (at once, if the outage is live); do not edit the snippet by hand.
 - Any step in this runbook that does not print what it says it will print.
 
 If you stop anywhere after 6.1 without having finished 6.5, the abort of 6.3 or the rollback of section 9, the apt timers are still stopped:
@@ -710,8 +779,11 @@ from `BUILD-INFO`; the Mac `s_client` output of section 8; the `testssl.sh` outp
 ## 14. Evidence and open items
 
 Rehearsal (Ubuntu 24.04 arm64 container `cwtls-host`, real systemd as PID 1 via `--privileged --cgroupns=host`): baseline with Ubuntu's binary: hybrid refused (handshake
-failure), classical X25519 and TLS 1.2 work. New binary: `Negotiated TLS1.3 group: X25519MLKEM768`; classical `X25519`; TLS 1.2 policy suite accepted and the dropped suite
-refused after the policy; plain curl negotiates the hybrid group. Swap by USR2: 0 failures of 58,866. Restart: about 32 to 38 ms of refused connections. In-place
+failure), classical X25519 and TLS 1.2 work. New binary: `Negotiated TLS1.3 group: X25519MLKEM768`; classical `X25519`; plain curl negotiates the hybrid group. (These rehearsals ran
+under the earlier TLS 1.2 floor design, where a TLS 1.2 policy suite was accepted and a dropped suite refused; their load figures below still stand for the swap, not for the policy.)
+The TLS 1.3-only policy was rehearsed separately, not on this container: the repo's live test (private nginx loaded with the committed snippet) shows a TLS 1.2, 1.1 or 1.0 handshake refused
+(`tlsv1 alert protocol version`, no certificate) where a permissive control accepts it; a throwaway nginx under a 4-worker loop gave the revert of 7.3 (a) in 0.04 s with 0 failed of 10,598 requests, and
+testssl.sh 3.2.5 printed the section 8 lines. The policy reload under load with TLS 1.3 only was **not** rehearsed on the real binary of this runbook (**UNVERIFIED**; the earlier figure below is the TLS 1.2 floor policy). Swap by USR2: 0 failures of 58,866. Restart: about 32 to 38 ms of refused connections. In-place
 upgrade: 0 of 36,087. Policy reload: 0 of 35,778. `apt --reinstall`: 0 of 74,468. Rollback: 2.0 s, 0 of 42,747.
 
 The command blocks of sections 2 to 10 were also replayed (extracted from this file by script) in a fresh container, with these exceptions: the host name

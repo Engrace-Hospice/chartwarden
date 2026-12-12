@@ -53,6 +53,7 @@ export {
   type AuthAuditEvent,
   type AuthAuditEventType,
   type AuthAuditSink,
+  FACTOR_MUTATION_PATHS,
   buildAuthAuditEvent,
   buildPasswordResetEvent,
   ipPrefixOf,
@@ -106,6 +107,7 @@ export {
   createLinkSessionMinter,
   linkSessionPlugin,
 } from "./link-session";
+export { type MagicLinkPolicy, createDbMagicLinkPolicy } from "./magic-link-policy";
 export {
   MFA_ENFORCEMENT_ENV,
   MFA_ENFORCEMENT_RELAXED_VALUE,
@@ -141,6 +143,7 @@ export {
   createInMemoryPortalSessionStore,
   createPortalSessionBinder,
 } from "./portal-session-binder";
+export { passkeyAddedNotice } from "./security-notices";
 export {
   AUDITOR_STAGE_ACTIVE,
   AUDITOR_STAGE_ENROLMENT,
