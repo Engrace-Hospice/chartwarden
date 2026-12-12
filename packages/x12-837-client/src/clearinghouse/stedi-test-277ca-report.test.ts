@@ -8,12 +8,19 @@ const report = () => ({
     {
       payers: [
         {
-          payerIdentification: "06014",
+          entityIdentifierCode: "AY",
+          entityIdentifierCodeValue: "Clearinghouse",
           claimStatusTransactions: [
             {
               providerClaimStatuses: [
                 {
-                  providerStatuses: [{ healthCareClaimStatusCategoryCode: "A1", statusCode: "19" }],
+                  providerStatuses: [
+                    {
+                      entityIdentifierCode: "AY",
+                      healthCareClaimStatusCategoryCode: "A1",
+                      statusCode: "19",
+                    },
+                  ],
                 },
               ],
               claimStatusDetails: [
@@ -83,7 +90,7 @@ describe("Stedi structured 277CA report parser", () => {
     if (result.kind !== "valid") return;
     expect(result.summary).toMatchObject({
       transactionId,
-      payerIdentifiers: ["06014"],
+      payerIdentifiers: [],
       patientAccountNumber: "CW261212001",
       referencedTransactionTraceNumber: "CW261212001",
       serviceBeginDate: "20261210",
@@ -153,7 +160,7 @@ describe("Stedi structured 277CA report parser", () => {
     [
       "wrong payer",
       (v: ReturnType<typeof report>) => {
-        v.transactions[0]!.payers[0]!.payerIdentification = "12M41";
+        Object.assign(v.transactions[0]!.payers[0]!, { payerIdentification: "12M41" });
       },
     ],
     [

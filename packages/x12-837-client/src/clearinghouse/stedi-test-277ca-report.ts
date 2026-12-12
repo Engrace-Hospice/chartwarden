@@ -121,8 +121,6 @@ export function parseStediTest277caReport(input: {
     const payerIds = new Set<string>();
     const matched: Array<{
       readonly claim: JsonObject;
-      readonly batch: JsonObject;
-      readonly detail: JsonObject;
       readonly payerId: string | null;
       readonly informationRows: JsonObject[];
     }> = [];
@@ -133,6 +131,8 @@ export function parseStediTest277caReport(input: {
     for (const transaction of transactions) {
       for (const payer of rows(transaction.payers)) {
         const payerId = optionalString(payer.payerIdentification);
+        if (payer.payerIdentification !== undefined && payerId === null)
+          return { kind: "incomplete" };
         if (payerId) payerIds.add(payerId);
         for (const batch of rows(payer.claimStatusTransactions)) {
           for (const group of rows(batch.providerClaimStatuses)) {
@@ -166,7 +166,7 @@ export function parseStediTest277caReport(input: {
                     if (status) allStatuses.push(status);
                   }
                 }
-                matched.push({ claim, batch, detail, payerId, informationRows });
+                matched.push({ claim, payerId, informationRows });
               }
             }
           }
@@ -174,10 +174,12 @@ export function parseStediTest277caReport(input: {
       }
     }
 
-    if (matched.length !== 1 || payerIds.size !== 1 || !payerIds.has(input.expectedPayerId))
-      return { kind: "incomplete" };
+    if (matched.length !== 1) return { kind: "incomplete" };
+    if (payerIds.size > 1 || [...payerIds].some((payerId) => payerId !== input.expectedPayerId))
+      return { kind: "contradictory" };
     const selected = matched[0]!;
-    if (selected.payerId !== input.expectedPayerId) return { kind: "contradictory" };
+    if (selected.payerId !== null && selected.payerId !== input.expectedPayerId)
+      return { kind: "contradictory" };
     if (
       input.expectedProviderNpi !== null &&
       providerNpis.size > 0 &&
@@ -220,7 +222,8 @@ export function parseStediTest277caReport(input: {
     if (rejectionStatuses.length > 0) return { kind: "contradictory" };
 
     const receiverStatus = providerStatuses.filter(
-      (status) => status.categoryCode === "A1" && status.statusCode === "19",
+      (status) =>
+        status.categoryCode === "A1" && status.statusCode === "19" && status.entityCode === "AY",
     );
     const claimStatus = claimStatuses.filter(
       (status) =>

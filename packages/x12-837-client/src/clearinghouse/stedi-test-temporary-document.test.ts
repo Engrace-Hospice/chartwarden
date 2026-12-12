@@ -36,6 +36,11 @@ describe("Stedi temporary file-execution document boundary", () => {
       "host_not_allowed",
     ],
     [
+      "unverified account-specific Stedi bucket",
+      "https://stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com/write/input/id?sig=x",
+      "host_not_allowed",
+    ],
+    [
       "wrong region",
       "https://stedi-default-core-artifacts.s3.us-west-2.amazonaws.com/write/input/id?sig=x",
       "host_not_allowed",
