@@ -2,7 +2,7 @@
 
 **Originally reviewed:** 2026-11-18
 **Evidence reconciliation:** 2026-12-11
-**Scope:** documentation and planning only. This document records no Stedi API call, account action, vendor approval or qualification result.
+**Original scope:** documentation and planning only; at its 2026-11-18 review checkpoint, this document recorded no Stedi API call, account action, vendor approval or qualification result. Later standalone Test evidence is recorded in the dated BIL-CH2-T1 approval record and the append-only reconciliation section below.
 
 ## Evidence classes
 
@@ -21,6 +21,18 @@ Use multiple labels when a statement has more than one provenance. A source labe
 | `AWAITING_VENDOR` / `AWAITING_LEGAL` | Written vendor or contractual/legal decision remains outstanding. |
 
 The October 9 reply and sandbox findings remain historical evidence in [`STEDI_QUESTIONS_20261008.md`](./STEDI_QUESTIONS_20261008.md), [`STEDI_WRITTEN_MESSAGE_20261011.md`](./STEDI_WRITTEN_MESSAGE_20261011.md), and [`STEDI_SANDBOX_FINDINGS_20261009.md`](./STEDI_SANDBOX_FINDINGS_20261009.md). The operator-supplied December 9, 2026 Stedi Support response is recorded in [`STEDI_WRITTEN_CONFIRMATION_20261209.md`](./STEDI_WRITTEN_CONFIRMATION_20261209.md). It supersedes affected assumptions only within its stated scope. Do not reinterpret old `O` edit observations as submission or payer acceptance. As of the original 2026-11-18 evidence checkpoint, no Test-mode claim had been submitted or response retrieved; see the later dated BIL-CH2-T1 records below and in the approval record.
+
+## Later qualification evidence (2026-12-12)
+
+The separately authorized standalone synthetic institutional Test claim `CW261212001` was
+confirmed through an API-retrieved structured 277CA report for Stedi Test transaction
+`ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9` (report SHA-256
+`a811a4f8456fe272baaf7933d237a3f390b83e86858afd2b6ac7e13ffcb6ef52`). The report contained
+receiver status A1:19 / AY and claim status A1:16 / PR / WQ, with no rejection status. This verifies
+Stedi Test validation for that standalone probe only. The report did not contain payer or mode
+identity; those remain separate account/transaction evidence. It does not establish Medicare
+acceptance, adjudication, payment, or successful ChartWarden application-worker dispatch. Raw 277CA
+retrieval and exact original 837I byte retrieval remain open under BIL-STEDI-RAW-EVIDENCE.
 
 ## Consolidated answers and boundaries
 

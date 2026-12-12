@@ -203,3 +203,149 @@ This continuation preserved the three existing stashes, recovery reference, unpu
 After the local R1 commit, read-only GitHub checks showed PR #1301 still **OPEN / Draft**, with remote head `d0c50e89807c363bb827907379e38120364fb806`. `git ls-remote` showed remote `main` at `f6d2a1f249cc093dc7b4719640c0303b2e02c79a`, two commits beyond the integrated main checkpoint `7dcc7604cf19cac7978a64b47dccea3236ecb6f3`: `fab55174c6` (#1335, M23 secret-ring sealing) and `f6d2a1f2` (#1339, MLLP frame-size limits). Their diff changes 43 files and intersects ten paths changed by the local PR delta, including `.env.example`, CI, `apps/backend/src/index.ts`, the M23 tenant-clearinghouse resolver, and `packages/shared/src/net/pinned-https-fetch.ts`.
 
 The current main ref was fetched only to the local remote-tracking ref for inspection. No merge, rebase, reset, cherry-pick, or publication was performed. The newer changes are a concrete remaining source-integration blocker; inspect their owning contracts and run the required compatibility checks in a separate controlled reconciliation. The local R1 source disposition is consequently **PARTIAL** against today's remote state, even though the existing local integration's architecture and four-shard checks are documented above. The historical environment disposition remains Path C: freeze `bilch2r1` and seek owner approval before creating a clean synthetic successor.
+
+## BIL-INTEGRATION-02A-R2 — final main reconciliation (2026-12-12)
+
+### Checkpoints and merge
+
+Starting local HEAD was `bd37992ad239030846ee0539de769ebe7b66fb9e` on
+`feat/billing-stedi-test-qualification`. Current remote main was
+`f6d2a1f249cc093dc7b4719640c0303b2e02c79a`; remote PR #1301 remained at
+`d0c50e89807c363bb827907379e38120364fb806`. The two main commits after the previously integrated
+`7dcc7604cf19cac7978a64b47dccea3236ecb6f3` were #1335 (`fab55174`, M23 stored-secret ring sealing)
+and #1339 (`f6d2a1f2`, MLLP framing and HTTPS response-head limits). PR #1335 and #1339 are merged;
+PR #1301 remains open and Draft.
+
+`git merge-tree` showed no conflicts. The selected main checkpoint was integrated by an ordinary
+local `--no-ff` merge, with no file conflicts or manual conflict resolution. Final integration HEAD:
+`39b3e77958f138a5a7d91deffa16cd06c421817a`. The remote PR branch did not move during the work.
+No push or remote PR edit occurred. The local E2E branch, recovery ref, and all three stashes remain
+unchanged.
+
+### M23 stored-secret sealing audit
+
+The merged implementation keeps legacy reads while allowing an explicitly configured `ring` writer;
+the default remains legacy and `M23_SECRET_SEAL_SCHEME` was not set. Ring values are distinguished by
+the version prefix, and a ring read failure does not fall back to legacy decryption. Ring sealing
+binds tenant organization, row ID, vendor, mode, purpose, column, and DEK version. Clearinghouse
+insert generates the row ID before sealing; updates retain the existing row ID. Resolver, credential
+fingerprint reservation, and connection-probe reads all pass that same persisted row ID, organization,
+vendor, and mode. MAC credential writes likewise allocate/use the persisted row ID before sealing and
+bind provider entity and MAC jurisdiction. The M23 read projections do not expose ciphertext. The
+current M23 source has no non-test MAC-secret decrypt consumer; the cipher port and ring reader remain
+available for that contract.
+
+Credential fingerprints are derived from the credential and the dedicated fingerprint key, not the
+storage ciphertext or sealing scheme. Unit and disposable live tests verify stable reservation
+behavior across formats, legacy/ring interoperability, row/tenant binding, missing-key refusal,
+rotation/backfill, and audit redaction. The dedicated Stedi Test credential remains a separate
+qualification-only process credential; it is not resolved from ordinary tenant production
+credentials. No ring rollout, escrow confirmation, backfill, persistent environment change, or
+credential operation occurred.
+
+### #1339 applicability
+
+The shared pinned HTTPS implementation modified by #1339 is used by the web-push transport. The
+Stedi production and Test transports, standalone probe, read-only reconciliation, Claim.MD transport,
+and signed document downloads do not call that helper. The Stedi paths continue to use their injected
+`fetch` contracts and their own endpoint, retry, authorization, and download policies. The MLLP
+framing changes are in the M29 interface path, separate from Stedi. Therefore #1339 is preserved but
+does not explain the historical ambiguous T1 response; the original interruption cause remains
+unknown because its original exception was not retained. No automatic retransmission or broader
+download hostname policy was introduced.
+
+### Nested Bun environment incident
+
+The affected test launches the inline `deploy.sh` environment-validation snippet. Before the R1
+correction, its nested `bun -e` inherited the repository working directory and implicitly loaded the
+workspace `.env` symlink to the private configuration (target mode `0600`, parent mode `0700`). A
+metadata-only inspection found 39 variable names in that file, covering auth/session, database,
+vendor/external API, encryption/credential, and queue/storage categories; the dedicated Test key
+name was present and the production Stedi key name was absent. The nested Bun process could read
+those values in its own `process.env`. The validator imported only `assertProductionEnv`, which
+reports variable names and validation problems, not values; it did not spawn another process and had
+no network or database operation. The test output contained names/problems only, with no credential
+values or payload artifacts found. This does not erase the fact that the values were present in the
+child process memory.
+
+The test now launches that nested process with `--no-env-file`; the regression passed 8/8. The fix
+is narrowly scoped to the test helper. No evidence supports credential disclosure outside that
+local validator process or an external request, so automatic credential rotation is not indicated
+by this incident. Do not treat absence of printed values alone as the basis for that conclusion.
+
+### Verification on the integrated checkpoint
+
+- `bun run build`: passed (13 TypeScript batches).
+- `bun run typecheck`: passed (production graph plus 9 Node test shards and 1 DOM shard).
+- `bun run arch:fitness`: all 56 gates passed, including Docling lock, compliance, compose policy,
+  migration numbering/compatibility, tenancy, OpenAPI, generated client, and injection coverage.
+  Three architecture documents emitted existing warn-only missing verification stamps. Bun also
+  printed a non-fatal internal `/dev/null` directory diagnostic after the branch-protection gate
+  reported success.
+- Focused unit/transport verification: 20 files, 452 passed; focused ordinary-worker/Test-dispatch
+  verification: 3 files, 34 passed, 1 skipped.
+- Disposable PostgreSQL M23 secret-ring live suite: 22/22 passed. Disposable PostgreSQL M23
+  tenant-clearinghouse live suite: 72/72 passed. Both used fresh schema and the real
+  `chartwarden_app` NOBYPASSRLS path. The temporary database was removed. The persistent
+  `bilch2r1` and `bil_e2e_local` databases were not accessed or migrated.
+- The four-shard full non-live test campaign from R1 remains historical and incomplete in aggregate
+  due printed subtotal discrepancies and skipped live suites. It was not repeated. The persistent
+  Stedi application-worker live suite is pinned to `bilch2r1`, so it was not run against that
+  database or misrepresented as disposable evidence.
+- PHI scan: 14,255 files clean. Gitleaks found no leaks in the working tree (366.78 MB), staged
+  changes (14.44 KB), or the 44-commit `origin/main..HEAD` range (699.95 KB). `git diff --cached
+  --check` passed after the documentation update.
+
+### Independent readiness dispositions
+
+**Source publication:** suitable for an updated Draft PR, subject to the exact push checkpoint and
+required remote scan/review checks at publication. The integrated source passed the build, full
+typecheck, architecture gates, targeted M23/transport tests, and the relevant M23 disposable live
+suites. Historical full-repository coverage and the live Stedi application-worker suite remain
+limitations, not claims of success.
+
+**Persistent qualification environments:** `bilch2r1` remains frozen under Path C because the old
+1598 checksum cannot be safely reconciled with the narrower canonical role grant. No 1598 alias,
+ledger repair, permission cleanup, migration, successor, or service restart occurred. The local E2E
+API and worker were observed restarting with `unless-stopped`; those two application containers
+were stopped to keep the persistent dispatch path inactive. Database, queue, network, storage,
+credentials, key custody, claims, attempts, artifacts, and evidence remain intact.
+
+T2-PREP remains partial: synthetic account password rotation, NOE timeliness/acceptance, verified
+clinician credentials, and supported resolution of the historic claim pointer state remain open.
+There is no application-worker dispatch authorization.
+
+### Updated Draft PR #1301 description (prepared, not applied)
+
+**Implemented and qualified**
+
+- Standalone institutional Stedi Test submission and genuine correlated clearinghouse edit rejection.
+- Corrected synthetic Raw X12 transaction-date generation and validation, followed by successful
+  Stedi Test validation evidenced by a genuine structured 277CA report correlated to the exact
+  synthetic PCN.
+- Durable one-shot protection for ambiguous transmission, bounded read-only reconciliation,
+  structured acknowledgment interpretation, and protected evidence correlation.
+- Intercepted application-worker qualification; the ordinary worker remains held from Test dispatch.
+- Maintainer changes for M23 legacy/ring secret compatibility, migration alias integrity, MLLP
+  framing, response-head limits, security and compliance.
+
+**Remaining limitations**
+
+- Original standalone 837I byte retrieval and raw 277CA retrieval remain unresolved.
+- No genuine application-worker dispatch has occurred.
+- Synthetic ERA, NOE/NOTR external qualification, and Medicare/payer adjudication are not qualified.
+- Historical `bilch2r1` migration 1598 drift keeps that environment frozen; T2 clinical,
+  credential, validation, and claim-history prerequisites remain incomplete.
+- The full non-live campaign has skipped suites and inconsistent printed totals; focused integrated
+  checks and M23 disposable live suites are documented, not represented as a complete repository
+  test pass.
+
+The dedicated Test credential reference is `chartwarden-stedi-api-key`; no secret is included.
+Issue #727 remains open and this PR remains Draft.
+
+**Publication command after separate authorization:**
+
+`git push origin feat/billing-stedi-test-qualification`
+
+No push, PR body update, readiness transition, migration, credential rotation, external request, or
+worker dispatch occurred in R2.

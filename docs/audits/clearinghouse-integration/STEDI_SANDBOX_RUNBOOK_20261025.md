@@ -742,3 +742,36 @@ PR #1301 remains Draft. See the [integration and migration-compatibility audit](
 for conflict resolutions, verified full-filename checksum mappings, the read-only `bilch2r1` ledger,
 the unresolved applied 1598 checksum drift, and the per-database transition procedure. No persistent
 qualification migration or service start occurred, and T2-PREP remains partial.
+
+## BIL-INTEGRATION-02A-R2 — final main reconciliation (2026-12-12)
+
+The local branch now includes main through `f6d2a1f249cc093dc7b4719640c0303b2e02c79a` by a
+normal local merge. The resulting source checkpoint is recorded in the integration audit.
+PR #1301 remains Draft at its separately verified remote head; this local branch has not been
+pushed. M23 ring-secret format and #1339 HTTPS/MLLP applicability were audited there. The default
+M23 writer remains legacy, the dedicated Stedi Test credential remains separate, and no Test or
+production credential was loaded for the checks in this reconciliation.
+
+The earlier statement that no genuine standalone transaction had occurred is superseded by the
+dated BIL-CH2-T1 records: the exact synthetic `CW261212001` probe has a genuine correlated Stedi
+Test structured 277CA report confirming Test validation. That does not establish Medicare
+acceptance or adjudication, financial evidence, raw X12 retrieval, or ChartWarden worker dispatch.
+The raw 277CA and exact original 837I byte retrieval limitations remain open. No new Stedi or
+Claim.MD request was made in R2.
+
+The workspace `.env` was not sourced by R2 checks. Nested Bun commands were run with
+`BUN_OPTIONS=--no-env-file`; the earlier test-helper incident and its corrected regression are
+documented in the integration audit. No credentials were printed or included in generated artifacts.
+
+The persistent `bilch2r1` database remains frozen under Path C due the incompatible historical 1598
+checksum and incomplete role-grant provenance. `bil_e2e_local` and `bilch2r1` were not accessed or
+migrated. The unexpectedly restarting `bil_e2e_local` API and worker containers were stopped; do not
+restart them as part of the Stedi branch workflow. The isolated disposable PostgreSQL used for the
+M23 ring and tenant-clearinghouse live tests was removed after both suites passed.
+
+Source verification on the integrated checkpoint passed build, full typecheck, all 56 architecture
+fitness gates, focused M23/transport regressions, and both M23 disposable live suites. The full
+repository test campaign was not repeated; prior shard skips and printed-total inconsistencies
+remain limitations. The T2-PREP claim is still invalid for external dispatch because NOE and
+physician credential validation, synthetic account password rotation, and historic claim-pointer
+recovery remain unresolved. No live worker dispatch is authorized.

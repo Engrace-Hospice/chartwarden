@@ -34,7 +34,7 @@ observed vendor transaction.
 | Assumption or capability | Classification | Limit |
 |---|---|---|
 | Engrace production account may use a Test key for synthetic institutional claims; no separate setting is required | `VENDOR_WRITTEN_CONFIRMED` | Current key validity, actual account binding and an observed authenticated request remain unverified in this lot. |
-| A fictional RHC 837I may receive a Test 277CA before Medicare enrollment; Test submissions are not forwarded to Medicare | `VENDOR_WRITTEN_CONFIRMED` | No claim was uploaded and no 277CA was observed. |
+| A fictional RHC 837I may receive a Test 277CA before Medicare enrollment; Test submissions are not forwarded to Medicare | `VENDOR_WRITTEN_CONFIRMED` | This December 9 response was written evidence only. A later, separately authorized standalone T1 Test submission and correlated structured 277CA are documented in the dated BIL-CH2-T1 approval record; this does not establish Medicare acceptance or adjudication. |
 | Oregon hospice route `06014` / `GXSZD`; `12M41` is general Oregon Part A | `VENDOR_WRITTEN_CONFIRMED` | No authenticated payer lookup for `GXSZD`, provider enrollment or MAC qualification was performed. |
 | Raw X12 first-test requirements: ISA15=`T`, 2010BB NM109=`06014`, unique CLM01 | `VENDOR_WRITTEN_CONFIRMED` | The local artifact is structurally prepared only; no vendor edit or transaction result exists. |
 | Test Payer ERA enrollment and subsequent Test-key submission using `STEDI` | `VENDOR_WRITTEN_CONFIRMED` | No Test Payer enrollment, Test 835 retrieval or posting was performed. |
@@ -46,7 +46,7 @@ observed vendor transaction.
 | Reconciliation identity should bind account ID, provider-record ID, NPI, tax ID and submission CLM01 | `VENDOR_WRITTEN_CONFIRMED` | Actual returned identifiers and event/poll/report correlation have not been observed. |
 | Contracting legal entity, applicable BAA and provider authorization are prerequisites | `VENDOR_WRITTEN_CONFIRMED` | No executed BAA, legal determination, provider authorization, or production permission is evidenced here. |
 | Existing mapper, transport, fixtures and offline probe tests | `LOCAL_TEST_VERIFIED` | Local checks do not establish Stedi behavior or account provisioning. |
-| Any successful Stedi transaction or response in this lot | `UNRESOLVED` | None was attempted or observed. No `VENDOR_TRANSACTION_VERIFIED` evidence exists. |
+| Any successful Stedi transaction or response at the December 9 written-confirmation checkpoint | `UNRESOLVED` | None had been attempted or observed at that checkpoint. The later standalone T1 Test validation is recorded separately as `VENDOR_TEST_VERIFIED`; it does not alter the provenance of this written response. |
 
 ## Reconciled question register
 

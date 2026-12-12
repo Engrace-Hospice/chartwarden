@@ -41,7 +41,7 @@ Please reply inline, mark account- or MAC-dependent behavior explicitly, and pro
 | Work | Current evidence | Gate that remains |
 |---|---|---|
 | Local code and synthetic fixtures | Continue with local/mocked tests | No vendor credentials or PHI required |
-| Contract submission | Written Test-mode account applicability and no-Medicare-routing boundary; no successful ChartWarden run | Independently verify current Test key/account in console, read-only GXSZD metadata, exact artifact authorization, sanitized result artifact |
+| Contract submission | Written Test-mode account applicability and no-Medicare-routing boundary; standalone Test claim later validated, but no successful ChartWarden application-worker run | Independently verify current Test key/account in console, read-only GXSZD metadata, exact artifact authorization, sanitized result artifact |
 | Synthetic 835 | Public Test Payer flow | Separate Test Payer registration/enrollment and authorized receipt retrieval |
 | Tenant OAuth onboarding | Internal target architecture; Stedi partner approval not established | OAuth app approval, complete integration guide, account/provider and response-attribution contract |
 | Medicare hospice and NOE/NOTR | Jurisdiction/enrollment sources are general; no ChartWarden MAC qualification | Written payer-specific enrollment and workflow evidence plus MAC-specific qualification |
