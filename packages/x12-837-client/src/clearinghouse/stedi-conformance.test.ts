@@ -143,7 +143,9 @@ describe("StediTransport against the shared conformance suite (submit side)", ()
     // exactly, so a change in either direction shows here.
     const failed = outcomes.filter((o) => o.status === "failed");
     expect(failed.map((o) => o.id)).toEqual(["S01-submit-outage-fails-closed"]);
-    expect(failed[0]?.error).toContain("submitClaim after recovery");
+    expect(failed[0]?.error).toContain(
+      "submitClaim after recovery expected ok, got degraded CH_UNAVAILABLE",
+    );
     const passed = outcomes.filter((o) => o.status === "passed").map((o) => o.id);
     // Pinned exactly: a capability tag that drifts moves a case between these lists and fails here.
     expect(passed).toEqual([
