@@ -20,6 +20,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, gte, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type AiAlertPort, type M32AlertPayload, emitAiAlert } from "../alerts";
 
 export const M32_TOKEN_ROLLUP_QUEUE = "ai-token-ledger-rollup";
@@ -163,7 +164,8 @@ export function registerM32TokenRollupWorker(
 
 export async function scheduleM32TokenRollupJob(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M32_TOKEN_ROLLUP_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {
