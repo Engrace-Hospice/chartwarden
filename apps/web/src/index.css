@@ -2054,7 +2054,7 @@
   .wx-tile-grid {
     display: grid;
     grid-template-columns: repeat(
-        auto-fit,
+        auto-fill,
         minmax(
           max(
             min(100%, 13rem),
@@ -2352,6 +2352,7 @@
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
+    scrollbar-width: thin;
     gap: 0.5rem;
     margin: 0 -1.5rem;
     padding: 0.625rem 1.5rem;

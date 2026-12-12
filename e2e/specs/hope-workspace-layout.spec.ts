@@ -12,6 +12,7 @@
 // really clicking those checkboxes — is `hope.spec.ts`, at the default 1280x720.
 //
 // Needs the full local stack with seeded demo data (see playwright.config.ts).
+import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
@@ -131,18 +132,42 @@ for (const viewport of VIEWPORTS) {
         JUMP_BAR_CLEARANCE_PX,
       );
 
-      await bar.getByRole("button", { name: /^F\b/ }).click();
       const heading = page.getByRole("heading", { name: /^F\. / }).first();
-      // The jump scrolls smoothly: wait for the heading to settle below the bar rather than for a duration.
+      const startY = (await heading.boundingBox())?.y;
+      await bar.getByRole("button", { name: /^F\b/ }).click();
+
+      // The jump scrolls smoothly: wait until the heading has moved and then stopped, rather than for a
+      // duration, and only then check where it came to rest.
+      let previousY = Number.NaN;
       await expect
         .poll(
           async () => {
-            const [h, b] = await Promise.all([heading.boundingBox(), bar.boundingBox()]);
-            return h && b ? h.y - (b.y + b.height) : Number.NEGATIVE_INFINITY;
+            const y = (await heading.boundingBox())?.y ?? Number.NaN;
+            const settled = y === previousY && y !== startY;
+            previousY = y;
+            return settled;
           },
-          { message: "the section heading sits under the sticky jump bar", timeout: 10_000 },
+          { message: "the jump has finished scrolling", intervals: [100], timeout: 10_000 },
         )
-        .toBeGreaterThanOrEqual(0);
+        .toBe(true);
+      await expect(heading).toBeInViewport();
+      const [headingBox, barBoxAfterJump] = await Promise.all([
+        heading.boundingBox(),
+        bar.boundingBox(),
+      ]);
+      expect(
+        headingBox?.y,
+        "the section heading lands below the sticky jump bar",
+      ).toBeGreaterThanOrEqual((barBoxAfterJump?.y ?? 0) + (barBoxAfterJump?.height ?? 0));
+
+      // The bar now scrolls sideways when its pills do not fit; a scrollable region has to stay keyboard
+      // reachable (axe `scrollable-region-focusable`), which its buttons provide. Scoped to the bar: the
+      // rest of the workspace is the axe route walk's.
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa"])
+        .include('nav[aria-label="Jump to section"]')
+        .analyze();
+      expect(violations.map((v) => v.id)).toEqual([]);
     });
   });
 }
