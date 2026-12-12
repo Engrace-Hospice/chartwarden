@@ -58,6 +58,18 @@ const RUNS = 3;
 /** The hook's internal deadline is 6.5 s; even one of three runs must finish in less than half of it. */
 const WALL_SAFETY_MS = 3_000;
 
+/**
+ * The guard's own wall-clock backstop (`MAX_COMMAND_JUDGE_MS`, 1 s) is production's, and it runs on wall time: a worker
+ * the OS has descheduled can spend it on a command whose counts are fine, and the verdict flips to `ask`. A measurement
+ * judges by the counts, so its commands get the helper's own wall ceiling as the limit instead, and that ceiling (below)
+ * is what fails a stall. The 1 s default stays pinned by `harness-pinned-limits.test.ts` and its expiry by
+ * `harness-shell-review4.test.ts`, both of which call `classifyBash` directly.
+ */
+const unclocked = (ctx: Ctx): Ctx => ({
+  ...ctx,
+  judgeTimeLimitMs: ctx.judgeTimeLimitMs ?? WALL_SAFETY_MS,
+});
+
 function bestOfThree(cmd: string, ctx: Ctx): number {
   let bestCpu = Number.POSITIVE_INFINITY;
   let bestWall = Number.POSITIVE_INFINITY;
@@ -78,8 +90,9 @@ function bestOfThree(cmd: string, ctx: Ctx): number {
  * command's spending.
  */
 export function measure(cmd: string, ctx: Ctx): Measured {
+  const judged = unclocked(ctx);
   refillWork(MAX_COMMAND_JUDGE_MS);
-  const verdict = classifyBash(cmd, ctx);
+  const verdict = classifyBash(cmd, judged);
   const spent: Spent = {
     chars: FULL_BUDGET.chars - work.chars,
     braces: FULL_BUDGET.braces - work.braces,
@@ -88,7 +101,7 @@ export function measure(cmd: string, ctx: Ctx): Measured {
     resolutionChars: FULL_BUDGET.resolutionChars - work.resolutionChars,
   };
   const { spent: exhausted, halted } = work;
-  return { verdict, spent, exhausted, halted, ms: bestOfThree(cmd, ctx) };
+  return { verdict, spent, exhausted, halted, ms: bestOfThree(cmd, judged) };
 }
 
 /** Below this a wall-clock bound measures the scheduler: the slowest 3 ms shape was 10.9 ms under oversubscription. */

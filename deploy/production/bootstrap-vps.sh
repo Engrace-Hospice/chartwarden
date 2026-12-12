@@ -115,8 +115,6 @@ if command -v nginx >/dev/null 2>&1; then
   install -d -m 0755 /etc/nginx/snippets
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-maintenance.conf" /etc/nginx/snippets/chartwarden-maintenance.conf
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-platform-proxy.conf" /etc/nginx/snippets/chartwarden-platform-proxy.conf
-  # TLS policy (CW-TX-01): nothing includes it until the operator wires it into a `listen 443 ssl` server (README, "TLS policy").
-  install -m 0644 "$SOURCE_DIR/nginx/chartwarden-tls.conf" /etc/nginx/snippets/chartwarden-tls.conf
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-storage.conf" /etc/nginx/sites-available/chartwarden-storage.conf
   ln -sfn /etc/nginx/sites-available/chartwarden-storage.conf /etc/nginx/sites-enabled/chartwarden-storage.conf
   if [ -n "$TENANT_BASE_DOMAIN" ]; then
@@ -124,7 +122,28 @@ if command -v nginx >/dev/null 2>&1; then
     chmod 0644 /etc/nginx/sites-available/chartwarden-tenant.conf
     ln -sfn /etc/nginx/sites-available/chartwarden-tenant.conf /etc/nginx/sites-enabled/chartwarden-tenant.conf
   fi
-  nginx -t
+  # TLS policy: nothing includes it until the operator wires it into a `listen 443 ssl` server (README, "TLS policy").
+  # Installed last, just before the config test, with the snippet it replaces kept: its key-exchange line needs OpenSSL 3.5 or
+  # newer, so where a vhost already includes it on an older host the config test fails, and the previous file is put back so
+  # that the next reload or restart does not pick up a file this host cannot load.
+  tls_snippet_prev=
+  if [ -f /etc/nginx/snippets/chartwarden-tls.conf ]; then
+    tls_snippet_prev=$(mktemp)
+    cp -p /etc/nginx/snippets/chartwarden-tls.conf "$tls_snippet_prev"
+  fi
+  install -m 0644 "$SOURCE_DIR/nginx/chartwarden-tls.conf" /etc/nginx/snippets/chartwarden-tls.conf
+  if ! nginx -t; then
+    if [ -n "$tls_snippet_prev" ]; then
+      install -m 0644 "$tls_snippet_prev" /etc/nginx/snippets/chartwarden-tls.conf
+      rm -f "$tls_snippet_prev"
+      echo "nginx config test failed: the previous TLS snippet was put back (a vhost that includes the new one needs OpenSSL 3.5 or newer; README, TLS policy)" >&2
+    else
+      rm -f /etc/nginx/snippets/chartwarden-tls.conf
+      echo "nginx config test failed: the new TLS snippet was removed (there was no previous one; a vhost that includes it needs OpenSSL 3.5 or newer; README, TLS policy)" >&2
+    fi
+    exit 1
+  fi
+  if [ -n "$tls_snippet_prev" ]; then rm -f "$tls_snippet_prev"; fi
   systemctl reload nginx || systemctl restart nginx
 else
   echo "nginx is not installed; skipped nginx config install"

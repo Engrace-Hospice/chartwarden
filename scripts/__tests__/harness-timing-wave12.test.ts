@@ -5,7 +5,8 @@
  * every run) and keep the clock only as a safety net. These tests pin the counts themselves, so a change to the
  * budget, or a helper that reads the wrong command's spending, is seen here and not as a mystery in four other files.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_COMMAND_JUDGE_MS, work } from "../harness/work-budget";
 import {
   FULL_BUDGET,
   MACHINE_FACTOR,
@@ -53,6 +54,22 @@ describe("measure reads the spending of the command it was given", () => {
     const cmd = `cd /tmp/a; cd /tmp/b; rm -f ${Array.from({ length: 300 }, (_, i) => `x${i}{,.orig}`).join(" ")}`;
     const first = measure(cmd, ctx);
     for (let run = 0; run < 5; run++) expect(measure(cmd, ctx).spent).toEqual(first.spent);
+  });
+
+  // The guard's own 1 s wall-clock backstop is production's, not a measurement's: on a loaded worker it expired on a 60 KB
+  // cd chain whose counts were fine and turned the verdict into `ask`. With the clock held still, how far `work.deadline`
+  // sits ahead of it is exactly the limit `measure` handed the guard.
+  it("judges against the counts: the guard's own 1 s clock is not the limit of a measurement", () => {
+    const NOW = 1_000_000;
+    const clock = vi.spyOn(performance, "now").mockReturnValue(NOW);
+    try {
+      measure("echo hi", ctx);
+      expect(work.deadline - NOW).toBeGreaterThan(MAX_COMMAND_JUDGE_MS);
+      measure("echo hi", { ...ctx, judgeTimeLimitMs: 50 });
+      expect(work.deadline - NOW).toBe(50); // a limit a test sets itself is kept
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   // What a few small commands spend, exactly: the accounting the timing tests count with. A rule that judges a text

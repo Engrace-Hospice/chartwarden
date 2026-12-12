@@ -13,6 +13,7 @@ import type { RbacEngineHandle, SessionContextStore } from "@chartwarden/auth";
 // root does, then hands the registration into the boot gate before validateSeams()).
 import {
   LAB_RECOVERY_KEYS,
+  assertTwoFactorBootEnv,
   createAuditorSessionIssuer,
   createCredentialThrottle,
   createDbActorEnrichmentReader,
@@ -140,6 +141,7 @@ import {
   sampleGeocodeCoverage,
   warnOnGeocodeCoverageGap,
 } from "./bootstrap/geocode-coverage";
+import { recordInMemoryAssertRelaxation } from "./bootstrap/in-memory-assert-relaxation";
 import {
   DEFAULT_RATE_LIMIT_TIERS,
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
@@ -164,6 +166,7 @@ import {
   parseTenantBaseDomain,
   platformClaimMdAccountReference,
   platformConsoleRefusalAuditor,
+  rateLimitTiersFromEnv,
   registerEraser,
   registerSeam,
   webAppBaseUrlFromEnv,
@@ -838,6 +841,7 @@ import {
   describeM12AdapterPosture,
   describeM12EnvFallbackWarning,
   describeM12PlatformFlagWarnings,
+  doseSpotWebhookSealSchemeFromEnv,
   getDoseSpotNppesDirectory,
   getDoseSpotPhysicianDirectory,
   getDoseSpotPractitionerDirectory,
@@ -1415,6 +1419,7 @@ import {
   M24_OUTBOX_EVENTS,
   M24_PLATFORM_JOB_ID,
   M24_SUBMISSION_REQUEST_EVENTS,
+  assertM24CredentialBootEnv,
   buildCredentialCipherPort,
   buildDrizzleActivePeStatesLister,
   buildDrizzleCredentialResolver,
@@ -1436,6 +1441,7 @@ import {
   buildStateChannelHealthProbe,
   createChcPricingPreparationService,
   createDrizzleMedicaidRedactStore,
+  lazyCredentialKeys,
   mountM24Routes,
   registerM24AbacPredicates,
   registerM24CronWorkers,
@@ -3256,6 +3262,11 @@ export function wireModuleSeams(
   // to open rather than falling back to anything. M36 cannot import M34 (M34 dependsOn M36); this is the one binding.
   setMessageBodyKeyProvider(() => getTenantKeyProvider());
   assertM36BodyBootEnv(process.env); // a M36_BODY_SEAL_SCHEME typo, or ring without the KEK / platform pool, stops the boot
+  // M2 / ADR-0034 §3 — a TWO_FACTOR_SEAL_SCHEME typo, a malformed or duplicated TWO_FACTOR_ENCRYPTION_KEY(_RETIRED) entry, or
+  // a retired id colliding with the active one stops the boot (a dropped retired key would leave rows sealed under it unreadable).
+  assertTwoFactorBootEnv(process.env);
+  // M24 / ADR-0117 — an M24_CREDENTIAL_SEAL_SCHEME typo, or ring without the platform KEK / pool / legacy key, stops the boot.
+  assertM24CredentialBootEnv(process.env);
   // ── TASK-001 ledger (production-readiness audit 2026-08-03, ARCH-003) ───────────────────────────
   // Every registrar above that STILL stands an in-memory store behind a published seam on a
   // db-present boot is recorded here, beside the wiring that chose it. A per-process Map wearing a
@@ -5668,7 +5679,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m35OutboxPublisher = bindCallerModule(txOutboxPublisher, "m35");
   // GAP-058 — Stripe bindings (all optional, each fail-closed when its env is absent) and the ONE audited
   // platform runner every M35 platform-table touch shares (admin routes, webhook ingest, workers).
-  const m35Stripe = loadM35StripeConfig(process.env);
+  // WEBHOOK_PAYLOAD_ACCEPT_V1=false: a refused `v1.` read is logged by vendor and running count only, never the row. The logger exists
+  // once buildServer has run, so the sink is bound there; a refusal happens in a worker, long after that.
+  let logWebhookV1Refusal: ((refusal: { vendor: string; count: number }) => void) | undefined;
+  const onWebhookV1Refused = (refusal: { vendor: string; count: number }) =>
+    logWebhookV1Refusal?.(refusal);
+  const m35Stripe = loadM35StripeConfig(process.env, onWebhookV1Refused);
   // Slice 5: a tenant that bills outside ChartWarden pays no billing percentage. The M34 wizard's post-commit clearinghouse sync and the
   // hourly statement sweep both set the billing mode to `none` through the pricing contract service, which is built later (when the pricing
   // routes mount; M34 has no edge to M35). A lost binding must be loud, never a silent no-op: `get()` throws and boot asserts it.
@@ -5703,7 +5719,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           fn,
         )
     : undefined;
-  const m23ClaimMdWebhook = claimMdWebhookConfigFromEnv(process.env, m23ClaimMdRunner);
+  const m23ClaimMdWebhook = claimMdWebhookConfigFromEnv(
+    process.env,
+    m23ClaimMdRunner,
+    onWebhookV1Refused,
+  );
   const m37OutboxPublisher = bindCallerModule(txOutboxPublisher, "m37");
   const m39OutboxPublisher = bindCallerModule(txOutboxPublisher, "m39");
   // GAP-101 — M36's first publisher: the out-of-band dispatcher + vendor-webhook reconcile emit
@@ -5778,9 +5798,21 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // ONE trimmed "is the key set" test for M24 and M23, so a whitespace-only value is "unset" for both.
   const billingCredentialKeyConfigured =
     (process.env.M24_CREDENTIAL_ENCRYPTION_KEY?.trim() ?? "") !== "";
+  // M24_CREDENTIAL_SEAL_SCHEME (legacy by default; `ring` writes under the tenant key ring, ADR-0117) chooses the format NEW
+  // writes use; reads understand both. The tenant ring is resolved per use, so building this before M34 registers is safe, and a
+  // ring-scheme write for a tenant without a usable ring fails closed (never falls back to legacy). `report` is metadata only
+  // (outcome, column, reason): a re-seal's progress, never the org, the row, a key or a value.
   const m24CredentialCipher = billingCredentialKeyConfigured
-    ? buildCredentialCipherPort()
+    ? buildCredentialCipherPort({
+        keys: lazyCredentialKeys(() => getTenantKeyProvider()),
+        report: (event) => console.info(JSON.stringify({ m24CredentialReseal: event })),
+      })
     : undefined;
+  // The scheme this process writes in, once at boot: a process whose M24_CREDENTIAL_SEAL_SCHEME was dropped (a compose allow-list)
+  // would write legacy cells for a tenant already on the ring, and nothing else would show the fleet is mixed.
+  if (m24CredentialCipher) {
+    console.info(JSON.stringify({ m24CredentialSealScheme: m24CredentialCipher.scheme }));
+  }
   // M23 — the MAC-portal client-secret cipher (`POST /billing/mac-credentials`). Same custody model and KEK as the M24
   // cipher above (domain-separated per module); built once at boot so a malformed key fails the boot, not the first
   // write. Unset => the write path answers 503 SEAM_UNBOUND (production requires the key via env.ts).
@@ -6213,14 +6245,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // sign-in call itself is inherently pre-auth and has nowhere else to bucket. Raising the ceiling
   // via env, rather than hand-editing DEFAULT_RATE_LIMIT_TIERS, keeps the shipped default intact for
   // every other boot.
-  const rateLimitTiers = process.env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE
-    ? {
-        unauthenticatedPerMinute: Number(process.env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE),
-        authenticatedPerMinute: process.env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE
-          ? Number(process.env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE)
-          : DEFAULT_RATE_LIMIT_TIERS.authenticatedPerMinute,
-      }
-    : undefined;
+  // Both settings are positive whole numbers or the boot refuses (rateLimitTiersFromEnv in bootstrap/env.ts).
+  const rateLimitTiers = rateLimitTiersFromEnv(process.env, DEFAULT_RATE_LIMIT_TIERS);
   // AC-04 — the object-store client the `/ready` probe reaches through. Built off the SAME OBJECT_STORE_*
   // env contract M22 uses; absent when object storage is not configured, in which case the probe
   // omits the check entirely (reporting "ok") rather than failing a deployment that has no MinIO.
@@ -6903,6 +6929,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 access: auditorAccess,
                 onActivated: (organizationId, userId) =>
                   liveRbac.find()?.invalidateActor(organizationId, userId),
+                // Metadata only (outcome, field, key id moved to): a 2FA key rotation's progress, never the user or a value.
+                onReseal: (event) =>
+                  app.log.info({ twoFactorReseal: event }, "two-factor secret re-seal"),
               }),
               ipLimiter: auditorLimiter("auditor-enrol:ip", 60),
               userLimiter: auditorLimiter("auditor-enrol:user", 30),
@@ -7136,7 +7165,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             db: dbHandle.db,
             outbox: m12OutboxPublisher,
             secrets: createEnvWebhookSecretResolver(),
-            cipher: createWebhookBodyCipher(getTenantKeyProvider()),
+            // DOSESPOT_WEBHOOK_SEAL_SCHEME picks the format NEW receipts are stored in (a typo stops the boot here); reads open both.
+            cipher: createWebhookBodyCipher(getTenantKeyProvider(), {
+              scheme: doseSpotWebhookSealSchemeFromEnv(process.env),
+            }),
           });
           mountEmarRoutes(app, dbHandle.db, m13OutboxPublisher); // M13 — reads + the write lifecycle over Drizzle+RLS, m13.* transactional outbox
           mountIdgRoutes(
@@ -10171,6 +10203,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         destructionDb: destructionDbHandle?.db,
       }),
   });
+  logWebhookV1Refusal = ({ vendor, count }) =>
+    app.log.warn({ vendor, count }, "webhook.v1_payload_refused");
   // CW-AC-45 - a boot that runs with the second-factor matrix relaxed says so loudly and leaves one critical audit row;
   // production refuses to serve a relaxation it could not record (the reason itself is required by collectEnvProblems).
   // Only the roles that serve sessions say it: a worker has no session to relax, so it neither warns nor writes a row.
@@ -10780,8 +10814,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // mount ran inside buildServer above): refuse to boot in production, and loudly list in dev, every
   // in-memory binding still standing behind a production contract on a DATABASE_URL boot. The ledger
   // notes live beside the bindings that chose them (wireModuleSeams / wireModuleErasers / the mount
-  // notes in registerModuleRoutes). CHARTWARDEN_INMEM_ASSERT=warn is the audit's one-iteration rollback.
-  assertNoInMemoryBindingsOnDbBoot({ dbPresent: dbHandle !== undefined });
+  // notes in registerModuleRoutes). CHARTWARDEN_INMEM_ASSERT=warn is the audit's one-iteration rollback; in
+  // production it needs CHARTWARDEN_INMEM_ASSERT_REASON and leaves one critical audit row per boot (refusing to boot
+  // when that row cannot be written), like the other boot-time relaxations.
+  const toleratedInMemoryBindings = assertNoInMemoryBindingsOnDbBoot({
+    dbPresent: dbHandle !== undefined,
+  });
+  if (dbHandle) {
+    const platformDb = dbHandle.db;
+    await recordInMemoryAssertRelaxation({
+      tolerated: toleratedInMemoryBindings,
+      env: process.env,
+      processRole: requestedRole,
+      audit: (event) => auditPlatformEvent(platformDb, event),
+      log: app.log,
+    });
+  }
   if (dbHandle && auth) {
     // AC-05 — SECURITY_HARDENING §5.3.1's per-username + per-IP FAILED-attempt budgets. The global
     // SD-055 tier does cover /api/auth/* (it exempts no path, unlike the CSRF plugin), but it counts
@@ -11362,6 +11410,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             }),
         },
         ...(m35Stripe.cipher ? { cipher: m35Stripe.cipher } : {}),
+        ...(m35Stripe.payloadRetentionDays !== undefined
+          ? { payloadRetentionDays: m35Stripe.payloadRetentionDays }
+          : {}),
         ...(m35Stripe.client
           ? {
               refunds: {

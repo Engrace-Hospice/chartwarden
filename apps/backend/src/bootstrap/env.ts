@@ -9,6 +9,14 @@
 // keep their safe fallbacks (the check is a no-op outside production).
 import { Buffer } from "node:buffer";
 import {
+  INMEM_ASSERT_ENV,
+  INMEM_ASSERT_MODES,
+  INMEM_ASSERT_REASON_ENV,
+  INMEM_ASSERT_REASON_MAX_LENGTH,
+  INMEM_ASSERT_REASON_MIN_LENGTH,
+  inMemoryAssertReason,
+} from "./in-memory-ledger";
+import {
   PLATFORM_CONSOLE_ALLOWED_CIDRS_ENV,
   isCidrTooWide,
   parsePlatformConsolePolicy,
@@ -16,6 +24,12 @@ import {
 import { rustBridgeEnvProblems } from "./rust-bridge/config";
 import { STRICT_KEY_LIST_PROBLEM, parseStrictKeyList } from "./strict-key-base64";
 import { inspectTrustedProxies } from "./trusted-proxies";
+import {
+  twoFactorActiveKeyProblem,
+  twoFactorRetiredKeysProblem,
+  twoFactorSealSchemeProblem,
+} from "./two-factor-env";
+import { stripePayloadRetentionProblem } from "./webhook-retention-env";
 
 /** Environment surface this validator reads — `process.env` in production, an injected map in tests. */
 export type EnvLike = Record<string, string | undefined>;
@@ -226,11 +240,22 @@ const POSTMARK_CREDENTIAL_KEYS = [
 const postmarkConfigured = (env: EnvLike): boolean =>
   POSTMARK_CREDENTIAL_KEYS.some((k) => (env[k]?.trim() ?? "") !== "");
 
+/**
+ * A secret that is generated, never copied: long enough, and not the `.env.production.example` placeholder. The
+ * placeholder is itself 32+ characters, so length alone would boot on a value the public repository publishes.
+ */
+const generatedSecretRule = (v: string): string | null =>
+  v.length < 32
+    ? "must be at least 32 characters"
+    : /REPLACE_WITH/i.test(v)
+      ? "is still the .env.production.example placeholder"
+      : null;
+
 const REQUIREMENTS: readonly Requirement[] = [
   { key: "DATABASE_URL" },
   {
     key: "BETTER_AUTH_SECRET",
-    rule: (v) => (v.length < 32 ? "must be at least 32 characters" : null),
+    rule: generatedSecretRule,
   },
   {
     key: "BETTER_AUTH_URL",
@@ -348,13 +373,70 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // ADR-0034 §3 — `<base64 32 bytes>` (a bare key, id `legacy`) or `<keyId>:<base64 32 bytes>`; see two-factor-env.ts.
     key: "TWO_FACTOR_ENCRYPTION_KEY",
+    rule: (v) => twoFactorActiveKeyProblem(v),
+  },
+  {
+    // Optional: the keys a rotation retired, read-only, so rows sealed under them still open until they are re-sealed.
+    key: "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+    when: (env) => Boolean(env.TWO_FACTOR_ENCRYPTION_KEY_RETIRED?.trim()),
+    rule: (v, env) => twoFactorRetiredKeysProblem(v, env.TWO_FACTOR_ENCRYPTION_KEY),
+  },
+  {
+    // Optional: `legacy` (the default; new rows in the old format) or `ring` (new rows in the ring envelope + re-seal on sign-in).
+    key: "TWO_FACTOR_SEAL_SCHEME",
+    when: (env) => Boolean(env.TWO_FACTOR_SEAL_SCHEME?.trim()),
+    rule: (v) => twoFactorSealSchemeProblem(v),
+  },
+  {
+    // Optional: `legacy` (the default; the old trading-partner credential format) or `ring` (the tenant key ring). The boot assertion
+    // in 24-billing-medicaid/credential-cipher.ts adds what `ring` needs (M34_TENANT_KEK, DATABASE_PLATFORM_URL); a typo is named here.
+    key: "M24_CREDENTIAL_SEAL_SCHEME",
+    when: (env) => Boolean(env.M24_CREDENTIAL_SEAL_SCHEME?.trim()),
     rule: (v) => {
-      try {
-        return Buffer.from(v, "base64").length === 32 ? null : "must decode to 32 base64 bytes";
-      } catch {
-        return "must be valid base64";
-      }
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; stored webhook payloads in the old v1 format) or `bound` (v2: key id, event id and vendor in the
+    // AAD). Shared by the M23 Claim.MD receipts and the M35 Stripe events; reads understand both whatever it says.
+    key: "WEBHOOK_PAYLOAD_SEAL_SCHEME",
+    when: (env) => Boolean(env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
+    // Optional: `true` (the default) or `false`. `false` refuses to open a stored `v1.` webhook payload (both vendors), so the formats
+    // it writes must all be `v2.`: it needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound.
+    key: "WEBHOOK_PAYLOAD_ACCEPT_V1",
+    when: (env) => Boolean(env.WEBHOOK_PAYLOAD_ACCEPT_V1?.trim()),
+    rule: (v, env) => {
+      const accept = v.trim().toLowerCase();
+      if (accept === "true") return null;
+      if (accept !== "false") return "must be 'true' or 'false'";
+      return env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim().toLowerCase() === "bound"
+        ? null
+        : "'false' needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound";
+    },
+  },
+  {
+    // Optional: whole days after which a processed Stripe webhook event's sealed payload is cleared. Unset keeps every payload.
+    key: "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS",
+    when: (env) => Boolean(env.STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS?.trim()),
+    rule: (v) => stripePayloadRetentionProblem(v),
+  },
+  {
+    // Optional: `legacy` (the default; stored DoseSpot webhook bodies in the old v1 format) or `bound` (v2: the receipt row id, the
+    // organisation, the column and the DEK version in the AAD). Applies to new writes only; reads understand both.
+    key: "DOSESPOT_WEBHOOK_SEAL_SCHEME",
+    when: (env) => Boolean(env.DOSESPOT_WEBHOOK_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
     },
   },
   {
@@ -373,7 +455,20 @@ const REQUIREMENTS: readonly Requirement[] = [
     // TASK-010/SEC-005 — required so BullMQ workers (outbox dispatcher, cron jobs) actually run in
     // production instead of silently not constructing (index.ts today only warns when unset).
     key: "REDIS_URL",
-    rule: (v) => (/^rediss?:\/\//.test(v) ? null : "must be a redis:// or rediss:// URL"),
+    rule: (v) => {
+      if (!/^rediss?:\/\//.test(v)) return "must be a redis:// or rediss:// URL";
+      // Valkey requires a password (deploy/production/compose.yml puts VALKEY_PASSWORD in this URL); a boot
+      // without one would run every queue, rate-limit counter and replay guard against an unauthenticated store.
+      let password = "";
+      try {
+        password = new URL(v).password;
+      } catch {
+        return "must be a valid redis:// or rediss:// URL";
+      }
+      return password === ""
+        ? "must carry the Valkey password (redis://:<password>@host:6379; compose builds it from VALKEY_PASSWORD in .env.production)"
+        : null;
+    },
   },
   // M22 document uploads contain untrusted clinical files. Production code unconditionally requires
   // scanning; these endpoint requirements ensure its M22-owned clamd adapter can bind at boot.
@@ -585,13 +680,7 @@ const REQUIREMENTS: readonly Requirement[] = [
     // `@chartwarden/shared/route-kit`, configured by `buildServer` via `cursorSigningKeyFrom`). Production
     // refuses to boot without it; dev/test sign with a process-local random key instead.
     key: "CURSOR_SIGNING_KEY",
-    // The .env.production.example placeholder is itself 32+ characters, so length alone would boot on a public key.
-    rule: (v) =>
-      v.length < 32
-        ? "must be at least 32 characters"
-        : /REPLACE_WITH/i.test(v)
-          ? "is still the .env.production.example placeholder"
-          : null,
+    rule: generatedSecretRule,
   },
   {
     // TASK-010/OPS-010 — the trusted-proxy CIDR allowlist (bootstrap/index.ts parseTrustedProxies).
@@ -655,7 +744,7 @@ const REQUIREMENTS: readonly Requirement[] = [
     // the feature the fix ships is silently inert (those routes stay permanently 403), which is safe
     // but should be a deliberate deploy choice, not an unset-and-forgotten secret.
     key: "INTERNAL_SERVICE_TOKEN",
-    rule: (v) => (v.length < 32 ? "must be at least 32 characters" : null),
+    rule: generatedSecretRule,
   },
 ];
 
@@ -764,16 +853,126 @@ function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
 }
 
 /**
+ * The in-memory binding assertion (in-memory-ledger.ts) enforces in production unless `CHARTWARDEN_INMEM_ASSERT=warn`. An
+ * unrecognized value enforces at runtime, so a typo is refused here with a message instead of surfacing as a refusal to boot
+ * later; `warn` without a written reason is refused because the boot audits the relaxation as
+ * platform.in_memory_assertion_relaxed and a relaxation needs its reason on record.
+ */
+function inMemoryAssertProblems(env: EnvLike): EnvProblem[] {
+  const flag = env[INMEM_ASSERT_ENV]?.trim().toLowerCase();
+  if (!flag) return [];
+  if (!(INMEM_ASSERT_MODES as readonly string[]).includes(flag)) {
+    return [
+      {
+        key: INMEM_ASSERT_ENV,
+        problem: `is not a recognised mode; it must be one of ${INMEM_ASSERT_MODES.join(", ")} (or unset for enforce in production)`,
+      },
+    ];
+  }
+  if (flag !== "warn") return [];
+  const reason = inMemoryAssertReason(env);
+  const refusal = inMemoryAssertReasonRefusal(reason);
+  return refusal ? [{ key: INMEM_ASSERT_REASON_ENV, problem: refusal }] : [];
+}
+
+/** Why a written reason for the `warn` mode is refused, or null. It is stored in an append-only audit row and logged on every boot. */
+function inMemoryAssertReasonRefusal(reason: string): string | null {
+  if (reason.length < INMEM_ASSERT_REASON_MIN_LENGTH) {
+    return `is required (at least ${INMEM_ASSERT_REASON_MIN_LENGTH} characters: the change ticket and why) when ${INMEM_ASSERT_ENV}=warn lets a production boot continue with in-memory bindings; the boot audits the relaxation as platform.in_memory_assertion_relaxed`;
+  }
+  if (reason.length > INMEM_ASSERT_REASON_MAX_LENGTH) {
+    return `must be at most ${INMEM_ASSERT_REASON_MAX_LENGTH} characters: it is recorded in the audit trail, so name the ticket and the decision, not the details`;
+  }
+  if (looksLikePatientIdentifier(reason)) {
+    return "must not look like a patient identifier (an SSN or an MBI): it is recorded in the audit trail";
+  }
+  return null;
+}
+
+/** SD-055 tier overrides, in requests per minute (index.ts hands them to the limiter in plugins/security.ts). */
+export const RATE_LIMIT_ENV_NAMES = [
+  "RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE",
+  "RATE_LIMIT_AUTHENTICATED_PER_MINUTE",
+] as const;
+const POSITIVE_WHOLE_NUMBER = /^[1-9][0-9]*$/;
+
+/**
+ * A rate-limit setting is a positive whole number or it is not set. Anything else (text, zero, a negative, a fraction, an
+ * exponent) converts to a number the limiter cannot compare against, so it is refused with the setting's name. Blank counts as unset.
+ */
+export function rateLimitEnvProblems(env: EnvLike): EnvProblem[] {
+  const problems: EnvProblem[] = [];
+  for (const key of RATE_LIMIT_ENV_NAMES) {
+    const value = env[key]?.trim();
+    if (!value) continue;
+    if (POSITIVE_WHOLE_NUMBER.test(value) && Number.isSafeInteger(Number(value))) continue;
+    problems.push({
+      key,
+      problem:
+        "must be a positive whole number of requests per minute (digits only, at least 1, for example 300)",
+    });
+  }
+  return problems;
+}
+
+export interface RateLimitTierValues {
+  readonly unauthenticatedPerMinute: number;
+  readonly authenticatedPerMinute: number;
+}
+
+/**
+ * The SD-055 override the composition root passes to the limiter: undefined (the shipped defaults) unless the unauthenticated
+ * setting is configured, then that value plus the authenticated one (default when unset). Refuses an invalid setting in EVERY
+ * environment, so a bad value never reaches the limiter; production also fails earlier through `collectEnvProblems`.
+ */
+export function rateLimitTiersFromEnv(
+  env: EnvLike,
+  defaults: RateLimitTierValues,
+): RateLimitTierValues | undefined {
+  const problems = rateLimitEnvProblems(env);
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid rate-limit configuration: ${problems.map((p) => `${p.key} ${p.problem}`).join("; ")}`,
+    );
+  }
+  const unauthenticated = env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE?.trim();
+  if (!unauthenticated) return undefined;
+  const authenticated = env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE?.trim();
+  return {
+    unauthenticatedPerMinute: Number(unauthenticated),
+    authenticatedPerMinute: authenticated ? Number(authenticated) : defaults.authenticatedPerMinute,
+  };
+}
+
+/** The run modes the code distinguishes. Production is the exact string "production": every check compares with `===`. */
+export const KNOWN_NODE_ENVS = ["development", "test", "production"] as const;
+
+/** A run mode the code does not know would be read as "not production" and skip every requirement below, so it is refused. */
+function nodeEnvProblems(env: EnvLike): EnvProblem[] {
+  const mode = env.NODE_ENV;
+  if (mode === undefined || (KNOWN_NODE_ENVS as readonly string[]).includes(mode)) return [];
+  return [
+    {
+      key: "NODE_ENV",
+      problem: `is not a known run mode; it must be one of ${KNOWN_NODE_ENVS.join(", ")} (or unset on a developer machine). Production is the exact string "production": any other value skips every production requirement, so the boot refuses it`,
+    },
+  ];
+}
+
+/**
  * Collect every unmet production requirement (empty array = OK). Pure, so the rules are unit-testable
- * without mutating the process environment. Returns [] for any non-production `NODE_ENV`.
+ * without mutating the process environment. Returns [] for `development`, `test` or an unset `NODE_ENV`,
+ * and one `NODE_ENV` problem for any other value that is not exactly `production`.
  */
 export function collectEnvProblems(env: EnvLike): EnvProblem[] {
-  if (env.NODE_ENV !== "production") return [];
+  if (env.NODE_ENV !== "production") return nodeEnvProblems(env);
   const problems: EnvProblem[] = [];
   for (const { key, problem } of FORBIDDEN_IN_PRODUCTION) {
     if (env[key]?.trim()) problems.push({ key, problem });
   }
   problems.push(...mfaRelaxationProblems(env));
+  problems.push(...inMemoryAssertProblems(env));
+  problems.push(...rateLimitEnvProblems(env));
   for (const key of INTEGRATION_SWITCHES) {
     const value = env[key]?.trim().toLowerCase();
     if (value && value !== "true" && value !== "false") {
@@ -832,7 +1031,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
   }
   // CW-RUST-M02 P1 — the Bun→Rust bridge: same structural rules as boot (deploy.sh runs this before migrating), and in
   // production the signing key may only come from a file (a compose secret on `api`), never from an env var that
-  // .env.production would copy into seven containers.
+  // .env.production, which the one-shot services read whole.
   for (const problem of rustBridgeEnvProblems(env)) problems.push({ key: "RUST_BRIDGE", problem });
   if (env.CW_ACTOR_SIGNING_KEY?.trim()) {
     problems.push({

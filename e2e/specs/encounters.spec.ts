@@ -334,6 +334,11 @@ test.describe("Encounters", () => {
     await signButton.click();
     const signDialog = page.getByRole("dialog", { name: "Sign encounter" });
     await expect(signDialog).toBeVisible();
+    // Signing needs the delivery modality answered (816fb6647): the visit above was scheduled telephonic.
+    await signDialog
+      .getByRole("group", { name: "How was this visit delivered?" })
+      .getByRole("radio", { name: "Telephonic" })
+      .check();
     await signDialog.getByRole("checkbox").check();
     await signDialog.getByRole("button", { name: "Sign & commit" }).click();
     await expect(signDialog).toBeHidden({ timeout: 20_000 });

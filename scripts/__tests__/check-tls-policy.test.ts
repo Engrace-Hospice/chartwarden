@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   type TlsPolicyInput,
   documentedCipherSuites,
+  documentedKeyExchangeGroups,
   hstsProblems,
   loadTlsPolicyInput,
+  opensslPinProblems,
   tlsPolicyProblems,
 } from "../check-tls-policy";
 
@@ -16,7 +18,8 @@ type TextField =
   | "hardeningDoc"
   | "webSecurityHeaders"
   | "backendSecurityPlugin"
-  | "bootstrapScript";
+  | "bootstrapScript"
+  | "buildRunbook";
 
 /** A copy of the real input with `from` replaced by `to` in one field; fails loudly if `from` is not there. */
 function mutate(field: TextField, from: string | RegExp, to: string): TlsPolicyInput {
@@ -55,6 +58,15 @@ describe("arch:tls-policy", () => {
       "ECDHE-RSA-CHACHA20-POLY1305",
     ]);
     expect(documentedCipherSuites("no heading here")).toEqual([]);
+  });
+
+  it("reads the three documented key-exchange groups, hybrid first, from SECURITY_HARDENING §4.3", () => {
+    expect(documentedKeyExchangeGroups(real.hardeningDoc)).toEqual([
+      "X25519MLKEM768",
+      "X25519",
+      "prime256v1",
+    ]);
+    expect(documentedKeyExchangeGroups("no heading here")).toEqual([]);
   });
 
   describe("the policy snippet", () => {
@@ -114,6 +126,86 @@ describe("arch:tls-policy", () => {
       expect(problems(input)).toContain("ssl_session_tickets must be off");
     });
 
+    describe("key-exchange groups (hybrid post-quantum with classical fallback)", () => {
+      const GROUPS_LINE = /^ssl_ecdh_curve .*\n/m;
+
+      it("fails when ssl_ecdh_curve is missing", () => {
+        const input = mutate("tlsSnippet", GROUPS_LINE, "");
+        expect(problems(input)).toContain("must set ssl_ecdh_curve exactly once (found 0)");
+      });
+
+      it("fails when ssl_ecdh_curve is set twice", () => {
+        const input = mutate(
+          "tlsSnippet",
+          "ssl_session_tickets off;",
+          "ssl_session_tickets off;\nssl_ecdh_curve X25519;",
+        );
+        expect(problems(input)).toContain("must set ssl_ecdh_curve exactly once (found 2)");
+      });
+
+      it("fails a classical-only list: the hybrid group must be offered", () => {
+        const input = mutate(
+          "tlsSnippet",
+          /^ssl_ecdh_curve .*$/m,
+          "ssl_ecdh_curve X25519:prime256v1;",
+        );
+        expect(problems(input)).toContain(
+          'ssl_ecdh_curve is "X25519:prime256v1", must be exactly "X25519MLKEM768:X25519:prime256v1"',
+        );
+      });
+
+      it("fails a classical-only list even when the documentation is changed to match it", () => {
+        const snippet = mutate(
+          "tlsSnippet",
+          /^ssl_ecdh_curve .*$/m,
+          "ssl_ecdh_curve X25519:prime256v1;",
+        );
+        const input = {
+          ...snippet,
+          hardeningDoc: real.hardeningDoc.replace("- X25519MLKEM768\n", ""),
+        };
+        expect(input.hardeningDoc).not.toBe(real.hardeningDoc);
+        expect(problems(input)).toContain("must be exactly");
+      });
+
+      it("fails when the hybrid group is not offered first, or a group is added or dropped", () => {
+        for (const list of [
+          "X25519:X25519MLKEM768:prime256v1",
+          "X25519MLKEM768:X25519:prime256v1:secp384r1",
+          "X25519MLKEM768:X25519",
+          "X25519MLKEM768",
+        ]) {
+          const input = mutate("tlsSnippet", /^ssl_ecdh_curve .*$/m, `ssl_ecdh_curve ${list};`);
+          expect(problems(input), list).toContain("must be exactly");
+        }
+      });
+
+      it("fails when the documented group list loses a group the snippet still offers", () => {
+        const input = mutate("hardeningDoc", "- prime256v1\n", "");
+        expect(problems(input)).toContain(
+          "ssl_ecdh_curve (X25519MLKEM768:X25519:prime256v1) differs from the list documented",
+        );
+      });
+
+      it("fails when the documentation no longer lists any group", () => {
+        const input = mutate(
+          "hardeningDoc",
+          "**Key-exchange groups (TLS 1.3; the ECDHE curve of the TLS 1.2 fallback):**",
+          "**Groups:**",
+        );
+        expect(problems(input)).toContain("no group list found");
+      });
+
+      it("ignores a commented-out ssl_ecdh_curve", () => {
+        const input = mutate(
+          "tlsSnippet",
+          "ssl_session_tickets off;",
+          "ssl_session_tickets off;\n# ssl_ecdh_curve X25519;",
+        );
+        expect(tlsPolicyProblems(input)).toEqual([]);
+      });
+    });
+
     it("ignores a commented-out directive", () => {
       const input = mutate(
         "tlsSnippet",
@@ -161,6 +253,14 @@ describe("arch:tls-policy", () => {
       expect(problems(protocols)).toContain("sets ssl_protocols");
       const ciphers = withNginx("x.conf", server(`listen 443 ssl;\n${INCLUDE}\nssl_ciphers HIGH;`));
       expect(problems(ciphers)).toContain("sets ssl_ciphers");
+    });
+
+    it("fails a server that sets its own key-exchange groups (it would undo the hybrid group)", () => {
+      const groups = withNginx(
+        "x.conf",
+        server(`listen 443 ssl;\n${INCLUDE}\nssl_ecdh_curve prime256v1;`),
+      );
+      expect(problems(groups)).toContain("sets ssl_ecdh_curve");
     });
 
     it("fails a server that still includes certbot's options file", () => {
@@ -241,6 +341,23 @@ describe("arch:tls-policy", () => {
     });
   });
 
+  it("bootstrap-vps.sh keeps the snippet it replaces and puts it back when the config test fails (a host on OpenSSL older than 3.5 cannot load the group list)", () => {
+    const script = real.bootstrapScript;
+    const keep = script.indexOf(
+      'cp -p /etc/nginx/snippets/chartwarden-tls.conf "$tls_snippet_prev"',
+    );
+    const install = script.search(/^\s*install\b.*"\$SOURCE_DIR\/nginx\/chartwarden-tls\.conf"/m);
+    const test = script.indexOf("if ! nginx -t; then");
+    const restore = script.indexOf(
+      'install -m 0644 "$tls_snippet_prev" /etc/nginx/snippets/chartwarden-tls.conf',
+    );
+    expect(keep, "snapshot of the previous snippet").toBeGreaterThan(-1);
+    expect(install, "install of the new snippet").toBeGreaterThan(keep);
+    expect(test, "config test").toBeGreaterThan(install);
+    expect(restore, "restore on a failed config test").toBeGreaterThan(test);
+    expect(script.slice(restore, restore + 800)).toContain("exit 1");
+  });
+
   it("fails when bootstrap-vps.sh stops installing the snippet", () => {
     const input = mutate(
       "bootstrapScript",
@@ -248,5 +365,110 @@ describe("arch:tls-policy", () => {
       "",
     );
     expect(problems(input)).toContain("does not install");
+  });
+
+  describe("the pinned OpenSSL version and checksum of the host-nginx build route", () => {
+    const RUNBOOK = "docs/runbooks/host-nginx-openssl-35.md";
+    const README = "deploy/production/README.md";
+    const pin = {
+      version: real.buildRunbook.match(/^OSSL_VER=(\S+)$/m)?.[1] ?? "",
+      sha: real.buildRunbook.match(/^OSSL_SHA256=([0-9a-f]{64})$/m)?.[1] ?? "",
+    };
+
+    /** Values that differ from the pin, computed so the tests survive the next OpenSSL bump. */
+    const stale = pin.version.replace(/\d+$/, (n) => String(Number(n) + 1));
+    const flip = (hex: string): string => (hex === "a" ? "b" : "a");
+    const shortSha = `${pin.sha.slice(0, 8)}...${pin.sha.slice(-7)}`;
+
+    /** A copy with one build-route doc (not the hardening doc, which has its own field) changed. */
+    function mutateRouteDoc(path: string, edit: (text: string) => string): TlsPolicyInput {
+      expect(Object.keys(real.buildRouteDocs), "a doc the loader reads").toContain(path);
+      const before = real.buildRouteDocs[path] ?? "";
+      expect(edit(before), `${path} was not changed`).not.toBe(before);
+      return { ...real, buildRouteDocs: { ...real.buildRouteDocs, [path]: edit(before) } };
+    }
+
+    it("reads a pin from the committed runbook", () => {
+      expect(pin.version).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(pin.sha).toHaveLength(64);
+    });
+
+    it("fails when the build script's version moves but the runbook prose does not, naming both places", () => {
+      const input = mutate("buildRunbook", /^OSSL_VER=\S+$/m, `OSSL_VER=${stale}`);
+      expect(problems(input)).toContain(
+        `${RUNBOOK}: names OpenSSL ${pin.version}, but the build script in ${RUNBOOK} pins OSSL_VER=${stale}`,
+      );
+    });
+
+    it("fails when the runbook prose names another patch version than the build script, however it is spelled", () => {
+      const prose = mutate(
+        "buildRunbook",
+        `built with OpenSSL ${pin.version}`,
+        `built with OpenSSL ${stale}`,
+      );
+      expect(problems(prose)).toContain(
+        `names OpenSSL ${stale}, but the build script in ${RUNBOOK}`,
+      );
+      const lowercase = mutate(
+        "buildRunbook",
+        `openssl_built=${pin.version}`,
+        `openssl_built=${stale}`,
+      );
+      expect(problems(lowercase)).toContain(`names OpenSSL ${stale}, but the build script`);
+    });
+
+    it("fails when the build script's checksum changes but the abbreviated prose checksum does not", () => {
+      const changed = `${flip(pin.sha.slice(0, 1))}${pin.sha.slice(1)}`;
+      const input = mutate("buildRunbook", /^OSSL_SHA256=[0-9a-f]{64}$/m, `OSSL_SHA256=${changed}`);
+      expect(problems(input)).toContain(
+        `abbreviated checksum ${shortSha} does not match OSSL_SHA256=${changed}`,
+      );
+    });
+
+    it("fails when the runbook prose spells out a different full checksum than the build script pins", () => {
+      const other = "b".repeat(64);
+      const input = mutate("buildRunbook", /^OSSL_SHA256=/m, `sha256 ${other}\nOSSL_SHA256=`);
+      expect(problems(input)).toContain(
+        `names sha256 ${other}, but the build script in ${RUNBOOK} pins OSSL_SHA256=${pin.sha}`,
+      );
+    });
+
+    it("fails when the abbreviated checksum in the prose no longer matches the pinned one", () => {
+      const wrongTail = `${pin.sha.slice(-7, -1)}${flip(pin.sha.slice(-1))}`;
+      const input = mutate("buildRunbook", shortSha, `${pin.sha.slice(0, 8)}...${wrongTail}`);
+      expect(problems(input)).toContain(
+        `abbreviated checksum ${pin.sha.slice(0, 8)}...${wrongTail} does not match OSSL_SHA256=${pin.sha}`,
+      );
+    });
+
+    it("fails when the README, the hardening doc or the integrations doc names another patch version", () => {
+      const readme = mutateRouteDoc(README, (t) => `${t}\nBuilt with OpenSSL ${stale}.\n`);
+      expect(problems(readme)).toContain(
+        `${README}: names OpenSSL ${stale}, but the build script in ${RUNBOOK} pins OSSL_VER=${pin.version}`,
+      );
+      const hardening = mutate(
+        "hardeningDoc",
+        /\*\*OpenSSL on the host nginx\.\*\*/,
+        `**OpenSSL ${stale} on the host nginx.**`,
+      );
+      expect(problems(hardening)).toContain(
+        `CHARTWARDEN_SECURITY_HARDENING_v0_2.md: names OpenSSL ${stale}`,
+      );
+      const integrations = mutateRouteDoc(
+        "docs/architecture/CHARTWARDEN_INTEGRATIONS_v0_1.md",
+        (t) => `${t}\nOpenSSL ${stale}\n`,
+      );
+      expect(problems(integrations)).toContain(
+        `CHARTWARDEN_INTEGRATIONS_v0_1.md: names OpenSSL ${stale}`,
+      );
+    });
+
+    it("lets a mention of the series (3.5.x) and of Ubuntu's own packaged 3.5 stand, even on a wrapped line, and fails a missing pin", () => {
+      const runbook = `OSSL_VER=3.5.10\nOSSL_SHA256=${"a".repeat(64)}\nUbuntu 26.04 ships\nOpenSSL 3.5.5, the packaged OpenSSL 3.5.5 and the line 3.5.x.\n`;
+      expect(opensslPinProblems(runbook, { a: "OpenSSL 3.5.x" })).toEqual([]);
+      expect(opensslPinProblems("no pin here", {})).toEqual([
+        `${RUNBOOK}: the embedded build script must pin OSSL_VER=<x.y.z> and a 64-digit hex OSSL_SHA256`,
+      ]);
+    });
   });
 });

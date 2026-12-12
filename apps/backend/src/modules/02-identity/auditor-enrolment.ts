@@ -23,6 +23,7 @@
 import { type AuditContext, audit } from "@chartwarden/audit";
 import {
   type TotpSecretOptions,
+  type TwoFactorResealEvent,
   createTotpEnrolment,
   generateRecoveryCodes,
   matchTotpStep,
@@ -45,6 +46,7 @@ import {
   recordFailedAttempt,
   recordTotpSuccess,
   replacePendingSecret,
+  resealSecret,
   spendRecoveryCode,
   storeRecoveryCodes,
   unspentRecoveryCodes,
@@ -82,6 +84,8 @@ export interface AuditorEnrolmentDeps {
   readonly now?: () => Date;
   /** Test seam for the Better Auth secret / KEK. */
   readonly secrets?: TotpSecretOptions;
+  /** One event per re-seal attempt (metadata only: outcome, field, key id moved to). A throw from it is swallowed. */
+  readonly onReseal?: (event: TwoFactorResealEvent) => void;
 }
 
 /** The request-derived identity of the calling enrolment session (all server-stamped, none from the body). */
@@ -528,7 +532,7 @@ export function createAuditorEnrolment(deps: AuditorEnrolmentDeps) {
         // Auditor enrolment is email-invitation-only. A username-only staff identity never reaches
         // this session class; fail closed if an invalid/misclassified identity has no email label.
         if (!user?.email) return refuse<BeganTotp>("session_invalid");
-        const enrolment = await createTotpEnrolment(user.email, deps.secrets);
+        const enrolment = await createTotpEnrolment(actor.userId, user.email, deps.secrets);
         await replacePendingSecret(tx, actor.userId, enrolment.storedSecret);
         await record(tx, actor, "m2.auditor_enrolment.totp_started", "success", {
           method: "totp",
@@ -625,13 +629,47 @@ export function createAuditorEnrolment(deps: AuditorEnrolmentDeps) {
   ): Promise<{ ok: true; step: number } | { ok: false; result: EnrolmentResult<never> }> {
     const locked = lockRemainingSec(factor, now);
     if (locked > 0) return { ok: false, result: await lockedRefusal(tx, actor, locked) };
-    const match = await matchTotpStep(factor.secretEncrypted, code, now.getTime(), deps.secrets);
-    if (match.ok && !isReplayedStep(factor, match.step)) return { ok: true, step: match.step };
+    const match = await matchTotpStep(
+      actor.userId,
+      factor.secretEncrypted,
+      code,
+      now.getTime(),
+      deps.secrets,
+    );
+    if (match.ok && !isReplayedStep(factor, match.step)) {
+      if (match.resealedSecret !== undefined) {
+        await resealAfterVerification(tx, factor, match.resealedSecret);
+      }
+      return { ok: true, step: match.step };
+    }
     const reason = match.ok ? "totp_code_replayed" : match.reason;
     return {
       ok: false,
       result: await failedAttempt(tx, actor, factor, now, "totp", phase, reason),
     };
+  }
+
+  /**
+   * After an ACCEPTED code (right code, not a replay): move the secret to the active key in the ring envelope. The row is
+   * already locked by this transaction and the write is a compare-and-set in a savepoint, so it can neither race nor fail the
+   * sign-in; a miss or a failure is reported and the next verification tries again.
+   */
+  async function resealAfterVerification(
+    tx: DbClient,
+    factor: TwoFactorState,
+    next: string,
+  ): Promise<void> {
+    const moved = await resealSecret(tx, factor, next);
+    try {
+      deps.onReseal?.({
+        outcome: moved ? "resealed" : "conflict",
+        fields: ["secret"],
+        // a ring value is `<key id>:<envelope>`, and a re-seal always writes one
+        toKeyId: next.slice(0, next.indexOf(":")),
+      });
+    } catch {
+      // a reporting hook never fails a verification
+    }
   }
 
   async function checkRecovery(

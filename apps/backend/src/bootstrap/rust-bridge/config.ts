@@ -49,7 +49,7 @@ const KID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /**
  * The signing key is `kid=<base64url PKCS#8 DER Ed25519 private key>`, read from the file named by
  * `CW_ACTOR_SIGNING_KEY_FILE` (production: a compose secret mounted on `api` ONLY) or, for local development, from
- * `CW_ACTOR_SIGNING_KEY`. It must never be put in `.env.production`: that file is injected into seven containers.
+ * `CW_ACTOR_SIGNING_KEY`. It must never be put in `.env.production`: the one-shot services read that file whole.
  * The value is never logged and never echoed in an error (problems name the variable, not its content).
  */
 function parseSigningKey(

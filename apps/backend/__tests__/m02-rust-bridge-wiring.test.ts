@@ -29,10 +29,11 @@ describe("CW-AC-07 composition-root wiring of the Rust bridge", () => {
       'rustBridgeConfig.routes.has("me-permissions") && rustSigner ? createMePermissionsBridge({ config: rustBridgeConfig, signer: rustSigner, client: rustClient,';
     const inCall = region.indexOf(ternary);
     expect(inCall).toBeGreaterThan(0);
-    // still inside the call: no line of its own closes the statement before the bridge argument, and it is the last argument
+    // still inside the call: no line of its own closes the statement before the bridge argument, and only
+    // plain `identifier ?? undefined` arguments (the synthetic-access hooks) may follow it before the call closes
     const raw = INDEX.slice(at, at + 4000);
     expect(raw.slice(0, raw.indexOf("rustBridgeConfig.routes.has"))).not.toMatch(/^\s*\);$/m);
-    expect(region.slice(inCall)).toMatch(/\}\) : undefined,? \);/);
+    expect(region.slice(inCall)).toMatch(/\}\) : undefined(?:, \w+ \?\? undefined)*,? \);/);
   });
 
   it("runs the daily parity sweep only when RUST_PARITY_SWEEP is on, with the sweep's own job id on the audited enumerator", () => {

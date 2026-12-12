@@ -478,7 +478,12 @@ export function AssessmentTimeline(): JSX.Element {
           </main>
 
           {/* Sticky score trend */}
-          <aside style={rightRail}>
+          <aside
+            style={rightRail}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-focusable (axe scrollable-region-focusable).
+            tabIndex={0}
+            aria-label="Score trend"
+          >
             <div style={stickyRailInnerStyle}>
               <section style={trendCardStyle}>
                 <div style={trendHeaderStyle}>
