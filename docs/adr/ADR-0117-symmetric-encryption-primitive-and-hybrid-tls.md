@@ -76,8 +76,25 @@ chooses what new writes use and every read understands both formats, so the rele
 value is written in it. With `ring`, a credential save that leaves a secret alone moves it onto the active DEK (a compare-and-set
 in the same UPDATE, never failing the save); `scripts/m24-credential-backfill.ts` moves the rows nobody edits, per tenant,
 resumably, behind the escrow-drill confirmation. The legacy format and its key stay in service (`credential-crypto.ts` remains in
-the cipher-primitive baseline) until no legacy row exists; the M23 secrets under the same key are not part of this move.
-Operations: OPS_RUNBOOK §8.3.3, "M24 credentials: operator steps".
+the cipher-primitive baseline) until no legacy row exists. Operations: OPS_RUNBOOK §8.3.3, "M24 credentials: operator steps".
+
+**Amendment 2026-12-11 — M23 stored secrets move (decisions 4 and 5).** The MAC-portal client secret
+(`mac_submitter_credential.client_secret_cipher`) and the tenant clearinghouse account key (`tenant_clearinghouse_config.secret_cipher`)
+use the same ring format as the M24 credentials, through one shared helper (`packages/shared/src/crypto/ring-value-seal.ts`, which the
+M24 module now also calls): the shared 0x80 envelope under a per-column key (HKDF-SHA256 from the tenant DEK, the purpose as salt and
+the column as info), stored as `<DEK version>:<base64 envelope>`. The authenticated context is the organization, the row id, the
+column and the DEK version, plus the row facts the legacy format already bound (MAC: provider entity and jurisdiction; clearinghouse:
+vendor and mode, which a tenant can change on its one row). The two kinds have their own purpose labels, so a value of one kind does not
+open as the other even on the same row id. The row id is generated before the insert (the MAC row takes `existing?.id ?? randomUUID()`;
+the clearinghouse row takes a uuid at its first insert), so a value is bound to the id it is stored under. `M23_SECRET_SEAL_SCHEME`
+(`legacy`, the default, or `ring`) chooses what new writes use; every read understands both formats and a ring value that does not open
+gives the cipher's one existing refusal message. Each save of a secret writes the format the setting names. The existing integer
+DEK-version columns record the format (MAC `2` legacy, `3` ring; clearinghouse `1` legacy, `2` ring) and the DEK version is the stored
+prefix, so no migration is needed. `ring` needs `M34_TENANT_KEK`, `DATABASE_PLATFORM_URL` and the legacy key at boot, as for M24.
+`scripts/m23-secret-backfill.ts` moves the values nobody saves again, per tenant, resumably, behind the same escrow-drill confirmation;
+it is a sibling of the M24 command because the tables, the cipher ports and the audit events differ and M23 holds no import of M24.
+Both legacy files stay in the cipher-primitive baseline, and `M24_CREDENTIAL_ENCRYPTION_KEY` stays required, until no legacy value of
+M24 or M23 exists. Operations: OPS_RUNBOOK §8.3.3, "M23 secrets: operator steps".
 
 **Amendment 2026-12-10 — stored webhook payloads move (decision 5).** The payload cipher shared by the M23 Claim.MD receipts and the
 M35 Stripe events (`packages/shared/src/crypto/webhook-payload-cipher.ts`) writes a second format, `v2.<base64url envelope>`, with
