@@ -106,13 +106,21 @@ supports only `secp384r1` or `secp521r1` can no longer connect, and neither can 
 builds) before the rollout.
 
 **Going back to a TLS 1.2 floor** (if a vendor's client breaks): in the live snippet, restore `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`, then test and reload.
-Run it as one block; it keeps a copy first and puts the copy back if the test fails:
+Run it as one block as root (`sudo -i`); it keeps a copy first and puts the copy back if the edit, the test or the reload fails:
 
 ```bash
 f=/etc/nginx/snippets/chartwarden-tls.conf
-sudo cp -p "$f" "$f.tls13" && sudo sed -i 's/^ssl_protocols TLSv1\.3;$/ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;/' "$f" \
-  && if sudo nginx -t; then sudo systemctl reload nginx && echo "TLS 1.2 FLOOR LIVE"; else sudo cp -p "$f.tls13" "$f"; echo "REVERT REFUSED, snippet put back"; fi
+cp -p "$f" "$f.tls13" \
+  && sed -i 's/^ssl_protocols TLSv1\.3;$/ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;/' "$f" \
+  && grep -q '^ssl_protocols TLSv1\.2 TLSv1\.3;$' "$f" \
+  && nginx -t \
+  && systemctl reload nginx \
+  && echo "TLS 1.2 FLOOR LIVE" \
+  || { cp -p "$f.tls13" "$f"; echo "REVERT REFUSED, snippet put back"; }
 ```
+
+Run on a private nginx (the repo's snippet, `nginx -s reload` in place of `systemctl reload nginx`) under a 4-worker request loop, it took under a tenth of a second with
+no failed request, and a TLS 1.2-only client was refused before and served after. The host runbook's section 7.3 has the same block and a second revert that restores the vhosts from a saved copy.
 
 The repo's snippet stays TLS 1.3 only; a change of the committed policy goes through SECURITY_HARDENING §4.3 and `arch:tls-policy`.
 
