@@ -21,7 +21,7 @@ export const MLLP_CR = 0x0d;
 
 /**
  * Largest frame payload the listener accepts: 8 MiB, the module spec's frame-size guard (spec §10 threat table, T-29.04
- * `MAX_FRAME_BYTES`). A frame that is, or is growing past, this size closes the connection instead of being buffered.
+ * `MAX_FRAME_BYTES`). A frame whose payload exceeds, or is growing past, this size closes the connection instead of being buffered.
  */
 export const MLLP_MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
@@ -80,7 +80,7 @@ export class MllpFrameBuffer {
   /**
    * Extract every complete frame currently buffered, as UTF-8 payload strings. Throws `MllpFramingError`
    * if bytes appear before a `<VT>` start block (a stream out of MLLP sync — the caller must close), or when a frame's
-   * payload is, or is growing past, `maxFrameBytes`. A partial trailing frame (seen `<VT>` but not yet `<FS><CR>`)
+   * payload exceeds, or is growing past, `maxFrameBytes`. A partial trailing frame (seen `<VT>` but not yet `<FS><CR>`)
    * stays buffered.
    */
   drain(): string[] {

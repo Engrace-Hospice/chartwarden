@@ -397,6 +397,8 @@ describe("pinned https fetch response-head cap on a real socket", () => {
     expect(await (outcome as Response).text()).toBe("");
   });
 
+  // Node delivers at most 16 KiB per read, so only the small-cap cases above reproduce the old rejection there; this one pins the
+  // production default end to end (a runtime that coalesces reads would reject it without the head-only cap).
   it("accepts a small head and a large body at the default cap", async () => {
     const outcome = await answered([Buffer.concat([SMALL_HEAD, bodyOf(40 * 1024)])], {
       keepOpen: true,
