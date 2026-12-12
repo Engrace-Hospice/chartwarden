@@ -869,7 +869,7 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/claimmd-evidence/store.ts
       # M41 status checks compare the resolved account fingerprint and usage with the immutable source recorded at dispatch;
       # legacy submissions without that provenance remain unavailable for inquiry.
-      - file: packages/db/migrations/1605_m41_submission_source_binding.sql
+      - file: packages/db/migrations/1612_m41_submission_source_binding.sql
       - file: apps/backend/src/modules/23-billing-medicare/credential-account-reference.ts
       - file: apps/backend/src/modules/41-billing-commercial/services/claim-status-service.ts
       - file: apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-submission.test.ts
@@ -2071,7 +2071,7 @@ controls:
       - file: apps/backend/src/modules/41-billing-commercial/routes/commercial-billing.routes.ts
       - file: apps/backend/src/modules/41-billing-commercial/routes/ack-quarantine.routes.ts
       - file: apps/backend/__tests__/m41-commercial-routes.live.test.ts
-      - file: packages/db/migrations/1605_m41_submission_source_binding.sql
+      - file: packages/db/migrations/1612_m41_submission_source_binding.sql
       # Every SECURITY DEFINER function, the audit-writing ones included, ends its search_path in pg_temp, so a temp table named
       # audit_event cannot capture a row. The live suite reads the catalog of a freshly migrated database (generated and
       # hand-written alike) and drives a generated trigger under that trap; the migration hardens the functions already
