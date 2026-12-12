@@ -15,6 +15,7 @@
 // `check-outbox-bindings.ts`/F-101 sweeps exist to catch when it drifts.
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { OrderRouteService } from "../routes/service";
 // The same `ActiveOrgListPort` shape `standing-spawn-worker.ts` already declares — imported rather than
 // redeclared so `jobs/index.ts`'s `export *` from both siblings does not collide on the name.
@@ -71,7 +72,8 @@ export function registerM11VerbalOrderExpiryWorker(deps: VerbalOrderExpiryWorker
 
 export async function scheduleM11VerbalOrderExpiry(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M11_VERBAL_TIMER_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "hourly",
     {},
     {
