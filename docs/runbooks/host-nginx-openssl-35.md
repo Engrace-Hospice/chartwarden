@@ -493,7 +493,7 @@ Then run the section 8 check at once. If the reload was refused and a vhost is w
 
 **7.3 Two reverts, for a vendor or client that breaks.**
 
-*(a) Back to a TLS 1.2 floor, keeping everything else (recommended first).* In the live snippet it restores `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`
+*(a) Back to a TLS 1.2 floor, keeping everything else (recommended first).* TLS 1.3 only is the owner's decision, so this is the owner's call: get the go-ahead first unless the outage is live, and record the change. In the live snippet it restores `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`
 (the four ECDHE + AEAD suites of the earlier design), tests, and reloads. It keeps a copy first and puts the copy back if the check or the test fails. Run it as one block as root:
 
 ```bash
@@ -511,7 +511,8 @@ Expect `TLS 1.2 FLOOR LIVE`. Measured on a throwaway nginx (the repo's snippet a
 **0.04 s** (including the container exec), **0 failed of 10,598 requests** across it; a TLS 1.2-only client was refused before and served after, and a TLS 1.3 client was served throughout.
 `systemctl reload nginx` was `nginx -s reload` there (no systemd in the container): the same signal, **UNVERIFIED** on the real host, where it also reloads the certificates. The refusal path was tried too:
 on a snippet whose `ssl_protocols` line did not match, it printed `REVERT REFUSED, snippet put back` and left the file as it was. Running the block twice is harmless. The block does not edit
-`ssl_ecdh_curve`, so the hybrid group stays. The repo's committed snippet stays TLS 1.3 only: a copy of the snippet from a later checkout (7.2) puts TLS 1.3 only back.
+`ssl_ecdh_curve`, so the hybrid group stays. The repo's committed snippet stays TLS 1.3 only, so a host reverted this way serves TLS 1.2 while the repo says TLS 1.3 only, and the repo's gates cannot see it:
+only a scan of the host (section 8) shows which. A copy of the snippet from a later checkout (7.2) puts TLS 1.3 only back. Once the revert is confirmed, delete the `chartwarden-tls.conf.tls13` copy the block leaves in `/etc/nginx/snippets/`.
 
 *(b) Full undo of this step (back to certbot's options on every vhost).* It restores `/etc/nginx` from the 7.1 snapshot, tests, and reloads. The new binary stays; section 9 undoes that.
 
@@ -757,7 +758,7 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
   are still stopped: `systemctl start apt-daily.timer apt-daily-upgrade.timer` once nginx runs again.
 - After the swap: any rise in 5xx or TLS handshake errors from a known client, or the Mac check not showing `X25519MLKEM768`: section 9.
 - After section 7: the Mac check's TLS 1.2 line showing a real cipher instead of `Cipher is (NONE)` (the snippet is not live on that name: do not call it done, repeat the 7.2 listing), or a known client or vendor that fails the
-  handshake because it speaks nothing newer than TLS 1.2: revert with 7.3 (a), then ask the owner; do not edit the snippet by hand.
+  handshake because it speaks nothing newer than TLS 1.2: ask the owner, then revert with 7.3 (a) (at once, if the outage is live); do not edit the snippet by hand.
 - Any step in this runbook that does not print what it says it will print.
 
 If you stop anywhere after 6.1 without having finished 6.5, the abort of 6.3 or the rollback of section 9, the apt timers are still stopped:

@@ -77,7 +77,7 @@ Host requirements — the repo cannot enforce these, so check them once per host
   same retention and access controls as the application logs.
 - Verify: `nginx -T | grep -n chartwarden_phi_safe`, then `curl -s "https://<host>/api/health?q=Smith" >/dev/null`
   and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`;
-  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000`) with no query string.
+  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000 tls=-/-`) with no query string.
 
 ### TLS policy (CW-TX-01)
 
@@ -105,7 +105,8 @@ below 3.5, upgrade nginx first and leave the old snippet in place. Rollback is r
 supports only `secp384r1` or `secp521r1` can no longer connect, and neither can a TLS 1.2-only client, so check the clients that matter (monitoring, partner callers, mobile
 builds) before the rollout.
 
-**Going back to a TLS 1.2 floor** (if a vendor's client breaks): in the live snippet, restore `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`, then test and reload.
+**Going back to a TLS 1.2 floor** (if a vendor's client breaks; the TLS 1.3 only floor is an owner decision, so get the owner's go-ahead first unless the outage is live,
+and record the change): in the live snippet, restore `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`, then test and reload.
 Run it as one block as root (`sudo -i`); it keeps a copy first and puts the copy back if the edit, the test or the reload fails:
 
 ```bash
@@ -122,7 +123,8 @@ cp -p "$f" "$f.tls13" \
 Run on a private nginx (the repo's snippet, `nginx -s reload` in place of `systemctl reload nginx`) under a 4-worker request loop, it took under a tenth of a second with
 no failed request, and a TLS 1.2-only client was refused before and served after. The host runbook's section 7.3 has the same block and a second revert that restores the vhosts from a saved copy.
 
-The repo's snippet stays TLS 1.3 only; a change of the committed policy goes through SECURITY_HARDENING §4.3 and `arch:tls-policy`.
+The repo's snippet stays TLS 1.3 only, so a host reverted this way serves TLS 1.2 while the repo says TLS 1.3 only, and `arch:tls-policy` cannot see it: only a scan of the host shows which.
+Once the revert is confirmed, delete the `chartwarden-tls.conf.tls13` copy the block leaves in `/etc/nginx/snippets/`. A change of the committed policy goes through SECURITY_HARDENING §4.3 and `arch:tls-policy`.
 
 **Prerequisite: nginx must run with OpenSSL 3.5 or newer.** The Ubuntu 24.04 package is built with OpenSSL 3.0 and fails the check above.
 Two ways to meet it: a distribution release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS does), or an nginx built from the distribution's own
