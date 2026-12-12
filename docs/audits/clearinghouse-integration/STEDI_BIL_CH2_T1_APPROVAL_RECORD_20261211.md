@@ -2,7 +2,8 @@
 
 **Original T1 disposition:** `BIL_CH2_T1_REJECTED`
 **Original T1 dispatch approval:** Granted for one exact POST and consumed by that attempt.
-**Latest corrected R1 disposition:** `BIL_CH2_T1_R1_IN_DOUBT`
+**R1 live dispatch disposition:** `BIL_CH2_T1_R1_IN_DOUBT` (preserved historical result)
+**Latest reconciliation disposition:** `BIL_CH2_T1_R1_RECONCILIATION_PARTIAL`
 **Further dispatch or reconciliation approval:** **NOT GRANTED**
 **Local written-evidence reference:** `STEDI-20261209` (repository reference, not a Stedi ticket)
 **Vendor confirmation date:** 2026-12-09
@@ -411,3 +412,92 @@ The one-shot marker is permanent. No retry, poll, second POST, alternate endpoin
 request was made. The corrected artifact must not be resent. Any reconciliation request requires a
 new explicit authorization for that specific operation. No application worker, production transport,
 enrollment, claim state, payer adjudication or financial state was changed.
+
+## BIL-CH2-T1-R1 reconciliation (2026-12-12)
+
+**Disposition:** `BIL_CH2_T1_R1_RECONCILIATION_PARTIAL`.
+**Authorization:** The operator authorized up to nine read-only GET attempts for this exact synthetic
+claim and its 837I/277CA evidence. **No submission or write was authorized or made.**
+**Total actual GET attempts:** 3 of 9; no retry.
+
+### Preserved local artifact and original attempt
+
+The protected artifact was rechecked without modification: 922 bytes, mode `0600`, SHA-256
+`96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e`. The independent
+`extractX12SubmissionEvidence` parser accepted one 837I claim with PCN `CW261212001`, payer `06014`,
+service date `2026-12-10`, and one service line totaling 21,321 cents. The exact-artifact dispatch
+verifier and probe-specific chronology validator both passed when supplied the X12 date format
+`20261210`; ISA15 is `T`, the transaction creation date is `2026-12-11`, and the statement/service date
+is `2026-12-10`.
+
+The original POST marker remains `POST_MAY_HAVE_BEEN_SENT` with its prior timestamp and digest. Its
+original sanitized result still has `requestSent=true` and no usable synchronous response. This
+reconciliation did not alter either record and did not authorize a resend.
+
+### Read-only requests and observed result
+
+The verified Test credential reference `chartwarden-stedi-api-key` was loaded only into the isolated
+Bun process. The process used `--no-env-file`; `STEDI_API_KEY` was unset. Each request was a direct
+HTTPS GET with redirects refused or manually inspected; no credential was sent to the temporary
+document host.
+
+| # | Destination | Result |
+|---|---|---|
+| 1 | `https://core.us.stedi.com/2023-08-01/transactions` — Test-mode outbound 837, exact PCN/business identifier and element 127, 5-minute-before/2-hour-after window from the durable POST attempt timestamp, page size 25 | HTTP 200; no exact original 837 candidate was returned by the first page. No 837 input was fetched. |
+| 2 | Same List Transactions endpoint — Test-mode inbound 277, same exact PCN, element 127 and bounded attempt window | HTTP 200; one matching transaction candidate was identified: transaction ID `ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9`, file execution ID `1613f670-8414-4db3-aec9-e30c2984cba6`. This is list metadata, not yet a parsed acknowledgment. |
+| 3 | `https://core.us.stedi.com/2023-08-01/executions/1613f670-8414-4db3-aec9-e30c2984cba6/input` | HTTP 302. The returned temporary download URL failed the runner's exact HTTPS host/path allowlist. The URL, signed query, host and path were not retained; no document-download GET followed. |
+
+The bounded runner made no fourth request: without a validated temporary destination it did not
+download the acknowledgment. No 837I input was retrieved, no raw 277CA was retrieved, and no
+structured 277CA Report request was made. The existing private journal records all three GETs and
+their timestamps/statuses; sanitized evidence is stored in the private reconciliation directory.
+Six request attempts remained unused, but the exact acknowledgment download destination was not
+available in retained evidence and the single input retrieval had already been attempted. Do not
+repeat it under this authorization.
+
+The existing higher-level 837 discovery scans up to five pages and can fetch unrelated candidates;
+the existing 277 discovery uses the polling endpoint and examines a broader result set. Those paths
+exceed this authorization's two-page, List Transactions-only scope. The one-off helper therefore
+used exact PCN, transaction-set, direction, Test-mode and bounded-time filters, while reusing the
+existing X12 tokenizer and 277 claim-date parser. It did not broaden either shared discovery helper.
+
+### Portal observation and reconciliation boundary
+
+The operator-supplied portal observation remains separately classified: TEST environment, PCN
+`CW261212001`, 837I, payer `06014`, $213.21, service date `2026-12-10`, claim shown as Submitted,
+acknowledgment shown as Received, receiver `A1:19 / AY`, and claim `A1:16 / PR / WQ`. The portal's
+displayed `00:41` timezone is unverified. This observation is not an API response and does not supply
+the vendor transaction IDs used above.
+
+The API supplied a matching Test-mode inbound 277 transaction candidate, but its raw content and
+structured report were not retrieved. The exact submitted 837I bytes were not retrieved from Stedi,
+so vendor-side digest equality remains unproven. The actual 277 hierarchy, claim-level status,
+correlation, and parser interpretation remain unverified. The portal evidence and list metadata
+support receipt, but they do not satisfy exact artifact and acknowledgment verification. Therefore
+the outcome is `BIL_CH2_T1_R1_RECONCILIATION_PARTIAL`, not accepted, not rejected, and not a
+financial/adjudication result.
+
+The signed URL refusal is a safe unresolved boundary, not permission to broaden the storage-host
+allowlist. Any further file retrieval requires a new explicit authorization and a verified Stedi
+storage contract. No report request, poll, POST, retry, enrollment change, application claim state
+change, payment, or financial posting occurred.
+
+The original response interruption remains unknown: the retained dispatch result does not establish
+an exception type, request duration, timeout, or whether failure occurred during response receipt or
+parsing. Do not describe it as a confirmed timeout.
+
+### Focused verification and remaining work
+
+The bounded discovery/reconciliation suites passed **16 tests** across two files using Node
+`v24.22.2`; the `x12-837-client` TypeScript build, changed-file Biome, targeted PHI scan, targeted
+Gitleaks scans, and `git diff --check` passed. The full scripts-project typecheck remains blocked
+only by the existing unrelated `scripts/openapi/enrichments.ts:1465` missing
+`AckQuarantineScopeBodySchema` export (suggestion: `AckQuarantineResolveBodySchema`). The exact
+artifact was independently rechecked with the existing X12 evidence parser and the probe-specific
+semantic date validator.
+
+The permanent POST marker and the read-only reconciliation journal remain in the private
+qualification directory. The latter is one-use and now records three actual GET attempts; no
+additional call is available under this task. Further reconciliation requires fresh explicit
+authorization and a verified temporary-storage destination. No migration, configuration change,
+database access, PR update, or push occurred.

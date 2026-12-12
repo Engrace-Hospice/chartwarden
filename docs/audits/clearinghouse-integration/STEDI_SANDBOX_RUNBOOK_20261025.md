@@ -566,3 +566,39 @@ preserved. No application worker, production transport, enrollment, Medicare adj
 financial state was changed. See the
 [R1 approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md#bil-ch2-t1-r1-live-execution-2026-12-12)
 for protected evidence paths and digests.
+
+## BIL-CH2-T1-R1 reconciliation (2026-12-12)
+
+The operator authorized a bounded read-only campaign for `CW261212001` (maximum nine GET attempts,
+no retry). Three GETs were made with the operator-confirmed Test key reference; `STEDI_API_KEY` was
+unset and Bun env-file loading was disabled:
+
+1. Test-mode outbound 837 List Transactions, filtered by exact PCN/business identifier 127 and the
+   UTC window derived from the durable POST marker: HTTP 200, no matching original 837 candidate on
+   the first page.
+2. Test-mode inbound 277 List Transactions with the same PCN, element and time scope: HTTP 200,
+   returning transaction `ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9` and file execution
+   `1613f670-8414-4db3-aec9-e30c2984cba6` as a candidate.
+3. File Execution Input for that candidate: HTTP 302. The returned temporary URL did not satisfy
+   the runner's exact HTTPS storage host/path allowlist. Its signed URL was not retained or logged,
+   and no document-download request was sent.
+
+The campaign stopped safely after request three. It did not retrieve the original 837I, raw 277CA or
+structured 277CA Report. No report request, polling, POST, write, or financial operation occurred.
+The temporary URL's exact host/path was not captured, so the failed allowlist component is unknown.
+Do not broaden the storage allowlist by assumption. A further retrieval requires new authorization
+and confirmation of the vendor's temporary-storage contract.
+
+The operator's portal observation (TEST, `CW261212001`, 837I, payer `06014`, $213.21, service date
+2026-12-10, Submitted/Received, receiver A1:19 / AY and claim A1:16 / PR / WQ) remains operator
+supplied, not API-retrieved; its displayed timezone is unverified. The List Transactions response
+adds a correlated Test-mode 277 candidate but is not a parsed acknowledgment. The vendor-side exact
+837 digest, raw acknowledgment hierarchy and structured report remain unverified. Disposition:
+`BIL_CH2_T1_R1_RECONCILIATION_PARTIAL`. The original `POST_MAY_HAVE_BEEN_SENT` marker and
+uncertain synchronous result remain unchanged; do not resubmit. See the
+[reconciliation record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md#bil-ch2-t1-r1-reconciliation-2026-12-12).
+
+Focused offline verification passed 16 discovery/reconciliation tests, the package TypeScript build,
+changed-file Biome, PHI and secret scans, and `git diff --check`. The broader scripts typecheck still
+reports the unrelated `scripts/openapi/enrichments.ts:1465` missing
+`AckQuarantineScopeBodySchema` export.

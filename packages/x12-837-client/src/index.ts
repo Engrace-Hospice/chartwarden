@@ -178,6 +178,16 @@ export {
 } from "./clearinghouse/stedi-claim-json";
 export type { StediEditFinding, StediEditRule } from "./clearinghouse/stedi-edit-rules";
 export { checkStediEdits } from "./clearinghouse/stedi-edit-rules";
+export type {
+  StediStandaloneAckSummary,
+  StediStandaloneReconciliation,
+  StediStandaloneRequestEvidence,
+  StediStandaloneStatus,
+} from "./clearinghouse/stedi-test-standalone-reconciliation";
+export {
+  parseStandalone277ca,
+  reconcileStediTestStandaloneClaim,
+} from "./clearinghouse/stedi-test-standalone-reconciliation";
 export type { StediAnomaly, StediTransportOptions } from "./clearinghouse/stedi-transport";
 export {
   STEDI_API_KEY_ENV,
