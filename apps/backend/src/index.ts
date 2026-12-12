@@ -1370,6 +1370,10 @@ import type { ClaimsRouteDeps } from "./modules/23-billing-medicare/routes/claim
 import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
 import {
+  buildM23ApplicationNoticeWriteService,
+  buildM23ApplicationTransferNoticeService,
+} from "./modules/23-billing-medicare/services/application-notice-services";
+import {
   CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
   buildClaim837iPersistencePort,
   loadAndRender837i,
@@ -1398,7 +1402,10 @@ import {
   type ClearinghouseOutboxPort,
   buildTenantClearinghouseOnboardingPort,
 } from "./modules/23-billing-medicare/tenant-clearinghouse/onboarding-port";
-import { registerM23TenantClearinghouseSeams } from "./modules/23-billing-medicare/tenant-clearinghouse/register";
+import {
+  createM23BillsOutsidePort,
+  registerM23TenantClearinghouseSeams,
+} from "./modules/23-billing-medicare/tenant-clearinghouse/register";
 import { createTenantClearinghouseRuntime } from "./modules/23-billing-medicare/tenant-clearinghouse/resolver";
 import { reportRevokedResponsesPending } from "./modules/23-billing-medicare/tenant-clearinghouse/revoked-responses-alert";
 import { buildOrgRouteKeyReader } from "./modules/23-billing-medicare/tenant-clearinghouse/route-key";
@@ -7650,11 +7657,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               await onboardingWizard.get().syncClearinghouseSteps(organizationId);
             },
           });
-          // Owner decisions D4 and round 2 Q3: does the org bill outside ChartWarden? Read lazily per call (the reader seam registers
-          // after this is built); the callers turn a throw into a typed 503, never a transmission.
-          const m23BillsOutside = async (organizationId: string): Promise<boolean> =>
-            (await getSeam("TenantClearinghouseReader").choiceForOrg(organizationId)).vendor ===
-            "outside";
+          // Owner decisions D4 and round 2 Q3: NOE / NOTR and transfer filing use the same live, uncached tenant choice as the
+          // clearinghouse resolver. A reader failure bubbles into each service's typed fail-closed 503.
+          const m23BillsOutside = createM23BillsOutsidePort();
           // A tenant may not seal the platform's own vendor account (owner decision 2026-11-08).
           const m23PlatformFingerprints = clearinghouseSecretCipher
             ? platformCredentialFingerprints(clearinghouseSecretCipher, process.env)
@@ -8969,7 +8974,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     },
                   },
                 }),
-                writeService: buildDrizzleM23WriteService(dbHandle.db, {
+                writeService: buildM23ApplicationNoticeWriteService(dbHandle.db, {
                   outbox: m23OutboxPublisher,
                   // The tenant's own MAC credential save voids a pending go-live attestation in the same transaction (step 8's data).
                   onOnboardingDataChanging: guardGoLiveOnBillingWrite,
@@ -9074,7 +9079,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     ORG_WIDE_BILLING_SCOPE_ROLES,
                   ),
                 }),
-                transferNoticeService: buildTransferNoticeService(dbHandle.db, {
+                transferNoticeService: buildM23ApplicationTransferNoticeService(dbHandle.db, {
                   outbox: m23OutboxPublisher,
                   // Owner decision (round 2): an outside org's transfer notice is refused at submit (409), not queued.
                   billsOutside: m23BillsOutside,
