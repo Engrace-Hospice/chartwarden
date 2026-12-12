@@ -751,7 +751,7 @@ services:
       NODE_ENV: production
       PROCESS_ROLE: listener
       # The boot contract (assertProductionEnv) demands the scanner endpoint of every process that boots the backend, this one included.
-      # The listener is not on the `scan` network and takes no uploads, so it never scans: a scan from here would fail closed.
+      # The listener is not on the `scan` network, so `clamav` does not resolve from here: any scan it attempts fails closed.
       CLAMD_HOST: clamav
       CLAMD_PORT: "3310"
       LISTENER_HEALTH_PORT: "3002"

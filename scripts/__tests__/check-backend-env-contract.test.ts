@@ -62,6 +62,15 @@ describe("checkBackendEnvContract", () => {
     expect(failures[0]).toMatch(/^hl7-listener: .*CLAMD_HOST is required in production/);
   });
 
+  it("also judges the worker, which boots the backend through worker.ts", () => {
+    const worker = {
+      ...service(withoutClamdHost()),
+      command: ["bun", "run", "apps/backend/src/worker.ts"],
+    };
+    const failures = checkBackendEnvContract({ services: { worker } }, envFile());
+    expect(failures).toEqual([expect.stringMatching(/^worker: .*CLAMD_HOST is required/)]);
+  });
+
   it("takes a value-less name from the env file, and a name the file lacks is not set", () => {
     const doc = { services: { api: service({ ...API_LITERALS, CLAMD_HOST: null }) } };
     expect(checkBackendEnvContract(doc, envFile())[0]).toMatch(/^api: .*CLAMD_HOST is required/);

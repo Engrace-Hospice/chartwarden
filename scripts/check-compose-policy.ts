@@ -43,7 +43,8 @@
  *     document converter) cannot reach it.
  *
  * 10. Every service that boots the backend meets the production env contract (`checkBackendEnvContract`): api, worker, hl7-listener
- *     and seed-api all run apps/backend/src/index.ts, which calls `assertProductionEnv` before anything else, but deploy.sh evaluates
+ *     and seed-api all boot the backend (apps/backend/src/index.ts, or worker.ts, which calls the same `bootChartWarden`), which calls
+ *     `assertProductionEnv` before anything else, but deploy.sh evaluates
  *     only api's environment. The real `collectEnvProblems` is run against each such service's effective environment (literals plus
  *     `x-app-env` pass-throughs, resolved against the rendered env template), so an optional service nobody starts (the hl7-listener
  *     profile once lacked CLAMD_HOST) fails here, naming the service and the variable, and not on a host.
@@ -650,8 +651,8 @@ export function checkNodeEnvPinned(doc: ComposeDoc): string[] {
   });
 }
 
-/** The entry point every service that boots the backend runs (api, worker, hl7-listener and seed-api all share it). */
-const BACKEND_ENTRY = "apps/backend/src/index.ts";
+/** The entry points that boot the backend: index.ts (api, hl7-listener, seed-api) and worker.ts (worker), which calls the same `bootChartWarden`. */
+const BACKEND_ENTRY = /apps\/backend\/src\/(?:index|worker)\.ts/;
 
 /**
  * What a host adds to the rendered template before a first boot: values the template documents only as a comment or not at all
@@ -694,8 +695,8 @@ function interpolateFromEnvFile(value: string, file: Readonly<Record<string, str
 }
 
 /**
- * Every service that boots the backend (its command runs apps/backend/src/index.ts: api, worker, hl7-listener, and seed-api through
- * `extends`) runs `assertProductionEnv` first, and deploy.sh only ever evaluates api's. So the real contract (`collectEnvProblems`) is
+ * Every service that boots the backend (its command runs apps/backend/src/index.ts or worker.ts: api, worker, hl7-listener, and seed-api
+ * through `extends`) runs `assertProductionEnv` first, and deploy.sh only ever evaluates api's. So the real contract (`collectEnvProblems`) is
  * evaluated here against each such service's effective environment: its literals and `x-app-env` pass-throughs, resolved against the
  * rendered `.env.production` template (what a host starts from). NODE_ENV is forced to production so a service that fails to pin it is
  * still judged, never skipped. An optional service nobody starts (a compose profile) fails here too: it would crash-loop at boot.
@@ -708,7 +709,7 @@ export function checkBackendEnvContract(
   return Object.keys(raw).flatMap((name) => {
     const command = resolveService(raw, name).command;
     const commandLine = Array.isArray(command) ? command.join(" ") : String(command ?? "");
-    if (!commandLine.includes(BACKEND_ENTRY)) return [];
+    if (!BACKEND_ENTRY.test(commandLine)) return [];
     const env: Record<string, string> = {};
     for (const [key, value] of effectiveEnvKeys(raw, name)) {
       // A value-less entry (`NAME:`) is a pass-through from the env file; a name the file does not carry is not set at all.
@@ -717,7 +718,7 @@ export function checkBackendEnvContract(
     }
     return collectEnvProblems({ ...env, NODE_ENV: "production" }).map(
       ({ key, problem }) =>
-        `${name}: runs ${BACKEND_ENTRY} but the production env contract refuses its environment: ${key} ${problem}`,
+        `${name}: boots the backend but the production env contract refuses its environment: ${key} ${problem}`,
     );
   });
 }
