@@ -25,6 +25,12 @@ const SUB = (organizationId: string, id: string) => ({
   requestedAt: new Date("2026-11-01T00:00:00Z"),
   payloadStamp: new Date("2026-11-01T00:00:00Z"),
   payloadHash: null,
+  clearinghouseAccountReference: null,
+  clearinghouseUsage: null,
+  // Aliases returned by the worker's partial Drizzle projection in the simplified fake transaction.
+  hash: null,
+  accountReference: null,
+  usage: null,
 });
 const dueByOrg = new Map<string, ReturnType<typeof SUB>[]>();
 
@@ -136,6 +142,9 @@ function deps(
       transport: transportOf("PLATFORM-DEFAULT-MUST-NOT-BE-USED"),
       forOrg: async (organizationId: string) => ({
         vendor: bound[organizationId] ?? null,
+        ...(bound[organizationId]
+          ? { accountReference: `${bound[organizationId]}:fixture:${organizationId}` }
+          : {}),
         ...(bound[organizationId] === "claimmd" ? { account: "tenant" as const } : {}),
         transport: transportOf(bound[organizationId] ?? "unbound"),
       }),

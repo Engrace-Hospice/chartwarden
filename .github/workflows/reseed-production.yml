@@ -45,15 +45,22 @@ jobs:
           echo "mode=reseed needs confirm=reseed-engrace-demo" >&2
           exit 1
       - uses: actions/checkout@v7
+      # The key and the pinned host key live in a per-job directory under RUNNER_TEMP, never in the runner
+      # user's ~/.ssh, and the last step of this job removes them whatever the outcome. Every ssh/scp below
+      # names that key and that known_hosts file explicitly (IdentitiesOnly, StrictHostKeyChecking) and ignores the
+      # runner user's ssh config, the system known_hosts, any agent and any shared connection (-F /dev/null and the
+      # options after it).
       - name: Configure SSH host verification
         env:
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/deploy-ssh.XXXXXX")
+          echo "DEPLOY_SSH_DIR=$ssh_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"
       - name: Preflight (before any upload)
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -61,6 +68,8 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/chartwarden' }}
         run: |
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
           # Read-only, runs BEFORE any upload, mkdir or chmod, so a refused cutover leaves the host untouched.
           # Same preflight.sh that deploy.sh runs (INFRA_RENAME_RUNBOOK.md, "Merge order").
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
@@ -78,6 +87,10 @@ jobs:
           test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
           test -n "$DEPLOY_DIR"
           port="${DEPLOY_PORT:-22}"
+          # Same explicit key and known_hosts as the preflight step; the wrappers keep every call below unchanged.
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
+          scp() { command scp "${ssh_opts[@]}" "$@"; }
           # compose.yml carries the `seed` profile services the script starts; upload it first.
           scp -P "$port" \
             deploy/production/reseed-demo.sh \
@@ -85,3 +98,10 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/"
           ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" \
             "chmod 700 $DEPLOY_DIR/reseed-demo.sh && $DEPLOY_DIR/reseed-demo.sh '$RESEED_MODE'"
+      # Runs after success, failure and cancellation alike. A path outside this job's own directory is never removed.
+      - name: Remove the SSH key and known_hosts
+        if: ${{ always() }}
+        run: |
+          case "${DEPLOY_SSH_DIR:-}" in
+            "$RUNNER_TEMP"/deploy-ssh.??????) rm -rf -- "$DEPLOY_SSH_DIR" ;;
+          esac

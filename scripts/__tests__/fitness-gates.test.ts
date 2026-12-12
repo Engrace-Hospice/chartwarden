@@ -340,6 +340,7 @@ describe("every gate stays GREEN on the repo-root baseline", () => {
   );
   baselineGate("abac-predicates", () => expectGreen(gate("check-abac-predicates.ts", ROOT)));
   baselineGate("abac-composed", () => expectGreen(gate("check-abac-composed.ts", ROOT)));
+  baselineGate("cipher-primitive", () => expectGreen(gate("check-cipher-primitive.ts", ROOT)));
   baselineGate("request-body-contract", () =>
     expectGreen(gate("check-request-body-contract.ts", ROOT)),
   );

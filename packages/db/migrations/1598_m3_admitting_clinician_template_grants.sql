@@ -1,8 +1,12 @@
 -- compat: expand
 -- Migration 0379 backfilled admitting-clinician grants only onto role rows that existed at that time. M34 later
 -- materializes tenant roles from ROLE_TEMPLATES, so newly created medical_director / director_of_nursing roles
--- missed those documented defaults. Reapply the idempotent grant set to existing roles; templates carry the same
+-- missed those documented defaults. Reapply the idempotent grant set to those existing roles; templates carry the same
 -- defaults for roles materialized after this migration. External roles remain excluded.
+-- Only system_locked roles are reached (the 1599 filter). Of the keys below the materializer creates only
+-- medical_director and director_of_nursing, both system_locked; the rest (rn, lpn, physician, ...) are tenant-created
+-- roles. 0379 granted the ones that existed when it ran, and a tenant may remove a key from a role it owns, so a
+-- tenant-created role is neither backfilled nor re-granted here.
 INSERT INTO "role_permission" ("organization_id", "role_id", "permission_key")
 SELECT r."organization_id", r."id", g."permission_key"
   FROM "role" r
@@ -45,4 +49,5 @@ SELECT r."organization_id", r."id", g."permission_key"
     ('pa',                  'billing.eligibility.read')
   ) AS g("role_key", "permission_key") ON g."role_key" = r."key"
  WHERE r."organization_id" IS NOT NULL
+   AND r."system_locked" = true
 ON CONFLICT ("role_id", "permission_key") DO NOTHING;

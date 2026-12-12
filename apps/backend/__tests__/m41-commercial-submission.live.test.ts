@@ -25,6 +25,7 @@ import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { configureClaimsBillingGate } from "../src/bootstrap/claims-billing-gate";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { buildM41OverrideAuditPort } from "../src/m41-override-audit";
 import { buildPatientCoverageReader } from "../src/modules/05-patient/coverage-reader";
@@ -327,7 +328,13 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
     const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M41_OUTBOX_EVENTS]));
     return {
       db: handle.db,
-      binding: { vendor, transport: over.transport ?? transport },
+      binding: {
+        vendor,
+        ...(vendor === "stedi" || vendor === "claimmd"
+          ? { accountReference: `${vendor}:fixture-account-reference` }
+          : {}),
+        transport: over.transport ?? transport,
+      },
       contexts: buildCommercialContextPort({
         env: {},
         providerNpi: async () => NPI,
@@ -416,6 +423,9 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
     scalar<string>("SELECT state AS n FROM commercial_claim WHERE id=$1", [claimId]);
 
   beforeAll(async () => {
+    // This suite exercises M41 submission/worker behavior, not the separately tested add-on entitlement gate.
+    // Keep the isolated fixture explicit so the gate's default fail-closed mode cannot hold every queued claim.
+    configureClaimsBillingGate({ mode: "off" });
     admin = new Client({ connectionString: DB_URL });
     await admin.connect();
     await resetPublicSchema(admin);
@@ -465,6 +475,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
   afterAll(async () => {
     await handle?.close();
     await admin?.end();
+    configureClaimsBillingGate({ mode: "enforce" });
   });
 
   describe("S18 the send gate refuses and writes nothing", () => {
@@ -582,7 +593,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
       expect(await claimState(c.claimId)).toBe("submitted");
       const row = (
         await admin.query(
-          "SELECT status, attempt_count, clearinghouse_submission_id, sent_at FROM commercial_submission WHERE id=$1",
+          "SELECT status, attempt_count, clearinghouse_submission_id, sent_at, clearinghouse_account_reference, clearinghouse_usage FROM commercial_submission WHERE id=$1",
           [first.submissionId],
         )
       ).rows[0];
@@ -590,6 +601,14 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
       expect(row.attempt_count).toBe(1);
       expect(row.clearinghouse_submission_id).toBeTruthy();
       expect(row.sent_at).not.toBeNull();
+      expect(row.clearinghouse_account_reference).toBe("stedi:fixture-account-reference");
+      expect(row.clearinghouse_usage).toBe("test");
+      await expect(
+        admin.query(
+          "UPDATE commercial_submission SET clearinghouse_account_reference='stedi:other-account' WHERE id=$1",
+          [first.submissionId],
+        ),
+      ).rejects.toThrow("commercial submission source account is immutable");
       expect(await eventCount(c.claimId, "m41.claim.submitted")).toBe(1);
       const hist = await admin.query(
         "SELECT from_state, to_state, actor_kind FROM commercial_claim_state_history WHERE claim_id=$1 AND to_state='submitted'",
@@ -1149,6 +1168,9 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           workerDeps("stedi"),
           { id: row.id, claimId: row.claim_id, organizationId: row.organization_id } as never,
           hash,
+          "stedi:fixture-account-reference",
+          "test",
+          true,
         ).then((r) => {
           finished = true;
           return r;
@@ -1965,7 +1987,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
       await admin.query(
         "UPDATE commercial_submission SET requested_at = now() - interval '60 days'",
       );
-      expect(await outstandingAckWork(ackDeps("stedi"), ORG)).toEqual([]); // aged out: needs a status inquiry, not a poll
+      expect(await outstandingAckWork(ackDeps("stedi"), ORG)).toEqual([]); // aged out; a status check is a separate operator action
       const c = await sentClaim();
       expect(await outstandingAckWork(ackDeps("stedi"), ORG)).toHaveLength(1);
       await transport.control.payerAccepts(c.controlNumber, "ICN-TERMINAL", scope());
@@ -1984,7 +2006,6 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
               fetches += 1;
               return transport.fetchAcknowledgments(...args);
             },
-            fetchClaimStatus: (...args) => transport.fetchClaimStatus(...args),
           },
         },
       });
@@ -1999,20 +2020,8 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
             [c.controlNumber],
           )
           .then((r) => r.rows[0]);
-      /** Deps whose transport cannot answer a claim-status inquiry (what the Stedi and direct-MAC transports do today). */
-      const noInquiry = (vendor: string): AckWorkerDeps => ({
-        ...ackDeps(vendor),
-        binding: {
-          vendor,
-          transport: {
-            fetchAcknowledgments: (ctx, cursor) => transport.fetchAcknowledgments(ctx, cursor),
-            fetchClaimStatus: async () => ({
-              ok: false,
-              degraded: { code: "CH_NOT_WIRED", reason: "claim status is not wired" },
-            }),
-          },
-        },
-      });
+      /** Ack replay can only see acknowledgment polling; claim status is a separate guarded capability. */
+      const noInquiry = (vendor: string): AckWorkerDeps => ackDeps(vendor);
       const rowOf = (controlNumber: string, reason: string) =>
         admin
           .query(
@@ -2211,29 +2220,13 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
             vendor: "stedi",
             transport: {
               fetchAcknowledgments: (ctx, cursor) => transport.fetchAcknowledgments(ctx, cursor),
-              fetchClaimStatus: async () =>
-                ({
-                  ok: true,
-                  data: {
-                    controlNumber: c.controlNumber,
-                    state: "payer_accepted",
-                    latest: {
-                      eventId: "status-other",
-                      controlNumber: "000000000",
-                      stage: "payer",
-                      disposition: "accepted",
-                      reasonCodes: [],
-                      occurredAt: new Date().toISOString(),
-                    },
-                  },
-                }) as never,
             },
           },
         };
         await replayHeldEvents(wrongAnswer, scope());
         expect(await heldOf(c)).toMatchObject({ resolution: "abandoned_aged" });
         expect(await abandonedEvents(c.controlNumber)).toEqual([
-          expect.objectContaining({ statusInquiry: "no_answer" }),
+          expect.objectContaining({ statusInquiry: "not_attempted" }),
         ]);
         expect(await claimState(c.claimId)).toBe("submitted");
       });
@@ -2301,7 +2294,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
         await replayHeldEvents(noInquiry("stedi"), scope());
         expect(await heldOf(c)).toMatchObject({ resolution: "abandoned_aged" });
         expect(await claimState(c.claimId)).toBe("submitted"); // aged out, NOT applied
-        // the abandonment is an EVENT, not only a log line: ids and codes, and what the status inquiry made of it
+        // the abandonment is an EVENT, not only a log line: ids and codes, with no inquiry sent from replay
         expect(await abandonedEvents(c.controlNumber)).toEqual([
           {
             eventId: expect.any(String),
@@ -2309,14 +2302,14 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
             claimId: c.claimId,
             reason: "no_receipt",
             resolution: "abandoned_aged",
-            statusInquiry: "unavailable",
+            statusInquiry: "not_attempted",
           },
         ]);
         await replayHeldEvents(noInquiry("stedi"), scope()); // idempotent: a resolved row is not abandoned twice
         expect(await abandonedEvents(c.controlNumber)).toHaveLength(1);
       });
 
-      it("asks the clearinghouse for the claim status before giving up on an aged held answer, and applies what it reports", async () => {
+      it("ages held evidence without asking the clearinghouse for claim status", async () => {
         const { c, sub } = await heldClaim();
         await admin.query(
           "UPDATE commercial_ack_quarantine SET created_at = now() - interval '60 days' WHERE control_number=$1",
@@ -2334,11 +2327,31 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           "received",
           "payer_portal",
         );
-        const replayed = await replayHeldEvents(ackDeps("stedi"), scope()); // the in-memory transport answers claim status
-        expect(replayed.applied).toBeGreaterThanOrEqual(1);
-        expect(await heldOf(c)).toMatchObject({ resolution: "applied_status_inquiry" });
-        expect(await claimState(c.claimId)).toBe("accepted");
-        expect(await abandonedEvents(c.controlNumber)).toEqual([]); // applied: nothing was abandoned
+        let statusRequests = 0;
+        const probeTransport = {
+          fetchAcknowledgments: (
+            ctx: Parameters<typeof transport.fetchAcknowledgments>[0],
+            cursor: string | null,
+          ) => transport.fetchAcknowledgments(ctx, cursor),
+          fetchClaimStatus: async () => {
+            statusRequests += 1;
+            throw new Error("ack replay must never send status inquiries");
+          },
+        };
+        const replayed = await replayHeldEvents(
+          { ...ackDeps("stedi"), binding: { vendor: "stedi", transport: probeTransport } },
+          scope(),
+        );
+        expect(statusRequests).toBe(0);
+        expect(replayed.applied).toBe(0);
+        expect(await heldOf(c)).toMatchObject({ resolution: "abandoned_aged" });
+        expect(await claimState(c.claimId)).toBe("submitted");
+        expect(await abandonedEvents(c.controlNumber)).toEqual([
+          expect.objectContaining({
+            resolution: "abandoned_aged",
+            statusInquiry: "not_attempted",
+          }),
+        ]);
       });
 
       it("abandons a held answer whose submission is gone, with an m41.claim.ack_abandoned event", async () => {
@@ -2608,7 +2621,17 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           const item = items.find((r) => r.id === id);
           expect(item).toMatchObject({ reason: "malformed", hasEvent: false });
           expect(Object.keys(item ?? {}).sort()).toEqual(
-            ["clearinghouseKey", "controlNumber", "createdAt", "hasEvent", "id", "reason"].sort(),
+            [
+              "clearinghouseKey",
+              "controlNumber",
+              "createdAt",
+              "hasEvent",
+              "id",
+              "providerEntityId",
+              "reason",
+              "resolution",
+              "resolvedAt",
+            ].sort(),
           );
           expect(
             await listHeldRows(ackDeps("stedi"), { organizationId: ORG_B, providerEntityId }),
@@ -2617,9 +2640,15 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
 
         it("closes a malformed row once, audited with the operator, and is idempotent", async () => {
           const { c, id } = await malformedRow();
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), scope(), id, USER)).toBe(
-            "resolved",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              scope(),
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("resolved");
           expect(await rowOf(c.controlNumber, "malformed")).toMatchObject({
             resolution: "abandoned_operator",
           });
@@ -2631,9 +2660,15 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
               statusInquiry: "not_attempted",
             }),
           ]);
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), scope(), id, USER)).toBe(
-            "already_resolved",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              scope(),
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("already_resolved");
           expect(await abandonedEvents(c.controlNumber)).toHaveLength(1);
           expect(await claimState(c.claimId)).toBe("submitted"); // closed, never applied
         });
@@ -2641,13 +2676,25 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
         it("never closes a row of another tenant or another provider entity (not_found, nothing changes)", async () => {
           const { c, id } = await malformedRow();
           const other = { organizationId: ORG_B, providerEntityId };
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), other, id, USER)).toBe(
-            "not_found",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              other,
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("not_found");
           const elsewhere = { organizationId: ORG, providerEntityId: randomUUID() };
-          expect(await resolveHeldRowByOperator(ackDeps("stedi"), elsewhere, id, USER)).toBe(
-            "not_found",
-          );
+          expect(
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              elsewhere,
+              id,
+              USER,
+              "malformed_event_reviewed",
+            ),
+          ).toBe("not_found");
           expect((await rowOf(c.controlNumber, "malformed")).resolved_at).toBeNull();
           expect(await abandonedEvents(c.controlNumber)).toEqual([]);
         });
@@ -2656,7 +2703,13 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           const { c } = await heldClaim();
           const row = await heldOf(c);
           expect(
-            await resolveHeldRowByOperator(ackDeps("stedi"), scope(), row.id as string, USER),
+            await resolveHeldRowByOperator(
+              ackDeps("stedi"),
+              scope(),
+              row.id as string,
+              USER,
+              "reconciled_outside_chartwarden",
+            ),
           ).toBe("resolved");
           expect(await heldOf(c)).toMatchObject({ resolution: "abandoned_operator" });
           await replayHeldEvents(ackDeps("stedi"), scope()); // a resolved row is not replayed
@@ -2664,18 +2717,7 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
         });
       });
 
-      describe("the claim-status inquiry carries a subscriber from the inquiry port (#820)", () => {
-        const INQUIRY = {
-          billingProvider: { organizationName: "Synthetic Hospice", npi: NPI },
-          subscriber: {
-            memberId: "SYN123456",
-            firstName: "Test",
-            lastName: "Patient",
-            dateOfBirth: "1950-02-03",
-          },
-          serviceFrom: "2026-03-01",
-          serviceTo: "2026-03-31",
-        };
+      describe("claim-status inquiries are isolated from acknowledgment replay (#820)", () => {
         async function agedHeld() {
           const { c } = await heldClaim();
           await admin.query(
@@ -2689,51 +2731,32 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
           return c;
         }
 
-        it("hands the inquiry to the transport as the third argument, then abandons when nothing applies", async () => {
+        it("never sends a claim-status request from replay", async () => {
           const c = await agedHeld();
-          const seen: unknown[] = [];
-          const deps: AckWorkerDeps = {
-            ...ackDeps("stedi"),
-            inquiries: { inquiryFor: async () => INQUIRY },
-            binding: {
-              vendor: "stedi",
-              transport: {
-                fetchAcknowledgments: (ctx, cursor) => transport.fetchAcknowledgments(ctx, cursor),
-                fetchClaimStatus: async (_ctx, _n, inquiry) => {
-                  seen.push(inquiry);
-                  return { ok: true, data: { controlNumber: _n, state: "received", latest: null } };
-                },
-              },
+          let sent = 0;
+          const probeTransport = {
+            fetchAcknowledgments: (...args: Parameters<typeof transport.fetchAcknowledgments>) =>
+              transport.fetchAcknowledgments(...args),
+            fetchClaimStatus: async () => {
+              sent += 1;
+              throw new Error("ack replay must never send status inquiries");
             },
           };
-          await replayHeldEvents(deps, scope());
-          expect(seen).toEqual([INQUIRY]);
-          expect(await abandonedEvents(c.controlNumber)).toEqual([
-            expect.objectContaining({ resolution: "abandoned_aged", statusInquiry: "no_answer" }),
-          ]);
-        });
 
-        it("a claim the port cannot describe is not asked about at all (unavailable, then abandoned)", async () => {
-          const c = await agedHeld();
-          let asked = 0;
-          const deps: AckWorkerDeps = {
-            ...ackDeps("stedi"),
-            inquiries: { inquiryFor: async () => null },
-            binding: {
-              vendor: "stedi",
-              transport: {
-                fetchAcknowledgments: (ctx, cursor) => transport.fetchAcknowledgments(ctx, cursor),
-                fetchClaimStatus: async () => {
-                  asked += 1;
-                  return { ok: false, degraded: { code: "CH_NOT_WIRED", reason: "x" } };
-                },
-              },
+          await replayHeldEvents(
+            {
+              ...ackDeps("stedi"),
+              binding: { vendor: "stedi", transport: probeTransport },
             },
-          };
-          await replayHeldEvents(deps, scope());
-          expect(asked).toBe(0);
+            scope(),
+          );
+
+          expect(sent).toBe(0);
           expect(await abandonedEvents(c.controlNumber)).toEqual([
-            expect.objectContaining({ resolution: "abandoned_aged", statusInquiry: "unavailable" }),
+            expect.objectContaining({
+              resolution: "abandoned_aged",
+              statusInquiry: "not_attempted",
+            }),
           ]);
         });
       });

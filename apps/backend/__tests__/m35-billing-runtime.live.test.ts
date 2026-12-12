@@ -16,6 +16,7 @@ import { createHmac } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
+import type { WebhookSealScheme } from "@chartwarden/shared";
 import type { StripeClient } from "@chartwarden/subscription-billing";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -64,12 +65,16 @@ const actorA = {
 };
 const actorB = { ...actorA, organizationId: ORG_B, userId: USER_B, membershipId: MEMBER_B };
 
-describe.skipIf(!DB_URL)("M35 billing runtime - LIVE Postgres", () => {
+// The whole suite runs once per payload seal scheme: `legacy` (v1, what the previous release writes) and `bound` (v2, context in the AAD).
+const SEAL_SCHEMES: readonly WebhookSealScheme[] = ["legacy", "bound"];
+const liveDescribe = DB_URL ? describe.each(SEAL_SCHEMES) : describe.skip.each(SEAL_SCHEMES);
+
+liveDescribe("M35 billing runtime - LIVE Postgres (%s payload seal)", (scheme) => {
   let admin: Client;
   let tenant: ReturnType<typeof createDbClient>;
   let platform: ReturnType<typeof createDbClient>;
   let planId: string;
-  const cipher = createWebhookPayloadCipher(Buffer.alloc(32, 9));
+  const cipher = createWebhookPayloadCipher(Buffer.alloc(32, 9), undefined, scheme);
 
   const platformRunner: PlatformRunner = (fn) =>
     platform.db.transaction((tx) => fn(tx as unknown as Parameters<typeof fn>[0]));
@@ -506,6 +511,7 @@ describe.skipIf(!DB_URL)("M35 billing runtime - LIVE Postgres", () => {
       );
       expect(rows).toHaveLength(1);
       expect(rows[0].payload_ciphertext).not.toContain("in_dunning_1");
+      expect(rows[0].payload_ciphertext).toMatch(scheme === "bound" ? /^v2\./ : /^v1\./);
       expect(rows[0].processed_at).toBeNull();
     });
 
@@ -588,6 +594,27 @@ describe.skipIf(!DB_URL)("M35 billing runtime - LIVE Postgres", () => {
       ).toBe("paid");
       expect(await events(ORG_D, "m35.dunning.resolved")).toHaveLength(1);
     });
+
+    it.runIf(scheme === "bound")(
+      "refuses a ciphertext copied onto another event row: the context, not the row, binds it",
+      async () => {
+        await send(invoiceEvent("evt_swap1", "invoice.paid", { customer: "cus_NOBODY" }));
+        await send(invoiceEvent("evt_swap2", "invoice.paid", { customer: "cus_NOBODY" }));
+        await admin.query(
+          "UPDATE stripe_webhook_event SET payload_ciphertext = (SELECT payload_ciphertext FROM stripe_webhook_event WHERE id='evt_swap1') WHERE id='evt_swap2'",
+        );
+        await runWebhookHandlerSweep({ ...jobsAt(NOW), cipher });
+        const { rows } = await admin.query(
+          "SELECT id, error_text FROM stripe_webhook_event WHERE id IN ('evt_swap1', 'evt_swap2') ORDER BY id",
+        );
+        expect(rows[0].error_text).toContain("no subscription"); // opened, then refused for its own reason
+        expect(rows[1].error_text).toContain("could not be opened"); // never opened
+        // The later tests in this file count the failures of their own handler pass: leave none behind.
+        await admin.query(
+          "DELETE FROM stripe_webhook_event WHERE id IN ('evt_swap1', 'evt_swap2')",
+        );
+      },
+    );
 
     it("an event for a customer M35 has no subscription for is left unprocessed with an error (never guessed)", async () => {
       await send(invoiceEvent("evt_unknown", "invoice.paid", { customer: "cus_NOBODY" }));

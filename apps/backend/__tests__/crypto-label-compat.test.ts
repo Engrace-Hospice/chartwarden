@@ -21,8 +21,8 @@ import {
 import { describe, expect, it } from "vitest";
 import { PlatformKekError, createPlatformKekAdapter } from "../src/bootstrap/tenant-kek";
 import { buildMacSecretCipher } from "../src/modules/23-billing-medicare/routes/secret-cipher";
+import { buildCredentialCipherPort } from "../src/modules/24-billing-medicaid/credential-cipher";
 import {
-  buildCredentialCipherPort,
   deriveOrgCredentialDek,
   openCredentialSecret,
 } from "../src/modules/24-billing-medicaid/credential-crypto";
@@ -117,7 +117,13 @@ describe("M23 MAC secret cipher labels", () => {
 });
 
 describe("M24 trading-partner credential labels", () => {
-  const port = buildCredentialCipherPort(KEK);
+  const port = buildCredentialCipherPort({ kek: KEK, scheme: "legacy" });
+  const slotIn = (organizationId: string) =>
+    ({
+      organizationId,
+      rowId: "c0000000-0000-4000-8000-0000000000cc",
+      column: "client_secret_cipher",
+    }) as const;
   const fixture = (prefix: string, secret: string): string => {
     const { nonce, ct, tag } = gcm(
       hkdf(KEK, `${prefix}-m24-trading-partner-dek:${ORG}`),
@@ -126,12 +132,12 @@ describe("M24 trading-partner credential labels", () => {
     return Buffer.concat([Buffer.from([1]), nonce, ct, tag]).toString("base64");
   };
 
-  it("opens a credential sealed under the chartwarden label", () => {
-    expect(port.open(ORG, fixture("chartwarden", "pw"))).toBe("pw");
+  it("opens a credential sealed under the chartwarden label", async () => {
+    expect(await port.open(slotIn(ORG), fixture("chartwarden", "pw"))).toBe("pw");
   });
 
-  it("seals under the chartwarden label (oracle check)", () => {
-    const sealed = port.seal(ORG, "pw");
+  it("seals under the chartwarden label (oracle check)", async () => {
+    const sealed = await port.seal(slotIn(ORG), "pw");
     expect(
       openCredentialSecret(sealed, hkdf(KEK, `chartwarden-m24-trading-partner-dek:${ORG}`)),
     ).toBe("pw");
@@ -142,16 +148,16 @@ describe("M24 trading-partner credential labels", () => {
     ).toBe(true);
   });
 
-  it("FAILS CLOSED on a legacy (wardenx) credential", () => {
-    expect(() => port.open(ORG, fixture("wardenx", "pw"))).toThrow();
+  it("FAILS CLOSED on a legacy (wardenx) credential", async () => {
+    await expect(port.open(slotIn(ORG), fixture("wardenx", "pw"))).rejects.toThrow();
   });
 
-  it("fails closed: tamper and other tenant", () => {
+  it("fails closed: tamper and other tenant", async () => {
     const sealed = fixture("chartwarden", "pw");
-    expect(() =>
-      port.open(ORG, flipLastByte(Buffer.from(sealed, "base64")).toString("base64")),
-    ).toThrow();
-    expect(() => port.open(OTHER_ORG, sealed)).toThrow();
+    await expect(
+      port.open(slotIn(ORG), flipLastByte(Buffer.from(sealed, "base64")).toString("base64")),
+    ).rejects.toThrow();
+    await expect(port.open(slotIn(OTHER_ORG), sealed)).rejects.toThrow();
   });
 });
 

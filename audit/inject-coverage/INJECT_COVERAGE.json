@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2154,
-    "coveredRoutes": 2154,
-    "directRoutesReferenced": 1957
+    "routes": 2156,
+    "coveredRoutes": 2156,
+    "directRoutesReferenced": 1959
   },
   "modules": [
     {
@@ -900,19 +900,20 @@
     },
     {
       "module": "41-billing-commercial",
-      "routes": 31,
+      "routes": 33,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/m23-tenant-clearinghouse.live.test.ts",
         "apps/backend/__tests__/m25-835-ingestion.live.test.ts",
         "apps/backend/__tests__/m41-ack-quarantine-routes.test.ts",
+        "apps/backend/__tests__/m41-claim-status-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-eligibility-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-queue-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-routes.live.test.ts",
         "apps/backend/__tests__/m41-commercial-submission-routes.test.ts",
         "apps/backend/__tests__/m41-enrollment-reports.live.test.ts"
       ],
-      "directRoutesReferenced": 21
+      "directRoutesReferenced": 23
     }
   ]
 }

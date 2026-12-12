@@ -7,6 +7,12 @@
 // At-rest format (base64):  version(1 byte) ‖ nonce(12) ‖ ciphertext ‖ tag(16)
 // Key: a single USER-LEVEL 32-byte key from TWO_FACTOR_ENCRYPTION_KEY (2FA is user-scoped, so an
 // org-DEK is the wrong boundary). Fail-closed when absent/malformed.
+//
+// THIS IS THE LEGACY FORMAT. It is still what every row written so far is in, and what `TWO_FACTOR_SEAL_SCHEME=legacy` (the
+// default) still writes, so it stays the read path for old rows and the write path until the flag is switched. The key set
+// (active + retired, with ids) is two-factor-key-set.ts; the ring envelope on the shared seal primitive, which dispatches
+// between the two formats, is two-factor-ring-seal.ts. `loadTwoFactorKey` is the single-bare-key loader and does not know a
+// retired key or an id: new code goes through the key set.
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 
 const VERSION = 1;
