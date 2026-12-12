@@ -1361,6 +1361,7 @@ import {
 import type { ClaimsRouteDeps } from "./modules/23-billing-medicare/routes/claims.routes";
 import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
+import { assertM23SecretBootEnv, lazySecretKeys } from "./modules/23-billing-medicare/secret-ring";
 import {
   CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
   buildClaim837iPersistencePort,
@@ -3264,6 +3265,8 @@ export function wireModuleSeams(
   assertTwoFactorBootEnv(process.env);
   // M24 / ADR-0117 — an M24_CREDENTIAL_SEAL_SCHEME typo, or ring without the platform KEK / pool / legacy key, stops the boot.
   assertM24CredentialBootEnv(process.env);
+  // M23 / ADR-0117 — an M23_SECRET_SEAL_SCHEME typo, or ring without the platform KEK / pool / legacy key, stops the boot.
+  assertM23SecretBootEnv(process.env);
   // ── TASK-001 ledger (production-readiness audit 2026-08-03, ARCH-003) ───────────────────────────
   // Every registrar above that STILL stands an in-memory store behind a published seam on a
   // db-present boot is recorded here, beside the wiring that chose it. A per-process Map wearing a
@@ -4426,7 +4429,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // boot every consumer resolves its binding PER ORGANIZATION (`clearinghouseBinding.forOrg`); the platform env binding
   // above then serves only the organizations named in CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS (the demo tenant). Without a
   // database (slice boots) the platform binding stays the one binding, as before.
-  const clearinghouseSecretCipher = buildClearinghouseSecretCipherFromEnv(process.env);
+  // M23_SECRET_SEAL_SCHEME (legacy by default; `ring` writes under the tenant key ring, ADR-0117) chooses the format NEW secrets
+  // use; reads understand both. The ring is resolved per use (M34 registers its provider during boot, after this is built).
+  const m23SecretKeys = lazySecretKeys(() => getTenantKeyProvider());
+  const clearinghouseSecretCipher = buildClearinghouseSecretCipherFromEnv(
+    process.env,
+    m23SecretKeys,
+  );
   const clearinghouseFallback = platformFallbackFromEnv(process.env);
   const claimMdNoticeUploadsEnabled = process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true";
   const noticeUploadWarnedOrgs = new Set<string>();
@@ -5810,7 +5819,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // M23 — the MAC-portal client-secret cipher (`POST /billing/mac-credentials`). Same custody model and KEK as the M24
   // cipher above (domain-separated per module); built once at boot so a malformed key fails the boot, not the first
   // write. Unset => the write path answers 503 SEAM_UNBOUND (production requires the key via env.ts).
-  const m23MacSecretCipher = buildMacSecretCipherFromEnv(process.env);
+  const m23MacSecretCipher = buildMacSecretCipherFromEnv(process.env, m23SecretKeys);
+  // The scheme this process writes M23 secrets in, once at boot: a process whose M23_SECRET_SEAL_SCHEME was dropped (a compose
+  // allow-list) would write legacy values for a tenant already on the ring, and nothing else would show the fleet is mixed.
+  if (m23MacSecretCipher) {
+    console.info(JSON.stringify({ m23SecretSealScheme: m23MacSecretCipher.scheme }));
+  }
   // M24 (WX-PR-011) — the per-PE trading-partner credential resolver the submit/poll workers decrypt
   // through. Requires BOTH a db handle and the cipher port; absent either, the worker construction below
   // stays gated off (RULE 4 — never fabricate a credential, never submit without one).

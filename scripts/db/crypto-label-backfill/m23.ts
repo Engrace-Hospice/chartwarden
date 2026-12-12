@@ -20,6 +20,7 @@ export function m23MacCredentialScan(
     providerEntityId: row.providerEntityId,
     // The DB enum text is the cipher's context value (the write path passes the same enum member).
     macJurisdiction: row.macJurisdiction as never,
+    rowId: row.id,
   });
   const open = (row: MacCredentialRow) => cipher.decrypt(organizationId, context(row), row.cipher);
 

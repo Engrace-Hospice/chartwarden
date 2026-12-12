@@ -173,7 +173,11 @@ export function createTenantClearinghouseRuntime(
     if (!deps.cipher || !row.secretCipher) throw credentialUnreadable();
     let secret: string;
     try {
-      secret = await deps.cipher.decrypt(row.organizationId, { vendor, mode }, row.secretCipher);
+      secret = await deps.cipher.decrypt(
+        row.organizationId,
+        { vendor, mode, rowId: row.id },
+        row.secretCipher,
+      );
     } catch {
       throw credentialUnreadable(); // the cause is the cipher's generic refusal; nothing about the key leaks
     }

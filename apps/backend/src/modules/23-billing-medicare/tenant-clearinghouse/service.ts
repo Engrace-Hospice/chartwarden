@@ -36,6 +36,7 @@
 //
 // The credential is write-only: no view carries it (a `hasSecret` flag is derived). Nothing here logs or audits a value; the
 // row's M4 write-audit trigger records that the secret changed, never what it was.
+import { randomUUID } from "node:crypto";
 import { medicareReceiptDay } from "@chartwarden/billing";
 import { assertVersion } from "@chartwarden/shared/route-kit";
 import {
@@ -337,6 +338,8 @@ export function createTenantClearinghouseService(
     actor: ClearinghouseActor,
     existing: ConfigRow | null,
     input: PutClearinghouseInput,
+    /** The row's id: the existing row's, or the one a first choice will be inserted with (the ring format binds it). */
+    rowId: string,
   ): Promise<{
     readonly patch: ConfigPatch;
     readonly credential: readonly CredentialFingerprint[];
@@ -373,6 +376,7 @@ export function createTenantClearinghouseService(
       ? await requireCipher().encrypt(actor.organizationId, input.secret, {
           vendor: input.vendor,
           mode,
+          rowId,
         })
       : null;
     const current = credential[0];
@@ -465,7 +469,7 @@ export function createTenantClearinghouseService(
       try {
         const secret = await deps.cipher.decrypt(
           row.organizationId,
-          { vendor, mode },
+          { vendor, mode, rowId: row.id },
           secretCipher,
         );
         for (const f of deps.cipher.fingerprints(vendor, secret)) keep.add(f.fingerprint);
@@ -522,10 +526,13 @@ export function createTenantClearinghouseService(
   ): Promise<PutResult> {
     const { organizationId } = actor;
     checkCreate(input, expectedVersion);
-    const { patch, credential } = await patchFor(actor, null, input);
+    // The id is chosen here, before the credential is sealed, because the ring format binds the row it is stored in.
+    const rowId = randomUUID();
+    const { patch, credential } = await patchFor(actor, null, input, rowId);
     await reserveFor(store, organizationId, patch, credential);
     try {
       const row = await store.insert({
+        id: rowId,
         organizationId,
         vendor: input.vendor,
         setByMembershipId: actor.membershipId,
@@ -682,7 +689,7 @@ export function createTenantClearinghouseService(
       };
     }
     const lockExceptionUsed = checked;
-    const { patch, credential } = await patchFor(actor, existing, input);
+    const { patch, credential } = await patchFor(actor, existing, input, existing.id);
     await reserveFor(store, organizationId, patch, credential);
     const row = await save(store, existing, patch);
     return {
@@ -919,7 +926,7 @@ export function createTenantClearinghouseService(
       try {
         const secret = await requireCipher().decrypt(
           organizationId,
-          { vendor, mode },
+          { vendor, mode, rowId: row.id },
           row.secretCipher,
         );
         return { version: row.version, vendor, mode, evidence: null, secret };

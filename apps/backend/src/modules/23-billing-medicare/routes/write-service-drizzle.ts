@@ -503,6 +503,8 @@ export function buildDrizzleM23WriteService(
         "this provider entity's MAC credential is for a different MAC jurisdiction",
       );
     }
+    // The row id exists before the secret is sealed (the ring format binds it): the existing row's, or the one the insert will use.
+    const rowId = existing?.id ?? randomUUID();
     const { cipher, dekVersion } = await secretCipher.encrypt(
       actor.organizationId,
       args.clientSecret,
@@ -510,6 +512,7 @@ export function buildDrizzleM23WriteService(
       {
         providerEntityId: args.providerEntityId.toLowerCase(),
         macJurisdiction: args.macJurisdiction,
+        rowId,
       },
     );
     let row: repositories.MacSubmitterCredentialSafeRecord;
@@ -541,6 +544,7 @@ export function buildDrizzleM23WriteService(
       row = res.row;
     } else {
       row = await repo.create({
+        id: rowId,
         organizationId: actor.organizationId,
         providerEntityId: args.providerEntityId,
         macJurisdiction:
