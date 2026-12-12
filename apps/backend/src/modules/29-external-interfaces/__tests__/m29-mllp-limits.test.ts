@@ -69,6 +69,118 @@ describe("frame size cap", () => {
     expect(buf.pendingBytes).toBe(0);
   });
 
+  describe("a payload of exactly the cap, wherever TCP splits it", () => {
+    const LIMIT = 4;
+    /** Feeds `chunks` in order, draining after each; reports the frames delivered and whether the buffer refused the stream. */
+    function feed(chunks: readonly Buffer[]): { frames: string[]; refused: boolean } {
+      const buf = new MllpFrameBuffer(LIMIT);
+      const frames: string[] = [];
+      for (const chunk of chunks) {
+        buf.append(chunk);
+        try {
+          frames.push(...buf.drain());
+        } catch (err) {
+          if (!(err instanceof MllpFramingError)) throw err;
+          return { frames, refused: true };
+        }
+      }
+      return { frames, refused: false };
+    }
+    const frameOf = (payload: string): Buffer => encodeMllpFrame(payload);
+    /** Every way to cut `bytes` into two chunks, plus the cut into single bytes. */
+    const splits = (bytes: Buffer): Buffer[][] => [
+      ...Array.from({ length: bytes.length - 1 }, (_, i) => [
+        bytes.subarray(0, i + 1),
+        bytes.subarray(i + 1),
+      ]),
+      Array.from(bytes, (_, i) => bytes.subarray(i, i + 1)),
+    ];
+
+    it("accepts it in one chunk", () => {
+      expect(feed([frameOf("1234")])).toEqual({ frames: ["1234"], refused: false });
+    });
+
+    it("accepts it when the terminator is split before <CR>", () => {
+      const bytes = frameOf("1234");
+      expect(feed([bytes.subarray(0, -1), bytes.subarray(-1)])).toEqual({
+        frames: ["1234"],
+        refused: false,
+      });
+    });
+
+    it("accepts it when the terminator is split right after the payload, before <FS>", () => {
+      const bytes = frameOf("1234");
+      expect(feed([bytes.subarray(0, -2), bytes.subarray(-2)])).toEqual({
+        frames: ["1234"],
+        refused: false,
+      });
+    });
+
+    it("accepts it at every two-way split and when it arrives a byte at a time", () => {
+      for (const chunks of splits(frameOf("1234"))) {
+        expect(feed(chunks), JSON.stringify(chunks.map((c) => c.length))).toEqual({
+          frames: ["1234"],
+          refused: false,
+        });
+      }
+    });
+
+    it("leaves nothing buffered once the frame is delivered", () => {
+      const bytes = frameOf("1234");
+      const buf = new MllpFrameBuffer(LIMIT);
+      buf.append(bytes.subarray(0, -1));
+      expect(buf.drain()).toEqual([]);
+      buf.append(bytes.subarray(-1));
+      expect(buf.drain()).toEqual(["1234"]);
+      expect(buf.pendingBytes).toBe(0);
+    });
+
+    it("refuses one byte more in one chunk and at every split", () => {
+      const bytes = frameOf("12345");
+      expect(feed([bytes])).toEqual({ frames: [], refused: true });
+      for (const chunks of splits(bytes)) {
+        expect(feed(chunks), JSON.stringify(chunks.map((c) => c.length))).toEqual({
+          frames: [],
+          refused: true,
+        });
+      }
+    });
+
+    it("refuses an over-cap payload as soon as its <FS> arrives, without waiting for <CR>", () => {
+      const buf = new MllpFrameBuffer(LIMIT);
+      buf.append(Buffer.concat([start(), Buffer.from("12345"), Buffer.from([MLLP_FS])]));
+      expect(() => buf.drain()).toThrow(/maximum size/);
+      expect(buf.pendingBytes).toBe(0);
+    });
+
+    it("still bounds a frame whose terminator never arrives", () => {
+      const buf = new MllpFrameBuffer(LIMIT);
+      buf.append(Buffer.concat([start(), Buffer.from("1234")]));
+      expect(buf.drain()).toEqual([]);
+      buf.append(Buffer.from("5"));
+      expect(() => buf.drain()).toThrow(/maximum size/);
+    });
+
+    it("holds an exact-cap payload whose <FS> arrived while <CR> is missing, and no more than that", () => {
+      const buf = new MllpFrameBuffer(LIMIT);
+      buf.append(Buffer.concat([start(), Buffer.from("1234"), Buffer.from([MLLP_FS])]));
+      expect(buf.drain()).toEqual([]);
+      expect(buf.pendingBytes).toBe(LIMIT + 2);
+    });
+
+    it("delivers a second frame that follows an exact-cap frame split at <CR>", () => {
+      const first = frameOf("1234");
+      const second = frameOf("ab");
+      expect(
+        feed([
+          first.subarray(0, -1),
+          Buffer.concat([first.subarray(-1), second.subarray(0, 2)]),
+          second.subarray(2),
+        ]),
+      ).toEqual({ frames: ["1234", "ab"], refused: false });
+    });
+  });
+
   it("finds a terminator whose <FS> and <CR> arrive in different chunks", () => {
     const buf = new MllpFrameBuffer();
     buf.append(Buffer.concat([start(), Buffer.from(MSH), Buffer.from([MLLP_FS])]));

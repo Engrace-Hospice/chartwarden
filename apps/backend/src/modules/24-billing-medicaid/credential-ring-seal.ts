@@ -35,9 +35,17 @@
 // ONE REFUSAL SHAPE. `CredentialUnreadableError` for a value that does not authenticate or parse (altered, moved, malformed: one
 // constant message), `CredentialKeyUnavailableError` for a ring that cannot supply the DEK (absent, destroyed, the version gone).
 // Neither message carries ciphertext, plaintext, key material or an id other than the public DEK-version label.
+// The split / seal / open mechanics are the shared ring-value helper's (packages/shared/src/crypto/ring-value-seal.ts); this file
+// keeps the M24 purpose, the column list, the slot shape and the M24 error types.
 import { Buffer } from "node:buffer";
-import { hkdfSync } from "node:crypto";
-import { SealUsageError, openEnvelope, sealEnvelope } from "@chartwarden/shared";
+import {
+  type RingValueErrors,
+  type RingValueSpec,
+  isRingKeyId,
+  openRingValue,
+  sealRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
 import { LEGACY_DEFERRED_SENTINEL } from "./credential-crypto";
 
 /** The `purpose` of every ring envelope's authenticated context (the label an operator reads in the runbook). */
@@ -78,24 +86,19 @@ export type StoredCredentialShape =
   | { readonly kind: "empty" }
   | { readonly kind: "unrecognised" };
 
-const DEK_BYTES = 32;
-const KDF_BYTES = 32;
 const LEGACY_VERSION_BYTE = 0x01;
-const RING_SEPARATOR = ":";
-const KEY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /** The tenant key ring could not supply the DEK a value needs (absent or destroyed ring, a version no longer held, a bad key). */
 export class CredentialKeyUnavailableError extends Error {
   readonly keyId?: string;
   constructor(action: "seal" | "open", keyId?: string) {
-    const label =
-      keyId !== undefined && KEY_ID_PATTERN.test(keyId) ? ` (DEK version '${keyId}')` : "";
+    const label = keyId !== undefined && isRingKeyId(keyId) ? ` (DEK version '${keyId}')` : "";
     super(
       `the tenant key ring could not supply the key to ${action} a stored M24 credential${label}`,
     );
     this.name = "CredentialKeyUnavailableError";
-    if (keyId !== undefined && KEY_ID_PATTERN.test(keyId)) this.keyId = keyId;
+    if (keyId !== undefined && isRingKeyId(keyId)) this.keyId = keyId;
   }
 }
 
@@ -109,21 +112,12 @@ export class CredentialUnreadableError extends Error {
 
 /** Is `value` a DEK version this format can store beside an envelope? */
 export function isCredentialKeyId(value: string): boolean {
-  return KEY_ID_PATTERN.test(value);
+  return isRingKeyId(value);
 }
 
 function splitRing(stored: string): RingCredentialShape | null {
-  const separator = stored.indexOf(RING_SEPARATOR);
-  if (separator <= 0) return null;
-  const keyId = stored.slice(0, separator);
-  if (!KEY_ID_PATTERN.test(keyId)) return null;
-  const body = stored.slice(separator + 1);
-  return {
-    kind: "ring",
-    keyId,
-    // An unreadable body becomes an empty envelope, which no key opens: refused, never mistaken for another format.
-    envelope: BASE64_BODY.test(body) ? Buffer.from(body, "base64") : Buffer.alloc(0),
-  };
+  const parts = splitRingValue(stored);
+  return parts ? { kind: "ring", ...parts } : null;
 }
 
 /** Which format a stored cell is in. Pure: no key, no I/O, and it never throws. */
@@ -138,21 +132,17 @@ export function parseStoredCredential(stored: string | null | undefined): Stored
   return { kind: "unrecognised" };
 }
 
-function columnKey(dek: Buffer, column: CredentialColumn): Buffer {
-  return Buffer.from(hkdfSync("sha256", dek, CREDENTIAL_SEAL_PURPOSE, column, KDF_BYTES));
-}
+const ERRORS: RingValueErrors = {
+  keyUnavailable: (action, keyId) => new CredentialKeyUnavailableError(action, keyId),
+  unreadable: () => new CredentialUnreadableError(),
+};
 
-function ringContext(keyId: string, slot: CredentialSlot) {
-  return {
-    purpose: CREDENTIAL_SEAL_PURPOSE,
-    fields: {
-      organizationId: slot.organizationId,
-      rowId: slot.rowId,
-      column: slot.column,
-      keyId,
-    },
-  } as const;
-}
+const specOf = (slot: CredentialSlot): RingValueSpec => ({
+  purpose: CREDENTIAL_SEAL_PURPOSE,
+  column: slot.column,
+  organizationId: slot.organizationId,
+  rowId: slot.rowId,
+});
 
 /** Seal `plaintext` for one slot under `dek` and name the DEK version beside the envelope. */
 export function sealRingCredential(
@@ -160,18 +150,7 @@ export function sealRingCredential(
   dek: CredentialDek,
   slot: CredentialSlot,
 ): string {
-  if (!KEY_ID_PATTERN.test(dek.version) || dek.key.byteLength !== DEK_BYTES) {
-    throw new CredentialKeyUnavailableError("seal");
-  }
-  const key = columnKey(dek.key, slot.column);
-  const bytes = Buffer.from(plaintext, "utf8");
-  try {
-    const envelope = sealEnvelope(key, bytes, ringContext(dek.version, slot));
-    return `${dek.version}${RING_SEPARATOR}${envelope.toString("base64")}`;
-  } finally {
-    key.fill(0);
-    bytes.fill(0);
-  }
+  return sealRingValue(plaintext, dek, specOf(slot), ERRORS);
 }
 
 /**
@@ -183,20 +162,6 @@ export function openRingCredential(
   dekKey: Buffer,
   slot: CredentialSlot,
 ): string {
-  if (dekKey.byteLength !== DEK_BYTES) throw new CredentialKeyUnavailableError("open", ring.keyId);
-  const key = columnKey(dekKey, slot.column);
-  try {
-    const plaintext = openEnvelope(key, ring.envelope, ringContext(ring.keyId, slot));
-    try {
-      return plaintext.toString("utf8");
-    } finally {
-      plaintext.fill(0);
-    }
-  } catch (error) {
-    // A bad slot (an empty row id) is the caller's bug, not a statement about the stored bytes.
-    if (error instanceof SealUsageError) throw error;
-    throw new CredentialUnreadableError();
-  } finally {
-    key.fill(0);
-  }
+  // A bad slot (an empty row id) is the caller's bug, not a statement about the stored bytes: the helper lets it through as is.
+  return openRingValue(ring, dekKey, specOf(slot), ERRORS);
 }

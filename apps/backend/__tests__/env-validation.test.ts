@@ -394,6 +394,24 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe("the M23 secret seal scheme", () => {
+    it("accepts legacy, ring and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {
+        const problems = collectEnvProblems({ ...GOOD, M23_SECRET_SEAL_SCHEME: scheme });
+
+        expect(problems).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, M23_SECRET_SEAL_SCHEME: "rign" });
+
+      expect(problems).toEqual([
+        { key: "M23_SECRET_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+      ]);
+    });
+  });
+
   describe("the webhook payload seal scheme", () => {
     it("accepts legacy, bound and an unset value, in any case", () => {
       for (const scheme of [undefined, "", "legacy", "bound", " Bound "]) {

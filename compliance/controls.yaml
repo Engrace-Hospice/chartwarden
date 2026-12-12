@@ -361,6 +361,13 @@ controls:
       - ci: "M24 Credential key ring"
       - script: m24:credential-backfill
       - file: apps/backend/src/modules/24-billing-medicaid/credential-ring-seal.ts
+      # M23 stored secrets (MAC-portal client secret, clearinghouse account key): M23_SECRET_SEAL_SCHEME=ring seals them the same way,
+      # with the binding fields of each kind in the context; bun run m23:secret-backfill moves stored values per tenant.
+      - script: test:m23:secret-ring:live
+      - ci: "M23 Secret key ring"
+      - script: m23:secret-backfill
+      - file: apps/backend/src/modules/23-billing-medicare/secret-ring.ts
+      - file: packages/shared/src/crypto/ring-value-seal.ts
       # Stored DoseSpot webhook bodies: DOSESPOT_WEBHOOK_SEAL_SCHEME=bound writes a v2. value under a per-column subkey of the tenant
       # key-ring DEK with a context of organisation, receipt row, column and DEK version; v1. values keep opening and are not rewritten.
       - file: apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts
@@ -372,10 +379,13 @@ controls:
     gap:
       reason: >-
         Document objects (M22) can be stored encrypted by the object store (SSE-S3, AES256; SeaweedFS's key-encryption key is SEAWEEDFS_SSE_KEK, the RustFS copy's comes from its KMS) but this is OFF until an operator completes docs/runbooks/object-store-sse-cutover.md (key, OBJECT_STORE_REQUIRE_SSE=1, scripts/storage/reencrypt-objects.ts for the objects already stored, then purging the plaintext versions it lists and vacuuming the volume); nothing in the repo shows that cutover has been done on a host, so until it is, production documents are still plaintext at rest. After it, a copy of the volume without the key is ciphertext. What it does not give, and nothing here builds, is a key per tenant: the store has ONE key-encryption key, so M34's tenant DEK shred does not seal documents; the key is held in the environment of the host that runs the store (a host compromise reads it) with no rotation procedure; losing it loses every encrypted object (escrow is a runbook step, not checked), preflight checks its shape but cannot see it replaced or removed after the flag is turned off, it is plain compose environment (readable through docker inspect on the host), and the restore script and coordinated drill restore into a scratch store that does not use it, so they do not prove the key is recoverable. Only the M22 upload completion refuses an object the store reports unencrypted: other presigned writers into a tenant bucket (M36 attachments) rely on the bucket default alone, and the app key can remove that default (AWS ties DeleteBucketEncryption to the Put action) until the next provisioning run restores it. The re-encryption tool and the purge run with the store admin key, outside the application's audit trail. The RustFS second copy (not enabled in production) uses RustFS's local KMS backend, its development tier, with key files beside the data sealed under a master key in the host's environment. A new bucket whose name is not `tenant-*` gets no default from the provisioner (the re-encryption tool's apply step sets it on existing ones; adapter writes name SSE themselves, a direct client write to such a bucket does not). A plaintext copy of every document remains in the retired MinIO volume (`<prefix>_minio-data`) on any host that went through the SeaweedFS cutover and has not removed it, outside the backups and no longer visible to the stack (CW-DS-01). Host disk encryption (LUKS or provider volume encryption) is still not asserted by any gate on either host.
-        The shared seal format for two-factor secrets (TWO_FACTOR_SEAL_SCHEME) and Medicaid credentials (M24_CREDENTIAL_SEAL_SCHEME) is
-        selected by settings that default to `legacy` and are enabled by nothing in the repo (the production environment file is not observed here); stored values stay in the legacy format until
-        they are re-sealed (on the next verification for two-factor values; on a credential save or the backfill for Medicaid credentials),
-        and a build older than this release cannot read a re-sealed value. Stored DoseSpot webhook bodies follow the same rule
+        The shared seal format for two-factor secrets (TWO_FACTOR_SEAL_SCHEME), Medicaid credentials (M24_CREDENTIAL_SEAL_SCHEME) and the
+        M23 MAC-portal client secret and clearinghouse account key (M23_SECRET_SEAL_SCHEME) is selected by settings that default to
+        `legacy` and are enabled by nothing in the repo (the production environment file is not observed here); stored values stay in the
+        legacy format until they are re-sealed (on the next verification for two-factor values; on a save or the per-tenant backfill for
+        M24 and M23 values), and a build older than the dual-read release cannot read a re-sealed value. M24_CREDENTIAL_ENCRYPTION_KEY
+        stays required even after every value moves, because M23 clearinghouse fingerprints are still derived from it. Stored DoseSpot
+        webhook bodies follow the same rule
         (DOSESPOT_WEBHOOK_SEAL_SCHEME, default `legacy`, enabled by nothing in the repo; existing v1. rows are not rewritten, and a build
         older than this release cannot read a v2. value). The other modules' ciphers are listed in
         scripts/cipher-primitive-baseline.ts and move to the shared primitive in later changes.

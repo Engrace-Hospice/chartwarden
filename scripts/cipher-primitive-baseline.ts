@@ -31,10 +31,12 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   "apps/backend/src/modules/22-documents/extraction/candidate-value-cipher.ts": DOTTED,
   "apps/backend/src/modules/23-billing-medicare/claimmd-evidence/cipher.ts": DOTTED,
   "apps/backend/src/modules/23-billing-medicare/claimmd-tenant-inbox/cipher.ts": `${PENDING}; binary nonce‖tag‖ciphertext, no version byte`,
-  "apps/backend/src/modules/23-billing-medicare/routes/secret-cipher.ts": VERSION_NONCE_CT_TAG,
+  // The legacy format: still written under M23_SECRET_SEAL_SCHEME=legacy (the default) and read for every value not yet moved onto the
+  // tenant ring (secret-ring.ts, which uses the shared seal module). Delete this entry once no legacy value exists.
+  "apps/backend/src/modules/23-billing-medicare/routes/secret-cipher.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every value is on the ring`,
   "apps/backend/src/modules/23-billing-medicare/services/claim-preview-integrity.ts": `${PENDING}; dotted token with the tag last`,
-  "apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher.ts":
-    VERSION_NONCE_CT_TAG,
+  // The same legacy format for the clearinghouse account key, with the same two settings and the same exit condition.
+  "apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every value is on the ring`,
   // The legacy format: still written under M24_CREDENTIAL_SEAL_SCHEME=legacy (the default) and read for every row not yet moved onto
   // the tenant ring (credential-ring-seal.ts, which uses the shared seal module). Delete this entry once no legacy row exists.
   "apps/backend/src/modules/24-billing-medicaid/credential-crypto.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every row is on the ring`,
