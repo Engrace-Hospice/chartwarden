@@ -10,7 +10,7 @@ const EXEC277 = "44444444-4444-4444-8444-444444444444";
 const INPUT_837_URL =
   "https://stedi-default-core-artifacts.s3.us-east-1.amazonaws.com/write/input/original?signature=fixture";
 const INPUT_277_URL =
-  "https://stedi-default-core-artifacts.s3.us-east-1.amazonaws.com/read/input/acknowledgment?signature=fixture";
+  "https://stedi-default-core-artifacts.s3.us-east-1.amazonaws.com/write/input/acknowledgment?signature=fixture";
 
 const x12 = [
   "ISA*00*          *00*          *ZZ*CHARTWARDEN01  *ZZ*STEDITEST      *261211*2303*^*00501*261212001*1*T*:~",

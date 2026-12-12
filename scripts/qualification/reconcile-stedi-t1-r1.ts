@@ -199,10 +199,7 @@ function requestKind(url: URL, apiCounts: { input: number; download: number }): 
     apiCounts.input += 1;
     return apiCounts.input === 1 ? "input_837" : apiCounts.input === 2 ? "input_277" : null;
   }
-  if (
-    url.hostname === DOC_HOST &&
-    /^\/(?:write|read)\/input\/[A-Za-z0-9/_-]{1,512}$/.test(url.pathname)
-  ) {
+  if (url.hostname === DOC_HOST && /^\/write\/input\/[A-Za-z0-9._~-]{1,256}$/.test(url.pathname)) {
     apiCounts.download += 1;
     return apiCounts.download === 1
       ? "download_837"
@@ -434,7 +431,7 @@ async function main(): Promise<void> {
       kind,
       method: "GET",
       host: url.hostname,
-      path: url.pathname,
+      path: kind.startsWith("download_") ? "write/input/{redacted}" : url.pathname,
       authorization: credentialIsSent ? "test-credential" : "none",
       redirect: init?.redirect ?? "default",
       startedAt: new Date().toISOString(),

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { read277caStatusDates } from "../acks/ack-dates";
 import { tokenizeInterchange } from "../eligibility/x12-envelope";
+import { inspectStediInputRedirect } from "./stedi-test-temporary-document";
 
 const CORE = "https://core.us.stedi.com/2023-08-01";
 const REPORTS = "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/reports/v2";
@@ -188,26 +189,6 @@ async function boundedBytes(response: Response, maxBytes: number): Promise<Uint8
     offset += chunk.byteLength;
   }
   return output;
-}
-
-function isSafeDocumentUrl(value: string): URL | null {
-  try {
-    const url = new URL(value);
-    if (
-      url.protocol !== "https:" ||
-      url.hostname !== DOCUMENT_HOST ||
-      url.username ||
-      url.password ||
-      url.port ||
-      url.hash ||
-      !url.search ||
-      !/^\/(?:write|read)\/input\/[A-Za-z0-9/_-]{1,512}$/.test(url.pathname)
-    )
-      return null;
-    return url;
-  } catch {
-    return null;
-  }
 }
 
 function parsedIdentity(x12: string): {
@@ -747,6 +728,8 @@ export async function reconcileStediTestStandaloneClaim(input: {
       const response = await input.fetch(url, {
         method: "GET",
         headers: withKey ? { Authorization: input.apiKey } : undefined,
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
         redirect,
         signal: AbortSignal.timeout(15_000),
       });
@@ -829,23 +812,14 @@ export async function reconcileStediTestStandaloneClaim(input: {
       return { bytes: inputResult.bytes, reason: "ok" };
     if (inputResult.response.status !== 302 || !inputResult.bytes)
       return { bytes: null, reason: "unavailable" };
-    let location = inputResult.response.headers.get("location");
-    if (!location) {
-      try {
-        const body: unknown = JSON.parse(new TextDecoder().decode(inputResult.bytes));
-        if (body && typeof body === "object" && !Array.isArray(body)) {
-          const value = (body as { documentDownloadUrl?: unknown }).documentDownloadUrl;
-          location = typeof value === "string" ? value : null;
-        }
-      } catch {
-        return { bytes: null, reason: "unavailable" };
-      }
-    }
-    if (!location) return { bytes: null, reason: "unavailable" };
-    const documentUrl = isSafeDocumentUrl(location);
-    if (!documentUrl) return { bytes: null, reason: "unsafe" };
+    const destination = inspectStediInputRedirect({
+      status: inputResult.response.status,
+      body: inputResult.bytes,
+      locationHeader: inputResult.response.headers.get("location"),
+    });
+    if (destination.kind !== "allowed") return { bytes: null, reason: "unsafe" };
     const download = await get(
-      documentUrl,
+      destination.url,
       kind === "837" ? "download_837" : "download_277",
       false,
       "error",
