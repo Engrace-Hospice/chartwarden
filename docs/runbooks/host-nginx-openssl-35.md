@@ -441,6 +441,8 @@ because the three TLS 1.3 suites are fixed by OpenSSL). After this step a client
 integration) is **refused at the handshake**: it gets no certificate and no HTTP answer (a failed connection, not an error page; a request to a plain `http://` port still gets its redirect, and the client then fails on the https side). Browsers and
 tools from the last several years speak TLS 1.3. The negative TLS 1.2 line of section 8 matters as much as the hybrid one, and the revert to a TLS 1.2 floor is one block (7.3).
 
+**Inbound webhook senders.** Before enabling any inbound webhook sender, verify that it delivers to a TLS 1.3-only endpoint with its own test event (the edge refuses TLS 1.2). Documented to support TLS 1.3 for webhook delivery: Stripe, Twilio. Not settled (no vendor statement found): Postmark, DoseSpot, Claim.MD, Daily.co; ask the vendor and test before enabling, with the revert block (7.3 (a)) ready. This step applies only to the senders enabled at the time: today none is configured (the owner's check of the host found no sender secret and no Claim.MD webhook switch), so the step is a no-op to record.
+
 **Later `certbot --nginx` runs.** Section 11 covers renewals: a plain `certbot renew` renews certificates and reloads (**UNVERIFIED** end to end). A `certbot --nginx` run (a new vhost or certificate install)
 can write certbot's options include back; whether it also does so into a vhost you already edited was not tried (**UNVERIFIED**). After any `certbot --nginx` run, repeat the
 `nginx -T | grep ...` listing in this section and fix a server that went back to certbot's include.
@@ -563,6 +565,9 @@ rehearsal printed `Verification error: self-signed certificate` and `curl` neede
   handshake lines above are right**; only `000` (no HTTP answer at all) means the connection failed.
 - Any `alert` or `errno` in a **positive** (tls1.3) line, an **empty** text after a colon (no connection or no DNS from the Mac), or no group on the hybrid line, is a failure: section 9 (or the revert 7.3(a) when it is
   a client that needs TLS 1.2). A `Verification` line that reports an error is a certificate-chain problem, not a policy one: send it back, but it does not by itself call for the rollback.
+
+**Vendor test events.** The vendor test-event step of section 7 applies only to the senders enabled at the time. Today none is configured, so record "no sender enabled" and nothing more. Once a sender is enabled, the `tls=` field at the end of each access-log line is the way to see the version it negotiated, provided the host's vhosts log with the `chartwarden_phi_safe` format and the format file with that field is installed (`nginx -T | grep -n chartwarden_phi_safe`; README "Nginx logging"):
+`cat /var/log/nginx/chartwarden-*.access.log | grep -o 'tls=[^ ]*$' | sort | uniq -c` counts the negotiated `protocol/cipher` pairs; add a `grep` for the sender's webhook path first to look at one sender. A sender whose test event is never delivered (its dashboard shows a TLS error) or does not show `tls=TLSv1.3/...` cannot use this endpoint: do not enable it, or use 7.3 (a) with the owner's go-ahead.
 
 Browser check: a current Chrome or Firefox should negotiate the hybrid group; Chrome's DevTools Security tab
 names the key exchange (**UNVERIFIED**: not run in a browser). Run `testssl.sh --protocols --server-defaults --headers https://<name>` for each name
