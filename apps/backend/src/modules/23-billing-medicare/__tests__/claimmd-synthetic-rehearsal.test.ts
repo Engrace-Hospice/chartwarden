@@ -1580,16 +1580,10 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
     } as M23WorkerDeps;
     const claimMdUploadsBeforeStedi = vendor.uploadCalls();
     await runClaimSubmit(makeFakeDb() as never, stediWorkerDeps, stediScenario.job);
-    expect(stedi.requestCalls()).toBe(1);
+    // The ordinary worker holds Stedi Test dispatch: it needs the isolated, durable authorization and protected
+    // response capture of the dedicated Stedi Test worker, so nothing reaches the vendor from this path.
+    expect(stedi.requestCalls()).toBe(0);
     expect(vendor.uploadCalls()).toBe(claimMdUploadsBeforeStedi);
-    const stediRequest = stedi.requests[0]?.body as {
-      usageIndicator?: string;
-      claimInformation?: { patientControlNumber?: string };
-    };
-    expect(stediRequest.usageIndicator).toBe("T");
-    expect(stediRequest.claimInformation?.patientControlNumber).toBe(
-      stediScenario.accepted.externalPatientControlNumber,
-    );
     expect(stediScenario.accepted.externalPatientControlNumber).toMatch(/^[A-Z0-9]{17}$/);
     const stediHistory = await get("session-a", `${stediScenario.path}/submissions`);
     expect(stediHistory.statusCode).toBe(200);
@@ -1597,13 +1591,13 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
       expect.arrayContaining([
         expect.objectContaining({
           submissionId: stediScenario.accepted.submissionId,
-          outcome: "submitted",
-          outcomeReason: null,
+          outcome: "failed_portal",
+          outcomeReason: "CH_NOT_WIRED",
           externalPatientControlNumber: stediScenario.accepted.externalPatientControlNumber,
         }),
       ]),
     );
-    expect(store.claims.get(stediScenario.claimId).state).toBe("submitted");
+    expect(store.claims.get(stediScenario.claimId).state).toBe("ready");
     expect(store.claims.get(stediScenario.claimId).state).not.toBe("paid");
     store.claims.set(stediScenario.claimId, {
       ...store.claims.get(stediScenario.claimId),
