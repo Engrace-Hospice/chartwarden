@@ -501,3 +501,92 @@ qualification directory. The latter is one-use and now records three actual GET 
 additional call is available under this task. Further reconciliation requires fresh explicit
 authorization and a verified temporary-storage destination. No migration, configuration change,
 database access, PR update, or push occurred.
+
+## BIL-CH2-T1-R1-RECONCILE-R1 (2026-12-12)
+
+**Disposition:** `BIL_CH2_T1_R1_ACK_VERIFIED_ORIGINAL_PENDING`.
+**Authorization:** The operator authorized no more than seven new read-only GET attempts for this
+claim. Four were made. The three earlier GET attempts remain preserved; no POST, write, poll, retry,
+or additional payer operation was made.
+
+### Read-only request record
+
+The exact artifact remained unchanged at 922 bytes, mode `0600`, SHA-256
+`96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e`, CLM01
+`CW261212001`, ISA15 `T`, service date `2026-12-10`. The consumed `POST_MAY_HAVE_BEEN_SENT` marker
+and original uncertain synchronous result were not modified.
+
+| New sequence | Request | Result |
+|---|---|---|
+| 4 | `GET https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/reports/v2/ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9/277` | HTTP 200. Saved privately as `retrieved-277ca-report.json`; SHA-256 `a811a4f8456fe272baaf7933d237a3f390b83e86858afd2b6ac7e13ffcb6ef52`. |
+| 5 | `GET https://core.us.stedi.com/2023-08-01/executions/1613f670-8414-4db3-aec9-e30c2984cba6/input` | HTTP 302. The JSON `documentDownloadUrl` host was `stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com`; the exact-host allowlist refused it (`host_not_allowed`, path class `other`). No signed URL, query string, object path or sensitive identifier was retained. No download request followed. |
+| 6 | `GET https://core.us.stedi.com/2023-08-01/transactions` | HTTP 200. Test-mode outbound 837 search, exact PCN as element 102 (CLM01), bounded to 2026-12-11T23:34:39.759Z through 2026-12-12T01:39:39.759Z; no candidate. |
+| 7 | Same List Transactions endpoint | HTTP 200. Same Test/outbound/837/PCN/time scope without an element filter, covering the documented business-identifier search where element metadata can vary; no candidate. |
+
+The cumulative record now contains seven GET attempts across the prior and current reconciliation
+lots (three preserved earlier attempts plus four new attempts). No original 837 transaction was
+identified, so no original execution input was requested. No document-download GET was made. The
+new task journal and append-only log remain private with mode `0600`; the previous journal and its
+three request records were not rewritten.
+
+### Structured acknowledgment result
+
+The report's `meta.transactionId` matched `ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9`. The unique claim
+matched PCN and trace `CW261212001`, service dates `2026-12-10` through `2026-12-10`, charge
+`USD 213.21`, and provider NPI `1234567893`. Its status hierarchy was:
+
+- Receiver: `A1:19`, entity `AY`.
+- Claim: `A1:16`, entity `PR`, action `WQ`.
+- Rejection statuses: none.
+
+The report body did not contain a payer identifier or a mode field. Test mode is established by the
+previously discovered inbound 277 transaction metadata and operator-confirmed Test-key provenance;
+the report is correlated to that transaction ID. The parser therefore records payer identity as
+not returned rather than copying the expected payer into the report evidence. The 06014 route
+geography discrepancy remains unresolved.
+
+The first local parse classified the report as incomplete because its adapter incorrectly expected
+a payer ID field in the report's `payers` array. That array identifies the clearinghouse receiver
+(`AY`), not the payer. The offline parser was corrected to leave absent payer identity unknown and to
+validate it only when explicitly returned. The same saved response then parsed as
+`stedi_test_validation_passed`; supplemental private reparse evidence has SHA-256
+`c610c95b261029fbbfd1f45de284eed3e4e531f56ed57b28531db411fdcc1830`. The earlier summary remains
+preserved as the first parser result.
+
+This is successful Stedi Test validation for the correlated synthetic claim. It does not establish
+Medicare/MAC acceptance, adjudication, payment, enrollment, live routing or financial evidence. No
+raw X12 277CA was retrieved, and its raw acknowledgment parser was not exercised against a vendor
+document. The structured report parser was exercised against the actual saved response.
+
+### Original artifact and download boundary
+
+The two bounded searches did not return the original 837 transaction. Thus semantic correlation
+exists through the report's PCN, trace, date, amount and provider, but exact byte equality to the
+approved 837I remains unproven. The original response interruption also remains unknown; no retained
+diagnostic establishes timeout, duration or failure boundary.
+
+Stedi's public File Execution Input example documents the exact host
+`stedi-default-core-artifacts.s3.us-east-1.amazonaws.com` and `/write/input/` prefix. The actual
+temporary destination used a different account-suffixed host. The runner correctly refused the
+unverified hostname and did not widen trust to arbitrary AWS buckets or `amazonaws.com` hosts. The
+raw-ack download remains blocked until the temporary-storage hostname pattern is established by an
+authoritative contract or separately approved evidence.
+
+The reconciliation route guard had initially compared URL pathnames to full URLs. The first runner
+invocation therefore stopped before reserving or sending any request; its durable journal and
+append-only log confirm zero new attempts. After correcting that local bug, a resume path was allowed
+only because the journal proved that no request-attempt event existed. The subsequent four requests
+are the only new external operations under this authorization.
+
+### Verification and boundary
+
+Six focused Vitest files passed **56 tests**; the `x12-837-client` TypeScript build, changed-file
+Biome, PHI scan, Gitleaks scan and `git diff --check` passed. Direct typechecking of the qualification
+runner reports only the existing `packages/x12-837-client/src/testing/local-fake-http-client.ts:82`
+`BodyInit` diagnostic; the new runner has no additional diagnostic. The full scripts-project
+typecheck remains subject to the previously recorded unrelated OpenAPI schema-export diagnostic.
+
+The original artifact, raw responses, signed URL, credentials and private journals remain outside
+Git. No application database, enrollment, migration, PR, or production setting was changed. Dispatch
+authorization remains consumed; no new submission authorization was created. PR #1301 remains Draft
+and unpublished from this checkout.

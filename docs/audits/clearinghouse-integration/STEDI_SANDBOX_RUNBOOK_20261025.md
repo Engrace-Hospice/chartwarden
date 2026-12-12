@@ -21,7 +21,8 @@ deployment migration gate classifies it as `contract` and holds automatic applic
 operator applies it using the held-migration procedure documented in
 [`m25-835-deployment.md`](../../runbooks/m25-835-deployment.md). The application worker uses
 the dedicated `STEDI_TEST_API_KEY` only, with a network-denying fetch unless a separately approved
-runtime explicitly supplies transport. No Stedi request has been made.
+runtime explicitly supplies transport. At the time this checkpoint was recorded no Stedi request
+had been made; see the later dated T1 records below.
 
 The intercepted worker claim `0216f7eb-adb2-4a4e-b8c4-bfe69b50f69b` generated exactly one Raw X12
 POST, then persisted its Stedi edit-accepted 277CA as clearinghouse evidence. This is **local
@@ -602,3 +603,36 @@ Focused offline verification passed 16 discovery/reconciliation tests, the packa
 changed-file Biome, PHI and secret scans, and `git diff --check`. The broader scripts typecheck still
 reports the unrelated `scripts/openapi/enrichments.ts:1465` missing
 `AckQuarantineScopeBodySchema` export.
+
+## BIL-CH2-T1-R1-RECONCILE-R1 structured report (2026-12-12)
+
+The operator authorized at most seven new read-only GETs. Four were made; the three earlier requests
+remain preserved. The structured report endpoint returned HTTP 200 for transaction
+`ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9`, report digest
+`a811a4f8456fe272baaf7933d237a3f390b83e86858afd2b6ac7e13ffcb6ef52`. Offline parsing of the saved
+response correlated PCN/trace `CW261212001`, service date `2026-12-10`, amount `$213.21`, provider
+NPI `1234567893`, receiver `A1:19 / AY`, and claim `A1:16 / PR / WQ`, with no rejection status. The
+report does not return payer ID or Test-mode metadata; Test mode is associated through the matching
+previously discovered inbound transaction metadata and operator-confirmed key provenance. This
+confirms Stedi Test validation only.
+
+The original 837 search was repeated in two narrow Test-mode outbound 837 queries for the exact PCN
+and bounded attempt window: CLM01 element 102, then the same PCN without an element filter. Neither
+returned a candidate. Exact original 837 byte equality remains pending.
+
+The single acknowledgment File Execution Input request returned HTTP 302. Its temporary URL host was
+`stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com`, which is not the exact host
+in the public example. It was refused; no signed URL, query or object path was retained, and no S3
+download was attempted. Do not add a wildcard `amazonaws.com` rule. Raw 277CA retrieval remains
+blocked pending authoritative confirmation of the account-suffixed host contract. The structured
+report evidence remains valid independently of the raw download.
+
+Current disposition is `BIL_CH2_T1_R1_ACK_VERIFIED_ORIGINAL_PENDING`: successful Stedi Test validation
+is established, while original artifact byte correlation and raw X12 acknowledgment retrieval are
+not. No resend, retry, application-worker processing, payer adjudication, financial posting,
+enrollment change or production action occurred. See the [dated approval record](./STEDI_BIL_CH2_T1_APPROVAL_RECORD_20261211.md#bil-ch2-t1-r1-reconcile-r1-2026-12-12).
+
+The private reconciliation journal and append-only request log remain under
+`~/.local/share/chartwarden/private/stedi-20261209-confirmation/`; raw response data and supplemental
+reparse evidence are mode `0600`. Do not commit those private files. Further external retrieval
+requires a new explicit authorization and a verified temporary-storage host contract.
