@@ -60,6 +60,7 @@
 
 **Changelog:**
 
+- **2026-12-11 (no version bump):** §3.7 gains a transport rule for inbound webhook senders: verify delivery to a TLS 1.3-only endpoint with the sender's own test event before enabling it. "Last reviewed" is unchanged.
 - **2026-12-10 (no version bump):** §3.10 records the transport key-exchange posture of DoseSpot, the claims clearinghouse, Anthropic and the off-site backup storage as classical until the vendor upgrades. "Last reviewed" is unchanged.
 - **v0.1:** Initial integration catalog. Establishes the cross-cutting integration patterns, the master integration inventory, the BAA register, the credential/secrets model, the consolidated webhook catalog, the per-integration contracts, the failure/degraded-mode matrix, and per-integration tenant onboarding flows.
 
@@ -238,6 +239,7 @@ For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth
 - **Allowlisting** of source where the vendor publishes stable egress ranges; otherwise rely on signature.
 - Handlers are **idempotent** — the same event delivered twice produces one effect.
 - Webhook receipt is audited; PHI-bearing webhook bodies (DoseSpot) are processed inside the perimeter and never logged in the clear (Pino redaction rules, Security Hardening).
+- **Transport:** before enabling any inbound webhook sender, verify that it delivers to a TLS 1.3-only endpoint with its own test event (the edge refuses TLS 1.2). Documented to support TLS 1.3 for webhook delivery: Stripe, Twilio. Not settled (no vendor statement found): Postmark, DoseSpot, Claim.MD, Daily.co; ask the vendor and test before enabling, with the revert block ready (host runbook `docs/runbooks/host-nginx-openssl-35.md`, 7.3).
 
 ### 3.8 Observability Per Integration
 

@@ -61,7 +61,10 @@ segment of the invitation and password-set link routes (`/invite/`, `/tenant-inv
 `/reset-password/`, `/api/auth/reset-password/`). The storage vhost has `access_log off`. The `web`
 container installs the same file (`Dockerfile.web`) and logs to stdout with it, so `docker logs` for
 `web` has the same shape; there a single-page-app route is logged as `/index.html` (the path after
-`try_files`), which carries no link value. Changing the file on a host needs a re-install and a reload
+`try_files`), which carries no link value. Each line ends with `tls=<protocol>/<cipher>` (the negotiated
+TLS version and cipher, e.g. `tls=TLSv1.3/TLS_AES_256_GCM_SHA384`; connection properties, not request
+content), so the log shows which TLS versions clients negotiate; the `web` container listens on plain HTTP
+behind the edge and always logs `tls=-/-`. Changing the file on a host needs a re-install and a reload
 (the container needs a rebuilt image):
 `sudo install -m 0644 deploy/production/nginx/chartwarden-log-format.conf /etc/nginx/conf.d/ && sudo nginx -t && sudo systemctl reload nginx`.
 
@@ -74,15 +77,15 @@ Host requirements — the repo cannot enforce these, so check them once per host
   same retention and access controls as the application logs.
 - Verify: `nginx -T | grep -n chartwarden_phi_safe`, then `curl -s "https://<host>/api/health?q=Smith" >/dev/null`
   and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`;
-  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000`) with no query string.
+  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000 tls=-/-`) with no query string.
 
 ### TLS policy (CW-TX-01)
 
 The documented edge policy (SECURITY_HARDENING §4.3) is one committed file, `nginx/chartwarden-tls.conf`, which
-`bootstrap-vps.sh` installs to `/etc/nginx/snippets/`: TLS 1.3 offered, TLS 1.2 as the fallback with only
-`ECDHE-{ECDSA,RSA}-AES256-GCM-SHA384` and `ECDHE-{ECDSA,RSA}-CHACHA20-POLY1305`, key exchange `X25519MLKEM768:X25519:prime256v1`
-(hybrid post-quantum plus classical fallback, **needs OpenSSL 3.5 or newer on the host**: see the host check below), TLS 1.1 and
-earlier refused, session tickets off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
+`bootstrap-vps.sh` installs to `/etc/nginx/snippets/`: **TLS 1.3 only** (TLS 1.2 and earlier are refused, an owner decision: a client that
+speaks nothing newer than TLS 1.2, such as Android 9 and older, cannot connect; the three TLS 1.3 suites are fixed by OpenSSL, so the snippet sets no `ssl_ciphers`),
+key exchange `X25519MLKEM768:X25519:prime256v1` (hybrid post-quantum plus classical fallback, **needs OpenSSL 3.5 or newer on the host**: see the host
+check below), session tickets off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
 includes it, committed redirects are `308` to https, both HSTS emitters carry at least a year plus `includeSubDomains`) and
 `bun run test:tls-edge:live` (handshakes against a private nginx loaded with these exact files; CI job "TLS edge live").
 
@@ -98,9 +101,30 @@ include it activates the line at the very next reload, including certbot's deplo
 and `deploy.sh` never touch the host's nginx, and only an operator running `bootstrap-vps.sh` (which installs the snippet, runs the
 config test and puts the previous snippet back if it fails, then reloads) or copying the file by hand moves the snippet. On a host
 below 3.5, upgrade nginx first and leave the old snippet in place. Rollback is removing the one `ssl_ecdh_curve` line, then
-`nginx -t && systemctl reload nginx`. The list offers only `X25519MLKEM768`, `X25519` and `prime256v1`: a TLS 1.2 client that
-supports only `secp384r1` or `secp521r1` can no longer connect, so check the clients that matter (monitoring, partner callers) before
-the rollout.
+`nginx -t && systemctl reload nginx`. The list offers only `X25519MLKEM768`, `X25519` and `prime256v1`: a client that
+supports only `secp384r1` or `secp521r1` can no longer connect, and neither can a TLS 1.2-only client, so check the clients that matter (monitoring, partner callers, mobile
+builds) before the rollout.
+
+**Going back to a TLS 1.2 floor** (if a vendor's client breaks; the TLS 1.3 only floor is an owner decision, so get the owner's go-ahead first unless the outage is live,
+and record the change): in the live snippet, restore `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`, then test and reload.
+Run it as one block as root (`sudo -i`); it keeps a copy first and puts the copy back if the edit, the test or the reload fails:
+
+```bash
+f=/etc/nginx/snippets/chartwarden-tls.conf
+cp -p "$f" "$f.tls13" \
+  && sed -i 's/^ssl_protocols TLSv1\.3;$/ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;/' "$f" \
+  && grep -q '^ssl_protocols TLSv1\.2 TLSv1\.3;$' "$f" \
+  && nginx -t \
+  && systemctl reload nginx \
+  && echo "TLS 1.2 FLOOR LIVE" \
+  || { cp -p "$f.tls13" "$f"; echo "REVERT REFUSED, snippet put back"; }
+```
+
+Run on a private nginx (the repo's snippet, `nginx -s reload` in place of `systemctl reload nginx`) under a 4-worker request loop, it took under a tenth of a second with
+no failed request, and a TLS 1.2-only client was refused before and served after. The host runbook's section 7.3 has the same block and a second revert that restores the vhosts from a saved copy.
+
+The repo's snippet stays TLS 1.3 only, so a host reverted this way serves TLS 1.2 while the repo says TLS 1.3 only, and `arch:tls-policy` cannot see it: only a scan of the host shows which.
+Once the revert is confirmed, delete the `chartwarden-tls.conf.tls13` copy the block leaves in `/etc/nginx/snippets/`. A change of the committed policy goes through SECURITY_HARDENING §4.3 and `arch:tls-policy`.
 
 **Prerequisite: nginx must run with OpenSSL 3.5 or newer.** The Ubuntu 24.04 package is built with OpenSSL 3.0 and fails the check above.
 Two ways to meet it: a distribution release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS does), or an nginx built from the distribution's own
@@ -120,14 +144,13 @@ Operator steps, once per host:
    later `certbot --nginx` run on a new vhost can write that include again, and a vhost made by hand follows certbot's policy until
    it is changed.
 3. Scan the hostnames you operate, from your own workstation, and keep the output with the change record: for example
-   `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`. Expect TLS 1.2 and 1.3 offered, SSLv3, TLS 1.0 and
-   1.1 not offered, only the four suites under TLS 1.2, and `Strict-Transport-Security` present. Nothing in CI scans a real host.
+   `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`. Expect TLS 1.3 offered and TLS 1.2, 1.1, 1.0 and SSLv3 not offered,
+   and `Strict-Transport-Security` present. Nothing in CI scans a real host. A TLS 1.2 handshake must be refused:
+   `openssl s_client -connect <host>:443 -servername <host> -tls1_2 </dev/null` prints a protocol error (no cipher, no certificate).
    For the hybrid group, from a client with OpenSSL 3.5 or newer, run `openssl s_client -connect <host>:443 -groups X25519MLKEM768
    -tls1_3 </dev/null` and expect `Negotiated TLS1.3 group: X25519MLKEM768`; with `-groups X25519` it must still connect.
 4. Behind Pangolin (Traefik) the terminator is not nginx, so the snippet does not apply there. The equivalent Traefik TLS option is
-   `minVersion: VersionTLS12` plus `cipherSuites` set to the four Go names (`TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`,
-   `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`,
-   `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`). That key layout is from Traefik's documentation and is **not verified against the
+   `minVersion: VersionTLS13` (Go fixes the TLS 1.3 suites, so no `cipherSuites` list applies). That key layout is from Traefik's documentation and is **not verified against the
    Pangolin version in production**: confirm it with the scan in step 3. The hybrid group is not set by this repo there either:
    Traefik terminates TLS with Go's `crypto/tls`, which per Go's release notes offers `X25519MLKEM768` by default from Go 1.24, so it
    depends on the Go version Traefik was built with (also unverified here). Run the `s_client` check above against the public

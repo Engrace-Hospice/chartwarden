@@ -1,18 +1,16 @@
 // CW-TX-01 live: handshake the committed edge TLS policy against a REAL nginx, in private containers on loopback only.
 //
 // `arch:tls-policy` proves the committed files say the documented thing; this proves nginx, loaded with those exact files,
-// does it on the wire: TLS 1.3 by default, TLS 1.2 fallback with only the documented suites, TLS 1.1 / 1.0 and every other
-// TLS 1.2 suite refused, the legacy-host http and https redirects are 308 to https, and the SPA nginx emits HSTS on every
-// response (404 included).
+// does it on the wire: TLS 1.3 only (a TLS 1.2 handshake is REFUSED whatever suite it offers, as are TLS 1.1 and 1.0), the
+// legacy-host http and https redirects are 308 to https, and the SPA nginx emits HSTS on every response (404 included).
 //
 // A refusal only proves something if the probe COULD have connected. So every "refused" assertion is paired with a control:
 // a deliberately permissive nginx (TLS 1.0 to 1.3, every suite, security level 0, throwaway certificates) that the same probe,
 // with the same options, must connect to. If the probe cannot speak TLS 1.0 on this machine the control fails loudly instead
 // of every negative assertion passing for the wrong reason.
 //
-// Reading the TLS 1.1 / 1.0 refusals: the policy's suites are all AEAD, which TLS 1.1 and earlier cannot negotiate, so those
-// refusals are the effect of `ssl_protocols` and `ssl_ciphers` together; the `ssl_protocols` line on its own is held by
-// `arch:tls-policy`.
+// Reading the refusals: the policy sets `ssl_protocols TLSv1.3` and no `ssl_ciphers`, so a TLS 1.2, 1.1 or 1.0 client is
+// refused by the protocol line alone ("protocol version" alert); the line itself is also held by `arch:tls-policy`.
 //
 // Key exchange (`ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1`): the last describe block proves the pinned image's nginx
 // runs on OpenSSL 3.5+ (the hybrid group needs it, and the suite FAILS rather than skips if the image is ever older), that
@@ -36,7 +34,6 @@ import { dirname, join } from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { documentedCipherSuites } from "../check-tls-policy";
 
 const LIVE = process.env.CHARTWARDEN_TLS_LIVE === "1";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -55,15 +52,22 @@ const LEGACY_REDIRECTS = [
 ];
 
 type CertKind = "rsa" | "ec";
-/** TLS 1.2 suites the policy must refuse: ECDHE + AEAD but unlisted, CBC, and no forward secrecy. */
-const DENIED_SUITES: Readonly<Record<CertKind, readonly string[]>> = {
+/** TLS 1.2 suites a TLS 1.2 client could offer: the four of the retired design, other AEAD, CBC, and no forward secrecy. The policy refuses all of them (the protocol, not the suite, is what is refused). */
+const TLS12_SUITES: Readonly<Record<CertKind, readonly string[]>> = {
   rsa: [
+    "ECDHE-RSA-AES256-GCM-SHA384",
+    "ECDHE-RSA-CHACHA20-POLY1305",
     "ECDHE-RSA-AES128-GCM-SHA256",
     "ECDHE-RSA-AES256-SHA384",
     "AES256-GCM-SHA384",
     "AES128-SHA",
   ],
-  ec: ["ECDHE-ECDSA-AES128-GCM-SHA256", "ECDHE-ECDSA-AES256-SHA384"],
+  ec: [
+    "ECDHE-ECDSA-AES256-GCM-SHA384",
+    "ECDHE-ECDSA-CHACHA20-POLY1305",
+    "ECDHE-ECDSA-AES128-GCM-SHA256",
+    "ECDHE-ECDSA-AES256-SHA384",
+  ],
 };
 
 type ProbeResult =
@@ -400,12 +404,7 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
     if (workDir !== "") rmSync(workDir, { recursive: true, force: true });
   });
 
-  const documentedSuites = (kind: CertKind): string[] =>
-    documentedCipherSuites(read("docs/architecture/CHARTWARDEN_SECURITY_HARDENING_v0_2.md")).filter(
-      (s) => s.includes(kind === "rsa" ? "-RSA-" : "-ECDSA-"),
-    );
-
-  it("control: a permissive nginx accepts TLS 1.0 and 1.1 and every suite the policy denies, so the probe's refusals mean something", async () => {
+  it("control: a permissive nginx accepts TLS 1.0, 1.1 and 1.2 with every suite the TLS 1.2 test offers, so the probe's refusals mean something", async () => {
     const port = hostPort("permissive", 443);
     for (const version of ["TLSv1", "TLSv1.1"] as const) {
       const result = await probe({
@@ -421,7 +420,7 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
       });
     }
     for (const kind of ["rsa", "ec"] as const)
-      for (const suite of DENIED_SUITES[kind]) {
+      for (const suite of TLS12_SUITES[kind]) {
         const result = await probe({
           port,
           min: "TLSv1.2",
@@ -429,7 +428,11 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
           ciphers: `${suite}:@SECLEVEL=0`,
           ca: trust,
         });
-        expect(result, `permissive control, ${suite}`).toMatchObject({ ok: true, cipher: suite });
+        expect(result, `permissive control, ${suite}`).toMatchObject({
+          ok: true,
+          protocol: "TLSv1.2",
+          cipher: suite,
+        });
       }
   });
 
@@ -444,19 +447,18 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
   });
 
   it.each(["rsa", "ec"] as const)(
-    "%s edge: the TLS 1.2 fallback works with exactly the documented suites",
+    "%s edge: REFUSES a TLS 1.2 handshake, whatever suite the client offers",
     async (kind) => {
-      const documented = documentedSuites(kind);
-      expect(documented).toHaveLength(2);
-      for (const suite of documented) {
+      for (const suite of TLS12_SUITES[kind]) {
         const result = await probe({
           port: hostPort(kind, 443),
           min: "TLSv1.2",
           max: "TLSv1.2",
-          ciphers: suite,
+          ciphers: `${suite}:@SECLEVEL=0`,
           ca: trust,
         });
-        expect(result, suite).toMatchObject({ ok: true, protocol: "TLSv1.2", cipher: suite });
+        expect(result, suite).toMatchObject({ ok: false });
+        expect((result as { error: string }).error, suite).toMatch(/alert|handshake|protocol/i);
       }
     },
   );
@@ -474,23 +476,6 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
       expect((result as { error: string }).error, version).toMatch(/alert|handshake|protocol/i);
     }
   });
-
-  it.each(["rsa", "ec"] as const)(
-    "%s edge: refuses every TLS 1.2 suite outside the documented list",
-    async (kind) => {
-      for (const suite of DENIED_SUITES[kind]) {
-        const result = await probe({
-          port: hostPort(kind, 443),
-          min: "TLSv1.2",
-          max: "TLSv1.2",
-          ciphers: `${suite}:@SECLEVEL=0`,
-          ca: trust,
-        });
-        expect(result, suite).toMatchObject({ ok: false });
-        expect((result as { error: string }).error, suite).toMatch(/alert|handshake|cipher/i);
-      }
-    },
-  );
 
   it.each(LEGACY_REDIRECTS)(
     "http on port 80 sends $from to $to with a 308 that keeps the path and query",
@@ -586,7 +571,7 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
     });
 
     it.each(["rsa", "ec"] as const)(
-      "%s edge: a classical-only client still connects, over X25519, over prime256v1, and on the TLS 1.2 fallback",
+      "%s edge: a classical-only client still connects over TLS 1.3, over X25519 and over prime256v1",
       async (kind) => {
         const port = hostPort(kind, 443);
         for (const group of ["X25519", "prime256v1"]) {
@@ -599,20 +584,6 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
           });
           expect(result, group).toMatchObject({ ok: true, protocol: "TLSv1.3", group });
         }
-        // Both groups are offered here: an ECDSA certificate (the ec edge) needs its own curve, prime256v1, in the client's list on TLS 1.2.
-        const suite = documentedSuites(kind)[0] ?? "";
-        const fallback = await probe({
-          port,
-          min: "TLSv1.2",
-          max: "TLSv1.2",
-          ciphers: suite,
-          ecdhCurve: "X25519:prime256v1",
-          ca: trust,
-        });
-        expect(fallback, `TLS 1.2 ${suite}`).toMatchObject({ ok: true, protocol: "TLSv1.2" });
-        expect(["X25519", "prime256v1"], `TLS 1.2 ${suite}`).toContain(
-          (fallback as { group: string }).group,
-        );
       },
     );
 
@@ -639,27 +610,17 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
     it.each(["rsa", "ec"] as const)(
       "%s edge: refuses a client that offers only secp384r1, a group the explicit list does not carry (proof the line is in effect)",
       async (kind) => {
-        // TLS 1.2 only on the rsa edge: an ECDSA certificate is refused there for a client that omits prime256v1 whatever ssl_ecdh_curve says.
-        const versions =
-          kind === "rsa"
-            ? ([
-                ["TLSv1.3", "TLSv1.3"],
-                ["TLSv1.2", "TLSv1.2"],
-              ] as const)
-            : ([["TLSv1.3", "TLSv1.3"]] as const);
-        for (const [min, max] of versions) {
-          const result = await probe({
-            port: hostPort(kind, 443),
-            min,
-            max,
-            ecdhCurve: "secp384r1",
-            ca: trust,
-          });
-          expect(result, `${kind} ${min}`).toMatchObject({ ok: false });
-          expect((result as { error: string }).error, `${kind} ${min}`).toMatch(
-            /alert|handshake|group|curve|cipher/i,
-          );
-        }
+        const result = await probe({
+          port: hostPort(kind, 443),
+          min: "TLSv1.3",
+          max: "TLSv1.3",
+          ecdhCurve: "secp384r1",
+          ca: trust,
+        });
+        expect(result, kind).toMatchObject({ ok: false });
+        expect((result as { error: string }).error, kind).toMatch(
+          /alert|handshake|group|curve|cipher/i,
+        );
       },
     );
 
@@ -686,6 +647,30 @@ describe.skipIf(!LIVE)("CW-TX-01 live: edge TLS policy handshakes against real n
         const classical = sClient(edge, "X25519", EDGE_CERT_IN_CONTAINER);
         expect(classical.status, classical.output).toBe(0);
         expect(classical.group, classical.output).toBe("X25519");
+      },
+      INSTALL_TIMEOUT_MS,
+    );
+
+    it(
+      "an OpenSSL 3.5 `s_client -tls1_2` is refused with a protocol-version alert (the command and failure text the runbook quotes), while the permissive control accepts it",
+      () => {
+        const probe12 = (container: string): ExecResult =>
+          execIn(
+            container,
+            ...["openssl", "s_client", "-connect", "127.0.0.1:443", "-servername", EDGE_HOST],
+            "-tls1_2",
+          );
+        const edge = containerName("rsa");
+        ensureOpensslCli(edge);
+        const refused = probe12(edge);
+        expect(refused.status, refused.output).not.toBe(0);
+        expect(refused.output, refused.output).toMatch(/tlsv1 alert protocol version/i);
+        expect(refused.output, refused.output).not.toContain("BEGIN CERTIFICATE");
+        const permissive = containerName("permissive");
+        ensureOpensslCli(permissive);
+        const accepted = probe12(permissive);
+        expect(accepted.status, accepted.output).toBe(0);
+        expect(accepted.output, accepted.output).toMatch(/TLSv1\.2/);
       },
       INSTALL_TIMEOUT_MS,
     );
