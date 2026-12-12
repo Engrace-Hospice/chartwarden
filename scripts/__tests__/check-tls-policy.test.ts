@@ -6,6 +6,7 @@ import {
   documentedKeyExchangeGroups,
   hstsProblems,
   loadTlsPolicyInput,
+  opensslPinProblems,
   tlsPolicyProblems,
 } from "../check-tls-policy";
 
@@ -17,7 +18,8 @@ type TextField =
   | "hardeningDoc"
   | "webSecurityHeaders"
   | "backendSecurityPlugin"
-  | "bootstrapScript";
+  | "bootstrapScript"
+  | "buildRunbook";
 
 /** A copy of the real input with `from` replaced by `to` in one field; fails loudly if `from` is not there. */
 function mutate(field: TextField, from: string | RegExp, to: string): TlsPolicyInput {
@@ -363,5 +365,110 @@ describe("arch:tls-policy", () => {
       "",
     );
     expect(problems(input)).toContain("does not install");
+  });
+
+  describe("the pinned OpenSSL version and checksum of the host-nginx build route", () => {
+    const RUNBOOK = "docs/runbooks/host-nginx-openssl-35.md";
+    const README = "deploy/production/README.md";
+    const pin = {
+      version: real.buildRunbook.match(/^OSSL_VER=(\S+)$/m)?.[1] ?? "",
+      sha: real.buildRunbook.match(/^OSSL_SHA256=([0-9a-f]{64})$/m)?.[1] ?? "",
+    };
+
+    /** Values that differ from the pin, computed so the tests survive the next OpenSSL bump. */
+    const stale = pin.version.replace(/\d+$/, (n) => String(Number(n) + 1));
+    const flip = (hex: string): string => (hex === "a" ? "b" : "a");
+    const shortSha = `${pin.sha.slice(0, 8)}...${pin.sha.slice(-7)}`;
+
+    /** A copy with one build-route doc (not the hardening doc, which has its own field) changed. */
+    function mutateRouteDoc(path: string, edit: (text: string) => string): TlsPolicyInput {
+      expect(Object.keys(real.buildRouteDocs), "a doc the loader reads").toContain(path);
+      const before = real.buildRouteDocs[path] ?? "";
+      expect(edit(before), `${path} was not changed`).not.toBe(before);
+      return { ...real, buildRouteDocs: { ...real.buildRouteDocs, [path]: edit(before) } };
+    }
+
+    it("reads a pin from the committed runbook", () => {
+      expect(pin.version).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(pin.sha).toHaveLength(64);
+    });
+
+    it("fails when the build script's version moves but the runbook prose does not, naming both places", () => {
+      const input = mutate("buildRunbook", /^OSSL_VER=\S+$/m, `OSSL_VER=${stale}`);
+      expect(problems(input)).toContain(
+        `${RUNBOOK}: names OpenSSL ${pin.version}, but the build script in ${RUNBOOK} pins OSSL_VER=${stale}`,
+      );
+    });
+
+    it("fails when the runbook prose names another patch version than the build script, however it is spelled", () => {
+      const prose = mutate(
+        "buildRunbook",
+        `built with OpenSSL ${pin.version}`,
+        `built with OpenSSL ${stale}`,
+      );
+      expect(problems(prose)).toContain(
+        `names OpenSSL ${stale}, but the build script in ${RUNBOOK}`,
+      );
+      const lowercase = mutate(
+        "buildRunbook",
+        `openssl_built=${pin.version}`,
+        `openssl_built=${stale}`,
+      );
+      expect(problems(lowercase)).toContain(`names OpenSSL ${stale}, but the build script`);
+    });
+
+    it("fails when the build script's checksum changes but the abbreviated prose checksum does not", () => {
+      const changed = `${flip(pin.sha.slice(0, 1))}${pin.sha.slice(1)}`;
+      const input = mutate("buildRunbook", /^OSSL_SHA256=[0-9a-f]{64}$/m, `OSSL_SHA256=${changed}`);
+      expect(problems(input)).toContain(
+        `abbreviated checksum ${shortSha} does not match OSSL_SHA256=${changed}`,
+      );
+    });
+
+    it("fails when the runbook prose spells out a different full checksum than the build script pins", () => {
+      const other = "b".repeat(64);
+      const input = mutate("buildRunbook", /^OSSL_SHA256=/m, `sha256 ${other}\nOSSL_SHA256=`);
+      expect(problems(input)).toContain(
+        `names sha256 ${other}, but the build script in ${RUNBOOK} pins OSSL_SHA256=${pin.sha}`,
+      );
+    });
+
+    it("fails when the abbreviated checksum in the prose no longer matches the pinned one", () => {
+      const wrongTail = `${pin.sha.slice(-7, -1)}${flip(pin.sha.slice(-1))}`;
+      const input = mutate("buildRunbook", shortSha, `${pin.sha.slice(0, 8)}...${wrongTail}`);
+      expect(problems(input)).toContain(
+        `abbreviated checksum ${pin.sha.slice(0, 8)}...${wrongTail} does not match OSSL_SHA256=${pin.sha}`,
+      );
+    });
+
+    it("fails when the README, the hardening doc or the integrations doc names another patch version", () => {
+      const readme = mutateRouteDoc(README, (t) => `${t}\nBuilt with OpenSSL ${stale}.\n`);
+      expect(problems(readme)).toContain(
+        `${README}: names OpenSSL ${stale}, but the build script in ${RUNBOOK} pins OSSL_VER=${pin.version}`,
+      );
+      const hardening = mutate(
+        "hardeningDoc",
+        /\*\*OpenSSL on the host nginx\.\*\*/,
+        `**OpenSSL ${stale} on the host nginx.**`,
+      );
+      expect(problems(hardening)).toContain(
+        `CHARTWARDEN_SECURITY_HARDENING_v0_2.md: names OpenSSL ${stale}`,
+      );
+      const integrations = mutateRouteDoc(
+        "docs/architecture/CHARTWARDEN_INTEGRATIONS_v0_1.md",
+        (t) => `${t}\nOpenSSL ${stale}\n`,
+      );
+      expect(problems(integrations)).toContain(
+        `CHARTWARDEN_INTEGRATIONS_v0_1.md: names OpenSSL ${stale}`,
+      );
+    });
+
+    it("lets a mention of the series (3.5.x) and of Ubuntu's own packaged 3.5 stand, even on a wrapped line, and fails a missing pin", () => {
+      const runbook = `OSSL_VER=3.5.10\nOSSL_SHA256=${"a".repeat(64)}\nUbuntu 26.04 ships\nOpenSSL 3.5.5, the packaged OpenSSL 3.5.5 and the line 3.5.x.\n`;
+      expect(opensslPinProblems(runbook, { a: "OpenSSL 3.5.x" })).toEqual([]);
+      expect(opensslPinProblems("no pin here", {})).toEqual([
+        `${RUNBOOK}: the embedded build script must pin OSSL_VER=<x.y.z> and a 64-digit hex OSSL_SHA256`,
+      ]);
+    });
   });
 });
