@@ -19,9 +19,9 @@ describe("the composition root binds the go-live void on the M23 tenant-lane wri
     );
   });
 
-  it("builds the M23 write service behind the tenant MAC credential routes with it", () => {
+  it("builds the M23 tenant write service with the go-live guard", () => {
     expect(index).toMatch(
-      /writeService: buildDrizzleM23WriteService\(dbHandle\.db, \{\s*outbox: m23OutboxPublisher,\s*(\/\/[^\n]*\n\s*)*onOnboardingDataChanging: guardGoLiveOnBillingWrite,/,
+      /writeService: buildM23ApplicationNoticeWriteService\(dbHandle\.db, \{\s*outbox: m23OutboxPublisher,\s*(\/\/[^\n]*\n\s*)*onOnboardingDataChanging: guardGoLiveOnBillingWrite,/,
     );
   });
 
