@@ -537,7 +537,7 @@ is outside this file and must be checked separately.
 OpenSSL 3.0. Where the host stays on that release, the production edge runs an nginx built from the distribution's own source package
 (its security patch series and configure flags kept) against a privately built OpenSSL 3.5.x, linked statically and installed under
 its own prefix; the system OpenSSL, `apt` and ssh are not replaced. The operator, not the package manager, patches that OpenSSL and that nginx:
-a monthly version check, and a rebuild for each OpenSSL 3.5.x release (the 3.5 line is supported until 2030-04-08) and for each
+a weekly version check, and a rebuild for each OpenSSL 3.5.x release (the 3.5 line is supported until 2030-04-08) and for each
 distribution nginx security update. Build, swap, rollback and the patching duties are in
 [`docs/runbooks/host-nginx-openssl-35.md`](../runbooks/host-nginx-openssl-35.md). A host on a release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS) uses the packaged nginx and needs none of this.
 
