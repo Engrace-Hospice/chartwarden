@@ -61,7 +61,10 @@ segment of the invitation and password-set link routes (`/invite/`, `/tenant-inv
 `/reset-password/`, `/api/auth/reset-password/`). The storage vhost has `access_log off`. The `web`
 container installs the same file (`Dockerfile.web`) and logs to stdout with it, so `docker logs` for
 `web` has the same shape; there a single-page-app route is logged as `/index.html` (the path after
-`try_files`), which carries no link value. Changing the file on a host needs a re-install and a reload
+`try_files`), which carries no link value. Each line ends with `tls=<protocol>/<cipher>` (the negotiated
+TLS version and cipher, e.g. `tls=TLSv1.3/TLS_AES_256_GCM_SHA384`; connection properties, not request
+content), so the log shows which TLS versions clients negotiate; the `web` container listens on plain HTTP
+behind the edge and always logs `tls=-/-`. Changing the file on a host needs a re-install and a reload
 (the container needs a rebuilt image):
 `sudo install -m 0644 deploy/production/nginx/chartwarden-log-format.conf /etc/nginx/conf.d/ && sudo nginx -t && sudo systemctl reload nginx`.
 
