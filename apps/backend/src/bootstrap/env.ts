@@ -400,6 +400,17 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; the old format of the stored MAC-portal and clearinghouse secrets) or `ring` (the tenant key
+    // ring). The boot assertion in 23-billing-medicare/secret-ring.ts adds what `ring` needs (M34_TENANT_KEK, DATABASE_PLATFORM_URL,
+    // the legacy key); a typo is named here.
+    key: "M23_SECRET_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_SECRET_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
     // Optional: `legacy` (the default; stored webhook payloads in the old v1 format) or `bound` (v2: key id, event id and vendor in the
     // AAD). Shared by the M23 Claim.MD receipts and the M35 Stripe events; reads understand both whatever it says.
     key: "WEBHOOK_PAYLOAD_SEAL_SCHEME",

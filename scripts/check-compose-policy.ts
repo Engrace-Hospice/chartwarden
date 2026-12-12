@@ -690,6 +690,8 @@ export const APP_ENV_NOT_DELIVERED: Readonly<Record<string, string>> = {
     "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
   M24_CREDENTIAL_BACKFILL_ESCROW_DRILL_CONFIRMED:
     "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
+  M23_SECRET_BACKFILL_ESCROW_DRILL_CONFIRMED:
+    "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
 };
 const APP_ENV_NOT_DELIVERED_PREFIXES: readonly (readonly [string, string])[] = [
   ["RUST_", "the Rust bridge settings are literals in api's environment: only (checkRustEnvScope)"],
