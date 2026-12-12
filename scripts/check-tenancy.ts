@@ -54,7 +54,7 @@ const FORWARD_SYNTHETIC_GUARD =
 const SYNTHETIC_TEST_TRANSPORT_GUARD =
   "packages/db/migrations/1604_m23_synthetic_claimmd_test_transport.sql";
 const STEDI_TEST_TRANSPORT_GUARD =
-  "packages/db/migrations/1605_m23_stedi_test_authorization_artifact.sql";
+  "packages/db/migrations/1613_m23_stedi_test_authorization_artifact.sql";
 const LEGACY_SYNTHETIC_GUARD_SHA256 =
   "14f1abb07c3d5e083bf66b858067af17dd76f0c794ae630e4e8257114224ddf2";
 const FORWARD_SYNTHETIC_GUARD_SHA256 =
