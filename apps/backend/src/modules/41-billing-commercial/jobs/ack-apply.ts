@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
-import type { ClaimStatusInquiry, ClearinghouseTransport } from "@chartwarden/x12-837-client";
+import type { ClearinghouseTransport } from "@chartwarden/x12-837-client";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { type ValidAckEvent, validateAckEvent } from "../domain/ack-event";
 import { transitionForAck } from "../domain/ack-transition";
@@ -13,7 +13,7 @@ import { isPlatformClaimMdBinding, withOrgBinding } from "../services/org-bindin
 import type { CommercialOutboxPort, CommercialTx } from "../services/types";
 import type { UnboundAlertPort } from "./unbound-alert";
 
-/** A sent claim older than this is no longer polled for; a held answer past it is asked about once (claim status), then abandoned. */
+/** A sent claim older than this is no longer polled; an operator may explicitly check status before an aged held row is abandoned. */
 export const ACK_POLL_MAX_AGE_DAYS = 45;
 export const DAY_MS = 86_400_000;
 
@@ -36,7 +36,7 @@ export interface AckCursorStore {
 /** `vendor` null = unbound. `forOrg` = per-organization (see services/org-binding.ts): resolve before acting for an organization. */
 export interface AckBinding {
   readonly vendor: string | null;
-  readonly transport: Pick<ClearinghouseTransport, "fetchAcknowledgments" | "fetchClaimStatus">;
+  readonly transport: Pick<ClearinghouseTransport, "fetchAcknowledgments">;
   /** `tenant` = built from the organization's own sealed credential (see isPlatformClaimMdBinding). */
   readonly account?: "tenant";
   readonly forOrg?: (organizationId: string) => Promise<AckBinding>;
@@ -48,14 +48,6 @@ export interface AckWorkerDeps {
   readonly contexts: CommercialContextPort;
   readonly cursors: AckCursorStore;
   readonly outbox: CommercialOutboxPort;
-  /**
-   * Where the transient 276 subscriber block comes from (M5's coverage seam in production). When ABSENT the transport is asked with
-   * no inquiry (a transport that needs one refuses, so the inquiry reads "unavailable"); when present and it answers null, the claim
-   * cannot be asked about. Never persisted or logged.
-   */
-  readonly inquiries?: {
-    inquiryFor(scope: Scope, claimId: string): Promise<ClaimStatusInquiry | null>;
-  };
   readonly activeOrgs: {
     listActiveOrgs(): Promise<readonly { readonly organizationId: string }[]>;
   };
@@ -77,7 +69,7 @@ export interface AckWorkerDeps {
 /** What the apply and the held-row replay need (the pull's cursor store and org enumerator are not): the operator routes build this. */
 export type AckApplyDeps = Pick<
   AckWorkerDeps,
-  "db" | "binding" | "contexts" | "outbox" | "now" | "log" | "inquiries"
+  "db" | "binding" | "contexts" | "outbox" | "now" | "log"
 >;
 
 /** Why an event was stored. `unmatched` is deliberately NOT here: those are counted, not stored. */

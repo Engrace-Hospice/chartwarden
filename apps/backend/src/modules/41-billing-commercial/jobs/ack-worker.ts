@@ -9,7 +9,7 @@
 //     past them: `malformed`, `scope_mismatch` (another provider entity's control number), `vendor_mismatch` (the submission went
 //     through another clearinghouse) and `no_receipt` (a payer-stage answer for a submission whose receipt we never recorded).
 //   - `no_receipt`, `scope_mismatch` and `vendor_mismatch` are HELD, not lost: their validated fields are kept with the row and the pull
-//     replays them (ack-held-replay.ts: per-reason meaning, claim-status inquiry past 45 days, explicit `m41.claim.ack_abandoned`
+//     replays them (ack-held-replay.ts: per-reason meaning, explicit `m41.claim.ack_abandoned`
 //     when one can never apply). `malformed` has nothing valid to keep and is for review only.
 //   - an acknowledgment for an `in_doubt` (or in-flight `queued`) submission proves the file arrived: it settles the submission as
 //     `sent` (resolution `acknowledgment`), moves the claim ready -> submitted, and then applies the acknowledgment as usual.

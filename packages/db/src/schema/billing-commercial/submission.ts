@@ -36,6 +36,10 @@ export const commercialSubmissions = pgTable(
       .default(sql`nextval('commercial_submission_icn_seq')`),
     clearinghouseKey: text("clearinghouse_key").notNull(),
     clearinghousePayerId: text("clearinghouse_payer_id").notNull(),
+    /** Opaque credential fingerprint captured at transport dispatch; NULL on historical rows that cannot be attributed safely. */
+    clearinghouseAccountReference: text("clearinghouse_account_reference"),
+    /** Vendor mode used by the actual dispatch; NULL on historical rows that cannot be attributed safely. */
+    clearinghouseUsage: text("clearinghouse_usage").$type<"test" | "production">(),
     status: text("status").notNull().default("queued"), // CommercialSubmissionStatus
     attemptCount: integer("attempt_count").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),

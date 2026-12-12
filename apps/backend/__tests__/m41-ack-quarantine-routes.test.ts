@@ -34,6 +34,7 @@ function headerAuth(request: FastifyRequest): void {
   request.context.organizationId = ORG;
   request.context.roles = [];
   request.context.locationIds = [];
+  request.context.providerEntityIds = [PE];
   request.context.attributes.membershipId = "66666666-6666-4666-8666-666666666666";
   if (request.headers["x-fresh"] === "1") request.context.attributes.stepUpRecent = true;
   if (request.headers["x-ai"] === "1") request.context.attributes.actorKind = "ai_assistant";
@@ -83,9 +84,28 @@ const FRESH = { "x-fresh": "1" };
 const code = (res: { json(): { error?: { code?: string } } }) => res.json().error?.code;
 
 const MUTATIONS: readonly { name: string; url: string; body: unknown }[] = [
-  { name: "replay", url: `${BASE}/replay`, body: { providerEntityId: PE } },
-  { name: "resolve", url: `${BASE}/${ROW}/resolve`, body: { providerEntityId: PE } },
-  { name: "abandon-foreign", url: `${BASE}/abandon-foreign`, body: {} },
+  {
+    name: "replay",
+    url: `${BASE}/replay`,
+    body: { providerEntityId: PE, confirmation: "REPLAY_HELD_ACKNOWLEDGMENTS" },
+  },
+  {
+    name: "resolve",
+    url: `${BASE}/${ROW}/resolve`,
+    body: {
+      providerEntityId: PE,
+      reasonCode: "malformed_event_reviewed",
+      confirmation: "RESOLVE_HELD_ACKNOWLEDGMENT",
+    },
+  },
+  {
+    name: "abandon-foreign",
+    url: `${BASE}/abandon-foreign`,
+    body: {
+      reasonCode: "foreign_stream_not_current_binding",
+      confirmation: "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS",
+    },
+  },
 ];
 
 describe.each(MUTATIONS)("POST ack-quarantine $name", ({ url, body }) => {
@@ -143,7 +163,13 @@ describe("provider scope and body checks", () => {
       const res = await app.inject({
         method: "POST",
         url,
-        payload: { providerEntityId: OTHER_PE },
+        payload: url.endsWith("/resolve")
+          ? {
+              providerEntityId: OTHER_PE,
+              reasonCode: "malformed_event_reviewed",
+              confirmation: "RESOLVE_HELD_ACKNOWLEDGMENT",
+            }
+          : { providerEntityId: OTHER_PE, confirmation: "REPLAY_HELD_ACKNOWLEDGMENTS" },
         headers: as("sender", FRESH),
       });
       expect(res.statusCode).toBe(404);
@@ -160,7 +186,11 @@ describe("provider scope and body checks", () => {
     const res = await makeServer().inject({
       method: "POST",
       url: `${BASE}/replay`,
-      payload: { providerEntityId: PE, organizationId: ORG },
+      payload: {
+        providerEntityId: PE,
+        confirmation: "REPLAY_HELD_ACKNOWLEDGMENTS",
+        organizationId: ORG,
+      },
       headers: as("sender", FRESH),
     });
     expect(res.statusCode).toBe(422);
@@ -170,7 +200,10 @@ describe("provider scope and body checks", () => {
     const res = await makeServer().inject({
       method: "POST",
       url: `${BASE}/abandon-foreign`,
-      payload: {},
+      payload: {
+        reasonCode: "foreign_stream_not_current_binding",
+        confirmation: "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS",
+      },
       headers: as("sender", FRESH),
     });
     expect(res.statusCode).toBe(403);
