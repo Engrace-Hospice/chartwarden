@@ -9,12 +9,15 @@
 // Runtime-neutral: no mocking library; the observables are what a wire peer sees (connections, requests) and what the
 // caller gets back.
 import { execFileSync } from "node:child_process";
+import { createECDH, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type Server, createServer } from "node:https";
 import { type AddressInfo, type Socket, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type TLSSocket, createServer as createTlsServer } from "node:tls";
+import { type SanitizedNotification, createWebPushTransport } from "@chartwarden/messaging";
 import type { DestinationPolicy, DestinationRefusal, HostResolver } from "@chartwarden/shared/net";
 import { createPinnedHttpsFetch } from "@chartwarden/shared/net/pinned-fetch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -288,5 +291,244 @@ describe("pinned https fetch on a real socket", () => {
     const err = await send(f, urlOn(peer, "/accept")).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as { name: string }).name).not.toBe("DestinationRefusedError");
+  });
+});
+
+// The response-head cap applies to the HEAD (status line through the blank line), not to body bytes that share a read with it.
+// A scripted TLS peer writes each piece of its answer as its own read, so where the head and the body fall is exact.
+const PIECE_GAP_MS = 30;
+const HEAD_CAP = 512;
+const STATUS_LINE = "HTTP/1.1 201 Created\r\n";
+const REFUSED_HEAD = "no usable response from the destination";
+
+interface ScriptedPeer {
+  readonly port: number;
+  readonly connections: () => number;
+  readonly stop: () => Promise<void>;
+}
+
+/** Once the request has arrived, writes each piece in its own read (a pause between), then closes unless `keepOpen`. */
+async function startScriptedPeer(
+  pieces: readonly Buffer[],
+  keepOpen: boolean,
+): Promise<ScriptedPeer> {
+  const sockets = new Set<TLSSocket>();
+  let connections = 0;
+  const server = createTlsServer({ cert: tls.cert, key: tls.key }, (socket) => {
+    connections += 1;
+    sockets.add(socket);
+    socket.setNoDelay(true);
+    socket.on("error", () => undefined);
+    socket.once("data", () => {
+      void (async () => {
+        for (const piece of pieces) {
+          socket.write(piece);
+          await new Promise((resolve) => setTimeout(resolve, PIECE_GAP_MS));
+        }
+        if (!keepOpen) socket.end();
+      })();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    connections: () => connections,
+    stop: async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/** A response head of exactly `total` bytes, the blank line included, padded with one header. */
+function headOfLength(total: number): Buffer {
+  const open = `${STATUS_LINE}x-pad: `;
+  const pad = "a".repeat(total - open.length - "\r\n\r\n".length);
+  return Buffer.from(`${open}${pad}\r\n\r\n`, "latin1");
+}
+const SMALL_HEAD = Buffer.from(`${STATUS_LINE}x-one: 1\r\n\r\n`, "latin1");
+const bodyOf = (bytes: number): Buffer => Buffer.alloc(bytes, 0x62);
+
+/** The sender under test: a small head cap so a few KiB of body is already "over the cap", or the production default. */
+interface SenderTuning {
+  readonly headCap?: number | "default";
+  readonly timeoutMs?: number;
+}
+function pinnedFor({ headCap = HEAD_CAP, timeoutMs = 5000 }: SenderTuning = {}) {
+  return createPinnedHttpsFetch({
+    policy: LOOPBACK_OK,
+    resolver: toLoopback,
+    ca: tls.cert,
+    timeoutMs,
+    ...(headCap === "default" ? {} : { maxHeadBytes: headCap }),
+  });
+}
+
+/** What the sender returns for a peer that answers with `pieces`: the response, or the error it rejected with. */
+async function answered(
+  pieces: readonly Buffer[],
+  opts: { keepOpen?: boolean; over?: SenderTuning } = {},
+): Promise<Response | Error> {
+  const scripted = await startScriptedPeer(pieces, opts.keepOpen ?? false);
+  try {
+    return await send(pinnedFor(opts.over), `https://${HOST}:${scripted.port}/x`).catch(
+      (e: unknown) => e as Error,
+    );
+  } finally {
+    await scripted.stop();
+  }
+}
+
+/** Refused for the size of the head: a plain failure at once, not the deadline and not a closed connection (the peer stays open). */
+function expectHeadRefused(outcome: Response | Error): void {
+  expect(outcome).toBeInstanceOf(Error);
+  expect((outcome as Error).name).not.toBe("AbortError");
+  expect((outcome as Error).message).toBe(REFUSED_HEAD);
+}
+
+describe("pinned https fetch response-head cap on a real socket", () => {
+  it("accepts a small head followed by a body far over the cap in the same read, with the real status", async () => {
+    const outcome = await answered([Buffer.concat([SMALL_HEAD, bodyOf(HEAD_CAP * 8)])], {
+      keepOpen: true,
+    });
+    expect(outcome).toBeInstanceOf(Response);
+    expect((outcome as Response).status).toBe(201);
+    expect((outcome as Response).headers.get("x-one")).toBe("1");
+    expect(await (outcome as Response).text()).toBe("");
+  });
+
+  it("accepts a small head and a large body at the default cap", async () => {
+    const outcome = await answered([Buffer.concat([SMALL_HEAD, bodyOf(40 * 1024)])], {
+      keepOpen: true,
+      over: { headCap: "default" },
+    });
+    expect((outcome as Response).status).toBe(201);
+  });
+
+  it("accepts a head of exactly the cap, alone or with a body in the same read", async () => {
+    for (const pieces of [
+      [headOfLength(HEAD_CAP)],
+      [Buffer.concat([headOfLength(HEAD_CAP), bodyOf(HEAD_CAP * 4)])],
+    ]) {
+      const outcome = await answered(pieces, { keepOpen: true });
+      expect(outcome, JSON.stringify(pieces.map((p) => p.length))).toBeInstanceOf(Response);
+      expect((outcome as Response).status).toBe(201);
+    }
+  });
+
+  it("refuses a head one byte over the cap, alone or with a body in the same read", async () => {
+    for (const pieces of [
+      [headOfLength(HEAD_CAP + 1)],
+      [Buffer.concat([headOfLength(HEAD_CAP + 1), bodyOf(HEAD_CAP * 4)])],
+    ]) {
+      expectHeadRefused(await answered(pieces, { keepOpen: true }));
+    }
+  });
+
+  it("reads a head that arrives in pieces, including one cut inside the blank line", async () => {
+    const outcome = await answered(
+      [
+        SMALL_HEAD.subarray(0, 10),
+        SMALL_HEAD.subarray(10, 30),
+        SMALL_HEAD.subarray(30, -2),
+        Buffer.concat([SMALL_HEAD.subarray(-2), bodyOf(HEAD_CAP * 4)]),
+      ],
+      { keepOpen: true },
+    );
+    expect(outcome).toBeInstanceOf(Response);
+    expect((outcome as Response).status).toBe(201);
+    expect((outcome as Response).headers.get("x-one")).toBe("1");
+  });
+
+  it("holds a head split across reads to the same cap", async () => {
+    const cut = (head: Buffer): Buffer[] => [
+      head.subarray(0, 100),
+      head.subarray(100, 300),
+      head.subarray(300),
+    ];
+    const atCap = await answered(cut(headOfLength(HEAD_CAP)), { keepOpen: true });
+    expect((atCap as Response).status).toBe(201);
+    expectHeadRefused(await answered(cut(headOfLength(HEAD_CAP + 1)), { keepOpen: true }));
+  });
+
+  it("refuses a response with no blank line within the cap, without waiting for the deadline", async () => {
+    const started = Date.now();
+    expectHeadRefused(
+      await answered([Buffer.from(`${STATUS_LINE}x-pad: ${"a".repeat(HEAD_CAP * 2)}`, "latin1")], {
+        keepOpen: true,
+      }),
+    );
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("keeps waiting for a partial head that is still under the cap, and gives up at the deadline", async () => {
+    const outcome = await answered([Buffer.from(`${STATUS_LINE}x-one: 1\r\n`, "latin1")], {
+      keepOpen: true,
+      over: { timeoutMs: 300 },
+    });
+    expect((outcome as Error).name).toBe("AbortError");
+  });
+});
+
+describe("web push over the pinned sender", () => {
+  const b64u = (buf: Uint8Array): string => Buffer.from(buf).toString("base64url");
+  const p256 = (): { publicKey: string; privateKey: string } => {
+    const ecdh = createECDH("prime256v1");
+    ecdh.generateKeys();
+    return { publicKey: b64u(ecdh.getPublicKey()), privateKey: b64u(ecdh.getPrivateKey()) };
+  };
+  const vapid = p256();
+  const subscriber = p256();
+  const notification: SanitizedNotification = {
+    notificationDeliveryId: "nd-head-cap",
+    short: "You have a new alert",
+    deepLink: "https://app.chartwarden.example/alerts/head-cap",
+  };
+
+  async function pushTo(
+    peerAnswer: Buffer,
+    over: SenderTuning,
+  ): Promise<{ attempts: number; result: Awaited<ReturnType<typeof settleSend>> }> {
+    const scripted = await startScriptedPeer([peerAnswer], true);
+    try {
+      const transport = createWebPushTransport({
+        vapidPublicKey: vapid.publicKey,
+        vapidPrivateKey: vapid.privateKey,
+        subject: "mailto:ops@example.test",
+        fetch: pinnedFor(over),
+      });
+      const destination = JSON.stringify({
+        endpoint: `https://${HOST}:${scripted.port}/send/head-cap`,
+        keys: { p256dh: subscriber.publicKey, auth: b64u(randomBytes(16)) },
+      });
+      const result = await settleSend(transport.send({ notification, destination }));
+      return { attempts: scripted.connections(), result };
+    } finally {
+      await scripted.stop();
+    }
+  }
+  const settleSend = <T>(pending: Promise<T>) =>
+    pending.then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error: error as { retryable?: boolean } }),
+    );
+
+  it("treats a 201 whose body arrives with its head as accepted, and sends once", async () => {
+    const head = Buffer.from(
+      `${STATUS_LINE}location: https://push.example.test/m/1\r\n\r\n`,
+      "latin1",
+    );
+    for (const { over, body } of [
+      { over: {}, body: bodyOf(HEAD_CAP * 8) },
+      { over: { headCap: "default" } as const, body: bodyOf(40 * 1024) },
+    ]) {
+      const { attempts, result } = await pushTo(Buffer.concat([head, body]), over);
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(result.ok && result.value).toMatchObject({
+        vendorMessageId: "https://push.example.test/m/1",
+        settlesOnAcceptance: true,
+      });
+      expect(attempts).toBe(1);
+    }
   });
 });
