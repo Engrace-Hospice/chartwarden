@@ -1,0 +1,148 @@
+// e2e/specs/hope-workspace-layout.spec.ts — #1333: the HOPE workspace's checkbox tiles and sticky jump bar
+// at the two laptop viewports the clinical staff actually use.
+//
+// With "Show all" on, Section A's Ethnicity tiles were narrower than their three columns, so the CMS code
+// badge of one tile (A1005A) sat over the checkbox of the next and a click on that checkbox landed on the
+// badge, saving nothing; and the jump bar wrapped to two rows, taller than the 72px the scroll helpers
+// reserve for it, so a jump landed under it. Layout is only observable in a real browser, so this
+// measures it: nothing in a tile paints over a neighbouring tile's checkbox, and a jump clears the bar.
+//
+// Reads Whitfield's seeded SIGNED admission timepoint (a read-only workspace lays out exactly like a draft,
+// and needs no writes, so it can run at any number of viewports against one database). The write path —
+// really clicking those checkboxes — is `hope.spec.ts`, at the default 1280x720.
+//
+// Needs the full local stack with seeded demo data (see playwright.config.ts).
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { RN_ACCOUNT } from "../fixtures/credentials";
+import { signInAs } from "../fixtures/helpers";
+import { openPatientChartByLastName } from "../fixtures/patients";
+
+const VIEWPORTS = [
+  { width: 1280, height: 720 },
+  { width: 1024, height: 768 },
+] as const;
+
+/** Whitfield: the seed records and signs her admission timepoint (`db:seed:scenario-clinical`). */
+const PATIENT_LAST_NAME = "Whitfield";
+
+/** The height the workspace's scroll helpers reserve for the sticky jump bar (use-hope-workspace-scrolling.ts). */
+const JUMP_BAR_CLEARANCE_PX = 72;
+
+/** Sub-pixel layout rounding is not an overlap. */
+const TOLERANCE_PX = 0.5;
+
+interface TileLayout {
+  /** How far the tile's code badge reaches past the tile's right edge. */
+  readonly badgeOverhangPx: number;
+  /** True when the topmost element at the centre of the tile's checkbox is the checkbox itself. */
+  readonly checkboxReceivesPointer: boolean;
+}
+
+async function openSignedAdmissionWorkspace(page: Page): Promise<void> {
+  await signInAs(page, RN_ACCOUNT());
+  const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+  await page.goto(`/patients/${patientId}/hope`);
+  await expect(page.getByRole("heading", { name: "HOPE Timeline" })).toBeVisible();
+  // `button`, not `row`: each `<tr>` carries `role="button"` (see hope.spec.ts).
+  const signed = page
+    .getByRole("table")
+    .getByRole("button")
+    .filter({ hasText: "Admission" })
+    .filter({ hasText: "Signed" })
+    .first();
+  await expect(signed).toBeVisible();
+  await signed.click();
+  await page.waitForURL(/\/hope\/assessments\/[^/]+$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Completed Admission" })).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
+async function showAllOfSectionA(page: Page): Promise<void> {
+  await page
+    .getByRole("navigation", { name: "Admission sections" })
+    .getByRole("button", { name: /^A\b/ })
+    .click();
+  const toggle = page.locator(".wx-hope-main").getByRole("switch", { name: "Show all" });
+  // The native input sits under the styled track, so it is checked by force.
+  if (!(await toggle.isChecked())) await toggle.check({ force: true });
+  await expect(page.getByRole("navigation", { name: "Jump to section" })).toBeVisible();
+}
+
+async function measureTile(tile: Locator): Promise<TileLayout> {
+  // elementFromPoint is null for a point outside the viewport; bring the tile in first.
+  await tile.scrollIntoViewIfNeeded();
+  return tile.evaluate((element) => {
+    const checkbox = element.querySelector("input");
+    const badge = element.querySelector(".wx-cms-code");
+    if (!checkbox || !badge) throw new Error("a tile without its checkbox or code badge");
+    const tileBox = element.getBoundingClientRect();
+    const badgeBox = badge.getBoundingClientRect();
+    const checkboxBox = checkbox.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      checkboxBox.left + checkboxBox.width / 2,
+      checkboxBox.top + checkboxBox.height / 2,
+    );
+    return {
+      badgeOverhangPx: Math.max(0, badgeBox.right - tileBox.right),
+      checkboxReceivesPointer: top === checkbox,
+    };
+  });
+}
+
+for (const viewport of VIEWPORTS) {
+  test.describe(`HOPE workspace layout at ${viewport.width}x${viewport.height} (#1333)`, () => {
+    test.use({ viewport });
+
+    test("every Ethnicity checkbox is clickable and its code badge stays in its own tile", async ({
+      page,
+    }) => {
+      await openSignedAdmissionWorkspace(page);
+      await showAllOfSectionA(page);
+
+      const tiles = page
+        .locator(".wx-hope-main")
+        .getByRole("group", { name: /^Ethnicity/ })
+        .locator(".wx-tile");
+      const count = await tiles.count();
+      expect(count, "the Ethnicity group renders its tiles").toBeGreaterThan(1);
+
+      for (let i = 0; i < count; i += 1) {
+        const layout = await measureTile(tiles.nth(i));
+        expect(
+          layout.badgeOverhangPx,
+          `tile ${i + 1}: code badge leaves its tile`,
+        ).toBeLessThanOrEqual(TOLERANCE_PX);
+        expect(
+          layout.checkboxReceivesPointer,
+          `tile ${i + 1}: something paints over its checkbox`,
+        ).toBe(true);
+      }
+    });
+
+    test("a jump from the sticky bar lands the section clear of the bar", async ({ page }) => {
+      await openSignedAdmissionWorkspace(page);
+      await showAllOfSectionA(page);
+
+      const bar = page.getByRole("navigation", { name: "Jump to section" });
+      const barBox = await bar.boundingBox();
+      expect(barBox?.height, "the jump bar stays one row").toBeLessThanOrEqual(
+        JUMP_BAR_CLEARANCE_PX,
+      );
+
+      await bar.getByRole("button", { name: /^F\b/ }).click();
+      const heading = page.getByRole("heading", { name: /^F\. / }).first();
+      // The jump scrolls smoothly: wait for the heading to settle below the bar rather than for a duration.
+      await expect
+        .poll(
+          async () => {
+            const [h, b] = await Promise.all([heading.boundingBox(), bar.boundingBox()]);
+            return h && b ? h.y - (b.y + b.height) : Number.NEGATIVE_INFINITY;
+          },
+          { message: "the section heading sits under the sticky jump bar", timeout: 10_000 },
+        )
+        .toBeGreaterThanOrEqual(0);
+    });
+  });
+}
