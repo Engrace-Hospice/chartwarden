@@ -1057,6 +1057,8 @@ jobs:
           - { name: "M36 Body key ring", scripts: "test:m36:body-key-ring:live" }
           # ADR-0117 - M24 trading-partner credentials on the M34 wrapped-DEK ring (both-scheme read, lazy re-seal, backfill, rotation, RLS).
           - { name: "M24 Credential key ring", scripts: "test:m24:credential-ring:live" }
+          # ADR-0117 - M23 stored secrets (MAC-portal client secret, clearinghouse account key) on the tenant key ring (both-format read, save, backfill, RLS).
+          - { name: "M23 Secret key ring", scripts: "test:m23:secret-ring:live" }
           - { name: "Crypto labels, legacy removed (release 3)", scripts: "test:crypto-labels:backfill:live" }
           - { name: "M39 Consent", scripts: "test:m39:consent-lifecycle:live" }
           # ADR-0107 - portal admission-document signing: the real routes, session-class RBAC, grant ABAC, step-up, M39 consent and the DB guard as chartwarden_app.
