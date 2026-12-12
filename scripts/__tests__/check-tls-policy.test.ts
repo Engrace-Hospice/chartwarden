@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
   type TlsPolicyInput,
-  documentedCipherSuites,
   documentedKeyExchangeGroups,
   hstsProblems,
   loadTlsPolicyInput,
@@ -50,16 +49,6 @@ describe("arch:tls-policy", () => {
     expect(scanned).not.toContain("deploy/production/nginx/chartwarden-tls.conf");
   });
 
-  it("reads the four documented suites from SECURITY_HARDENING §4.3", () => {
-    expect(documentedCipherSuites(real.hardeningDoc)).toEqual([
-      "ECDHE-ECDSA-AES256-GCM-SHA384",
-      "ECDHE-RSA-AES256-GCM-SHA384",
-      "ECDHE-ECDSA-CHACHA20-POLY1305",
-      "ECDHE-RSA-CHACHA20-POLY1305",
-    ]);
-    expect(documentedCipherSuites("no heading here")).toEqual([]);
-  });
-
   it("reads the three documented key-exchange groups, hybrid first, from SECURITY_HARDENING §4.3", () => {
     expect(documentedKeyExchangeGroups(real.hardeningDoc)).toEqual([
       "X25519MLKEM768",
@@ -70,55 +59,70 @@ describe("arch:tls-policy", () => {
   });
 
   describe("the policy snippet", () => {
+    it("offers TLS 1.3 only", () => {
+      expect(real.tlsSnippet).toMatch(/^ssl_protocols TLSv1\.3;$/m);
+    });
+
+    it("fails when TLS 1.2 is offered again", () => {
+      const input = mutate(
+        "tlsSnippet",
+        "ssl_protocols TLSv1.3;",
+        "ssl_protocols TLSv1.2 TLSv1.3;",
+      );
+      expect(problems(input)).toContain('ssl_protocols is "TLSv1.2 TLSv1.3"');
+    });
+
     it("fails when TLS 1.1 is offered", () => {
       const input = mutate(
         "tlsSnippet",
-        "ssl_protocols TLSv1.2 TLSv1.3;",
-        "ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;",
+        "ssl_protocols TLSv1.3;",
+        "ssl_protocols TLSv1.1 TLSv1.3;",
       );
-      expect(problems(input)).toContain('ssl_protocols is "TLSv1.1 TLSv1.2 TLSv1.3"');
+      expect(problems(input)).toContain('ssl_protocols is "TLSv1.1 TLSv1.3"');
     });
 
     it("fails when TLS 1.3 is dropped", () => {
+      const input = mutate("tlsSnippet", "ssl_protocols TLSv1.3;", "ssl_protocols TLSv1.2;");
+      expect(problems(input)).toContain('ssl_protocols is "TLSv1.2"');
+    });
+
+    it("fails when ssl_protocols is missing", () => {
+      const input = mutate("tlsSnippet", /^ssl_protocols .*\n/m, "");
+      expect(problems(input)).toContain("must set ssl_protocols exactly once (found 0)");
+    });
+
+    it("fails when the snippet sets ssl_ciphers (TLS 1.3 suites are fixed; the list would only describe TLS 1.2)", () => {
       const input = mutate(
         "tlsSnippet",
-        "ssl_protocols TLSv1.2 TLSv1.3;",
-        "ssl_protocols TLSv1.2;",
+        "ssl_protocols TLSv1.3;",
+        "ssl_protocols TLSv1.3;\nssl_ciphers ECDHE-RSA-AES256-GCM-SHA384;",
       );
-      expect(problems(input)).toContain("ssl_protocols");
+      expect(problems(input)).toContain("must not set ssl_ciphers");
     });
 
-    it("fails on a non-forward-secret suite", () => {
-      const input = mutate("tlsSnippet", /^ssl_ciphers /m, "ssl_ciphers AES256-GCM-SHA384:");
-      expect(problems(input)).toContain("suite AES256-GCM-SHA384 is not ECDHE + AEAD");
-    });
-
-    it("fails on a CBC suite", () => {
-      const input = mutate("tlsSnippet", /^ssl_ciphers /m, "ssl_ciphers ECDHE-RSA-AES256-SHA384:");
-      expect(problems(input)).toContain("suite ECDHE-RSA-AES256-SHA384 is not ECDHE + AEAD");
-    });
-
-    it("fails when a strict suite is added without updating the documentation", () => {
+    it("ignores a commented-out ssl_ciphers", () => {
       const input = mutate(
         "tlsSnippet",
-        /^ssl_ciphers /m,
-        "ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:",
+        "ssl_session_tickets off;",
+        "ssl_session_tickets off;\n# ssl_ciphers HIGH;",
       );
-      expect(problems(input)).toContain("differs from the list documented");
+      expect(tlsPolicyProblems(input)).toEqual([]);
     });
 
-    it("fails when the documented list loses a suite the snippet still offers", () => {
-      const input = mutate("hardeningDoc", "- ECDHE-RSA-CHACHA20-POLY1305\n", "");
-      expect(problems(input)).toContain("differs from the list documented");
-    });
+    describe("the documented edge row (SECURITY_HARDENING §4.3)", () => {
+      it("fails when the row goes back to a TLS 1.2 fallback", () => {
+        const input = mutate(
+          "hardeningDoc",
+          /(\|Internet → Edge \(Pangolin\)\s*\|)[^|]*\|/,
+          "$1TLS 1.3 mandatory; TLS 1.2 fallback with strict cipher suites |",
+        );
+        expect(problems(input)).toContain("Internet → Edge row must say TLS 1.3 only");
+      });
 
-    it("fails when the documentation no longer lists any suite", () => {
-      const input = mutate(
-        "hardeningDoc",
-        "**Cipher suite restrictions (TLS 1.2 fallback):**",
-        "**Ciphers:**",
-      );
-      expect(problems(input)).toContain("no cipher list found");
+      it("fails when the row is missing", () => {
+        const input = mutate("hardeningDoc", "|Internet → Edge (Pangolin)", "|Edge (Pangolin)");
+        expect(problems(input)).toContain("no Internet → Edge row found");
+      });
     });
 
     it("fails when session tickets are on", () => {
@@ -188,11 +192,7 @@ describe("arch:tls-policy", () => {
       });
 
       it("fails when the documentation no longer lists any group", () => {
-        const input = mutate(
-          "hardeningDoc",
-          "**Key-exchange groups (TLS 1.3; the ECDHE curve of the TLS 1.2 fallback):**",
-          "**Groups:**",
-        );
+        const input = mutate("hardeningDoc", "**Key-exchange groups (TLS 1.3):**", "**Groups:**");
         expect(problems(input)).toContain("no group list found");
       });
 
