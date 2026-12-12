@@ -334,7 +334,7 @@ Run the blocks one at a time, in one root shell (they use `$BK`, `$OLD`, `$NEW` 
 **6.1 Divert Ubuntu's binary name and point it at the new build** (the running nginx is not touched yet)
 
 An unattended `apt` run during this window could upgrade the nginx package and send its own USR2 to the master. The first line keeps the timers off
-until 6.5 is done (6.5 turns them back on), and the block stops if an upgrade is already running:
+until 6.5 is done (6.5 turns them back on; so do the undo below, the abort in 6.3 and the rollback of section 9), and the block stops if an upgrade is already running:
 
 ```bash
 systemctl stop apt-daily.timer apt-daily-upgrade.timer || true
@@ -384,7 +384,7 @@ if [ -n "$OLD" ] && [ "$NEW" != "$OLD" ] && kill -0 $OLD 2>/dev/null; then
 else echo "no second master: nothing to abort (if nginx is down, see section 12)"; fi
 M=$(readlink /proc/$(cat /run/nginx.pid)/exe); echo "master runs $M"; ls /run/nginx.pid.oldbin 2>&1 | head -1
 case "$M" in
-  /opt/nginx-ossl35/*) echo "the master still runs the NEW build: the divert stays and the apt timers stay off until 6.5 (if oldbin still exists the new master is draining long connections: wait and run this block again); to go back after that use section 9";;
+  /opt/nginx-ossl35/*) echo "the master still runs the NEW build: the divert stays and the apt timers stay as they are (off until 6.5 if you have not run it) (if oldbin still exists the new master is draining long connections: wait and run this block again); to go back after that use section 9";;
   *) if [ -L /usr/sbin/nginx ]; then rm /usr/sbin/nginx; fi; if [ -n "$(dpkg-divert --list /usr/sbin/nginx)" ]; then dpkg-divert --remove --rename /usr/sbin/nginx; fi; nginx -V 2>&1 | sed -n 2p
      systemctl start apt-daily.timer apt-daily-upgrade.timer || true;;   # an undone swap: the timers stopped in 6.1 run again
 esac
@@ -422,7 +422,7 @@ systemctl start apt-daily.timer apt-daily-upgrade.timer || true       # the time
 systemd follows the new master through the pid file: in the rehearsal `MainPID` equalled the pid file within one to three seconds of the old
 master quitting. Do not run `systemctl stop` or `restart` while two masters exist.
 
-Fallback, a plain restart in a quiet hour (also rehearsed): after 6.1, `systemctl restart nginx`. Measured:
+Fallback, a plain restart in a quiet hour (also rehearsed): after 6.1, `systemctl restart nginx`, then the last line of 6.5 (`systemctl start apt-daily.timer apt-daily-upgrade.timer || true`), because this path skips 6.2 to 6.5. Measured:
 new connections refused for **about 30 to 40 ms** (66 to 78 failed of ~36,000 to 40,000 under a 6-thread loop); in-flight requests drain
 (`QUIT`). Over a real network and a slower disk it may be longer: **UNVERIFIED**.
 
@@ -696,6 +696,9 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
   are still stopped: `systemctl start apt-daily.timer apt-daily-upgrade.timer` once nginx runs again.
 - After the swap: any rise in 5xx or TLS handshake errors from a known client, or the Mac check not showing `X25519MLKEM768`: section 9.
 - Any step in this runbook that does not print what it says it will print.
+
+If you stop anywhere after 6.1 without having finished 6.5, the abort of 6.3 or the rollback of section 9, the apt timers are still stopped:
+`systemctl start apt-daily.timer apt-daily-upgrade.timer`.
 
 ## 13. Records to keep for the register
 
