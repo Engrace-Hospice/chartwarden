@@ -349,12 +349,14 @@ fi
 ```
 
 Continue only if both `PRECONDITIONS OK` and `SWAP READY` were printed (and `nginx -t` said `successful`). If the divert line stops after
-`PRECONDITIONS OK`, undo it (safe: nothing running was touched, and each part acts only if it exists, so it cannot delete Ubuntu's real binary) and send the output:
+`PRECONDITIONS OK`, undo it (safe: nothing running was touched, and each part acts only if it exists, so it cannot delete Ubuntu's real binary), which also turns the
+apt timers stopped above back on, and send the output:
 
 ```bash
 if [ -L /usr/sbin/nginx ]; then rm /usr/sbin/nginx; fi
 if [ -n "$(dpkg-divert --list /usr/sbin/nginx)" ]; then dpkg-divert --remove --rename /usr/sbin/nginx; fi
 /usr/sbin/nginx -V 2>&1 | sed -n 2p
+systemctl start apt-daily.timer apt-daily-upgrade.timer || true       # the timers stopped at the top of this block
 ```
 
 `apt` and `dpkg` keep the name `/usr/sbin/nginx` for the divert: a later `apt upgrade` of the nginx package writes the new Ubuntu binary to
@@ -382,7 +384,7 @@ if [ -n "$OLD" ] && [ "$NEW" != "$OLD" ] && kill -0 $OLD 2>/dev/null; then
 else echo "no second master: nothing to abort (if nginx is down, see section 12)"; fi
 M=$(readlink /proc/$(cat /run/nginx.pid)/exe); echo "master runs $M"; ls /run/nginx.pid.oldbin 2>&1 | head -1
 case "$M" in
-  /opt/nginx-ossl35/*) echo "the master still runs the NEW build: the divert stays (if oldbin still exists the new master is draining long connections: wait and run this block again); to go back after that use section 9";;
+  /opt/nginx-ossl35/*) echo "the master still runs the NEW build: the divert stays and the apt timers stay off until 6.5 (if oldbin still exists the new master is draining long connections: wait and run this block again); to go back after that use section 9";;
   *) if [ -L /usr/sbin/nginx ]; then rm /usr/sbin/nginx; fi; if [ -n "$(dpkg-divert --list /usr/sbin/nginx)" ]; then dpkg-divert --remove --rename /usr/sbin/nginx; fi; nginx -V 2>&1 | sed -n 2p
      systemctl start apt-daily.timer apt-daily-upgrade.timer || true;;   # an undone swap: the timers stopped in 6.1 run again
 esac
@@ -690,7 +692,8 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
 - After `USR2` the pid files or the new master do not appear within 10 seconds, or the error log shows `[emerg]` or `[alert]`: abort (6.3), not rollback.
   If nginx is not running at all, do not improvise: `systemctl start nginx` after `/usr/sbin/nginx -t` passes (with `/usr/sbin/nginx` still the symlink
   to the private build), and if it will not start, run the rollback block of section 9 with its `invoke-rc.d nginx upgrade` line replaced by `systemctl start nginx` (the upgrade
-  action needs a running master; **UNVERIFIED** for a stopped nginx, it was only rehearsed with a running one).
+  action needs a running master; **UNVERIFIED** for a stopped nginx, it was only rehearsed with a running one). If 6.1 ran and neither 6.3 nor 6.5 did afterwards, the apt timers
+  are still stopped: `systemctl start apt-daily.timer apt-daily-upgrade.timer` once nginx runs again.
 - After the swap: any rise in 5xx or TLS handshake errors from a known client, or the Mac check not showing `X25519MLKEM768`: section 9.
 - Any step in this runbook that does not print what it says it will print.
 
