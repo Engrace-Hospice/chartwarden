@@ -1,3 +1,4 @@
+import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CLAIM_PREVIEW_TOKEN_TTL_MS,
@@ -140,11 +141,11 @@ describe("M23 reviewed claim preview integrity", () => {
         issuedAt + 1,
       ),
     ).toBeNull();
-    const tokenParts = token.split(".");
-    tokenParts[2] = `${tokenParts[2]![0] === "A" ? "B" : "A"}${tokenParts[2]!.slice(1)}`;
+    const body = token.slice(3);
+    const tampered = `v2.${body.slice(0, 20)}${body[20] === "A" ? "B" : "A"}${body.slice(21)}`;
     expect(
       verifyClaimPreviewToken(
-        tokenParts.join("."),
+        tampered,
         key,
         {
           organizationId: "org-a",
@@ -168,6 +169,72 @@ describe("M23 reviewed claim preview integrity", () => {
         issuedAt + CLAIM_PREVIEW_TOKEN_TTL_MS,
       ),
     ).toBeNull();
+  });
+
+  describe("token envelope", () => {
+    const issuedAt = 1_000_000;
+    const expected = {
+      organizationId: "org-a",
+      claimId: "claim-a",
+      providerEntityId: "provider-a",
+      actorUserId: "actor-a",
+    };
+    const scope = {
+      ...binding,
+      actorUserId: "actor-a",
+      sourceFingerprint: "b".repeat(64),
+      issuedAt,
+      expiresAt: issuedAt + CLAIM_PREVIEW_TOKEN_TTL_MS,
+    };
+
+    it("round-trips the sealed scope", () => {
+      const token = issueClaimPreviewToken(scope, key);
+      expect(token.startsWith("v2.")).toBe(true);
+      expect(verifyClaimPreviewToken(token, key, expected, issuedAt + 1)).toMatchObject({
+        claimId: "claim-a",
+        claimVersion: 7,
+        sourceFingerprint: "b".repeat(64),
+      });
+    });
+
+    it("does not open under another claim, provider, actor, organization or key", () => {
+      const token = issueClaimPreviewToken(scope, key);
+      for (const other of [
+        { claimId: "claim-b" },
+        { providerEntityId: "provider-b" },
+        { actorUserId: "actor-b" },
+        { organizationId: "org-b" },
+      ]) {
+        expect(verifyClaimPreviewToken(token, key, { ...expected, ...other }, issuedAt + 1)).toBeNull();
+      }
+      expect(
+        verifyClaimPreviewToken(token, `${key}-other`, expected, issuedAt + 1),
+      ).toBeNull();
+    });
+
+    it("refuses a token in the old format as stale (null), never throws", () => {
+      const subkey = Buffer.from(
+        hkdfSync(
+          "sha256",
+          Buffer.from(key, "utf8"),
+          Buffer.from("chartwarden-m23-preview-v1"),
+          Buffer.from("confirmation-token-aes-256-gcm"),
+          32,
+        ),
+      );
+      const nonce = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", subkey, nonce);
+      cipher.setAAD(Buffer.from("chartwarden:m23:claim-preview:token:v1"));
+      const body = Buffer.concat([
+        cipher.update(JSON.stringify({ ...scope, version: 1 }), "utf8"),
+        cipher.final(),
+      ]);
+      const legacy = `v1.${nonce.toString("base64url")}.${body.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
+      expect(verifyClaimPreviewToken(legacy, key, expected, issuedAt + 1)).toBeNull();
+      expect(verifyClaimPreviewToken("v2.", key, expected, issuedAt + 1)).toBeNull();
+      expect(verifyClaimPreviewToken("v2.!!not-base64!!", key, expected, issuedAt + 1)).toBeNull();
+      expect(verifyClaimPreviewToken("", key, expected, issuedAt + 1)).toBeNull();
+    });
   });
 
   it("holds mismatched, uncomputable, or missing Claim.MD review identities", () => {
