@@ -20,9 +20,22 @@ describe("the composition root binds the go-live void on the M23 tenant-lane wri
   });
 
   it("builds the M23 write service behind the tenant MAC credential routes with it", () => {
-    expect(index).toMatch(
-      /writeService: buildDrizzleM23WriteService\(dbHandle\.db, \{\s*outbox: m23OutboxPublisher,\s*(\/\/[^\n]*\n\s*)*onOnboardingDataChanging: guardGoLiveOnBillingWrite,/,
+    // The production binding wraps buildDrizzleM23WriteService (it adds the bills-outside port); match the option by name
+    // inside the call's own argument object, so an option added or reordered next to it does not matter but removing it does.
+    const start = index.search(
+      /writeService: buildM23ApplicationNoticeWriteService\(dbHandle\.db, \{/,
     );
+    expect(start).toBeGreaterThan(-1);
+    const open = index.indexOf("{", index.indexOf("(dbHandle.db,", start));
+    let depth = 0;
+    let end = open;
+    for (; end < index.length; end += 1) {
+      if (index[end] === "{") depth += 1;
+      else if (index[end] === "}" && --depth === 0) break;
+    }
+    const args = index.slice(open, end + 1);
+    expect(args).toMatch(/^\s*outbox: m23OutboxPublisher,/m);
+    expect(args).toMatch(/^\s*onOnboardingDataChanging: guardGoLiveOnBillingWrite,/m);
   });
 
   it("settles the MAC credential onboarding step after the tenant write commits", () => {
