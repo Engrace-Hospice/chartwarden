@@ -1,5 +1,6 @@
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 // apps/backend/src/modules/22-documents/workers/ai-block-validator-worker.ts — the nightly half of the §4.8
 // `ai-block-validator` (GAP-141; D7). The BOOT half is `validateDocumentsAIBlock` in the db-present `onReady`
 // hook; this re-runs the SAME check at 02:00 so a prompt template activated AFTER boot (a registry write that
@@ -45,7 +46,8 @@ export function registerAiBlockValidatorWorker(deps: AiBlockValidatorWorkerDeps)
 
 export async function scheduleAiBlockValidator(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M22_AI_BLOCK_VALIDATOR_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "nightly",
     {},
     {

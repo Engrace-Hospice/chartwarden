@@ -28,6 +28,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 
 export const M22_RETENTION_ROTATION_QUEUE = "documents.retention_rotation";
 /** Daily 03:00 UTC (the spec says org-TZ; the platform cron runs one UTC tick and sweeps every org). */
@@ -226,7 +227,8 @@ export function registerRetentionRotationWorker(deps: RetentionRotationWorkerDep
 
 export async function scheduleRetentionRotation(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M22_RETENTION_ROTATION_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "daily",
     {},
     {

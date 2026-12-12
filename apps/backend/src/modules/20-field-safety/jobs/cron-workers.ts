@@ -51,6 +51,7 @@ import type {
 } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { buildSosEscalatedAlert, buildSosTerminusAlert } from "../alerts";
 import {
   type SafetySosAlertFacts,
@@ -706,7 +707,8 @@ export async function scheduleM20Jobs(connection: ConnectionOptions): Promise<Qu
   for (const spec of specs) {
     const queue = new Queue(spec.queue, { connection });
     queues.push(queue);
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       spec.name,
       {},
       {
