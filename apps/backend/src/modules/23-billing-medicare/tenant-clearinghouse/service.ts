@@ -373,13 +373,11 @@ export function createTenantClearinghouseService(
     // a pure check before anything is sealed or written (the reservation in `reserveFor` checks it again)
     if (credential.some((f) => deps.platformCredentialFingerprints?.has(f.fingerprint)))
       throw accountInUse();
-    const sealed = input.secret
+    const vendor = input.vendor;
+    const secret = input.secret;
+    const sealed = secret
       ? await sealOrDegrade(() =>
-          requireCipher().encrypt(actor.organizationId, input.secret as string, {
-            vendor: input.vendor,
-            mode,
-            rowId,
-          }),
+          requireCipher().encrypt(actor.organizationId, secret, { vendor, mode, rowId }),
         )
       : null;
     const current = credential[0];
