@@ -636,3 +636,100 @@ The private reconciliation journal and append-only request log remain under
 `~/.local/share/chartwarden/private/stedi-20261209-confirmation/`; raw response data and supplemental
 reparse evidence are mode `0600`. Do not commit those private files. Further external retrieval
 requires a new explicit authorization and a verified temporary-storage host contract.
+
+## BIL-CH2-T2-PREP local application readiness (2026-12-12)
+
+This preparation was performed on local branch `feat/billing-stedi-test-qualification` at source
+revision `12e30a4ee53f6b3c8db56115e85d775a441ef8c1`. No fetch or branch synchronization was
+performed. The operator reported that remote PR #1301 had advanced to
+`d0c50e89807c363bb827907379e38120364fb806` and that #1302/#1303 had merged to main; those remote
+states were not independently verified in this task. No remote migrations were pulled, merged,
+renumbered or applied. The local `bilch2r1` ledger remains at 845 applied migrations, latest
+`1608_m23_stedi_test_report_evidence.sql`. Reconcile the reported remote migration renumbering and
+ledger compatibility in the separately planned controlled branch audit.
+
+The existing PostgreSQL and Valkey containers were reused. PostgreSQL identifies the database as
+`bilch2r1` on loopback port 55441; Valkey remains on loopback port 55442, queue namespace DB 2.
+The application role was verified as `chartwarden_app` with `BYPASSRLS` disabled. No API or worker
+process was running, and none was started. The known submission queue had no waiting, active or
+delayed jobs; no worker was available to dispatch queued work. The target submission also had no
+submission-requested outbox event. No Stedi credential was loaded into any process and no external
+request was made. Keep the worker stopped until a credential-free, source-matched runtime and queue
+disposition have been explicitly verified.
+
+The existing application claim remains `e79ba1eb-8a40-42f7-810f-d9ecbdebed21`, version 1,
+state `VALIDATING`, service date 2026-12-10, type of bill 813, total charge 21,321 cents and expected
+payment 20,895 cents. Its existing submission `35d7370d-0c92-4413-a9d6-55fe844402d6` remains
+`queued` / `pending`, with no dispatch start, response or acknowledgment. Its stored clearinghouse
+vendor is `stedi`; the old authorization `31726928-4e90-4ce9-8080-e03fd30d9a6e` is expired, bound to
+the local `STEDI` format fixture and credential reference `fixture:chartwarden-billing-test`, and
+must not be reactivated or reused. It is not the qualified 06014 / GXSZD route.
+
+The original protected artifact row `71f52891-0286-481d-9f52-6e2413933b24` remains encrypted under
+key version `v1`, length 956 bytes, SHA-256
+`f3fe3a95820e89f5104fd80c97c783a94f0421ef692284c60e4011c6120914b0`. It was not decrypted,
+changed or replaced. No new claim, submission, authorization or artifact was created. The claim's
+`latest_submission_id` is null despite the existing submission row, and
+`latest_validation_run_id` points to `80cf58b9-ed5f-4dec-be54-278996a7084c`, for which no validation
+row exists. Do not repair either pointer with direct SQL; resolve through an owning application
+workflow or investigate the persistence inconsistency separately.
+
+The persisted validation run `16e3d5fc-1f17-4878-b3fc-5b088eeeeba3` records 26 rules: 23 passed,
+2 failed, and 1 warning. Blocking failures are `noe_timeliness_5d` and
+`physician_credentials_active`; `election_addendum_signed` is a warning and is nonblocking for the
+2026-12-10 service date under the current enforcement-discretion window. Admission and election
+remain active, and the signed election and CTI evidence remain present. There is no NOE record with
+acknowledged acceptance. Do not fabricate MAC/CMS filing or acceptance evidence. The synthetic
+physician records do not have verified M40/NPPES provenance and confirmed Oregon license evidence;
+do not invent a real license or mark external verification complete. No reviewed synthetic fixture
+was identified that can legitimately satisfy those regulatory checks.
+
+Financial inputs remain the previously configured synthetic FY2027 non-HQRP rate, labor share,
+Oregon wage-index fixture and sequestration assumption. The claim's $213.21 charge and $208.95
+expected payment match the recorded fixture calculation. These values are test assumptions, not
+provider enrollment, authoritative reimbursement or payment evidence. Existing clinical, payer and
+pricing facts were not changed.
+
+The two synthetic Stedi identities remain subject to password rotation. Complete password resets
+for `operator@stedi-test.example.test` and `clinician@stedi-test.example.test` through Staff
+Management using an authorized organization administrator, fresh step-up and the ordinary
+Better Auth reset workflow (`POST /api/v1/orgs/:orgId/users/:userId/password-reset`). Do not reuse
+their affected credentials or write password hashes directly. The API was unavailable, so no reset
+or authenticated browser workflow was performed.
+
+Existing intercepted worker evidence remains historical qualification evidence only. The prior
+disposable cases cover controlled success, rejection, ambiguous transport and report reconciliation;
+they are not genuine vendor outcomes. The genuine standalone T1 structured report remains separately
+correlated to `CW261212001` and establishes Stedi Test validation only. The raw acknowledgment and
+exact original 837 byte retrieval remain open under BIL-STEDI-RAW-EVIDENCE. No worker tests were
+replayed against their already-used persistent fixtures because preparation can create submission
+authorizations, queue jobs and durable evidence. The live worker remains stopped, and no genuine
+Stedi credential or endpoint was used.
+
+Focused offline verification completed without loading either Stedi credential: 5 files / 136 tests
+passed across M23 synthetic transport, claim rendering/submission and Stedi transport/report suites;
+the targeted billing-rule run passed 20 tests with 139 filtered and 1 skipped; 4 additional focused
+files passed 48 tests. These checks exercise local contracts and controlled fixtures, not the
+blocked application claim. No migration, claim mutation, artifact reservation, external request or
+production configuration change occurred.
+
+### T2-PREP disposition
+
+`BIL_CH2_T2_PREP_PARTIAL`. The application-generated claim is not valid or ready for a fresh
+reservation: it still fails NOE timeliness and physician credentials, has an expired authorization
+for the wrong local payer fixture, and has inconsistent latest-validation/submission pointers. No
+new claim-specific artifact was reserved and no exact dispatch approval was prepared. The task's
+intercepted worker evidence exists, but this claim has not passed normal validation or the required
+application workflow.
+
+Next actions are: rotate both synthetic account passwords through the normal MFA/step-up ceremony;
+obtain or supply legitimate NOE acceptance evidence through a separately authorized qualification
+path; complete NPPES and Oregon-license verification through the owning M40 process; resolve the two
+claim pointer inconsistencies through supported application behavior; then assemble/revalidate and
+reserve a new version-bound artifact using the qualified 06014 / GXSZD Test route. Run only
+intercepted worker qualification on disposable claims, with no Test credential in the API/worker.
+After these prerequisites pass, prepare a fresh exact-digest single-attempt approval record, still
+`NOT GRANTED`. Do not dispatch from this checkpoint. Preserve the existing claim, expired
+authorization, encrypted artifact, queue evidence, migration ledger and all prior standalone
+artifacts/attempt markers. Perform the remote branch/migration reconciliation separately; the local
+qualification branch remains unpublished.
