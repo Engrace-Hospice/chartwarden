@@ -864,8 +864,12 @@ async function main(): Promise<void> {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error: unknown) => {
     const name = error instanceof Error ? error.name : "Error";
+    const preflightDetail =
+      process.argv.includes("--preflight-only") && error instanceof Error
+        ? `: ${error.message}`
+        : "; consult its private journal";
     process.stderr.write(
-      `Stedi read-only reconciliation stopped safely (${name}); consult its private journal.\n`,
+      `Stedi read-only reconciliation stopped safely (${name})${preflightDetail}.\n`,
     );
     process.exitCode = 1;
   });
