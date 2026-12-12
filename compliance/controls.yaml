@@ -388,11 +388,24 @@ controls:
       # Two stored formats, told apart by prefix: v1.<iv>.<tag>.<ciphertext> and v2.<envelope>, the shared seal primitive with the key
       # id, the event id and the vendor as its context. WEBHOOK_PAYLOAD_SEAL_SCHEME=legacy|bound (default legacy) selects the write
       # format for the Claim.MD receipts and the Stripe event payloads; reads understand both. Enabled by nothing in the repo. Stored v1
-      # rows are not rewritten: Claim.MD v1 rows age out with the 90-day clear, and Stripe v1 rows have no retention rule, so they
-      # and the v1 reader stay until one exists. A build older than this release cannot read a v2 value.
+      # rows are not rewritten: Claim.MD v1 rows age out with the 90-day clear. Stripe event payloads (stripe_webhook_event, also
+      # platform-only) have an optional rule: STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS, unset by default (nothing in the repo sets it),
+      # clears the payload of an event that finished processing that many days ago, one stripe_webhook_event.update audit row per
+      # event with the payload scrubbed. A cleared payload is restorable only from a backup. An event that never finishes (5 failed
+      # attempts) keeps its payload, and backups keep what was cleared. WEBHOOK_PAYLOAD_ACCEPT_V1=false (default true) makes the
+      # shared cipher refuse a v1 value for both vendors and needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound; a refusal logs only the vendor
+      # and a count. Until an operator turns these on, the v1 reader and Stripe v1 rows stay. A build older than this release cannot
+      # read a v2 value.
       - file: packages/shared/__tests__/webhook-payload-cipher.test.ts
       - file: apps/backend/__tests__/webhook-payload-binding.test.ts
       - script: test:m35:billing-runtime:live
+      - script: test:m35:webhook-payload-retention:live
+      - ci: "M35 webhook payload retention"
+      - file: apps/backend/src/modules/35-subscription/billing-runtime/webhook-payload-retention.ts
+      - file: apps/backend/src/bootstrap/webhook-retention-env.ts
+      - file: apps/backend/__tests__/m35-webhook-payload-retention.test.ts
+      - file: apps/backend/__tests__/m35-webhook-payload-retention.live.test.ts
+      - file: apps/backend/__tests__/env-validation.test.ts
       - file: docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md
       - file: docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md
 
