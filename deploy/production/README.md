@@ -313,8 +313,11 @@ pub/sub client). The value goes into a URL unencoded, which is why `preflight.sh
   `arch:compose-policy` enforces this.
 - **Order**: `deploy.sh` brings Valkey up (`up -d --no-deps --wait valkey`) just before it swaps api/worker, so the first
   deploy recreates it with the password (a few seconds of queue downtime; the AOF volume keeps the data, BullMQ reconnects)
-  and later deploys leave it alone. The old release's containers cannot reach it between those two commands. A running
-  `hl7-listener` (profile) is not touched by `deploy.sh`, which warns when one is running: recreate it by hand after the deploy.
+  and later deploys leave it alone. The old release's containers cannot reach it between those two commands. The
+  `hl7-listener` profile is off by default and `deploy.sh` never starts it. A listener that is already running is not touched
+  either (`deploy.sh` warns): recreate it by hand after the deploy, and only then. Check first with
+  `docker ps -q --filter label=com.docker.compose.service=hl7-listener`; when that prints nothing, no listener runs and
+  `up` must not be run, because it would start a new service rather than recreate one.
 - **Rollback**: `restore_previous_release` and a manual rollback with the current `compose.yml` (above) keep the password and
   work. Do not roll back to an OLD `compose.yml`: its api/worker carry no password, so against a password-protected Valkey
   `/ready` fails (NOAUTH) until Valkey is recreated from that old file, which drops the password.
@@ -1127,7 +1130,8 @@ values**; tune them from `docker stats` and OOM events (`docker inspect -f '{{.S
 | seaweedfs | 1g | 256m | 2 |
 | fluent-bit | 128m | none | 0.25 |
 | web | 128m | 32m | 0.5 |
-| one-shots (migrate, provision, object-store-provision, tenant-buckets, seed-runner, hl7-listener) | 128m-1g | none | 0.5-2 |
+| hl7-listener (profile, off by default) | 1g | none | 1 |
+| one-shots (migrate, provision, object-store-provision, tenant-buckets, seed-runner) | 128m-1g | none | 0.5-2 |
 
 Long-running limits sum to about 15 GiB (memory limits are ceilings, not a simultaneous allocation) and
 reservations to about 5 GiB, which leaves headroom for the OS, host Nginx and Docker on 16 GiB. CPU limits are

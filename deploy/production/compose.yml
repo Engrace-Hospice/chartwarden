@@ -735,7 +735,8 @@ services:
   # (`docker compose --profile hl7-listener up -d hl7-listener`) and `M29_MLLP_LISTENER_ENABLED=true`. It runs no workers and
   # serves only /health + /ready on LISTENER_HEALTH_PORT. Feed ports come from `external_feed.port` (the reserved 11000-11999
   # range, D3); publish only the ports your partners use, on a PRIVATE address (never the public ingress) — widen the mapping
-  # below in a compose override. deploy.sh does not roll this service: recreate it explicitly after a release.
+  # below in a compose override. deploy.sh does not roll this service: recreate it explicitly after a release, and only when one
+  # is already running (`up` with no listener running starts a new service; the profile stays off until someone turns it on).
   hl7-listener:
     profiles: ["hl7-listener"]
     image: ${CHARTWARDEN_IMAGE:?set immutable GHCR image in .env.production}
@@ -749,6 +750,10 @@ services:
       <<: *app-env
       NODE_ENV: production
       PROCESS_ROLE: listener
+      # The boot contract (assertProductionEnv) demands the scanner endpoint of every process that boots the backend, this one included.
+      # The listener is not on the `scan` network, so `clamav` does not resolve from here: any scan it attempts fails closed.
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
       LISTENER_HEALTH_PORT: "3002"
       M29_MLLP_LISTENER_ENABLED: ${M29_MLLP_LISTENER_ENABLED:-false}
       # GAP-043 — when on, the worker-role watcher pages listener_down; this process then only leaves its heartbeat.
