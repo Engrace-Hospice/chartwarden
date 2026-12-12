@@ -17,7 +17,9 @@
  *     choice: a redirected POST/PUT keeps its method and body; a temporary redirect would need a deliberate exception here);
  *  4. both HSTS emitters, the SPA's nginx snippet and the API's security plugin, carry max-age of at least one year and
  *     includeSubDomains (`preload` stays a deliberate, separate decision: see web-security-headers.conf);
- *  5. bootstrap-vps.sh installs the snippet.
+ *  5. bootstrap-vps.sh installs the snippet;
+ *  6. the OpenSSL version and SHA-256 pinned in the host-nginx build runbook's embedded build script equal the ones the
+ *     runbook's prose, README "TLS policy" and the hardening/integrations docs name (a bumped pin cannot leave prose stale).
  * What this CANNOT prove: what the live edge (certbot's host nginx, or Pangolin/Traefik) is running. That is the operator
  * step in deploy/production/README.md ("TLS policy"), checked with a scan of the real host, and it stays in the register row.
  * `bun run test:tls-edge:live` handshakes against a real nginx loaded with these exact files.
@@ -35,6 +37,13 @@ const HARDENING_DOC_PATH = "docs/architecture/CHARTWARDEN_SECURITY_HARDENING_v0_
 const WEB_HEADERS_PATH = "deploy/production/web-security-headers.conf";
 const BACKEND_SECURITY_PATH = "apps/backend/src/bootstrap/plugins/security.ts";
 const BOOTSTRAP_PATH = "deploy/production/bootstrap-vps.sh";
+/** The host-nginx build route: the runbook embeds the build script that pins OpenSSL; the other docs may name the same version. */
+const BUILD_RUNBOOK_PATH = "docs/runbooks/host-nginx-openssl-35.md";
+/** The hardening doc is the third doc checked; it is already `hardeningDoc`. */
+const BUILD_ROUTE_DOC_PATHS = [
+  "deploy/production/README.md",
+  "docs/architecture/CHARTWARDEN_INTEGRATIONS_v0_1.md",
+];
 
 export const TLS_SNIPPET_INCLUDE = "/etc/nginx/snippets/chartwarden-tls.conf";
 /** One year: the lower of the two documented values (§4.3 31536000, §9.6.2 63072000). */
@@ -59,6 +68,10 @@ export interface TlsPolicyInput {
   readonly webSecurityHeaders: string;
   readonly backendSecurityPlugin: string;
   readonly bootstrapScript: string;
+  /** The host-nginx build runbook, whose embedded build script pins OSSL_VER and OSSL_SHA256. */
+  readonly buildRunbook: string;
+  /** The other docs that may name the pinned OpenSSL version (repo-relative path -> text). */
+  readonly buildRouteDocs: Readonly<Record<string, string>>;
 }
 
 const stripComments = (conf: string): string => conf.replace(/(^|\s)#.*$/gm, "$1");
@@ -231,8 +244,53 @@ export function hstsProblems(label: string, text: string): string[] {
   return problems;
 }
 
+/**
+ * The OpenSSL the host-nginx build route pins (`OSSL_VER` / `OSSL_SHA256` in the runbook's embedded build script) must be the
+ * one every prose mention names: an `OpenSSL <series>.N` in the runbook or the other docs (Ubuntu's own packaged OpenSSL,
+ * "ships OpenSSL ...", is not the pin), the full checksum and its abbreviated `xxxxxxxx...xxxxxxx` form in the runbook.
+ */
+export function opensslPinProblems(
+  runbook: string,
+  otherDocs: Readonly<Record<string, string>>,
+): string[] {
+  const version = runbook.match(/^OSSL_VER=(\d+\.\d+\.\d+)$/m)?.[1];
+  const sha = runbook.match(/^OSSL_SHA256=([0-9a-f]{64})$/m)?.[1];
+  if (version === undefined || sha === undefined)
+    return [
+      `${BUILD_RUNBOOK_PATH}: the embedded build script must pin OSSL_VER=<x.y.z> and a 64-digit hex OSSL_SHA256`,
+    ];
+  const pinned = `the build script in ${BUILD_RUNBOOK_PATH} pins`;
+  const series = version.replace(/\.\d+$/, "").replaceAll(".", "\\.");
+  // "OpenSSL 3.5.N", "openssl-3.5.N", "openssl_built=3.5.N" (not Ubuntu's own: "ships OpenSSL 3.5.5", "packaged OpenSSL 3.5.5"; wrapped lines too)
+  const mention = new RegExp(
+    `(?<!ships\\s)(?<!packaged\\s)openssl[\\s_=-]*(?:built|latest)?=?\\s*(${series}\\.\\d+)\\b`,
+    "gi",
+  );
+  const problems: string[] = [];
+  for (const [path, text] of Object.entries({ [BUILD_RUNBOOK_PATH]: runbook, ...otherDocs }))
+    for (const [, named] of text.matchAll(mention))
+      if (named !== version)
+        problems.push(`${path}: names OpenSSL ${named}, but ${pinned} OSSL_VER=${version}`);
+  for (const [named] of runbook.matchAll(/\b[0-9a-f]{64}\b/g))
+    if (named !== sha)
+      problems.push(
+        `${BUILD_RUNBOOK_PATH}: names sha256 ${named}, but ${pinned} OSSL_SHA256=${sha}`,
+      );
+  // The runbook abbreviates the pin as 8 digits, "...", 7 digits (the nginx source tarball's checksum in it is abbreviated 8 and 6, so it is not the pin).
+  for (const [short, head, tail] of runbook.matchAll(/\b([0-9a-f]{8})\.\.\.([0-9a-f]{7})\b/g))
+    if (!sha.startsWith(head ?? "") || !sha.endsWith(tail ?? ""))
+      problems.push(
+        `${BUILD_RUNBOOK_PATH}: abbreviated checksum ${short} does not match OSSL_SHA256=${sha} (${pinned} it)`,
+      );
+  return problems;
+}
+
 export function tlsPolicyProblems(input: TlsPolicyInput): string[] {
   const problems = [
+    ...opensslPinProblems(input.buildRunbook, {
+      [HARDENING_DOC_PATH]: input.hardeningDoc,
+      ...input.buildRouteDocs,
+    }),
     ...snippetProblems(input.tlsSnippet, input.hardeningDoc),
     ...Object.entries(input.nginxConfigs).flatMap(([path, text]) =>
       nginxConfigProblems(path, text),
@@ -263,6 +321,8 @@ export function loadTlsPolicyInput(): TlsPolicyInput {
     webSecurityHeaders: read(WEB_HEADERS_PATH),
     backendSecurityPlugin: read(BACKEND_SECURITY_PATH),
     bootstrapScript: read(BOOTSTRAP_PATH),
+    buildRunbook: read(BUILD_RUNBOOK_PATH),
+    buildRouteDocs: Object.fromEntries(BUILD_ROUTE_DOC_PATHS.map((p) => [p, read(p)])),
   };
 }
 
@@ -274,6 +334,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   console.log(
-    "arch:tls-policy OK: the TLS snippet matches the documented policy, every committed TLS server includes it, redirects go to https with 308, and both HSTS emitters carry at least one year with includeSubDomains.",
+    "arch:tls-policy OK: the TLS snippet matches the documented policy, every committed TLS server includes it, redirects go to https with 308, both HSTS emitters carry at least one year with includeSubDomains, and the pinned OpenSSL version and checksum agree across the build route docs.",
   );
 }

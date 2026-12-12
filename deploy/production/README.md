@@ -102,6 +102,13 @@ below 3.5, upgrade nginx first and leave the old snippet in place. Rollback is r
 supports only `secp384r1` or `secp521r1` can no longer connect, so check the clients that matter (monitoring, partner callers) before
 the rollout.
 
+**Prerequisite: nginx must run with OpenSSL 3.5 or newer.** The Ubuntu 24.04 package is built with OpenSSL 3.0 and fails the check above.
+Two ways to meet it: a distribution release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS does), or an nginx built from the distribution's own
+source package against a privately built OpenSSL 3.5.x that is linked statically and installed under its own prefix, leaving the system
+OpenSSL, `apt` and ssh untouched: [`docs/runbooks/host-nginx-openssl-35.md`](../../docs/runbooks/host-nginx-openssl-35.md) (prechecks, build,
+test, swap by nginx's binary upgrade, a rollback of the swap, patching duties). With the second way the operator, not `apt`, patches that OpenSSL
+and that nginx. The runbook's rollback undoes the binary swap; the rollback above undoes only the policy line.
+
 Operator steps, once per host:
 
 1. Install the snippet only (do **not** re-run `bootstrap-vps.sh` on a live host, and never copy a repo vhost over the live
@@ -109,7 +116,7 @@ Operator steps, once per host:
 2. In every live `server` that has `listen 443 ssl`, replace the line `include /etc/letsencrypt/options-ssl-nginx.conf;` with
    `include /etc/nginx/snippets/chartwarden-tls.conf;` (nginx rejects a second `ssl_protocols` in one block, so it is a
    replacement, not an addition). `ssl_dhparam` is no longer needed: no suite uses finite-field DH.
-   `sudo nginx -t && sudo systemctl reload nginx`. Afterwards `grep -rn options-ssl-nginx.conf /etc/nginx/` must print nothing: a
+   `sudo nginx -t && sudo systemctl reload nginx`. Afterwards `grep -rn 'include .*options-ssl-nginx' /etc/nginx/` must print nothing (the snippet's own header comment names that file, so a bare grep for the file name always hits it): a
    later `certbot --nginx` run on a new vhost can write that include again, and a vhost made by hand follows certbot's policy until
    it is changed.
 3. Scan the hostnames you operate, from your own workstation, and keep the output with the change record: for example
