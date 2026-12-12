@@ -1218,6 +1218,55 @@ describe("M36-T07 messaging route inventory", () => {
         (await register({ channel: "push", target: "https://push.example.test/x" })).statusCode,
       ).toBe(201);
     });
+
+    describe("a web push endpoint must be an https address on a public host", () => {
+      const subscription = (endpoint: string): string =>
+        JSON.stringify({ endpoint, keys: { p256dh: "AAAA", auth: "BBBB" } });
+
+      it.each([
+        "https://127.0.0.1/x",
+        "https://localhost/x",
+        "https://10.1.2.3/x",
+        "https://192.168.0.9/x",
+        "https://169.254.169.254/x",
+        "https://[::1]/x",
+        "https://metadata.google.internal/x",
+        "http://push.example.test/x",
+        "https://user:pw@push.example.test/x",
+        "ftp://push.example.test/x",
+        "not-a-url",
+      ])("refuses %s, as a bare url and as a subscription", async (endpoint) => {
+        for (const target of [endpoint, subscription(endpoint)]) {
+          const res = await register({ channel: "push", target });
+          expect(res.statusCode, target).toBe(422);
+          expect(res.json().error.code).toBe("VALIDATION_FAILED");
+        }
+      });
+
+      it("refuses a subscription without an endpoint", async () => {
+        const res = await register({ channel: "push", target: JSON.stringify({ keys: {} }) });
+        expect(res.statusCode).toBe(422);
+      });
+
+      it("accepts a public https endpoint in either shape", async () => {
+        for (const target of [
+          "https://push.example.test/x",
+          subscription("https://updates.push.example.test/wpush/v2/abc"),
+        ]) {
+          expect((await register({ channel: "push", target })).statusCode, target).toBe(201);
+        }
+      });
+
+      it("does not apply to a native token", async () => {
+        const res = await register({
+          channel: "push",
+          provider: "apns",
+          target: "ab".repeat(32),
+        });
+        // Still refused for lacking a session link, but never for its shape: the host rule is web-only.
+        expect(res.json().error.message).not.toMatch(/public host/);
+      });
+    });
   });
 
   describe("ADR-0107 portal sessions register only a phone's native push token", () => {

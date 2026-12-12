@@ -32,6 +32,7 @@
 //     destroyed on download or expiry, whichever first).
 import { createHash } from "node:crypto";
 import type { NdjsonSink, TenantExportShard, TenantExportShardResult } from "../seams";
+import { type ExportBlockedReport, requireChartDataShard } from "./export-shard-coverage";
 
 // ── bundle layout constants (D19 §3.7) ──────────────────────────────────────────────────────────────
 
@@ -201,6 +202,10 @@ export interface TenantExportWorkerPorts {
     bundlePresignedUrlExpiresAt: Date;
   }): Promise<void>;
 
+  /** Record that the run was refused for want of a chart-data shard: a ledger row on the job's own event
+   *  table plus an operator alert. The job row stays `requested` (it is not flipped or failed). */
+  recordExportBlocked(report: ExportBlockedReport): Promise<void>;
+
   /** Hold an oversized bundle (§3.7 SEC-052) — the bundle is assembled + uploaded but NO download URL is
    *  issued until a second platform-ops actor `approve-oversized` co-signs. The worker records the hold
    *  (ledger row + M36 alert to platform-ops); it does NOT flip to `fulfilled`. */
@@ -245,6 +250,14 @@ export async function runTenantExportJob(
 ): Promise<TenantExportWorkerResult> {
   const { jobId, orgId } = body;
 
+  // Refuse before any state change when no registered shard covers chart data: the archive would be
+  // empty yet carry a manifest and a digest. The job stays `requested`; the refusal is recorded and
+  // the run throws.
+  const registeredShards = ports.listShards();
+  await requireChartDataShard(registeredShards, { orgId, jobId }, (report) =>
+    ports.recordExportBlocked(report),
+  );
+
   // §7.6 step 2 — flip the job to `generating` before the first shard runs.
   await ports.markGenerating(jobId);
 
@@ -253,7 +266,7 @@ export async function runTenantExportJob(
   // §7.6 step 2-3 — fan out across the registered shards in stable `moduleKey` order (deterministic
   // archive layout + manifest ordering). Each shard streams its NDJSON into the bundle's per-table
   // files via the routing sink and returns its tally + content hash for the manifest.
-  const shards = [...ports.listShards()].sort((a, b) =>
+  const shards = [...registeredShards].sort((a, b) =>
     a.moduleKey < b.moduleKey ? -1 : a.moduleKey > b.moduleKey ? 1 : 0,
   );
 
@@ -427,6 +440,7 @@ export interface InMemoryTenantExportCapture {
     bundlePresignedUrlExpiresAt: Date;
   }[];
   oversizedHolds: { jobId: string; recordCount: number; bundleSizeBytes: number }[];
+  blocked: { jobId: string; reasonCode: string; registeredModuleKeys: readonly string[] }[];
   readonly bundle: InMemoryBundleCapture;
 }
 
@@ -451,6 +465,7 @@ export function createInMemoryTenantExportPorts(input: {
     coverLetterRequests: [],
     fulfilled: [],
     oversizedHolds: [],
+    blocked: [],
     bundle: bundleCapture,
   };
   let documentSeq = 0;
@@ -476,6 +491,13 @@ export function createInMemoryTenantExportPorts(input: {
         bundleSha256: args.bundleSha256,
         bundleSizeBytes: args.bundleSizeBytes,
         bundlePresignedUrlExpiresAt: args.bundlePresignedUrlExpiresAt,
+      });
+    },
+    async recordExportBlocked(report): Promise<void> {
+      capture.blocked.push({
+        jobId: report.jobId,
+        reasonCode: report.reasonCode,
+        registeredModuleKeys: report.registeredModuleKeys,
       });
     },
     async holdForOversizedApproval(args): Promise<void> {

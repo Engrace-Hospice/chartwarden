@@ -45,9 +45,6 @@ const bindingOf = (vendor: string | null, reached: ClearinghouseContext[]): AckB
       reached.push(ctx);
       return { ok: true as const, data: { items: [], nextCursor: "c1", hasMore: false } };
     },
-    fetchClaimStatus: async () => {
-      throw new Error("not used");
-    },
   },
 });
 

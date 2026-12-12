@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2154,
-    "coveredRoutes": 2154,
-    "directRoutesReferenced": 1949
+    "routes": 2156,
+    "coveredRoutes": 2156,
+    "directRoutesReferenced": 1959
   },
   "modules": [
     {
@@ -16,10 +16,12 @@
         "apps/backend/__tests__/audit-routes.test.ts",
         "apps/backend/__tests__/auth.live.test.ts",
         "apps/backend/__tests__/authz-idor.test.ts",
+        "apps/backend/__tests__/authz-membership-org-scope.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
         "apps/backend/__tests__/break-glass-policy.test.ts",
         "apps/backend/__tests__/device-attestation-routes.test.ts",
+        "apps/backend/__tests__/factor-mutation-guard.test.ts",
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/gap-115-m2-funeral-invite.test.ts",
         "apps/backend/__tests__/gap-115-m2-me-session.test.ts",
@@ -63,6 +65,7 @@
       "suiteFiles": [
         "apps/backend/__tests__/auth.live.test.ts",
         "apps/backend/__tests__/authz-idor.test.ts",
+        "apps/backend/__tests__/authz-membership-org-scope.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
         "apps/backend/__tests__/break-glass-policy.test.ts",
@@ -136,6 +139,7 @@
         "apps/backend/__tests__/m8-visit-note-drafting-lpn-aide.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-md-np-idg.live.test.ts",
         "apps/backend/__tests__/patient-routes.test.ts",
+        "apps/backend/__tests__/read-audit-list-search-text.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts",
         "apps/backend/__tests__/wounds.live.test.ts"
       ],
@@ -162,12 +166,16 @@
         "apps/backend/__tests__/m10-hope-signer-licence.live.test.ts",
         "apps/backend/__tests__/m10-s04-hope-override.live.test.ts",
         "apps/backend/__tests__/m2-link-redemption.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m31-signature-requests.live.test.ts",
         "apps/backend/__tests__/m36-promotion-targets.live.test.ts",
         "apps/backend/__tests__/m6-nomnc-expedited.live.test.ts",
         "apps/backend/__tests__/m6-physician-authority.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-recert.live.test.ts",
+        "apps/backend/__tests__/read-audit-list-search-text.test.ts",
         "apps/backend/__tests__/readmission-routes.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
       ],
@@ -275,6 +283,9 @@
         "apps/backend/__tests__/m10-hope-sfv-sign-binding.live.test.ts",
         "apps/backend/__tests__/m10-hope-signer-licence.live.test.ts",
         "apps/backend/__tests__/m10-s04-hope-override.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
       ],
@@ -286,6 +297,9 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/m11-critical-lab-resolution.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m36-medication-question-no-order-route.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/orders-caseload-scope.test.ts",
@@ -311,6 +325,9 @@
         "apps/backend/__tests__/m12-tenant-dosespot-get-actor.test.ts",
         "apps/backend/__tests__/m12-tenant-dosespot-routes.test.ts",
         "apps/backend/__tests__/m12-vendor-boundary.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m36-medication-question-no-order-route.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts"
       ],
@@ -323,6 +340,9 @@
       "suiteFiles": [
         "apps/backend/__tests__/emar-caregiver-barcode.test.ts",
         "apps/backend/__tests__/emar-routes.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
       ],
@@ -341,6 +361,9 @@
         "apps/backend/__tests__/idg-schedule-meeting.test.ts",
         "apps/backend/__tests__/m12-f230-vendor-boundary-unit.test.ts",
         "apps/backend/__tests__/m14-chart-promotion.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m36-promotion-targets.live.test.ts",
         "apps/backend/__tests__/m36-promotions.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
@@ -360,6 +383,9 @@
         "apps/backend/__tests__/gap-013-care-plan-consent-wiring.live.test.ts",
         "apps/backend/__tests__/m15-aide-supervision-roster-route.test.ts",
         "apps/backend/__tests__/m15-aide-supervision-roster.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-md-np-idg.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-msw-chaplain.live.test.ts"
@@ -377,6 +403,9 @@
         "apps/backend/__tests__/m16-program-activities.live.test.ts",
         "apps/backend/__tests__/m16-routes.live.test.ts",
         "apps/backend/__tests__/m22-internal-documents.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts"
       ],
       "directRoutesReferenced": 71
@@ -405,6 +434,7 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/evv-inject.test.ts",
+        "apps/backend/__tests__/evv-read-scope-inject.test.ts",
         "apps/backend/__tests__/m18-evv-read-service.live.test.ts",
         "apps/backend/__tests__/m18-evv-write.live.test.ts"
       ],
@@ -426,6 +456,9 @@
       "suiteFiles": [
         "apps/backend/__tests__/field-safety-inject.test.ts",
         "apps/backend/__tests__/m20-routes.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts"
       ],
       "directRoutesReferenced": 32
@@ -436,6 +469,9 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/cop27-hospice-coverage.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/supplies-inject.test.ts"
       ],
@@ -462,6 +498,9 @@
         "apps/backend/__tests__/m22-internal-documents.live.test.ts",
         "apps/backend/__tests__/m22-internal-documents.test.ts",
         "apps/backend/__tests__/m22-part2-admin-factor.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m25-audit-response.live.test.ts",
         "apps/backend/__tests__/m25-beneficiary-representative.live.test.ts",
         "apps/backend/__tests__/m25-later-tiers.live.test.ts",
@@ -471,7 +510,8 @@
         "apps/backend/__tests__/m34-onboarding-data.live.test.ts",
         "apps/backend/__tests__/m34-onboarding-wizard.live.test.ts",
         "apps/backend/__tests__/m6-nomnc-expedited.live.test.ts",
-        "apps/backend/__tests__/m6-readmission.live.test.ts"
+        "apps/backend/__tests__/m6-readmission.live.test.ts",
+        "apps/backend/__tests__/read-audit-list-search-text.test.ts"
       ],
       "directRoutesReferenced": 56
     },
@@ -499,12 +539,15 @@
         "apps/backend/__tests__/m23-mac-credential-screening.test.ts",
         "apps/backend/__tests__/m23-mac-test-rate-limit.test.ts",
         "apps/backend/__tests__/m23-medicare-notice-worklist-routes.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
         "apps/backend/__tests__/m23-notice-external-filing-routes.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
         "apps/backend/__tests__/m23-npi-verification-routes.test.ts",
         "apps/backend/__tests__/m23-rate-table-routes.test.ts",
         "apps/backend/__tests__/m23-sequestration-policy-routes.test.ts",
         "apps/backend/__tests__/m23-tenant-clearinghouse-routes.test.ts",
         "apps/backend/__tests__/m23-tenant-clearinghouse.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m23-validation-override.live.test.ts",
         "apps/backend/__tests__/m23-visit-charge-routes.test.ts",
         "apps/backend/__tests__/m23-wage-index-routes.test.ts",
@@ -523,7 +566,7 @@
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/onboarding-org-gate-inject.test.ts"
       ],
-      "directRoutesReferenced": 88
+      "directRoutesReferenced": 96
     },
     {
       "module": "24-billing-medicaid",
@@ -544,6 +587,9 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/claimmd-ops-recovery-readiness.live.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m25-835-ingestion.live.test.ts",
         "apps/backend/__tests__/m25-adr-readiness.live.test.ts",
         "apps/backend/__tests__/m25-audit-request.live.test.ts",
@@ -580,6 +626,9 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/cost-report-inject.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m27-two-person-control-routes.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts"
       ],
@@ -648,6 +697,9 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/gap-097-m33-schedule-authz.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m34-platform-console.live.test.ts",
         "apps/backend/__tests__/m36-response-analytics.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
@@ -802,6 +854,9 @@
         "apps/backend/__tests__/ipu-gap106-trust-boundary.test.ts",
         "apps/backend/__tests__/ipu-inject.test.ts",
         "apps/backend/__tests__/ipu-step-up-assertion.test.ts",
+        "apps/backend/__tests__/m23-noe-draft.live.test.ts",
+        "apps/backend/__tests__/m23-notr-draft.live.test.ts",
+        "apps/backend/__tests__/m23-transfer-notice.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts"
       ],
       "directRoutesReferenced": 52
@@ -852,19 +907,20 @@
     },
     {
       "module": "41-billing-commercial",
-      "routes": 31,
+      "routes": 33,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/m23-tenant-clearinghouse.live.test.ts",
         "apps/backend/__tests__/m25-835-ingestion.live.test.ts",
         "apps/backend/__tests__/m41-ack-quarantine-routes.test.ts",
+        "apps/backend/__tests__/m41-claim-status-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-eligibility-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-queue-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-routes.live.test.ts",
         "apps/backend/__tests__/m41-commercial-submission-routes.test.ts",
         "apps/backend/__tests__/m41-enrollment-reports.live.test.ts"
       ],
-      "directRoutesReferenced": 21
+      "directRoutesReferenced": 23
     }
   ]
 }

@@ -1537,6 +1537,8 @@ account number and event id together. The keys do not change and are still not r
 | Variable | Holds |
 |---|---|
 | `WEBHOOK_PAYLOAD_SEAL_SCHEME` | `legacy` (the default: new payloads in `v1`) or `bound` (new payloads in `v2`). One variable for both vendors. A typo stops the boot. Reads understand both formats whatever it says |
+| `WEBHOOK_PAYLOAD_ACCEPT_V1` | `true` (the default: a stored `v1.` payload is opened, as before) or `false` (reading a stored `v1.` payload fails with the one opaque open error, and a `webhook.v1_payload_refused` log line gives the vendor and a running count, nothing from the row). One variable for both vendors. Only `true` or `false` is accepted; anything else stops the boot. `false` needs `WEBHOOK_PAYLOAD_SEAL_SCHEME=bound`, otherwise the boot stops (a build that writes `v1` must be able to read it). `v2.` payloads open whatever it says |
+| `STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS` | Unset (the default): every stored Stripe payload is kept. A whole number of days from 1 to 3650: the sealed payload of an event that finished processing (`processed_at` set) more than that many days ago is cleared to an empty string, once a minute, by the Stripe webhook handler job. The row, its timestamps and its write-audit rows stay (one `stripe_webhook_event.update` audit row per cleared event, with the payload columns scrubbed). An event that has not finished processing keeps its payload. Anything else stops the boot. Claim.MD receipts have their own fixed 90-day rule |
 
 1. *Before the deploy.* `WEBHOOK_PAYLOAD_SEAL_SCHEME` is on the compose environment allow-list (`x-app-env`); a variable that
    is not on that list never reaches the process.
@@ -1549,16 +1551,61 @@ account number and event id together. The keys do not change and are still not r
    `v2.` (`SELECT left(payload_cipher, 3), count(*) FROM claimmd_webhook_event WHERE payload_cipher IS NOT NULL GROUP BY 1`, and
    the same over `stripe_webhook_event.payload_ciphertext`; counts only, never a value) and that the processing jobs still publish.
 4. *Rows already stored* stay `v1` and keep opening; nothing is rewritten and there is no backfill. Claim.MD `v1` rows age out (a settled
-   receipt loses its cipher at 90 days). Stripe `v1` rows do not: the stored Stripe payload has no retention today, so they, and the
-   `v1` reader, stay until a retention rule or a switch that refuses `v1` is added.
+   receipt loses its cipher at 90 days). Stripe `v1` rows stay until `STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS` is set and their event is
+   that old, and the `v1` reader stays until `WEBHOOK_PAYLOAD_ACCEPT_V1=false`.
+   *Turning `v1` reads off.* The two jobs read only a row that has not finished processing, so what keeps `v1` needed is an
+   unprocessed row in `v1`. With `WEBHOOK_PAYLOAD_SEAL_SCHEME=bound` live on every API and worker host (so nothing new is written as `v1`),
+   run (counts only, never a value):
+   `SELECT 'stripe' AS vendor, count(*) FROM stripe_webhook_event WHERE processed_at IS NULL AND processing_attempt_count < 5 AND payload_ciphertext LIKE 'v1.%' UNION ALL SELECT 'claimmd', count(*) FROM claimmd_webhook_event WHERE processed_at IS NULL AND payload_cipher LIKE 'v1.%'`.
+   When both counts are `0` and stay `0`, set `WEBHOOK_PAYLOAD_ACCEPT_V1=false`, add it to `.env.production` and recreate the API and the
+   workers (a restart does not re-read the file). A processed `v1` row is never read again, so it stays in the table, unread, until retention
+   clears it. If `webhook.v1_payload_refused` appears in the worker log, a row did still need `v1`: set the value back (below). A Stripe event whose read was refused counts as a failed attempt, and the handler
+   stops picking an event up after 5; after setting the value back, reset those with
+   `UPDATE stripe_webhook_event SET processing_attempt_count = 0 WHERE processed_at IS NULL AND payload_ciphertext LIKE 'v1.%'`.
+   A Stripe event already at 5 attempts is never read again, so it does not count above.
+   *Turning on Stripe retention.* Set `STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS` to the number of days to keep a processed event's payload and
+   recreate the API and the workers; the first run after that clears every processed event already older than that, in one statement. Check
+   with `SELECT count(*) FROM stripe_webhook_event WHERE processed_at < now() - interval '<N> days' AND payload_ciphertext <> ''`, which
+   falls to `0`. The job runs only where the Stripe webhook handler is scheduled (`M35_WEBHOOK_PAYLOAD_KEY` set, and `DATABASE_PLATFORM_URL`
+   and `REDIS_URL` present).
 5. *Rollback.* The flag moves freely: back to `legacy` and redeploy, and new payloads are `v1` again. **The release does not roll back
    past the dual-read release once any `v2` row exists**: an older build cannot read it. Roll back the flag, not the release; if the
    release must go, first wait until the `v2` rows are settled (Claim.MD: no receipt with `processed_at IS NULL` and a cipher; Stripe: no
    `stripe_webhook_event` row with `processed_at IS NULL` and a `v2.` payload), or accept that those events are lost to that build.
+   To undo either new setting, put the value back and recreate the API and the workers: `WEBHOOK_PAYLOAD_ACCEPT_V1=true` (or remove the
+   line) reads `v1` again, at once, because nothing was changed in the table; removing `STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS` stops
+   further clearing, and a payload that was already cleared stays cleared (it is not restorable except from a backup).
 
 Scope of the context: it does not rotate the keys, it carries no row version (a restored backup brings back the rows it held), and
-the `v1` reader has no switch to refuse old values. Claim.MD also keeps a digest of the stored payload (`payload_sha256`) that is
+`WEBHOOK_PAYLOAD_ACCEPT_V1=false` refuses the `v1` format as a whole, with no per-row exception. Claim.MD also keeps a digest of the stored payload (`payload_sha256`) that is
 checked on read; Stripe rows keep none.
+
+**Stored DoseSpot webhook bodies — row-bound format behind `DOSESPOT_WEBHOOK_SEAL_SCHEME` (ADR-0117).** Each signature-verified
+DoseSpot webhook is stored in `dosespot_webhook_event.raw_body_cipher`, sealed under the tenant's own key-ring DEK (the DEK version is in
+`raw_body_dek`). Two formats, told apart by prefix: `v1.<nonce>.<tag>.<ciphertext>` (the organisation in its context) and
+`v2.<envelope>` (the shared seal envelope under a per-column subkey of the tenant DEK, with the organisation id, the receipt row id, the
+column and the DEK version in its context, so a value copied onto another row or organisation, or relabelled under another DEK version,
+does not open). A `v1.` value keeps its organisation-only context, so the row binding applies to `v2.` values. A value that does not open is
+refused with one constant error, a failure of the key ring included. No code path reads a stored body back today (the table keeps the
+receipt); the format rules below protect whatever reads it next.
+
+| Variable | Holds |
+|---|---|
+| `DOSESPOT_WEBHOOK_SEAL_SCHEME` | `legacy` (the default: new bodies in `v1.`) or `bound` (new bodies in `v2.`). It changes what the API process writes; reads open both formats whatever it says. A typo stops the boot. It is on the compose environment allow-list (`x-app-env`) |
+
+1. *Deploy first, flag unset.* This release writes `v1.` and opens both. Every API and worker host must run it before the flag is set: a
+   release that predates `v2.` cannot open a `v2.` value.
+2. *The flag.* Add `DOSESPOT_WEBHOOK_SEAL_SCHEME=bound` to `.env.production` and recreate the API and the workers (a restart does not re-read
+   the file): `docker compose --env-file .env.production -f compose.yml up -d --no-deps --pull never --wait api worker`. Check the formats
+   (counts only, never a value, as the database owner role because the table is under row-level security):
+   `SELECT left(raw_body_cipher, 3) AS format, count(*) FROM dosespot_webhook_event GROUP BY 1`. A new receipt appears as `v2.`; rows already
+   stored stay `v1.`, nothing is rewritten, and there is no backfill.
+3. *Where it can be seen.* A webhook is stored only for a tenant that has a secret in `DOSESPOT_WEBHOOK_SECRETS`, and DoseSpot is in use only
+   for a tenant whose registration is active. Where there is none, the counts stay empty and the setting changes nothing observable; the
+   unit and live suites are the evidence.
+4. *Rollback.* Set `DOSESPOT_WEBHOOK_SEAL_SCHEME=legacy` (or remove the line) and recreate the API and the workers; new bodies are `v1.` again.
+   `v2.` rows already written stay `v2.`: this release opens them and an older release does not, so after a `v2.` row exists roll the flag
+   back, not the release below the one that introduced it.
 
 **`M24_CREDENTIAL_ENCRYPTION_KEY`, `MESSAGING_ENCRYPTION_KEY` — not
 rotatable today.** Both HKDF-*derive* their per-scope DEK from the master key, so the master key

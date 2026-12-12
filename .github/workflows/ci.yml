@@ -251,6 +251,7 @@ jobs:
           # #41 — not an RLS-isolation suite, but the same shape: a migrations live suite needing the
           # full replay + raised lock limit this job already provides. Had no runner.
           - { name: "M4 nested audit redaction", script: "test:audit:nested-redaction:live" }
+          - { name: "M4 audit credential scrub", script: "test:audit:credential-scrub:live" }
     env:
       CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
     steps:
@@ -1573,6 +1574,8 @@ jobs:
           # GAP-058/059/060/061 - M35 billing runtime: payment-method trust, refund cap + execution, signed
           # webhook -> dunning -> suspension, expiry watch, usage thresholds, revenue snapshot, reconciler.
           - { name: "M35 billing runtime", scripts: "test:m35:billing-runtime:live" }
+          # Stripe webhook payload retention: processed events past the cutoff lose their sealed payload, newer and unprocessed ones keep it, a second run changes nothing, the write-audit row lands; on the real platform role, the tenant role refused.
+          - { name: "M35 webhook payload retention", scripts: "test:m35:webhook-payload-retention:live" }
           # ADR-0110 - claims-billing add-on: no tenant self-grant as chartwarden_app, RLS isolation, one live row, audit + real-publisher events.
           - { name: "M35 claims-billing add-on", scripts: "test:m35:claims-billing-addon:live" }
           # M34 - a platform operator enters a tenant's provider entity / location / MAC credential on its behalf: rows land in the target org under its RLS (real chartwarden_app), operator-attributed + audited with a reason, refused unless the tenant is provisioning/onboarding, no step-up / AI actor / missing reason refused, EIN + MAC secret never returned.
@@ -1960,8 +1963,8 @@ jobs:
 
   # CW-TX-01 — the documented edge TLS policy, on the wire. Loads the committed deploy/production/nginx/chartwarden-tls.conf,
   # the legacy-host redirect file and the SPA's nginx config into private nginx containers (loopback ports, throwaway
-  # certificates, a digest-pinned image) and handshakes: TLS 1.3 by default, TLS 1.2 only with the documented suites, TLS 1.1 /
-  # 1.0 and undocumented suites refused (each refusal paired with a permissive-nginx control), 308 redirects, HSTS on 404s.
+  # certificates, a digest-pinned image) and handshakes: TLS 1.3 only, TLS 1.2, 1.1 and 1.0 refused whatever suite the client
+  # offers (each refusal paired with a permissive-nginx control), 308 redirects, HSTS on 404s.
   # Probes only its own containers. What it cannot cover is the live edge (host certbot nginx / Pangolin): CW-TX-01's remaining gap.
   tls-edge-live:
     name: TLS edge live (private nginx handshakes) — CW-TX-01

@@ -29,6 +29,7 @@ import {
   twoFactorRetiredKeysProblem,
   twoFactorSealSchemeProblem,
 } from "./two-factor-env";
+import { stripePayloadRetentionProblem } from "./webhook-retention-env";
 
 /** Environment surface this validator reads — `process.env` in production, an injected map in tests. */
 export type EnvLike = Record<string, string | undefined>;
@@ -403,6 +404,36 @@ const REQUIREMENTS: readonly Requirement[] = [
     // AAD). Shared by the M23 Claim.MD receipts and the M35 Stripe events; reads understand both whatever it says.
     key: "WEBHOOK_PAYLOAD_SEAL_SCHEME",
     when: (env) => Boolean(env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
+    // Optional: `true` (the default) or `false`. `false` refuses to open a stored `v1.` webhook payload (both vendors), so the formats
+    // it writes must all be `v2.`: it needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound.
+    key: "WEBHOOK_PAYLOAD_ACCEPT_V1",
+    when: (env) => Boolean(env.WEBHOOK_PAYLOAD_ACCEPT_V1?.trim()),
+    rule: (v, env) => {
+      const accept = v.trim().toLowerCase();
+      if (accept === "true") return null;
+      if (accept !== "false") return "must be 'true' or 'false'";
+      return env.WEBHOOK_PAYLOAD_SEAL_SCHEME?.trim().toLowerCase() === "bound"
+        ? null
+        : "'false' needs WEBHOOK_PAYLOAD_SEAL_SCHEME=bound";
+    },
+  },
+  {
+    // Optional: whole days after which a processed Stripe webhook event's sealed payload is cleared. Unset keeps every payload.
+    key: "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS",
+    when: (env) => Boolean(env.STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS?.trim()),
+    rule: (v) => stripePayloadRetentionProblem(v),
+  },
+  {
+    // Optional: `legacy` (the default; stored DoseSpot webhook bodies in the old v1 format) or `bound` (v2: the receipt row id, the
+    // organisation, the column and the DEK version in the AAD). Applies to new writes only; reads understand both.
+    key: "DOSESPOT_WEBHOOK_SEAL_SCHEME",
+    when: (env) => Boolean(env.DOSESPOT_WEBHOOK_SEAL_SCHEME?.trim()),
     rule: (v) => {
       const scheme = v.trim().toLowerCase();
       return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";

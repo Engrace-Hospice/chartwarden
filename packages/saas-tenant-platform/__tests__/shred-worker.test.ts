@@ -91,6 +91,14 @@ function makeShredPorts(
     ring?: schema.TenantKeyRing | null;
     receipts?: readonly EraserReceipt[];
     seedLog?: readonly SeedLogRow[];
+    /** Entries still listed in the tenant's bucket after the gateway call (default 0: verified empty). */
+    remainingEntries?: number;
+    /** The gateway call fails (unreachable, refused, malformed receipt). */
+    destroyThrows?: Error;
+    /** The list-after-delete check itself fails (store unreachable, credential refused). */
+    verifyThrows?: Error;
+    /** What the gateway claims it deleted. */
+    objectsDeleted?: number;
   } = {},
 ) {
   const calls: string[] = [];
@@ -151,7 +159,13 @@ function makeShredPorts(
     destructive: {
       destroyTenantStorageScope: async () => {
         calls.push("destructive.destroyTenantStorageScope");
-        return { prefix: `tenants/${ORG}/`, objectsDeleted: 7 };
+        if (opts.destroyThrows) throw opts.destroyThrows;
+        return { prefix: `tenant-${ORG}/`, objectsDeleted: opts.objectsDeleted ?? 7 };
+      },
+      verifyTenantStorageScopeEmpty: async () => {
+        calls.push("destructive.verifyTenantStorageScopeEmpty");
+        if (opts.verifyThrows) throw opts.verifyThrows;
+        return { remainingEntries: opts.remainingEntries ?? 0 };
       },
       destroyTenantKeyRing: async () => {
         calls.push("destructive.destroyTenantKeyRing");
@@ -169,6 +183,9 @@ function makeShredPorts(
       },
       recordDestructionDeferred: async () => {
         calls.push("audit.recordDestructionDeferred");
+      },
+      recordDestructionBlocked: async (entry) => {
+        calls.push(`audit.recordDestructionBlocked:${entry.reasonCode}`);
       },
     },
     lifecycle: {
@@ -458,6 +475,94 @@ describe("M34 §3.5 — the M4 destruction-cert callback path is exercised, no b
     const { ports, calls } = makeShredPorts({ receipts: REFUSAL_RECEIPTS });
     await runTenantShred(JOB, ports);
     expect(calls).toContain("erasers.recordCertificateRefusal:part_two_retention");
+  });
+});
+
+describe("M34 §3.5 — the key is destroyed only after the storage scope is verified empty", () => {
+  const KEY_AND_CERT_CALLS = [
+    "destructive.destroyTenantKeyRing",
+    "lifecycle.commitDestroyed",
+    "erasers.fileCertificate:cert_1",
+    "audit.recordDestructionCertified",
+    "keyRing.appendDestructionLog:minio_scope_destroyed",
+    "keyRing.appendDestructionLog:deks_zeroized",
+  ];
+
+  it("verifies the scope after the gateway call and before the storage marker and the key", async () => {
+    const { ports, calls } = makeShredPorts();
+    await runTenantShred(JOB, ports);
+
+    const at = (name: string) => calls.indexOf(name);
+    expect(at("destructive.verifyTenantStorageScopeEmpty")).toBeGreaterThan(
+      at("destructive.destroyTenantStorageScope"),
+    );
+    expect(at("keyRing.appendDestructionLog:minio_scope_destroyed")).toBeGreaterThan(
+      at("destructive.verifyTenantStorageScopeEmpty"),
+    );
+    expect(at("destructive.destroyTenantKeyRing")).toBeGreaterThan(
+      at("keyRing.appendDestructionLog:minio_scope_destroyed"),
+    );
+  });
+
+  it("blocks, keeping the key, when objects remain although the gateway reported success", async () => {
+    // A gateway that deleted nothing and answered `objectsDeleted: 0` with the right prefix.
+    const { ports, calls, ring } = makeShredPorts({ objectsDeleted: 0, remainingEntries: 3 });
+
+    await expect(runTenantShred(JOB, ports)).rejects.toMatchObject({
+      code: "SHRED_STORAGE_NOT_VERIFIED_EMPTY",
+      reasonCode: "storage_scope_not_empty",
+    });
+
+    for (const call of KEY_AND_CERT_CALLS) expect(calls).not.toContain(call);
+    expect(calls).toContain("audit.recordDestructionBlocked:storage_scope_not_empty");
+    expect(ring?.currentDekKekWrappedCiphertext).not.toBeNull();
+    expect(ring?.destroyedAt).toBeNull();
+  });
+
+  it("blocks, keeping the key, when the list-after-delete check itself fails", async () => {
+    const failure = new Error("store unreachable");
+    const { ports, calls } = makeShredPorts({ verifyThrows: failure });
+
+    await expect(runTenantShred(JOB, ports)).rejects.toMatchObject({
+      code: "SHRED_STORAGE_NOT_VERIFIED_EMPTY",
+      reasonCode: "storage_verification_failed",
+      cause: failure,
+    });
+
+    for (const call of KEY_AND_CERT_CALLS) expect(calls).not.toContain(call);
+    expect(calls).toContain("audit.recordDestructionBlocked:storage_verification_failed");
+  });
+
+  it("blocks, keeping the key, when the gateway cannot be reached", async () => {
+    const failure = new Error("gateway unreachable");
+    const { ports, calls } = makeShredPorts({ destroyThrows: failure });
+
+    await expect(runTenantShred(JOB, ports)).rejects.toMatchObject({
+      code: "SHRED_STORAGE_NOT_VERIFIED_EMPTY",
+      reasonCode: "storage_destruction_failed",
+      cause: failure,
+    });
+
+    expect(calls).not.toContain("destructive.verifyTenantStorageScopeEmpty");
+    for (const call of KEY_AND_CERT_CALLS) expect(calls).not.toContain(call);
+    expect(calls).toContain("audit.recordDestructionBlocked:storage_destruction_failed");
+  });
+
+  it("resumes from the blocked point on a retry once the scope is empty", async () => {
+    const first = makeShredPorts({ remainingEntries: 2 });
+    await expect(runTenantShred(JOB, first.ports)).rejects.toThrow();
+
+    // Same phase trail (Phase 1 done, no storage marker), but the store is now empty.
+    const retry = makeShredPorts({
+      seedLog: first.log.map((row) => ({
+        destructionPhase: row.destructionPhase,
+        perModuleEraserReceipts: row.perModuleEraserReceipts,
+      })),
+    });
+    const result = await runTenantShred(JOB, retry.ports);
+
+    expect(result.outcome).toBe("destroyed");
+    expect(count(retry.calls, "destructive.destroyTenantKeyRing")).toBe(1);
   });
 });
 
