@@ -148,7 +148,7 @@ async function waitForEvvRegistration(visitId: string): Promise<void> {
   const db = new Client({ connectionString: ADMIN_URL });
   await db.connect();
   try {
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    for (let attempt = 0; attempt < 240; attempt += 1) {
       const registration = await db.query<{ registered: boolean }>(
         "SELECT EXISTS (SELECT 1 FROM evv_visit_registration WHERE visit_id = $1) AS registered",
         [visitId],
@@ -159,7 +159,7 @@ async function waitForEvvRegistration(visitId: string): Promise<void> {
   } finally {
     await db.end();
   }
-  throw new Error(`M18 visit registration did not arrive for ${visitId} within 10 seconds`);
+  throw new Error(`M18 visit registration did not arrive for ${visitId} within 60 seconds`);
 }
 
 async function seedSyntheticAggregatorEvidence(input: {

@@ -441,6 +441,16 @@ const REQUIREMENTS: readonly Requirement[] = [
     rule: (v) => stripePayloadRetentionProblem(v),
   },
   {
+    // Optional: `legacy` (the default; stored DoseSpot webhook bodies in the old v1 format) or `bound` (v2: the receipt row id, the
+    // organisation, the column and the DEK version in the AAD). Applies to new writes only; reads understand both.
+    key: "DOSESPOT_WEBHOOK_SEAL_SCHEME",
+    when: (env) => Boolean(env.DOSESPOT_WEBHOOK_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
     // TASK-008/SEC-001 — the §7.4 witness-attestation HMAC secret (M13 emar-route-service-db.ts). Raw
     // HMAC key material (not base64), so the length rule mirrors BETTER_AUTH_SECRET, not the base64 KEKs.
     key: "M13_WITNESS_SIGNING_KEY",

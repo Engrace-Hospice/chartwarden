@@ -6640,7 +6640,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none */
+        /** Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none */
         get: operations["getApiV1BillingCommercialAckquarantine"];
         put?: never;
         post?: never;
@@ -6832,6 +6832,40 @@ export interface paths {
         get: operations["getApiV1BillingCommercialClaimsByIdSendgate"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/commercial/claims/{id}/status-capability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped */
+        get: operations["getApiV1BillingCommercialClaimsByIdStatuscapability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/commercial/claims/{id}/status-inquiry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required */
+        post: operations["postApiV1BillingCommercialClaimsByIdStatusinquiry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -52374,8 +52408,9 @@ export interface operations {
     };
     getApiV1BillingCommercialAckquarantine: {
         parameters: {
-            query: {
-                providerEntityId: string;
+            query?: {
+                providerEntityId?: string;
+                includeResolved?: boolean;
             };
             header?: never;
             path?: never;
@@ -52392,11 +52427,15 @@ export interface operations {
                     "application/json": {
                         items: {
                             id: string;
+                            /** Format: uuid */
+                            providerEntityId: string;
                             reason: string;
                             controlNumber: string | null;
                             clearinghouseKey: string;
                             hasEvent: boolean;
                             createdAt: string;
+                            resolvedAt: string | null;
+                            resolution: string | null;
                         }[];
                     };
                 };
@@ -52422,6 +52461,9 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     providerEntityId: string;
+                    reasonCode: "malformed_event_reviewed" | "reconciled_outside_chartwarden";
+                    /** @constant */
+                    confirmation: "RESOLVE_HELD_ACKNOWLEDGMENT";
                 };
             };
         };
@@ -52454,7 +52496,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @constant */
+                    reasonCode: "foreign_stream_not_current_binding";
+                    /** @constant */
+                    confirmation: "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS";
+                };
             };
         };
         responses: {
@@ -52488,6 +52535,8 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     providerEntityId: string;
+                    /** @constant */
+                    confirmation: "REPLAY_HELD_ACKNOWLEDGMENTS";
                 };
             };
         };
@@ -52950,6 +52999,90 @@ export interface operations {
                             message: string;
                             ruleKeys?: string[];
                         }[];
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BillingCommercialClaimsByIdStatuscapability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        claimId: string;
+                        available: boolean;
+                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "submission_source_unavailable" | "submission_account_changed" | "submission_mode_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
+                        message: string;
+                        clearinghouseKey: string | null;
+                        payerId: string | null;
+                        submissionId: string | null;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1BillingCommercialClaimsByIdStatusinquiry: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (1-128 chars). A retried request with the same key + body returns the cached result instead of re-executing (§4.1.1). The same key with a different body is 409 IDEMPOTENCY_CONFLICT. A duplicate that arrives while the first request is still running is 409 IDEMPOTENCY_IN_FLIGHT: keep the key and retry with the SAME key for at most 15 minutes (renewing it would start a second write). A claim still pending after 15 minutes answers 409 IDEMPOTENCY_KEY_STUCK: the first request's outcome is unknown, so do not retry with this key and do not assume it failed; read the resource to see whether the change was applied, and use a new key only if it was not. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    confirmation: "CHECK_PAYER_CLAIM_STATUS";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        claimId: string;
+                        available: boolean;
+                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "submission_source_unavailable" | "submission_account_changed" | "submission_mode_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
+                        message: string;
+                        clearinghouseKey: string | null;
+                        payerId: string | null;
+                        submissionId: string | null;
+                        /** Format: date-time */
+                        requestedAt: string;
+                        result: "matched" | "no_match" | "unavailable" | "unsupported";
+                        state: string | null;
+                        categoryCode: string | null;
+                        statusCode: string | null;
+                        payerClaimNumber: string | null;
+                        transactionControlNumber: string | null;
                     };
                 };
             };

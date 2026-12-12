@@ -144,7 +144,11 @@ const PLATFORM_RESET = requireAbac(
 export function registerCredentialRoutes(app: FastifyInstance, deps: CredentialRouteDeps): void {
   app.post(
     "/api/v1/orgs/:orgId/users",
-    { preHandler: [CREATE, ROLE_ASSIGN, CREATE_STEP_UP] },
+    {
+      preHandler: [CREATE, ROLE_ASSIGN, CREATE_STEP_UP],
+      // A generated temporary password is shown once: keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
+    },
     async (request, reply) => {
       const organizationId = (request.params as { orgId: string }).orgId;
       assertOrgMatch(request, organizationId);
@@ -204,7 +208,10 @@ export function registerCredentialRoutes(app: FastifyInstance, deps: CredentialR
 
   app.post(
     "/api/v1/platform/users/:userId/password-reset",
-    { preHandler: [RESET, PLATFORM_RESET, RESET_STEP_UP] },
+    {
+      preHandler: [RESET, PLATFORM_RESET, RESET_STEP_UP],
+      config: { idempotencyReplayMode: "conflict" },
+    },
     async (request, reply) => {
       const actor = await resolveActor(deps, request);
       const temporary = passwordChoice(objectBody(request.body));
@@ -225,7 +232,7 @@ export function registerCredentialRoutes(app: FastifyInstance, deps: CredentialR
 
   app.post(
     "/api/v1/orgs/:orgId/users/:userId/password-reset",
-    { preHandler: [RESET, RESET_STEP_UP] },
+    { preHandler: [RESET, RESET_STEP_UP], config: { idempotencyReplayMode: "conflict" } },
     async (request, reply) => {
       const { orgId: organizationId, userId } = request.params as {
         orgId: string;

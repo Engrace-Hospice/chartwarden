@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2154,
-    "coveredRoutes": 2154,
-    "directRoutesReferenced": 1949
+    "routes": 2156,
+    "coveredRoutes": 2156,
+    "directRoutesReferenced": 1951
   },
   "modules": [
     {
@@ -16,10 +16,12 @@
         "apps/backend/__tests__/audit-routes.test.ts",
         "apps/backend/__tests__/auth.live.test.ts",
         "apps/backend/__tests__/authz-idor.test.ts",
+        "apps/backend/__tests__/authz-membership-org-scope.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
         "apps/backend/__tests__/break-glass-policy.test.ts",
         "apps/backend/__tests__/device-attestation-routes.test.ts",
+        "apps/backend/__tests__/factor-mutation-guard.test.ts",
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/gap-115-m2-funeral-invite.test.ts",
         "apps/backend/__tests__/gap-115-m2-me-session.test.ts",
@@ -63,6 +65,7 @@
       "suiteFiles": [
         "apps/backend/__tests__/auth.live.test.ts",
         "apps/backend/__tests__/authz-idor.test.ts",
+        "apps/backend/__tests__/authz-membership-org-scope.test.ts",
         "apps/backend/__tests__/authz-routes.test.ts",
         "apps/backend/__tests__/authz-validation.test.ts",
         "apps/backend/__tests__/break-glass-policy.test.ts",
@@ -136,6 +139,7 @@
         "apps/backend/__tests__/m8-visit-note-drafting-lpn-aide.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-md-np-idg.live.test.ts",
         "apps/backend/__tests__/patient-routes.test.ts",
+        "apps/backend/__tests__/read-audit-list-search-text.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts",
         "apps/backend/__tests__/wounds.live.test.ts"
       ],
@@ -168,6 +172,7 @@
         "apps/backend/__tests__/m6-physician-authority.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
         "apps/backend/__tests__/m8-visit-note-drafting-recert.live.test.ts",
+        "apps/backend/__tests__/read-audit-list-search-text.test.ts",
         "apps/backend/__tests__/readmission-routes.test.ts",
         "apps/backend/__tests__/s11-adversarial-stages.live.test.ts"
       ],
@@ -405,6 +410,7 @@
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/evv-inject.test.ts",
+        "apps/backend/__tests__/evv-read-scope-inject.test.ts",
         "apps/backend/__tests__/m18-evv-read-service.live.test.ts",
         "apps/backend/__tests__/m18-evv-write.live.test.ts"
       ],
@@ -471,7 +477,8 @@
         "apps/backend/__tests__/m34-onboarding-data.live.test.ts",
         "apps/backend/__tests__/m34-onboarding-wizard.live.test.ts",
         "apps/backend/__tests__/m6-nomnc-expedited.live.test.ts",
-        "apps/backend/__tests__/m6-readmission.live.test.ts"
+        "apps/backend/__tests__/m6-readmission.live.test.ts",
+        "apps/backend/__tests__/read-audit-list-search-text.test.ts"
       ],
       "directRoutesReferenced": 56
     },
@@ -852,19 +859,20 @@
     },
     {
       "module": "41-billing-commercial",
-      "routes": 31,
+      "routes": 33,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/m23-tenant-clearinghouse.live.test.ts",
         "apps/backend/__tests__/m25-835-ingestion.live.test.ts",
         "apps/backend/__tests__/m41-ack-quarantine-routes.test.ts",
+        "apps/backend/__tests__/m41-claim-status-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-eligibility-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-queue-routes.test.ts",
         "apps/backend/__tests__/m41-commercial-routes.live.test.ts",
         "apps/backend/__tests__/m41-commercial-submission-routes.test.ts",
         "apps/backend/__tests__/m41-enrollment-reports.live.test.ts"
       ],
-      "directRoutesReferenced": 21
+      "directRoutesReferenced": 23
     }
   ]
 }

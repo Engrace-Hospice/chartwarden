@@ -102,6 +102,23 @@ export function createDbMembershipRoleStore(
       );
     },
 
+    async membershipInOrg(organizationId: string, membershipId: string): Promise<boolean> {
+      // The explicit organisation predicate is the contract; RLS on `memberships` (ambient org) is the second line.
+      return withOrgContextFromRequest(db, async (tx) => {
+        const rows = await tx
+          .select({ id: schema.memberships.id })
+          .from(schema.memberships)
+          .where(
+            and(
+              eq(schema.memberships.id, membershipId),
+              eq(schema.memberships.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
+        return rows.length > 0;
+      });
+    },
+
     async reachOf(membershipId: string) {
       return withOrgContextFromRequest(db, async (tx) => {
         const [row] = await tx

@@ -60,6 +60,7 @@
 
 **Changelog:**
 
+- **2026-12-11 (no version bump):** §3.7 gains a transport rule for inbound webhook senders: verify delivery to a TLS 1.3-only endpoint with the sender's own test event before enabling it. "Last reviewed" is unchanged.
 - **2026-12-10 (no version bump):** §3.10 records the transport key-exchange posture of DoseSpot, the claims clearinghouse, Anthropic and the off-site backup storage as classical until the vendor upgrades. "Last reviewed" is unchanged.
 - **v0.1:** Initial integration catalog. Establishes the cross-cutting integration patterns, the master integration inventory, the BAA register, the credential/secrets model, the consolidated webhook catalog, the per-integration contracts, the failure/degraded-mode matrix, and per-integration tenant onboarding flows.
 
@@ -234,10 +235,11 @@ Every integration inherits these patterns unless its §6 section explicitly over
 For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth):
 
 - **Signature verification** on every request using the vendor's signing scheme; reject unsigned/invalid.
-- **Replay protection** via timestamp tolerance + persisted event-ID dedup (idempotent handlers).
+- **Replay protection** via timestamp tolerance + persisted event-ID dedup (idempotent handlers), where the vendor signs a timestamp or an event id. A vendor that signs neither (Twilio, Postmark) is held to its signature, or IP allowlist plus bearer token, and a forward-only idempotent state reconcile; an unsigned header is never used as a freshness check (SYSTEM_DESIGN §6.7, M36 §4.9.1).
 - **Allowlisting** of source where the vendor publishes stable egress ranges; otherwise rely on signature.
 - Handlers are **idempotent** — the same event delivered twice produces one effect.
 - Webhook receipt is audited; PHI-bearing webhook bodies (DoseSpot) are processed inside the perimeter and never logged in the clear (Pino redaction rules, Security Hardening).
+- **Transport:** before enabling any inbound webhook sender, verify that it delivers to a TLS 1.3-only endpoint with its own test event (the edge refuses TLS 1.2). Documented to support TLS 1.3 for webhook delivery: Stripe, Twilio. Not settled (no vendor statement found): Postmark, DoseSpot, Claim.MD, Daily.co; ask the vendor and test before enabling, with the revert block ready (host runbook `docs/runbooks/host-nginx-openssl-35.md`, 7.3).
 
 ### 3.8 Observability Per Integration
 
@@ -254,7 +256,7 @@ For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth
 
 ### 3.10 Transport Key Exchange of External Partners (post-quantum posture)
 
-The edge offers a hybrid post-quantum key exchange (`X25519MLKEM768`, with `X25519` and `prime256v1` as the classical fallback) to inbound clients ([SECURITY_HARDENING §4.3](./CHARTWARDEN_SECURITY_HARDENING_v0_2.md)). The other direction, ChartWarden's calls to its external partners, is recorded as **classical until the vendor upgrades**. That is a working assumption, not a measurement: a key exchange needs both ends, so it depends on the partner's TLS terminator accepting the hybrid group and on ChartWarden's own outbound TLS client offering it, and nothing in this repository configures or tests either. A partner behind a current CDN may already negotiate the hybrid group. Recorded 2026-12-10 so a security review gets an exact answer rather than an implied "post-quantum everywhere". This subsection adds no inventory row and changes no contract in §6.
+The edge offers a hybrid post-quantum key exchange (`X25519MLKEM768`, with `X25519` and `prime256v1` as the classical fallback) to inbound clients ([SECURITY_HARDENING §4.3](./CHARTWARDEN_SECURITY_HARDENING_v0_2.md)); a host nginx on Ubuntu 24.04 needs a privately built OpenSSL 3.5.x for it, and the operator then owns that OpenSSL's patching (§4.3, "OpenSSL on the host nginx"). The other direction, ChartWarden's calls to its external partners, is recorded as **classical until the vendor upgrades**. That is a working assumption, not a measurement: a key exchange needs both ends, so it depends on the partner's TLS terminator accepting the hybrid group and on ChartWarden's own outbound TLS client offering it, and nothing in this repository configures or tests either. A partner behind a current CDN may already negotiate the hybrid group. Recorded 2026-12-10 so a security review gets an exact answer rather than an implied "post-quantum everywhere". This subsection adds no inventory row and changes no contract in §6.
 
 |Partner|Inventory row|PHI?|Recorded posture|
 |-------|-------------|----|----------------|

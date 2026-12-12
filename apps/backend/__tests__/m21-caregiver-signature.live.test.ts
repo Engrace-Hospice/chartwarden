@@ -332,6 +332,39 @@ describe.skipIf(!DB_URL)("F-193 — M21's caregiver-signature capture — LIVE P
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("state changes act only on a row the actor may act on: a stranger at another Location is refused (403) and nothing is stored; an actor at the row's Location may capture", async () => {
+    const req = await seedRequest({
+      organizationId: ORG_A,
+      providerEntityId: providerA,
+      locationId: locationA,
+      membershipId: memberA,
+      status: "delivered",
+    });
+    const stranger: WriteActor = {
+      ...actorFor(ORG_A, USER_A, randomUUID()),
+      roles: ["registered_nurse"],
+      locationIds: [randomUUID()],
+    };
+    const input = {
+      expectedUpdatedAt: req.updatedAt,
+      captureMethod: "typed_signature_in_app" as const,
+      typedSignatureName: "Dana Reyes",
+    };
+
+    await expect(
+      writeService.captureCaregiverSignature(stranger, req.id, input),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    const untouched = await admin.query(
+      "SELECT caregiver_signature_capture_method FROM supply_request WHERE id=$1",
+      [req.id],
+    );
+    expect(untouched.rows[0].caregiver_signature_capture_method).toBeNull();
+
+    const atLocation: WriteActor = { ...stranger, locationIds: [locationA] };
+    const detail = await writeService.captureCaregiverSignature(atLocation, req.id, input);
+    expect(detail.caregiverSignatureCaptureMethod).toBe("typed_signature_in_app");
+  });
+
   // GAP-064 — a dispatch ships from the Location STORED on its supply request; a body naming another
   // Location is refused (422) before eligibility, par-stock or any insert, as the real chartwarden_app role.
   it("GAP-064: createDispatch refuses a body locationId that is not the request's stored Location and writes no dispatch row", async () => {

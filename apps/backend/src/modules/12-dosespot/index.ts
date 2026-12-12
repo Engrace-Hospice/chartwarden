@@ -309,9 +309,12 @@ export {
   decideTransmission,
 } from "./transmission-gate";
 export {
+  DOSESPOT_WEBHOOK_SEAL_SCHEME_ENV,
   type DoseSpotWebhookKeyProvider,
+  type DoseSpotWebhookSealScheme,
   type WebhookBodyCipher,
   createWebhookBodyCipher,
+  doseSpotWebhookSealSchemeFromEnv,
 } from "./webhooks/body-crypto";
 export {
   type DoseSpotWebhookIngestDeps,

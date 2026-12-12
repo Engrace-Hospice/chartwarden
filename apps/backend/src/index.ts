@@ -28,6 +28,7 @@ import {
   createPasswordVerifier,
   createTenantOriginMatcher,
   getIdentitySession,
+  passkeyAddedNotice,
   registerAbacRegistry,
   registerDbEffectivePermissionResolver,
   registerIdentityAuth,
@@ -272,6 +273,7 @@ import {
 import { buildSecurityAlertSink } from "./bootstrap/security-alert-sink";
 import { siteDisplayForOrg } from "./bootstrap/site-display-for-org";
 import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolver";
+import { stepUpFreshFor } from "./bootstrap/step-up";
 import {
   createSyntheticBillingPreparationAccessReader,
   createSyntheticBillingTestAccessReader,
@@ -287,6 +289,10 @@ import {
   type AuthAuditDb,
   createAuthAuditSink,
 } from "./modules/02-identity/audit/auth-event-audit";
+import {
+  FACTOR_CHANGE_STEP_UP_KEY,
+  createFactorMutationGuard,
+} from "./modules/02-identity/factor-mutation-guard";
 import {
   createDbActiveMembershipLister,
   createMfaEnrolmentGate,
@@ -406,6 +412,7 @@ import {
   ACK_PICKER_RATE_LIMIT_KEY_PREFIX,
   buildAckRateLimit,
 } from "./bootstrap/plugins/ack-rate-limit";
+import { limitVerificationSends } from "./bootstrap/plugins/endpoint-verification-rate-limit";
 import { buildGlobalSearchRateLimit } from "./bootstrap/plugins/global-search-rate-limit";
 import {
   ACK_BROADCAST_ROUTE_RATE_LIMIT,
@@ -841,6 +848,7 @@ import {
   describeM12AdapterPosture,
   describeM12EnvFallbackWarning,
   describeM12PlatformFlagWarnings,
+  doseSpotWebhookSealSchemeFromEnv,
   getDoseSpotNppesDirectory,
   getDoseSpotPhysicianDirectory,
   getDoseSpotPractitionerDirectory,
@@ -2197,6 +2205,8 @@ import {
   buildCommercialClaimAssemblyService,
   buildCommercialClaimLifecycleService,
   buildCommercialClaimReadService,
+  buildCommercialClaimStatusInquiryReader,
+  buildCommercialClaimStatusService,
   buildCommercialContextPort,
   buildCommercialRenderPorts,
   buildCommercialSubmissionService,
@@ -4266,7 +4276,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // M24 (WX-PR-011) — the Oregon launch-gateway, gated the same way as M23's (unset in dev/test/CI so
   // nothing calls out by accident). The adapter registry always constructs (WA/ID/CA/NV deny-stubs register
   // regardless); only Oregon's wire I/O gets a real gateway when one resolves.
-  // GAP-146 — in production an unset M24_LAUNCH_GATEWAY_ENABLED means enabled (opt-out, like M23's switch).
+  // GAP-146 — M24 is opt-in in every environment: only the literal `true` in M24_LAUNCH_GATEWAY_ENABLED binds the gateway
+  // (unlike M23's opt-out switch); `withM24LaunchGatewayDefault` leaves the environment as given.
   const m24LaunchConfig = m24LaunchGatewayConfigFromEnv(
     withM24LaunchGatewayDefault(process.env) as NodeJS.ProcessEnv,
   );
@@ -7173,7 +7184,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             db: dbHandle.db,
             outbox: m12OutboxPublisher,
             secrets: createEnvWebhookSecretResolver(),
-            cipher: createWebhookBodyCipher(getTenantKeyProvider()),
+            // DOSESPOT_WEBHOOK_SEAL_SCHEME picks the format NEW receipts are stored in (a typo stops the boot here); reads open both.
+            cipher: createWebhookBodyCipher(getTenantKeyProvider(), {
+              scheme: doseSpotWebhookSealSchemeFromEnv(process.env),
+            }),
           });
           mountEmarRoutes(app, dbHandle.db, m13OutboxPublisher); // M13 — reads + the write lifecycle over Drizzle+RLS, m13.* transactional outbox
           mountIdgRoutes(
@@ -7405,8 +7419,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 : {}),
               warn: (event, context) => app.log.warn(context, event),
             },
-            // GAP-063 — delivers the sms/email endpoint OTP; unbound => registration answers 503.
-            sendEndpointVerificationCode: outOfBandBinding.sendEndpointVerificationCode,
+            // GAP-063 — delivers the sms/email endpoint OTP; with no binding, registration answers 503. Every send passes the per-target,
+            // per-user and per-organisation limits first.
+            sendEndpointVerificationCode: limitVerificationSends(
+              outOfBandBinding.sendEndpointVerificationCode,
+              rateLimitStore ?? createInMemoryRateLimitStore(),
+              {
+                onStoreError: (err) =>
+                  app.log.warn({ err }, "endpoint verification rate-limit store unavailable"),
+              },
+            ),
             outbox: m36OutboxPublisher,
             // WP 6.3 (ADR-0094) - voice notes are attachments; audio is refused at authorize unless the tenant flag `messaging.voice_notes` is on.
             attachments: {
@@ -7609,7 +7631,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               : {}),
           }); // M36 — channel/thread/alert-inbox/prefs reads (FB-T04; writes → FB-T05) + WP 1.5 attachments
           // GAP-101 — the §4.9 inbound vendor webhooks (Twilio sms/voice status, Postmark event): signature-authenticated
-          // (replay window + HMAC / IP allowlist + bearer), reconciling `notification_delivery`. FAIL-CLOSED: a vendor
+          // (HMAC / IP allowlist + bearer), reconciling `notification_delivery`. FAIL-CLOSED: a vendor
           // secret that is not configured answers 503 and never verifies against a default.
           mountMessagingWebhookRoutes(app, { db: dbHandle.db, outbox: m36OutboxPublisher });
           // M34 (Phase 2D) — mount the platform-ops + tenant-scoped surfaces over the DRIZZLE route services
@@ -9114,6 +9136,23 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m41OutboxPublisher as unknown as CommercialOutboxPort,
               audit: buildM41OverrideAuditPort(),
             };
+            const m41StatusInquiries = buildCommercialClaimStatusInquiryReader(dbHandle.db, {
+              coverage: m41Seams.coverage,
+              patients: lazyPatientReader,
+              providers: buildProviderEligibilityIdentityReader(dbHandle.db),
+              canonicalPayerX12Id: async (organizationId, canonicalPayerId) => {
+                const payer = await getMdmEntityProvider().resolvePayer(
+                  organizationId,
+                  canonicalPayerId,
+                );
+                return payer?.canonical.x12PayerId ?? null;
+              },
+            });
+            const m41StatusContexts = buildCommercialContextPort({
+              env: process.env,
+              providerNpi: m25PayeeNpi,
+              ...clearinghouseUsageFor,
+            });
             // ADR-0110 — the commercial claim + ack-quarantine registrars share M41's route classes.
             withClaimsBillingGate(app, M41_ROUTE_CLASSES, () => {
               registerCommercialBillingRoutes(app, {
@@ -9128,6 +9167,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   clearinghouseBinding,
                   m41DrainReadiness,
                 ),
+                claimStatus: buildCommercialClaimStatusService(dbHandle.db, {
+                  caseload: m41Seams.caseload,
+                  inquiries: m41StatusInquiries,
+                  binding: clearinghouseBinding,
+                  contexts: m41StatusContexts,
+                }),
               });
               // #820: operator actions on held acknowledgments (replay now, close one row, close foreign-stream rows).
               registerCommercialAckQuarantineRoutes(app, {
@@ -10836,6 +10881,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
   }
   if (dbHandle && auth) {
+    const factorEnrolment = createDbMfaEnrollmentReader(dbHandle.db);
+    const factorMutationGuard = createFactorMutationGuard({
+      hasAnyFactor: async (userId) =>
+        (await factorEnrolment.hasFactor({ userId, factor: "totp" })) ||
+        (await factorEnrolment.hasFactor({ userId, factor: "webauthn" })),
+      stepUpFresh: ({ organizationId, sessionId }) =>
+        stepUpFreshFor({ organizationId, sessionId, operationKey: FACTOR_CHANGE_STEP_UP_KEY }),
+    });
     // AC-05 — SECURITY_HARDENING §5.3.1's per-username + per-IP FAILED-attempt budgets. The global
     // SD-055 tier does cover /api/auth/* (it exempts no path, unlike the CSRF plugin), but it counts
     // ALL requests by IP at 30/min and so does nothing about a slow distributed run against one
@@ -10863,21 +10916,32 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               app.log.error({ err }, "recording the proved second factor failed"),
           }
         : {}),
-      // GAP-005 — M2 §7.4: `two-factor/disable` is refused while the MFA matrix would no longer be met.
-      ...(mfaGate
-        ? {
-            guard: async ({ relativePath, actor }) => {
-              if (relativePath !== "/two-factor/disable" || !actor) return;
-              const verdict = await mfaGate.forUserWithoutTotp(actor.userId);
-              if (!verdict.satisfied)
-                throw new ChartWardenError(
-                  "MFA_REQUIRED_FOR_ROLE",
-                  "your role requires a second factor; it cannot be disabled",
-                  403,
-                );
-            },
-          }
-        : {}),
+      // M2 §7.4 — changing a sign-in factor (passkey add/remove, two-factor enable/disable/regenerate) needs the very
+      // first enrolment or a fresh step-up, whatever the MFA enforcement setting; then (GAP-005) `two-factor/disable`
+      // is also refused while the MFA matrix would no longer be met.
+      guard: async (input) => {
+        await factorMutationGuard(input);
+        const { relativePath, actor } = input;
+        if (relativePath !== "/two-factor/disable" || !actor || !mfaGate) return;
+        const verdict = await mfaGate.forUserWithoutTotp(actor.userId);
+        if (!verdict.satisfied)
+          throw new ChartWardenError(
+            "MFA_REQUIRED_FOR_ROLE",
+            "your role requires a second factor; it cannot be disabled",
+            403,
+          );
+      },
+      // SECURITY_HARDENING §5.1.5 — the account holder is told when a passkey is added. Best-effort: a transport
+      // failure or a slow transport is logged and never fails or holds the registration. Only the error's name is
+      // logged: a transport error can carry the recipient address.
+      onPasskeyRegistered: async ({ email }) => {
+        if (email) await emailTransport.send(passkeyAddedNotice(email));
+      },
+      onNoticeError: (err) =>
+        app.log.error(
+          { errorName: err instanceof Error ? err.name : "unknown" },
+          "sending the passkey-added notice to the account holder failed",
+        ),
       credentialThrottle: createCredentialThrottle(
         rateLimitRedisClient
           ? createRedisFailedLoginStore(rateLimitRedisClient)
@@ -11160,7 +11224,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         keyLifecycle: {
           auditBypass: m34PlatformBypassAuditor,
           keyMaterial: m34KeyMaterial ?? m34ProvisionGateway.keyMaterial,
-          storage: m34ProvisionGateway.destructionStorage,
+          storage: {
+            ...m34ProvisionGateway.destructionStorage,
+            // List-after-delete with the app credential (it holds s3:ListBucketVersions on tenant-*).
+            verifyTenantScopeEmpty: (input) => m34TenantStorage.countTenantScopeEntries(input),
+          },
           // WP 2.13: a published dek_rotation_completed drops this process's cached message-body DEKs for the org.
           outbox: {
             ...m34OutboxPublisher,
@@ -13211,6 +13279,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m41AckWorker = registerM41AckWorker(queueConnection, {
       db: dbHandle.db,
       binding: clearinghouseBinding,
+      // Claim-status egress remains an explicit, permission-gated operator action; background ack sweeps never send 276s.
       alerts: m41AlertPort,
       contexts: buildCommercialContextPort({
         env: process.env,

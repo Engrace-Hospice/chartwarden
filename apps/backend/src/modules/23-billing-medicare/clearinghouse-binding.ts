@@ -22,6 +22,7 @@ import {
   createClaimMdTransportFromEnv,
   createStediTransportFromEnv,
 } from "@chartwarden/x12-837-client";
+import { credentialAccountReference } from "./credential-account-reference";
 
 export interface ClearinghouseBindingDeps {
   /** The durable, tenant-scoped attempt store, or null when this process has no database. */
@@ -89,7 +90,20 @@ export function bindPlatformClearinghouse(
   env: Readonly<Record<string, string | undefined>>,
   deps: ClearinghouseBindingDeps,
 ): ClearinghouseBinding {
-  return bindClearinghouseTransport(env, buildClearinghouseFactories(deps));
+  const binding = bindClearinghouseTransport(env, buildClearinghouseFactories(deps));
+  if (binding.vendor === "stedi" && env.STEDI_API_KEY) {
+    return {
+      ...binding,
+      accountReference: credentialAccountReference(binding.vendor, env.STEDI_API_KEY),
+    };
+  }
+  if (binding.vendor === "claimmd" && env.CLAIMMD_ACCOUNT_KEY && env.CLAIMMD_ACCOUNT_REFERENCE) {
+    return {
+      ...binding,
+      accountReference: `${env.CLAIMMD_ACCOUNT_REFERENCE.trim()}:${credentialAccountReference(binding.vendor, env.CLAIMMD_ACCOUNT_KEY)}`,
+    };
+  }
+  return binding;
 }
 
 /** The boot log line `check:boot:platform` asserts; PHI-free and secret-free. */

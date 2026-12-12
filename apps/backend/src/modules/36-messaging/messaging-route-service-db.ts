@@ -66,6 +66,7 @@ import {
   mayManageChannelMembersResolved,
   rollUpAlertOutcome,
 } from "@chartwarden/messaging";
+import { escapeLike } from "@chartwarden/shared/like";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import {
@@ -740,6 +741,9 @@ export function createDbMessagingRouteService(
       channel: DeliveryEndpointChannel;
       target: string;
       code: string;
+      /** The caller the code is sent for: the composition root scopes the send limits to it. */
+      organizationId: string;
+      userId: string;
     }) => Promise<void>;
   } = {},
 ): MessagingRouteService {
@@ -2129,7 +2133,7 @@ export function createDbMessagingRouteService(
               eq(USER.status, "active"),
               sql`${MEMBERSHIP.userId} <> ${userId}::uuid`,
               needle
-                ? sql`(${USER.name} ILIKE ${`%${needle}%`} OR ${USER.email} ILIKE ${`%${needle}%`})`
+                ? sql`(${USER.name} ILIKE ${`%${escapeLike(needle)}%`} OR ${USER.email} ILIKE ${`%${escapeLike(needle)}%`})`
                 : undefined,
             ),
           )
@@ -2699,6 +2703,8 @@ export function createDbMessagingRouteService(
             channel: r.channel,
             target: input.target,
             code,
+            organizationId: orgId,
+            userId,
           });
         }
         return {

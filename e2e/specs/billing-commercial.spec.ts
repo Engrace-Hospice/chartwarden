@@ -13,6 +13,15 @@ const CLAIMS = "**/api/v1/billing/commercial/claims*";
 const PLANS = "**/api/v1/billing/commercial/payer-plans*";
 const ENROLLMENTS = "**/api/v1/billing/commercial/enrollments*";
 
+// The demo tenant deliberately has no clearinghouse chosen, so its real claims-billing posture is "blocked" and the
+// commercial write buttons (Run eligibility check, Assemble claim) are disabled. These screens are driven against stubbed
+// commercial reads, so the posture is stubbed to entitled too; the blocked posture itself is pinned by the M41/M23 suites.
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/billing/status*", (route) =>
+    route.fulfill({ json: { claimsBilling: { entitled: true, enforced: true, reason: null } } }),
+  );
+});
+
 const row = (over: Record<string, unknown>) => ({
   id: "66666666-6666-4666-8666-666666666666",
   claimControlNumber: "CCN-E2E-0001",

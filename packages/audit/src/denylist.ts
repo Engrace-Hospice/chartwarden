@@ -17,6 +17,25 @@ export const AUDIT_FIELD_DENYLIST: ReadonlySet<string> = new Set(
     "refreshToken",
     "apiKey",
     "secret",
+    // The credential columns of the generic write-audit trigger's images. chartwarden_audit_trigger() records a row as
+    // `to_jsonb(row)`, so the keys are the snake_case column names. Migrations 1597 and 1610 scrub these in new images; the
+    // read path applies the same list to every image it returns. The match is exact, so each column is listed beside its
+    // camelCase form (an app-built snapshot).
+    "password_hash",
+    "access_token_encrypted",
+    "accessTokenEncrypted",
+    "refresh_token_encrypted",
+    "refreshTokenEncrypted",
+    "id_token",
+    "idToken",
+    "secret_encrypted",
+    "secretEncrypted",
+    "backup_codes_encrypted",
+    "backupCodesEncrypted",
+    "token_hash",
+    "tokenHash",
+    "verification_token_hash",
+    "verificationTokenHash",
     // direct identifiers
     "ssn",
     // GAP-010 — patient_identifier's envelope ciphertext and its SSN blind-index token (the SQL trigger's

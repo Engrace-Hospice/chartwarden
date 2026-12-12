@@ -39,6 +39,7 @@ import {
   sendTwilioSms,
 } from "@chartwarden/messaging";
 import { ChartWardenError } from "@chartwarden/types";
+import { createWebPushFetch } from "./web-push-destination";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -209,7 +210,8 @@ export function bindOutOfBandTransports(options: OutOfBandBindingOptions): OutOf
         vapidPublicKey: val(env, "VAPID_PUBLIC_KEY") as string,
         vapidPrivateKey: val(env, "VAPID_PRIVATE_KEY") as string,
         subject: subject as string,
-        ...fetchOpt,
+        // The endpoint is a user-registered URL: send through the destination-checked sender unless a test injects its own.
+        fetch: options.fetch ?? createWebPushFetch(options.log),
       });
     } catch {
       missing.push.push("VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY (malformed key pair)");

@@ -122,11 +122,12 @@ describe("POST /webhooks/dosespot — fail-closed before persistence", () => {
 
 describe("DEK envelope (raw_body_cipher)", () => {
   it("round-trips, never contains the plaintext, and is AAD-bound to the org", async () => {
-    const enc = await cipher.encrypt(ORG, '{"phi":"rx-secret"}');
+    const row = "33333333-3333-4333-8333-333333333333";
+    const enc = await cipher.encrypt(ORG, row, '{"phi":"rx-secret"}');
     expect(enc.cipher).not.toContain("rx-secret");
-    expect(await cipher.decrypt(ORG, enc.cipher, enc.dekRef)).toBe('{"phi":"rx-secret"}');
+    expect(await cipher.decrypt(ORG, row, enc.cipher, enc.dekRef)).toBe('{"phi":"rx-secret"}');
     await expect(
-      cipher.decrypt("22222222-2222-4222-8222-222222222222", enc.cipher, enc.dekRef),
+      cipher.decrypt("22222222-2222-4222-8222-222222222222", row, enc.cipher, enc.dekRef),
     ).rejects.toThrow();
   });
 });

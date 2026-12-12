@@ -83,9 +83,9 @@ Test keys used below:
 | # | Method and path | Auth | Read/write audit | Idempotency | TypeBox | Tests | Ref |
 |---|---|---|---|---|---|---|---|
 | 24 | GET `/api/v1/admin/messaging/alert-deliveries` | `requireAbac("messaging.admin.read", "messaging_admin_platform_ops")`; cross-tenant, platform-ops | audit written **before** the response is released; a failed audit fails the request | n/a | query + manual ISO check | m36-admin-alert-deliveries.test.ts (non-live) | `routes/admin-alert-deliveries-routes.ts:156-178` |
-| 25 | POST `/webhooks/twilio/sms-status` | none (unauthenticated); replay window then HMAC-SHA1 | `notification_delivery` reconcile | not applicable (skipped, no org) | no TypeBox; defensive `bodyMap` | messaging-webhooks.test.ts, m36-delivery-sweep-and-webhooks.test.ts (non-live), L-DEL | `routes/webhook-routes.ts:81` |
+| 25 | POST `/webhooks/twilio/sms-status` | none (unauthenticated); HMAC-SHA1 signature | `notification_delivery` reconcile | not applicable (skipped, no org) | no TypeBox; defensive `bodyMap` | messaging-webhooks.test.ts, L-DEL | `routes/webhook-routes.ts:81` |
 | 26 | POST `/webhooks/twilio/voice-status` | same | same | same | same | same | `webhook-routes.ts:100` |
-| 27 | POST `/webhooks/postmark/event` | replay window (Date header), IP allowlist + bearer token | same | same | same | same | `webhook-routes.ts:119` |
+| 27 | POST `/webhooks/postmark/event` | IP allowlist + bearer token | same | same | same | same | `webhook-routes.ts:119` |
 
 ### 1f. Counts
 

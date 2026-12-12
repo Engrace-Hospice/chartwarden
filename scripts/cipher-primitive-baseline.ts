@@ -24,7 +24,7 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   "apps/backend/src/modules/05-patient/identifiers/identifier-cipher.ts": VERSION_LEN_PREFIXED,
   "apps/backend/src/modules/08-encounters/hearthnote-crypto.ts": DOTTED,
   "apps/backend/src/modules/12-dosespot/tenant-config/secret-cipher.ts": DOTTED,
-  "apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts": DOTTED,
+  "apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under DOSESPOT_WEBHOOK_SEAL_SCHEME=bound`,
   "apps/backend/src/modules/16-bereavement/bereavement-crypto.ts": DOTTED,
   "apps/backend/src/modules/18-evv/coords.ts": DOTTED,
   "apps/backend/src/modules/20-field-safety/safety-crypto.ts": DOTTED,

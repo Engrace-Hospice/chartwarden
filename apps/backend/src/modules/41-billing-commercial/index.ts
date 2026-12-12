@@ -119,6 +119,14 @@ export {
   type SendGateReason,
   evaluateClaimSendGate,
 } from "./services/claim-send-gate";
+export {
+  type CommercialClaimStatusInquiryReader,
+  buildCommercialClaimStatusInquiryReader,
+} from "./services/claim-status-inquiry";
+export {
+  type CommercialClaimStatusService,
+  buildCommercialClaimStatusService,
+} from "./services/claim-status-service";
 export type { EnrollmentReportService } from "./services/enrollment-report-service";
 export {
   buildEnrollmentReportService,
