@@ -2343,8 +2343,7 @@
   }
   /* Option 2 (show all): sticky jump bar + section headings on one long page. */
   /* One row, scrolling sideways when the section pills do not fit: a wrapped bar grew taller than the
-     72px the scroll helpers (use-hope-workspace-scrolling.ts) and scroll-margin-top reserve for it,
-     so a jump or focus landed under it. */
+     72px the scroll helpers (use-hope-workspace-scrolling.ts) reserve for it, so a jump landed under it. */
   .wx-hope-jumpbar {
     position: sticky;
     top: 0;

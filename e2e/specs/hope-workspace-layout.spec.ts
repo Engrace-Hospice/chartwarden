@@ -69,12 +69,50 @@ async function showAllOfSectionA(page: Page): Promise<void> {
   // The native input sits under the styled track, so it is checked by force.
   if (!(await toggle.isChecked())) await toggle.check({ force: true });
   await expect(page.getByRole("navigation", { name: "Jump to section" })).toBeVisible();
+  await waitForPaneToStopScrolling(page);
+}
+
+/**
+ * Turning Show all on scrolls the workspace to the group it was on, a moment after the bar appears.
+ * A layout measurement taken before that scroll ends is taken mid-flight, so wait it out.
+ */
+async function waitForPaneToStopScrolling(page: Page): Promise<void> {
+  const stableSamples = 3;
+  let previousTop = Number.NaN;
+  let stableCount = 0;
+  await expect
+    .poll(
+      async () => {
+        const top = await page.evaluate(() => {
+          // From the bar's parent, as the app's own scroll helper does: the bar itself scrolls sideways.
+          let pane: HTMLElement | null =
+            document.querySelector('nav[aria-label="Jump to section"]')?.parentElement ?? null;
+          while (
+            pane &&
+            !(
+              /auto|scroll/.test(getComputedStyle(pane).overflowY) &&
+              pane.scrollHeight > pane.clientHeight
+            )
+          ) {
+            pane = pane.parentElement;
+          }
+          if (!pane) throw new Error("the workspace has no scrolling pane");
+          return pane.scrollTop;
+        });
+        stableCount = top === previousTop ? stableCount + 1 : 0;
+        previousTop = top;
+        return stableCount >= stableSamples;
+      },
+      { message: "the workspace has stopped scrolling", intervals: [150], timeout: 10_000 },
+    )
+    .toBe(true);
 }
 
 async function measureTile(tile: Locator): Promise<TileLayout> {
-  // elementFromPoint is null for a point outside the viewport; bring the tile in first.
-  await tile.scrollIntoViewIfNeeded();
+  // elementFromPoint is null for a point outside the viewport; centre the tile so it is clear of the
+  // sticky bar at the top and of the pane's lower edge.
   return tile.evaluate((element) => {
+    element.scrollIntoView({ block: "center", behavior: "instant" });
     const checkbox = element.querySelector("input");
     const badge = element.querySelector(".wx-cms-code");
     if (!checkbox || !badge) throw new Error("a tile without its checkbox or code badge");
@@ -95,6 +133,8 @@ async function measureTile(tile: Locator): Promise<TileLayout> {
 for (const viewport of VIEWPORTS) {
   test.describe(`HOPE workspace layout at ${viewport.width}x${viewport.height} (#1333)`, () => {
     test.use({ viewport });
+    // Sign-in, the timeline and the workspace load before any layout is measured.
+    test.setTimeout(90_000);
 
     test("every Ethnicity checkbox is clickable and its code badge stays in its own tile", async ({
       page,
