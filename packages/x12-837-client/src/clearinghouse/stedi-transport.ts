@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { read277caStatusDates } from "../acks/ack-dates";
 // @chartwarden/x12-837-client — the Stedi ClearinghouseTransport, SUBMIT SIDE (ADR-0053; contract:
 // docs/audits/clearinghouse-integration/STEDI_TRANSPORT_CONTRACT_20261011.md).
 //
@@ -14,7 +15,7 @@ import { createHash } from "node:crypto";
 //   - the Idempotency-Key sent to Stedi is scoped by (org, provider, usage): Stedi's key space is account-wide and one
 //     platform credential serves every tenant;
 //   - adjustments are refused without a send (Q17 open);
-//   - a failure records nothing, so the same submission can be retried (we resend the same Idempotency-Key);
+//   - an ambiguous failure retains its reservation and the same wire Idempotency-Key within Stedi's 24-hour window;
 //   - no result, reason or log carries the API key, a response body or an edit description (codes and rule names only);
 //   - no method throws.
 import { X12FormatError, tokenizeInterchange } from "../eligibility/x12-envelope";
@@ -30,6 +31,12 @@ import {
   parseClaimStatusResponse,
 } from "./stedi-claim-status";
 import { checkStediEdits } from "./stedi-edit-rules";
+import {
+  type StediTest277caDiscovery,
+  type StediTestTransactionDiscovery,
+  discoverStediTest277ca,
+  discoverStediTestRawClaim,
+} from "./stedi-test-transaction-discovery";
 import { identityOf, scopeKey } from "./submission-identity";
 import {
   type AckEvent,
@@ -75,6 +82,15 @@ export interface StediTransportOptions {
   readonly onAnomaly?: (anomaly: StediAnomaly) => void;
   /** Injected clock, for the reservation windows. Defaults to the system clock. */
   readonly now?: () => Date;
+  /** Protected application boundary; raw Test responses must never be logged or returned in an error. */
+  readonly onTestClaimResponse?: (response: {
+    readonly context: ClearinghouseContext;
+    readonly submission: ClearinghouseSubmission;
+    readonly httpStatus: number;
+    readonly rawBody: string;
+    readonly initialAckState: "accepted" | "rejected" | "unverified";
+    readonly vendorSubmissionId: string | null;
+  }) => Promise<void>;
 }
 
 /** Things that cannot be expressed in a result but must not pass silently. No payload, no response body. */
@@ -122,7 +138,12 @@ export function pastKeyWindow(firstReservedAt: string, now: Date): boolean {
 /** The outcome of one POST: taken (with Stedi's id), or not. `ambiguous` = the request may still have been filed. */
 type SendResult =
   | { readonly ok: true; readonly id: string }
-  | { readonly ok: false; readonly result: X12WorkerResult<never>; readonly ambiguous: boolean };
+  | {
+      readonly ok: false;
+      readonly result: X12WorkerResult<never>;
+      readonly ambiguous: boolean;
+      readonly retainReservation?: boolean;
+    };
 
 /** The key Stedi sees: unique per (org, provider, usage, caller key), well under the 255-character limit. */
 function wireIdempotencyKey(scope: string, idempotencyKey: string): string {
@@ -146,13 +167,30 @@ const notImplemented = <T>(what: string): Promise<X12WorkerResult<T>> =>
 const refuse = <T>(reason: string): X12WorkerResult<T> => degraded<T>(CH.INVALID_REQUEST, reason);
 
 /** Reason a payload must not be sent, or null. PHI-free: positions and rule names only. */
-function x12Problem(x12: string, ctx: ClearinghouseContext, controlNumber: string): string | null {
+function x12Problem(
+  x12: string,
+  ctx: ClearinghouseContext,
+  submission: ClearinghouseSubmission,
+): string | null {
   const { usage } = ctx;
   try {
     const { segments } = tokenizeInterchange(x12);
     const isa = segments.find((s) => s[0] === "ISA");
-    // The control number is what dedupes us and the payer; it must be the interchange's own ISA13, not a free string.
-    if (isa?.[13]?.trim() !== controlNumber) return "controlNumber does not match ISA13";
+    // ISA13 is an interchange number. The claim business key is CLM01, not ISA13.
+    if (submission.kind === "claim") {
+      const claims = segments.filter((s) => s[0] === "CLM");
+      if (claims.length !== 1 || claims[0]?.[1] !== submission.controlNumber)
+        return "controlNumber does not match the single CLM01";
+      if (!/^[0-9]{9}$/.test(isa?.[13] ?? "")) return "ISA13 is not nine digits";
+      if (segments.find((s) => s[0] === "ST")?.[3] !== "005010X223A2")
+        return "ST03 is not the institutional implementation version";
+      if (segments.find((s) => s[0] === "GS")?.[8] !== "005010X223A2")
+        return "GS08 is not the institutional implementation version";
+      const payer = segments.find((s) => s[0] === "NM1" && s[1] === "PR");
+      if (payer?.[9] !== ctx.payerId) return "payer NM109 does not match the context";
+    } else if (isa?.[13]?.trim() !== submission.controlNumber) {
+      return "controlNumber does not match ISA13";
+    }
     const isa15 = isa?.[15];
     if (isa15 !== (usage === "test" ? "T" : "P")) {
       return `ISA15 does not match usage ${usage}`;
@@ -195,14 +233,27 @@ function jsonProblem(
     : `usageIndicator does not match usage ${usage}`;
 }
 
-async function readJson(res: Response): Promise<Record<string, unknown> | null> {
+async function readJson(
+  res: Response,
+): Promise<{ raw: string; parsed: Record<string, unknown> | null }> {
+  let raw: string;
   try {
-    const parsed: unknown = JSON.parse(await res.text());
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    raw = await res.text();
   } catch {
-    return null;
+    return { raw: "", parsed: null };
+  }
+  if (raw.length > 1_048_576) return { raw: "", parsed: null };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return {
+      raw,
+      parsed:
+        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : null,
+    };
+  } catch {
+    return { raw, parsed: null };
   }
 }
 
@@ -254,7 +305,7 @@ function failure<T>(status: number, body: Record<string, unknown> | null): X12Wo
   return degraded<T>(CH.INVALID_REQUEST, `Stedi refused the request, HTTP ${status}${suffix}`);
 }
 
-function submissionIdOf(body: Record<string, unknown> | null, idempotencyKey: string): string {
+function submissionIdOf(body: Record<string, unknown> | null): string | null {
   const reference = body?.claimReference as { correlationId?: unknown } | undefined;
   if (
     typeof reference?.correlationId === "string" &&
@@ -263,19 +314,30 @@ function submissionIdOf(body: Record<string, unknown> | null, idempotencyKey: st
   ) {
     return reference.correlationId;
   }
-  const meta = body?.meta as { traceId?: unknown } | undefined;
-  if (
-    typeof meta?.traceId === "string" &&
-    meta.traceId &&
-    meta.traceId.length <= MAX_VENDOR_ID_LENGTH
-  ) {
-    return meta.traceId;
-  }
-  // A 2xx means Stedi took the submission; keep a derived id rather than losing the record (U: no 2xx observed yet).
-  return derivedSubmissionId(idempotencyKey);
+  return null;
 }
 
-const derivedSubmissionId = (idempotencyKey: string): string => `stedi:${idempotencyKey}`;
+/** The synchronous 277CA is a Stedi edit decision, never evidence of payer acceptance. */
+function initialTestAckState(
+  body: Record<string, unknown> | null,
+  controlNumber: string,
+): "accepted" | "rejected" | "unverified" {
+  if (typeof body?.x12 !== "string") return "unverified";
+  try {
+    const { segments } = tokenizeInterchange(body.x12);
+    if (segments.find((s) => s[0] === "ISA")?.[15] !== "T") return "unverified";
+    if (segments.find((s) => s[0] === "ST")?.[1] !== "277") return "unverified";
+    if (segments.find((s) => s[0] === "ST")?.[3] !== "005010X214") return "unverified";
+    const claims = read277caStatusDates(body.x12);
+    if (claims.length !== 1 || claims[0]?.claimControlNumber !== controlNumber) return "unverified";
+    const category = claims[0].statusCategoryCode;
+    if (category === "A1") return "accepted";
+    if (category && /^A[3678]$/.test(category)) return "rejected";
+    return "unverified";
+  } catch {
+    return "unverified";
+  }
+}
 
 /** A sent attempt always carries the vendor id and the receipt time; anything else is not a receipt. */
 function receiptOf(a: SubmissionAttempt, replayed: boolean): SubmissionReceipt | null {
@@ -296,6 +358,7 @@ export class StediTransport implements ClearinghouseTransport {
   private readonly apiKey: string;
   private readonly attempts: SubmissionAttemptStore;
   private readonly fetchImpl: typeof fetch;
+  private readonly onTestClaimResponse?: StediTransportOptions["onTestClaimResponse"];
   private readonly onAnomaly: (anomaly: StediAnomaly) => void;
   private readonly now: () => Date;
 
@@ -303,8 +366,31 @@ export class StediTransport implements ClearinghouseTransport {
     this.apiKey = options.apiKey;
     this.attempts = options.attempts;
     this.fetchImpl = options.fetch ?? fetch;
+    this.onTestClaimResponse = options.onTestClaimResponse;
     this.onAnomaly = options.onAnomaly ?? (() => {});
     this.now = options.now ?? (() => new Date());
+  }
+
+  /** Read-only discovery for a held Test attempt; it never releases the outbound reservation. */
+  discoverTestClaimReceipt(input: {
+    readonly x12: string;
+    readonly claimControlNumber: string;
+    readonly dispatchStartedAt: Date;
+  }): Promise<StediTestTransactionDiscovery> {
+    return discoverStediTestRawClaim({ ...input, apiKey: this.apiKey, fetch: this.fetchImpl });
+  }
+
+  /** Read-only later 277CA lookup. Test mode never uses the real-time 276/277 endpoint. */
+  discoverTestClaim277ca(input: {
+    readonly claimControlNumber: string;
+    readonly dispatchStartedAt: Date;
+  }): Promise<StediTest277caDiscovery> {
+    return discoverStediTest277ca({
+      ...input,
+      apiKey: this.apiKey,
+      fetch: this.fetchImpl,
+      now: this.now(),
+    });
   }
 
   submitClaim(
@@ -358,7 +444,7 @@ export class StediTransport implements ClearinghouseTransport {
     }
     const problem =
       payload.format === "x12"
-        ? x12Problem(payload.x12, ctx, submission.controlNumber)
+        ? x12Problem(payload.x12, ctx, submission)
         : jsonProblem(payload.document, ctx, submission.controlNumber);
     if (problem) return refuse(problem);
     let scope: string;
@@ -387,13 +473,13 @@ export class StediTransport implements ClearinghouseTransport {
     });
     if (held) return held;
 
-    const sent = await this.send(scope, submission);
+    const sent = await this.send(ctx, scope, submission);
     if (!sent.ok) {
-      if (sent.ambiguous) {
-        // The request may have been filed. Re-sending under the SAME wire key is safe inside Stedi's 24 h window (it
-        // replays), so the next attempt must not wait out the in-flight window: backdate the reservation so it is
-        // retaken after a short settle delay. The window itself keeps running from the first reservation.
-        await this.abandonQuietly(ctx.organizationId, scope, submission, reservedAt);
+      if (sent.ambiguous || sent.retainReservation) {
+        if (ctx.usage !== "test") {
+          // Production keeps the legacy same-key retry policy within Stedi's documented replay window.
+          await this.abandonQuietly(ctx.organizationId, scope, submission, reservedAt);
+        }
       } else {
         await this.releaseQuietly(ctx.organizationId, scope, submission);
       }
@@ -441,6 +527,20 @@ export class StediTransport implements ClearinghouseTransport {
         return receipt
           ? { ok: true, data: receipt }
           : degraded(CH.UNAVAILABLE, "the earlier attempt's record is incomplete");
+      }
+
+      // Test qualification requires an observed reconciliation decision before another outbound request.
+      // The worker may retry the job, but this durable reservation keeps every retry off the wire.
+      // The existing operator settlement path can resolve the held attempt after the key window.
+      if (ctx.usage === "test") {
+        if (pastKeyWindow(existing.firstReservedAt, this.now())) {
+          this.onAnomaly({ type: "stale_reservation", idempotencyKey: attempt.idempotencyKey });
+        }
+        return degraded(
+          CH.UNAVAILABLE,
+          "the earlier Stedi Test attempt is unresolved and requires reconciliation before another send",
+          true,
+        );
       }
 
       const age = this.now().getTime() - Date.parse(existing.reservedAt);
@@ -550,7 +650,11 @@ export class StediTransport implements ClearinghouseTransport {
   }
 
   /** One POST. Never throws. */
-  private async send(scope: string, submission: ClearinghouseSubmission): Promise<SendResult> {
+  private async send(
+    ctx: ClearinghouseContext,
+    scope: string,
+    submission: ClearinghouseSubmission,
+  ): Promise<SendResult> {
     const { payload } = submission;
     const url = `${BASE_URL}/${payload.format === "x12" ? "raw-x12-submission" : "submission"}`;
     const body = payload.format === "x12" ? { x12: payload.x12 } : payload.document;
@@ -576,17 +680,65 @@ export class StediTransport implements ClearinghouseTransport {
         ambiguous: true,
       };
     }
-    const parsed = await readJson(res);
+    const { raw, parsed } = await readJson(res);
+    const initialAck =
+      ctx.usage === "test" && submission.kind === "claim"
+        ? initialTestAckState(parsed, submission.controlNumber)
+        : "accepted";
+    const id = submissionIdOf(parsed);
+    if (ctx.usage === "test" && submission.kind === "claim" && this.onTestClaimResponse) {
+      try {
+        if (!raw) throw new Error("missing protected response body");
+        await this.onTestClaimResponse({
+          context: ctx,
+          submission,
+          httpStatus: res.status,
+          rawBody: raw,
+          initialAckState: initialAck,
+          vendorSubmissionId: id,
+        });
+      } catch {
+        return {
+          ok: false,
+          result: degraded(CH.UNAVAILABLE, "Stedi Test response evidence could not be protected"),
+          ambiguous: true,
+        };
+      }
+    }
     if (!res.ok) {
       return {
         ok: false,
         result: failure(res.status, parsed),
         ambiguous: !DEFINITIVE_REFUSALS.has(res.status),
+        retainReservation: ctx.usage === "test" && initialAck === "rejected",
       };
     }
-    const id = submissionIdOf(parsed, submission.idempotencyKey);
-    if (id === derivedSubmissionId(submission.idempotencyKey)) {
-      this.onAnomaly({ type: "derived_submission_id", idempotencyKey: submission.idempotencyKey });
+    const reference = parsed?.claimReference as
+      | { patientControlNumber?: unknown; payerId?: unknown }
+      | undefined;
+    if (
+      parsed?.status !== "SUCCESS" ||
+      !id ||
+      initialAck !== "accepted" ||
+      (submission.kind === "claim" &&
+        reference?.patientControlNumber !== undefined &&
+        reference.patientControlNumber !== submission.controlNumber) ||
+      (ctx.usage !== "test" &&
+        submission.kind === "claim" &&
+        reference?.payerId !== undefined &&
+        reference.payerId !== ctx.payerId)
+    ) {
+      return {
+        ok: false,
+        result: degraded(
+          initialAck === "rejected" ? CH.INVALID_REQUEST : CH.UNAVAILABLE,
+          initialAck === "rejected"
+            ? "Stedi Test edits rejected the claim; the acknowledgment requires protected reconciliation"
+            : "Stedi returned an unverified or mismatched submission response",
+        ),
+        ambiguous: initialAck !== "rejected",
+        retainReservation: initialAck === "rejected",
+      };
     }
     return { ok: true, id };
   }
@@ -647,7 +799,7 @@ export class StediTransport implements ClearinghouseTransport {
     } catch {
       return degraded(CH.UNAVAILABLE, "Stedi could not be reached");
     }
-    const parsed = await readJson(res);
+    const { parsed } = await readJson(res);
     if (!res.ok) return failure(res.status, parsed);
     return parseClaimStatusResponse(controlNumber, parsed);
   }

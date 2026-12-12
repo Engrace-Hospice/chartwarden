@@ -111,14 +111,16 @@ describe("the repo baseline", () => {
     expect(report.deferred).not.toContain("test:e2e");
   });
 
-  it("pins the two suites that need private inputs as the only deferrals", () => {
+  it("pins the opt-in suites that need private inputs as the only deferrals", () => {
     // CI runs the ordinary app suites. Operational acceptance additionally requires explicit
     // authorization for a real M32 provider, so it stays manual and visible rather than using mocks.
-    // The M23 Claim.MD qualification needs private bilch1t Postgres/Redis containers and an isolated
-    // synthetic tenant that CI does not have, so it is a reasoned deferral in DEFERRED as well.
+    // The two isolated M23 clearinghouse qualification suites (Claim.MD, Stedi) need private bilch1t /
+    // bilch2r1 Postgres and Redis containers and an isolated synthetic tenant that CI does not have, so
+    // each is a reasoned deferral in DEFERRED as well.
     expect(report.deferred).toEqual([
       "test:e2e:intake-operational",
       "test:m23:bilch1t-qualification:live",
+      "test:m23:bilch2r1-stedi:live",
     ]);
   });
 });

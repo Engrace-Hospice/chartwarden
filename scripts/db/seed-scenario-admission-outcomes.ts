@@ -209,7 +209,7 @@ async function recordPrivacyFlags(patientId: string, flags: readonly string[]): 
 }
 
 const HOSPICE_MD = "11111111-0000-4000-8000-000000000001"; // Samuel Harris MD (persona Dr. Sam Harris), NPI 1003000001 (db:seed:mdm)
-const ATTENDING = "11111111-0000-4000-8000-000000000002"; // Marcus Tillman DO, NPI 1003000002
+const ATTENDING = "11111111-0000-4000-8000-000000000002"; // Marcus Tillman DO, synthetic valid NPI 1003000019
 const PROVIDER_ENTITY_ID = "44444444-0000-4000-8000-000000000001"; // db:seed:org-structure
 const LOCATION_IPU_ID = "55555555-0000-4000-8000-000000000002"; // db:seed:org-structure
 

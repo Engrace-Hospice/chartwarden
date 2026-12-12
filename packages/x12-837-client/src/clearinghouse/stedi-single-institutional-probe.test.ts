@@ -1,0 +1,53 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { tokenizeInterchange } from "../eligibility/x12-envelope";
+import {
+  STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER,
+  buildStediSingleInstitutionalProbe,
+} from "./stedi-single-institutional-probe";
+
+describe("single institutional Stedi probe artifact", () => {
+  it("builds a unique, past-date Test 837I for the current payer-specific edits candidate", () => {
+    const fixture = readFileSync(
+      join(__dirname, "__fixtures__", "stedi-single-institutional-probe.x12"),
+      "utf8",
+    );
+    const artifact = buildStediSingleInstitutionalProbe(fixture, "123456789");
+    const segments = tokenizeInterchange(artifact.x12).segments;
+    const one = (tag: string) => segments.filter((segment) => segment[0] === tag);
+    expect(one("ISA")).toHaveLength(1);
+    expect(one("ISA")[0]?.[13]).toBe("123456789");
+    expect(one("ISA")[0]?.[15]).toBe("T");
+    expect(one("GS")[0]?.[6]).toBe("123456789");
+    expect(one("GS")[0]?.[8]).toBe("005010X223A2");
+    expect(one("ST")[0]?.[2]).toBe("123456789");
+    expect(one("ST")[0]?.[3]).toBe("005010X223A2");
+    expect(one("BHT")[0]?.[3]).toBe(artifact.patientControlNumber);
+    expect(one("CLM")).toHaveLength(1);
+    expect(one("CLM")[0]?.[1]).toBe(artifact.patientControlNumber);
+    expect(one("CLM")[0]?.[2]).toBe("213.21");
+    expect(one("NM1").find((segment) => segment[1] === "PR")?.[9]).toBe(
+      STEDI_SINGLE_INSTITUTIONAL_PROBE_PAYER.primaryPayerId,
+    );
+    expect(one("DTP").find((segment) => segment[1] === "434")?.[3]).toBe("20261208-20261208");
+    expect(one("SV2")).toHaveLength(1);
+    expect(one("SV2")[0]?.[1]).toBe("0651");
+    expect(one("SV2")[0]?.[3]).toBe("213.21");
+    expect(one("SE")[0]?.[1]).toBe(
+      String(segments.findIndex((segment) => segment[0] === "SE") - 1),
+    );
+    expect(one("SE")[0]?.[2]).toBe("123456789");
+    expect(one("GE")[0]?.[2]).toBe("123456789");
+    expect(one("IEA")[0]?.[1]).toBe("123456789");
+    expect(artifact.artifactSha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("refuses a non-numeric or wrong-length interchange control seed", () => {
+    const fixture =
+      "ISA*00*          *00*          *ZZ*CHARTWARDEN01  *ZZ*STEDITEST      *261208*1200*^*00501*000000901*1*T*:~";
+    expect(() => buildStediSingleInstitutionalProbe(fixture, "not-a-run-id")).toThrow(
+      "single institutional probe run id is invalid",
+    );
+  });
+});

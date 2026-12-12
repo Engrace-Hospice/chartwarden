@@ -33,8 +33,45 @@ const validIdentity = {
   userStatus: "active",
   userEmail: "billing.admin@claimmd-test.example.test",
 };
+const STEDI_ENV = {
+  NODE_ENV: "development",
+  PROCESS_ROLE: "api",
+  DATABASE_URL: "postgres://chartwarden_app:local@127.0.0.1:55441/bilch2r1",
+  BETTER_AUTH_URL: "http://127.0.0.1:3001",
+  SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
+  STEDI_TEST_KEY_IS_TEST: "yes",
+  STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
+  SYNTHETIC_BILLING_TEST_ORG_ID: ORG,
+  SYNTHETIC_BILLING_TEST_USER_ID: USER,
+};
 
 describe("operator-enabled synthetic billing test access", () => {
+  it("binds Stedi preparation only to the separate local Test fixture", () => {
+    const target = syntheticBillingTestTargetFromEnv(STEDI_ENV);
+    expect(target).toEqual({ organizationId: ORG, userId: USER, transportMode: "stedi_test" });
+    expect(
+      syntheticBillingTestIdentityMatches(target!, {
+        ...validIdentity,
+        organizationSlug: "stedi-test-hospice",
+        organizationDisplayName: "ChartWarden Synthetic Stedi Hospice",
+        tenantLegalBusinessName: "ChartWarden Synthetic Stedi Hospice",
+        userEmail: "operator@stedi-test.example.test",
+      }),
+    ).toBe(true);
+    expect(syntheticBillingTestTargetFromEnv({
+      ...STEDI_ENV,
+      SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID: CLINICIAN,
+    })).toMatchObject({ transportMode: "stedi_test", clinicianUserId: CLINICIAN });
+    for (const invalid of [
+      { ...STEDI_ENV, NODE_ENV: "production" },
+      { ...STEDI_ENV, STEDI_TEST_KEY_IS_TEST: "no" },
+      { ...STEDI_ENV, STEDI_API_KEY: "production-key" },
+      { ...STEDI_ENV, CLEARINGHOUSE_VENDOR: "stedi" },
+      { ...STEDI_ENV, DATABASE_URL: VALID_ENV.DATABASE_URL },
+      { ...STEDI_ENV, SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID: USER },
+    ])
+      expect(() => syntheticBillingTestTargetFromEnv(invalid)).toThrow();
+  });
   it("is disabled when the two operator-bound identities are absent", () => {
     expect(
       syntheticBillingTestTargetFromEnv({

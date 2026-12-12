@@ -96,6 +96,8 @@ const INTERACTIVE_MODES = new Set(["test:e2e:ui"]);
 const DEFERRED: Readonly<Record<string, string>> = {
   "test:m23:bilch1t-qualification:live":
     "Opt-in qualification requires the private bilch1t PostgreSQL and Redis containers, an isolated synthetic tenant and fixture-only intercepted Claim.MD HTTP. CI has none of those private inputs; no external upload is authorized by this script.",
+  "test:m23:bilch2r1-stedi:live":
+    "Opt-in qualification requires the private bilch2r1 PostgreSQL and Valkey containers, a prepared synthetic tenant and claim, and intercepted Stedi HTTP. CI has none of those private inputs; external Stedi dispatch is not authorized by this suite.",
   "test:e2e:intake-operational":
     "Operational-acceptance harness requires an isolated full stack plus an explicitly authorized real M32 provider; CI has neither provider authorization nor the required local Ollama/Docling environment. It remains opt-in and must never substitute mocks for this gate.",
   // `test:e2e` was the entry that motivated this map — the 18-test

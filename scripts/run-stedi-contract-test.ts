@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import { contractRunGates } from "../packages/x12-837-client/src/clearinghouse/stedi-contract-qualification";
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+const singleRawClaim = process.env.STEDI_CONTRACT_SCOPE === "single-institutional-raw";
+const requiredVendorScenarios = singleRawClaim
+  ? ["raw_x12_claim"]
+  : ["raw_x12_claim", "json_837i_claim", "noe_81a"];
 const outputPath = resolve(
   process.env.STEDI_CONTRACT_RESULTS_FILE?.trim() || `/tmp/stedi-contract-results-${stamp}.json`,
 );
@@ -38,7 +42,7 @@ if (!gates.ready) {
     process: { runner: "vitest", exitCode: null, wrapperExitCode: 2 },
     localAssertions: [],
     vendorObservations: [],
-    requiredVendorScenarios: ["raw_x12_claim", "json_837i_claim", "noe_81a"],
+    requiredVendorScenarios,
     responseRetrieval: { initial277ca: "NOT_RUN", payer277ca: "NOT_RUN", era835: "NOT_RUN" },
     liveSendingEnabled: false,
   };
@@ -93,7 +97,7 @@ if (!gates.ready) {
       vendorConfirmationRef: gates.vendorConfirmationRef,
       localAssertions: [],
       vendorObservations: [],
-      requiredVendorScenarios: ["raw_x12_claim", "json_837i_claim", "noe_81a"],
+      requiredVendorScenarios,
       responseRetrieval: { initial277ca: "NOT_RUN", payer277ca: "NOT_RUN", era835: "NOT_RUN" },
       liveSendingEnabled: false,
     }),

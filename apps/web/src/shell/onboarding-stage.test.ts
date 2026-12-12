@@ -54,6 +54,8 @@ describe("synthetic billing preparation screens", () => {
       "/billing/claims/new",
       "/billing/claims/:claimId",
       "/billing/claims/:claimId/validation",
+      "/billing/claims/:claimId/submissions",
+      "/billing/claims/:claimId/acknowledgments",
       "/billing/mac-credentials",
       "/billing/wage-indexes",
       "/billing/rate-tables",
@@ -64,7 +66,7 @@ describe("synthetic billing preparation screens", () => {
     ]);
   });
 
-  it("matches exact registered screens and leaves submission, remittance, and other billing pages unavailable", () => {
+  it("matches exact registered screens and leaves transmission, remittance, and other billing pages unavailable", () => {
     expect(isSyntheticBillingPreparationScreen("/admin/staff")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/admin/staff/member/1")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/admin/account")).toBe(false);
@@ -88,7 +90,8 @@ describe("synthetic billing preparation screens", () => {
       isSyntheticBillingPreparationScreen("/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb"),
     ).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/admissions/new")).toBe(false);
-    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submissions")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submissions")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/acknowledgments")).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submit")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/remittance/claimmd-era-review")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials/real-account-edit")).toBe(

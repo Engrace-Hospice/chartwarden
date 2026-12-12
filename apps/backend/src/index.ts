@@ -1380,6 +1380,8 @@ import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
 import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
+import { createStediTestSubmissionArtifactStore } from "./modules/23-billing-medicare/services/stedi-test-submission-artifact";
+import { createStediTestSubmissionResponseStore } from "./modules/23-billing-medicare/services/stedi-test-submission-response";
 import { createBaaExpiryNotifier } from "./modules/23-billing-medicare/tenant-clearinghouse/baa-expiry-notice";
 import { platformFallbackFromEnv } from "./modules/23-billing-medicare/tenant-clearinghouse/choice";
 import {
@@ -4478,6 +4480,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           {
             organizationId: syntheticBillingTestTarget.organizationId,
             userId: syntheticBillingTestTarget.clinicianUserId,
+            ...(syntheticBillingTestTarget.transportMode
+              ? { transportMode: syntheticBillingTestTarget.transportMode }
+              : {}),
           },
           readSyntheticTenantAccountFacts,
         )
@@ -12347,6 +12352,40 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       }),
     };
     const m23WorkerAttempts = createDrizzleAttemptStore(dbHandle.db);
+    const m23StediTestCipher = createMessageBodyCipher({ sealScheme: "ring" });
+    const syntheticStediArtifactStore = createStediTestSubmissionArtifactStore(dbHandle.db, {
+      async sealRing(organizationId, plaintext, aadContext) {
+        const sealed = await m23StediTestCipher.sealRing(organizationId, plaintext, aadContext);
+        return { ...sealed, keyVersion: ringEnvelopeVersion(sealed.cipher) };
+      },
+      async open(organizationId, ciphertext, aadContext, expectedKeyVersion) {
+        if (
+          bodyEnvelopeScheme(ciphertext) !== "ring" ||
+          ringEnvelopeVersion(ciphertext) !== expectedKeyVersion
+        )
+          throw new Error("Stedi Test artifact key version mismatch");
+        return m23StediTestCipher.open(organizationId, ciphertext, aadContext);
+      },
+    });
+    const syntheticStediResponseStore = createStediTestSubmissionResponseStore({
+      db: dbHandle.db,
+      artifacts: syntheticStediArtifactStore,
+      credentialReference: process.env.STEDI_TEST_CREDENTIAL_REF ?? "",
+      cipher: {
+        async sealRing(organizationId, plaintext, aadContext) {
+          const sealed = await m23StediTestCipher.sealRing(organizationId, plaintext, aadContext);
+          return { ...sealed, keyVersion: ringEnvelopeVersion(sealed.cipher) };
+        },
+        async open(organizationId, ciphertext, aadContext, expectedKeyVersion) {
+          if (
+            bodyEnvelopeScheme(ciphertext) !== "ring" ||
+            ringEnvelopeVersion(ciphertext) !== expectedKeyVersion
+          )
+            throw new Error("Stedi Test response key version mismatch");
+          return m23StediTestCipher.open(organizationId, ciphertext, aadContext);
+        },
+      },
+    });
     const m23CoreWorkerDeps = buildApplicationM23WorkerDeps({
       env: { ...process.env, PROCESS_ROLE: role },
       attempts: m23WorkerAttempts,
@@ -12379,6 +12418,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // bound and fail the attempt on a gap). Seams resolve lazily per call, so registration order never matters. The
       // billing-provider EIN is opened with M2's tax-id cipher (the tenant's own DEK) and held in memory for one build.
       syntheticClaim837i,
+      syntheticStediArtifactStore,
+      syntheticStediResponseStore,
       claim837i: {
         previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
         // Per organization (a tenant's own Claim.MD account is not the platform's), resolved as the preview route does.
