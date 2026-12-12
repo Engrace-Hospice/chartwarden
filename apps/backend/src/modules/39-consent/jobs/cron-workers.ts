@@ -4,6 +4,7 @@
 // the BullMQ shell + the fail-closed dep bag.
 import type { DbClient } from "@chartwarden/db";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { ConsentWriteOutboxPort } from "../consent-store-db";
 import { type M39AlertPort, runCascadeRetryCron } from "./cascade-retry";
 import {
@@ -171,7 +172,8 @@ export async function scheduleM39Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const spec of specs) {
     const queue = new Queue(spec.queue, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

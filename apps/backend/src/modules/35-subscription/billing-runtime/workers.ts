@@ -7,6 +7,7 @@
 import type { PseudonymKeyProvider } from "@chartwarden/subscription-billing";
 import type { NetCollectionsReader, PatientCensusReader } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type DailyCensusObservation,
   observeDailyCensus,
@@ -315,7 +316,12 @@ export async function scheduleM35Jobs(
   const queues: Queue[] = [];
   for (const { name, pattern } of specs) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;

@@ -31,6 +31,7 @@ import {
 } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { baaTermCoversToday, pickGoverningBaa } from "../routes/platform/activation-guards";
 import { governingBaaDocumentFiled } from "../routes/platform/baa-guards";
 import {
@@ -636,7 +637,12 @@ export async function scheduleM34PlatformSweepJobs(
   const queues: Queue[] = [];
   for (const { queue: name, cron: pattern } of describeM34SweepSchedules()) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;
