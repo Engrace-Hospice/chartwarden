@@ -6,36 +6,39 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { Queue, QueueEvents } from "bullmq";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildFoundationSiteReader } from "../../../bootstrap/foundation-site-reader";
-import { createPlatformKekAdapter, loadPlatformKekRing } from "../../../bootstrap/tenant-kek";
-import { createTaxIdCipher } from "../../02-identity/tax-id-cipher";
-import { buildPatientAddressReader } from "../../05-patient/address-reader";
-import { buildMbiUnlockReader } from "../../05-patient/mbi-unlock-reader";
-import { createDrizzlePatientReaderStore } from "../../05-patient/seams/drizzle-stores";
-import { createPatientReader } from "../../05-patient/seams/patient-reader";
-import { claimAssemblyRangeContextForOrg } from "../../06-admission/seams/drizzle-store";
-import { buildKeyProvider } from "../../34-saas-tenant-platform/seam-registration";
-import { createMessageBodyCipher } from "../../36-messaging/messaging-write-core";
-import { createDrizzleAttemptStore } from "../clearinghouse-attempt-store";
-import { buildApplicationM23WorkerDeps } from "../jobs/application-worker-runtime";
-import { registerM23ClaimSubmissionWorkers, runSyntheticClaimSubmit } from "../jobs/m23-jobs";
-import { M23_QUEUES, m23JobId } from "../jobs/queues";
-import { reconcileSyntheticStediClaimSubmit } from "../jobs/stedi-test-claim-worker";
-import type { M23WriteActor } from "../routes/actor";
-import { buildM23BootAssemblySeams } from "./boot-assembly";
+import { buildFoundationSiteReader } from "../src/bootstrap/foundation-site-reader";
+import { createPlatformKekAdapter, loadPlatformKekRing } from "../src/bootstrap/tenant-kek";
+import { createTaxIdCipher } from "../src/modules/02-identity/tax-id-cipher";
+import { buildPatientAddressReader } from "../src/modules/05-patient/address-reader";
+import { buildMbiUnlockReader } from "../src/modules/05-patient/mbi-unlock-reader";
+import { createDrizzlePatientReaderStore } from "../src/modules/05-patient/seams/drizzle-stores";
+import { createPatientReader } from "../src/modules/05-patient/seams/patient-reader";
+import { claimAssemblyRangeContextForOrg } from "../src/modules/06-admission/seams/drizzle-store";
+import { createDrizzleAttemptStore } from "../src/modules/23-billing-medicare/clearinghouse-attempt-store";
+import { buildApplicationM23WorkerDeps } from "../src/modules/23-billing-medicare/jobs/application-worker-runtime";
+import {
+  registerM23ClaimSubmissionWorkers,
+  runSyntheticClaimSubmit,
+} from "../src/modules/23-billing-medicare/jobs/m23-jobs";
+import { M23_QUEUES, m23JobId } from "../src/modules/23-billing-medicare/jobs/queues";
+import { reconcileSyntheticStediClaimSubmit } from "../src/modules/23-billing-medicare/jobs/stedi-test-claim-worker";
+import type { M23WriteActor } from "../src/modules/23-billing-medicare/routes/actor";
+import { buildM23BootAssemblySeams } from "../src/modules/23-billing-medicare/services/boot-assembly";
 import {
   buildClaim837iPartiesPortFactory,
   buildClaim837iProviderReader,
   buildDrizzleEdiProfileReader,
-} from "./claim-837i-parties";
-import type { Claim837iSubmitDeps } from "./claim-837i-submit";
-import { createStediTestSubmissionArtifactStore } from "./stedi-test-submission-artifact";
-import { createStediTestSubmissionResponseStore } from "./stedi-test-submission-response";
+} from "../src/modules/23-billing-medicare/services/claim-837i-parties";
+import type { Claim837iSubmitDeps } from "../src/modules/23-billing-medicare/services/claim-837i-submit";
+import { createStediTestSubmissionArtifactStore } from "../src/modules/23-billing-medicare/services/stedi-test-submission-artifact";
+import { createStediTestSubmissionResponseStore } from "../src/modules/23-billing-medicare/services/stedi-test-submission-response";
 import {
   STEDI_TEST_RAW_ENDPOINT,
   authorizeSyntheticClaimSimulation,
   syntheticStediTestRuntimeAllowed,
-} from "./synthetic-claim-transport";
+} from "../src/modules/23-billing-medicare/services/synthetic-claim-transport";
+import { buildKeyProvider } from "../src/modules/34-saas-tenant-platform/seam-registration";
+import { createMessageBodyCipher } from "../src/modules/36-messaging/messaging-write-core";
 
 const DISPOSABLE = "0216f7eb-adb2-4a4e-b8c4-bfe69b50f69b";
 const TARGET = "e79ba1eb-8a40-42f7-810f-d9ecbdebed21";

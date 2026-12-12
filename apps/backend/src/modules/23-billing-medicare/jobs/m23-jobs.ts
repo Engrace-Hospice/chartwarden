@@ -54,7 +54,6 @@ import {
   type ClearinghouseTransport,
   type HospiceHistory,
   type StediClaimJson,
-  type StediTransport,
   assertNoMbi,
   parseClearinghouseVendor,
   scopeKey,
@@ -89,6 +88,7 @@ import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "../tenant-clearingh
 import type { BaaEnding } from "../tenant-clearinghouse/baa-expiry-notice";
 import { reportRevokedResponsesPending } from "../tenant-clearinghouse/revoked-responses-alert";
 import { isVoidM23Claim } from "../void-claim";
+import type { ClaimSubmitJob, StediTestClaimWorkerDeps } from "./claim-submit-types";
 import { CLAIMMD_M23_PAYER_ROUTES_ENV, CLEARINGHOUSE_PAYER_ID_ENV } from "./clearinghouse-context";
 import {
   ClearinghouseTransportError,
@@ -180,18 +180,8 @@ export function unboundWorkerPort(portName: string, hint: string): never {
 // from the dedupe key) before `Queue.add`. The workers below read `organizationId` from `job.data` and
 // fail-closed when it is absent.
 
-export interface ClaimSubmitJob {
-  readonly organizationId: string;
-  readonly claimId: string;
-  readonly submissionId: string;
-  readonly claimControlNumber: string;
-  readonly externalPatientControlNumber: string;
-  readonly attemptIndex: number;
-  readonly expectedRouteFingerprint?: string;
-  readonly reviewedSourceFingerprint?: string;
-  /** A queue hint only. The worker must re-read the matching durable authorization. */
-  readonly syntheticAuthorizationId?: string;
-}
+// `ClaimSubmitJob` lives in a leaf file (the isolated Stedi Test worker needs it and is imported by this file).
+export type { ClaimSubmitJob };
 export interface ClaimSubmitRetryJob {
   readonly organizationId: string;
   readonly claimId: string;
@@ -620,19 +610,9 @@ export interface M23WorkerDeps {
     readonly credentialReference: string;
     readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
   };
-  readonly syntheticStediTestTransport?: {
-    readonly credentialReference: string;
-    readonly transport: Pick<
-      StediTransport,
-      "submitClaim" | "discoverTestClaimReceipt" | "discoverTestClaim277ca"
-    >;
-  };
-  readonly syntheticStediArtifactStore?: ReturnType<
-    typeof import("../services/stedi-test-submission-artifact").createStediTestSubmissionArtifactStore
-  >;
-  readonly syntheticStediResponseStore?: ReturnType<
-    typeof import("../services/stedi-test-submission-response").createStediTestSubmissionResponseStore
-  >;
+  readonly syntheticStediTestTransport?: StediTestClaimWorkerDeps["syntheticStediTestTransport"];
+  readonly syntheticStediArtifactStore?: StediTestClaimWorkerDeps["syntheticStediArtifactStore"];
+  readonly syntheticStediResponseStore?: StediTestClaimWorkerDeps["syntheticStediResponseStore"];
   readonly hets?: HetsEligibilityPort;
   readonly noticeWindow?: NoticeWindowPort;
   readonly validationRunner?: ClaimValidationRunnerPort;
