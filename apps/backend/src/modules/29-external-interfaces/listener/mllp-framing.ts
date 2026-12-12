@@ -103,8 +103,10 @@ export class MllpFrameBuffer {
       // Find the <FS><CR> terminator after the start block, resuming where the last search stopped.
       const fsIdx = this.store.subarray(0, this.len).indexOf(MLLP_FS, pos + this.scanned);
       if (fsIdx === -1 || fsIdx + 1 >= this.len) {
-        // Incomplete frame — wait for more bytes, unless it is already past the cap.
-        if (this.len - pos - 1 > this.maxFrameBytes) this.failTooLarge();
+        // Incomplete frame — wait for more bytes, unless its payload is already past the cap. A <FS> that has arrived ends
+        // the payload (it is the terminator, not payload), so a frame of exactly the cap is accepted wherever TCP splits it.
+        const payloadEnd = fsIdx === -1 ? this.len : fsIdx;
+        if (payloadEnd - pos - 1 > this.maxFrameBytes) this.failTooLarge();
         this.scanned = fsIdx === -1 ? this.len - pos : fsIdx - pos;
         this.keepFrom(pos);
         return frames;
