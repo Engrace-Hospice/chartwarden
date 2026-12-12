@@ -841,6 +841,7 @@ import {
   describeM12AdapterPosture,
   describeM12EnvFallbackWarning,
   describeM12PlatformFlagWarnings,
+  doseSpotWebhookSealSchemeFromEnv,
   getDoseSpotNppesDirectory,
   getDoseSpotPhysicianDirectory,
   getDoseSpotPractitionerDirectory,
@@ -7159,7 +7160,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             db: dbHandle.db,
             outbox: m12OutboxPublisher,
             secrets: createEnvWebhookSecretResolver(),
-            cipher: createWebhookBodyCipher(getTenantKeyProvider()),
+            // DOSESPOT_WEBHOOK_SEAL_SCHEME picks the format NEW receipts are stored in (a typo stops the boot here); reads open both.
+            cipher: createWebhookBodyCipher(getTenantKeyProvider(), {
+              scheme: doseSpotWebhookSealSchemeFromEnv(process.env),
+            }),
           });
           mountEmarRoutes(app, dbHandle.db, m13OutboxPublisher); // M13 — reads + the write lifecycle over Drizzle+RLS, m13.* transactional outbox
           mountIdgRoutes(
