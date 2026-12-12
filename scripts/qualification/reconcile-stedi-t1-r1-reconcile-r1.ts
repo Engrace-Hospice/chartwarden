@@ -6,6 +6,7 @@ import {
   mkdir,
   open,
   readFile,
+  readdir,
   realpath,
   rename,
   stat,
@@ -15,10 +16,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   StediReadOnlyGetBudget,
+  type StediReconciliationGetKind,
   buildStediOriginal837SearchUrl,
   downloadStediInputDocument,
   inspectStediInputRedirect,
-  inspectStediTemporaryDocumentUrl,
+  isStediReconciliationGetAllowed,
   parseStandalone277ca,
   parseStediOriginal837ListPage,
   parseStediTest277caRaw,
@@ -53,19 +55,11 @@ const CORE = "https://core.us.stedi.com/2023-08-01";
 const REPORTS = "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/reports/v2";
 const REPORT_HOST = "healthcare.us.stedi.com";
 const CORE_HOST = "core.us.stedi.com";
-const DOCUMENT_HOST = "stedi-default-core-artifacts.s3.us-east-1.amazonaws.com";
 const MAX_NEW_GETS = 7;
 const MAX_BYTES = 1_048_576;
 const MAX_REDIRECT_BODY = 16_384;
 
-type RequestKind =
-  | "report_277"
-  | "input_277"
-  | "download_277"
-  | "list_837_clm01"
-  | "list_837_any_pcn_element"
-  | "input_837"
-  | "download_837";
+type RequestKind = StediReconciliationGetKind;
 
 interface RequestRecord {
   readonly sequence: number;
@@ -209,7 +203,9 @@ async function readBounded(response: Response, maxBytes: number): Promise<Uint8A
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const preflightOnly = args.length === 1 && args[0] === "--preflight-only";
-  if (args.length > 0 && !preflightOnly) throw new Error("unsupported invocation");
+  const resumeBeforeFirstGet = args.length === 1 && args[0] === "--resume-before-first-get";
+  if (args.length > 0 && !preflightOnly && !resumeBeforeFirstGet)
+    throw new Error("unsupported invocation");
   if (process.cwd() !== ROOT) throw new Error("run from the primary checkout root");
   if (
     git(["rev-parse", "--show-toplevel"]) !== ROOT ||
@@ -281,21 +277,66 @@ async function main(): Promise<void> {
     previousEvidence.requestCount !== 3
   )
     throw new Error("known 277 candidate does not match the preserved evidence");
-  if (
-    (await lstat(NEW_JOURNAL).then(
-      () => true,
-      () => false,
-    )) ||
-    (await lstat(NEW_LOCK).then(
-      () => true,
-      () => false,
-    )) ||
-    (await lstat(APPEND_ONLY_LOG).then(
-      () => true,
-      () => false,
-    ))
-  )
-    throw new Error("this task's one-use reconciliation journal already exists");
+  const newStatePaths = [NEW_JOURNAL, NEW_LOCK, APPEND_ONLY_LOG];
+  const existingNewState = await Promise.all(
+    newStatePaths.map((path) =>
+      lstat(path).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  const hasNewState = existingNewState.some(Boolean);
+  let resumableJournal: Record<string, unknown> | null = null;
+  if (hasNewState) {
+    if (!(resumeBeforeFirstGet || preflightOnly) || !existingNewState.every(Boolean))
+      throw new Error("one-use reconciliation state is incomplete or already consumed");
+    if (
+      !(await modeIs(NEW_JOURNAL, 0o600)) ||
+      !(await modeIs(NEW_LOCK, 0o600)) ||
+      !(await modeIs(APPEND_ONLY_LOG, 0o600)) ||
+      !(await modeIs(EVIDENCE_DIR, 0o700))
+    )
+      throw new Error("pre-request resume evidence permissions changed");
+    const resumeCandidate = jsonObject(await readFile(NEW_JOURNAL, "utf8"));
+    const lockCandidate = jsonObject(await readFile(NEW_LOCK, "utf8"));
+    const logText = await readFile(APPEND_ONLY_LOG, "utf8");
+    const logRows = logText
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => jsonObject(line));
+    const recordedPrior = logRows.map((row) => row.request);
+    const evidenceNames = await readdir(EVIDENCE_DIR);
+    if (
+      resumeCandidate.campaign !== "BIL-CH2-T1-R1-RECONCILE-R1" ||
+      resumeCandidate.artifactSha256 !== ARTIFACT_SHA ||
+      resumeCandidate.claimControlNumber !== PCN ||
+      resumeCandidate.previousJournalSha256 !== digest(priorLedgerBytes) ||
+      resumeCandidate.state !== "IN_PROGRESS" ||
+      typeof resumeCandidate.startedAt !== "string" ||
+      lockCandidate.campaign !== "BIL-CH2-T1-R1-RECONCILE-R1" ||
+      lockCandidate.startedAt !== resumeCandidate.startedAt ||
+      !Array.isArray(resumeCandidate.requests) ||
+      resumeCandidate.requests.length !== 0 ||
+      !Array.isArray(resumeCandidate.safeRefusals) ||
+      resumeCandidate.safeRefusals.length !== 0 ||
+      logRows.length !== previousAttempts.length ||
+      logRows.some(
+        (row, index) =>
+          row.event !== "preserved_prior_request" ||
+          row.sequence !== index + 1 ||
+          JSON.stringify(recordedPrior[index]) !== JSON.stringify(previousAttempts[index]),
+      ) ||
+      JSON.stringify(resumeCandidate.previousAttempts) !== JSON.stringify(previousAttempts) ||
+      resumeCandidate.previousRequestCount !== previousAttempts.length ||
+      resumeCandidate.maxNewGetAttempts !== MAX_NEW_GETS ||
+      evidenceNames.length !== 0
+    )
+      throw new Error("one-use journal shows an attempted request or inconsistent resume state");
+    resumableJournal = resumeCandidate;
+  } else if (resumeBeforeFirstGet) {
+    throw new Error("no interrupted pre-request state is available to resume");
+  }
 
   const apiKey = await loadTestCredential();
   if (preflightOnly) {
@@ -313,6 +354,7 @@ async function main(): Promise<void> {
           credentialLoaded: Boolean(apiKey),
           productionCredentialLoaded: false,
           requestCount: 0,
+          resumeBeforeFirstGetAvailable: resumableJournal !== null,
         },
         null,
         2,
@@ -320,47 +362,56 @@ async function main(): Promise<void> {
     );
     return;
   }
-  await mkdir(EVIDENCE_DIR, { mode: 0o700 });
-  await chmod(EVIDENCE_DIR, 0o700);
-  const lock = await open(NEW_LOCK, "wx", 0o600);
-  await lock.writeFile(
-    JSON.stringify({ campaign: "BIL-CH2-T1-R1-RECONCILE-R1", startedAt: new Date().toISOString() }),
-  );
-  await lock.close();
-  await chmod(NEW_LOCK, 0o600);
-  const appendOnlyLog = await open(APPEND_ONLY_LOG, "wx", 0o600);
-  for (let index = 0; index < previousAttempts.length; index += 1) {
-    await appendOnlyLog.writeFile(
-      `${JSON.stringify({ event: "preserved_prior_request", sequence: index + 1, request: previousAttempts[index] })}\n`,
-    );
-  }
-  await appendOnlyLog.sync();
-  await chmod(APPEND_ONLY_LOG, 0o600);
-
-  const requests: RequestRecord[] = [];
-  const requestBudget = new StediReadOnlyGetBudget(MAX_NEW_GETS);
-  const safeRefusals: Array<{
+  let appendOnlyLog: Awaited<ReturnType<typeof open>>;
+  let requests: RequestRecord[];
+  let safeRefusals: Array<{
     kind: string;
     reason: string;
     host: string | null;
     pathClass: string;
-  }> = [];
+  }>;
+  let journal: Record<string, unknown>;
+  if (resumableJournal) {
+    appendOnlyLog = await open(APPEND_ONLY_LOG, "a");
+    requests = resumableJournal.requests as RequestRecord[];
+    safeRefusals = resumableJournal.safeRefusals as typeof safeRefusals;
+    journal = resumableJournal;
+  } else {
+    await mkdir(EVIDENCE_DIR, { mode: 0o700 });
+    await chmod(EVIDENCE_DIR, 0o700);
+    const lock = await open(NEW_LOCK, "wx", 0o600);
+    const startedAt = new Date().toISOString();
+    await lock.writeFile(JSON.stringify({ campaign: "BIL-CH2-T1-R1-RECONCILE-R1", startedAt }));
+    await lock.close();
+    await chmod(NEW_LOCK, 0o600);
+    appendOnlyLog = await open(APPEND_ONLY_LOG, "wx", 0o600);
+    for (let index = 0; index < previousAttempts.length; index += 1) {
+      await appendOnlyLog.writeFile(
+        `${JSON.stringify({ event: "preserved_prior_request", sequence: index + 1, request: previousAttempts[index] })}\n`,
+      );
+    }
+    await appendOnlyLog.sync();
+    await chmod(APPEND_ONLY_LOG, 0o600);
+    requests = [];
+    safeRefusals = [];
+    journal = {
+      schemaVersion: 1,
+      campaign: "BIL-CH2-T1-R1-RECONCILE-R1",
+      artifactSha256: ARTIFACT_SHA,
+      claimControlNumber: PCN,
+      previousJournalSha256: digest(priorLedgerBytes),
+      previousRequestCount: previousAttempts.length,
+      previousAttempts,
+      maxNewGetAttempts: MAX_NEW_GETS,
+      startedAt,
+      state: "IN_PROGRESS",
+      requests,
+      safeRefusals,
+    };
+  }
+  const requestBudget = new StediReadOnlyGetBudget(MAX_NEW_GETS);
   let authorizedPageToken: string | null = null;
   let approvedOriginalFileExecutionId: string | null = null;
-  const journal: Record<string, unknown> = {
-    schemaVersion: 1,
-    campaign: "BIL-CH2-T1-R1-RECONCILE-R1",
-    artifactSha256: ARTIFACT_SHA,
-    claimControlNumber: PCN,
-    previousJournalSha256: digest(priorLedgerBytes),
-    previousRequestCount: previousAttempts.length,
-    previousAttempts,
-    maxNewGetAttempts: MAX_NEW_GETS,
-    startedAt: new Date().toISOString(),
-    state: "IN_PROGRESS",
-    requests,
-    safeRefusals,
-  };
   const persistJournal = async () =>
     atomicPrivateWrite(NEW_JOURNAL, new TextEncoder().encode(JSON.stringify(journal, null, 2)));
   await persistJournal();
@@ -375,72 +426,25 @@ async function main(): Promise<void> {
     captureBody = true,
   ): Promise<{ readonly response: Response | null; readonly bytes: Uint8Array | null }> => {
     const isApi = url.hostname === CORE_HOST || url.hostname === REPORT_HOST;
-    const queryKeys = new Set([
-      "transactionSetId",
-      "direction",
-      "mode",
-      "businessIdentifier",
-      "elementId",
-      "from",
-      "to",
-      "pageSize",
-      "pageToken",
-    ]);
-    const queryEntries = [...url.searchParams.entries()];
-    const listQueryValid =
-      url.pathname === `${CORE}/transactions` &&
-      queryEntries.every(([key]) => queryKeys.has(key)) &&
-      new Set(queryEntries.map(([key]) => key)).size === queryEntries.length &&
-      url.searchParams.get("transactionSetId") === "837" &&
-      url.searchParams.get("direction") === "OUTBOUND" &&
-      url.searchParams.get("mode") === "test" &&
-      url.searchParams.get("businessIdentifier") === PCN &&
-      url.searchParams.get("from") ===
-        new Date(Date.parse(attemptMarker.attemptedAt as string) - 5 * 60_000).toISOString() &&
-      url.searchParams.get("to") ===
-        new Date(Date.parse(attemptMarker.attemptedAt as string) + 2 * 60 * 60_000).toISOString() &&
-      url.searchParams.get("pageSize") === "25" &&
-      (!url.searchParams.has("pageToken") ||
-        (url.searchParams.get("pageToken") === authorizedPageToken &&
-          authorizedPageToken !== null));
-    const listKindValid =
-      (kind === "list_837_clm01" && url.searchParams.get("elementId") === "102") ||
-      (kind === "list_837_any_pcn_element" && !url.searchParams.has("elementId"));
+    const attemptAt = Date.parse(attemptMarker.attemptedAt as string);
+    const from = new Date(attemptAt - 5 * 60_000).toISOString();
+    const to = new Date(attemptAt + 2 * 60 * 60_000).toISOString();
+    const allowed = isStediReconciliationGetAllowed({
+      kind,
+      url,
+      pcn: PCN,
+      acknowledgmentTransactionId: ACK_TRANSACTION_ID,
+      acknowledgmentExecutionId: ACK_EXECUTION_ID,
+      originalExecutionId: approvedOriginalFileExecutionId,
+      from,
+      to,
+      authorizedPageToken,
+    });
     const redirectValid =
       ((kind === "input_277" || kind === "input_837") && redirect === "manual") ||
       ((kind === "report_277" || kind.startsWith("list_837") || kind.startsWith("download_")) &&
         redirect === "error");
-    const allowed =
-      (kind === "report_277" &&
-        url.hostname === REPORT_HOST &&
-        url.pathname === `${REPORTS}/${ACK_TRANSACTION_ID}/277` &&
-        !url.search) ||
-      (kind === "input_277" &&
-        url.hostname === CORE_HOST &&
-        url.pathname === `${CORE}/executions/${ACK_EXECUTION_ID}/input` &&
-        !url.search) ||
-      (kind === "input_837" &&
-        url.hostname === CORE_HOST &&
-        approvedOriginalFileExecutionId !== null &&
-        url.pathname === `${CORE}/executions/${approvedOriginalFileExecutionId}/input` &&
-        !url.search) ||
-      (kind.startsWith("list_837") &&
-        url.hostname === CORE_HOST &&
-        listQueryValid &&
-        listKindValid) ||
-      ((kind === "download_277" || kind === "download_837") &&
-        url.hostname === DOCUMENT_HOST &&
-        inspectStediTemporaryDocumentUrl(url.href).kind === "allowed");
-    if (
-      !allowed ||
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.port ||
-      url.hash ||
-      authenticated !== isApi ||
-      !redirectValid
-    )
+    if (!allowed || authenticated !== isApi || !redirectValid)
       throw new Error("read-only destination or credential boundary refused request");
 
     requestBudget.reserve();

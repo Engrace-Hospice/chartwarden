@@ -178,7 +178,11 @@ export {
 } from "./clearinghouse/stedi-claim-json";
 export type { StediEditFinding, StediEditRule } from "./clearinghouse/stedi-edit-rules";
 export { checkStediEdits } from "./clearinghouse/stedi-edit-rules";
-export { StediReadOnlyGetBudget } from "./clearinghouse/stedi-readonly-get-budget";
+export type { StediReconciliationGetKind } from "./clearinghouse/stedi-readonly-get-budget";
+export {
+  StediReadOnlyGetBudget,
+  isStediReconciliationGetAllowed,
+} from "./clearinghouse/stedi-readonly-get-budget";
 export type {
   StediRaw277ParseResult,
   StediRaw277Status,
