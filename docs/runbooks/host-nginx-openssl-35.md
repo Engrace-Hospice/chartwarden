@@ -46,7 +46,7 @@ source package and patch series and the configure flags from your installed bina
 
 ## 2. PRECHECKS on the VPS (read-only; send the output back before building)
 
-Run as a sudo user. Nothing below changes anything except `apt-get update`, which only refreshes package lists.
+Run as a sudo user. Nothing below changes anything.
 
 ```bash
 uname -m
@@ -58,7 +58,6 @@ systemctl cat nginx
 ls -l /etc/nginx/modules-enabled/
 sudo nginx -T 2>/dev/null | grep -nE 'load_module|chartwarden-tls|options-ssl-nginx|ssl_ecdh_curve|listen .*443'
 sudo ss -ltnp 'sport = :443'
-getent hosts app.chartwarden.cloud api.chartwarden.cloud storage.chartwarden.cloud; ip -4 -o addr show scope global
 dpkg-divert --list | grep nginx || echo "no nginx diversion"
 df -h /opt /usr /tmp
 findmnt -no OPTIONS -T /opt
@@ -71,6 +70,32 @@ ls -l /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ /etc/nginx/snippets/
 sudo grep -rIl 'PRIVATE KEY\|auth_basic_user_file' /etc/nginx/ || echo "no key material or htpasswd references under /etc/nginx"
 ```
 
+The names this nginx serves, and whether they point at this machine. The block sets `SITES`, which 6.4 and section 8 use (the root shell of
+section 3 is a new shell: set `SITES` again there, with the same line, before 6.4).
+
+One command block that reads the real `server_name` values from the running configuration (nothing is typed in), keeps the real hostnames in `SITES`,
+and resolves each:
+
+```bash
+ALL=$(sudo nginx -T 2>/dev/null | sed -n 's/^[[:space:]]*server_name[[:space:]]\+\([^;]*\);.*/\1/p' | tr -s ' \t' '\n' | sort -u)
+echo "not looked up (catch-all _, wildcards, regular expressions, empty):"; echo "$ALL" | grep -E '^(_|~|"")|\*' || echo "  none"
+SITES=$(echo "$ALL" | grep -vE '^(_|~|"")' | grep -v '\*' | sed 's/^\.//' | sort -u | tr '\n' ' '); echo "SITES=$SITES"
+for n in $SITES; do ips=$(getent ahosts "$n" | awk '{print $1}' | sort -u | tr '\n' ' '); echo "$n -> ${ips:-DOES NOT RESOLVE}"; done
+echo "addresses on this machine:"; ip -4 -o addr show scope global; ip -6 -o addr show scope global
+```
+
+What the output means:
+
+- A name whose address is **on this machine** (one of the `ip` lines) points at this nginx directly. A name whose address is a **front end that forwards port 443 to this
+  machine** (a load balancer, a provider's proxy) also counts, if you know that is the case.
+- `_`, a name with `*`, a `~` regular expression and `""` are catch-all or pattern entries, not hostnames; they are listed, not looked up. A name written with
+  a leading dot (`.example.org`) is looked up without the dot (it also covers the subdomains). A wildcard line such as `*.example.org` means the vhost answers
+  any subdomain: check one real subdomain by hand if that vhost matters to you.
+- **`DOES NOT RESOLVE`** means the name exists only in another DNS view (an internal name, a name that is served by the front end only, or a name that is
+  not live). It is not a stop by itself when the listener check above already shows that nginx owns port 443. 6.4 does not need DNS (it connects to
+  `127.0.0.1`), but the Mac check of section 8 does: run it only with the names that **do** resolve to this host (take the others out of `SITES` on the
+  Mac). If no name resolves to this host at all, stop and send the output: the Mac check would test something else.
+
 Compare with the rehearsal reference (Ubuntu 24.04, arm64, `nginx 1.24.0-2ubuntu7.21`):
 
 - `nginx -V`: `nginx version: nginx/1.24.0 (Ubuntu)` and `built with OpenSSL 3.0.13`. The configure line should contain `--with-compat`,
@@ -79,12 +104,12 @@ Compare with the rehearsal reference (Ubuntu 24.04, arm64, `nginx 1.24.0-2ubuntu
 - `systemctl cat nginx`: `Type=forking`, `PIDFile=/run/nginx.pid`, `ExecStart=/usr/sbin/nginx -g 'daemon on; master_process on;'`. A drop-in that only adds
   limits (for example `LimitNOFILE`) is fine; one that changes `Type`, `PIDFile`, `ExecStart` or `ExecReload` means STOP (section 12).
 - `ss -ltnp 'sport = :443'`: the listener must be `nginx` itself. If a different process owns 443 (a Traefik/Pangolin front end, a load balancer on the
-  host), nginx is not what terminates TLS and this runbook does not apply: STOP. `getent` must return an address that `ip` shows on this machine
-  (or the address of the front end that forwards port 443 to it): otherwise the Mac check of section 8 would test something else.
+  host), nginx is not what terminates TLS and this runbook does not apply: STOP. The hostname block above must show at least one name whose address is on
+  this machine (or the front end that forwards port 443 to it): otherwise the Mac check of section 8 would test something else.
 - `ls /etc/nginx/modules-enabled/` and the `load_module` lines: only Ubuntu's own upstream modules (stream, mail, geoip, image-filter, perl, xslt) are
   rebuilt here. Any other module (headers-more, geoip2, lua ...): STOP.
 - `findmnt` must not show `noexec` for `/opt` (the binary would not run).
-- `dpkg -l needrestart`: if it is installed, the `NEEDRESTART_MODE=l` below keeps it from restarting services during the build packages' install;
+- `dpkg -l needrestart`: if it is installed, the `NEEDRESTART_MODE=l` in 3.1 keeps it from restarting services during the build packages' install;
   if it is not, a `libc6` upgrade may restart services such as `ssh` and `nginx` (**UNVERIFIED**: the rehearsal upgraded `libc6` with nginx running and nothing restarted):
   apply the pending `apt upgrade` first, in a window you pick, and only then build. `cron` must be installed (`ii`) for the periodic check of
   section 10: if the listing shows `un`, `apt-get install cron`. Unattended upgrades are held off during the swap itself (6.1).
@@ -97,29 +122,41 @@ Compare with the rehearsal reference (Ubuntu 24.04, arm64, `nginx 1.24.0-2ubuntu
 - Internet from the VPS to `github.com` (OpenSSL tarball), `openssl-library.org` (signing keys), `archive.ubuntu.com` (nginx source and
   build packages) and `api.github.com` (the periodic check).
 
-Build packages. Simulate first and read the list; the simulation changes nothing:
 
-```bash
-sudo apt-get update
-SIM=$(mktemp); echo "simulation saved in $SIM"
-sudo apt-get -s install --no-install-recommends build-essential perl libpcre2-dev zlib1g-dev libgd-dev libgeoip-dev libperl-dev libxslt1-dev dpkg-dev gnupg curl ca-certificates | tee $SIM | grep -E '^Remv|upgraded,'
-grep -c '^Inst' $SIM
-sudo apt-get -s install --no-install-recommends build-essential perl libpcre2-dev zlib1g-dev libgd-dev libgeoip-dev libperl-dev libxslt1-dev dpkg-dev gnupg curl ca-certificates 2>&1 | grep -E 'Need to get|additional disk space'
-```
-
-In the rehearsal, a bare Ubuntu image, the simulation listed 147 `Inst` lines (125 MB to download, 457 MB of disk after install) and upgraded 6 already-installed packages:
-`libc6`, `libc-bin`, `libstdc++6`, `libgcc-s1`, `gcc-14-base`, `libzstd1`. They are upgrades `apt upgrade` would make anyway (the C library headers
-in `build-essential` need the matching `libc6`); a host kept current has few or none. On a real host, `libc6` or `libzstd1` being replaced makes
-Ubuntu's `needrestart` offer to restart services, so the real install below sets `NEEDRESTART_MODE=l` (list only; nothing is restarted,
-and you restart later in a window you pick). **Stop if the simulation shows any `Remv` line**, or upgrades of `openssh`, `docker`, `systemd`
-or `libssl3` packages (send the simulation file named by `$SIM`).
+The build packages are simulated first, as a required go/no-go at the top of section 3. Send the precheck output above **and** that simulation before building.
 
 ## 3. BUILD (the live nginx is not touched)
 
 Stay in one root shell: `sudo -i`.
 
+**3.0 GO / NO-GO (required, before any package is installed): simulate the install, read the result, send the output**
+
+The simulation changes nothing (`apt-get -s`). Run it and send the whole output of this block to whoever prepared this runbook **before** running the install in 3.1.
+
 ```bash
-NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential perl libpcre2-dev zlib1g-dev libgd-dev libgeoip-dev libperl-dev libxslt1-dev dpkg-dev gnupg curl ca-certificates
+apt-get update
+PKGS="build-essential perl libpcre2-dev zlib1g-dev libgd-dev libgeoip-dev libperl-dev libxslt1-dev dpkg-dev gnupg curl ca-certificates"
+SIM=$(mktemp); apt-get -s install --no-install-recommends $PKGS > $SIM 2>&1; echo "simulation saved in $SIM"
+echo "--- Remv lines:";               grep -E '^Remv' $SIM || echo "none"
+echo "--- protected upgrades:";       grep -E '^Inst (openssh|docker|containerd|systemd|libsystemd|libssl3|nginx|libnginx)[^ ]* \[' $SIM || echo "none"
+echo "--- all upgraded packages:";    grep -E '^Inst [^ ]+ \[' $SIM || echo "none"
+echo "--- size:";                     grep -c '^Inst' $SIM; grep -E 'upgraded,|Need to get|additional disk space' $SIM
+```
+
+**The stop rule.** GO only if both `Remv lines` and `protected upgrades` print `none`. **NO-GO, change nothing and send the output, if there is any `Remv` line, or any
+upgrade of an `openssh`, `docker`/`containerd`, `systemd`/`libsystemd`, `libssl3` (Ubuntu 24.04 names it `libssl3t64`) or `nginx`/`libnginx` package**: an upgrade of
+one of those would restart or replace a running service or change the system OpenSSL, which this runbook promises not to do. Other upgrades (see below) are fine.
+
+In the rehearsal, a bare Ubuntu image, the simulation listed 147 `Inst` lines (125 MB to download, 457 MB of disk after install) and upgraded 6 already-installed packages:
+`libc6`, `libc-bin`, `libstdc++6`, `libgcc-s1`, `gcc-14-base`, `libzstd1`. They are upgrades `apt upgrade` would make anyway (the C library headers
+in `build-essential` need the matching `libc6`); a host kept current has few or none. On a real host, `libc6` or `libzstd1` being replaced makes
+Ubuntu's `needrestart` offer to restart services, so the real install sets `NEEDRESTART_MODE=l` (list only; nothing is restarted,
+and you restart later in a window you pick).
+
+**3.1 Install and build**, only after a GO:
+
+```bash
+NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PKGS
 install -d -m 0755 /opt/nginx-ossl35/bin
 tee /opt/nginx-ossl35/bin/build.sh >/dev/null <<'SCRIPT_END'
 #!/bin/bash
@@ -225,7 +262,8 @@ Expected last lines: `built with OpenSSL 3.5.10 1 Dec 2026` and `BUILD OK`. Note
   because it is expected. The upstream tarball inside the source package has the same SHA-256 (`77a25416...f2f55d`) as the file nginx.org
   publishes (nginx.org also publishes a `.asc`; not used).
 - Rehearsal build time: **34 s wall on 14 cores with all cores, 47 s with the script default of half the cores (`JOBS`), 4.3 CPU-minutes** (arm64, native). Expected scaling: 4.3 CPU-minutes divided by the vCPU
-  count, so roughly 4 to 5 minutes on 2 vCPUs (the script then uses one job, `JOBS=2` halves that); amd64 speed **UNVERIFIED**. The "under an hour" target holds by a wide margin.
+  count, so roughly 4 to 5 minutes on 2 vCPUs (the script then uses one job, `JOBS=2` halves that). On 4 vCPUs the script uses 2 jobs: about 2 to 2.5 minutes of
+  compiling, plus the package install and downloads, so roughly 5 to 10 minutes for sections 3 and 4 together. amd64 speed **UNVERIFIED**. The "under an hour" target holds by a wide margin.
 - Any failed check stops the script before anything is installed.
 
 Check the result (the live site is untouched):
@@ -283,7 +321,7 @@ the listening sockets, the old master keeps running beside it, and workers hand 
 connections (6 threads) across the swap. The load was short HTTP/1.1 requests with `Connection: close`; long-lived streams (SSE, websockets,
 large uploads) were not tested, and they stay on the old workers until they end. It is still a process replacement: do it in a quiet hour and watch it.
 
-Run the blocks one at a time, in one root shell (they use `$BK`, `$OLD` and `$NEW`). Section 9 holds the way back; **while two masters exist
+Run the blocks one at a time, in one root shell (they use `$BK`, `$OLD`, `$NEW` and `$SITES`: check `echo "$SITES"` is not empty, else set it again as in section 2). Section 9 holds the way back; **while two masters exist
 (`/run/nginx.pid.oldbin` present) the way back is the abort in 6.3, never the rollback of section 9.**
 
 **6.1 Divert Ubuntu's binary name and point it at the new build** (the running nginx is not touched yet)
@@ -351,13 +389,14 @@ Rehearsed, followed by a second swap, with 0 failed of 257,096 requests across d
 **6.4 Both masters are serving: check, then drain the old one**
 
 ```bash
-curl -sk -o /dev/null -w '%{http_code}\n' --resolve app.chartwarden.cloud:443:127.0.0.1 https://app.chartwarden.cloud/
+for n in $SITES; do echo "$n $(curl -sk -o /dev/null -m 15 -w '%{http_code}' --resolve $n:443:127.0.0.1 https://$n/)"; done
 tail -n 20 /var/log/nginx/error.log
 kill -WINCH $OLD; sleep 5              # old workers finish their requests and exit; the old master stays as the way back
 ps -o pid,ppid,etime,cmd --ppid $OLD,$NEW
 ```
 
-The HTTP code must be what the site normally returns, and the error log must show no new `emerg`/`crit`. Until 6.5, `kill -HUP $OLD` revives the old
+Each name must answer with the code its site normally returns (a vhost that restricts by network or login may answer `401`, `403` or a redirect: fine; `000`
+means no answer: abort with 6.3), and the error log must show no new `emerg`/`crit`. Until 6.5, `kill -HUP $OLD` revives the old
 workers and 6.3 still aborts.
 
 **6.5 Point of no return for this swap**
@@ -378,6 +417,21 @@ new connections refused for **about 30 to 40 ms** (66 to 78 failed of ~36,000 to
 (`QUIT`). Over a real network and a slower disk it may be longer: **UNVERIFIED**.
 
 ## 7. Put the TLS policy live (README "TLS policy", steps 1 and 2)
+
+**Who edits what.** The repo's `deploy/production/nginx/chartwarden-tls.conf` is only the **source of one snippet file**: it is copied to
+`/etc/nginx/snippets/` from a checkout of the deployed commit. The live vhosts of this host are certbot-managed files (`sites-enabled/` holds symlinks into
+`sites-available/`); they are **edited in place on the VPS** by the blocks below, one line each: certbot's `options-ssl-nginx.conf` include becomes the snippet include
+(backups first: section 5). The repo's own vhost templates are **not** copied over the live files.
+
+**Order.** The swap (section 6) is a separate step and can be done first: the new binary alone already offers the hybrid group (OpenSSL 3.5's default list contains it),
+and until section 7 the vhosts keep certbot's protocol and cipher settings. Section 7 can be a later quiet hour.
+
+**What the snippet changes.** It also fixes the **protocols and the ciphers** to the TLS policy (TLS 1.2 floor, TLS 1.3, the four ECDHE+AEAD suites, session tickets off),
+not only the curve. A client that speaks only older protocols or other suites is refused after this step, so the classical and TLS 1.2 checks of section 8 matter as much as the hybrid one.
+
+**Later `certbot --nginx` runs.** Section 11 covers renewals: a plain `certbot renew` renews certificates and reloads (**UNVERIFIED** end to end). A `certbot --nginx` run (a new vhost or certificate install)
+can write certbot's options include back; whether it also does so into a vhost you already edited was not tried (**UNVERIFIED**). After any `certbot --nginx` run, repeat the
+listing at the end of this section and fix a server that went back to certbot's include.
 
 Only after 6.5: the master must be the new binary, otherwise the old one refuses the hybrid curve at reload and the reload fails. From the repo
 checkout of the commit you deploy (README step 1; if the checkout is on your Mac, `scp` that one file to the VPS first):
@@ -421,16 +475,36 @@ snippet pins the list.)
 
 ## 8. Verify from your Mac (any OpenSSL 3.5 client)
 
+Run it on the Mac, with every name of `SITES` that resolves to the VPS (section 2). One loop; it prints one line per name and client type:
+
 ```bash
-docker run --rm alpine:3.23 sh -c 'apk add --no-cache openssl >/dev/null 2>&1; openssl version
-for g in X25519MLKEM768 X25519; do echo "--- groups $g"; openssl s_client -connect app.chartwarden.cloud:443 -servername app.chartwarden.cloud -tls1_3 -groups $g </dev/null 2>&1 | grep -E "Negotiated TLS1.3 group|Peer Temp Key|Verification|alert"; done
-echo "--- TLS 1.2 only"; openssl s_client -connect app.chartwarden.cloud:443 -servername app.chartwarden.cloud -tls1_2 -cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384 </dev/null 2>&1 | grep -E "Peer Temp Key|Verification|alert|Cipher is"'
+SITES="<server_name_1> <server_name_2> <server_name_3>"      # the names of section 2 that resolve to this host
 ```
 
-Expect `OpenSSL 3.5.x` on the first line, `Negotiated TLS1.3 group: X25519MLKEM768` for the first group, `Peer Temp Key: X25519` for the second,
-`Verification: OK` (the rehearsal certificate was self-signed, so there it said a verify error), and a TLS 1.2 handshake with the policy suite.
-Repeat for `api.` and `storage.`. Browser check: a current Chrome or Firefox should negotiate the hybrid group; Chrome's DevTools Security tab
-names the key exchange (**UNVERIFIED**: not run in a browser). Run `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`
+```bash
+docker run --rm -e SITES="$SITES" alpine:3.23 sh -c 'apk add --no-cache openssl curl >/dev/null 2>&1; openssl version
+for n in $SITES; do
+  for g in X25519MLKEM768 X25519; do
+    echo "$n tls1.3 $g: $(openssl s_client -connect $n:443 -servername $n -tls1_3 -groups $g </dev/null 2>&1 | grep -E "Negotiated TLS1.3 group|Peer Temp Key|Verification|alert|errno" | tr "\n" " ")"
+  done
+  echo "$n tls1.2: $(openssl s_client -connect $n:443 -servername $n -tls1_2 -cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384 </dev/null 2>&1 | grep -E "Cipher is|Verification|alert|errno" | tr "\n" " ")"
+  echo "$n http: $(curl -s -o /dev/null -m 15 -w "%{http_code}" https://$n/)"
+done'
+```
+
+Expect, per name (the loop was run against a public server that offers the hybrid group; the shape below is what it printed, **UNVERIFIED** against this nginx):
+
+- `OpenSSL 3.5.x` on the first line.
+- `tls1.3 X25519MLKEM768: Negotiated TLS1.3 group: X25519MLKEM768 Verification: OK`: the hybrid group. This is the line that matters.
+- `tls1.3 X25519: Peer Temp Key: X25519, 253 bits Verification: OK`: a classical client still works.
+- `tls1.2: Verification: OK New, TLSv1.2, Cipher is ECDHE-...-GCM-SHA...`: a TLS 1.2 handshake with one of the policy suites.
+- `http: 200` (or the code the site normally returns). A vhost that restricts by network or login may answer `401`, `403` or a redirect: **that is fine, as long as the
+  three handshake lines above are right**; only `000` (no HTTP answer at all) means the connection failed.
+- Any `alert` or `errno` in a handshake line, or no group on the hybrid line, is a failure: section 9. A `Verification` line that reports an error is a
+  certificate-chain problem, not a policy one: send it back, but it does not by itself call for the rollback.
+
+Browser check: a current Chrome or Firefox should negotiate the hybrid group; Chrome's DevTools Security tab
+names the key exchange (**UNVERIFIED**: not run in a browser). Run `testssl.sh --protocols --server-defaults --headers https://<name>` for each name
 (README step 3) and keep the output. Watch `/var/log/nginx/error.log` for handshake errors for an hour: a hybrid ClientHello is larger (about 1.2 KB)
 and an old firewall or proxy could drop it (**UNVERIFIED**; the client then falls back or fails visibly). Run `certbot renew --dry-run` once and keep the output.
 
@@ -578,6 +652,8 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
   with a throwaway certificate deployed it, ran the test and reload with the private binary, and kept the snippet include. **Not exercised**: a real
   `certbot renew` against Let's Encrypt (needs the ACME service), so the renewal timer and its deploy hook are **UNVERIFIED** end to end; the
   `--dry-run` in section 8 is the check. certbot may write `include /etc/letsencrypt/options-ssl-nginx.conf;` into a **new** vhost: fix it as README step 2 says.
+  A `certbot --nginx` run is the case to watch: it can bring certbot's include back, so after one, repeat the listing at the end of section 7 (whether it touches a vhost
+  you already edited was not tried: **UNVERIFIED**). A plain `certbot renew` is expected to leave the vhosts alone (the certificate paths in them do not change), **UNVERIFIED** until `certbot renew --dry-run` and the next real renewal have passed.
 - **logrotate**: `/etc/logrotate.d/nginx` calls `invoke-rc.d nginx rotate`, which sends USR1 to the pid in `/run/nginx.pid` by process name `nginx`. Rehearsed
   with `logrotate -f`: workers reopened the new log file. Keep the binary named `nginx` (it is).
 - **`bootstrap-vps.sh`** (README: do not re-run it on a live host): its `nginx -t` now tests with your binary, which is what you want. It ends with
@@ -597,7 +673,8 @@ A newer OpenSSL series (3.6, 4.x) is not covered: the check, the URLs and the po
 - `ss -ltnp 'sport = :443'` shows a listener that is not nginx; or `modules-enabled`/`load_module` names a module that is not one of the upstream
   modules built here; or `/opt` is mounted `noexec`.
 - The OS is not Ubuntu 24.04, or `uname -m` is neither `x86_64` nor `aarch64`. (The rehearsal covered arm64 only; on `x86_64` sections 3 and 4 are the first amd64 proof, so do not go past section 4 unless every expected line there appeared.)
-- `apt-get -s install` lists a `Remv`, or upgrades `openssh`, `docker*`, `systemd` or `libssl3` packages.
+- The required go/no-go at the top of section 3 (`apt-get -s install`) shows a `Remv` line, or an upgrade of an `openssh`, `docker*`/`containerd*`, `systemd*`/`libsystemd*`,
+  `libssl3*` or `nginx*`/`libnginx*` package, or the simulation was not sent back before the install: do not install anything.
 - Less than 3 GB free for `/opt`, or the build is killed (out of memory): add swap or `JOBS=1`; do not install a partial result.
 - `sha256sum -c` or the signature check fails, or the signing key is not the pinned fingerprint.
 - The new binary is not `built with OpenSSL 3.5.10`, or `/opt/nginx-ossl35/sbin/nginx -t` fails on the live config.
