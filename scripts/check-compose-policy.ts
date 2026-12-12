@@ -642,6 +642,9 @@ export function checkNodeEnvPinned(doc: ComposeDoc): string[] {
   });
 }
 
+const STEDI_TEST_RUNTIME_ONLY =
+  "read only by the isolated Stedi Test runtime; the one boot-time read (an empty default) is inert, because every use goes through the transport that syntheticStediTestRuntimeAllowed gates (SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT=1 and NODE_ENV=development); never production configuration";
+
 /**
  * Names the backend reads that the application services deliberately do not receive from the env file, each with the reason. A
  * name the source reads that is on neither this list nor `x-app-env` fails `checkAppEnvCoverage`, so a new variable is a decision
@@ -685,7 +688,14 @@ export const APP_ENV_NOT_DELIVERED: Readonly<Record<string, string>> = {
     "refused in production; the Rust bridge key is a file secret mounted on api (CW-RUST-M02)",
   CW_ACTOR_SIGNING_KEY_FILE:
     "a file secret path, part of api's reviewed Rust bridge edit, not an env-file value",
-  STEDI_TEST_API_KEY: "contract-test runner only (scripts/run-stedi-contract-test.ts)",
+  STEDI_TEST_API_KEY:
+    "read only by the contract-test runner (scripts/run-stedi-contract-test.ts) and the isolated Stedi Test runtime (syntheticStediTestRuntimeAllowed); never delivered to a production service",
+  STEDI_TEST_ACCOUNT_REFERENCE: STEDI_TEST_RUNTIME_ONLY,
+  STEDI_TEST_CREDENTIAL_REF: STEDI_TEST_RUNTIME_ONLY,
+  STEDI_TEST_KEY_IS_TEST: STEDI_TEST_RUNTIME_ONLY,
+  STEDI_TEST_PAYER_ID: STEDI_TEST_RUNTIME_ONLY,
+  STEDI_TEST_ROUTE_APPROVAL_REF: STEDI_TEST_RUNTIME_ONLY,
+  STEDI_TEST_SUBMITTER_ID: STEDI_TEST_RUNTIME_ONLY,
   M36_BODY_BACKFILL_ESCROW_DRILL_CONFIRMED:
     "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
   M24_CREDENTIAL_BACKFILL_ESCROW_DRILL_CONFIRMED:
