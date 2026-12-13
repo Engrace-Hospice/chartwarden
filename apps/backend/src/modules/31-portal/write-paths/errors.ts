@@ -41,7 +41,7 @@ const M31_WRITE_ERROR_STATUS = {
    *  tenant-tightened cap; M31 emits no `uploaded` event (only `upload_rejected`). */
   UPLOAD_TOO_LARGE: 413,
   /** §7.8 VERBATIM — `415 Unsupported Media Type`. The declared MIME is not in the allowlist
-   *  {PDF, JPEG, PNG, HEIC, TIFF}. */
+   *  {PDF, JPEG, PNG, TIFF}. */
   UPLOAD_MIME_NOT_ALLOWED: 415,
   /** §7.8 — the server-side magic-byte re-check does not match the declared MIME (a `.pdf` whose bytes are
    *  an executable). Fails CLOSED: a content-type spoof never reaches M22 intake. */
