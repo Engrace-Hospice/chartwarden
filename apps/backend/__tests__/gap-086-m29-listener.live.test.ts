@@ -18,7 +18,7 @@ import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { PatientIdentity, PatientReader } from "@chartwarden/types";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import type { ParseWorkerDeps } from "../src/modules/29-external-interfaces/index";
 import {
@@ -28,6 +28,7 @@ import {
   runParseSweepForOrg,
   startListenerProcess,
 } from "../src/modules/29-external-interfaces/index";
+import { DEFAULT_LISTENER_LIMITS } from "../src/modules/29-external-interfaces/listener/connection-limits";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { ackCode, createTlsFixtures, freePort, hasOpenssl, sendMllp } from "./_m29-tls-fixtures";
 
@@ -438,8 +439,14 @@ describe.skipIf(!DB_URL || !hasOpenssl())("GAP-086 M29 listener + parse worker â
 
   it("two simultaneous copies of one MSH-10 store exactly one row", async () => {
     const message = oru("CTRL-RACE", PID);
-    const acks = await Promise.all(Array.from({ length: 6 }, () => send(portLab, message)));
-    expect(acks.map(ackCode)).toEqual(Array(6).fill("AA"));
+    // All copies come from 127.0.0.1, and the listener admits at most DEFAULT_LISTENER_LIMITS.maxConnectionsPerIp of them at once
+    // (#1322); a surplus copy is refused at the gate, which is the cap working, not a dedupe failure.
+    const copies = DEFAULT_LISTENER_LIMITS.maxConnectionsPerIp;
+    const acks = await Promise.all(Array.from({ length: copies }, () => send(portLab, message)));
+    expect(acks.map(ackCode)).toEqual(Array(copies).fill("AA"));
+    // The server releases a slot when it sees the client's close, a moment after the client resolved: wait until one is free
+    // so the next tests (one connection each) are not refused by a slot this test still holds.
+    await vi.waitFor(() => send(portLab, message));
     const rows = await rowsOf(
       "SELECT 1 FROM hl7_message_inbound WHERE feed_id=$1 AND message_control_id='CTRL-RACE'",
       [FEED_LAB],
