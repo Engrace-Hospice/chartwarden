@@ -1,9 +1,10 @@
 // e2e/fixtures/helpers.ts — shared sign-in + accessibility helpers for the WX-PR-018 critical-
 // workflow suite. Plain functions (not custom Playwright fixtures) so each spec stays explicit
 // about which account it signs in as, matching the "deterministic users" implementation step.
-import AxeBuilder from "@axe-core/playwright";
+
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { BrowserContext, CDPSession, Page, Response } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { DEMO_ORG_NAME, type DemoAccount } from "./credentials";
@@ -274,7 +275,10 @@ const readCredentials = (cdp: CDPSession, authenticatorId: string) =>
 type VirtualCredential = Awaited<ReturnType<typeof readCredentials>>["credentials"][number];
 
 /** The virtual authenticator a context enrolled or loaded, and where its credential is kept. */
-const heldPasskeys = new Map<BrowserContext, { cdp: CDPSession; authenticatorId: string; savedFile: string }>();
+const heldPasskeys = new Map<
+  BrowserContext,
+  { cdp: CDPSession; authenticatorId: string; savedFile: string }
+>();
 
 const savedPasskeyPath = (email: string): string =>
   join(test.info().project.outputDir, `virtual-passkey-${encodeURIComponent(email)}.json`);
