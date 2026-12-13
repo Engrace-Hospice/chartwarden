@@ -25,7 +25,7 @@ type UploadRow = typeof UP.$inferSelect;
 
 /** How long an initiated upload stays open for its bytes. */
 const PORTAL_UPLOAD_TTL_MS = 15 * 60_000;
-/** The leading bytes read for the §7.8 magic-byte re-check (HEIC needs the first 12). */
+/** The leading bytes read for the §7.8 magic-byte re-check (the longest signature is the PDF and PNG headers). */
 const MAGIC_WINDOW = 16;
 
 /** The route that takes the bytes (what `signedUploadUrl` points at). */

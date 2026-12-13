@@ -912,4 +912,28 @@ describe("createServerUploadService: image metadata is stripped before storage",
       sha256Hex: sha(stored),
     });
   });
+
+  it("refuses a new version it cannot strip (createVersion: 422 UPLOAD_IMAGE_UNPARSEABLE), storing nothing", async () => {
+    const DOC_ID = "44444444-4444-4444-8444-444444444444";
+    const writable = {
+      id: DOC_ID,
+      status: "active",
+      aggregateType: "other",
+      activeVersionId: "v1",
+    };
+    const { db, inserts } = fakeDb({
+      selects: [[writable], [], [writable], [], [{ versionNumber: "1" }]],
+    });
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    const truncated = { bytes: LEAKY.subarray(0, LEAKY.length - 6), mimeType: "image/jpeg" };
+    await expect(
+      svc.createVersion(ORG, ACTOR, DOC_ID, { content: truncated }),
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: "UPLOAD_IMAGE_UNPARSEABLE",
+    });
+    expect(mem.objects.size).toBe(0);
+    expect(inserts).toHaveLength(0);
+  });
 });
