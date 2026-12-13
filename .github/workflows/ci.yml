@@ -2594,20 +2594,36 @@ jobs:
       # bare failing `bun run` would abort the loop and hide the scripts after it. The status is captured with
       # `|| status=$?` (keeping `-e` for everything else), each failure gets its own `::error::` annotation,
       # and the step exits 1 at the end if any script failed.
+      #
+      # Every script also starts on a CLEAN CLUSTER, as the first script of a fresh job does: roles are
+      # cluster-global and survive a suite's `DROP SCHEMA public`, so a script that leaves
+      # `chartwarden_destruction` behind makes the next script's migrations fail (1139 keeps the
+      # `wardenx_destruction` alias, 1142 dies with "non-function objects still reference wardenx_destruction").
+      # `scripts/live-cluster-reset-sql.ts` prints the reset (drop + recreate `chartwarden_test`, drop every role
+      # in LIVE_DROP_ROLES); it runs through the container's own `psql` on the `postgres` maintenance database.
+      # The container holds no other database. A reset that fails fails that script without running it.
       - name: ${{ matrix.suite.name }} — production write/read lifecycles over real Postgres + RLS
         shell: bash
         env:
           SUITE_SCRIPTS: ${{ matrix.suite.scripts }}
+          LIFECYCLE_PG_CONTAINER: chartwarden-ci-pg-lifecycle
         run: |
           test -n "$CHARTWARDEN_TEST_DATABASE_URL" || { echo "CHARTWARDEN_TEST_DATABASE_URL unset — the suites would silently skip" >&2; exit 1; }
           test -n "$CHARTWARDEN_TEST_REDIS_URL" || { echo "CHARTWARDEN_TEST_REDIS_URL unset — the four BullMQ suites would silently skip" >&2; exit 1; }
+          reset_sql="$(bun scripts/live-cluster-reset-sql.ts)"
+          test -n "$reset_sql" || { echo "::error::the cluster reset SQL is empty" >&2; exit 1; }
           failed=()
           total=0
           for script in $SUITE_SCRIPTS; do
             total=$((total + 1))
             echo "::group::$script"
             status=0
-            bun run "$script" || status=$?
+            if printf '%s\n' "$reset_sql" | docker exec -i "$LIFECYCLE_PG_CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres >/dev/null; then
+              bun run "$script" || status=$?
+            else
+              echo "cluster reset failed before $script"
+              status=70
+            fi
             echo "::endgroup::"
             if [ "$status" -ne 0 ]; then
               echo "::error title=Lifecycle suite failed::$script exited $status"
