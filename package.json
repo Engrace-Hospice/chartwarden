@@ -562,6 +562,7 @@
     "arch:cipher-primitive": "bun run scripts/check-cipher-primitive.ts",
     "arch:live-suites": "bun run scripts/check-live-suite-coverage.ts",
     "arch:release-gate": "bun run scripts/check-release-gate.ts",
+    "arch:matrix-size": "bun run scripts/check-matrix-size.ts",
     "arch:queue-names": "bun run scripts/check-queue-names.ts",
     "arch:outbox-bindings": "bun run scripts/check-outbox-bindings.ts",
     "outbox:deferrals:update": "bun run scripts/check-outbox-bindings.ts --update",
