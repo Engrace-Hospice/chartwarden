@@ -31,8 +31,9 @@ const CHECK = process.argv.includes("--check");
 // headroom. Ratchet: when a change lowers the entry, lower this number in the same PR; never raise it without
 // re-profiling (a rollup `sourcemap` + mapping-size breakdown) and naming what grew.
 // 2026-12-12, owner decision: 430 -> 470 kB. Re-profiled at 488.2 kB (two reductions since take it to 457.5 kB: the
-// 09-assessments barrel import in main.tsx and `sideEffects: false` on @chartwarden/ui). The growth is about 37
-// changes to the shell and the module `screens.ts` registrations since the budget was set, plus Vite's
+// 09-assessments barrel import in main.tsx and `sideEffects: false` on @chartwarden/ui). The growth is the
+// commits since this budget was set (2026-10-27; `git log` since 2026-10-28: 37 touching the module `screens.ts`
+// registrations, 90 touching the shell), plus Vite's
 // dependency-preload table for the lazy-route imports: 346 preload-wrapped import() sites in the built entry and 589
 // chunk names, 37.2 kB (8%) of it, measured as the entry's size with and without dynamic-import preloading
 // (468,470 vs 430,345 bytes). That table is kept on purpose: it fetches a route's shared dependency chunks in
