@@ -37,6 +37,13 @@ What the production boot refuses when the switch is on (`assertProductionEnv`):
 Outside production the same gaps are not fatal: the capability simply stays unbound (a boot line names
 what is missing, never a value) and `tenant.provision` answers `M34InfraPortUnbound`.
 
+With the switch on, the process constructs the provision worker and the three platform sweeps (BAA expiry,
+support-session close, onboarding advance). It does not construct the DSAR-export, tenant-export or
+bundle-expiry workers, which stay with the gateway block; those capabilities remain unbound without a gateway.
+
+The send runs inside the job's database transaction, so during an email-provider outage it holds a
+platform-database connection for the provider's retry window (about 40 seconds at most) per attempt.
+
 A failed send fails the job step and rolls the invitation row back, so a retry mints a fresh token.
 The email is neutral (no tenant, patient or invitee name), goes to the first-admin address of the
 provisioning request, and the application never logs the token, the link or the address.
@@ -46,7 +53,8 @@ provisioning request, and the application never logs the token, the link or the 
 Set `M34_PROVISION_GATEWAY_ENABLED=false` in production to omit this external capability. The
 deployment will then not require the gateway URL, token, or invitation URL, and the application will
 not construct the provisioning workers. Tenant provisioning, DEK rotation, storage destruction, and
-first-admin invitation delivery refuse with 503; no work is silently queued for a worker that is not
+first-admin invitation delivery refuse with 503 (tenant provisioning and invitation delivery excepted when
+`M34_LOCAL_PROVISIONING_ENABLED=true`, above); no work is silently queued for a worker that is not
 running. The switch defaults to `true` to preserve the fail-closed production contract.
 
 This is **not** a switch for tenant encryption. `M34_TENANT_KEK` and `DATABASE_PLATFORM_URL` remain
@@ -64,9 +72,9 @@ make existing ciphertext permanently unreadable; use the documented rotation pro
 port. The current production binding is the application-held `M34_TENANT_KEK` described in
 [ADR-0045](../../docs/adr/ADR-0045-platform-kek-custody.md): it wraps and unwraps tenant DEKs, so
 the gateway's `/dek/*` endpoints are not used when that KEK is configured. They remain the
-compatible path for a future KMS/HSM binding. This external gateway is still the boundary for
-object-storage administration and transactional invitation delivery, which the application process
-is not designed to hold.
+compatible path for a future KMS/HSM binding. This external gateway is the boundary for
+storage destruction and DEK rotation. With `M34_LOCAL_PROVISIONING_ENABLED=true` the application process
+itself holds the object-store credential and the email-provider token for `tenant.provision`.
 
 The client is `apps/backend/src/modules/34-saas-tenant-platform/provision-gateway.ts`. **It is the
 authority**; this document is derived from it. If the two disagree, the client is right and this

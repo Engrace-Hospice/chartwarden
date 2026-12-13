@@ -77,6 +77,7 @@ describe("createLocalInvitationDelivery", () => {
     ["a non-URL link", { invitationUrl: "not a url" }],
     ["a recipient with a line break", { to: "a@b.example\nBcc: x@y.example" }],
     ["a recipient that is not an address", { to: "not-an-address" }],
+    ["a recipient list", { to: "a@b.example,c@d.example" }],
     ["an invalid expiry", { expiresAt: new Date(Number.NaN) }],
   ])("refuses %s before anything is sent", async (_label, override) => {
     const { sent, transport } = recordingTransport();

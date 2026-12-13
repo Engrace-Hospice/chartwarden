@@ -11255,6 +11255,75 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           },
         }
       : undefined;
+    // GAP-163 — the three platform sweeps (BAA expiry, support-session close, onboarding advance). They need only the
+    // platform credential, the tenant pool and Redis, never the provision gateway, so the gateway block and the local
+    // provisioning block (M34_LOCAL_PROVISIONING_ENABLED) both register them through here: a tenant provisioned locally
+    // still gets its BAA-expiry radar, support-session ceiling and onboarding progression. Platform sweeps run on the
+    // audited platform credential; onboarding is org-scoped on the tenant pool.
+    const registerM34PlatformSweeps = async (
+      platformDb: NonNullable<typeof platformDbHandle>,
+    ): Promise<void> => {
+      const getM34AlertEmitter = () => getSeam("AlertEmitter") as AlertEmitter;
+      const m34SweepDeps = {
+        connection: queueConnection,
+        db: dbHandle.db,
+        platformDb: platformDb.db,
+        auditBypass: m34PlatformBypassAuditor,
+        outbox: m34OutboxPublisher,
+        facts: buildM34OnboardingFacts(dbHandle.db),
+        // The daily sweep also opens an organization whose tenant went live but whose activation never landed (the second,
+        // separate step of a go-live approval). The M2 writer refuses while the tenant is onboarding, which it is not here.
+        activateOrganization: (() => {
+          const activate = createOrganizationActivator(
+            dbHandle.db,
+            createOnboardingTenantReader(dbHandle.db),
+            m2OutboxPublisher,
+            (organizationId) => {
+              tenantHostResolver?.invalidateOrganization(organizationId);
+              organizationStage?.invalidate(organizationId);
+            },
+          );
+          return async (input: {
+            organizationId: string;
+            operatorUserId: string;
+            operatorMembershipId: string;
+            reason: string;
+          }) => {
+            await activate(input.organizationId, {
+              reason: input.reason,
+              actorUserId: input.operatorUserId,
+              actorMembershipId: input.operatorMembershipId,
+            });
+          };
+        })(),
+        alerts: {
+          emit: (
+            orgId: string,
+            input: Parameters<NonNullable<ReturnType<typeof getM34AlertEmitter>>["emit"]>[1],
+          ) => getM34AlertEmitter().emit(orgId, input),
+        },
+        warn: (message: string, context: Record<string, unknown>) => app.log.warn(context, message),
+        info: (message: string, context: Record<string, string>) => app.log.info(context, message),
+      };
+      const m34SweepWorkers = [
+        registerM34BaaExpiryWorker(m34SweepDeps),
+        registerM34SupportSessionCloseWorker(m34SweepDeps),
+        registerM34OnboardingAdvanceWorker(m34SweepDeps),
+      ];
+      m34Workers.push(...m34SweepWorkers);
+      const m34SweepSchedules = await scheduleM34PlatformSweepJobs(queueConnection);
+      const m34SweepSchedulesInfo = describeM34SweepSchedules();
+      app.log.info(
+        { sweeps: m34SweepSchedulesInfo.map(({ sweep, cron }) => ({ sweep, cron })) },
+        `M34 platform sweeps scheduled: ${m34SweepSchedulesInfo.map((s) => s.sweep).join(", ")}`,
+      );
+      app.addHook("onClose", () =>
+        Promise.all([
+          ...m34SweepWorkers.map((w) => w.close()),
+          ...m34SweepSchedules.map((q) => q.close()),
+        ]),
+      );
+    };
     if (m34ProvisionGateway && m34TenantStorage && platformDbHandle) {
       const workerDeps = buildM34WorkerDeps({
         connection: queueConnection,
@@ -11396,68 +11465,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             "tenant-export bundle objects will not be reaped after their 7-day TTL until it is configured",
         );
       }
-      // GAP-163 - the three remaining M34 consumers. Platform sweeps run on the audited platform credential
-      // (required by this block); onboarding is org-scoped on the tenant pool.
-      const getM34AlertEmitter = () => getSeam("AlertEmitter") as AlertEmitter;
-      const m34SweepDeps = {
-        connection: queueConnection,
-        db: dbHandle.db,
-        platformDb: platformDbHandle.db,
-        auditBypass: m34PlatformBypassAuditor,
-        outbox: m34OutboxPublisher,
-        facts: buildM34OnboardingFacts(dbHandle.db),
-        // The daily sweep also opens an organization whose tenant went live but whose activation never landed (the second,
-        // separate step of a go-live approval). The M2 writer refuses while the tenant is onboarding, which it is not here.
-        activateOrganization: (() => {
-          const activate = createOrganizationActivator(
-            dbHandle.db,
-            createOnboardingTenantReader(dbHandle.db),
-            m2OutboxPublisher,
-            (organizationId) => {
-              tenantHostResolver?.invalidateOrganization(organizationId);
-              organizationStage?.invalidate(organizationId);
-            },
-          );
-          return async (input: {
-            organizationId: string;
-            operatorUserId: string;
-            operatorMembershipId: string;
-            reason: string;
-          }) => {
-            await activate(input.organizationId, {
-              reason: input.reason,
-              actorUserId: input.operatorUserId,
-              actorMembershipId: input.operatorMembershipId,
-            });
-          };
-        })(),
-        alerts: {
-          emit: (
-            orgId: string,
-            input: Parameters<NonNullable<ReturnType<typeof getM34AlertEmitter>>["emit"]>[1],
-          ) => getM34AlertEmitter().emit(orgId, input),
-        },
-        warn: (message: string, context: Record<string, unknown>) => app.log.warn(context, message),
-        info: (message: string, context: Record<string, string>) => app.log.info(context, message),
-      };
-      const m34SweepWorkers = [
-        registerM34BaaExpiryWorker(m34SweepDeps),
-        registerM34SupportSessionCloseWorker(m34SweepDeps),
-        registerM34OnboardingAdvanceWorker(m34SweepDeps),
-      ];
-      m34Workers.push(...m34SweepWorkers);
-      const m34SweepSchedules = await scheduleM34PlatformSweepJobs(queueConnection);
-      const m34SweepSchedulesInfo = describeM34SweepSchedules();
-      app.log.info(
-        { sweeps: m34SweepSchedulesInfo.map(({ sweep, cron }) => ({ sweep, cron })) },
-        `M34 platform sweeps scheduled: ${m34SweepSchedulesInfo.map((s) => s.sweep).join(", ")}`,
-      );
-      app.addHook("onClose", () =>
-        Promise.all([
-          ...m34SweepWorkers.map((w) => w.close()),
-          ...m34SweepSchedules.map((q) => q.close()),
-        ]),
-      );
+      // GAP-163 - the three remaining M34 consumers (BAA expiry, support-session close, onboarding advance).
+      await registerM34PlatformSweeps(platformDbHandle);
       attachDlqAlertsToAll(m34Workers, "m34");
       app.log.info(
         `M34 key lifecycle workers constructed: provision, dek_rotate${destructionDbHandle ? ", shred" : ""}${m34DsarExportDeps ? ", dsar_export" : ""}${m34TenantExportDeps ? ", tenant_export" : ""}`,
@@ -11486,10 +11495,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         }),
       );
       m34Workers.push(localProvisionWorker);
-      attachDlqAlertsToAll([localProvisionWorker], "m34");
       app.addHook("onClose", () => localProvisionWorker.close());
+      // The tenant this path creates still needs its lifecycle sweeps; the export workers stay with the gateway block.
+      await registerM34PlatformSweeps(platformDbHandle);
+      attachDlqAlertsToAll(m34Workers, "m34");
       app.log.info(
-        "M34 local provisioning worker constructed: provision only (dek_rotate and shred need the provision gateway)",
+        "M34 local provisioning workers constructed: provision and the platform sweeps (dek_rotate, shred and the DSAR / tenant-export workers need the provision gateway)",
       );
     } else {
       app.log.warn(

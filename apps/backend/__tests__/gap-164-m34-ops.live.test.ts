@@ -443,6 +443,16 @@ describe.skipIf(!DB_URL)("GAP-164 M34 ops service, LIVE Postgres on the real rol
         [TENANT_P],
       );
       expect(published.rows[0].n).toBe(1);
+      // The audit trail is the gateway path's: the platform-bypass row for the job's entries and the invitation insert.
+      const bypass = await admin.query(
+        "SELECT count(*)::int AS n FROM audit_event WHERE event_type = 'platform.bypass_invoked' AND correlation_id LIKE 'platform-bypass:m34.platform_ops:%'",
+      );
+      expect(bypass.rows[0].n).toBeGreaterThanOrEqual(1);
+      const inviteAudit = await admin.query(
+        "SELECT count(*)::int AS n FROM audit_event WHERE event_type = 'tenant_invitation.insert' AND organization_id = $1",
+        [ORG_P],
+      );
+      expect(inviteAudit.rows[0].n).toBeGreaterThanOrEqual(1);
     });
 
     it("a replay of a provisioned tenant sends nothing", async () => {

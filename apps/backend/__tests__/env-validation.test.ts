@@ -1240,6 +1240,17 @@ describe("M34 local provisioning (single-VPS tenant.provision without the extern
     },
   );
 
+  it("requires a Postmark API base override, when set, to be https (local provisioning only)", () => {
+    expect(
+      keysFor({ ...LOCAL, POSTMARK_API_BASE_URL: "http://postmark.chartwarden.invalid" }),
+    ).toEqual(["POSTMARK_API_BASE_URL"]);
+    expect(keysFor({ ...LOCAL, POSTMARK_API_BASE_URL: "https://api.postmarkapp.com" })).toEqual([]);
+    // Switch off: an existing override is not newly refused.
+    expect(
+      keysFor({ ...GOOD, POSTMARK_API_BASE_URL: "http://postmark.chartwarden.invalid" }),
+    ).toEqual([]);
+  });
+
   it("does not require the gateway URL or token while the gateway is disabled", () => {
     expect(keysFor(without("M34_PROVISION_GATEWAY_URL", "M34_PROVISION_GATEWAY_TOKEN"))).toEqual(
       [],

@@ -38,7 +38,7 @@ export const LOCAL_INVITATION_SUBJECT = "You have been invited to set up an admi
 
 // A deliberately plain address shape: one `@`, no whitespace, no angle brackets. A CR/LF in `to` must never reach a
 // provider as a header.
-const RECIPIENT_SHAPE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const RECIPIENT_SHAPE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 
 function isHttpsUrlWithoutCredentials(value: string): boolean {
   try {
