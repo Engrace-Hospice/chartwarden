@@ -133,7 +133,11 @@ function makeAuditPorts(opts: { dekThrows?: boolean } = {}) {
         encryptFilters: async ({
           plaintext,
           rowId,
-        }: { organizationId: string; rowId: string; plaintext: string }) => {
+        }: {
+          organizationId: string;
+          rowId: string;
+          plaintext: string;
+        }) => {
           calls.push("encrypt");
           sealedForRows.push(rowId);
           if (opts.dekThrows) throw new Error("per-tenant DEK unbound");

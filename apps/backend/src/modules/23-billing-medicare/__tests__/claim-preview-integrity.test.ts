@@ -205,11 +205,11 @@ describe("M23 reviewed claim preview integrity", () => {
         { actorUserId: "actor-b" },
         { organizationId: "org-b" },
       ]) {
-        expect(verifyClaimPreviewToken(token, key, { ...expected, ...other }, issuedAt + 1)).toBeNull();
+        expect(
+          verifyClaimPreviewToken(token, key, { ...expected, ...other }, issuedAt + 1),
+        ).toBeNull();
       }
-      expect(
-        verifyClaimPreviewToken(token, `${key}-other`, expected, issuedAt + 1),
-      ).toBeNull();
+      expect(verifyClaimPreviewToken(token, `${key}-other`, expected, issuedAt + 1)).toBeNull();
     });
 
     it("refuses a token in the old format as stale (null), never throws", () => {
