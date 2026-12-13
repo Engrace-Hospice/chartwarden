@@ -9,6 +9,7 @@
 // The caller's account + patient come from the SESSION; a row that is not this account's is a 404.
 import { createHash } from "node:crypto";
 import { type DbClient, schema } from "@chartwarden/db";
+import { stripImageMetadata } from "@chartwarden/shared/image-metadata";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError, ForbiddenError, NotFoundError } from "@chartwarden/types";
 import { and, eq, isNull } from "drizzle-orm";
@@ -64,11 +65,14 @@ export interface PortalUploadsDeps {
   readonly cipher: PortalPhiCipher;
   /** Unbound ⇒ `complete` refuses 503 (the bytes stay staged for a retry). */
   readonly intake?: PortalUploadIntakePort;
+  /** Strip location and descriptive metadata from an image before it is staged (default ON; production refuses it off at boot). */
+  readonly stripImageMetadata?: boolean;
   readonly now?: () => Date;
 }
 
 export function createPortalUploads(deps: PortalUploadsDeps): PortalUploads {
   const now = deps.now ?? (() => new Date());
+  const stripImageMetadataEnabled = deps.stripImageMetadata !== false;
   const inOrg = <T>(
     organizationId: string,
     userId: string,
@@ -171,6 +175,7 @@ export function createPortalUploads(deps: PortalUploadsDeps): PortalUploads {
           "UPLOAD_SIZE_MISMATCH",
           "The file size does not match what was declared. Please re-upload the original file.",
         );
+        let stored: Uint8Array = input.bytes;
         try {
           // Re-run the §7.8 gate over the REAL bytes: size cap, MIME allowlist and the magic-byte match.
           planDocumentUpload({
@@ -182,6 +187,19 @@ export function createPortalUploads(deps: PortalUploadsDeps): PortalUploads {
             magicBytes: [...input.bytes.subarray(0, MAGIC_WINDOW)],
             patientDischargedReadOnly: false,
           });
+          // Location and descriptive metadata of an image never reach the staged ciphertext. The declared size was checked on the
+          // original above; what is stored, and the size and digest recorded, are those of the stripped bytes. (The malware scan
+          // runs at the M22 hand-off over these bytes; the stripper only parses, it never executes or decodes anything.)
+          if (stripImageMetadataEnabled) {
+            const result = stripImageMetadata(input.bytes, row.declaredMime);
+            if (result.kind === "unparseable") {
+              throw new PortalWriteError(
+                "UPLOAD_IMAGE_UNPARSEABLE",
+                "This image could not be processed safely. Please save it again as a standard JPEG, PNG or TIFF and upload it again.",
+              );
+            }
+            stored = result.bytes;
+          }
         } catch (error) {
           if (!(error instanceof PortalWriteError)) throw error;
           await tx
@@ -193,7 +211,7 @@ export function createPortalUploads(deps: PortalUploadsDeps): PortalUploads {
         const sealed = await deps.cipher.encrypt(
           input.organizationId,
           "portal_document_upload.content_cipher",
-          input.bytes,
+          Buffer.from(stored.buffer, stored.byteOffset, stored.byteLength),
         );
         await tx
           .update(UP)
@@ -201,8 +219,8 @@ export function createPortalUploads(deps: PortalUploadsDeps): PortalUploads {
             status: "staged",
             contentCipher: sealed.envelope,
             contentKeyVersion: sealed.keyVersion,
-            byteSize: input.bytes.byteLength,
-            contentSha256: createHash("sha256").update(input.bytes).digest("hex"),
+            byteSize: stored.byteLength,
+            contentSha256: createHash("sha256").update(stored).digest("hex"),
             stagedAt: now(),
           })
           .where(eq(UP.id, row.id));
@@ -210,7 +228,7 @@ export function createPortalUploads(deps: PortalUploadsDeps): PortalUploads {
           staged: {
             uploadId: row.id,
             status: "staged" as const,
-            byteSize: input.bytes.byteLength,
+            byteSize: stored.byteLength,
           },
         };
       });
