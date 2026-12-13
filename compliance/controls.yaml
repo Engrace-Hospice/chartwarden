@@ -3390,6 +3390,26 @@ controls:
       - ci: aquasecurity/trivy-action
       - script: arch:vuln-allowlist
 
+  - id: CW-IMG-01
+    title: Image metadata policy — location and descriptive metadata stripped from uploaded images before storage (M22 server upload and portal staging only)
+    hipaa: ["164.502(b)", "164.312(c)(1)"]
+    soc2: ["CC6.1", "C1.1"]
+    status: partial
+    evidence:
+      - file: packages/shared/src/image/strip-image-metadata.ts
+      - file: packages/shared/src/image/strip-image-metadata.test.ts
+      - file: packages/shared/src/image/strip-tiff.test.ts
+      - file: apps/backend/src/modules/22-documents/routes/server-upload.ts
+      - file: apps/backend/src/modules/22-documents/routes/server-upload.test.ts
+      - file: apps/backend/src/modules/31-portal/provisioning/uploads.ts
+      - file: apps/backend/__tests__/gap-092-m31-provisioning.test.ts
+      - file: apps/backend/src/bootstrap/env.ts
+      - file: apps/backend/__tests__/env-validation.test.ts
+    gap:
+      reason: An image uploaded through the M22 server upload (documents and versions, the portal hand-off, the BAA document) or the portal staging upload is stripped of location (GPS) and descriptive metadata (EXIF, XMP, IPTC, comments, text chunks, thumbnails) before it is stored, by one dependency-free function that rewrites JPEG segments, PNG chunks and TIFF directories without decoding or re-encoding pixels; orientation and the colour profile are kept; the stored size and sha256 are those of the stripped bytes; an image the function cannot parse, a TIFF carrying a tag it does not know, and any other image type (HEIC included) is refused, never stored as received; the setting IMAGE_METADATA_STRIP_ENABLED is on unless it is exactly false, and production refuses to boot with false. Not covered - (1) M22 presigned uploads (verified-upload.ts) and M36 attachments are direct client PUTs to the object store, so they are not stripped yet; server-side stripping after the upload and before delivery is a separate change for each, and until then the M36 web client strips and a direct API upload is not stripped; (2) images already stored are not backfilled; (3) older versions kept by object-store versioning, and backups and the off-site mirror, still hold whatever was stored before; (4) PNG tIME, eXIf and unknown ancillary chunks (colour chunks such as cICP included) are dropped, and bytes inside kept payloads (an ICC profile, the compressed pixel data) and TIFF bytes no kept structure references are not inspected, so this is not a defence against deliberate hiding; (5) the portal staging upload is stripped before the antivirus scan, which runs at the M22 hand-off over the stripped bytes (the parser only reads the bytes); (6) the proofs are unit tests and fuzzing on hand-built bytes, no real device photo has been run through it, and a live suite on a real database and object store has not been added; (7) nothing observes in production that a stored image carries no location data, and the setting is not on the deploy checklist as a verified value.
+      owner: engineering
+      review_by: 2027-01-31
+
   - id: CW-VM-01
     title: Vulnerability management — dependency advisories gated, SBOM per release image, SAST ratchet (not yet required or evidenced)
     hipaa: ["164.308(a)(1)(ii)(B)"]
