@@ -531,6 +531,46 @@ names that file. Rehearsed: reload under load, 0 failed of 35,778 (first run) an
 zero-downtime reload. (The new binary alone already offered the hybrid group by default, because OpenSSL 3.5's default list contains it; the
 snippet pins the list.)
 
+**7.4 Owner steps after the policy is live: align the http-level `ssl_protocols`, and watch for refused clients.** Both are optional hygiene; neither changes what a 443 server serves today.
+
+*(a) Align the http-level line.* Ubuntu's stock `/etc/nginx/nginx.conf` carries `ssl_protocols TLSv1 TLSv1.1 TLSv1.2 TLSv1.3;` in its `http {}` block (near line 34, with a trailing `# Dropping SSLv3, ref: POODLE` comment).
+It is harmless while every 443 server includes the snippet, because the snippet's own `ssl_protocols TLSv1.3;` overrides it inside each server. Aligning it leaves no line on the host that still names TLS 1.2 or older, and a server added later without the include
+cannot serve them. The block backs `nginx.conf` up first, replaces only that exact default line (the `sed` matches those four tokens and nothing else; any other `ssl_protocols` line is left alone), tests, reloads, and puts the backup back if any step fails. Run it as root:
+
+```bash
+f=/etc/nginx/nginx.conf; bk=/root/nginx.conf.before-ssl-protocols-$(date +%Y%m%d-%H%M%S)
+grep -n ssl_protocols "$f"
+cp -p "$f" "$bk" && echo "BACKUP $bk" \
+  && sed -i 's/^\([[:space:]]*\)ssl_protocols TLSv1 TLSv1\.1 TLSv1\.2 TLSv1\.3;.*$/\1ssl_protocols TLSv1.3;/' "$f" \
+  && grep -qE '^[[:space:]]*ssl_protocols TLSv1\.3;$' "$f" \
+  && nginx -t && systemctl reload nginx && echo "HTTP-LEVEL ssl_protocols ALIGNED" \
+  || { cp -p "$bk" "$f"; echo "REFUSED, nginx.conf put back"; }
+grep -n ssl_protocols "$f"
+```
+
+Expected: the first `grep` prints `34:	ssl_protocols TLSv1 TLSv1.1 TLSv1.2 TLSv1.3; # Dropping SSLv3, ref: POODLE` (the line number may differ), then `BACKUP /root/nginx.conf.before-ssl-protocols-<date>`, the two `nginx -t` lines (`syntax is ok`, `test is successful`), `HTTP-LEVEL ssl_protocols ALIGNED`, and the last `grep` prints `34:	ssl_protocols TLSv1.3;`.
+Run a second time, the line is already aligned and passes. If the default line is not the stock one (edited, or already different), the `sed` changes nothing, the `grep -q` fails, and the block prints `REFUSED, nginx.conf put back`: then read the line and edit it by hand.
+The sed and the refusal path were exercised on a copy of that line in a throwaway container, not on the host (**UNVERIFIED** there). The 7.3 (a) revert to a TLS 1.2 floor needs no change here (the snippet's line still overrides this one).
+
+*Undo.* Put the backup back and reload (the block above printed its name; this takes the newest):
+
+```bash
+bk=$(ls -t /root/nginx.conf.before-ssl-protocols-* | head -1) && cp -p "$bk" /etc/nginx/nginx.conf && nginx -t && systemctl reload nginx && echo "HTTP-LEVEL ssl_protocols AS BEFORE"
+```
+
+The 7.3 (b) full undo also restores `nginx.conf` (to the state of the 7.1 snapshot).
+
+*(b) Count the clients the edge refused.* With TLS 1.3 only, a client that cannot speak it fails the handshake before any request, so it never reaches the access log; only the error log shows it. One line lists them, most frequent first:
+
+```bash
+grep SSL_do_handshake /var/log/nginx/error.log | grep -o 'client: [0-9a-fA-F:.]*' | sort | uniq -c | sort -rn
+```
+
+It prints one row per client address, `<count> client: <address>` (the current `error.log` only; add the rotated ones with `zgrep SSL_do_handshake /var/log/nginx/error.log.*.gz` if you need the history). It reveals who is being refused and how often, nothing about what they asked for. A few caveats:
+a failed handshake is not always a legacy client (port scanners and stray non-TLS bytes on 443 also log `SSL_do_handshake() failed`, often as `wrong version number`), your own scanner runs show up too, and a client address can be personal data, so keep the list on the host or share counts, not addresses.
+**PHI caution:** the rest of `error.log` is not safe to paste or share: other nginx error lines can echo the request line (`request: "GET /path?query ..."`, `upstream: ...`) with whatever the URL carries. Print only the lines this `grep` selects, never `cat`, `tail` or `less` the file into a ticket or a chat.
+A client you recognise (a partner integration, a monitoring probe, a vendor sender) is the signal to use 7.3 (a) with the owner's go-ahead; an address you do not recognise is usually noise.
+
 ## 8. Verify from your Mac (any OpenSSL 3.5 client)
 
 Run it on the Mac, with every name of `SITES` that resolves to the VPS (section 2). One loop; it prints one line per name and client type:
