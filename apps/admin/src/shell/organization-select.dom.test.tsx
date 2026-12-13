@@ -173,3 +173,95 @@ describe("OrganizationSelect error states", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 });
+
+describe("OrganizationSelect says why a selection was refused", () => {
+  const refuse = (code: string, message: string, status = 403, correlationId = "corr-123") => ({
+    onSelect: () => json({ error: { code, message, correlationId } }, status),
+  });
+
+  async function refusedWith(options: ReturnType<typeof refuse>): Promise<HTMLElement> {
+    mount([membership("1", "Cedar Ridge Hospice", "active")], options);
+    fireEvent.click(await screen.findByRole("button", { name: "Select Cedar Ridge Hospice" }));
+    const alert = await screen.findByRole("alert");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(assign).not.toHaveBeenCalled();
+    return alert;
+  }
+
+  it("asks for a fresh passkey sign-in when the session has not proved one, and links to it", async () => {
+    const alert = await refusedWith(
+      refuse(
+        "MFA_ENROLMENT_REQUIRED",
+        "sign in again with your passkey before continuing (required for your role)",
+      ),
+    );
+
+    expect(alert.textContent).toContain("Unavailable");
+    expect(alert.textContent).toContain("Sign out and sign in again with a passkey");
+    expect(screen.getByRole("link", { name: "Sign in with a passkey" }).getAttribute("href")).toBe(
+      "/login",
+    );
+  });
+
+  it("tells an account with no passkey to register one in the staff web app", async () => {
+    const alert = await refusedWith(
+      refuse(
+        "MFA_ENROLMENT_REQUIRED",
+        "register a passkey before continuing (required for your role)",
+      ),
+    );
+
+    expect(alert.textContent).toContain("Register a passkey in the staff web app");
+    expect(alert.textContent).toContain("sign in here with it");
+    expect(screen.queryByRole("link", { name: "Sign in with a passkey" })).toBeNull();
+  });
+
+  it.each([
+    ["TENANT_HOST_MISMATCH", "Only members of the organization at this address"],
+    ["NO_ACTIVE_MEMBERSHIP", "no active membership in that organization"],
+    ["ORGANIZATION_NOT_ACTIVE", "That organization is not active"],
+    ["SESSION_EXPIRED", "Your session has ended. Sign in again"],
+    ["UNAUTHORIZED", "Your session has ended. Sign in again"],
+    ["CSRF_VALIDATION_FAILED", "The request was refused as coming from an unexpected address"],
+  ])("maps %s to its own message", async (code, expected) => {
+    const alert = await refusedWith(
+      refuse(code, "server text", code === "UNAUTHORIZED" ? 401 : 403),
+    );
+
+    expect(alert.textContent).toContain(expected);
+    expect(alert.textContent).not.toContain("could not be selected");
+  });
+
+  it("falls back to the generic sentence with the reference id", async () => {
+    const alert = await refusedWith(refuse("SOMETHING_ELSE", "boom", 500, "ref-9f2"));
+
+    expect(alert.textContent).toContain(
+      "That organization could not be selected. Contact your administrator.",
+    );
+    expect(alert.textContent).toContain("Reference: ref-9f2");
+  });
+
+  it("stays quiet about a reference when the refusal carries none", async () => {
+    mount([membership("1", "Cedar Ridge Hospice", "active")], {
+      onSelect: () => json({ error: { code: "SOMETHING_ELSE", message: "boom" } }, 500),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Select Cedar Ridge Hospice" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).not.toContain("Reference");
+  });
+
+  it("recovers from a thrown request instead of leaving the spinner up", async () => {
+    mount([membership("1", "Cedar Ridge Hospice", "active")], {
+      onSelect: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Select Cedar Ridge Hospice" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not reach the server");
+    expect(assign).not.toHaveBeenCalled();
+  });
+});

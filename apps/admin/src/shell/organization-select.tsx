@@ -16,6 +16,7 @@ import type { JSX } from "react";
 // step-up cards (brand lockup above the card); each organization is a `wx-drawer-card` row (the list table's min-width does not fit the card).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { NETWORK_FAILURE_MESSAGE, selectionFailure } from "./auth-messages";
 import { BrandLockup } from "./brand-lockup";
 
 type MembershipStatus = "pending" | "active" | "suspended" | "revoked";
@@ -30,7 +31,12 @@ interface MembershipView {
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | {
+      kind: "error";
+      message: string;
+      reference?: string;
+      action?: { href: string; label: string };
+    }
   | { kind: "ready"; memberships: MembershipView[] };
 
 export function OrganizationSelect(): JSX.Element {
@@ -62,15 +68,21 @@ export function OrganizationSelect(): JSX.Element {
 
   async function select(organizationId: string): Promise<void> {
     setSelecting(organizationId);
-    const { error } = await client.POST("/api/v1/auth/select-organization", {
-      body: { organizationId },
-    });
-    if (error) {
-      setSelecting(null);
-      setState({
-        kind: "error",
-        message: "That organization could not be selected. Contact your administrator.",
+    let refusal: unknown = null;
+    try {
+      const { error } = await client.POST("/api/v1/auth/select-organization", {
+        body: { organizationId },
       });
+      refusal = error ?? null;
+    } catch {
+      // A thrown request (network down, aborted) is a refusal too; without this the row stays busy forever.
+      setSelecting(null);
+      setState({ kind: "error", message: NETWORK_FAILURE_MESSAGE });
+      return;
+    }
+    if (refusal) {
+      setSelecting(null);
+      setState({ kind: "error", ...selectionFailure(refusal) });
       return;
     }
     // The session's active org is now bound server-side. Re-bootstrap the app with a full load (not
@@ -94,7 +106,11 @@ export function OrganizationSelect(): JSX.Element {
         {state.kind === "error" ? (
           <InlineAlert tone="error">
             <strong>Unavailable</strong> {state.message}
+            {state.reference ? <> Reference: {state.reference}.</> : null}
           </InlineAlert>
+        ) : null}
+        {state.kind === "error" && state.action ? (
+          <Link to={state.action.href}>{state.action.label}</Link>
         ) : null}
         {state.kind === "ready" && state.memberships.length === 0 ? (
           <EmptyState
