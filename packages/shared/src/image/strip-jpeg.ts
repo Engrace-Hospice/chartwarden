@@ -4,9 +4,11 @@
 // Adobe (APP14, CMYK/YCCK needs it). The JFIF header (APP0) is kept without its embedded thumbnail. Orientation is read from the
 // Exif IFD0 and, when it is 2..8, written back as a minimal 36-byte big-endian Exif segment built from fixed constants.
 // DROPPED: every other APPn (Exif, XMP, ExtendedXMP, MPF, IPTC/Photoshop, ...), COM, and everything after EOI.
-// REFUSED: a reserved/unknown marker, a nested SOI, junk between segments, a scan before a frame, no scan, no EOI, any bad length.
+// REFUSED: a reserved/unknown marker, a nested SOI, junk between segments, a scan before a frame, no scan, no EOI, any bad length,
+// a kept segment whose payload is not exactly the structure its marker defines (frame and scan headers by component count, DQT/DHT
+// by their tables, DRI/DNL 2 bytes), more than 4096 kept segments and more than 4 MiB of ICC profile.
 //
-// O(n): the header walk consumes at least two bytes per step and the entropy scan is one forward pass.
+// O(n): the header walk consumes at least two bytes per step and the entropy scan is one forward pass. Memory: at most 4096 views.
 import { UnparseableImage, asciiAt, bytesEqual, concat, fail, u16, u32, u8 } from "./bytes";
 
 const MARKER = 0xff;
@@ -44,6 +46,76 @@ const ORIENTATION_MIN = 2;
 const ORIENTATION_MAX = 8;
 const ORIENTATION_BLOCK_BYTES = 36;
 const ORIENTATION_VALUE_AT = 29;
+
+/** Kept header segments (frame, tables, scans, ICC, Adobe) per file: bounds the memory a hostile run of tiny segments can cost. */
+const MAX_KEPT_SEGMENTS = 4096;
+/** Total ICC payload kept; an ICC profile is an opaque payload, so it is capped rather than inspected. */
+const MAX_ICC_BYTES = 4 * 1024 * 1024;
+const DQT = 0xdb;
+const DHT = 0xc4;
+const DAC = 0xcc;
+const DNL = 0xdc;
+const DRI = 0xdd;
+const DRI_DNL_PAYLOAD_BYTES = 2;
+const SOF_FIXED_BYTES = 6; // precision, height, width, component count
+const SOF_PER_COMPONENT = 3;
+const SOF_COMPONENTS_AT = 5;
+const SOS_FIXED_BYTES = 4; // component count, Ss, Se, Ah/Al
+const SOS_PER_COMPONENT = 2;
+const DQT_TABLE_BYTES = 64;
+const DHT_COUNTS_BYTES = 16;
+const DHT_MAX_SYMBOLS = 256;
+
+/** DQT: a run of tables, each a 1-byte header (precision 0/1, id 0..3) plus 64 (or 128) entries, filling the segment exactly. */
+function checkDqt(bytes: Uint8Array, from: number, end: number): void {
+  let at = from;
+  while (at < end) {
+    const header = u8(bytes, at);
+    if (header >> 4 > 1 || (header & 15) > 3) fail("bad quantization table header");
+    at += 1 + DQT_TABLE_BYTES * ((header >> 4) + 1);
+  }
+  if (at !== end) fail("quantization tables do not fill the segment");
+}
+
+/** DHT: a run of tables, each a 1-byte header, 16 code counts and that many symbols, filling the segment exactly. */
+function checkDht(bytes: Uint8Array, from: number, end: number): void {
+  let at = from;
+  while (at < end) {
+    const header = u8(bytes, at);
+    if (header >> 4 > 1 || (header & 15) > 3) fail("bad Huffman table header");
+    if (at + 1 + DHT_COUNTS_BYTES > end) fail("Huffman table runs past the segment");
+    let symbols = 0;
+    for (let i = 0; i < DHT_COUNTS_BYTES; i += 1) symbols += u8(bytes, at + 1 + i);
+    if (symbols > DHT_MAX_SYMBOLS) fail("too many Huffman symbols");
+    at += 1 + DHT_COUNTS_BYTES + symbols;
+  }
+  if (at !== end) fail("Huffman tables do not fill the segment");
+}
+
+/** A kept segment's payload [payload, end) must be exactly the structure its marker defines, so no free-form bytes ride in it. */
+function checkKeptPayload(bytes: Uint8Array, code: number, payload: number, end: number): void {
+  const size = end - payload;
+  if (SOF_CODES.has(code)) {
+    if (
+      size < SOF_FIXED_BYTES ||
+      size !== SOF_FIXED_BYTES + SOF_PER_COMPONENT * u8(bytes, payload + SOF_COMPONENTS_AT)
+    ) {
+      fail("frame header length does not match its components");
+    }
+  } else if (code === SOS) {
+    if (
+      size < SOS_FIXED_BYTES ||
+      size !== SOS_FIXED_BYTES + SOS_PER_COMPONENT * u8(bytes, payload)
+    ) {
+      fail("scan header length does not match its components");
+    }
+  } else if (code === DRI || code === DNL) {
+    if (size !== DRI_DNL_PAYLOAD_BYTES) fail("restart interval or line count is not 2 bytes");
+  } else if (code === DAC) {
+    if (size === 0 || size % 2 !== 0) fail("bad arithmetic conditioning length");
+  } else if (code === DQT) checkDqt(bytes, payload, end);
+  else if (code === DHT) checkDht(bytes, payload, end);
+}
 
 const SOI_BYTES = Uint8Array.of(MARKER, SOI);
 const EOI_BYTES = Uint8Array.of(MARKER, EOI);
@@ -159,6 +231,8 @@ function verifyJpeg(out: Uint8Array): void {
   let sawScan = false;
   let jfifSegments = 0;
   let exifSegments = 0;
+  let kept = 0;
+  let iccBytes = 0;
   for (let step = 0; step <= out.length; step += 1) {
     const at = headerMarker(out, pos);
     const code = out[at + 1] as number;
@@ -172,6 +246,11 @@ function verifyJpeg(out: Uint8Array): void {
     const end = pos + length;
     if (length < 2 || end > out.length) fail("post-check: bad segment length");
     const payload = pos + 2;
+    if (SOF_CODES.has(code) || code === SOS || STRUCTURAL_CODES.has(code)) {
+      kept += 1;
+      checkKeptPayload(out, code, payload, end);
+    }
+    if (kept > MAX_KEPT_SEGMENTS) fail("post-check: too many segments");
     if (SOF_CODES.has(code)) sawFrame = true;
     else if (code === SOS) {
       if (!sawFrame) fail("post-check: scan before frame");
@@ -179,7 +258,7 @@ function verifyJpeg(out: Uint8Array): void {
       pos = scanDataEnd(out, end);
       continue;
     } else if (STRUCTURAL_CODES.has(code)) {
-      // structural: nothing more to check
+      // structural: checked above
     } else if (code === APP0) {
       jfifSegments += 1;
       const ok =
@@ -201,10 +280,14 @@ function verifyJpeg(out: Uint8Array): void {
       if (!ok) fail("post-check: Exif segment is more than Orientation");
     } else if (code === APP2) {
       if (!asciiAt(out, payload, ICC_PREFIX, end)) fail("post-check: APP2 that is not ICC");
+      kept += 1;
+      iccBytes += length;
+      if (kept > MAX_KEPT_SEGMENTS || iccBytes > MAX_ICC_BYTES) fail("post-check: too much ICC");
     } else if (code === APP14) {
       if (length !== ADOBE_SEGMENT_LENGTH || !asciiAt(out, payload, ADOBE_PREFIX, end)) {
         fail("post-check: APP14 that is not Adobe");
       }
+      kept += 1;
     } else {
       fail("post-check: segment that should have been dropped");
     }
@@ -222,8 +305,10 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array {
   const rest: Uint8Array[] = [];
   let sawFrame = false;
   let sawScan = false;
+  let iccBytes = 0;
   let pos = 2;
   for (let step = 0; step <= bytes.length; step += 1) {
+    if (rest.length > MAX_KEPT_SEGMENTS) return fail("too many kept segments");
     const at = headerMarker(bytes, pos);
     const code = u8(bytes, at + 1);
     pos = at + 2;
@@ -245,6 +330,9 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array {
     if (length < 2 || end > bytes.length) return fail("segment runs past the end of the file");
     const payload = pos + 2;
     pos = end;
+    if (SOF_CODES.has(code) || code === SOS || STRUCTURAL_CODES.has(code)) {
+      checkKeptPayload(bytes, code, payload, end);
+    }
     if (SOF_CODES.has(code)) {
       sawFrame = true;
       rest.push(bytes.subarray(at, end));
@@ -275,7 +363,11 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array {
         if (orientation !== 0) exif = orientationBlock(orientation);
       }
     } else if (code === APP2) {
-      if (asciiAt(bytes, payload, ICC_PREFIX, end)) rest.push(bytes.subarray(at, end));
+      if (asciiAt(bytes, payload, ICC_PREFIX, end)) {
+        iccBytes += length;
+        if (iccBytes > MAX_ICC_BYTES) return fail("ICC profile is too large");
+        rest.push(bytes.subarray(at, end));
+      }
     } else if (code === APP14) {
       if (length === ADOBE_SEGMENT_LENGTH && asciiAt(bytes, payload, ADOBE_PREFIX, end)) {
         rest.push(bytes.subarray(at, end));

@@ -60,7 +60,8 @@ export const JFIF_WITH_THUMBNAIL = jpegSegment(0xe0, [
 export const ICC = jpegSegment(0xe2, [...enc("ICC_PROFILE\0"), 1, 1, 9, 9, 9]);
 export const MPF = jpegSegment(0xe2, enc("MPF\0\x01\x02"));
 export const DQT = jpegSegment(0xdb, new Array(65).fill(1));
-export const DHT = jpegSegment(0xc4, new Array(20).fill(1));
+// one table: header, 16 code counts (2 symbols of length 1), then those 2 symbols
+export const DHT = jpegSegment(0xc4, [0, 2, ...new Array(15).fill(0), 7, 8]);
 export const SOF = jpegSegment(0xc0, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]);
 export const ADOBE = jpegSegment(0xee, [...enc("Adobe"), 0, 100, 0, 0, 0, 0, 2]);
 export const XMP = jpegSegment(0xe1, enc(`http://ns.adobe.com/xap/1.0/\0<x:${PLANTED.xmp}/>`));

@@ -5,9 +5,12 @@
 // tags, DocumentName, ImageDescription, Make, Model, PageName, Software, DateTime, Artist, HostComputer and Copyright. A removed
 // entry is taken out of its table (the entries after it move up so the table stays sorted, the count drops, the freed tail is
 // zeroed) and the bytes its value pointed at are zeroed.
-// KEPT: the baseline structural tags, Orientation (0x0112) and the ICC profile (0x8773).
-// REFUSED: any other tag (it could hide anything), BigTIFF, an unknown field type, an offset outside the file or inside the header, a
-// loop, an exhausted entry budget (about size/12), and a removal that would write over bytes that must stay (pixel data, a kept
+// The pixel data of a removed sub-IFD (its strips, tiles and JPEG thumbnail) is zeroed with it.
+// KEPT: the baseline structural tags, Orientation (0x0112) and the ICC profile (0x8773); a kept tag is never ASCII and carries at
+// most 1 KiB (ColorMap, JPEGTables and ICC have their own ceilings).
+// REFUSED: any other tag (it could hide anything), the same tag twice in one IFD, BigTIFF, an unknown field type, an offset outside
+// the file or inside the header, a loop, an exhausted entry budget (about size/12), more than 2^18 strip, tile and pointer values in
+// the whole file (the work and the memory of reading offsets arrays), and a removal that would write over bytes that must stay (pixel data, a kept
 // value, a kept table, another table). The post-check re-plans the OUTPUT and requires nothing left to remove and every zeroed byte zero.
 //
 // Residual (accepted, as for the M36 validator): bytes no IFD references, such as an appended blob, are not tracked.
@@ -18,8 +21,26 @@ const HEADER_BYTES = 8;
 const BUDGET_SLACK = 16;
 const MAX_SUB_IFD_DEPTH = 4;
 const MAX_POINTER_TARGETS = 256;
-/** Strips or tiles per IFD: bounds the memory an offsets array can take (a 50 MiB file could otherwise name 12 million of them). */
-const MAX_PIXEL_SEGMENTS = 1 << 20;
+/**
+ * Strip, tile and IFD-pointer values read across the WHOLE file: bounds both the memory an offsets array can take and the work
+ * (several IFDs, or repeated entries, can name the same big array, so a per-array limit is not a limit on the file).
+ */
+const MAX_TOTAL_SEGMENTS = 1 << 18;
+/** Largest value region of a kept tag (a scalar or a short list); the tags below override it. */
+const MAX_KEPT_VALUE_BYTES = 1024;
+const TAG_COLOR_MAP = 0x140;
+const TAG_JPEG_TABLES = 0x15b;
+const TAG_ICC = 0x8773;
+const TAG_JPEG_FORMAT = 0x201;
+const TAG_JPEG_FORMAT_LENGTH = 0x202;
+const TYPE_ASCII = 2;
+const TYPE_BYTE = 1;
+const TYPE_UNDEFINED = 7;
+const KEPT_VALUE_LIMITS: Readonly<Record<number, number>> = {
+  [TAG_COLOR_MAP]: 3 * 65536 * 2,
+  [TAG_JPEG_TABLES]: 65536,
+  [TAG_ICC]: 4 * 1024 * 1024,
+};
 const INLINE_VALUE_BYTES = 4;
 const VALUE_FIELD_AT = 8;
 
@@ -51,9 +72,10 @@ const TYPE_BYTES: Readonly<Record<number, number>> = {
 
 /** Baseline structural tags plus Orientation and ICC. */
 const KEEP_TAGS = new Set([
-  0xfe, 0xff, 0x100, 0x101, 0x102, 0x103, 0x106, 0x107, 0x10a, 0x111, 0x112, 0x115, 0x116, 0x117,
-  0x11a, 0x11b, 0x11c, 0x128, 0x13d, 0x140, 0x142, 0x143, 0x144, 0x145, 0x152, 0x153, 0x15b, 0x211,
-  0x212, 0x213, 0x214, 0x8773,
+  0xfe, 0xff, 0x100, 0x101, 0x102, 0x103, 0x106, 0x107, 0x108, 0x109, 0x10a, 0x111, 0x112, 0x115,
+  0x116, 0x117, 0x118, 0x119, 0x11a, 0x11b, 0x11c, 0x11e, 0x11f, 0x122, 0x123, 0x124, 0x125, 0x128,
+  0x129, 0x12d, 0x13d, 0x13e, 0x13f, 0x140, 0x142, 0x143, 0x144, 0x145, 0x146, 0x147, 0x148, 0x14c,
+  0x14e, 0x150, 0x152, 0x153, 0x156, 0x15b, 0x211, 0x212, 0x213, 0x214, 0x8773,
 ]);
 
 /** Descriptive or identifying tags: the entry goes and its value bytes are zeroed. */
@@ -119,6 +141,24 @@ function pairwiseDisjoint(ranges: readonly Range[]): boolean {
   return sorted.every((range, i) => i === 0 || range.start >= (sorted[i - 1] as Range).end);
 }
 
+const isPixelArrayTag = (tag: number): boolean =>
+  tag === TAG_STRIP_OFFSETS ||
+  tag === TAG_STRIP_BYTE_COUNTS ||
+  tag === TAG_TILE_OFFSETS ||
+  tag === TAG_TILE_BYTE_COUNTS;
+
+/**
+ * A kept tag carries a bounded, typed value: never ASCII, at most a small scalar or list (ColorMap, JPEGTables and the ICC
+ * profile have their own ceilings), and the ICC profile only as BYTE or UNDEFINED. Otherwise free text could ride in a "structural" tag.
+ */
+function keptValueOk(tag: number, type: number, region: Range | null): boolean {
+  if (type === TYPE_ASCII) return false;
+  if (isPixelArrayTag(tag)) return true; // typed SHORT/LONG and counted against the file-wide segment budget when read
+  if (tag === TAG_ICC && type !== TYPE_BYTE && type !== TYPE_UNDEFINED) return false;
+  const limit = KEPT_VALUE_LIMITS[tag] ?? MAX_KEPT_VALUE_BYTES;
+  return region === null || region.end - region.start <= limit;
+}
+
 /** The pixel data of one IFD: strips or tiles, [offset, offset + byteCount) each (to the end of the file when no counts are given). */
 function pixelRanges(arrays: ReadonlyMap<number, readonly number[]>, n: number): Range[] {
   const ranges: Range[] = [];
@@ -177,9 +217,12 @@ function planTiff(bytes: Uint8Array): Plan {
     return { start, end: start + size };
   };
 
+  let segmentBudget = MAX_TOTAL_SEGMENTS;
   const readUints = (entry: number, type: number, count: number, limit: number): number[] => {
     if (type !== TYPE_SHORT && type !== TYPE_LONG) return fail("offset array is not SHORT or LONG");
     if (count > limit) return fail("too many offsets");
+    segmentBudget -= count;
+    if (segmentBudget < 0) return fail("too many strips, tiles or pointers in the file");
     const unit = type === TYPE_SHORT ? 2 : 4;
     const region = valueRegion(entry, type, count);
     const base = region ? region.start : entry + VALUE_FIELD_AT;
@@ -202,6 +245,8 @@ function planTiff(bytes: Uint8Array): Plan {
     if (depth > MAX_SUB_IFD_DEPTH) fail("sub-IFDs nested too deeply");
     const { count, next } = openTable(at);
     zero.push({ start: at, end: next + 4 });
+    const arrays = new Map<number, number[]>();
+    const thumbnail: { offset?: number; length?: number } = {};
     for (let i = 0; i < count; i += 1) {
       const entry = at + 2 + i * IFD_ENTRY_BYTES;
       const tag = u16(bytes, entry, little);
@@ -209,10 +254,23 @@ function planTiff(bytes: Uint8Array): Plan {
       const valueCount = u32(bytes, entry + 4, little);
       const region = valueRegion(entry, type, valueCount);
       if (region) zero.push(region);
+      if (isPixelArrayTag(tag))
+        arrays.set(tag, readUints(entry, type, valueCount, MAX_TOTAL_SEGMENTS));
+      if (tag === TAG_JPEG_FORMAT) thumbnail.offset = u32(bytes, entry + VALUE_FIELD_AT, little);
+      if (tag === TAG_JPEG_FORMAT_LENGTH)
+        thumbnail.length = u32(bytes, entry + VALUE_FIELD_AT, little);
       if (POINTER_TAGS.has(tag)) {
         for (const target of pointerTargets(entry, tag, type, valueCount))
           zeroIfd(target, depth + 1);
       }
+    }
+    // A removed IFD's own pixel data (a preview or a stale thumbnail) goes with it.
+    for (const range of pixelRanges(arrays, n)) zero.push(range);
+    if (thumbnail.offset !== undefined && thumbnail.length !== undefined) {
+      if (thumbnail.offset < HEADER_BYTES || thumbnail.offset + thumbnail.length > n) {
+        fail("thumbnail runs outside the file");
+      }
+      zero.push({ start: thumbnail.offset, end: thumbnail.offset + thumbnail.length });
     }
     const chained = u32(bytes, next, little);
     if (chained !== 0) zeroIfd(chained, depth + 1);
@@ -224,21 +282,23 @@ function planTiff(bytes: Uint8Array): Plan {
     const { count, next } = openTable(ifd);
     const keptEntries: number[] = [];
     const arrays = new Map<number, number[]>();
+    const tagsHere = new Set<number>();
     for (let i = 0; i < count; i += 1) {
       const entry = ifd + 2 + i * IFD_ENTRY_BYTES;
       const tag = u16(bytes, entry, little);
       const type = u16(bytes, entry + 2, little);
       const valueCount = u32(bytes, entry + 4, little);
+      if (tagsHere.has(tag)) return fail("the same tag twice in one IFD");
+      tagsHere.add(tag);
       const region = valueRegion(entry, type, valueCount);
       if (KEEP_TAGS.has(tag)) {
+        if (!keptValueOk(tag, type, region))
+          return fail("a kept tag with a value it should not have");
         keptEntries.push(entry);
         if (region) protect.push(region);
-        const isPixelArray =
-          tag === TAG_STRIP_OFFSETS ||
-          tag === TAG_STRIP_BYTE_COUNTS ||
-          tag === TAG_TILE_OFFSETS ||
-          tag === TAG_TILE_BYTE_COUNTS;
-        if (isPixelArray) arrays.set(tag, readUints(entry, type, valueCount, MAX_PIXEL_SEGMENTS));
+        if (isPixelArrayTag(tag)) {
+          arrays.set(tag, readUints(entry, type, valueCount, MAX_TOTAL_SEGMENTS));
+        }
       } else if (REMOVE_TAGS.has(tag)) {
         removed += 1;
         if (region) zero.push(region);
@@ -252,7 +312,7 @@ function planTiff(bytes: Uint8Array): Plan {
     }
     if (keptEntries.length === count) protect.push({ start: ifd, end: next + 4 });
     else tables.push({ at: ifd, count, keptEntries });
-    for (const range of pixelRanges(arrays, n)) protect.push(range);
+    for (const range of merge(pixelRanges(arrays, n))) protect.push(range);
     ifd = u32(bytes, next, little);
   }
   return { protect, zero, tables, removed };
