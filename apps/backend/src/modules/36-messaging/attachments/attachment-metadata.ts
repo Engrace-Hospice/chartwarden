@@ -5,7 +5,7 @@
 // informational: it no longer blocks delivery. The strip itself is `@chartwarden/shared/image-metadata`; it is wired
 // into the M22 server upload and the portal staging upload today. M36 attachments are direct client PUTs to the object
 // store (checksum bound at authorize, no storage write port), so server-side stripping of them follows in a later
-// change. Until then the web client strips (decision D3) and a direct API upload is NOT stripped.
+// change. Until then the web client strips JPEG and PNG only (decision D3), so a TIFF attachment and a direct API upload are NOT stripped.
 //
 // Design:
 //  - SNIFF, never trust the declared mime: the format is decided from the magic bytes (a JPEG labelled image/png is
