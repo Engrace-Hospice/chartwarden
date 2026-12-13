@@ -10,6 +10,7 @@
 // FAIL CLOSED: with no object store configured (`OBJECT_STORE_*` unset) the upload service answers a typed 503 and nothing
 // is stored — the portal then keeps the caregiver's staged bytes for a retry.
 import type { DbClient } from "@chartwarden/db";
+import { imageMetadataStripEnabled } from "@chartwarden/shared/image-metadata";
 import { getSeam } from "../../bootstrap/index";
 import { createDbDocumentBackend } from "./documents-route-service-db";
 import {
@@ -45,6 +46,7 @@ export function buildPortalUploadIntakePort(
     objects,
     scanner: documentContentScannerFromEnv(process.env),
     scanRequired: documentUploadScanRequired(process.env),
+    stripImageMetadata: imageMetadataStripEnabled(process.env),
     referralReader: {
       canAccessReferral(input) {
         return getSeam("ReferralReader").canAccessReferral(input);
