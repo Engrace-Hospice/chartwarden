@@ -10,10 +10,12 @@ import {
   MFA_RELAXATION_REASON_ENV as AUTH_MFA_RELAXATION_REASON_ENV,
   MFA_RELAXATION_REASON_MIN_LENGTH as AUTH_MFA_RELAXATION_REASON_MIN_LENGTH,
 } from "@chartwarden/auth";
+import { IMAGE_METADATA_STRIP_ENABLED_ENV as SHARED_IMAGE_METADATA_STRIP_ENABLED_ENV } from "@chartwarden/shared/image-metadata";
 import { describe, expect, it } from "vitest";
 import {
   type EnvLike,
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
+  IMAGE_METADATA_STRIP_ENABLED_ENV,
   M23_LAUNCH_GATEWAY_ENABLED_ENV,
   M24_LAUNCH_GATEWAY_ENABLED_ENV,
   M34_PROVISION_GATEWAY_ENABLED_ENV,
@@ -1145,6 +1147,36 @@ describe("CHARTWARDEN_INMEM_ASSERT in production", () => {
   it("is not validated outside production", () => {
     expect(
       collectEnvProblems({ NODE_ENV: "development", CHARTWARDEN_INMEM_ASSERT: "warn" }),
+    ).toEqual([]);
+  });
+});
+
+describe("IMAGE_METADATA_STRIP_ENABLED in production", () => {
+  const keysFor = (extra: EnvLike) => collectEnvProblems({ ...GOOD, ...extra }).map((p) => p.key);
+
+  it("mirrors the @chartwarden/shared literal", () => {
+    expect(IMAGE_METADATA_STRIP_ENABLED_ENV).toBe(SHARED_IMAGE_METADATA_STRIP_ENABLED_ENV);
+  });
+
+  it("is on when unset, blank, `true` or a typo, so none of them needs an explanation", () => {
+    expect(keysFor({})).toEqual([]);
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "" })).toEqual([]);
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "true" })).toEqual([]);
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "False" })).toEqual([]);
+  });
+
+  it("refuses the exact value `false`, naming the key and why", () => {
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "false" })).toEqual([
+      "IMAGE_METADATA_STRIP_ENABLED",
+    ]);
+    expect(() => assertProductionEnv({ ...GOOD, IMAGE_METADATA_STRIP_ENABLED: "false" })).toThrow(
+      /IMAGE_METADATA_STRIP_ENABLED.*location/,
+    );
+  });
+
+  it("is not checked outside production", () => {
+    expect(
+      collectEnvProblems({ NODE_ENV: "development", IMAGE_METADATA_STRIP_ENABLED: "false" }),
     ).toEqual([]);
   });
 });
