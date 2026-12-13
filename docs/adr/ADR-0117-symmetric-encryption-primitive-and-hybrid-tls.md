@@ -1,8 +1,6 @@
 # ADR-0117 — One seal/open primitive for symmetric encryption, and hybrid key exchange at the TLS edge
 
-- **Status:** **Proposed** — 2026-12-10. The seal/open module and the `arch:cipher-primitive` gate land with
-  this ADR; the TLS change, the key rotation and the migration of existing ciphers are decisions recorded
-  here, not work this ADR does.
+- **Status:** **Accepted** — 2026-12-12. Rollout in progress: the seal/open module, the `arch:cipher-primitive` gate and the committed edge policy (decision 3) are on `main`. The ciphers named in decisions 4 and 5 read both the legacy and the new format, and every write-format setting still defaults to `legacy`, so a stored value is in the new format only once an operator changes a setting. The baseline of existing ciphers shrinks as each file moves.
 - **Date:** 2026-12-10
 - **Phase:** encryption envelope updates.
 - **Extends:** [ADR-0038](ADR-0038-app-layer-envelope-encryption.md) (app-layer envelope encryption:
@@ -142,4 +140,4 @@ Operations: OPS_RUNBOOK §8.3.3, "Stored DoseSpot webhook bodies".
 - The baseline is the migration worklist; each migration deletes its entry, and the gate fails if it is left.
 - AES-GCM does not commit to its key, so a rotation read path that tries several keys must use keys from a
   trusted source, or a later version byte adds a key id.
-- This ADR becomes Accepted once the hybrid TLS change has landed and the first cipher has migrated.
+- This ADR was accepted on 2026-12-12, once the hybrid TLS policy was committed and the first ciphers had adopted the module; rollout and the baseline shrink continue under the dated amendments above.
