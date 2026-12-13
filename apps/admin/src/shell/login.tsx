@@ -25,6 +25,7 @@ import {
   PASSKEY_UNSUPPORTED_MESSAGE,
   browserSupportsPasskeys,
   passkeySignInMessage,
+  passwordSignInMessage,
 } from "./auth-messages";
 import { BrandLockup } from "./brand-lockup";
 
@@ -51,7 +52,7 @@ export function Login(): JSX.Element {
     try {
       const { data, error: err } = await authClient.signIn.email({ email, password });
       if (err) {
-        setError("Sign-in failed. Check your email and password.");
+        setError(passwordSignInMessage(err));
         return;
       }
       if (data?.twoFactorRedirect) {

@@ -32,6 +32,8 @@ function mount(
   memberships: unknown[],
   options: {
     listStatus?: number;
+    /** Replaces the list answer (e.g. to throw, or to answer with an empty body). */
+    onList?: () => Response;
     onSelect?: () => Response | Promise<Response>;
   } = {},
 ): { selections: Selection[] } {
@@ -40,6 +42,7 @@ function mount(
     baseUrl: "http://localhost",
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = input instanceof Request ? input : new Request(String(input), init);
+      if (req.method === "GET" && options.onList) return options.onList();
       if (req.method === "GET")
         return options.listStatus && options.listStatus >= 400
           ? json(
@@ -249,6 +252,37 @@ describe("OrganizationSelect says why a selection was refused", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).not.toContain("Reference");
+  });
+
+  it("treats a refusal with an empty body as a refusal, never as a binding", async () => {
+    mount([membership("1", "Cedar Ridge Hospice", "active")], {
+      onSelect: () => new Response(null, { status: 502 }),
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Select Cedar Ridge Hospice" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("could not be selected");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("shows an error, not a spinner, when the organizations request is rejected", async () => {
+    mount([], {
+      onList: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not reach the server");
+  });
+
+  it("does not read an empty-bodied refusal of the organizations request as an empty list", async () => {
+    mount([], { onList: () => new Response(null, { status: 401 }) });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load your organizations");
+    expect(screen.queryByText("No active organizations")).toBeNull();
   });
 
   it("recovers from a thrown request instead of leaving the spinner up", async () => {

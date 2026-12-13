@@ -49,7 +49,7 @@ describe("Login with a passkey", () => {
     mount();
 
     passkeyButton();
-    screen.getByRole("button", { name: "Sign in", exact: true });
+    screen.getByRole("button", { name: /^Sign in$/ });
     screen.getByRole("textbox", { name: "Email" });
   });
 
@@ -83,7 +83,11 @@ describe("Login with a passkey", () => {
   it("says the ceremony was cancelled or found no passkey, and stays on the sign-in", async () => {
     auth.passkey.mockResolvedValue({
       data: null,
-      error: { code: "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY", message: "Auth cancelled" },
+      error: {
+        code: "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY",
+        message: "Auth cancelled",
+        status: 400,
+      },
     });
     mount();
 
@@ -96,10 +100,39 @@ describe("Login with a passkey", () => {
     expect(passkeyButton().getAttribute("aria-busy")).not.toBe("true");
   });
 
+  it("reads Better Auth's AUTH_CANCELLED (a status 400 with a ceremony code) as a cancellation, not a server refusal", async () => {
+    auth.passkey.mockResolvedValue({
+      data: null,
+      error: { code: "AUTH_CANCELLED", message: "Auth cancelled", status: 400 },
+    });
+    mount();
+
+    fireEvent.click(passkeyButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("cancelled");
+    expect(alert.textContent).not.toContain("could not be verified");
+  });
+
+  it("locks the password button while a passkey ceremony is open, and the reverse", async () => {
+    let finish: (value: unknown) => void = () => {};
+    auth.passkey.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mount();
+
+    fireEvent.click(passkeyButton());
+
+    await waitFor(() => expect(passkeyButton().getAttribute("aria-busy")).toBe("true"));
+    expect((screen.getByRole("button", { name: /^Sign in$/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    finish({ data: null, error: { code: "AUTH_CANCELLED", status: 400 } });
+    await screen.findByRole("alert");
+  });
+
   it("explains a refused relying-party id as a passkey registered for another address", async () => {
     auth.passkey.mockResolvedValue({
       data: null,
-      error: { code: "ERROR_INVALID_RP_ID", message: "Auth cancelled" },
+      error: { code: "ERROR_INVALID_RP_ID", message: "Auth cancelled", status: 400 },
     });
     mount();
 
@@ -113,7 +146,7 @@ describe("Login with a passkey", () => {
   it("names a server refusal of the assertion, not a cancellation", async () => {
     auth.passkey.mockResolvedValue({
       data: null,
-      error: { status: 400, message: "Authentication failed" },
+      error: { code: "AUTHENTICATION_FAILED", status: 400, message: "Authentication failed" },
     });
     mount();
 
@@ -160,7 +193,7 @@ describe("Login with a password", () => {
     mount();
     fill();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
 
     await waitFor(() =>
       expect(screen.getByTestId("where").textContent).toBe("/login/organization"),
@@ -173,7 +206,7 @@ describe("Login with a password", () => {
     mount();
     fill();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Sign-in failed. Check your email and password.");
@@ -184,11 +217,26 @@ describe("Login with a password", () => {
     mount();
     fill();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("passkey");
     expect(screen.queryByTestId("where")).toBeNull();
+  });
+
+  it("does not call a rate limit or an outage a wrong password", async () => {
+    auth.email.mockResolvedValueOnce({ data: null, error: { status: 429 } });
+    mount();
+    fill();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Too many sign-in attempts");
+
+    auth.email.mockResolvedValueOnce({ data: null, error: { status: 503 } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("service is unavailable"),
+    );
   });
 
   it("recovers from a thrown request", async () => {
@@ -196,7 +244,7 @@ describe("Login with a password", () => {
     mount();
     fill();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Could not reach the server");

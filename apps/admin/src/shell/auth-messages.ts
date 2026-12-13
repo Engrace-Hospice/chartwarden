@@ -39,7 +39,17 @@ export function passkeySignInMessage(error: PasskeyFailure | null | undefined): 
 }
 
 export const AUTHENTICATOR_APP_ACCOUNT_MESSAGE =
-  "This account is set up with an authenticator app. The console needs a passkey: use Sign in with a passkey.";
+  "This account is set up with an authenticator app. The console needs a passkey: use Sign in with a passkey, or register one in the staff web app first if you have none.";
+
+/** One sentence for a failed password sign-in: a rate limit or an outage must not read as a wrong password. */
+export function passwordSignInMessage(
+  error: { readonly status?: unknown } | null | undefined,
+): string {
+  const status = typeof error?.status === "number" ? error.status : 0;
+  if (status === 429) return "Too many sign-in attempts. Wait a minute and try again.";
+  if (status >= 500) return "The sign-in service is unavailable. Try again shortly.";
+  return "Sign-in failed. Check your email and password.";
+}
 
 export interface SelectionFailure {
   readonly message: string;

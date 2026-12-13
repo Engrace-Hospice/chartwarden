@@ -18,9 +18,18 @@ test.skip(
   "E2E_ADMIN_URL is unset: start apps/admin (`cd apps/admin && bun run dev`, :5175) and export E2E_ADMIN_URL=http://localhost:5175",
 );
 
+// No retry: the first attempt enrols the account's one allowed passkey (#1322), so a retry could only fail at enrolment and
+// hide the real failure behind a misleading one.
+test.describe.configure({ retries: 0 });
+
 const ADMIN_URL = process.env.E2E_ADMIN_URL ?? "";
 const WEB_URL = process.env.E2E_BASE_URL ?? "http://localhost:5173";
 const MFA_ENFORCED = process.env.E2E_MFA_ENFORCED === "true";
+// Two real hostnames (`app.localhost` for E2E_BASE_URL, `platform.localhost` for E2E_ADMIN_URL; Chromium resolves *.localhost to
+// loopback and treats it as secure) prove the cross-HOST behaviour a same-host, two-port run cannot. With PASSKEY_RP_ID=localhost (a
+// suffix of both) the sign-in test passes; with PASSKEY_RP_ID=app.localhost (the staff host's own name) the browser refuses the
+// ceremony on the console host, and `E2E_RP_ID_IS_STAFF_HOST=true` selects the negative test that proves that refusal.
+const RP_ID_IS_STAFF_HOST = process.env.E2E_RP_ID_IS_STAFF_HOST === "true";
 
 async function readCredentials(cdp: CDPSession, authenticatorId: string) {
   return (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
@@ -85,6 +94,10 @@ test.describe
     test("a platform-ops account signs in with a passkey, selects the organization and reaches the console", async ({
       browser,
     }) => {
+      test.skip(
+        RP_ID_IS_STAFF_HOST,
+        "E2E_RP_ID_IS_STAFF_HOST=true: the relying-party id is the staff host's own name, so the console host cannot use the passkey (see the negative test)",
+      );
       test.setTimeout(90_000);
       const credential = await registerPasskeyOnStaffApp(browser);
 
@@ -114,8 +127,8 @@ test.describe
       browser,
     }) => {
       test.skip(
-        !MFA_ENFORCED,
-        "E2E_MFA_ENFORCED is not 'true': this backend relaxes the second-factor matrix, so a password-only session is not refused",
+        !MFA_ENFORCED || RP_ID_IS_STAFF_HOST,
+        "needs E2E_MFA_ENFORCED=true (this backend relaxes the second-factor matrix otherwise) and an account that already holds a passkey",
       );
       const account = PLATFORM_OPS_ACCOUNT();
       const context = await browser.newContext({ baseURL: ADMIN_URL });
@@ -133,6 +146,36 @@ test.describe
         );
         await expect(page.getByRole("link", { name: "Sign in with a passkey" })).toBeVisible();
         expect(new URL(page.url()).pathname).toBe("/login/organization");
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("when the relying-party id is the staff host's own name, the console host refuses the passkey with a clear message", async ({
+      browser,
+    }) => {
+      test.skip(
+        !RP_ID_IS_STAFF_HOST,
+        "needs two hostnames, a backend with PASSKEY_RP_ID set to the staff host, and E2E_RP_ID_IS_STAFF_HOST=true",
+      );
+      test.setTimeout(90_000);
+      const credential = await registerPasskeyOnStaffApp(browser); // the staff host is the RP id, so this works
+
+      const context = await browser.newContext({ baseURL: ADMIN_URL });
+      try {
+        const page = await context.newPage();
+        const device = await addVirtualAuthenticator(page);
+        await device.cdp.send("WebAuthn.addCredential", {
+          authenticatorId: device.id,
+          credential,
+        });
+
+        await page.goto("/login");
+        await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+
+        // The browser, not the server, refuses: an RP id must be the page's host or a parent of it.
+        await expect(page.getByRole("alert")).toContainText("different address than this console");
+        expect(new URL(page.url()).pathname).toBe("/login");
       } finally {
         await context.close();
       }
