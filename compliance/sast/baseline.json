@@ -800,13 +800,6 @@
     },
     {
       "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/23-billing-medicare/services/claim-preview-integrity.ts",
-      "fingerprint": "c009df6aeb3ac976",
-      "count": 1,
-      "reason": "Not exploitable at this site: the envelope length is checked (or the tag is a fixed 16-byte slice of a length-checked blob) before setAuthTag, so a short tag cannot reach the decipher. The rule is syntactic; `{ authTagLength: 16 }` on createDecipheriv would be defence in depth."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
       "path": "apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher.ts",
       "fingerprint": "01a5b05a54b9a048",
       "count": 1,
