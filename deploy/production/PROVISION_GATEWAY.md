@@ -2,7 +2,44 @@
 
 `M34_PROVISION_GATEWAY_URL` addresses a service that **is not in this repository and is not
 deployed by `compose.yml`**. Nothing starts it for you. Until you supply it, tenant provisioning,
-tenant storage provisioning/destruction, and invitation delivery all fail at call time.
+tenant storage provisioning/destruction, and invitation delivery all fail at call time, with one
+exception: a single-VPS deployment can provision tenants without it (next section). The gateway is
+still required for tenant shred, storage destruction and DEK rotation.
+
+## Provisioning without the gateway (single VPS, `tenant.provision` only)
+
+`M34_LOCAL_PROVISIONING_ENABLED=true` opens `tenant.provision` with no gateway. It is opt-in and
+defaults to off; with it off nothing described here applies. The three gateway jobs `tenant.provision`
+uses are answered in the application process instead:
+
+| Gateway job | Local answer |
+|---|---|
+| `/dek/wrap` | the `M34_TENANT_KEK` ring (ADR-0045), the same adapter that unwraps tenant DEKs |
+| `/storage/tenant-prefixes` | the S3 tenant-storage provisioner over `OBJECT_STORE_*` |
+| `/notifications/tenant-invitation` | the M36 transactional-email provider (the three `POSTMARK_*` values); the first-admin link is emailed through it and goes nowhere else |
+
+**Still gateway-only, and still unbound without one:** `tenant.shred` (including
+`/storage/tenant-scope/destroy`) and `tenant.dek_rotate`. The switch changes none of that.
+
+What the production boot refuses when the switch is on (`assertProductionEnv`):
+
+- `M34_PROVISION_GATEWAY_ENABLED` is not `false`. The two paths are never active together: the switch
+  is refused rather than one silently winning. (The application also throws at boot in any
+  environment when a gateway is configured beside the switch.)
+- `M34_INVITATION_ACCEPT_URL` is missing, not `https://`, or a reserved placeholder host.
+- Any of `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` is missing.
+- Any of `POSTMARK_SERVER_TOKEN`, `POSTMARK_FROM_ADDRESS`, `POSTMARK_SENDER_VERIFIED=true` is missing or
+  malformed. Without a bound provider there is no way to deliver the first-admin link, and the link is
+  never shown or logged as a fallback.
+- `M34_TENANT_KEK`, `REDIS_URL` or `DATABASE_PLATFORM_URL` is missing (these are already required in
+  production; they are listed because local provisioning depends on all three).
+
+Outside production the same gaps are not fatal: the capability simply stays unbound (a boot line names
+what is missing, never a value) and `tenant.provision` answers `M34InfraPortUnbound`.
+
+A failed send fails the job step and rolls the invitation row back, so a retry mints a fresh token.
+The email is neutral (no tenant, patient or invitee name), goes to the first-admin address of the
+provisioning request, and the application never logs the token, the link or the address.
 
 ## Deliberately running without this gateway
 

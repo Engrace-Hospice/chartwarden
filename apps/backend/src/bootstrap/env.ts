@@ -213,6 +213,20 @@ const INTEGRATION_SWITCHES = [
   M24_LAUNCH_GATEWAY_ENABLED_ENV,
 ] as const;
 
+/**
+ * Opt-in switch (default OFF) that lets a single-VPS deployment provision a tenant (`tenant.provision` ONLY) without the
+ * external provision gateway: the platform KEK ring wraps the first DEK, object storage ensures the tenant prefixes, and the
+ * first-admin invitation goes out through the M36 transactional-email provider. `tenant.shred`, storage destruction and
+ * `tenant.dek_rotate` still need the gateway. Only the literal `true` turns it on, and it refuses to run beside a configured
+ * gateway (one source of truth), so it is deliberately NOT one of the opt-out INTEGRATION_SWITCHES below.
+ */
+export const M34_LOCAL_PROVISIONING_ENABLED_ENV = "M34_LOCAL_PROVISIONING_ENABLED";
+
+/** Whether local provisioning was asked for (exactly `true`; anything else, including unset, is off). */
+export function localProvisioningEnabled(env: EnvLike): boolean {
+  return env[M34_LOCAL_PROVISIONING_ENABLED_ENV]?.trim() === "true";
+}
+
 /** Whether a legacy opt-out production integration capability should be bound (defaults to true). */
 export function integrationEnabled(
   env: EnvLike,
@@ -239,6 +253,9 @@ const POSTMARK_CREDENTIAL_KEYS = [
 ] as const;
 const postmarkConfigured = (env: EnvLike): boolean =>
   POSTMARK_CREDENTIAL_KEYS.some((k) => (env[k]?.trim() ?? "") !== "");
+/** A bound provider is mandatory once local provisioning is on: the first-admin link has no other way to be delivered. */
+const postmarkRequired = (env: EnvLike): boolean =>
+  postmarkConfigured(env) || localProvisioningEnabled(env);
 
 /**
  * A secret that is generated, never copied: long enough, and not the `.env.production.example` placeholder. The
@@ -587,9 +604,27 @@ const REQUIREMENTS: readonly Requirement[] = [
     when: (env) => integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV),
   },
   {
+    // The first-admin link base: used by the gateway path AND by local provisioning (M34_LOCAL_PROVISIONING_ENABLED).
+    // The reserved-placeholder check that runs on every requirement rejects the `.example.invalid` host in both cases.
     key: "M34_INVITATION_ACCEPT_URL",
     rule: (v) => (/^https:\/\//.test(v) ? null : "must be an https:// URL"),
-    when: (env) => integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV),
+    when: (env) =>
+      integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV) || localProvisioningEnabled(env),
+  },
+  // Local provisioning (M34_LOCAL_PROVISIONING_ENABLED=true) also needs object storage for the tenant prefixes. Redis,
+  // DATABASE_PLATFORM_URL and the M34_TENANT_KEK ring are already unconditional production requirements, and the
+  // POSTMARK_* trio becomes mandatory through `postmarkRequired`.
+  {
+    key: "OBJECT_STORE_ENDPOINT",
+    when: localProvisioningEnabled,
+  },
+  {
+    key: "OBJECT_STORE_ACCESS_KEY",
+    when: localProvisioningEnabled,
+  },
+  {
+    key: "OBJECT_STORE_SECRET_KEY",
+    when: localProvisioningEnabled,
   },
   {
     // F-035 (#95) — the absolute URL of M28's `/fhir/oauth2/token`, which is the `aud` every SMART
@@ -602,7 +637,7 @@ const REQUIREMENTS: readonly Requirement[] = [
   {
     key: "POSTMARK_SERVER_TOKEN",
     rule: (v) => (v.length < 16 ? "must be the Postmark server API token" : null),
-    when: postmarkConfigured,
+    when: postmarkRequired,
   },
   {
     key: "POSTMARK_FROM_ADDRESS",
@@ -613,13 +648,13 @@ const REQUIREMENTS: readonly Requirement[] = [
         ? `must not use an RFC 2606 reserved domain (${domain}) - a sender on it can never be verified`
         : null;
     },
-    when: postmarkConfigured,
+    when: postmarkRequired,
   },
   {
     // The operator's attestation that the From address has a verified sender signature / domain in Postmark.
     key: "POSTMARK_SENDER_VERIFIED",
     rule: (v) => (v === "true" ? null : "must be 'true' once the sender signature is verified"),
-    when: postmarkConfigured,
+    when: postmarkRequired,
   },
   {
     // GAP-096 — declares a single-tenant deployment, where M32 lets a tenant `clinical_safety_lead` act as
@@ -851,6 +886,28 @@ export const MFA_ENFORCEMENT_ENV = "CHARTWARDEN_MFA_ENFORCEMENT";
 export const MFA_RELAXATION_REASON_ENV = "CHARTWARDEN_MFA_RELAXATION_REASON";
 export const MFA_RELAXATION_REASON_MIN_LENGTH = 12;
 
+/**
+ * M34_LOCAL_PROVISIONING_ENABLED: a set value must be exactly `true`/`false` (a typo must refuse the boot, not silently
+ * read as off), and `true` never runs beside the external gateway. The gateway switch is opt-out (unset = enabled), so
+ * the operator must write `M34_PROVISION_GATEWAY_ENABLED=false` to choose the local path: one source of truth, no
+ * implicit precedence between two delivery paths for the same invitation.
+ */
+function localProvisioningProblems(env: EnvLike): EnvProblem[] {
+  const raw = env[M34_LOCAL_PROVISIONING_ENABLED_ENV]?.trim();
+  if (raw && raw !== "true" && raw !== "false") {
+    return [{ key: M34_LOCAL_PROVISIONING_ENABLED_ENV, problem: "must be 'true' or 'false'" }];
+  }
+  if (localProvisioningEnabled(env) && integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV)) {
+    return [
+      {
+        key: M34_LOCAL_PROVISIONING_ENABLED_ENV,
+        problem: `cannot be combined with the external provision gateway: set ${M34_PROVISION_GATEWAY_ENABLED_ENV}=false to provision locally`,
+      },
+    ];
+  }
+  return [];
+}
+
 function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
   if (env[MFA_ENFORCEMENT_ENV] !== "false") return [];
   const reason = env[MFA_RELAXATION_REASON_ENV]?.trim() ?? "";
@@ -990,6 +1047,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
       problems.push({ key, problem: "must be 'true' or 'false'" });
     }
   }
+  problems.push(...localProvisioningProblems(env));
   try {
     const reasonProblem = claimsBillingLogOnlyReasonProblem(
       parseClaimsBillingEnforcement(env),

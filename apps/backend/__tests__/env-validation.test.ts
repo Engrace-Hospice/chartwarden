@@ -16,6 +16,7 @@ import {
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
   M23_LAUNCH_GATEWAY_ENABLED_ENV,
   M24_LAUNCH_GATEWAY_ENABLED_ENV,
+  M34_LOCAL_PROVISIONING_ENABLED_ENV,
   M34_PROVISION_GATEWAY_ENABLED_ENV,
   MFA_ENFORCEMENT_ENV,
   MFA_RELAXATION_REASON_ENV,
@@ -26,6 +27,7 @@ import {
   hostnamesIn,
   integrationEnabled,
   isReservedPlaceholderHost,
+  localProvisioningEnabled,
   platformClaimMdAccountReference,
   reservedPlaceholderProblem,
   withM24LaunchGatewayDefault,
@@ -1146,5 +1148,101 @@ describe("CHARTWARDEN_INMEM_ASSERT in production", () => {
     expect(
       collectEnvProblems({ NODE_ENV: "development", CHARTWARDEN_INMEM_ASSERT: "warn" }),
     ).toEqual([]);
+  });
+});
+
+describe("M34 local provisioning (single-VPS tenant.provision without the external gateway)", () => {
+  const LOCAL: EnvLike = {
+    ...GOOD,
+    M34_LOCAL_PROVISIONING_ENABLED: "true",
+    M34_PROVISION_GATEWAY_ENABLED: "false",
+    OBJECT_STORE_ENDPOINT: "http://seaweedfs:8333",
+    OBJECT_STORE_ACCESS_KEY: "access-key-0123456789",
+    OBJECT_STORE_SECRET_KEY: "secret-key-0123456789abcdef",
+    POSTMARK_SERVER_TOKEN: "pm-token-0123456789abcdef",
+    POSTMARK_FROM_ADDRESS: "no-reply@mail.chartwarden.health",
+    POSTMARK_SENDER_VERIFIED: "true",
+  };
+  const without = (...keys: string[]): EnvLike => {
+    const copy: Record<string, string | undefined> = { ...LOCAL };
+    for (const key of keys) delete copy[key];
+    return copy;
+  };
+  const keysFor = (env: EnvLike) => collectEnvProblems(env).map((p) => p.key);
+
+  it("is off unless the value is exactly 'true': an unset switch changes nothing", () => {
+    expect(collectEnvProblems(GOOD)).toEqual([]);
+    expect(collectEnvProblems({ ...GOOD, M34_LOCAL_PROVISIONING_ENABLED: "false" })).toEqual([]);
+    expect(localProvisioningEnabled(GOOD)).toBe(false);
+    expect(localProvisioningEnabled({ M34_LOCAL_PROVISIONING_ENABLED: "TRUE" })).toBe(false);
+    expect(localProvisioningEnabled({ M34_LOCAL_PROVISIONING_ENABLED: "true" })).toBe(true);
+  });
+
+  it("names the switch with the neighbouring M34_* spelling", () => {
+    expect(M34_LOCAL_PROVISIONING_ENABLED_ENV).toBe("M34_LOCAL_PROVISIONING_ENABLED");
+  });
+
+  it("accepts a complete configuration with the gateway explicitly disabled", () => {
+    expect(collectEnvProblems(LOCAL)).toEqual([]);
+  });
+
+  it("refuses an ambiguous value instead of reading it as off", () => {
+    expect(
+      collectEnvProblems({ ...GOOD, M34_LOCAL_PROVISIONING_ENABLED: "yes" }).map((p) => p.key),
+    ).toContain("M34_LOCAL_PROVISIONING_ENABLED");
+  });
+
+  it("refuses to run beside the external gateway: one source of truth", () => {
+    const problems = collectEnvProblems({ ...LOCAL, M34_PROVISION_GATEWAY_ENABLED: "true" });
+    const conflict = problems.find((p) => p.key === "M34_LOCAL_PROVISIONING_ENABLED");
+    expect(conflict?.problem).toMatch(/M34_PROVISION_GATEWAY_ENABLED=false/);
+    // An unset gateway switch means "enabled" (opt-out), so it conflicts too.
+    expect(keysFor(without("M34_PROVISION_GATEWAY_ENABLED"))).toContain(
+      "M34_LOCAL_PROVISIONING_ENABLED",
+    );
+  });
+
+  it.each(["OBJECT_STORE_ENDPOINT", "OBJECT_STORE_ACCESS_KEY", "OBJECT_STORE_SECRET_KEY"])(
+    "requires %s",
+    (key) => {
+      expect(keysFor(without(key))).toEqual([key]);
+    },
+  );
+
+  it("requires the whole email provider, not only a partial set", () => {
+    expect(
+      keysFor(
+        without("POSTMARK_SERVER_TOKEN", "POSTMARK_FROM_ADDRESS", "POSTMARK_SENDER_VERIFIED"),
+      ).sort(),
+    ).toEqual(["POSTMARK_FROM_ADDRESS", "POSTMARK_SENDER_VERIFIED", "POSTMARK_SERVER_TOKEN"]);
+    expect(keysFor({ ...LOCAL, POSTMARK_SENDER_VERIFIED: "false" })).toEqual([
+      "POSTMARK_SENDER_VERIFIED",
+    ]);
+  });
+
+  it("requires an https accept URL that is not a reserved placeholder host", () => {
+    expect(keysFor(without("M34_INVITATION_ACCEPT_URL"))).toEqual(["M34_INVITATION_ACCEPT_URL"]);
+    expect(
+      keysFor({
+        ...LOCAL,
+        M34_INVITATION_ACCEPT_URL: "http://app.chartwarden.cloud/tenant-invite",
+      }),
+    ).toEqual(["M34_INVITATION_ACCEPT_URL"]);
+    expect(
+      keysFor({ ...LOCAL, M34_INVITATION_ACCEPT_URL: "https://app.example.invalid/tenant-invite" }),
+    ).toEqual(["M34_INVITATION_ACCEPT_URL"]);
+  });
+
+  it.each(["REDIS_URL", "DATABASE_PLATFORM_URL", "M34_TENANT_KEK"])(
+    "still requires %s (production requirement, restated by the switch)",
+    (key) => {
+      expect(keysFor(without(key))).toEqual([key]);
+    },
+  );
+
+  it("does not require the gateway URL or token while the gateway is disabled", () => {
+    expect(keysFor(without("M34_PROVISION_GATEWAY_URL", "M34_PROVISION_GATEWAY_TOKEN"))).toEqual(
+      [],
+    );
   });
 });

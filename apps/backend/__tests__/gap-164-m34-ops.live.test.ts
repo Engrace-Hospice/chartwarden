@@ -10,14 +10,26 @@
  *   CHARTWARDEN_TEST_DATABASE_URL=postgres://... bun run test:gap-164:live   (SUPERUSER url, THROWAWAY database)
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
+import { runTenantProvision } from "@chartwarden/saas-tenant-platform";
 import { registerPlatformJob } from "@chartwarden/tenancy";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDrizzleFeatureFlagAdmin } from "../src/bootstrap/feature-flag-store";
+import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
+import { createPlatformKekAdapter, loadPlatformKekRing } from "../src/bootstrap/tenant-kek";
 import { m34PlatformBypassAuditor } from "../src/index";
+import { M34_OUTBOX_EVENTS } from "../src/modules/34-saas-tenant-platform/events-by-m34";
+import {
+  M34LocalProvisioningError,
+  buildM34WorkerDeps,
+  buildM34WorkerPorts,
+  createLocalInvitationDelivery,
+  wireM34Tenancy,
+} from "../src/modules/34-saas-tenant-platform/index";
 import { createDrizzlePlatformOpsService } from "../src/modules/34-saas-tenant-platform/routes/platform/ops-service";
 import { createDrizzleTenantAccountFlagsService } from "../src/modules/34-saas-tenant-platform/routes/tenant/account-flags-service";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
@@ -247,5 +259,197 @@ describe.skipIf(!DB_URL)("GAP-164 M34 ops service, LIVE Postgres on the real rol
     await expect(svc.writeFlag(ORG_A, USER, "platform.only", false)).rejects.toThrow(
       /platform-managed/,
     );
+  });
+
+  // ── tenant.provision on the LOCAL path (M34_LOCAL_PROVISIONING_ENABLED): the real worker steps over the real roles,
+  // the real catalog-validating publisher, and a fake mail transport in place of the external gateway.
+  describe("local provisioning: the first-admin invitation goes through the mail transport", () => {
+    const ORG_P = "11111111-1111-4111-8111-111111116410";
+    const TENANT_P = "33333333-3333-4333-8333-333333336410";
+    const ACTOR_P = "55555555-5555-4555-8555-555555556410";
+    const FIRST_ADMIN = "first.admin@clinic.example";
+    const ACCEPT_BASE = "https://app.chartwarden.invalid/tenant-invite";
+    const JOB = {
+      tenantAccountId: TENANT_P,
+      organizationId: ORG_P,
+      legalBusinessName: "Provision Test Hospice LLC",
+      billingContactEmail: "billing@provision-test.example",
+      firstAdminEmail: FIRST_ADMIN,
+      firstAdminFullName: "Pat Provision",
+      actorMembershipId: ACTOR_P,
+      transitionReason: "platform-ops accepted onboarding intent",
+    };
+
+    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    let failSend = false;
+    const transport = {
+      async send(message: { to: string; subject: string; text: string }) {
+        if (failSend) {
+          // A provider error that echoes what it was given: the adapter must not let any of it out.
+          throw new Error(`provider rejected ${message.to}: ${message.text}`);
+        }
+        sent.push(message);
+      },
+    };
+
+    async function seedTenant() {
+      await admin.query(
+        "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,'prov64p','Provision Test','Provision Test')",
+        [ORG_P],
+      );
+      await admin.query(
+        "INSERT INTO tenant_account (id, organization_id, status, legal_business_name, billing_contact_email, breach_notification_email) VALUES ($1,$2,'provisioning','Provision Test Hospice LLC','billing@provision-test.example','breach@provision-test.example')",
+        [TENANT_P, ORG_P],
+      );
+    }
+
+    function provisionPorts() {
+      const ring = loadPlatformKekRing({
+        M34_TENANT_KEK: `kek-live:${Buffer.alloc(32, 11).toString("base64")}`,
+      } as NodeJS.ProcessEnv);
+      if (!ring) throw new Error("test KEK ring did not load");
+      const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M34_OUTBOX_EVENTS]));
+      const deps = buildM34WorkerDeps({
+        connection: {} as never,
+        db: app.db,
+        platformDb: platform.db,
+        provision: {
+          auditBypass: m34PlatformBypassAuditor,
+          keyMaterial: createPlatformKekAdapter(ring),
+          storage: {
+            async ensureTenantPrefixes(input) {
+              return { prefixesEnsured: input.prefixes };
+            },
+          },
+          invitation: createLocalInvitationDelivery({ transport, acceptBaseUrl: ACCEPT_BASE }),
+          outbox: {
+            publish: (tx, input) =>
+              publisher.publish(tx, { ...input, callerModule: "m34" } as never),
+          },
+        },
+      });
+      return {
+        ...buildM34WorkerPorts(deps).provision,
+        // M2's org-creation seam is outside this suite; the org row already exists, so confirm it as the route does.
+        ensureOrganization: async (input: { organizationId: string }) => ({
+          organizationId: input.organizationId,
+        }),
+      };
+    }
+
+    async function withCapturedOutput(
+      run: () => Promise<unknown>,
+    ): Promise<{ lines: string[]; error?: unknown }> {
+      const lines: string[] = [];
+      const grab = (chunk: unknown) => {
+        lines.push(String(chunk));
+      };
+      const spies = [
+        vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+          grab(chunk);
+          return true;
+        }),
+        vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+          grab(chunk);
+          return true;
+        }),
+        vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => grab(args.join(" "))),
+        vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => grab(args.join(" "))),
+        vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => grab(args.join(" "))),
+        vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => grab(args.join(" "))),
+      ];
+      try {
+        await run();
+        return { lines };
+      } catch (error) {
+        return { lines, error };
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    }
+
+    const tokenOf = (message: { text: string }): string => {
+      const url = message.text.match(/https:\/\/\S+/)?.[0] ?? "";
+      return new URL(url).pathname.split("/").pop() ?? "";
+    };
+
+    it("a failed send rolls the invitation back, leaks nothing, and the job retries cleanly", async () => {
+      await seedTenant();
+      wireM34Tenancy();
+      failSend = true;
+
+      const failed = await withCapturedOutput(() => runTenantProvision(JOB, provisionPorts()));
+
+      expect(failed.error).toBeInstanceOf(M34LocalProvisioningError);
+      expect((failed.error as M34LocalProvisioningError).code).toBe(
+        "M34_LOCAL_INVITATION_SEND_FAILED",
+      );
+      const failedText = `${String(failed.error)}\n${(failed.error as Error).stack}\n${failed.lines.join("\n")}`;
+      expect(failedText).not.toContain(FIRST_ADMIN);
+      expect(failedText).not.toMatch(/tenant-invite\//);
+      // The insert and the send share one transaction: nothing is left behind, and the tenant is still provisioning.
+      const rolledBack = await admin.query(
+        "SELECT count(*)::int AS n FROM tenant_invitation WHERE tenant_account_id = $1",
+        [TENANT_P],
+      );
+      expect(rolledBack.rows[0].n).toBe(0);
+      const status = await admin.query("SELECT status FROM tenant_account WHERE id = $1", [
+        TENANT_P,
+      ]);
+      expect(status.rows[0].status).toBe("provisioning");
+      expect(sent).toHaveLength(0);
+
+      failSend = false;
+      const retried = await withCapturedOutput(() => runTenantProvision(JOB, provisionPorts()));
+
+      expect(retried.error).toBeUndefined();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.to).toBe(FIRST_ADMIN);
+      const link = sent[0]?.text.match(/https:\/\/\S+/)?.[0] ?? "";
+      expect(link.startsWith(`${ACCEPT_BASE}/`)).toBe(true);
+      const token = tokenOf(sent[0] as { text: string });
+      expect(token.length).toBeGreaterThanOrEqual(32);
+      // The row holds only the hash of the token the email carried; the raw token is nowhere in the database.
+      const invitation = await admin.query(
+        "SELECT invitee_email, token_hash, status FROM tenant_invitation WHERE tenant_account_id = $1",
+        [TENANT_P],
+      );
+      expect(invitation.rows).toHaveLength(1);
+      expect(invitation.rows[0].invitee_email).toBe(FIRST_ADMIN);
+      expect(invitation.rows[0].status).toBe("pending");
+      expect(invitation.rows[0].token_hash).toBe(createHash("sha256").update(token).digest("hex"));
+      const leaked = await admin.query(
+        "SELECT count(*)::int AS n FROM tenant_invitation WHERE token_hash = $1 OR invitee_full_name = $1",
+        [token],
+      );
+      expect(leaked.rows[0].n).toBe(0);
+      // No log line of the successful run carries the token, the link or the recipient.
+      const retriedText = retried.lines.join("\n");
+      expect(retriedText).not.toContain(token);
+      expect(retriedText).not.toContain(FIRST_ADMIN);
+
+      // The rest of the real step chain ran: key ring wrapped under the platform KEK, tenant onboarding, event published.
+      const ring = await admin.query(
+        "SELECT current_dek_kek_id FROM tenant_key_ring WHERE tenant_account_id = $1",
+        [TENANT_P],
+      );
+      expect(ring.rows[0]?.current_dek_kek_id).toBe("kek-live");
+      const after = await admin.query("SELECT status FROM tenant_account WHERE id = $1", [
+        TENANT_P,
+      ]);
+      expect(after.rows[0].status).toBe("onboarding");
+      const published = await admin.query(
+        "SELECT count(*)::int AS n FROM outbox_event WHERE aggregate_id = $1 AND event_type = 'm34.tenant.provisioned'",
+        [TENANT_P],
+      );
+      expect(published.rows[0].n).toBe(1);
+    });
+
+    it("a replay of a provisioned tenant sends nothing", async () => {
+      const before = sent.length;
+      const replay = await withCapturedOutput(() => runTenantProvision(JOB, provisionPorts()));
+      expect(replay.error).toBeUndefined();
+      expect(sent).toHaveLength(before);
+    });
   });
 });

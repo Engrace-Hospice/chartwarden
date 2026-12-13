@@ -162,6 +162,7 @@ import {
   escalationRouterDenyStub,
   getSeam,
   integrationEnabled,
+  localProvisioningEnabled,
   noteInMemoryBinding,
   parsePlatformConsolePolicy,
   parseTenantBaseDomain,
@@ -1861,6 +1862,7 @@ import {
   createDrizzleSupportLedgerRecorder,
   createDrizzleTenantAccountFlagsService,
   createDrizzleWizardRunner,
+  createLocalInvitationDelivery,
   createM34ProvisionGateway,
   createOnboardingAdvancer,
   createOnboardingTenantReader,
@@ -1873,6 +1875,7 @@ import {
   getTenantKeyProvider,
   lockTenantOnboardingShared,
   m34ProvisionGatewayConfigFromEnv,
+  m34ProvisionJobCapabilities,
   m34ResolverExtension,
   mountTenantPlatformRoutes,
   patientBelongsToOrganizationOver,
@@ -1890,6 +1893,7 @@ import {
   registerM34TenantExportWorker,
   registerSaasTenantPlatformErasers,
   registerTenantPlatformAbacPredicates,
+  resolveLocalProvisioning,
   scheduleM34BundleExpiryJob,
   scheduleM34HelpRequestSweepJob,
   scheduleM34PlatformSweepJobs,
@@ -4304,23 +4308,38 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m34ProvisionConfig = integrationEnabled(process.env, M34_PROVISION_GATEWAY_ENABLED_ENV)
     ? m34ProvisionGatewayConfigFromEnv(process.env)
     : null;
+  // Tenant host set: the first-admin link is `<tenant origin>/tenant-invite/<token>`; unset keeps M34_INVITATION_ACCEPT_URL.
+  // Shared by the gateway client and the in-process (local) invitation delivery below.
+  const m34AcceptBaseUrlFor =
+    parseTenantBaseDomain() && appOriginFor
+      ? async (orgId: string) => {
+          const origin = await appOriginFor(orgId);
+          return origin ? `${origin}/tenant-invite` : undefined;
+        }
+      : undefined;
   const m34ProvisionGateway = m34ProvisionConfig
-    ? createM34ProvisionGateway(
-        m34ProvisionConfig,
-        undefined,
-        // Tenant host set: the first-admin link is `<tenant origin>/tenant-invite/<token>`; unset keeps M34_INVITATION_ACCEPT_URL.
-        parseTenantBaseDomain() && appOriginFor
-          ? async (orgId) => {
-              const origin = await appOriginFor(orgId);
-              return origin ? `${origin}/tenant-invite` : undefined;
-            }
-          : undefined,
-      )
+    ? createM34ProvisionGateway(m34ProvisionConfig, undefined, m34AcceptBaseUrlFor)
     : null;
   const m34TenantStorageConfig = s3ObjectStoreConfigFromEnv(process.env);
   const m34TenantStorage = m34TenantStorageConfig
     ? createS3TenantStorageProvisioner(m34TenantStorageConfig)
     : null;
+  // Transactional email transport for reset + magic-link links (FB-T14). M36 OWNS outbound email
+  // (manifest VENDOR_ADAPTERS["postmark"] = packages/messaging; DR/INT #14), so auth's `EmailTransport`
+  // seam binds to M36's transport here — the bridge lives in the composition root, so neither M2 imports
+  // a vendor SDK nor takes a `dependsOn` edge on M36. A real Postmark/SES adapter plugs into M36's
+  // `provider` slot when M1 infra wires credentials; until then dev logs the link (console) and
+  // production drops it (no-op — a link in prod logs is a credential in logs).
+  // The Postmark adapter binds ONLY when POSTMARK_SERVER_TOKEN + a verified POSTMARK_FROM_ADDRESS are configured
+  // (credentials come from env alone; see 36-messaging/transactional-email-binding.ts). Otherwise it stays unbound:
+  // production keeps dropping email and the link-delivery routes keep answering 503, with a loud boot line.
+  // Bound here, ahead of the M34 provisioning gate below, because local provisioning needs to know whether the real
+  // provider is bound (a console or no-op transport must never carry a first-admin link).
+  const emailBinding = bindTransactionalEmail({
+    env: process.env,
+    log: (line) => process.stderr.write(`${line}\n`),
+  });
+  const emailTransport = emailBinding.emailTransport;
   // #105 — the same platform KEK the D5 seam resolves DEKs through (bound in wireModuleSeams above),
   // rebuilt here for the WRAP half: `tenant.provision` mints a tenant's first DEK and `tenant.dek_rotate`
   // mints its successors. Wrap and unwrap MUST come from the same adapter — a DEK wrapped by the gateway
@@ -4330,17 +4349,54 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m34KeyMaterial = m34PlatformKekRing
     ? createPlatformKekAdapter(m34PlatformKekRing)
     : m34ProvisionGateway?.keyMaterial;
+  // M34_LOCAL_PROVISIONING_ENABLED (opt-in, default off): `tenant.provision` ONLY, without the external gateway. The
+  // KEK ring wraps the first DEK (m34KeyMaterial), the S3 provisioner ensures the prefixes, and the first-admin
+  // invitation goes out through the bound M36 provider. Shred, storage destruction and DEK rotation are untouched and
+  // stay gateway-gated. It refuses to run beside a configured gateway (throws at boot, every environment).
+  const m34InvitationAcceptUrl = process.env.M34_INVITATION_ACCEPT_URL?.trim() ?? "";
+  const m34LocalProvisioning = resolveLocalProvisioning({
+    enabled: localProvisioningEnabled(process.env),
+    gatewayConfigured: m34ProvisionGateway !== null,
+    prerequisites: {
+      redisConnection: Boolean(queueConnection),
+      platformDatabase: Boolean(platformDbHandle),
+      tenantKekRing: m34PlatformKekRing !== null,
+      objectStorage: m34TenantStorage !== null,
+      emailProviderBound: emailBinding.providerBound,
+      acceptBaseUrl: m34InvitationAcceptUrl !== "",
+    },
+  });
+  if (m34LocalProvisioning.kind === "unbound") {
+    // Names only, never values. `tenant.provision` answers M34InfraPortUnbound until every one is present.
+    process.stderr.write(
+      `[m34:local-provisioning] M34_LOCAL_PROVISIONING_ENABLED is on but tenant.provision stays UNBOUND: missing ${m34LocalProvisioning.missing.join(", ")}\n`,
+    );
+  }
+  // The in-process invitation delivery; built only when the gate is open, so an unbound email provider can never
+  // reach it (and a console or no-op transport can never carry a first-admin link). A throw here (a non-https accept
+  // URL) refuses the boot rather than leave a half-bound capability.
+  const m34LocalInvitationDelivery =
+    m34LocalProvisioning.kind === "bound"
+      ? createLocalInvitationDelivery({
+          transport: emailBinding.linkEmailTransport,
+          acceptBaseUrl: m34InvitationAcceptUrl,
+          ...(m34AcceptBaseUrlFor ? { acceptBaseUrlFor: m34AcceptBaseUrlFor } : {}),
+        })
+      : null;
+  const m34InvitationDelivery = m34ProvisionGateway?.invitation ?? m34LocalInvitationDelivery;
+  const m34ProvisionCapabilities = m34ProvisionJobCapabilities({
+    queueBound: Boolean(queueConnection),
+    platformDbBound: Boolean(platformDbHandle),
+    tenantStorageBound: m34TenantStorage !== null,
+    destructionDbBound: Boolean(destructionDbHandle),
+    gatewayBound: m34ProvisionGateway !== null,
+    localProvisioning: m34LocalProvisioning,
+  });
   const m34ProvisionQueue =
-    queueConnection && platformDbHandle && m34ProvisionGateway && m34TenantStorage
+    queueConnection && m34ProvisionCapabilities.includes("tenant.provision")
       ? buildM34ProvisionQueue(queueConnection)
       : null;
-  if (m34ProvisionQueue) {
-    enableM34JobCapability("tenant.provision");
-  }
-  if (queueConnection && platformDbHandle && m34ProvisionGateway) {
-    enableM34JobCapability("tenant.dek_rotate");
-    if (destructionDbHandle) enableM34JobCapability("tenant.shred");
-  }
+  for (const capability of m34ProvisionCapabilities) enableM34JobCapability(capability);
   // TASK-040B (OPS-004) — a dedicated long-lived Redis connection the `/ready` probe PINGs (never
   // one of the per-queue BullMQ connections constructed below — those come and go with their
   // Worker/Queue lifecycle, and a health check should not race that). `lazyConnect` defers the
@@ -6037,20 +6093,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // AUTH-T02/T03: when a DB client is present, build the Better Auth instance + the authenticate hook
   // (getIdentitySession → SessionContextResolver seam → request.context). The seam is resolved lazily
   // at request time, after bootSeams() has registered it.
-  // Transactional email transport for reset + magic-link links (FB-T14). M36 OWNS outbound email
-  // (manifest VENDOR_ADAPTERS["postmark"] = packages/messaging; DR/INT #14), so auth's `EmailTransport`
-  // seam binds to M36's transport here — the bridge lives in the composition root, so neither M2 imports
-  // a vendor SDK nor takes a `dependsOn` edge on M36. A real Postmark/SES adapter plugs into M36's
-  // `provider` slot when M1 infra wires credentials; until then dev logs the link (console) and
-  // production drops it (no-op — a link in prod logs is a credential in logs).
-  // The Postmark adapter binds ONLY when POSTMARK_SERVER_TOKEN + a verified POSTMARK_FROM_ADDRESS are configured
-  // (credentials come from env alone; see 36-messaging/transactional-email-binding.ts). Otherwise it stays unbound:
-  // production keeps dropping email and the link-delivery routes keep answering 503, with a loud boot line.
-  const emailBinding = bindTransactionalEmail({
-    env: process.env,
-    log: (line) => process.stderr.write(`${line}\n`),
-  });
-  const emailTransport = emailBinding.emailTransport;
+  // (`emailBinding` / `emailTransport` are bound earlier, beside the M34 provisioning wiring that also needs the provider.)
   // M36 §4.4 out-of-band vendor transports (GAP-062) + the §4.2 endpoint-verification sender (GAP-063): env-gated,
   // per channel; an unconfigured channel stays on the fail-closed deny transport and is named at boot (SOS voice
   // is called out on its own). See 36-messaging/delivery/transport-binding.ts.
@@ -7779,7 +7822,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               const scope = await activeLegalHoldScopeForOrg(dbHandle.db, organizationId);
               return !scope.orgWide && !scope.messagingHeld && scope.patientIds.size === 0;
             },
-            ...(m34ProvisionGateway ? { invitationDelivery: m34ProvisionGateway.invitation } : {}),
+            // The same delivery the provision job uses (gateway, or the in-process M36 delivery when local provisioning is on).
+            ...(m34InvitationDelivery ? { invitationDelivery: m34InvitationDelivery } : {}),
             auditBypass: m34PlatformBypassAuditor,
             outbox: m34OutboxPublisher,
             // F-091 — M1 owns the `feature_flag` schema, so the §4.7 admin seam is built here and
@@ -11417,6 +11461,35 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       attachDlqAlertsToAll(m34Workers, "m34");
       app.log.info(
         `M34 key lifecycle workers constructed: provision, dek_rotate${destructionDbHandle ? ", shred" : ""}${m34DsarExportDeps ? ", dsar_export" : ""}${m34TenantExportDeps ? ", tenant_export" : ""}`,
+      );
+    } else if (
+      m34LocalInvitationDelivery &&
+      m34KeyMaterial &&
+      m34TenantStorage &&
+      platformDbHandle
+    ) {
+      // Local provisioning (M34_LOCAL_PROVISIONING_ENABLED): ONLY the provision worker. The DEK-rotate, shred and the
+      // other workers stay behind the gateway block above, exactly as before. The key material is the platform KEK ring
+      // (the same adapter the D5 seam unwraps through), so what this wraps is what the platform opens.
+      const localProvisionWorker = registerM34ProvisionWorker(
+        buildM34WorkerDeps({
+          connection: queueConnection,
+          db: dbHandle.db,
+          platformDb: platformDbHandle.db,
+          provision: {
+            auditBypass: m34PlatformBypassAuditor,
+            keyMaterial: m34KeyMaterial,
+            storage: m34TenantStorage,
+            invitation: m34LocalInvitationDelivery,
+            outbox: m34OutboxPublisher,
+          },
+        }),
+      );
+      m34Workers.push(localProvisionWorker);
+      attachDlqAlertsToAll([localProvisionWorker], "m34");
+      app.addHook("onClose", () => localProvisionWorker.close());
+      app.log.info(
+        "M34 local provisioning worker constructed: provision only (dek_rotate and shred need the provision gateway)",
       );
     } else {
       app.log.warn(
