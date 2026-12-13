@@ -14,7 +14,15 @@ import { twoFactorClient, usernameClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
 export interface AuthResult {
-  readonly error: { readonly message?: string } | null;
+  /**
+   * `code` and `status` are what Better Auth's client sets on a failure: a WebAuthn ceremony failure carries the
+   * browser library's `ERROR_*` code (or `AUTH_CANCELLED`), a server refusal carries the HTTP `status`.
+   */
+  readonly error: {
+    readonly message?: string;
+    readonly code?: string;
+    readonly status?: number;
+  } | null;
 }
 
 /** sign-in may succeed, fail, or require a second factor (twoFactorRedirect). */

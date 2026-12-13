@@ -1,7 +1,7 @@
 {
   "generatedFrom": "audit/ui-parity/ui-parity.json + e2e/specs source text",
   "totalStaticWebScreens": 225,
-  "e2eReachedCount": 211,
+  "e2eReachedCount": 212,
   "axeReachedCount": 211,
   "zeroE2eCoverage": [
     {
@@ -72,14 +72,6 @@
       "id": "identity.required-password-change",
       "module": "02-identity",
       "path": "/login/change-password",
-      "permission": "(none)",
-      "e2eReached": false,
-      "axeReached": false
-    },
-    {
-      "id": "identity.passkey-enrolment",
-      "module": "02-identity",
-      "path": "/login/passkey",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -195,7 +187,7 @@
       "module": "02-identity",
       "path": "/login/passkey",
       "permission": "(none)",
-      "e2eReached": false,
+      "e2eReached": true,
       "axeReached": false
     },
     {
@@ -1465,7 +1457,7 @@
       "module": "02-identity",
       "path": "/login/passkey",
       "permission": "(none)",
-      "e2eReached": false,
+      "e2eReached": true,
       "axeReached": false
     },
     {

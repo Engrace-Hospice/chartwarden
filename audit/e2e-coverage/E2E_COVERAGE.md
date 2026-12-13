@@ -2,7 +2,7 @@
 
 > **Generated, advisory report** (`bun run e2e:coverage`). Static analysis over `e2e/specs/` source text against the built `web`-app screen registry — see the script header for what "reached" means and its known heuristic limits. Do not hand-edit — the `arch:e2e-coverage --check` gate (in `arch:fitness`) keeps it in sync with source.
 
-**Coverage:** 225 statically-routable `web` screen(s) — 211/225 E2E-reached, 211/225 axe-reached.
+**Coverage:** 225 statically-routable `web` screen(s) — 212/225 E2E-reached, 211/225 axe-reached.
 
 ## Zero E2E coverage
 
@@ -17,7 +17,6 @@
 | `identity.forgot-password` | 02-identity | `/forgot` | (none) |
 | `identity.mfa-challenge` | 02-identity | `/login/2fa` | (none) |
 | `identity.required-password-change` | 02-identity | `/login/change-password` | (none) |
-| `identity.passkey-enrolment` | 02-identity | `/login/passkey` | (none) |
 | `messaging.devices` | 36-messaging | `/messaging/devices` | (none) |
 | `messaging.notifications` | 36-messaging | `/notifications` | (none) |
 | `messaging.partner-share` | 36-messaging | `/partner/share` | (none) |
