@@ -79,8 +79,11 @@ async function registerPasskeyOnStaffApp(browser: Browser): Promise<VirtualCrede
         message: "the virtual authenticator never received a credential",
       })
       .toBeGreaterThan(0);
-    // …and the server stored it: the list is a second, independent read.
-    await expect(page.getByText("No passkeys")).toBeHidden({ timeout: 15_000 });
+    // …and the server stored it: the list is a second, independent read. Assert the row itself (its Remove action),
+    // not the empty state's absence, which also holds while the list is still loading.
+    await expect(page.getByRole("button", { name: /Remove/ }).first()).toBeVisible({
+      timeout: 15_000,
+    });
     const [credential] = await readCredentials(device.cdp, device.id);
     if (!credential) throw new Error("no credential after registration");
     return credential;

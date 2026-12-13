@@ -43,7 +43,16 @@ export function OrganizationSelect(): JSX.Element {
   const client = useApiClient();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [selecting, setSelecting] = useState<string | null>(null);
+  // "Try again" re-runs the load below; a page reload from the picker (pre-org session) is not an option.
+  const [attempt, setAttempt] = useState(0);
 
+  function retry(): void {
+    setSelecting(null);
+    setState({ kind: "loading" });
+    setAttempt((n) => n + 1);
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load on "Try again".
   useEffect(() => {
     let active = true;
     (async () => {
@@ -70,7 +79,7 @@ export function OrganizationSelect(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [client]);
+  }, [client, attempt]);
 
   async function select(organizationId: string): Promise<void> {
     setSelecting(organizationId);
@@ -119,6 +128,11 @@ export function OrganizationSelect(): JSX.Element {
         ) : null}
         {state.kind === "error" && state.action ? (
           <Link to={state.action.href}>{state.action.label}</Link>
+        ) : null}
+        {state.kind === "error" && !state.action ? (
+          <Button tone="secondary" onClick={retry}>
+            Try again
+          </Button>
         ) : null}
         {state.kind === "ready" && state.memberships.length === 0 ? (
           <EmptyState

@@ -129,6 +129,37 @@ describe("Login with a passkey", () => {
     await screen.findByRole("alert");
   });
 
+  it("locks the passkey button while a password sign-in is pending", async () => {
+    let finish: (value: unknown) => void = () => {};
+    auth.email.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mount();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email" }), {
+      target: { value: "ops@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-for-test" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
+
+    await waitFor(() => expect((passkeyButton() as HTMLButtonElement).disabled).toBe(true));
+    finish({ data: null, error: { message: "Invalid" } });
+    await screen.findByRole("alert");
+    expect((passkeyButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    [429, "Too many sign-in attempts"],
+    [503, "service is unavailable"],
+  ])("does not call a %i on the passkey endpoints a verification failure", async (status, text) => {
+    auth.passkey.mockResolvedValue({ data: null, error: { status, message: "x" } });
+    mount();
+
+    fireEvent.click(passkeyButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(text);
+    expect(alert.textContent).not.toContain("could not be verified");
+  });
+
   it("explains a refused relying-party id as a passkey registered for another address", async () => {
     auth.passkey.mockResolvedValue({
       data: null,

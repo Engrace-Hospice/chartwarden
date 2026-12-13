@@ -5,6 +5,9 @@
 export const NETWORK_FAILURE_MESSAGE =
   "Could not reach the server. Check your connection and try again.";
 
+const RATE_LIMITED_MESSAGE = "Too many sign-in attempts. Wait a minute and try again.";
+const UNAVAILABLE_MESSAGE = "The sign-in service is unavailable. Try again shortly.";
+
 /** WebAuthn client codes whose cause is the relying-party id not covering this host (@simplewebauthn/browser). */
 const RELYING_PARTY_CODES = new Set(["ERROR_INVALID_RP_ID", "ERROR_INVALID_DOMAIN"]);
 
@@ -33,6 +36,8 @@ export function passkeySignInMessage(error: PasskeyFailure | null | undefined): 
   }
   const ceremonyFailed = code.startsWith("ERROR_") || code === "AUTH_CANCELLED";
   if (!ceremonyFailed && typeof error?.status === "number") {
+    if (error.status === 429) return RATE_LIMITED_MESSAGE;
+    if (error.status >= 500) return UNAVAILABLE_MESSAGE;
     return "The passkey could not be verified. Try again, or contact your administrator.";
   }
   return "Passkey sign-in was cancelled, or no passkey for this account was found on this device. Try again.";
@@ -46,8 +51,8 @@ export function passwordSignInMessage(
   error: { readonly status?: unknown } | null | undefined,
 ): string {
   const status = typeof error?.status === "number" ? error.status : 0;
-  if (status === 429) return "Too many sign-in attempts. Wait a minute and try again.";
-  if (status >= 500) return "The sign-in service is unavailable. Try again shortly.";
+  if (status === 429) return RATE_LIMITED_MESSAGE;
+  if (status >= 500) return UNAVAILABLE_MESSAGE;
   return "Sign-in failed. Check your email and password.";
 }
 

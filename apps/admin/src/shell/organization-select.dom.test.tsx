@@ -285,6 +285,37 @@ describe("OrganizationSelect says why a selection was refused", () => {
     expect(screen.queryByText("No active organizations")).toBeNull();
   });
 
+  it("offers Try again after a transient failure and brings the list back", async () => {
+    let calls = 0;
+    mount([membership("1", "Cedar Ridge Hospice", "active")], {
+      onSelect: () => {
+        calls += 1;
+        if (calls === 1) throw new TypeError("Failed to fetch");
+        return json({});
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Select Cedar Ridge Hospice" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("list", { name: "Your organizations" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    const again = await screen.findByRole("button", { name: "Select Cedar Ridge Hospice" });
+    fireEvent.click(again);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+  });
+
+  it("offers no Try again where the remedy is to sign in again", async () => {
+    await refusedWith(
+      refuse(
+        "MFA_ENROLMENT_REQUIRED",
+        "sign in again with your passkey before continuing (required for your role)",
+      ),
+    );
+
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("recovers from a thrown request instead of leaving the spinner up", async () => {
     mount([membership("1", "Cedar Ridge Hospice", "active")], {
       onSelect: () => {
