@@ -11423,7 +11423,8 @@ Object.assign(ROUTE_ENRICHMENTS, {
 
   // ── drilldown (#35–#36) ── (#36 bulk export streams the response → summary-only)
   "POST /api/v1/reporting/drilldown/emit": {
-    summary: "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201)",
+    summary:
+      "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event",
     body: M33DrilldownEmitRequest,
     response: M33DrilldownEmitResponseSchema,
   },
