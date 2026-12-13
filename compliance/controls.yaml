@@ -2005,7 +2005,7 @@ controls:
     gap:
       reason: The private persisted PostgreSQL and BullMQ qualification suite passed locally with dedicated bilch1t connections and intercepted HTTP. CI has no private qualification environment, so this suite remains deferred there. Vendor route confirmation, specific operator approval for a real dispatch, and a credential-safety disposition are still required before any external upload.
       owner: security-officer
-      review_by: 2026-12-14
+      review_by: 2027-01-31
 
   - id: CW-AC-54
     title: >-
