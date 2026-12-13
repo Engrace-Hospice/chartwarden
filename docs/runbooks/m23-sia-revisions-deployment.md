@@ -12,7 +12,7 @@ The by-hand run applies **every** pending migration. If 1508 (M25, `contract`) i
 
 A release whose `deploy.sh` has no `--hold-contract` (a commit before #1060) would apply 1510 to 1513 while the previous `api` and `worker` are still running, and an old death-claim assembly would fail with `42P10` until they are recreated. Never release these migrations from such a commit.
 
-**Nothing else gates the merge.** `verify` is waived on `main` while `deploy.yml` carries its `ci-waived` release-gate line (until 2026-11-29 at the time of writing; recorded in `compliance/controls.yaml` CW-CM-01): `release` needs only `quality` (typecheck and lint), so no unit test or live suite runs before a deploy. A pull request into `main` does not trigger CI either (`ci.yml` runs `pull_request` for `fix/admission` only), so the live suites that prove this change run only when CI is dispatched on the branch: `gh workflow run ci.yml --ref <branch>`. Dispatch it and require it green, apart from named pre-existing reds, before merging.
+**Nothing else gates the merge.** After a commit reaches `main`, `deploy.yml`'s `verify` job runs the full `ci.yml` and `release` needs it (recorded in `compliance/controls.yaml` CW-CM-01). A pull request into `main` does not trigger CI either (`ci.yml` runs `pull_request` for `fix/admission` only), so the live suites that prove this change run only when CI is dispatched on the branch: `gh workflow run ci.yml --ref <branch>`. Dispatch it and require it green, apart from named pre-existing reds, before merging.
 
 ## Why old writers must be gone first
 

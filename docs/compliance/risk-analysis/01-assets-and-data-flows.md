@@ -53,7 +53,7 @@ From `deploy/production/compose.yml`. Every application service binds loopback; 
 | A-32 | One-shot privileged jobs: `migrate`, `provision`, `object-store-provision`, `tenant-buckets` | Schema, role and bucket provisioning; some run with the database admin URL | Admin credentials | Hold-contract refusal in `migrate.ts` (CW-CM-01) |
 | A-33 | Backup sidecar (`compose.backup.yml`) | pgBackRest and `mc mirror` to the off-site target | A-11, backup keys | CW-CP-01; the second-copy overlay `compose.object-copy.yml` is **not enabled in production** |
 | A-34 | `.env.production` | One secrets file that the one-shot services read whole; api, worker and hl7-listener take an allow-list from it | A-10, A-08 material | Rust service deliberately takes no `env_file` |
-| A-35 | CI/CD: GitHub Actions, GHCR, deploy over SSH with a restricted deploy account | Builds, signs, pushes, deploys | A-15, deploy key | CW-CM-01. `deploy.sh` cosign-verifies the backend, web, docling and Rust images, with an opt-out (`CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED=1`, which does not apply to Rust); the postgres, clamav and backup images are digest-pinned and not verified by `deploy.sh`. Full CI is waived on the deploy path (V-15) |
+| A-35 | CI/CD: GitHub Actions, GHCR, deploy over SSH with a restricted deploy account | Builds, signs, pushes, deploys | A-15, deploy key | CW-CM-01. `deploy.sh` cosign-verifies the backend, web, docling and Rust images, with an opt-out (`CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED=1`, which does not apply to Rust); the postgres, clamav and backup images are digest-pinned and not verified by `deploy.sh`. `release` needs the full CI (V-15) |
 | A-36 | Developer workstations and AI coding agents | Write code and run gates | Source only, by policy | CW-CM-02 |
 | A-37 | Client devices: browsers and the separate React Native app (ADR-0072, which supersedes the Capacitor wrap of ADR-0035; the mobile app is not built from this repository) | Display PHI to users | PHI in memory, device storage | CW-AC-04; ADR-0074 for lock-screen text |
 
@@ -94,7 +94,7 @@ This pack lists classes and does not claim any is wired. A vendor is relevant he
 | B-4 | `api` to `rust` | Ed25519-signed actor assertion over a Unix socket; `rust-db` network is internal and holds only postgres | CW-AC-07; Hardening §3.7 |
 | B-5 | `api`/`worker` to vendors | Outbound HTTPS, X12, REST | Integrations §2 |
 | B-6 | Platform-operator plane to tenant data | Support session bound to a consent grant; no standing access | CW-AC-40, CW-AC-45; ADR-0112 |
-| B-7 | Build and release plane to production | Images (signature check for four of them, see A-35); SSH deploy; migrations. `release` needs only `debounce` and `quality` while full CI is waived | CW-CM-01 |
+| B-7 | Build and release plane to production | Images (signature check for four of them, see A-35); SSH deploy; migrations. `release` needs `debounce` and `verify` (the full CI) | CW-CM-01 |
 | B-8 | Production to backup plane | Encrypted repository and mirrored objects | CW-CP-01 |
 | B-9 | Client device to user | PHI rendered on screen, push text | ADR-0074 |
 
