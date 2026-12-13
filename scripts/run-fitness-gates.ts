@@ -94,6 +94,8 @@ export const GATES = [
   "arch:live-suites",
   // #846 - deploy.yml: `release` needs the full ci.yml and `deploy` needs `release` (a commented-out `verify` shipped untested for a month).
   "arch:release-gate",
+  // A workflow matrix over GitHub's 256-job limit expands to ZERO jobs and the run fails with every created job green (lifecycle-live at 419 rows).
+  "arch:matrix-size",
   // Two modules declaring one BullMQ queue name share a Redis queue and steal each other's jobs (M23/M27 `validation-run`).
   "arch:queue-names",
   "arch:outbox-bindings",
