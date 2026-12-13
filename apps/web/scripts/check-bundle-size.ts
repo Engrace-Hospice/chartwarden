@@ -33,8 +33,10 @@ const CHECK = process.argv.includes("--check");
 // 2026-12-12, owner decision: 430 -> 470 kB. Re-profiled at 488.2 kB (two reductions since take it to 457.5 kB: the
 // 09-assessments barrel import in main.tsx and `sideEffects: false` on @chartwarden/ui). The growth is about 37
 // changes to the shell and the module `screens.ts` registrations since the budget was set, plus Vite's
-// dependency-preload table for the 348 lazy-route imports (about 38 kB of the entry). That table is kept on purpose:
-// it fetches a route's shared dependency chunks in parallel, which matters for field devices on weak networks.
+// dependency-preload table for the lazy-route imports: 346 preload-wrapped import() sites in the built entry and 589
+// chunk names, 37.2 kB (8%) of it, measured as the entry's size with and without dynamic-import preloading
+// (468,470 vs 430,345 bytes). That table is kept on purpose: it fetches a route's shared dependency chunks in
+// parallel, which matters for field devices on weak networks.
 // Revisiting preload (`build.modulePreload.resolveDependencies`) is the known way to shrink the entry later; when
 // it does, lower this number in the same PR.
 const BUDGET_BYTES = 470 * 1024;
