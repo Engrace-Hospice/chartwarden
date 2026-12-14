@@ -1,14 +1,12 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  hkdfSync,
-  randomBytes,
-} from "node:crypto";
+import { createHash, createHmac, hkdfSync } from "node:crypto";
+import { openEnvelope, sealEnvelope } from "@chartwarden/shared";
 
 export const CLAIM_PREVIEW_TOKEN_TTL_MS = 10 * 60 * 1000;
 const TOKEN_VERSION = 1 as const;
+/** `v2.<base64url of the shared seal envelope>`. The earlier `v1.` dotted token is refused (the caller answers CLAIM_PREVIEW_STALE). */
+const TOKEN_PREFIX = "v2.";
+const TOKEN_PURPOSE = "m23.claim-preview-token";
+const MAX_TOKEN_CHARS = 4096;
 
 export function notApplicableClaimRouteFingerprint(
   organizationId: string,
@@ -98,22 +96,38 @@ export function fingerprintClaim837iBusinessInput(
     .digest("hex");
 }
 
+/** The facts the verifier already knows, authenticated with the sealed scope: a token opens only for this claim, provider, actor and tenant. */
+function tokenContext(
+  expected: Pick<
+    ClaimPreviewScope,
+    "organizationId" | "claimId" | "providerEntityId" | "actorUserId"
+  >,
+) {
+  return {
+    purpose: TOKEN_PURPOSE,
+    fields: {
+      organizationId: expected.organizationId,
+      claimId: expected.claimId,
+      providerEntityId: expected.providerEntityId,
+      actorUserId: expected.actorUserId,
+    },
+  } as const;
+}
+
 export function issueClaimPreviewToken(
   input: Omit<ClaimPreviewScope, "version">,
   key: string,
 ): string {
   if (key.length < 32) throw new Error("claim preview integrity key is unavailable");
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", tokenKey(key), nonce);
-  cipher.setAAD(Buffer.from("chartwarden:m23:claim-preview:token:v1"));
-  const encrypted = Buffer.concat([
-    cipher.update(
+  const envelope = sealEnvelope(
+    tokenKey(key),
+    Buffer.from(
       JSON.stringify({ ...input, version: TOKEN_VERSION } satisfies ClaimPreviewScope),
       "utf8",
     ),
-    cipher.final(),
-  ]);
-  return `v1.${nonce.toString("base64url")}.${encrypted.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
+    tokenContext(input),
+  );
+  return `${TOKEN_PREFIX}${envelope.toString("base64url")}`;
 }
 
 export function verifyClaimPreviewToken(
@@ -125,21 +139,16 @@ export function verifyClaimPreviewToken(
   >,
   now = Date.now(),
 ): ClaimPreviewScope | null {
-  if (key.length < 32 || token.length > 4096) return null;
-  const [version, nonceText, encryptedText, tagText, extra] = token.split(".");
-  if (version !== "v1" || !nonceText || !encryptedText || !tagText || extra !== undefined)
+  if (key.length < 32 || token.length > MAX_TOKEN_CHARS || !token.startsWith(TOKEN_PREFIX))
     return null;
   try {
-    const nonce = Buffer.from(nonceText, "base64url");
-    const encrypted = Buffer.from(encryptedText, "base64url");
-    const tag = Buffer.from(tagText, "base64url");
-    if (nonce.length !== 12 || tag.length !== 16) return null;
-    const decipher = createDecipheriv("aes-256-gcm", tokenKey(key), nonce);
-    decipher.setAAD(Buffer.from("chartwarden:m23:claim-preview:token:v1"));
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString(
-      "utf8",
+    const opened = openEnvelope(
+      tokenKey(key),
+      Buffer.from(token.slice(TOKEN_PREFIX.length), "base64url"),
+      tokenContext(expected),
     );
+    const plaintext = opened.toString("utf8");
+    opened.fill(0);
     const value = JSON.parse(plaintext) as ClaimPreviewScope;
     if (
       value.version !== TOKEN_VERSION ||
