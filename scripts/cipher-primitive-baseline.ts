@@ -22,12 +22,12 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   // ── apps/backend: modules ────────────────────────────────────────────────────────────────────────
   "apps/backend/src/modules/02-identity/tax-id-cipher.ts": `${DOTTED}; the v2 reader and the legacy-scheme writer, new writes use the shared ring value under M2_TAX_ID_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/05-patient/identifiers/identifier-cipher.ts": `${VERSION_LEN_PREFIXED}; the 0x01 reader and the legacy-scheme writer, new writes use the shared ring value under M5_IDENTIFIER_SEAL_SCHEME=ring`,
-  "apps/backend/src/modules/08-encounters/hearthnote-crypto.ts": DOTTED,
+  "apps/backend/src/modules/08-encounters/hearthnote-crypto.ts": `${DOTTED}; the v1 reader (signed note text is immutable, so legacy rows stay) and the legacy-scheme writer, new writes use the shared ring value under M8_HEARTHNOTE_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/12-dosespot/tenant-config/secret-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared ring value under DOSESPOT_CLINIC_SECRET_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under DOSESPOT_WEBHOOK_SEAL_SCHEME=bound`,
   "apps/backend/src/modules/16-bereavement/bereavement-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M16_BEREAVEMENT_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/18-evv/coords.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer (captures and v1-row rotation), new captures use the shared ring value under M18_EVV_COORDS_SEAL_SCHEME=ring`,
-  "apps/backend/src/modules/20-field-safety/safety-crypto.ts": DOTTED,
+  "apps/backend/src/modules/20-field-safety/safety-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared ring value under M20_FIELD_SAFETY_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/22-documents/extraction/candidate-value-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M22_CANDIDATE_VALUE_SEAL_SCHEME=ring`,
   // The evidence and batch tables refuse every UPDATE and DELETE, so a legacy row can never be re-sealed: the legacy reader stays while one exists.
   "apps/backend/src/modules/23-billing-medicare/claimmd-evidence/cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared ring value under M23_CLAIMMD_EVIDENCE_SEAL_SCHEME=ring`,
@@ -45,7 +45,7 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   "apps/backend/src/modules/29-external-interfaces/outbound/dispatch-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M29_OUTBOUND_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/30-quality/cahps/phi-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M30_CAHPS_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/31-portal/portal-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M31_PORTAL_SEAL_SCHEME=ring`,
-  "apps/backend/src/modules/32-ai-platform/invocation/payload-cipher.ts": VERSION_LEN_PREFIXED,
+  "apps/backend/src/modules/32-ai-platform/invocation/payload-cipher.ts": `${VERSION_LEN_PREFIXED}; the 0x01 reader (AI payloads are immutable, so legacy rows stay) and the legacy-scheme writer, new writes use the shared ring value under M32_AI_PAYLOAD_SEAL_SCHEME=ring`,
 
   // ── packages ─────────────────────────────────────────────────────────────────────────────────────
   "packages/auth/src/identity/two-factor-crypto.ts": VERSION_NONCE_CT_TAG,

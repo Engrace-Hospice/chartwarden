@@ -124,7 +124,7 @@ import {
   runEncounterComplianceGate,
   sectionsPopulatedByFindings,
 } from "./gate/index";
-import type { HearthnoteCiphers } from "./hearthnote-crypto";
+import type { HearthnoteCiphers, HearthnoteNarrativeColumn } from "./hearthnote-crypto";
 import {
   decideAdministrativeLateOverride,
   decideSignificantLateOverride,
@@ -623,7 +623,11 @@ export function createDbEncounterRouteService(
    * gate, the pin and the sign are exactly what they were; with it on, the draft is read for the member acting (author at finalize,
    * signer at sign), the gate decides check 13 over it, and sign pins and seals the note's text in its own transaction.
    */
-  const sealSignedSection = (organizationId: string, plaintext: string): Promise<string> => {
+  const sealSignedSection = (
+    organizationId: string,
+    plaintext: string,
+    column: HearthnoteNarrativeColumn,
+  ): Promise<string> => {
     if (!narrativeCipher) {
       throw new EncounterStateError(
         "HEARTHNOTE_CIPHER_UNBOUND",
@@ -631,7 +635,7 @@ export function createDbEncounterRouteService(
       );
     }
     return withTenantDek("the signed note could not be sealed", () =>
-      narrativeCipher.seal(organizationId, plaintext),
+      narrativeCipher.seal(organizationId, plaintext, column),
     );
   };
   const noteDraft = createNoteDraftFlow({
@@ -1013,10 +1017,15 @@ export function createDbEncounterRouteService(
       "the assembled narrative could not be sealed",
       () =>
         Promise.all([
-          narrativeCipher.seal(organizationId, outcome.layer1),
+          narrativeCipher.seal(
+            organizationId,
+            outcome.layer1,
+            "hearthnote_assembled_output.layer1_cipher",
+          ),
           narrativeCipher.seal(
             organizationId,
             edited.clinicianEdited ? edited.final : outcome.final,
+            "hearthnote_assembled_output.final_cipher",
           ),
         ]),
     );
@@ -1586,7 +1595,10 @@ export function createDbEncounterRouteService(
   ): Promise<{ readonly layer1: string; readonly final: string }> {
     const open = openPinned(organizationId);
     if (!pin.part2Derived) {
-      return { layer1: await open(pin.layer1Cipher), final: await open(pin.finalCipher) };
+      return {
+        layer1: await open(pin.layer1Cipher, "hearthnote_assembled_output.layer1_cipher"),
+        final: await open(pin.finalCipher, "hearthnote_assembled_output.final_cipher"),
+      };
     }
     const note = await readPinnedNote(t, encounterId, {
       open,

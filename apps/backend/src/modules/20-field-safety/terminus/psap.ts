@@ -14,6 +14,7 @@ import type { OrgId } from "@chartwarden/types";
 import { and, desc, eq } from "drizzle-orm";
 import { coordinatesCaptured, decodeCoordinates } from "../routes/coordinates";
 import type { SafetyDecipherPort } from "../routes/read-service-drizzle";
+import type { SafetyCipherColumn } from "../safety-cipher-columns";
 import type { TerminusDeps } from "./deps";
 import type { RetryOrFail, TerminusSettlement } from "./ledger";
 
@@ -26,6 +27,8 @@ export const PSAP_MAX_ACCURACY_M = 5_000;
 export interface SosPositionSource {
   readonly cipher: Uint8Array;
   readonly accuracyM: number;
+  /** The column the cipher was read from: the ring label of a value is its column, so it is opened under that one. */
+  readonly column: SafetyCipherColumn;
 }
 
 /** The newest usable position cipher: the latest location-stream sample, else the press itself. */
@@ -40,13 +43,16 @@ export async function loadPositionSource(
     .where(and(eq(STREAM.sosAlertId, sosAlertId), eq(STREAM.organizationId, organizationId)))
     .orderBy(desc(STREAM.sampledAt))
     .limit(1);
-  if (sample && coordinatesCaptured(sample.cipher)) return sample;
+  if (sample && coordinatesCaptured(sample.cipher))
+    return { ...sample, column: "safety_sos_location_stream.coordinates_cipher" };
   const [alert] = await tx
     .select({ cipher: ALERT.postedCoordinatesCipher, accuracyM: ALERT.postedCoordinatesAccuracyM })
     .from(ALERT)
     .where(and(eq(ALERT.id, sosAlertId), eq(ALERT.organizationId, organizationId)))
     .limit(1);
-  return alert && coordinatesCaptured(alert.cipher) ? alert : null;
+  return alert && coordinatesCaptured(alert.cipher)
+    ? { ...alert, column: "safety_sos_alert.posted_coordinates_cipher" }
+    : null;
 }
 
 /** Decrypt a position source to a plain point, or null (declined consent, unreadable, or too coarse). */
@@ -59,7 +65,11 @@ export async function openPosition(
     return null;
   try {
     const decoded = decodeCoordinates(
-      await decipher.decrypt({ organizationId, cipher: source.cipher }),
+      await decipher.decrypt({
+        organizationId,
+        cipher: source.cipher,
+        column: source.column,
+      }),
     );
     return decoded === null ? null : { latitude: decoded.lat, longitude: decoded.lng };
   } catch {

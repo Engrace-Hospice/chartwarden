@@ -7,6 +7,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 // Part 2 fails closed: a confirmed section's flag is the compiler's; the clinician's own words are not classified (design §3.1).
 import type { DraftSourceRef } from "@chartwarden/hearthnote";
 import { and, desc, eq } from "drizzle-orm";
+import type { HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import { EncounterStateError } from "../lifecycle/errors";
 import { sha256Hex } from "./compute";
 import type { FinalNote } from "./final-note";
@@ -26,14 +27,14 @@ export interface SealedSectionRow {
 /** Seals every section of `note`. Any one seal failing fails the set (no partial rows). */
 export function sealedSectionRows(
   note: FinalNote,
-  seal: (plaintext: string) => Promise<string>,
+  seal: (plaintext: string, column: HearthnoteNarrativeColumn) => Promise<string>,
 ): Promise<readonly SealedSectionRow[]> {
   return Promise.all(
     note.sections.map(
       async (section): Promise<SealedSectionRow> => ({
         sectionId: section.sectionId,
         position: section.position,
-        textCipher: await seal(section.text),
+        textCipher: await seal(section.text, "hearthnote_signed_section.text_cipher"),
         contentHash: sha256Hex(section.text),
         part2Derived: section.part2Derived,
         sourceRefs: section.sourceRefs.map((ref) => ({ kind: ref.kind, id: ref.id })),
@@ -48,8 +49,8 @@ export interface SignedNoteWrite {
   readonly providerEntityId: string | null;
   readonly locationId: string | null;
   readonly note: FinalNote;
-  /** Seals one text under the tenant DEK with the narrative's envelope. */
-  readonly seal: (plaintext: string) => Promise<string>;
+  /** Seals one text under the tenant DEK with the narrative's envelope, for the column it is stored in. */
+  readonly seal: (plaintext: string, column: HearthnoteNarrativeColumn) => Promise<string>;
 }
 
 /**
@@ -73,8 +74,8 @@ export async function pinAndSealSignedNote(tx: DbClient, write: SignedNoteWrite)
     );
   }
   const [layer1Cipher, finalCipher, rows] = await Promise.all([
-    write.seal(write.note.narrative),
-    write.seal(write.note.narrative),
+    write.seal(write.note.narrative, "hearthnote_assembled_output.layer1_cipher"),
+    write.seal(write.note.narrative, "hearthnote_assembled_output.final_cipher"),
     sealedSectionRows(write.note, write.seal),
   ]);
   const updated = await tx

@@ -47,7 +47,10 @@ import {
   buildDrizzleM20WriteService,
 } from "../src/modules/20-field-safety/routes/index";
 import { mountM20Routes } from "../src/modules/20-field-safety/routes/mount";
-import { createSafetyCiphers } from "../src/modules/20-field-safety/safety-crypto";
+import {
+  createSafetyCiphers,
+  fieldSafetySealSchemeFromEnv,
+} from "../src/modules/20-field-safety/safety-crypto";
 import { registerFieldSafetySeams } from "../src/modules/20-field-safety/seams/index";
 import { buildDrizzleSafetySeamStore } from "../src/modules/20-field-safety/seams/store-drizzle";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
@@ -206,14 +209,20 @@ describe.skipIf(!DB_URL)("GAP-136 M20 field-safety routes — LIVE Postgres", ()
     );
 
     const key = randomBytes(32);
-    const ciphers = createSafetyCiphers({
-      async dekForOrg() {
-        return { version: "v1", key };
+    // `test:m20:routes:ring:live` runs this same suite with M20_FIELD_SAFETY_SEAL_SCHEME=ring: every sealed
+    // column below is then written in the ring format through the real tables and read back through the routes.
+    const ciphers = createSafetyCiphers(
+      {
+        async dekForOrg() {
+          return { version: "v1", key };
+        },
+        async dekForOrgVersion() {
+          return { version: "v1", key };
+        },
       },
-      async dekForOrgVersion() {
-        return { version: "v1", key };
-      },
-    });
+      undefined,
+      { scheme: fieldSafetySealSchemeFromEnv(process.env) },
+    );
     // The board IS the §4.3 SafetyDashboardProvider seam (read-service decision 3); the composition root
     // registers it over the Drizzle seam store in `wireModuleSeams`, so this suite does the same.
     registerFieldSafetySeams({ store: buildDrizzleSafetySeamStore(handle.db) });
@@ -461,6 +470,10 @@ describe.skipIf(!DB_URL)("GAP-136 M20 field-safety routes — LIVE Postgres", ()
         [sos.json().id],
       );
       expect((rows[0].posted_coordinates_cipher as Buffer).toString("utf8")).not.toContain("45.5");
+      // the ring run stores the SOS coordinates in the ring format too (see the incident narrative case below)
+      expect((rows[0].posted_coordinates_cipher as Buffer).toString("utf8").startsWith("v1:")).toBe(
+        fieldSafetySealSchemeFromEnv(process.env) === "ring",
+      );
 
       const revoked = await call("POST", "/api/v1/safety/consent/revoke", "rn2", {
         purpose: "sos_coordinates",
@@ -713,6 +726,9 @@ describe.skipIf(!DB_URL)("GAP-136 M20 field-safety routes — LIVE Postgres", ()
         [incident.id],
       );
       expect((rows[0].narrative_cipher as Buffer).toString("utf8")).not.toContain("unleashed");
+      // the ring run (`test:m20:routes:ring:live`) must really store the ring format, not fall back to legacy
+      const ringRun = fieldSafetySealSchemeFromEnv(process.env) === "ring";
+      expect((rows[0].narrative_cipher as Buffer).toString("utf8").startsWith("v1:")).toBe(ringRun);
 
       // a clinician cannot open an incident ON somebody else — naming a peer needs the supervisor arm
       // (GAP-136: the guard used to drop the body's subject, so this answered 201)
