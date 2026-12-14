@@ -201,8 +201,12 @@ const SITES: Record<string, Site> = {
   "32-ai-platform invocation payload": {
     // The tag is a fixed 16-byte slice after the nonce, so a short tag only reaches the decipher when the envelope ends
     // early. An empty plaintext (no ciphertext after the tag) is the one shape that does.
-    seal: async () => (await aiPayload.encrypt(ORG, "")).toString("base64url"),
-    open: (e) => aiPayload.decrypt(ORG, Buffer.from(e, "base64url")),
+    seal: async () =>
+      (await aiPayload.encrypt(ORG, "", "ai_invocation.prompt_payload_cipher")).toString(
+        "base64url",
+      ),
+    open: (e) =>
+      aiPayload.decrypt(ORG, Buffer.from(e, "base64url"), "ai_invocation.prompt_payload_cipher"),
     truncate: (e, tagBytes) => {
       const envelope = Buffer.from(e, "base64url");
       expect(envelope.byteLength).toBe(aiHeaderBytes(envelope) + 16);

@@ -713,6 +713,7 @@ import {
   encounterIdsForVisitsForOrg,
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
+  hearthnoteSealSchemeFromEnv,
   mountEncounterRoutes,
   readInHomeRespiteForBillingInTransaction,
   recordClosureRefusal,
@@ -1093,6 +1094,7 @@ import {
   createSafetyPolicyProvider,
   createSosRecipientCounter,
   denyStubSafetyAbacResolver,
+  fieldSafetySealSchemeFromEnv,
   lazyTenantKeys,
   mountM20Routes,
   registerFieldSafetyAbacPredicates,
@@ -1789,6 +1791,7 @@ import {
   M32_OUTBOX_EVENTS,
   M32_PLATFORM_JOB_ID,
   aiBackendConfigFromEnv,
+  aiPayloadSealSchemeFromEnv,
   buildConfiguredModelBackends,
   buildDrizzleAiPlatformAbacResolver,
   buildDrizzleM32ReadService,
@@ -3156,6 +3159,7 @@ export function wireModuleSeams(
             dekForOrgVersion: (orgId, version) =>
               getTenantKeyProvider().dekForOrgVersion(orgId, version),
           },
+          sealScheme: aiPayloadSealSchemeFromEnv(process.env),
           flags: createDrizzleFeatureFlagReader(deps.db),
           backends: m32Backends,
           events: wiredM32Events,
@@ -4077,6 +4081,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m29OutboundSealScheme = outboundSealSchemeFromEnv(process.env);
   const m30CahpsSealScheme = cahpsSealSchemeFromEnv(process.env);
   const m31PortalSealScheme = portalSealSchemeFromEnv(process.env);
+  const m8HearthnoteSealScheme = hearthnoteSealSchemeFromEnv(process.env);
+  const m20SafetySealScheme = fieldSafetySealSchemeFromEnv(process.env);
   // CW-RUST-M02 P1 — the Bun→Rust bridge. Everything is OFF unless RUST_ROUTES / RUST_PARITY_SWEEP say otherwise, and a
   // bad bridge config refuses to boot (fail closed) rather than silently forwarding nothing.
   const rustBridgeConfig = parseRustBridgeConfig(process.env);
@@ -7158,7 +7164,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             app,
             dbHandle.db,
             m8OutboxPublisher,
-            createHearthnoteCiphers(getTenantKeyProvider()),
+            createHearthnoteCiphers(getTenantKeyProvider(), { scheme: m8HearthnoteSealScheme }),
             // ADR-0113 D6 - the SAME policy cache the closure gate reads, so a closure-policy PUT invalidates the gate's view.
             {
               ...(closurePolicyCache ? { policyCache: closurePolicyCache } : {}),
@@ -9858,8 +9864,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // paragraph above describes the pre-GAP-060 behaviour): the DEK envelope sits over
           // `getTenantKeyProvider()` (the M8/M29/M31/M39 precedent, resolved lazily) and the §4.5 count is
           // M20's own §4.3 supervisor registry (a floor — `null`, never 0, when nobody is confirmed).
-          const m20Ciphers = createSafetyCiphers(lazyTenantKeys(getTenantKeyProvider), (err) =>
-            app.log.error({ err }, "M20 tenant key provider fault (not a keyless tenant)"),
+          const m20Ciphers = createSafetyCiphers(
+            lazyTenantKeys(getTenantKeyProvider),
+            (err) => app.log.error({ err }, "M20 tenant key provider fault (not a keyless tenant)"),
+            { scheme: m20SafetySealScheme },
           );
           const m20ReadService = buildDrizzleM20ReadService(dbHandle.db, {
             decipher: m20Ciphers.decipher,

@@ -9,6 +9,7 @@ import {
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const KEY = Buffer.alloc(32, 7);
+const COLUMN = "hearthnote_signed_section.text_cipher";
 
 function keyRing(over: Partial<EncounterTenantKeyProvider> = {}) {
   const dekForOrg = vi.fn(async (_org: string) => ({ version: "v1", key: KEY }));
@@ -25,21 +26,23 @@ describe("sealing several texts at once (the signed note's N + 2 seals)", () => 
     const { narrative } = createHearthnoteCiphers(ring.keys);
     const texts = Array.from({ length: 12 }, (_, i) => `section ${i} of a synthetic note`);
 
-    const envelopes = await Promise.all(texts.map((text) => narrative.seal(ORG, text)));
+    const envelopes = await Promise.all(texts.map((text) => narrative.seal(ORG, text, COLUMN)));
 
     expect(ring.dekForOrg).toHaveBeenCalledTimes(1);
     expect(new Set(envelopes).size).toBe(texts.length);
-    const opened = await Promise.all(envelopes.map((envelope) => narrative.open(ORG, envelope)));
+    const opened = await Promise.all(
+      envelopes.map((envelope) => narrative.open(ORG, envelope, COLUMN)),
+    );
     expect(opened).toEqual(texts);
   });
 
   it("keeps nothing past the read: a seal made afterwards asks the key ring again, so a rotation is seen at once", async () => {
     const ring = keyRing();
     const { narrative } = createHearthnoteCiphers(ring.keys);
-    await narrative.seal(ORG, "first");
+    await narrative.seal(ORG, "first", COLUMN);
     ring.dekForOrg.mockResolvedValueOnce({ version: "v2", key: KEY });
 
-    const envelope = await narrative.seal(ORG, "second");
+    const envelope = await narrative.seal(ORG, "second", COLUMN);
 
     expect(ring.dekForOrg).toHaveBeenCalledTimes(2);
     expect(envelope.split(".")[1]).toBe("v2");
@@ -50,11 +53,14 @@ describe("sealing several texts at once (the signed note's N + 2 seals)", () => 
     ring.dekForOrg.mockRejectedValueOnce(new Error("the key ring is unreachable"));
     const { narrative } = createHearthnoteCiphers(ring.keys);
 
-    const outcomes = await Promise.allSettled([narrative.seal(ORG, "a"), narrative.seal(ORG, "b")]);
+    const outcomes = await Promise.allSettled([
+      narrative.seal(ORG, "a", COLUMN),
+      narrative.seal(ORG, "b", COLUMN),
+    ]);
 
     expect(outcomes.map((o) => o.status)).toEqual(["rejected", "rejected"]);
     expect(ring.dekForOrg).toHaveBeenCalledTimes(1);
-    await expect(narrative.seal(ORG, "c")).resolves.toMatch(/^v1\.v1\./);
+    await expect(narrative.seal(ORG, "c", COLUMN)).resolves.toMatch(/^v1\.v1\./);
     expect(ring.dekForOrg).toHaveBeenCalledTimes(2);
   });
 
@@ -63,7 +69,7 @@ describe("sealing several texts at once (the signed note's N + 2 seals)", () => 
     const { narrative } = createHearthnoteCiphers(ring.keys);
     const other = "00000000-0000-4000-8000-000000000002";
 
-    await Promise.all([narrative.seal(ORG, "a"), narrative.seal(other, "b")]);
+    await Promise.all([narrative.seal(ORG, "a", COLUMN), narrative.seal(other, "b", COLUMN)]);
 
     expect(ring.dekForOrg.mock.calls.map(([org]) => org).sort()).toEqual([ORG, other].sort());
   });
