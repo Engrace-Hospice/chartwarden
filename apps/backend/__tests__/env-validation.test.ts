@@ -515,6 +515,22 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe.each([
+    ["DOSESPOT_CLINIC_SECRET_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M26_PSR_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M35_PSEUDONYM_SEAL_SCHEME", "bound", "bund", "must be 'legacy' or 'bound'"],
+  ] as const)("the %s seal scheme", (key, other, typo, message) => {
+    it(`accepts legacy, ${other} and an unset value, in any case`, () => {
+      for (const scheme of [undefined, "", "legacy", other, ` ${other.toUpperCase()} `]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: scheme })).toEqual([]);
+      }
+    });
+
+    it("flags any other value, without repeating it", () => {
+      expect(collectEnvProblems({ ...GOOD, [key]: typo })).toEqual([{ key, problem: message }]);
+    });
+  });
+
   it("flags an M24 credential KEK that does not decode to 32 bytes", () => {
     // A short KEK would still derive a DEK, so the failure has to be caught here rather than at the
     // first trading-partner write — a weak key silently protecting billing secrets is the bad outcome.

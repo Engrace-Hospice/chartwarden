@@ -279,9 +279,12 @@ export {
   registerTenantDoseSpotRoutes,
 } from "./tenant-config/routes";
 export {
+  CLINIC_SECRET_SEAL_SCHEME_ENV,
   type ClinicSecretBundle,
   type ClinicSecretCipher,
+  type ClinicSecretSealScheme,
   buildClinicSecretCipher,
+  clinicSecretSealSchemeFromEnv,
 } from "./tenant-config/secret-cipher";
 export {
   type ClinicActor,

@@ -23,7 +23,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
-import { computeBillingPseudonym, loadPseudonymKekRing } from "@chartwarden/subscription-billing";
+import {
+  computeBillingPseudonym,
+  loadPseudonymKekRing,
+  openPseudonymKeyMaterial,
+} from "@chartwarden/subscription-billing";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -209,6 +213,59 @@ describe.skipIf(!DB_URL)("F-172 (#248) — M35 pseudonym-key provider, LIVE Post
     );
     expect(retiredRow[0].is_active).toBe(false);
     expect(retiredRow[0].retired_at).not.toBeNull();
+  });
+
+  it("M35_PSEUDONYM_SEAL_SCHEME=bound: a rotation writes a 0x80 row of the same length, both formats read back, the epoch is bound", async () => {
+    const r = ring(KEK_2, KEK_1);
+    const legacyProvider = createDrizzlePseudonymKeyProvider(platformHandle.db, r);
+    const legacyKey = await legacyProvider.activeKey(); // the default scheme wrote this row (0x01)
+    const { rows: legacyRows } = await admin.query(
+      "SELECT key_material_ciphertext, key_kms_ref FROM patient_pseudonym_key WHERE key_epoch = $1",
+      [legacyKey.keyEpoch],
+    );
+    expect(Buffer.from(legacyRows[0].key_material_ciphertext, "base64")[0]).toBe(0x01);
+
+    const { newEpoch } = await rotatePseudonymKey(platformHandle.db, r, undefined, "bound");
+    const { rows } = await admin.query(
+      "SELECT key_material_ciphertext, key_kms_ref FROM patient_pseudonym_key WHERE key_epoch = $1",
+      [newEpoch],
+    );
+    const bytes = Buffer.from(rows[0].key_material_ciphertext, "base64");
+    expect(bytes[0]).toBe(0x80);
+    expect(bytes.length).toBe(61);
+    expect(rows[0].key_kms_ref).toBe("kek-2");
+
+    // Reads dispatch on the first byte, whatever scheme the provider writes in.
+    const boundProvider = createDrizzlePseudonymKeyProvider(
+      platformHandle.db,
+      r,
+      undefined,
+      "bound",
+    );
+    const viaBound = await boundProvider.activeKey();
+    expect(viaBound.keyEpoch).toBe(newEpoch);
+    expect(viaBound.keyMaterial).toHaveLength(64);
+    expect((await legacyProvider.activeKey()).keyMaterial).toBe(viaBound.keyMaterial);
+    // The retired legacy row still opens, under the KEK that sealed it (named by the row).
+    const legacyRow = legacyRows[0].key_material_ciphertext as string;
+    expect(
+      openPseudonymKeyMaterial(
+        r,
+        legacyRows[0].key_kms_ref,
+        legacyKey.keyEpoch,
+        legacyRow,
+      ).toString("hex"),
+    ).toBe(legacyKey.keyMaterial);
+
+    // A ciphertext copied onto another epoch's row is refused (the epoch is in the authenticated context).
+    await admin.query(
+      "UPDATE patient_pseudonym_key SET key_epoch = key_epoch || '-tampered' WHERE is_active = true",
+    );
+    await expect(boundProvider.activeKey()).rejects.toThrow(/failed authentication/);
+    await admin.query(
+      "UPDATE patient_pseudonym_key SET key_epoch = replace(key_epoch, '-tampered', '') WHERE is_active = true",
+    );
+    expect((await boundProvider.activeKey()).keyEpoch).toBe(newEpoch);
   });
 
   // ── the three D21 consumers ──────────────────────────────────────────────────────────────────────────
