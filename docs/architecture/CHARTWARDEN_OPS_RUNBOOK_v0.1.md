@@ -1697,6 +1697,35 @@ receipt); the format rules below protect whatever reads it next.
    `v2.` rows already written stay `v2.`: this release opens them and an older release does not, so after a `v2.` row exists roll the flag
    back, not the release below the one that introduced it.
 
+**WP4 write-format settings — rollout order (ADR-0117).** The settings below choose the format NEW values are written in for the
+stores that gained the shared seal format after the ones above, and for message bodies. Each defaults to `legacy`, nothing in the repo
+sets one, every read opens both formats whatever the setting says, a typo stops the boot (the value is not echoed), and each is on the
+compose environment allow-list (`x-app-env`).
+
+| Setting | Values | Store |
+|---|---|---|
+| `DOSESPOT_CLINIC_SECRET_SEAL_SCHEME` | `legacy`, `ring` | the DoseSpot clinic key |
+| `M26_PSR_SEAL_SCHEME` | `legacy`, `ring` | the M26 PS&R raw-file object |
+| `M35_PSEUDONYM_SEAL_SCHEME` | `legacy`, `bound` | the M35 pseudonym key row |
+| `M16_BEREAVEMENT_SEAL_SCHEME`, `M22_CANDIDATE_VALUE_SEAL_SCHEME`, `M29_INBOUND_SEAL_SCHEME`, `M29_OUTBOUND_SEAL_SCHEME`, `M30_CAHPS_SEAL_SCHEME`, `M31_PORTAL_SEAL_SCHEME` | `legacy`, `ring` | the six dotted ciphers of those modules (the row-less ring value: bound to organisation, column, purpose and DEK version, not to a row; the one exception is the M29 inbound feed credential secret, which is bound to its row) |
+| `M2_TAX_ID_SEAL_SCHEME`, `M5_IDENTIFIER_SEAL_SCHEME`, `M23_CLAIMMD_EVIDENCE_SEAL_SCHEME`, `M23_CLAIMMD_INBOX_SEAL_SCHEME` | `legacy`, `ring` | provider-entity tax id, patient SSN and state id, Claim.MD evidence billing TIN, tenant Claim.MD inbox batches |
+| `CLAIMMD_PAYLOAD_SEAL_SCHEME` | `legacy`, `bound` | Claim.MD protected payloads |
+| `M36_BODY_SEAL_SCHEME` | `legacy`, `ring` | message bodies; stages, backfill and rollback limits are in [`docs/runbooks/m36-body-key-ring.md`](../runbooks/m36-body-key-ring.md) |
+
+1. *All hosts on the release first.* Deploy with the setting unset. EVERY API, worker and listener host must run the release that
+   reads the new format before any host is set to write it: a build that predates it cannot open a new value.
+2. *Then flip the flag.* Add the setting to `.env.production` for one store at a time.
+3. *Then recreate the API and the workers* (a restart does not re-read the file):
+   `docker compose --env-file .env.production -f compose.yml up -d --no-deps --pull never --wait api worker`. The M29 inbound setting
+   also reaches the MLLP listener, so where a listener is already running recreate the `hl7-listener` service the same way, with
+   `--profile hl7-listener` (`deploy.sh` does not roll it).
+4. *Rollback.* Put the setting back to `legacy` (or remove the line) and recreate the API, the workers and, where one runs, the
+   listener. This changes what new writes
+   use and **does not rewrite stored values**: every value already written in the new format stays in it, opens only on a build that
+   has the reader, and the release must not be rolled back past the dual-read release once a setting has been flipped. These settings
+   rewrite nothing (message bodies have their own backfill, in [`docs/runbooks/m36-body-key-ring.md`](../runbooks/m36-body-key-ring.md), which production runs only when the operator sets the self-attested `M36_BODY_BACKFILL_ESCROW_DRILL_CONFIRMED` and which does not cover a draft or scheduled send that is saved again); the Claim.MD evidence and inbox batch tables refuse
+   UPDATE and DELETE, so their legacy rows and readers are permanent and old DEK versions must be retained.
+
 **`M24_CREDENTIAL_ENCRYPTION_KEY`, `MESSAGING_ENCRYPTION_KEY` — not
 rotatable today.** Both HKDF-*derive* their per-scope DEK from the master key, so the master key
 is not a wrapper that can be swapped: changing it changes every derived DEK, and every existing
