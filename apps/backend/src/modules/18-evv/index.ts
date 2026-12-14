@@ -83,18 +83,24 @@ export {
   systemCapture,
 } from "./capture-guards";
 export {
+  EVV_COORDS_SEAL_SCHEME_ENV,
   type EvvCoordsCipher,
+  type EvvCoordsCipherOptions,
   type EvvCoordsFault,
   type EvvCoordsFaultReporter,
+  type EvvCoordsFormat,
   type EvvCoordsKeyProvider,
   EvvCoordsKeyUnboundError,
   LEGACY_COORDS_DEK_VERSION,
   type SealedCoords,
   type StoredCoordinate,
+  type StoredCoordsFormat,
   UNBOUND_EVV_COORDS_CIPHER,
   createEvvCoordsCipher,
+  evvCoordsSealSchemeFromEnv,
   isLegacyStoredCoords,
   lazyEvvCoordsKeys,
+  storedCoordsFormat,
 } from "./coords";
 export {
   AGGREGATOR_SUBMISSION_GRAPH,

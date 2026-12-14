@@ -760,16 +760,21 @@ jobs:
           # ── M18 DEK-rotation re-seal ──
           # §4.8 `m18.dek-rotation` — coordinate re-seal under the current M34 DEK through migration 0494's
           # SECURITY DEFINER (append-only trigger + RLS proven as the NOBYPASSRLS app role).
+          # ── M18 coordinate ring re-seal ──
+          # Migration 1619 widens that definer to the shared ring value (ADR-0117): ring and v1 rows both re-seal,
+          # in the format they have, both copies stay identical, the append-only trigger still refuses the rest.
           - {
-              name: "G023 — M18 EVV, M18 visit-cancelled/encounter-signed consumers, M18 DEK-rotation re-seal",
+              name: "G023 — M18 EVV, M18 visit-cancelled/encounter-signed consumers, M18 DEK-rotation re-seal, M18 coordinate ring re-seal",
               members: [
                 "M18 EVV",
                 "M18 visit-cancelled/encounter-signed consumers",
                 "M18 DEK-rotation re-seal",
+                "M18 coordinate ring re-seal",
               ],
               scripts:
                 "test:m18:read:live test:m18:write:live test:m18:workers:live
-                test:m18:visit-cancelled-encounter-signed:live test:m18:dek-rotation:live",
+                test:m18:visit-cancelled-encounter-signed:live test:m18:dek-rotation:live
+                test:m18:coords-ring-reseal:live",
             }
           # ── M19 Escalation router ──
           # F-043/#103: M20's field-safety visit consumers — the first producer `safety_check_in_schedule`

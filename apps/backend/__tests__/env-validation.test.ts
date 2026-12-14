@@ -417,6 +417,13 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  it("validates the M18 EVV coordinate seal scheme at boot, naming the variable and never the value", () => {
+    expect(RING_SEAL_SCHEME_KEYS).toContain("M18_EVV_COORDS_SEAL_SCHEME");
+    expect(collectEnvProblems({ ...GOOD, M18_EVV_COORDS_SEAL_SCHEME: "rign-secret" })).toEqual([
+      { key: "M18_EVV_COORDS_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+    ]);
+  });
+
   describe("the M23 secret seal scheme", () => {
     it("accepts legacy, ring and an unset value, in any case", () => {
       for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {

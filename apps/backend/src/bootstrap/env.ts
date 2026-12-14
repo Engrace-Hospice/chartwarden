@@ -275,6 +275,7 @@ const generatedSecretRule = (v: string): string | null =>
  */
 export const RING_SEAL_SCHEME_KEYS = [
   "M16_BEREAVEMENT_SEAL_SCHEME",
+  "M18_EVV_COORDS_SEAL_SCHEME",
   "M20_FIELD_SAFETY_SEAL_SCHEME",
   "M22_CANDIDATE_VALUE_SEAL_SCHEME",
   "M29_INBOUND_SEAL_SCHEME",
