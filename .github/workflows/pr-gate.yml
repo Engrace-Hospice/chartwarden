@@ -5,13 +5,16 @@ name: PR gate
 # `verify` job in deploy.yml runs after the merge (and is waived). This workflow is the server-side copy of
 # the secret/PHI scan and of the cheap register gates that a PR into `main` always gets.
 #
-# It is the thing `.github/rulesets/main.json` makes REQUIRED: the two job `name:`s below are the ruleset's
-# status-check contexts, and `arch:branch-protection` fails when they drift apart. Until that ruleset is
-# applied (docs/runbooks/main-branch-protection.md) the checks report but block nothing.
+# It is the thing `.github/rulesets/main.json` makes REQUIRED: the `Secret and PHI scan` and `Compliance gates`
+# job `name:`s below are the ruleset's status-check contexts, and `arch:branch-protection` fails when they
+# drift apart. `Repo-wide lint` also reports on every PR but is not in the ruleset; requiring it is a
+# separate owner step. Until that ruleset is applied (docs/runbooks/main-branch-protection.md) the checks
+# report but block nothing.
 #
-# Cost: two jobs, no matrix, no `bun install` (the scanners use Bun built-ins; an empty node_modules also
-# keeps gitleaks off third-party test keys). No `paths:` filter on purpose: a required check that does not
-# report on a docs-only PR blocks that PR. `pull_request`, never `pull_request_target`: the PR's own code
+# Cost: three jobs, no matrix. Only the lint job runs `bun install` (the scanners use Bun built-ins; an empty
+# node_modules also keeps gitleaks off third-party test keys, and every job's checkout cleans the workspace,
+# so the lint job's install does not reach the scan jobs). No `paths:` filter on purpose: a required check that
+# does not report on a docs-only PR blocks that PR. `pull_request`, never `pull_request_target`: the PR's own code
 # runs here with a read-only token and no secrets. A PR that edits THIS file runs its edited copy, so
 # CODEOWNERS owns `.github/workflows/`, `package.json` and every tsconfig, the scanner config and the gates, and the
 # ruleset requires code-owner review. The runner is shared with other CI jobs, so the
@@ -103,3 +106,25 @@ jobs:
         run: bun run --config=/dev/null --no-env-file --tsconfig-override=/dev/null scripts/check-merge-artifacts.ts
       - name: Vendor-agreement register
         run: bun run --config=/dev/null --no-env-file --tsconfig-override=/dev/null scripts/check-vendor-agreements.ts
+
+  # The same `bun run lint` (biome check .) that `build-and-verify` in ci.yml and `quality` in deploy.yml run, so a
+  # formatter, import-order or lint error fails on the PR instead of on the push to main. Unconditional like the
+  # other jobs: no `paths:`, no `if`, no `needs`, so a required check on it would always report. Plain `bun install`
+  # and `bun run lint`, as in those jobs and without the config-off flags the scan jobs use: bunfig.toml selects the
+  # hoisted linker the install depends on, and package.json trusts `@biomejs/biome`'s install script.
+  repo-wide-lint:
+    name: Repo-wide lint
+    runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.5"
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Lint (biome check)
+        run: bun run lint
