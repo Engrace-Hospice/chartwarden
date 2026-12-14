@@ -181,9 +181,17 @@ describe("M16 cipher refusals", () => {
   });
 
   it("refuses a ring value relabelled to another DEK version", async () => {
-    const cipher = ringCipher("7");
+    // Both versions hand back the SAME key bytes, so the only thing that differs after relabelling is the authenticated label.
+    const sameKey = Buffer.alloc(32, 0x07);
+    const cipher = createBereavementCipher(
+      {
+        dekForOrg: async () => ({ version: "7", key: sameKey }),
+        dekForOrgVersion: async (_org, version) => ({ version, key: sameKey }),
+      },
+      { scheme: "ring" },
+    );
     const blob = await cipher.encrypt(ORG, COLUMN, PLAINTEXT);
-    // version 8 exists in the ring, so the key is found and the authenticated version label is what fails
+    expect(await cipher.decrypt(ORG, COLUMN, blob)).toBe(PLAINTEXT);
     const relabelled = `8${blob.slice(blob.indexOf(":"))}`;
     await expect(cipher.decrypt(ORG, COLUMN, relabelled)).rejects.toThrow(
       BereavementCipherBlobError,

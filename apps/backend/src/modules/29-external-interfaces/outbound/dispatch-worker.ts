@@ -189,6 +189,29 @@ interface ResolvedDeps {
   readonly leaseMs: number;
 }
 
+/**
+ * The payload cipher, built on FIRST USE and handed `sealScheme` exactly as given, so a typo (any value but `legacy` or `ring`)
+ * refuses in the cipher's own check instead of reading as the default. It is not built at construction because
+ * `arch:outbox-bindings` builds every consumer with an absorbing stub for each dependency, which is no scheme; the real boot refuses
+ * a typo earlier still, in the env check and `outboundSealSchemeFromEnv`.
+ */
+export function lazyOutboundCipher(
+  keys: OutboundTenantKeyProvider,
+  scheme: RingSealScheme | undefined,
+): OutboundPayloadCipher {
+  let built: OutboundPayloadCipher | undefined;
+  const cipher = (): OutboundPayloadCipher => {
+    built ??= createOutboundPayloadCipher(keys, { scheme });
+    return built;
+  };
+  return {
+    encrypt: async (organizationId, column, plaintext) =>
+      cipher().encrypt(organizationId, column, plaintext),
+    decrypt: async (organizationId, column, sealed) =>
+      cipher().decrypt(organizationId, column, sealed),
+  };
+}
+
 function resolveDeps(deps: OutboundDispatchWorkerDeps): ResolvedDeps {
   // Only an actual number overrides the default (`arch:outbox-bindings` builds every binding with a stub deps
   // object whose properties are placeholders — construction must not choke on a non-number there).
@@ -201,11 +224,7 @@ function resolveDeps(deps: OutboundDispatchWorkerDeps): ResolvedDeps {
     leaseMs,
     db: deps.db,
     outbox: deps.outbox,
-    // Any string reaches the cipher's own check (a typo refuses); a non-string is only the absorbing stub `arch:outbox-bindings`
-    // builds consumers with, never a value a typed caller can pass, and reads as the default `legacy`.
-    cipher: createOutboundPayloadCipher(deps.keys, {
-      scheme: typeof deps.sealScheme === "string" ? deps.sealScheme : undefined,
-    }),
+    cipher: lazyOutboundCipher(deps.keys, deps.sealScheme),
     transport: deps.transport ?? createNodeMllpTransport(),
     feedResolver: deps.feedResolver ?? buildDrizzleOutboundFeedResolver(),
     rateLimiter: deps.rateLimiter ?? createFeedRateLimiter(),

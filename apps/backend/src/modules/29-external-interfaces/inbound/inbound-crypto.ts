@@ -9,10 +9,12 @@
 //                                        What every row written before the `ring` scheme is, and what the `legacy` scheme still writes.
 //   <dekVersion>:<base64>                the shared "ring value" (ADR-0117, packages/shared ring-value-seal.ts): the shared seal envelope
 //                                        under a per-column subkey of the tenant DEK (HKDF-SHA256), bound to the organisation, the
-//                                        column and the DEK version. ROW-LESS: this cipher is called with no row id (the payload is sealed
-//                                        before its row exists), so a value can be moved to another row of the same organisation and
-//                                        column and still open, exactly as under the legacy AAD; it cannot cross organisations, columns
-//                                        or DEK versions. A legacy value never contains `:`.
+//                                        column and the DEK version. The two MESSAGE columns are ROW-LESS (the payload is sealed before its
+//                                        row exists), so a value can be moved to another row of the same organisation and column and
+//                                        still open, exactly as under the legacy AAD; it cannot cross organisations, columns or DEK
+//                                        versions. The FEED CREDENTIAL (`external_feed_credential.secret`) is ROW-BOUND: its writer
+//                                        generates the row id before the insert, so a ring bundle opens only for that row. A legacy value
+//                                        never contains `:` (and binds no row, as before).
 // WHICH ONE IS WRITTEN is `M29_INBOUND_SEAL_SCHEME` (`legacy`, the default, or `ring`), applied to `encrypt` only. A release that predates
 // the ring format cannot read a ring value, so `ring` is switched on only after every process that reads these rows (API, listener, parse
 // worker) runs this release, and setting it back does not rewrite what `ring` wrote. READS open both whatever the setting. No backfill.
@@ -22,10 +24,14 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import {
   type RingSealScheme,
   type RingValueErrors,
+  type RingValueParts,
+  type RingValueSpec,
   type RowlessRingValueSpec,
   checkedRingSealScheme,
+  openRingValue,
   openRowlessRingValue,
   ringSealSchemeFromEnv,
+  sealRingValue,
   sealRowlessRingValue,
   splitRingValue,
 } from "@chartwarden/shared";
@@ -59,6 +65,40 @@ const ringSpec = (column: InboundSealedColumn, organizationId: string): RowlessR
   organizationId,
 });
 
+/** The one column whose ring value is bound to its row (the writer generates the row id before the insert). */
+const ROW_BOUND_COLUMN: InboundSealedColumn = "external_feed_credential.secret";
+
+/** A missing row id reaches the shared seal as an empty field and is refused there (a usage error), never read as row-less. */
+const rowBoundSpec = (
+  column: InboundSealedColumn,
+  organizationId: string,
+  rowId: string | undefined,
+): RingValueSpec => ({ ...ringSpec(column, organizationId), rowId: rowId ?? "" });
+
+function sealRing(
+  plaintext: string,
+  dek: { readonly version: string; readonly key: Buffer },
+  column: InboundSealedColumn,
+  organizationId: string,
+  rowId: string | undefined,
+): string {
+  return column === ROW_BOUND_COLUMN
+    ? sealRingValue(plaintext, dek, rowBoundSpec(column, organizationId, rowId), ringErrors)
+    : sealRowlessRingValue(plaintext, dek, ringSpec(column, organizationId), ringErrors);
+}
+
+function openRing(
+  ring: RingValueParts,
+  key: Buffer,
+  column: InboundSealedColumn,
+  organizationId: string,
+  rowId: string | undefined,
+): string {
+  return column === ROW_BOUND_COLUMN
+    ? openRingValue(ring, key, rowBoundSpec(column, organizationId, rowId), ringErrors)
+    : openRowlessRingValue(ring, key, ringSpec(column, organizationId), ringErrors);
+}
+
 export interface InboundTenantKeyProvider {
   dekForOrg(organizationId: string): Promise<{ readonly version: string; readonly key: Buffer }>;
   dekForOrgVersion(
@@ -74,8 +114,21 @@ export type InboundSealedColumn =
   | "external_feed_credential.secret";
 
 export interface InboundCipher {
-  encrypt(organizationId: string, column: InboundSealedColumn, plaintext: string): Promise<string>;
-  decrypt(organizationId: string, column: InboundSealedColumn, sealed: string): Promise<string>;
+  /** `rowId` is the id of the row the value is written to; it is required (and bound) for `external_feed_credential.secret` under the
+   *  `ring` scheme and ignored for every other column and under `legacy`. */
+  encrypt(
+    organizationId: string,
+    column: InboundSealedColumn,
+    plaintext: string,
+    rowId?: string,
+  ): Promise<string>;
+  /** `rowId` as for `encrypt`: the id of the row the sealed value was read from. */
+  decrypt(
+    organizationId: string,
+    column: InboundSealedColumn,
+    sealed: string,
+    rowId?: string,
+  ): Promise<string>;
 }
 
 const aad = (column: InboundSealedColumn, organizationId: string): Buffer =>
@@ -93,10 +146,10 @@ export function createInboundCipher(
 ): InboundCipher {
   const scheme = checkedRingSealScheme(INBOUND_SEAL_SCHEME_ENV, options.scheme);
   return {
-    async encrypt(organizationId, column, plaintext) {
+    async encrypt(organizationId, column, plaintext, rowId) {
       if (scheme === "ring") {
         const dek = await keys.dekForOrg(organizationId);
-        return sealRowlessRingValue(plaintext, dek, ringSpec(column, organizationId), ringErrors);
+        return sealRing(plaintext, dek, column, organizationId, rowId);
       }
       const { version, key } = await keys.dekForOrg(organizationId);
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
@@ -112,12 +165,12 @@ export function createInboundCipher(
         ciphertext.toString("base64url"),
       ].join(".");
     },
-    async decrypt(organizationId, column, sealed) {
+    async decrypt(organizationId, column, sealed, rowId) {
       // a legacy value never contains `:`, so a `<legal version>:` prefix says "ring"
       const ring = splitRingValue(sealed);
       if (ring) {
         const { key } = await keys.dekForOrgVersion(organizationId, ring.keyId);
-        return openRowlessRingValue(ring, key, ringSpec(column, organizationId), ringErrors);
+        return openRing(ring, key, column, organizationId, rowId);
       }
       const parts = sealed.split(".");
       if (parts.length !== 5 || parts[0] !== "v1") {

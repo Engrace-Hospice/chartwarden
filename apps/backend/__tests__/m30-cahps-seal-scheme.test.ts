@@ -187,6 +187,21 @@ describe("CAHPS PHI cipher — ring refusals", () => {
     const body = sealed.envelope.slice(sealed.envelope.indexOf(":") + 1);
     const flipped = `${body.slice(0, 20)}${body[20] === "A" ? "B" : "A"}${body.slice(21)}`;
     await expect(cipher.decrypt(ORG_A, FILE, `v1:${flipped}`)).rejects.toThrow();
+  });
+
+  it("refuses a value relabelled to another DEK version that holds the same key bytes", async () => {
+    // Both versions hand back the SAME key bytes, so the only thing that differs after relabelling is the authenticated label.
+    const sameKey = randomBytes(32);
+    const cipher = createCahpsPhiCipher(
+      {
+        dekForOrg: async () => ({ version: "v1", key: sameKey }),
+        dekForOrgVersion: async (_org: string, version: string) => ({ version, key: sameKey }),
+      },
+      { scheme: "ring" },
+    );
+    const sealed = await cipher.encrypt(ORG_A, FILE, "x");
+    const body = sealed.envelope.slice(sealed.envelope.indexOf(":") + 1);
+    await expect(cipher.decrypt(ORG_A, FILE, `v1:${body}`)).resolves.toEqual(Buffer.from("x"));
     await expect(cipher.decrypt(ORG_A, FILE, `v2:${body}`)).rejects.toThrow();
   });
 

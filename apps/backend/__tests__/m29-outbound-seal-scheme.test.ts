@@ -11,6 +11,7 @@ import {
   createOutboundPayloadCipher,
   outboundSealSchemeFromEnv,
 } from "../src/modules/29-external-interfaces/outbound/dispatch-crypto";
+import { lazyOutboundCipher } from "../src/modules/29-external-interfaces/outbound/dispatch-worker";
 
 type Column = "payload" | "ack_payload";
 
@@ -124,9 +125,18 @@ describe("outbound ring value: what it is bound to", () => {
   });
 
   it("does not open when relabelled to another DEK version, and says nothing about why", async () => {
-    const sealed = await cipher.encrypt(ORG, "payload", WIRE);
+    // Both versions hand back the SAME key bytes, so the only thing that differs after relabelling is the authenticated label.
+    const sameKeyCipher = createOutboundPayloadCipher(
+      {
+        dekForOrg: async () => ({ version: "v2", key: KEY_V2 }),
+        dekForOrgVersion: async (_org: string, version: string) => ({ version, key: KEY_V2 }),
+      },
+      { scheme: "ring" },
+    );
+    const sealed = await sameKeyCipher.encrypt(ORG, "payload", WIRE);
+    expect(await sameKeyCipher.decrypt(ORG, "payload", sealed)).toBe(WIRE);
     const relabelled = `v1${sealed.slice(sealed.indexOf(":"))}`;
-    const failure = await cipher.decrypt(ORG, "payload", relabelled).catch((e: Error) => e);
+    const failure = await sameKeyCipher.decrypt(ORG, "payload", relabelled).catch((e: Error) => e);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe("m29 outbound cipher envelope did not open");
     expect((failure as Error).message).not.toContain(ORG);
@@ -160,5 +170,42 @@ describe("outbound seal scheme: the setting", () => {
     expect(() => createOutboundPayloadCipher(ringKeys(), typo)).toThrow(
       "M29_OUTBOUND_SEAL_SCHEME must be 'legacy' or 'ring'",
     );
+  });
+});
+
+// The dispatch worker builds its cipher from the scheme it is handed, on first use, and passes the value through untouched.
+describe("outbound dispatch worker: the scheme it is handed", () => {
+  const typo = "rign-x" as unknown as "ring";
+
+  it("refuses a typo at first use, naming the variable and not the value", async () => {
+    const cipher = lazyOutboundCipher(ringKeys(), typo);
+    const failure = await cipher.encrypt(ORG, "payload", WIRE).catch((e: Error) => e);
+    expect((failure as Error).message).toBe("M29_OUTBOUND_SEAL_SCHEME must be 'legacy' or 'ring'");
+    await expect(cipher.decrypt(ORG, "payload", "v1.v1.a.b.c")).rejects.toThrow(
+      "M29_OUTBOUND_SEAL_SCHEME must be 'legacy' or 'ring'",
+    );
+  });
+
+  it("does not read a non-string scheme as legacy", async () => {
+    const stub = (() => undefined) as unknown as "ring";
+    await expect(
+      lazyOutboundCipher(ringKeys(), stub).encrypt(ORG, "payload", WIRE),
+    ).rejects.toThrow("M29_OUTBOUND_SEAL_SCHEME must be 'legacy' or 'ring'");
+  });
+
+  it("builds nothing until used, so a stub dependency never reaches the check", () => {
+    expect(() => lazyOutboundCipher(ringKeys(), typo)).not.toThrow();
+  });
+
+  it.each(["legacy", "ring"] as const)("seals and opens under the %s scheme", async (scheme) => {
+    const cipher = lazyOutboundCipher(ringKeys(), scheme);
+    const sealed = await cipher.encrypt(ORG, "payload", WIRE);
+    expect(sealed.startsWith(scheme === "ring" ? "v2:" : "v1.v2.")).toBe(true);
+    expect(await cipher.decrypt(ORG, "payload", sealed)).toBe(WIRE);
+  });
+
+  it("is legacy when no scheme is given", async () => {
+    const sealed = await lazyOutboundCipher(ringKeys(), undefined).encrypt(ORG, "payload", WIRE);
+    expect(sealed.startsWith("v1.v2.")).toBe(true);
   });
 });

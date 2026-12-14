@@ -15,6 +15,7 @@ import {
   createPortalRoomCipher,
   portalSealSchemeFromEnv,
 } from "../src/modules/31-portal/portal-crypto";
+import { PORTAL_UPLOAD_MAX_BYTES } from "../src/modules/31-portal/write-paths/document-upload";
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
@@ -42,6 +43,19 @@ function keys() {
         if (!key) throw new Error("unknown DEK version");
         return { version, key };
       },
+    },
+  };
+}
+
+/** Every DEK version hands back the SAME key bytes, so a relabelled value differs only in its authenticated version label. */
+function sameKeyProvider() {
+  const key = randomBytes(32);
+  return {
+    async dekForOrg() {
+      return { version: "v1", key };
+    },
+    async dekForOrgVersion(_org: string, version: string) {
+      return { version, key };
     },
   };
 }
@@ -214,6 +228,14 @@ describe("portal room cipher", () => {
     expect(failures[0]).not.toContain(ORG_A);
   });
 
+  it("refuses a room value relabelled to a DEK version that holds the same key bytes", async () => {
+    const cipher = createPortalRoomCipher(sameKeyProvider(), { scheme: "ring" });
+    const sealed = await cipher.encrypt(ORG_A, "vendor_room_id", "room-1");
+    await expect(cipher.decrypt(ORG_A, "vendor_room_id", sealed)).resolves.toBe("room-1");
+    const body = sealed.slice(sealed.indexOf(":") + 1);
+    await expect(cipher.decrypt(ORG_A, "vendor_room_id", `v2:${body}`)).rejects.toThrow();
+  });
+
   it("still refuses a malformed envelope and a provider that cannot open versioned DEKs", async () => {
     const k = keys();
     const cipher = createPortalRoomCipher(k.provider, { scheme: "ring" });
@@ -329,6 +351,28 @@ describe("portal PHI cipher", () => {
     ]);
     expect(new Set(failures).size).toBe(1);
     expect(failures[0]).not.toContain("secret@example.test");
+  });
+
+  it("refuses a PHI value relabelled to a DEK version that holds the same key bytes", async () => {
+    const cipher = createPortalPhiCipher(sameKeyProvider(), { scheme: "ring" });
+    const sealed = await cipher.encrypt(ORG_A, EMAIL, "a@example.test");
+    await expect(cipher.decrypt(ORG_A, EMAIL, sealed.envelope)).resolves.toEqual(
+      Buffer.from("a@example.test"),
+    );
+    const body = sealed.envelope.slice(sealed.envelope.indexOf(":") + 1);
+    await expect(cipher.decrypt(ORG_A, EMAIL, `v2:${body}`)).rejects.toThrow();
+  });
+
+  it("stores a ring value of the largest allowed upload within about 16/9 of the plaintext, far under the text column limit", async () => {
+    // bytes -> base64 text -> sealed -> base64: 16/9 of the plaintext (legacy: 4/3). The columns are unconstrained `text` (1 GiB per value in PostgreSQL).
+    const cipher = createPortalPhiCipher(keys().provider, { scheme: "ring" });
+    const plaintext = randomBytes(1024 * 1024);
+    const sealed = await cipher.encrypt(ORG_A, UPLOAD, plaintext);
+    const ratio = sealed.envelope.length / plaintext.byteLength;
+    expect(ratio).toBeGreaterThan(1.77);
+    expect(ratio).toBeLessThan(1.79);
+    const POSTGRES_TEXT_VALUE_LIMIT_BYTES = 1024 * 1024 * 1024;
+    expect(PORTAL_UPLOAD_MAX_BYTES * ratio).toBeLessThan(POSTGRES_TEXT_VALUE_LIMIT_BYTES / 8);
   });
 
   it("still refuses a malformed envelope and a provider that cannot open versioned DEKs", async () => {

@@ -5,6 +5,7 @@
  * text are synthetic.
  */
 import { createCipheriv, randomBytes } from "node:crypto";
+import { SealUsageError } from "@chartwarden/shared";
 import { describe, expect, it } from "vitest";
 import {
   INBOUND_SEAL_SCHEME_ENV,
@@ -21,6 +22,8 @@ const OTHER_ORG = "00000000-0000-4000-8000-0000000000b2";
 const PAYLOAD_COLUMN: InboundSealedColumn = "hl7_message_inbound.payload";
 const SEGMENTS_COLUMN: InboundSealedColumn = "hl7_message_inbound.parsed_segments";
 const SECRET_COLUMN: InboundSealedColumn = "external_feed_credential.secret";
+const CREDENTIAL_ROW = "00000000-0000-4000-8000-0000000000c1";
+const OTHER_CREDENTIAL_ROW = "00000000-0000-4000-8000-0000000000c2";
 const HL7 = "MSH|^~\\&|SYNTH|FAC|DEST|FAC|20260101||ORU^R01|C1|P|2.5\rPID|1||SYNTH-0001";
 
 function ringKeys(current = "v2") {
@@ -126,9 +129,18 @@ describe("inbound ring value: what it is bound to", () => {
   });
 
   it("does not open when relabelled to another DEK version, and says nothing about why", async () => {
-    const sealed = await cipher.encrypt(ORG, PAYLOAD_COLUMN, HL7);
+    // Both versions hand back the SAME key bytes, so the only thing that differs after relabelling is the authenticated label.
+    const sameKey = {
+      dekForOrg: async () => ({ version: "v2", key: KEY_V2 }),
+      dekForOrgVersion: async (_org: string, version: string) => ({ version, key: KEY_V2 }),
+    };
+    const sameKeyCipher = createInboundCipher(sameKey, { scheme: "ring" });
+    const sealed = await sameKeyCipher.encrypt(ORG, PAYLOAD_COLUMN, HL7);
+    expect(await sameKeyCipher.decrypt(ORG, PAYLOAD_COLUMN, sealed)).toBe(HL7);
     const relabelled = `v1${sealed.slice(sealed.indexOf(":"))}`;
-    const failure = await cipher.decrypt(ORG, PAYLOAD_COLUMN, relabelled).catch((e: Error) => e);
+    const failure = await sameKeyCipher
+      .decrypt(ORG, PAYLOAD_COLUMN, relabelled)
+      .catch((e: Error) => e);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe("m29 inbound cipher envelope did not open");
     expect((failure as Error).message).not.toContain(ORG);
@@ -152,6 +164,55 @@ describe("inbound ring value: what it is bound to", () => {
       { scheme: "ring" },
     );
     await expect(short.decrypt(ORG, PAYLOAD_COLUMN, sealed)).rejects.toThrow(/32 bytes/);
+  });
+});
+
+// The feed credential bundle is written with a row id the writer generates BEFORE the insert, so under the ring scheme it is bound to
+// its row: a same-organisation writer cannot move one feed's sealed bundle into another credential row. The two message columns
+// are sealed before their row exists and stay row-less.
+describe("inbound ring value: the feed credential column is bound to its row", () => {
+  const cipher = withScheme("ring");
+
+  it("opens under the row it was sealed for", async () => {
+    const sealed = await cipher.encrypt(ORG, SECRET_COLUMN, HL7, CREDENTIAL_ROW);
+    expect(sealed.startsWith("v2:")).toBe(true);
+    expect(await cipher.decrypt(ORG, SECRET_COLUMN, sealed, CREDENTIAL_ROW)).toBe(HL7);
+  });
+
+  it("does not open under another row, and not without a row id", async () => {
+    const sealed = await cipher.encrypt(ORG, SECRET_COLUMN, HL7, CREDENTIAL_ROW);
+    await expect(
+      cipher.decrypt(ORG, SECRET_COLUMN, sealed, OTHER_CREDENTIAL_ROW),
+    ).rejects.toThrow();
+    await expect(cipher.decrypt(ORG, SECRET_COLUMN, sealed)).rejects.toThrow(SealUsageError);
+  });
+
+  it("refuses to seal without a row id, or with a blank one, as a usage error", async () => {
+    await expect(cipher.encrypt(ORG, SECRET_COLUMN, HL7)).rejects.toThrow(SealUsageError);
+    await expect(cipher.encrypt(ORG, SECRET_COLUMN, HL7, "  ")).rejects.toThrow(SealUsageError);
+  });
+
+  it("does not open for another organisation", async () => {
+    const sealed = await cipher.encrypt(ORG, SECRET_COLUMN, HL7, CREDENTIAL_ROW);
+    await expect(
+      cipher.decrypt(OTHER_ORG, SECRET_COLUMN, sealed, CREDENTIAL_ROW),
+    ).rejects.toThrow();
+  });
+
+  it("leaves the two message columns row-less: a row id is not part of them", async () => {
+    const sealed = await cipher.encrypt(ORG, PAYLOAD_COLUMN, HL7);
+    expect(await cipher.decrypt(ORG, PAYLOAD_COLUMN, sealed, CREDENTIAL_ROW)).toBe(HL7);
+    const withRow = await cipher.encrypt(ORG, SEGMENTS_COLUMN, HL7, CREDENTIAL_ROW);
+    expect(await cipher.decrypt(ORG, SEGMENTS_COLUMN, withRow)).toBe(HL7);
+  });
+
+  it("opens a legacy bundle whatever the row id, and the legacy scheme ignores it when writing", async () => {
+    const legacy = handWrittenLegacy(HL7, SECRET_COLUMN, ORG, "v1", KEY_V1);
+    expect(await cipher.decrypt(ORG, SECRET_COLUMN, legacy, CREDENTIAL_ROW)).toBe(HL7);
+    expect(await cipher.decrypt(ORG, SECRET_COLUMN, legacy)).toBe(HL7);
+    const written = await withScheme("legacy").encrypt(ORG, SECRET_COLUMN, HL7, CREDENTIAL_ROW);
+    expect(written.startsWith("v1.v2.")).toBe(true);
+    expect(await withScheme("legacy").decrypt(ORG, SECRET_COLUMN, written)).toBe(HL7);
   });
 });
 
@@ -182,7 +243,9 @@ describe("isSealedEnvelope", () => {
     expect(isSealedEnvelope(await withScheme("legacy").encrypt(ORG, SECRET_COLUMN, HL7))).toBe(
       true,
     );
-    expect(isSealedEnvelope(await withScheme("ring").encrypt(ORG, SECRET_COLUMN, HL7))).toBe(true);
+    expect(
+      isSealedEnvelope(await withScheme("ring").encrypt(ORG, SECRET_COLUMN, HL7, CREDENTIAL_ROW)),
+    ).toBe(true);
   });
 
   it("is false for a sha256 digest, an empty string and text that is neither format", () => {

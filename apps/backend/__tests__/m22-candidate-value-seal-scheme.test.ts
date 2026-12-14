@@ -157,9 +157,19 @@ describe("M22 candidate value refusals", () => {
   });
 
   it("refuses a ring value relabelled to another DEK version", async () => {
-    const sealed = await ringCipher("v1").encrypt(ORG, PLAINTEXT);
+    // Both versions hand back the SAME key bytes, so the only thing that differs after relabelling is the authenticated label.
+    const sameKey = Buffer.alloc(32, 0x01);
+    const cipher = createCandidateValueCipher(
+      {
+        dekForOrg: async () => ({ version: "v1", key: sameKey }),
+        dekForOrgVersion: async (_org, version) => ({ version, key: sameKey }),
+      },
+      { scheme: "ring" },
+    );
+    const sealed = await cipher.encrypt(ORG, PLAINTEXT);
+    expect(await cipher.decrypt(ORG, sealed)).toBe(PLAINTEXT);
     const relabelled = `v2${sealed.slice(sealed.indexOf(":"))}`;
-    await expect(ringCipher().decrypt(ORG, relabelled)).rejects.toThrow(
+    await expect(cipher.decrypt(ORG, relabelled)).rejects.toThrow(
       "extraction_candidate value envelope failed to open",
     );
   });

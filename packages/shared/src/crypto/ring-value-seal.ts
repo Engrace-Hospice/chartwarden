@@ -24,7 +24,7 @@
 // nor the reverse. Choose it deliberately: a row-bound value is the stronger binding.
 import { Buffer } from "node:buffer";
 import { hkdfSync } from "node:crypto";
-import { SealUsageError } from "./seal-context";
+import { SealUsageError, canonicalizeSealContext } from "./seal-context";
 import { openEnvelope, sealEnvelope } from "./seal-envelope";
 
 const DEK_BYTES = 32;
@@ -166,10 +166,14 @@ function sealSlot(
   if (!KEY_ID_PATTERN.test(dek.version) || dek.key.byteLength !== DEK_BYTES) {
     throw errors.keyUnavailable("seal");
   }
+  // The context is validated BEFORE it feeds the key derivation, so a non-string purpose or column is a usage error, never a raw
+  // TypeError out of HKDF.
+  const context = contextOf(dek.version, slot);
+  canonicalizeSealContext(context);
   const key = subkey(dek.key, slot.spec);
   const bytes = Buffer.from(plaintext, "utf8");
   try {
-    const envelope = sealEnvelope(key, bytes, contextOf(dek.version, slot));
+    const envelope = sealEnvelope(key, bytes, context);
     return `${dek.version}${RING_SEPARATOR}${envelope.toString("base64")}`;
   } finally {
     key.fill(0);
@@ -208,9 +212,11 @@ function openSlot(
   errors: RingValueErrors,
 ): string {
   if (dekKey.byteLength !== DEK_BYTES) throw errors.keyUnavailable("open", ring.keyId);
+  const context = contextOf(ring.keyId, slot);
+  canonicalizeSealContext(context);
   const key = subkey(dekKey, slot.spec);
   try {
-    const plaintext = openEnvelope(key, ring.envelope, contextOf(ring.keyId, slot));
+    const plaintext = openEnvelope(key, ring.envelope, context);
     try {
       return plaintext.toString("utf8");
     } finally {

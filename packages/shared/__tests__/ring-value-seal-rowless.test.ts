@@ -122,4 +122,38 @@ describe("row-less ring value", () => {
       ).toThrow(SealUsageError);
     },
   );
+
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+    ["a number", 5],
+    ["whitespace only", "   "],
+    ["tabs and newlines only", "\t\n "],
+  ])("refuses a row-bound %s row id when sealing and when opening", (_name, rowId) => {
+    const spec = { ...SPEC, rowId } as unknown as Parameters<typeof sealRingValue>[2];
+    expect(() => sealRingValue(PLAINTEXT, DEK, spec, errors)).toThrow(SealUsageError);
+    const ring = splitRingValue(sealRowlessRingValue(PLAINTEXT, DEK, SPEC, errors));
+    if (!ring) throw new Error("not a ring value");
+    expect(() => openRingValue(ring, DEK.key, spec, errors)).toThrow(SealUsageError);
+  });
+
+  it("refuses a whitespace-only organisation", () => {
+    expect(() =>
+      sealRowlessRingValue(PLAINTEXT, DEK, { ...SPEC, organizationId: "  " }, errors),
+    ).toThrow(SealUsageError);
+  });
+
+  it.each([
+    ["purpose", { purpose: 7 }],
+    ["column", { column: 7 }],
+    ["organisation", { organizationId: 7 }],
+    ["purpose (undefined)", { purpose: undefined }],
+    ["column (null)", { column: null }],
+  ])("refuses a non-string %s as a usage error, not a raw TypeError", (_name, change) => {
+    const spec = { ...SPEC, ...change } as unknown as typeof SPEC;
+    expect(() => sealRowlessRingValue(PLAINTEXT, DEK, spec, errors)).toThrow(SealUsageError);
+    const ring = splitRingValue(sealRowlessRingValue(PLAINTEXT, DEK, SPEC, errors));
+    if (!ring) throw new Error("not a ring value");
+    expect(() => openRowlessRingValue(ring, DEK.key, spec, errors)).toThrow(SealUsageError);
+  });
 });
