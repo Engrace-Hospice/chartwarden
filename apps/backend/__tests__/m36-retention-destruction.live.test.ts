@@ -130,6 +130,32 @@ describe.skipIf(!DB_URL)(
           [org, ch, author, BODY_CIPHER_FAKE, parent, years],
         )
       )[0].id;
+    /**
+     * ADR-0106 emergency with one audience member: the guard binds the row to the message's author through app.user_id, and the
+     * audience row is only admitted in the same transaction that created the emergency.
+     */
+    const declareEmergency = async (messageId: string, recipient: string, ch = channel) => {
+      await kit.admin.query("BEGIN");
+      try {
+        await kit.admin.query("SELECT set_config('app.user_id', $1, true)", [author]);
+        const emergencyId = (
+          await kit.admin.query(
+            "INSERT INTO message_emergency (organization_id, message_id, channel_id, created_by) VALUES ($1,$2,$3,$4) RETURNING id",
+            [ORG_A, messageId, ch, author],
+          )
+        ).rows[0].id as string;
+        await kit.admin.query(
+          "INSERT INTO message_emergency_recipient (organization_id, emergency_id, user_id) VALUES ($1,$2,$3)",
+          [ORG_A, emergencyId, recipient],
+        );
+        await kit.admin.query("COMMIT");
+        return emergencyId;
+      } catch (error) {
+        // An aborted transaction would poison the shared connection for every later test.
+        await kit.admin.query("ROLLBACK");
+        throw error;
+      }
+    };
     const exists = async (id: string) =>
       (await kit.count("SELECT count(*)::int AS n FROM message WHERE id = $1", [id])) === 1;
     /** `recordCount` is the approved ceiling (the scan records the exact destroyable count); `ageDays` back-dates the scan's opening of it. */
@@ -1647,6 +1673,13 @@ describe.skipIf(!DB_URL)(
       );
       await kit.admin.query("COMMIT");
 
+      const emergency = await declareEmergency(doomed, officer1);
+      // ADR-0107 group tag: the audience a tag resolved to at send.
+      await kit.admin.query(
+        "INSERT INTO message_group_tag_recipient (organization_id, message_id, tag_kind, tag_entity_id, user_id) VALUES ($1,$2,'role',$3,$4)",
+        [ORG_A, doomed, randomUUID(), officer1],
+      );
+
       // Coverage guard: every table with a foreign key to message is one this test seeded (a new child table must be added here).
       const children = (
         await kit.one<{ child: string }>(
@@ -1665,7 +1698,9 @@ describe.skipIf(!DB_URL)(
         message_acknowledgment_request: "message_id",
         message_attachment: "message_id",
         message_draft: "parent_message_id",
+        message_emergency: "message_id",
         message_entity_reference: "message_id",
+        message_group_tag_recipient: "message_id",
         message_pin: "message_id",
         message_poll: "message_id",
         message_reaction: "message_id",
@@ -1705,6 +1740,13 @@ describe.skipIf(!DB_URL)(
         ),
         "message_ack_broadcast_recipient gone with its broadcast",
       ).toBe(0);
+      expect(
+        await kit.count(
+          "SELECT count(*)::int AS n FROM message_emergency_recipient WHERE emergency_id=$1",
+          [emergency],
+        ),
+        "message_emergency_recipient gone with its emergency",
+      ).toBe(0);
       // The channel member row stays; only its pointer to the destroyed message is cleared.
       expect(
         await kit.count(
@@ -1712,6 +1754,68 @@ describe.skipIf(!DB_URL)(
           [channel, author],
         ),
       ).toBe(1);
+    });
+
+    it("an emergency and its audience still refuse a direct DELETE or UPDATE while their message lives; only the message's destruction removes them", async () => {
+      const msg = await aged(ORG_A, channel, 8);
+      const emergency = await declareEmergency(msg, officer1);
+      // Direct changes (superuser connection: the guard triggers still fire) are refused, nothing is removed or rewritten.
+      await expect(
+        kit.admin.query("DELETE FROM message_emergency WHERE id=$1", [emergency]),
+      ).rejects.toThrow(/message_emergency_immutable/);
+      await expect(
+        kit.admin.query(
+          "UPDATE message_emergency SET deadline_at = deadline_at + interval '1 hour' WHERE id=$1",
+          [emergency],
+        ),
+      ).rejects.toThrow(/message_emergency_immutable/);
+      await expect(
+        kit.admin.query("DELETE FROM message_emergency_recipient WHERE emergency_id=$1", [
+          emergency,
+        ]),
+      ).rejects.toThrow(/message_emergency_recipient_immutable/);
+      // The app role holds no DELETE grant on either table, whatever the guards say.
+      for (const table of ["message_emergency", "message_emergency_recipient"]) {
+        await kit.appConn.query("BEGIN");
+        try {
+          await kit.appConn.query("SELECT set_config('app.org_id', $1, true)", [ORG_A]);
+          await expect(
+            kit.appConn.query(`DELETE FROM ${table} WHERE organization_id=$1`, [ORG_A]),
+            table,
+          ).rejects.toMatchObject({ code: "42501" });
+        } finally {
+          await kit.appConn.query("ROLLBACK");
+        }
+      }
+      expect(
+        await kit.count("SELECT count(*)::int AS n FROM message_emergency WHERE id=$1", [
+          emergency,
+        ]),
+      ).toBe(1);
+      expect(
+        await kit.count(
+          "SELECT count(*)::int AS n FROM message_emergency_recipient WHERE emergency_id=$1",
+          [emergency],
+        ),
+      ).toBe(1);
+
+      // The real destruction run removes the message, and the cascade removes the emergency and its audience with it.
+      await certificate(ORG_A, "approved");
+      const result = await run();
+      expect(result.certificates[0]?.failure).toBeUndefined();
+      expect(result.destroyed).toBe(1);
+      expect(await exists(msg)).toBe(false);
+      expect(
+        await kit.count("SELECT count(*)::int AS n FROM message_emergency WHERE id=$1", [
+          emergency,
+        ]),
+      ).toBe(0);
+      expect(
+        await kit.count(
+          "SELECT count(*)::int AS n FROM message_emergency_recipient WHERE emergency_id=$1",
+          [emergency],
+        ),
+      ).toBe(0);
     });
 
     it("destroys replies before the parent they point at, in one run", async () => {

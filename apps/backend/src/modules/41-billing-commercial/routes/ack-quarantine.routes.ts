@@ -1,6 +1,6 @@
 // apps/backend/src/modules/41-billing-commercial/routes/ack-quarantine.routes.ts - operator actions on held acknowledgments (#820).
 //
-//   GET  /api/v1/billing/commercial/ack-quarantine?providerEntityId              unresolved held rows of one provider entity
+//   GET  /api/v1/billing/commercial/ack-quarantine[?providerEntityId&includeResolved] rows in the actor's provider scope
 //   POST /api/v1/billing/commercial/ack-quarantine/replay                        re-apply that entity's held rows now (no waiting for the pull)
 //   POST /api/v1/billing/commercial/ack-quarantine/:id/resolve                   close ONE row (the only exit for a `malformed` row)
 //   POST /api/v1/billing/commercial/ack-quarantine/abandon-foreign               close the org's rows held from another vendor's stream
@@ -32,8 +32,10 @@ import {
 import {
   AckQuarantineAbandonForeignBodySchema,
   AckQuarantineListQuerySchema,
+  AckQuarantineListResponseSchema,
+  AckQuarantineReplayBodySchema,
+  AckQuarantineResolveBodySchema,
   AckQuarantineResolveParamsSchema,
-  AckQuarantineScopeBodySchema,
 } from "./commercial-typebox";
 
 const READ = requirePermission(COMMERCIAL_BILLING_PERMISSIONS.READ) as PreHandler;
@@ -67,19 +69,33 @@ export function registerCommercialAckQuarantineRoutes(
   app.get(
     "/api/v1/billing/commercial/ack-quarantine",
     {
-      preHandler: [READ, scope(COMMERCIAL_BILLING_PERMISSIONS.READ, "query")],
+      preHandler: [READ],
+      schema: {
+        querystring: AckQuarantineListQuerySchema,
+        response: { 200: AckQuarantineListResponseSchema },
+      },
       config: {
-        auditRead: {
-          none: "Quarantine rows: id, reason, control number, clearinghouse key, age. No patient data and no event payload",
-        },
+        auditRead: { resourceKind: "commercial_ack_quarantine", list: true },
       },
     },
     async (request) => {
       const { organizationId } = actorOf(request);
       const q = parse(AckQuarantineListQuerySchema, request.query);
+      const reach = billingScopeReach(request.context);
+      if (
+        q.providerEntityId &&
+        !reach.all &&
+        !reach.providerEntityIds.includes(q.providerEntityId)
+      ) {
+        throw new NotFoundError("acknowledgment quarantine scope");
+      }
       const items = await listHeldRows(ack, {
         organizationId,
         providerEntityId: q.providerEntityId,
+        ...(!reach.all && !q.providerEntityId
+          ? { providerEntityIds: reach.providerEntityIds }
+          : {}),
+        includeResolved: q.includeResolved,
       });
       return { items: items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
     },
@@ -90,7 +106,7 @@ export function registerCommercialAckQuarantineRoutes(
     { preHandler: gate() },
     async (request) => {
       const { organizationId } = writeActorOf(request);
-      const b = parse(AckQuarantineScopeBodySchema, request.body);
+      const b = parse(AckQuarantineReplayBodySchema, request.body);
       return replayHeldEvents(ack, { organizationId, providerEntityId: b.providerEntityId });
     },
   );
@@ -101,14 +117,20 @@ export function registerCommercialAckQuarantineRoutes(
     async (request) => {
       const { organizationId, userId } = writeActorOf(request);
       const { id } = parse(AckQuarantineResolveParamsSchema, request.params);
-      const b = parse(AckQuarantineScopeBodySchema, request.body);
+      const b = parse(AckQuarantineResolveBodySchema, request.body);
       const outcome = await resolveHeldRowByOperator(
         ack,
         { organizationId, providerEntityId: b.providerEntityId },
         id,
         userId,
+        b.reasonCode,
       );
       if (outcome === "not_found") throw new NotFoundError("quarantine row", id);
+      if (outcome === "reason_mismatch") {
+        throw new ForbiddenError(
+          "the resolution reason does not match the held acknowledgment state",
+        );
+      }
       return { id, outcome };
     },
   );
@@ -119,13 +141,13 @@ export function registerCommercialAckQuarantineRoutes(
     { preHandler: [SUBMIT, STEP_UP, NO_AI, IDEMPOTENT] },
     async (request) => {
       const { organizationId, userId } = writeActorOf(request);
-      parse(AckQuarantineAbandonForeignBodySchema, request.body);
+      const body = parse(AckQuarantineAbandonForeignBodySchema, request.body);
       if (!request.context || !billingScopeReach(request.context).all) {
         throw new ForbiddenError(
           "closing held acknowledgments across the organization needs an organization-wide billing scope",
         );
       }
-      return abandonForeignHeldEvents(ack, organizationId, userId);
+      return abandonForeignHeldEvents(ack, organizationId, userId, body.reasonCode);
     },
   );
 }

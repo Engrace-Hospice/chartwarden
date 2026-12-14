@@ -538,7 +538,10 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
   });
 
   // --- §7.1 Invite & onboard a clinician -------------------------------------------------
-  app.post("/api/v1/orgs/:id/invitations", async (request, reply) => {
+  // The invitation response carries the link (a bearer credential): the double-submit fence stays, the body is never
+  // stored for replay and never cached.
+  const NO_REPLAY = { config: { idempotencyReplayMode: "conflict" as const } };
+  app.post("/api/v1/orgs/:id/invitations", NO_REPLAY, async (request, reply) => {
     await requirePermission("member.invite")(request);
     const orgId = (request.params as { id: string }).id;
     assertOrgMatch(request, orgId);
@@ -601,6 +604,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
       aggregateId: created.invitationId,
     });
     const inviteUrl = await deliverInvite(deps, orgId, orgName, email, created.token);
+    reply.header("cache-control", "no-store");
     return reply.code(201).send({
       invitationId: created.invitationId,
       expiresAt: created.expiresAt,
@@ -617,7 +621,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
   });
 
   // TASK-030 — re-mint a pending invite's token + expiry (invalidates the prior link) and re-deliver it.
-  app.post("/api/v1/orgs/:id/invitations/:invId/resend", async (request, reply) => {
+  app.post("/api/v1/orgs/:id/invitations/:invId/resend", NO_REPLAY, async (request, reply) => {
     await requirePermission("member.invite")(request);
     const { id: orgId, invId } = request.params as { id: string; invId: string };
     assertOrgMatch(request, orgId);
@@ -645,6 +649,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
     });
     const orgName = await organizationNameFor(deps, actor.userId, orgId);
     const inviteUrl = await deliverInvite(deps, orgId, orgName, target.email, reminted.token);
+    reply.header("cache-control", "no-store");
     return reply.code(200).send({
       invitationId: reminted.invitationId,
       expiresAt: reminted.expiresAt,

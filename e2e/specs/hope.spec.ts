@@ -138,6 +138,19 @@ test.describe("HOPE", () => {
 
     // The dialog closes only on a committed write; a refusal keeps it open carrying the server's own
     // message verbatim. Before the fix this is exactly where the spec failed, on a 422.
+    //
+    // A draft already on the record (a retry after an attempt that failed past this point, or a re-run on
+    // a used database) is answered with THAT draft, and the dialog stays open saying so until it is
+    // closed. The draft is then continued from its timeline row below, as the notice itself advises.
+    const existingDraftNotice = dialog.getByText("A draft for this timepoint already exists");
+    await expect
+      .poll(async () => (await dialog.isHidden()) || (await existingDraftNotice.isVisible()), {
+        timeout: 15_000,
+      })
+      .toBe(true);
+    if (await existingDraftNotice.isVisible()) {
+      await dialog.getByRole("button", { name: "Close" }).click();
+    }
     await expect(dialog).toBeHidden({ timeout: 15_000 });
     // A Draft Admission row exists — not "one more row than before": a draft left by an earlier run is
     // reused by the server rather than duplicated, so a row COUNT stops growing on a re-run.
@@ -202,10 +215,11 @@ test.describe("HOPE", () => {
     const reassessment = sfv.getByRole("group", { name: /J2053[A-H]/ });
     await expect(reassessment).toHaveCount(8);
     for (let i = 0; i < 8; i += 1) {
-      // Pain eased to mild at the follow-up; nothing else present.
+      // Pain eased to slight at the follow-up; nothing else present. The J2053 scale is Not at all /
+      // Slight / Moderate / Severe / Not applicable (the patient is not experiencing the symptom).
       await reassessment
         .nth(i)
-        .getByRole("radio", { name: i === 0 ? "Mild" : "None", exact: true })
+        .getByRole("radio", i === 0 ? { name: "Slight", exact: true } : { name: /^Not applicable/ })
         .check();
     }
     // Completing the SFV records a signed record, so the signer attests first.

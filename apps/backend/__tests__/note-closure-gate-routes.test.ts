@@ -437,6 +437,13 @@ const DENIED_CHART_GETS = [
 /** Family routes a blocked clinician does NOT get: voiding a note, the closure policy, the visit-note draft switch (ADR-0114), authoring (not acting on) standing orders and triage protocols, safety administration. */
 const DENIED_FAMILY_ROUTES = [
   "DELETE /api/v1/safety/supervisor-subscriptions/:subscriptionId",
+  // M24 in-home respite evidence: record and correct billing evidence from an encounter that is ALREADY signed, so neither POST is a way to
+  // finish an open note; classified like `visit-modality` below (an after-the-fact edit of a signed note waits for the note). Denied is also
+  // what the gate already answers for all three (it refuses any pair not on the allowlist), so this records the status quo.
+  // OPEN OWNER DECISION: the GET is not like the POSTs. The signed-note screen's evidence panel calls it on mount, and that screen is an
+  // allowed one, so a blocked clinician opening a signed note sees "could not be loaded"; every other `GET /encounters/:encounterId/*`
+  // read is allowlisted. Allowing it widens the closure gate: the allowlist, EXPECTED_ALLOWLIST here and the CW-AC-47 register row.
+  "GET /api/v1/encounters/:encounterId/in-home-respite",
   "GET /api/v1/encounters/closure-policy",
   "GET /api/v1/encounters/draft-policy",
   "GET /api/v1/safety/admin/terminus-readiness",
@@ -451,6 +458,8 @@ const DENIED_FAMILY_ROUTES = [
   // SIA's confirm-after-the-fact route for a row signed before delivery capture: not a way to finish an open note (signing carries the
   // modality in its own body), so it waits for the note like every other chart edit.
   "POST /api/v1/encounters/:encounterId/visit-modality",
+  "POST /api/v1/encounters/:encounterId/in-home-respite",
+  "POST /api/v1/encounters/:encounterId/in-home-respite/corrections",
   "POST /api/v1/encounters/:encounterId/void",
   "POST /api/v1/safety/high-risk-areas",
   "POST /api/v1/safety/supervisor-subscriptions",

@@ -278,6 +278,7 @@ describe("DirectMacTransport", () => {
       t.fetchClaimStatus(ctx, "1"),
       // even with a full inquiry: the MAC portal has no 276 channel and the repo has no 277 status parser
       t.fetchClaimStatus(ctx, "1", {
+        patientControlNumber: "1",
         billingProvider: { organizationName: "X", npi: "1234567893" },
         subscriber: { memberId: "m", firstName: "a", lastName: "b", dateOfBirth: "1950-01-01" },
         serviceFrom: "2026-01-01",

@@ -591,7 +591,13 @@ describe.skipIf(!DB_URL)(
          FROM addendum_cosignature_request WHERE encounter_id = $1`,
         [v.encounterId],
       );
-    const open = (org: OrgFixture, cipher: string) => CIPHERS.narrative.open(org.orgId, cipher);
+    const open = (
+      org: OrgFixture,
+      cipher: string,
+      column:
+        | "hearthnote_assembled_output.final_cipher"
+        | "hearthnote_signed_section.text_cipher" = "hearthnote_signed_section.text_cipher",
+    ) => CIPHERS.narrative.open(org.orgId, cipher, column);
     const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
     const textsOf = (v: Visit, sealed: readonly SealedRow[]) =>
       Promise.all(sealed.map((r) => open(v.org, r.text_cipher)));
@@ -601,7 +607,9 @@ describe.skipIf(!DB_URL)(
       expect(sealed.length).toBeGreaterThan(0);
       expect(sealed.map((r) => r.position)).toEqual(sealed.map((_, i) => i));
       const texts = await textsOf(v, sealed);
-      expect(texts.join("\n\n")).toBe(await open(v.org, await finalCipherOf(v)));
+      expect(texts.join("\n\n")).toBe(
+        await open(v.org, await finalCipherOf(v), "hearthnote_assembled_output.final_cipher"),
+      );
       for (const [i, row] of sealed.entries())
         expect(row.content_hash).toBe(sha256(texts[i] ?? ""));
       return texts;

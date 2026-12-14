@@ -53,6 +53,61 @@ export const RejectedCorrectionResponseSchema = Type.Object({
   replayed: Type.Boolean(),
 });
 
+export const CommercialClaimStatusParamsSchema = Type.Object(
+  { id: uuid() },
+  { additionalProperties: false },
+);
+export const CommercialClaimStatusRequestBodySchema = Type.Object(
+  { confirmation: Type.Literal("CHECK_PAYER_CLAIM_STATUS") },
+  { additionalProperties: false },
+);
+const CommercialClaimStatusReasonSchema = lit([
+  "claim_not_received",
+  "payer_not_accepted",
+  "clearinghouse_unbound",
+  "submission_route_changed",
+  "submission_source_unavailable",
+  "submission_account_changed",
+  "submission_mode_changed",
+  "status_unsupported",
+  "production_only",
+  "payer_context_unavailable",
+  "claim_information_incomplete",
+  "status_identity_mismatch",
+  "status_ambiguous",
+  "status_unrecognized",
+  "clearinghouse_unavailable",
+  "payer_enrollment_required",
+  "account_not_provisioned",
+  "credential_rejected",
+  "status_request_invalid",
+] as const);
+export const CommercialClaimStatusCapabilityResponseSchema = Type.Object({
+  claimId: uuid(),
+  available: Type.Boolean(),
+  reasonCode: Type.Union([CommercialClaimStatusReasonSchema, Type.Null()]),
+  message: Type.String(),
+  clearinghouseKey: nullableString(),
+  payerId: nullableString(),
+  submissionId: nullableString(),
+});
+export const CommercialClaimStatusResponseSchema = Type.Object({
+  claimId: uuid(),
+  available: Type.Boolean(),
+  reasonCode: Type.Union([CommercialClaimStatusReasonSchema, Type.Null()]),
+  message: Type.String(),
+  clearinghouseKey: nullableString(),
+  payerId: nullableString(),
+  submissionId: nullableString(),
+  requestedAt: Type.String({ format: "date-time" }),
+  result: lit(["matched", "no_match", "unavailable", "unsupported"] as const),
+  state: Type.Union([Type.String(), Type.Null()]),
+  categoryCode: nullableString(),
+  statusCode: nullableString(),
+  payerClaimNumber: nullableString(),
+  transactionControlNumber: nullableString(),
+});
+
 export const OverrideBodySchema = Type.Object(
   { reason: Type.String({ minLength: COMMERCIAL_OVERRIDE_REASON_MIN_LENGTH, maxLength: 2000 }) },
   { additionalProperties: false },
@@ -223,7 +278,9 @@ export const CommercialClaimLineViewSchema = Type.Object({
   lineChargeCents: Type.Integer(),
 });
 
-const nullableString = () => Type.Union([Type.String(), Type.Null()]);
+function nullableString() {
+  return Type.Union([Type.String(), Type.Null()]);
+}
 
 export const CommercialClaimSummarySchema = Type.Object({
   id: Type.String(),
@@ -453,11 +510,28 @@ export const TimelineViewSchema = Type.Object({
 
 // -- Held-acknowledgment quarantine: operator routes (issue #820). Ids, reasons, control numbers and counts only. --
 export const AckQuarantineListQuerySchema = Type.Object(
-  { providerEntityId: uuid() },
+  {
+    providerEntityId: Type.Optional(uuid()),
+    includeResolved: Type.Optional(Type.Boolean()),
+  },
   { additionalProperties: false },
 );
-export const AckQuarantineScopeBodySchema = Type.Object(
-  { providerEntityId: uuid() },
+export const AckQuarantineReplayBodySchema = Type.Object(
+  {
+    providerEntityId: uuid(),
+    confirmation: Type.Literal("REPLAY_HELD_ACKNOWLEDGMENTS"),
+  },
+  { additionalProperties: false },
+);
+export const AckQuarantineResolveBodySchema = Type.Object(
+  {
+    providerEntityId: uuid(),
+    reasonCode: Type.Union([
+      Type.Literal("malformed_event_reviewed"),
+      Type.Literal("reconciled_outside_chartwarden"),
+    ]),
+    confirmation: Type.Literal("RESOLVE_HELD_ACKNOWLEDGMENT"),
+  },
   { additionalProperties: false },
 );
 export const AckQuarantineResolveParamsSchema = Type.Object(
@@ -465,7 +539,10 @@ export const AckQuarantineResolveParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 export const AckQuarantineAbandonForeignBodySchema = Type.Object(
-  {},
+  {
+    reasonCode: Type.Literal("foreign_stream_not_current_binding"),
+    confirmation: Type.Literal("ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS"),
+  },
   { additionalProperties: false },
 );
 
@@ -473,6 +550,7 @@ export const AckQuarantineListResponseSchema = Type.Object({
   items: Type.Array(
     Type.Object({
       id: Type.String(),
+      providerEntityId: uuid(),
       /** malformed | scope_mismatch | vendor_mismatch | no_receipt */
       reason: Type.String(),
       controlNumber: Type.Union([Type.String(), Type.Null()]),
@@ -480,6 +558,8 @@ export const AckQuarantineListResponseSchema = Type.Object({
       /** False for a malformed row and a pre-1279 mismatch row: nothing can be replayed. */
       hasEvent: Type.Boolean(),
       createdAt: Type.String(),
+      resolvedAt: nullableString(),
+      resolution: nullableString(),
     }),
   ),
 });

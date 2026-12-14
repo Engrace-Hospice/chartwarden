@@ -245,7 +245,7 @@ async function openFingerprints(
   try {
     const secret = await cipher.decrypt(
       row.organizationId,
-      { vendor: row.vendor, mode: row.mode as TenantClearinghouseMode },
+      { vendor: row.vendor, mode: row.mode as TenantClearinghouseMode, rowId: row.id },
       row.secretCipher,
     );
     return cipher.fingerprints(row.vendor, secret);

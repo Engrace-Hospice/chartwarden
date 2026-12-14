@@ -54,6 +54,27 @@ export const CHANGE_MANAGEMENT_CODEOWNED = [
   "/package.json",
   // gitleaks reads it from the scanned tree: a PR that adds one silences its own finding.
   "/.gitleaksignore",
+  // What gets installed, built and run by the gates and the images: the lockfile and the patches applied to
+  // installed packages, every workspace manifest and tsconfig (Bun applies a tsconfig to a script's own imports),
+  // the images' Dockerfiles and the services and clamav they build, the boundary rules, the gate scripts, and
+  // the agent-tool directories whose contents run inside a session.
+  "/bun.lock",
+  "/patches/",
+  "/Dockerfile*",
+  "/services/",
+  "/architecture/",
+  "**/package.json",
+  "**/tsconfig*.json",
+  "/scripts/check-*.ts",
+  "/deploy/clamav/",
+  "/.archon/",
+  "/.codeden/",
+  // What Bun loads into a script's environment before it runs (the checked-in example is not among them).
+  "/.env",
+  "/.env.local",
+  "/.env.development",
+  "/.env.production",
+  "/.env.test",
 ] as const;
 
 type Json = Record<string, unknown>;

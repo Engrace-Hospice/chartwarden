@@ -350,7 +350,7 @@ describe.skipIf(!DB_URL)("M34 platform onboarding data, LIVE Postgres on the rea
             publish: (tx, e) =>
               publisher.publish(tx as never, { ...e, callerModule: "m24" } as never),
           },
-          buildCredentialCipherPort(Buffer.alloc(32, 5)),
+          buildCredentialCipherPort({ kek: Buffer.alloc(32, 5), scheme: "legacy" }),
         ),
         readService: buildDrizzleM24ReadService(tenantPool.db),
       }),

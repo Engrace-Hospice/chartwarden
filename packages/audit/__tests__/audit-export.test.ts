@@ -78,3 +78,56 @@ describe("renderAuditExport — watermark + format", () => {
     expect(lines).toEqual([`# ${WATERMARK}`, expect.stringContaining("id,createdAt")]);
   });
 });
+
+describe("renderAuditExport — never surfaces before/after images or context", () => {
+  // An image with credential-named columns, passed in unredacted on purpose: the export projects metadata columns only, so
+  // no image or context value reaches the artifact.
+  const credentialRecord = record({
+    eventType: "session.update",
+    resourceKind: "session",
+    before: { token: "synthetic-session-token-canary", password_hash: "synthetic-hash-canary" },
+    after: { token: "synthetic-session-token-canary", secret_encrypted: "synthetic-secret-canary" },
+    context: { token_hash: "synthetic-link-hash-canary" },
+  });
+  const METADATA_COLUMNS = [
+    "id",
+    "createdAt",
+    "actorUserId",
+    "actorRole",
+    "actorKind",
+    "eventType",
+    "resourceKind",
+    "resourceId",
+    "outcome",
+    "severity",
+    "retentionClass",
+    "legalHold",
+  ];
+
+  it.each(["csv", "ndjson", "pdf"] as const)("%s: carries no image or context value", (format) => {
+    const artifact = renderAuditExport({
+      format,
+      watermark: WATERMARK,
+      records: [credentialRecord],
+    });
+    expect(artifact.body).not.toContain("canary");
+    expect(artifact.body).not.toMatch(/"?(before|after|context)"?\s*[:,]/);
+  });
+
+  it("projects exactly the metadata columns, in CSV and NDJSON", () => {
+    const csv = renderAuditExport({
+      format: "csv",
+      watermark: WATERMARK,
+      records: [credentialRecord],
+    });
+    expect(csv.body.split("\n")[1]).toBe(METADATA_COLUMNS.join(","));
+
+    const ndjson = renderAuditExport({
+      format: "ndjson",
+      watermark: WATERMARK,
+      records: [credentialRecord],
+    });
+    const row = JSON.parse(ndjson.body.trimEnd().split("\n")[1] as string) as Record<string, string>;
+    expect(Object.keys(row)).toEqual(METADATA_COLUMNS);
+  });
+});

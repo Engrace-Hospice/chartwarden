@@ -83,6 +83,15 @@ function seededResourceWebScreens(): RegisteredScreen[] {
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/**
+ * Screens that open on one of their own sub-screens by design. The onboarding wizard's "Resume"
+ * (34-saas/wizard/wizard-screen.tsx) replaces `/admin/onboarding` with its first unsettled step, so the
+ * walk reaches `/admin/onboarding/<step>`; the landing screen is still axe-scanned.
+ */
+const RESUMING_SCREENS: Readonly<Record<string, RegExp>> = {
+  "/admin/onboarding": /^\/admin\/onboarding\/[^/]+$/,
+};
+
 /** Visits each screen at `resolvePath(screen)`, axe-scans it, and returns one string per issue. */
 async function walk(
   page: Page,
@@ -96,7 +105,7 @@ async function walk(
       await page.goto(path, { waitUntil: "domcontentloaded" });
       // Capped: pages that poll never go idle, and the default 30s wait per such screen blew the walk's budget.
       await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => {});
-      await expectRouteReached(page, path);
+      await expectRouteReached(page, path, { redirectsTo: RESUMING_SCREENS[path] });
     } catch (err) {
       failures.push(`${screen.id} (${path}): navigation failed — ${String(err)}`);
       continue;

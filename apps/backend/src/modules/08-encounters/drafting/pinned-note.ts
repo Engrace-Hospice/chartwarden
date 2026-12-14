@@ -11,6 +11,7 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { joinBlocks } from "@chartwarden/hearthnote";
 import { and, asc, desc, eq } from "drizzle-orm";
+import type { HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import { EncounterStateError } from "../lifecycle/errors";
 import { guarded } from "./unavailable";
 
@@ -41,8 +42,8 @@ export interface PinnedNote {
 }
 
 export interface PinnedNoteReaders {
-  /** Opens one narrative envelope under the tenant key. */
-  readonly open: (cipher: string) => Promise<string>;
+  /** Opens one narrative envelope under the tenant key, for the column it was read from (the ring format labels each column). */
+  readonly open: (cipher: string, column: HearthnoteNarrativeColumn) => Promise<string>;
   /** Whether this reader may read the patient's Part 2 content. A document consumer answers `false`: documents are broadly readable. */
   readonly entitled: () => Promise<boolean>;
 }
@@ -91,14 +92,19 @@ export async function viewPinnedNote(
 ): Promise<PinnedNote> {
   const hasPart2 = note.part2Derived || note.sections.some((s) => s.part2Derived);
   if (!hasPart2 || (await mayReadPart2(readers.entitled))) {
-    return { text: await readers.open(note.finalCipher), withheld: false };
+    return {
+      text: await readers.open(note.finalCipher, "hearthnote_assembled_output.final_cipher"),
+      withheld: false,
+    };
   }
   if (note.sections.length === 0) return { text: PART2_WITHHELD_MARKER, withheld: true };
   const blocks: { sectionId: string; text: string }[] = [];
   for (const section of note.sections) {
     blocks.push({
       sectionId: section.sectionId,
-      text: section.part2Derived ? PART2_WITHHELD_MARKER : await readers.open(section.textCipher),
+      text: section.part2Derived
+        ? PART2_WITHHELD_MARKER
+        : await readers.open(section.textCipher, "hearthnote_signed_section.text_cipher"),
     });
   }
   return { text: joinBlocks(blocks), withheld: true };

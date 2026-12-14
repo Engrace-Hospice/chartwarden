@@ -504,11 +504,9 @@ export * from "./templates";
 // M36 WP 4.1 urgent clinical message - pure write rules
 export * from "./urgent/urgent-rules";
 export type { PostmarkVerifyRequest, TwilioVerifyRequest } from "./webhooks";
-// ── M36-T08 webhook security (§4.9 / SD-056 / INT-016) — replay window + signature verifiers ──
+// ── M36-T08 webhook security (§4.9 / SD-056 / INT-016) — signature / sender verifiers ──
 export {
-  REPLAY_WINDOW_SECONDS,
   WebhookError,
-  assertReplayWindow,
   computeTwilioSignature,
   verifyPostmarkWebhook,
   verifyTwilioSignature,

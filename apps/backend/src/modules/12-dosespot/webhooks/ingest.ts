@@ -99,7 +99,9 @@ export async function ingestDoseSpotWebhook(
   }
 
   const correlationId = randomUUID();
-  const encrypted = await deps.cipher.encrypt(organizationId, req.rawBody);
+  // The receipt's id is generated here, before sealing, so the stored body can be bound to the row it is inserted as.
+  const receiptId = randomUUID();
+  const encrypted = await deps.cipher.encrypt(organizationId, receiptId, req.rawBody);
 
   const result = await withOrgContext(
     deps.db,
@@ -109,6 +111,7 @@ export async function ingestDoseSpotWebhook(
       const [receipt] = await tx
         .insert(EVT)
         .values({
+          id: receiptId,
           organizationId,
           dosespotEventId: envelope.dosespot_event_id,
           eventType: envelope.event_type,

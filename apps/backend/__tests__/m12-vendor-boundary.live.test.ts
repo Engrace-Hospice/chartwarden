@@ -27,6 +27,7 @@ import {
   NotEnabledError,
   createUnboundDoseSpotClient,
 } from "@chartwarden/dosespot";
+import { SealOpenError } from "@chartwarden/shared";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import Fastify from "fastify";
@@ -613,13 +614,16 @@ describe.skipIf(!DB_URL)(
       const sender = new FakeDoseSpotWebhookSender(SECRET_A);
       const senderB = new FakeDoseSpotWebhookSender(SECRET_B);
 
-      async function makeApp(secrets: ReturnType<typeof createEnvWebhookSecretResolver>) {
+      async function makeApp(
+        secrets: ReturnType<typeof createEnvWebhookSecretResolver>,
+        bodyCipher: ReturnType<typeof createWebhookBodyCipher> = cipher,
+      ) {
         const app = Fastify();
         registerDoseSpotWebhookRoute(app, {
           db: handle.db,
           outbox,
           secrets,
-          cipher,
+          cipher: bodyCipher,
           log: () => undefined,
         });
         await app.ready();
@@ -708,9 +712,10 @@ describe.skipIf(!DB_URL)(
         expect(receipt.processing_outcome).toBe("dispense_recorded");
         expect(receipt.body_digest).toBe(createHash("sha256").update(d.rawBody).digest("hex"));
         expect(receipt.raw_body_cipher).not.toContain(rx); // at rest: DEK envelope, never plaintext
-        expect(await cipher.decrypt(ORG_A, receipt.raw_body_cipher, receipt.raw_body_dek)).toBe(
-          d.rawBody,
-        );
+        expect(receipt.raw_body_cipher).toMatch(/^v1\./); // the default scheme is the legacy format
+        expect(
+          await cipher.decrypt(ORG_A, receipt.id, receipt.raw_body_cipher, receipt.raw_body_dek),
+        ).toBe(d.rawBody);
 
         const disp = (
           await q("SELECT * FROM medication_order_dispense WHERE dosespot_event_id=$1", [evId])
@@ -735,6 +740,56 @@ describe.skipIf(!DB_URL)(
           fillNumber: 2,
         });
         await app.close();
+      });
+
+      it("DOSESPOT_WEBHOOK_SEAL_SCHEME=bound: the receipt is stored as v2 under its own row id, a v1 row still opens, and a body copied to another row or tenant does not", async () => {
+        const bound = createWebhookBodyCipher(keys, { scheme: "bound" });
+        const post = async (app: Awaited<ReturnType<typeof makeApp>>, evId: string) => {
+          const d = sender.delivery(
+            body(ORG_A, evId, { dosespot_prescription_id: `rx-${randomUUID()}`, status: "Sent" }),
+          );
+          const res = await app.inject({
+            method: "POST",
+            url: "/webhooks/dosespot",
+            payload: d.rawBody,
+            headers: d.headers,
+          });
+          expect(res.statusCode).toBe(200);
+          const [row] = await q("SELECT * FROM dosespot_webhook_event WHERE dosespot_event_id=$1", [
+            evId,
+          ]);
+          return { rawBody: d.rawBody, row };
+        };
+        const boundApp = await makeApp(configured(), bound);
+        const legacyApp = await makeApp(configured(), cipher);
+
+        const fresh = await post(boundApp, `ev-${randomUUID()}`);
+        const old = await post(legacyApp, `ev-${randomUUID()}`);
+
+        expect(fresh.row.raw_body_cipher).toMatch(/^v2\./);
+        expect(old.row.raw_body_cipher).toMatch(/^v1\./);
+        expect(fresh.row.raw_body_cipher).not.toContain("rx-");
+        // the bound body opens under its own row, through the same reader that opens the old row
+        expect(
+          await bound.decrypt(
+            ORG_A,
+            fresh.row.id,
+            fresh.row.raw_body_cipher,
+            fresh.row.raw_body_dek,
+          ),
+        ).toBe(fresh.rawBody);
+        expect(
+          await bound.decrypt(ORG_A, old.row.id, old.row.raw_body_cipher, old.row.raw_body_dek),
+        ).toBe(old.rawBody);
+        // the same stored value presented as another row's, or another tenant's, is refused with the one error
+        await expect(
+          bound.decrypt(ORG_A, old.row.id, fresh.row.raw_body_cipher, fresh.row.raw_body_dek),
+        ).rejects.toBeInstanceOf(SealOpenError);
+        await expect(
+          bound.decrypt(ORG_B, fresh.row.id, fresh.row.raw_body_cipher, fresh.row.raw_body_dek),
+        ).rejects.toBeInstanceOf(SealOpenError);
+        await boundApp.close();
+        await legacyApp.close();
       });
 
       it("REDELIVERY: the same vendor event id (even freshly signed) is a 200 no-op — no second receipt, dispense, or event", async () => {

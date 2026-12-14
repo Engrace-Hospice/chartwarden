@@ -793,8 +793,8 @@ MeasureReport), M33, M34.
 - Owns the platform's transactional email transport (password reset/magic-link delivery for
   auth).
 - Inbound vendor webhooks (Twilio SMS/voice status, Postmark events) are the only
-  unauthenticated-by-session M36 routes, protected by a two-layer defense (replay window + HMAC/
-  IP-allowlist + bearer token).
+  unauthenticated-by-session M36 routes, protected by verification of signed or secret values only (Twilio HMAC; Postmark
+  IP-allowlist + bearer token); replay safety is the forward-only delivery reconcile.
 
 ### M38 — Terminology
 

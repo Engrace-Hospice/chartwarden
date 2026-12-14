@@ -488,7 +488,11 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: DocumentRoute
   // 7 — list documents (static path before the :id routes; filtered + cursor-paginated).
   app.get(
     "/api/v1/documents",
-    { preHandler: [READ], config: { auditRead: { resourceKind: "document", list: true } } },
+    {
+      preHandler: [READ],
+      // A tag value is free text typed by staff: the row shows that it was used, never what it was.
+      config: { auditRead: { resourceKind: "document", list: true, filterOmit: ["tagValue"] } },
+    },
     async (request) => {
       const { organizationId, actor, roles } = actorOf(request);
       const q = parse(DocumentListQuerySchema, request.query);

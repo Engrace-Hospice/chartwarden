@@ -50,7 +50,7 @@ function constantTimeEquals(a: string, b: string): boolean {
 /**
  * Verify a Twilio webhook signature (§4.9.2). Recomputes the HMAC and compares it (constant-time)
  * against `X-Twilio-Signature`; throws `WebhookError(401, 'INVALID_SIGNATURE')` on any mismatch
- * (including a missing header). Call AFTER {@link assertReplayWindow}.
+ * (including a missing header). Replay safety is the forward-only delivery reconcile, not a time window.
  */
 export function verifyTwilioSignature(req: TwilioVerifyRequest): void {
   const provided = req.headers["x-twilio-signature"] ?? "";

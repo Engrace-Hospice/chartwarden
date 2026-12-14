@@ -53,8 +53,16 @@ import type { OregonGatewayPort, TradingPartnerCredentials } from "@chartwarden/
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
-import { type CredentialCipherPort, isUsableCipher } from "../credential-crypto";
+import type { CredentialCipherPort } from "../credential-cipher";
+import { isUsableCipher } from "../credential-crypto";
+import { CredentialKeyUnavailableError, CredentialUnreadableError } from "../credential-ring-seal";
 import { M24_CRON_QUEUES, M24_JOB_SCHEDULES, M24_QUEUE_PARAMS } from "./queues";
+
+function isCredentialOpenFailure(error: unknown): boolean {
+  return (
+    error instanceof CredentialKeyUnavailableError || error instanceof CredentialUnreadableError
+  );
+}
 
 const M24_STATE_CHANNEL_SYSTEM_USER_ID = "";
 
@@ -159,13 +167,20 @@ export function buildDrizzleStateChannelCredentialResolver(
         mcoId: row.mcoId,
         tradingPartnerId: row.tradingPartnerId,
         clientId: row.clientId,
+        // Read-only on purpose: the cron probes with a plaintext and does not also re-seal (the credential write does).
         clientSecret: isUsableCipher(row.clientSecretCipher)
-          ? cipher.open(organizationId, row.clientSecretCipher as string)
+          ? await cipher.open(
+              { organizationId, rowId: row.id, column: "client_secret_cipher" },
+              row.clientSecretCipher as string,
+            )
           : null,
         sftpHost: row.sftpHost,
         sftpUser: row.sftpUser,
         sftpKey: isUsableCipher(row.sftpKeyCipher)
-          ? cipher.open(organizationId, row.sftpKeyCipher as string)
+          ? await cipher.open(
+              { organizationId, rowId: row.id, column: "sftp_key_cipher" },
+              row.sftpKeyCipher as string,
+            )
           : null,
         portalUrl: row.portalUrl,
         additionalConfig: null,
@@ -262,7 +277,8 @@ export interface StateChannelHealthWorkerDeps {
  * "M1 system_status") M1's platform status-page consumer binds to.
  *
  * Reads the credential list + resolves/decrypts credentials under `withOrgContext`, ON the tx the callback
- * hands back (a DB read + local decrypt, no network I/O); the actual HTTP probe runs OUTSIDE any
+ * hands back (a DB read + local decrypt, no probe I/O; a value on the tenant key ring also does a platform-pool read and a KEK unwrap
+ * per cell, and one that cannot be opened is skipped and logged, not allowed to stop the tick); the actual HTTP probe runs OUTSIDE any
  * transaction (never hold a tx open across an external call); the outbox publish on a transition opens its
  * own short `withOrgContext` write.
  */
@@ -287,12 +303,31 @@ export async function runStateChannelHealth(
       async (tx) => {
         const out: TradingPartnerCredentials[] = [];
         for (const { providerEntityId, serviceState } of peStates) {
-          const credentials = await deps.credentials.resolve(tx, {
-            organizationId,
-            providerEntityId,
-            serviceState,
-          });
-          if (credentials) out.push(credentials);
+          try {
+            const credentials = await deps.credentials.resolve(tx, {
+              organizationId,
+              providerEntityId,
+              serviceState,
+            });
+            if (credentials) out.push(credentials);
+          } catch (error) {
+            if (!isCredentialOpenFailure(error)) throw error;
+            // One credential this process cannot open (a DEK version the ring no longer holds, a value moved to another row, a
+            // key ring that is down) must not stop the tick for every tenant after this one. It is skipped and named: ids and
+            // the failure class only, never a value.
+            console.warn(
+              JSON.stringify({
+                m24StateChannelCredentialSkipped: {
+                  organizationId,
+                  serviceState,
+                  reason:
+                    error instanceof CredentialKeyUnavailableError
+                      ? "key_unavailable"
+                      : "unreadable",
+                },
+              }),
+            );
+          }
         }
         return out;
       },

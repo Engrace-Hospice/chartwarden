@@ -44,6 +44,24 @@ no plaintext-named columns are introduced and the migration keeps M1's `*_encryp
 The `version` byte + a small key registry (id → key) lets a future rotation decrypt old values with the
 old key and re-encrypt on next write. Out of scope for the first implementation; the format reserves for it.
 
+**Amendment 2026-12-10 — §3 is implemented.** The key is now an active key plus a retired list, each with an id
+(`TWO_FACTOR_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY_RETIRED`; the bare key every host runs keeps working, with the id
+`legacy`). A new value is sealed with the shared primitive of ADR-0117 under a per-field key (HKDF-SHA256 from the key), bound
+to the user, the field and the key id, and stored as `<keyId>:<base64 envelope>`. The id sits outside the envelope, not tried
+by decryption: an operator can count rows per key without decrypting, a missing key is refused by name, and a ring value is
+opened under the one key it names, so the primitive's non-committing property (which matters when several keys are tried) is not
+exercised for it. The §2 format is still read (under the active key, then each retired key, all of them operator-held), and
+`TWO_FACTOR_SEAL_SCHEME` (`legacy`, the default, or `ring`) chooses what new writes use, so a release that reads both formats
+ships before any value is written in the new one. With `ring`, a value is re-sealed on its next successful verification
+(compare-and-set, best effort, never failing the sign-in). The seal module is unchanged. Operations: OPS_RUNBOOK §8.3.3.
+
+Scope of this amendment: (1) the user/field/key context applies to ring values; a legacy or plain value gets one when its row
+is re-sealed, and a user who never verifies again is not re-sealed. (2) The envelope carries no row version, so a restored
+backup brings back the rows it held. (3) A re-seal re-encrypts the same seed and codes under a new key, and the inner Better
+Auth envelope under `BETTER_AUTH_SECRET` is unchanged: when a key is replaced for cause, rotation is paired with forced
+re-enrolment and the old key leaves the retired list at once. A strict ring-only read mode, for use once the
+runbook's count shows no legacy row, is a follow-up, not part of this amendment.
+
 ### 4. Verification — the live-PG lane (load-bearing)
 Extend the `auth-live` CI job (real Postgres): enroll TOTP, then **assert `two_factor.secret_encrypted`
 is ciphertext** (≠ the plaintext TOTP secret, and decryptable), and a **TOTP challenge verifies** end to

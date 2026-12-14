@@ -11,6 +11,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { type PlatformBypassAuditor, withPlatformContext } from "@chartwarden/tenancy";
 import { eq, sql } from "drizzle-orm";
 import type { LegacyBodyCounts } from "./jobs/body-backfill";
+import { bodySealSchemeFromEnv } from "./messaging-write-core";
 
 /** The audited platform-context job id the boot count runs under (registered at the composition root). */
 export const M36_BODY_LEGACY_COUNT_JOB_ID = "m36.body_legacy_count";
@@ -150,11 +151,7 @@ export async function runLegacyBodyBootCheck(deps: {
  * operator precondition (runbook stage 2); a tenant without one fails its sends with BodyKeyUnavailableError.
  */
 export function assertM36BodyBootEnv(env: NodeJS.ProcessEnv = process.env): "legacy" | "ring" {
-  const raw = env.M36_BODY_SEAL_SCHEME?.trim().toLowerCase();
-  if (!raw || raw === "legacy") return "legacy";
-  if (raw !== "ring") {
-    throw new Error(`M36_BODY_SEAL_SCHEME must be 'legacy' or 'ring' (got '${raw}')`);
-  }
+  if (bodySealSchemeFromEnv(env) === "legacy") return "legacy";
   for (const key of ["M34_TENANT_KEK", "DATABASE_PLATFORM_URL"]) {
     if (!env[key]?.trim()) {
       throw new Error(

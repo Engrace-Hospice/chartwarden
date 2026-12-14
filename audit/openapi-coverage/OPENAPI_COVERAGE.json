@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2169,
-    "enriched": 2169,
+    "routes": 2171,
+    "enriched": 2171,
     "deficit": 0,
-    "mutating": 1244,
+    "mutating": 1245,
     "mutatingNoBody": 1,
-    "gets": 871,
+    "gets": 872,
     "getsNoResponse": 10
   },
   "modules": [
@@ -401,12 +401,12 @@
     },
     {
       "module": "41-billing-commercial",
-      "routes": 31,
-      "enriched": 31,
+      "routes": 33,
+      "enriched": 33,
       "deficit": 0,
-      "mutating": 18,
+      "mutating": 19,
       "mutatingNoBody": 0,
-      "gets": 13,
+      "gets": 14,
       "getsNoResponse": 0
     },
     {

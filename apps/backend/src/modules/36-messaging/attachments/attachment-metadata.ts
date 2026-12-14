@@ -1,8 +1,11 @@
 // M36 WP 5.3 server guard: does an image upload still carry embedded metadata (EXIF/GPS, XMP, IPTC, comments, text chunks)?
 //
-// The CLIENT strips metadata before upload (decision D3). The server cannot rewrite the object (its checksum is bound at
-// authorize, the storage port has no write, the bucket is versioned), so it fails closed instead: the scan pipeline
-// quarantines any image that still carries any, or that this parser cannot fully account for.
+// Policy (owner decision of 2026-12-13): location and descriptive metadata is STRIPPED ON THE SERVER, not quarantined, and
+// only an image this parser cannot account for (`unparseable`) is quarantined. The `metadata` verdict below is
+// informational: it no longer blocks delivery. The strip itself is `@chartwarden/shared/image-metadata`; it is wired
+// into the M22 server upload and the portal staging upload today. M36 attachments are direct client PUTs to the object
+// store (checksum bound at authorize, no storage write port), so server-side stripping of them follows in a later
+// change. Until then the web client strips JPEG and PNG only (decision D3), so a TIFF attachment and a direct API upload are NOT stripped.
 //
 // Design:
 //  - SNIFF, never trust the declared mime: the format is decided from the magic bytes (a JPEG labelled image/png is

@@ -5,20 +5,17 @@ import { createHash } from "node:crypto";
  * NOT for production.
  *
  * M15 scope note: only the `volunteer_plan` path is exercised here, and even that needed a small
- * DB-direct seed. ALL FOUR plan kinds (`aide_poc`/`msw_plan`/`spiritual_plan`/`volunteer_plan`) are
- * supposed to auto-bootstrap in `draft` when M6 fires `admission.activated` — confirmed this never
- * happens (checked live: `SELECT count(*) FROM discipline_care_plan` is 0 even for Whitfield's
- * genuinely-activated admission), the same unwired-dispatcher gap `seed-scenario-admission-
- * outcomes.ts` documents for `patient.status`. `volunteer_plan` was assumed to be a lazy-create
- * exception (a prior research pass claimed `POST .../volunteer-assignments` creates the plan on
- * first use) — reading the actual DB-backed service disproved that: `createVolunteerAssignment`
- * calls `planOr404(tx, planId)` first and 404s if no plan exists, same as every other kind. So this
- * DB-seeds one `draft` `volunteer_plan` row (see `seedDraftVolunteerPlan` below, same documented
- * workaround pattern as M14's meeting seed), then drives the compliance gates + assignment through
- * the real API from there. The other three kinds are left unseeded — out of scope for this pass.
+ * DB-direct seed. The three CoP plan kinds (`aide_poc`/`msw_plan`/`spiritual_plan`) are created in
+ * `draft` by M15's `m6.admission.activated` consumer when an admission is activated (an earlier seed
+ * step; the outbox relay delivers it asynchronously), so this script neither creates nor wipes them.
+ * `volunteer_plan` is not bootstrapped (lazy by design, §1.1 D10), and `POST .../volunteer-assignments`
+ * does not create it either: `createVolunteerAssignment` calls `planOr404(tx, planId)` first and 404s
+ * if no plan exists. So this DB-seeds one `draft` `volunteer_plan` row (see `seedDraftVolunteerPlan`
+ * below, same documented workaround pattern as M14's meeting seed), then drives the compliance gates +
+ * assignment through the real API from there.
  *
- * Idempotent: wipes prior field-ops rows for Whitfield (+ the org-wide on-call shift/triage-protocol
- * rows this script owns) before recreating.
+ * Idempotent: wipes prior field-ops rows for Whitfield (the volunteer plan only, never the consumer's
+ * plan stubs; + the org-wide on-call shift/triage-protocol rows this script owns) before recreating.
  * Prereqs: bun run db:seed:staff, db:seed:scenario-admissions, db:seed:org-structure.
  * Run:     bun run db:seed:scenario-field-ops
  */
@@ -47,12 +44,9 @@ async function membershipIdFor(email: string): Promise<string> {
 }
 
 /**
- * GENUINE GAP, confirmed by reading the code (not the earlier research pass's claim): `discipline_
- * care_plan` rows are supposed to auto-bootstrap in `draft` when M6 fires `admission.activated`
- * (same unwired-dispatcher class of gap as `patient.status`/`seed-scenario-admission-outcomes.ts`).
- * The prior assumption that `volunteer_plan` is the one exception, lazily created by
- * `POST .../volunteer-assignments`, does NOT hold — `write-service-drizzle.ts`'s
- * `createVolunteerAssignment` calls `planOr404(tx, planId)` first: the plan must already exist or
+ * `volunteer_plan` is lazy (§1.1 D10: not created on admission activation, unlike the aide/MSW/spiritual
+ * stubs), but no route creates it on first use either: `write-service-drizzle.ts`'s
+ * `createVolunteerAssignment` calls `planOr404(tx, planId)` first, so the plan must already exist or
  * the route 404s. So this seeds one `draft` `volunteer_plan` row directly, the same documented
  * DB-direct workaround `seed-scenario-orders-meds-idg.ts` uses for the M14 meeting-creation gap.
  */
@@ -148,7 +142,7 @@ async function waitForEvvRegistration(visitId: string): Promise<void> {
   const db = new Client({ connectionString: ADMIN_URL });
   await db.connect();
   try {
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    for (let attempt = 0; attempt < 240; attempt += 1) {
       const registration = await db.query<{ registered: boolean }>(
         "SELECT EXISTS (SELECT 1 FROM evv_visit_registration WHERE visit_id = $1) AS registered",
         [visitId],
@@ -159,7 +153,7 @@ async function waitForEvvRegistration(visitId: string): Promise<void> {
   } finally {
     await db.end();
   }
-  throw new Error(`M18 visit registration did not arrive for ${visitId} within 10 seconds`);
+  throw new Error(`M18 visit registration did not arrive for ${visitId} within 60 seconds`);
 }
 
 async function seedSyntheticAggregatorEvidence(input: {
@@ -240,9 +234,13 @@ async function wipePriorFieldOps(patientId: string, organizationId: string): Pro
   await db.connect();
   await db.query("SET session_replication_role = replica");
 
-  // M15 volunteer plan
+  // M15 volunteer plan — and ONLY that kind. The aide/MSW/spiritual stubs are not this script's: M15's
+  // `m6.admission.activated` consumer creates them when the admission is activated, an earlier seed step. The relay
+  // delivers that event on its own clock, so the consumer may already have run by this point, and a wipe of every
+  // kind would delete stubs nothing recreates (the Discipline plans screen then shows three "No plan is available"
+  // cards, which is what failed the CI E2E run). Where it has not run yet, it creates them after this point.
   const plans = await db.query<{ id: string }>(
-    "SELECT id FROM discipline_care_plan WHERE patient_id = $1",
+    "SELECT id FROM discipline_care_plan WHERE patient_id = $1 AND kind = 'volunteer_plan'",
     [patientId],
   );
   const planIds = plans.rows.map((r) => r.id);

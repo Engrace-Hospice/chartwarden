@@ -47,13 +47,7 @@ const STATUS_PILL: Record<Status, { label: string; tone: "warning" | "progress" 
 };
 
 const MAX_UPLOAD_BYTES = 52_428_800;
-const ALLOWED_MIME = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/heic",
-  "image/tiff",
-]);
+const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/tiff"]);
 const NOT_READY = "This document is not ready to sign yet. Your care team will let you know.";
 const NOT_ABLE = "You are not able to sign this document for this patient.";
 const TOTP = /^\d{6,8}$/;
@@ -263,7 +257,9 @@ function SignDialog({ requestId, onClose, onDone }: DialogProps): JSX.Element {
       !ALLOWED_MIME.has(selected.type)
     ) {
       setFile(null);
-      setMessage("Choose a PDF, JPEG, PNG, HEIC or TIFF file under 50 MB.");
+      setMessage(
+        "Choose a PDF, JPEG, PNG or TIFF file under 50 MB. HEIC photos are not accepted: share the photo as a JPEG.",
+      );
       return;
     }
     setFile(selected);
@@ -495,7 +491,7 @@ function SignDialog({ requestId, onClose, onDone }: DialogProps): JSX.Element {
               <input
                 id="signatures-copy-file"
                 type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,application/pdf,image/jpeg,image/png,image/heic,image/tiff"
+                accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,application/pdf,image/jpeg,image/png,image/tiff"
                 disabled={busy}
                 onChange={chooseFile}
               />
