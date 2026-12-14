@@ -572,6 +572,17 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; new message bodies, drafts, scheduled sends and poll labels in the 0x01 envelope under the key derived from
+    // MESSAGING_ENCRYPTION_KEY) or `ring` (the 0x02 key-ring envelope under the tenant's M34 DEK, which also needs M34_TENANT_KEK and DATABASE_PLATFORM_URL,
+    // checked at boot by assertM36BodyBootEnv). New writes only; reads open both.
+    key: "M36_BODY_SEAL_SCHEME",
+    when: (env) => Boolean(env.M36_BODY_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
     // TASK-008/SEC-001 — the §7.4 witness-attestation HMAC secret (M13 emar-route-service-db.ts). Raw
     // HMAC key material (not base64), so the length rule mirrors BETTER_AUTH_SECRET, not the base64 KEKs.
     key: "M13_WITNESS_SIGNING_KEY",
