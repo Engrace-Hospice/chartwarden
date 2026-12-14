@@ -171,6 +171,14 @@ the legacy rows stay as stored. This amendment adds a third kind of allowlisted 
    `scripts/check-cipher-primitive.ts` with the stale-entry check above, and moves a qualifying file into it once its writer uses the shared
    module. Any store whose move needs a migration (for example the EVV re-seal function) is decided in that change, not here.
 
+**Amendment 2026-12-14 (second) — the row-less ring variant, and the message-body envelope stays outside (decisions 2, 4 and 5).**
+A row-less ring variant of the ring value exists (`sealRowlessRingValue` and `openRowlessRingValue` in
+`packages/shared/src/crypto/ring-value-seal.ts`): a ring value bound to the organisation, the column, the purpose and the DEK version,
+not to a row, used where no row id exists at seal time. The owner decided on 2026-12-14 that the message-body key-ring envelope (`0x02`,
+`packages/messaging/src/crypto/body-crypto.ts`) stays outside the shared seal module permanently, which settles what item 3 of the
+amendment above left open, and that it is to be recorded as an allowlisted kind in the `arch:cipher-primitive` gate; the gate change is
+a later, separate code change, and this amendment changes no gate, list, setting or stored value.
+
 ## Out of scope
 
 - Re-encrypting data at rest for quantum reasons: it is AES-256-GCM already.
