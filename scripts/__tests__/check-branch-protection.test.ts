@@ -323,6 +323,10 @@ describe("pr-gate.yml", () => {
       .filter((l) => !/^\s*#/.test(l))
       .join("\n");
     expect(code).not.toMatch(/^\s*(?:- )?(?:if|needs):|continue-on-error:/m);
+    // It runs the PR's own scripts, so it keeps the workflow-level read-only token: no job-level `permissions:` to
+    // widen it and no reference to `secrets`.
+    expect(code).not.toMatch(/^\s*permissions:/m);
+    expect(code).not.toMatch(/\bsecrets\b/);
   });
 
   it("runs the lint job on a GitHub-hosted runner and the scan and compliance jobs on the self-hosted ci label", () => {

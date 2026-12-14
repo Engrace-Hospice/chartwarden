@@ -16,12 +16,14 @@ name: PR gate
 # that does not report on a docs-only PR blocks that PR. `pull_request`, never `pull_request_target`: the PR's own
 # code runs here with a read-only token and no secrets. A PR that edits THIS file runs its edited copy, so
 # CODEOWNERS owns `.github/workflows/`, `package.json` and every tsconfig, the scanner config and the gates, and the
-# ruleset requires code-owner review. The scan and compliance jobs run on the self-hosted runner, which is shared
-# with other CI jobs, so their checkout does not leave its token in `.git/config` for the PR's scripts
-# (persist-credentials: false); a separate ephemeral runner label for those is the owner's decision
-# (docs/runbooks/main-branch-protection.md). The lint job runs on a GitHub-hosted runner (`ubuntu-latest`) because it
-# installs packages and runs the PR's own scripts; that keeps it off the runner that deploys production and off the
-# deploy queue.
+# ruleset requires code-owner review. The scan and compliance jobs also run the PR's own scripts (the repo's
+# `scripts/*.ts` and the `package.json` script behind `arch:branch-protection`) on the self-hosted runner, which is
+# shared with other CI jobs; the config-off flags only stop a PR from changing Bun's config, they do not make that
+# code safe. Their checkout does not leave its token in `.git/config` (persist-credentials: false), and a separate
+# ephemeral runner label for them is the owner's decision (docs/runbooks/main-branch-protection.md). What sets the
+# lint job apart is that it installs third-party packages and runs the PR's bunfig.toml, Biome config and lint
+# script, so it runs on a GitHub-hosted runner (`ubuntu-latest`), off the runner that deploys production and off
+# the deploy queue.
 
 on:
   pull_request:
@@ -114,9 +116,9 @@ jobs:
   # other jobs: no `paths:`, no `if`, no `needs`, so a required check on it would always report. Plain `bun install`
   # and `bun run lint`, as in those jobs and without the config-off flags the scan jobs use: bunfig.toml selects the
   # hoisted linker the install depends on, and package.json trusts `@biomejs/biome`'s install script. GitHub-hosted
-  # runner, unlike the two jobs above: this one installs packages and runs the PR's own scripts, and that keeps it off
-  # the self-hosted runner that deploys production and off the deploy queue. It uses no secrets and no cache step
-  # (Actions minutes are metered).
+  # runner, unlike the two jobs above: they also run the PR's own scripts, but this one also installs third-party
+  # packages and runs the PR's bunfig.toml, Biome config and lint script, so it stays off the self-hosted runner that
+  # deploys production and off the deploy queue. It uses no secrets and no cache step.
   repo-wide-lint:
     name: Repo-wide lint
     runs-on: ubuntu-latest
