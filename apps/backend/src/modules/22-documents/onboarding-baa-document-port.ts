@@ -9,6 +9,7 @@
 // FAIL CLOSED like every M22 upload: no object store configured (`OBJECT_STORE_*` unset) answers a typed 503 and nothing is stored; with
 // production (or `DOCUMENT_UPLOAD_SCAN_REQUIRED=true` in acceptance) an unbound scanner does too.
 import { type DbClient, schema } from "@chartwarden/db";
+import { imageMetadataStripEnabled } from "@chartwarden/shared/image-metadata";
 import { ChartWardenError, type OrgId } from "@chartwarden/types";
 import { and, eq, ne } from "drizzle-orm";
 import {
@@ -142,6 +143,7 @@ export function buildEnvTenantBaaDocumentOnboardingPort(
       objects: objectStoreConfig ? createS3ObjectStore(objectStoreConfig) : null,
       scanner: documentContentScannerFromEnv(process.env),
       scanRequired: documentUploadScanRequired(process.env),
+      stripImageMetadata: imageMetadataStripEnabled(process.env),
     }),
   );
 }

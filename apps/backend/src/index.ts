@@ -62,6 +62,7 @@ import {
   setOutOfBandFallbackObserver,
   userRoom,
 } from "@chartwarden/messaging";
+import { imageMetadataStripEnabled } from "@chartwarden/shared/image-metadata";
 import {
   type PseudonymKeyProvider,
   createStripePaymentMethodVerifier,
@@ -9898,6 +9899,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               ...(portalOriginFor ? { baseUrlFor: portalOriginFor } : {}),
             }),
             uploadIntake: buildPortalUploadIntakePort(dbHandle.db, app.log),
+            // Staged caregiver images lose their GPS and descriptive metadata (IMAGE_METADATA_STRIP_ENABLED, on by default).
+            stripImageMetadata: imageMetadataStripEnabled(process.env),
             // GAP-158 - accepting an invitation issued for a roster caregiver claims that caregiver for the login.
             caregiverLink: { linkInTx: linkCaregiverToUserInTx },
             // GAP-159 - invited / activated / granted ride the issue + accept transactions.

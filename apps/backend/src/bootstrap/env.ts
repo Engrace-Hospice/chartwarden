@@ -951,6 +951,25 @@ function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
 }
 
 /**
+ * Image metadata stripping is ON unless `IMAGE_METADATA_STRIP_ENABLED` is exactly `false` (`imageMetadataStripEnabled` in
+ * `@chartwarden/shared/image-metadata`; this bootstrap file imports no package, so the literal is mirrored here and
+ * `env-validation.test.ts` pins them together). Production refuses the opt-out: it would store uploaded images with their GPS
+ * position and descriptive metadata, and there is no per-tenant reason that outweighs that.
+ */
+export const IMAGE_METADATA_STRIP_ENABLED_ENV = "IMAGE_METADATA_STRIP_ENABLED";
+
+function imageMetadataStripProblems(env: EnvLike): EnvProblem[] {
+  if (env[IMAGE_METADATA_STRIP_ENABLED_ENV] !== "false") return [];
+  return [
+    {
+      key: IMAGE_METADATA_STRIP_ENABLED_ENV,
+      problem:
+        "must not be 'false' in production: it would store uploaded images with their location data (GPS) and descriptive metadata; leave it unset or 'true'",
+    },
+  ];
+}
+
+/**
  * The in-memory binding assertion (in-memory-ledger.ts) enforces in production unless `CHARTWARDEN_INMEM_ASSERT=warn`. An
  * unrecognized value enforces at runtime, so a typo is refused here with a message instead of surfacing as a refusal to boot
  * later; `warn` without a written reason is refused because the boot audits the relaxation as
@@ -1069,6 +1088,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
     if (env[key]?.trim()) problems.push({ key, problem });
   }
   problems.push(...mfaRelaxationProblems(env));
+  problems.push(...imageMetadataStripProblems(env));
   problems.push(...inMemoryAssertProblems(env));
   problems.push(...rateLimitEnvProblems(env));
   for (const key of INTEGRATION_SWITCHES) {
