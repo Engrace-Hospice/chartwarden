@@ -87,9 +87,12 @@ export {
 } from "./inbound/hl7-oru-projection";
 // GAP-086 — the real MLLP listener process + inbound parse worker.
 export {
+  INBOUND_SEAL_SCHEME_ENV,
   type InboundCipher,
+  type InboundCipherOptions,
   type InboundTenantKeyProvider,
   createInboundCipher,
+  inboundSealSchemeFromEnv,
   isSealedEnvelope,
 } from "./inbound/inbound-crypto";
 export {
@@ -352,9 +355,12 @@ export {
 } from "./outbound/ack-correlation";
 // ── M29-T08: outbound ORM dispatch worker (F-175/#248) — the real IO shell over T06's pure cores ──────────
 export {
+  OUTBOUND_SEAL_SCHEME_ENV,
   type OutboundPayloadCipher,
+  type OutboundPayloadCipherOptions,
   type OutboundTenantKeyProvider,
   createOutboundPayloadCipher,
+  outboundSealSchemeFromEnv,
 } from "./outbound/dispatch-crypto";
 export {
   ORM_SOURCE_KIND,

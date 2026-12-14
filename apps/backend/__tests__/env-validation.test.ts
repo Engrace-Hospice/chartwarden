@@ -21,6 +21,7 @@ import {
   MFA_ENFORCEMENT_ENV,
   MFA_RELAXATION_REASON_ENV,
   MFA_RELAXATION_REASON_MIN_LENGTH,
+  RING_SEAL_SCHEME_KEYS,
   assertProductionEnv,
   collectEnvProblems,
   cursorSigningKeyFrom,
@@ -393,6 +394,24 @@ describe("collectEnvProblems", () => {
       expect(problems).toEqual([
         { key: "M24_CREDENTIAL_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
       ]);
+    });
+  });
+
+  describe.each(RING_SEAL_SCHEME_KEYS)("the %s seal scheme", (key) => {
+    it("accepts legacy, ring and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: scheme })).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, [key]: "rign" });
+
+      expect(problems).toEqual([{ key, problem: "must be 'legacy' or 'ring'" }]);
+    });
+
+    it("is not switched on by GOOD, so the default stays legacy", () => {
+      expect(GOOD).not.toHaveProperty(key);
     });
   });
 

@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { type DbClient, schema } from "@chartwarden/db";
-import { CONSUMER_USER_ID, Uuid } from "@chartwarden/shared/route-kit";
-import { withOrgContext } from "@chartwarden/tenancy";
-import type { OrmRequestedPayload } from "@chartwarden/types";
 // apps/backend/src/modules/29-external-interfaces/outbound/dispatch-worker.ts — the M29-T08 outbound
 // dispatch worker (F-175/#248): the REAL, live path from `m11.order.hl7_orm_requested` to an MLLP wire send
 // and back. Every core this file orchestrates (`dispatch-planner.ts`, `ack-correlation.ts`,
@@ -40,6 +37,10 @@ import type { OrmRequestedPayload } from "@chartwarden/types";
 // NO underlying row write (`hl7.outbound.baa_refuse` — pre-persist; `hl7.outbound.orphan_ack` — no
 // correlating row) have nothing to trigger on, so `logAuditIntent` below structurally logs them instead of
 // fabricating a call to an M4 write-API this codebase does not have.
+import type { RingSealScheme } from "@chartwarden/shared";
+import { CONSUMER_USER_ID, Uuid } from "@chartwarden/shared/route-kit";
+import { withOrgContext } from "@chartwarden/tenancy";
+import type { OrmRequestedPayload } from "@chartwarden/types";
 import { Value } from "@sinclair/typebox/value";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
@@ -152,6 +153,8 @@ export interface OutboundDispatchWorkerDeps {
   readonly outbox: M29WriteOutboxPort;
   /** M34's real per-tenant DEK seam (`getTenantKeyProvider()`), or a test double. */
   readonly keys: OutboundTenantKeyProvider;
+  /** The format NEW payloads are sealed in (`M29_OUTBOUND_SEAL_SCHEME`, see `dispatch-crypto.ts`). Default `legacy`; reads open both. */
+  readonly sealScheme?: RingSealScheme;
   /** Defaults to `createNodeMllpTransport()`. Injectable — the live test suite passes a real transport
    *  pointed at an in-process mock MLLP server; nothing here talks to a socket directly. */
   readonly transport?: MllpTransport;
@@ -198,7 +201,11 @@ function resolveDeps(deps: OutboundDispatchWorkerDeps): ResolvedDeps {
     leaseMs,
     db: deps.db,
     outbox: deps.outbox,
-    cipher: createOutboundPayloadCipher(deps.keys),
+    // Any string reaches the cipher's own check (a typo refuses); a non-string is only the absorbing stub `arch:outbox-bindings`
+    // builds consumers with, never a value a typed caller can pass, and reads as the default `legacy`.
+    cipher: createOutboundPayloadCipher(deps.keys, {
+      scheme: typeof deps.sealScheme === "string" ? deps.sealScheme : undefined,
+    }),
     transport: deps.transport ?? createNodeMllpTransport(),
     feedResolver: deps.feedResolver ?? buildDrizzleOutboundFeedResolver(),
     rateLimiter: deps.rateLimiter ?? createFeedRateLimiter(),

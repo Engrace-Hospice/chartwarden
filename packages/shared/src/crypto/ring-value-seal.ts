@@ -17,6 +17,11 @@
 // CONTEXT = AAD: the purpose plus `organizationId`, `rowId` (the row's primary key, a uuid the application generates BEFORE sealing),
 // `column`, `keyId` and any caller-named `bindings` (other facts of the row the value must stay with). A value copied to another
 // organization, row or column, or relabelled under another DEK version, does not open.
+//
+// ROW-LESS VARIANT (`sealRowlessRingValue` / `openRowlessRingValue`): the same stored form, subkey and envelope, with the context
+// holding no `rowId`. For a column whose writer has no row id at seal time and no way to be given one; the value is bound to the
+// organization, the column, the purpose, any bindings and the DEK version, but not to a row. It never opens as a row-bound value,
+// nor the reverse. Choose it deliberately: a row-bound value is the stronger binding.
 import { Buffer } from "node:buffer";
 import { hkdfSync } from "node:crypto";
 import { SealUsageError } from "./seal-context";
@@ -45,6 +50,15 @@ export interface RingValueSpec {
   /** Further facts of the row that are authenticated with the value (named fields, non-empty strings). */
   readonly bindings?: Readonly<Record<string, string>>;
 }
+
+/**
+ * Where a ROW-LESS sealed value lives: the organisation and the column, no row. For a file whose callers hold no stable row id at
+ * seal time and whose interface cannot carry one. A value so sealed can be moved to another row of the same organisation and
+ * column and still open (no row binding); it cannot be moved to another organisation, column, purpose or DEK version, and it never
+ * opens as a row-bound value or the reverse (the row-bound context has one more field). Prefer the row-bound variant where a row id
+ * exists.
+ */
+export type RowlessRingValueSpec = Omit<RingValueSpec, "rowId">;
 
 /** A tenant DEK at one version, as the M34 `TenantKeyProvider` returns it. */
 export interface RingValueDek {
@@ -76,17 +90,47 @@ export function splitRingValue(stored: string): RingValueParts | null {
   };
 }
 
-function subkey(dek: Buffer, spec: RingValueSpec): Buffer {
+function subkey(dek: Buffer, spec: Pick<RingValueSpec, "purpose" | "column">): Buffer {
   return Buffer.from(hkdfSync("sha256", dek, spec.purpose, spec.column, KDF_BYTES));
 }
 
-function contextOf(keyId: string, spec: RingValueSpec) {
+/**
+ * What a value is bound to: the spec, and whether a row is part of it. The kind is decided by WHICH FUNCTION the caller used, never
+ * by what the spec object happens to contain: a row-bound call always carries its `rowId` (a missing or empty one reaches the
+ * primitive as an empty field and is refused), a row-less call never does.
+ */
+interface Slot {
+  readonly spec: RowlessRingValueSpec;
+  readonly row: { readonly rowId: unknown } | null;
+}
+
+const rowBoundSlot = (spec: RingValueSpec): Slot => ({ spec, row: { rowId: spec.rowId } });
+
+/** A row-less spec rebuilt field by field, so a `rowId` that rode in on a wider object never reaches the context. */
+const rowlessSlot = (spec: RowlessRingValueSpec): Slot => ({
+  spec: {
+    purpose: spec.purpose,
+    column: spec.column,
+    organizationId: spec.organizationId,
+    ...(spec.bindings ? { bindings: spec.bindings } : {}),
+  },
+  row: null,
+});
+
+/** The context fields the helper writes itself: a caller binding with one of these names would shadow or forge it. */
+const RESERVED_FIELDS: readonly string[] = ["organizationId", "rowId", "column", "keyId"];
+
+function contextOf(keyId: string, slot: Slot) {
+  const { spec, row } = slot;
+  if (Object.keys(spec.bindings ?? {}).some((name) => RESERVED_FIELDS.includes(name))) {
+    throw new SealUsageError("ring value bindings may not use the reserved field names");
+  }
   return {
     purpose: spec.purpose,
     fields: {
       ...spec.bindings,
       organizationId: spec.organizationId,
-      rowId: spec.rowId,
+      ...(row ? { rowId: row.rowId as string } : {}),
       column: spec.column,
       keyId,
     },
@@ -100,13 +144,32 @@ export function sealRingValue(
   spec: RingValueSpec,
   errors: RingValueErrors,
 ): string {
+  return sealSlot(plaintext, dek, rowBoundSlot(spec), errors);
+}
+
+/** {@link sealRingValue} for a value bound to the organisation and column only ({@link RowlessRingValueSpec}). */
+export function sealRowlessRingValue(
+  plaintext: string,
+  dek: RingValueDek,
+  spec: RowlessRingValueSpec,
+  errors: RingValueErrors,
+): string {
+  return sealSlot(plaintext, dek, rowlessSlot(spec), errors);
+}
+
+function sealSlot(
+  plaintext: string,
+  dek: RingValueDek,
+  slot: Slot,
+  errors: RingValueErrors,
+): string {
   if (!KEY_ID_PATTERN.test(dek.version) || dek.key.byteLength !== DEK_BYTES) {
     throw errors.keyUnavailable("seal");
   }
-  const key = subkey(dek.key, spec);
+  const key = subkey(dek.key, slot.spec);
   const bytes = Buffer.from(plaintext, "utf8");
   try {
-    const envelope = sealEnvelope(key, bytes, contextOf(dek.version, spec));
+    const envelope = sealEnvelope(key, bytes, contextOf(dek.version, slot));
     return `${dek.version}${RING_SEPARATOR}${envelope.toString("base64")}`;
   } finally {
     key.fill(0);
@@ -125,10 +188,29 @@ export function openRingValue(
   spec: RingValueSpec,
   errors: RingValueErrors,
 ): string {
+  return openSlot(ring, dekKey, rowBoundSlot(spec), errors);
+}
+
+/** {@link openRingValue} for a value sealed with {@link sealRowlessRingValue}. */
+export function openRowlessRingValue(
+  ring: RingValueParts,
+  dekKey: Buffer,
+  spec: RowlessRingValueSpec,
+  errors: RingValueErrors,
+): string {
+  return openSlot(ring, dekKey, rowlessSlot(spec), errors);
+}
+
+function openSlot(
+  ring: RingValueParts,
+  dekKey: Buffer,
+  slot: Slot,
+  errors: RingValueErrors,
+): string {
   if (dekKey.byteLength !== DEK_BYTES) throw errors.keyUnavailable("open", ring.keyId);
-  const key = subkey(dekKey, spec);
+  const key = subkey(dekKey, slot.spec);
   try {
-    const plaintext = openEnvelope(key, ring.envelope, contextOf(ring.keyId, spec));
+    const plaintext = openEnvelope(key, ring.envelope, contextOf(ring.keyId, slot));
     try {
       return plaintext.toString("utf8");
     } finally {

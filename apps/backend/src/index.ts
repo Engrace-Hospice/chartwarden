@@ -966,6 +966,7 @@ import {
   buildM16IdgDecisionConsumer,
   buildM16MailingEnqueuePort,
   buildM16PatientOptOutChangedConsumer,
+  bereavementSealSchemeFromEnv,
   buildM16WorkerDeps,
   createBereavementCipher,
   createDrizzleBereavementEraseStore,
@@ -1150,6 +1151,7 @@ import {
   buildM22MedicationListConsumer,
   buildPortalDisclosureReader,
   buildPortalUploadIntakePort,
+  candidateValueSealSchemeFromEnv,
   createCandidateValueCipher,
   createCodingTerminology,
   createDocLensIntakeEnqueue,
@@ -1670,6 +1672,8 @@ import {
   createInboundCipher as createM29InboundCipher,
   createFeedRateLimiter as createM29OutboundRateLimiter,
   denyStubM29AbacResolver,
+  inboundSealSchemeFromEnv,
+  outboundSealSchemeFromEnv,
   lastCompletedNppesSyncAt,
   mountM29Routes,
   ormOutboundEvidenceForOrder,
@@ -1690,6 +1694,7 @@ import {
   startParseWorker as startM29ParseWorker,
   wireM29Tenancy,
 } from "./modules/29-external-interfaces/index";
+import { cahpsSealSchemeFromEnv } from "./modules/30-quality/cahps/phi-cipher";
 import { buildM30CahpsWiring } from "./modules/30-quality/cahps/wiring";
 import {
   M30_OUTBOX_EVENTS,
@@ -1740,6 +1745,7 @@ import {
   createPortalRoomCipher,
   denyStubPortalAbacResolver,
   mountM31Routes,
+  portalSealSchemeFromEnv,
   registerM31PublishedSeams,
   registerPortalAbacPredicates,
   registerPortalErasers,
@@ -4058,6 +4064,15 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // M4-T10 — fail closed if the consolidated audit action catalog has a D9 namespace/uniqueness
   // violation (§4.6.7) before the server serves a single request.
   assertAuditActionCatalog();
+  // ADR-0117 (WP4) — one seal scheme per module that is moving off its own dotted cipher (`legacy` by default; `ring` writes the shared
+  // ring value; reads open both). Read ONCE here: a typo in any of the six stops the boot, and every cipher the module builds below
+  // gets the same value.
+  const m16SealScheme = bereavementSealSchemeFromEnv(process.env);
+  const m22CandidateSealScheme = candidateValueSealSchemeFromEnv(process.env);
+  const m29InboundSealScheme = inboundSealSchemeFromEnv(process.env);
+  const m29OutboundSealScheme = outboundSealSchemeFromEnv(process.env);
+  const m30CahpsSealScheme = cahpsSealSchemeFromEnv(process.env);
+  const m31PortalSealScheme = portalSealSchemeFromEnv(process.env);
   // CW-RUST-M02 P1 — the Bun→Rust bridge. Everything is OFF unless RUST_ROUTES / RUST_PARITY_SWEEP say otherwise, and a
   // bad bridge config refuses to boot (fail closed) rather than silently forwarding nothing.
   const rustBridgeConfig = parseRustBridgeConfig(process.env);
@@ -7324,7 +7339,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             featureFlagReader,
             {
               outbox: m22OutboxPublisher,
-              cipher: createCandidateValueCipher(getTenantKeyProvider()),
+              cipher: createCandidateValueCipher(getTenantKeyProvider(), { scheme: m22CandidateSealScheme }),
             },
             // F-236 — `POST /intake/uploads/:id/extraction/run` enqueues; the worker process runs it.
             queueConnection ? createDocLensIntakeEnqueue(queueConnection) : undefined,
@@ -8308,6 +8323,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               dekForOrgVersion: (orgId, version) =>
                 getTenantKeyProvider().dekForOrgVersion(orgId, version),
             },
+            sealScheme: m30CahpsSealScheme,
             outboxPublisher: m30OutboxPublisher,
             deathsForOrg: (organizationId, period) =>
               cahpsDeathCandidatesForOrg(dbHandle.db, organizationId, period),
@@ -9639,11 +9655,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // GAP-129 / ADR-0109 — ONE tenant-DEK envelope (M34 key ring, resolved lazily like every other cipher below) for a
           // contact's email / phone / mailing address / care goals and a counselor's notes: the write service seals with
           // it and the read service opens the care goals with it.
-          const m16Cipher = createBereavementCipher({
-            dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-            dekForOrgVersion: (orgId, version) =>
-              getTenantKeyProvider().dekForOrgVersion(orgId, version),
-          });
+          const m16Cipher = createBereavementCipher(
+            {
+              dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+              dekForOrgVersion: (orgId, version) =>
+                getTenantKeyProvider().dekForOrgVersion(orgId, version),
+            },
+            { scheme: m16SealScheme },
+          );
           const m16ReadService = buildDrizzleM16ReadService(dbHandle.db, { cipher: m16Cipher });
           const m16DisciplineResolver = buildDrizzleBereavementAbacResolver(dbHandle.db, {
             roleGrants: createDbEffectivePermissionStore(dbHandle.db),
@@ -9870,7 +9889,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           };
           const portalProvisioning = createPortalProvisioning({
             db: dbHandle.db,
-            cipher: createPortalPhiCipher(portalTenantKeys),
+            cipher: createPortalPhiCipher(portalTenantKeys, { scheme: m31PortalSealScheme }),
             users: createPortalInviteeUserPort(dbHandle.db),
             consent: createPortalConsentPort(),
             site: {
@@ -10082,7 +10101,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             // and the failed-bind throttle. Without these two routes would answer 503, never fake a sign-in.
             signIn: createPortalSignInStore(dbHandle.db, createOrgScopedAuditExecutor(dbHandle.db)),
             signInThrottle: portalSignInThrottle,
-            reasonCipher: createPortalReasonCipher(getTenantKeyProvider()),
+            reasonCipher: createPortalReasonCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
             // F-220 (#248) — the lazy telehealth room mint: M17's org-explicit published visit read + the
             // per-tenant DEK envelope for the two vendor-room columns. The vendor adapter stays UNBOUND above,
             // so a lazy mint fails closed (503) until a per-tenant vendor key vault exists.
@@ -10090,7 +10109,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               visitForOrg: (organizationId, visitId) =>
                 getSeam("VisitReader").visitForEncounter(organizationId, visitId),
             },
-            roomCipher: createPortalRoomCipher(getTenantKeyProvider()),
+            roomCipher: createPortalRoomCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
             // GAP-006 — the portal §164.526 submit lands as a real M5 `patient_amendment_request` row.
             amendmentIntake: createDbPortalAmendmentIntake(dbHandle.db),
             // GAP-092 — the caregiver-attested dose lands as a real M13 `administration_record`.
@@ -10262,7 +10281,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m29OutboxPublisher,
               patients: () => getPatientReader(),
               // GAP-086 — an `mllp_client_cert` credential is validated + SEALED under the tenant DEK so the listener can bind it.
-              credentialCipher: () => createM29InboundCipher(getTenantKeyProvider()),
+              credentialCipher: () => createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
             }),
             ...(m29NppesSync ? { nppesSyncTrigger: m29NppesSync.trigger } : {}),
           });
@@ -12100,6 +12119,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         dekForOrgVersion: (orgId, version) =>
           getTenantKeyProvider().dekForOrgVersion(orgId, version),
       },
+      sealScheme: m30CahpsSealScheme,
       outboxPublisher: m30OutboxPublisher,
       deathsForOrg: (organizationId, period) =>
         cahpsDeathCandidatesForOrg(dbHandle.db, organizationId, period),
@@ -13054,6 +13074,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         db: dbHandle.db,
         outbox: m29OutboxPublisher,
         keys: getTenantKeyProvider(),
+        sealScheme: m29OutboundSealScheme,
         rateLimiter: m29OutboundRateLimiter,
         activeOrgs: m29ActiveOrgs,
       });
@@ -14109,11 +14130,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       alerts: createM16AlertPort(() => getSeam("AlertEmitter") as AlertEmitter),
       // ADR-0109 D10 — the mailing generate worker opens each addressee's mailing address with the tenant-DEK envelope, in-process, and
       // hands it to the registry's DocumentRenderer in memory; the sweep re-sends a lost render hand-off through the same enqueue port.
-      cipher: createBereavementCipher({
-        dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-        dekForOrgVersion: (orgId, version) =>
-          getTenantKeyProvider().dekForOrgVersion(orgId, version),
-      }),
+      cipher: createBereavementCipher(
+        {
+          dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+          dekForOrgVersion: (orgId, version) =>
+            getTenantKeyProvider().dekForOrgVersion(orgId, version),
+        },
+        { scheme: m16SealScheme },
+      ),
       mailingEnqueue: m16MailingEnqueue.port,
       // CW-BR-10 — the retention purge of the rendered mailing batch files (a name-and-address list each). It reads M4's active legal-hold scope through this
       // port (unbound, the purge refuses to run) and is a DRY RUN. EXECUTION IS DISABLED IN CODE (MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false): setting
@@ -15873,7 +15897,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           return url;
         },
-        cipher: createCandidateValueCipher(getTenantKeyProvider()),
+        cipher: createCandidateValueCipher(getTenantKeyProvider(), { scheme: m22CandidateSealScheme }),
         classifier: () => getSeam("DocLensClassifier") as DocLensClassifierPort,
         extractor: () => getSeam("DocLensExtractor") as DocLensExtractorPort,
         // F-237 — stage 5 and the model pass of SUD detection go through the same governed M32 seams
@@ -15910,7 +15934,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     const m29ParseWorker = startM29ParseWorker({
       db: parseDb,
-      cipher: createM29InboundCipher(getTenantKeyProvider()),
+      cipher: createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
       patientReader: () => getPatientReader(),
       orderReader: () => m29InboundPorts.orderReader,
       terminology: () => m29InboundPorts.terminology,
@@ -15967,7 +15991,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     const listener = await startM29ListenerProcess({
       db: listenerDb,
-      cipher: createM29InboundCipher(getTenantKeyProvider()),
+      cipher: createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
       activeOrgs: listenerOrgs,
       baaGate: () => getSeam("BaaStatusProvider") as ExternalInterfaceBaaGate,
       alerts: () => getSeam("AlertEmitter") as ListenerAlertPort,
@@ -17084,11 +17108,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               if (templateKey !== BEREAVEMENT_PHYSICIAN_CONDOLENCE_TEMPLATE_KEY) return content;
               const note = await physicianLetterNoteForOrg(
                 dbHandle.db,
-                createBereavementCipher({
-                  dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-                  dekForOrgVersion: (orgId, version) =>
-                    getTenantKeyProvider().dekForOrgVersion(orgId, version),
-                }),
+                createBereavementCipher(
+                  {
+                    dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+                    dekForOrgVersion: (orgId, version) =>
+                      getTenantKeyProvider().dekForOrgVersion(orgId, version),
+                  },
+                  { scheme: m16SealScheme },
+                ),
                 organizationId,
                 aggregateId,
               );
@@ -17875,6 +17902,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             db: dbHandle.db,
             outbox: m29OutboxPublisher,
             keys: getTenantKeyProvider(),
+            sealScheme: m29OutboundSealScheme,
             rateLimiter: m29OutboundRateLimiter,
           }),
         ],

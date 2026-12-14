@@ -25,10 +25,10 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   "apps/backend/src/modules/08-encounters/hearthnote-crypto.ts": DOTTED,
   "apps/backend/src/modules/12-dosespot/tenant-config/secret-cipher.ts": DOTTED,
   "apps/backend/src/modules/12-dosespot/webhooks/body-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under DOSESPOT_WEBHOOK_SEAL_SCHEME=bound`,
-  "apps/backend/src/modules/16-bereavement/bereavement-crypto.ts": DOTTED,
+  "apps/backend/src/modules/16-bereavement/bereavement-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M16_BEREAVEMENT_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/18-evv/coords.ts": DOTTED,
   "apps/backend/src/modules/20-field-safety/safety-crypto.ts": DOTTED,
-  "apps/backend/src/modules/22-documents/extraction/candidate-value-cipher.ts": DOTTED,
+  "apps/backend/src/modules/22-documents/extraction/candidate-value-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M22_CANDIDATE_VALUE_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/23-billing-medicare/claimmd-evidence/cipher.ts": DOTTED,
   "apps/backend/src/modules/23-billing-medicare/claimmd-tenant-inbox/cipher.ts": `${PENDING}; binary nonce‖tag‖ciphertext, no version byte`,
   // The legacy format: still written under M23_SECRET_SEAL_SCHEME=legacy (the default) and read for every value not yet moved onto the
@@ -40,10 +40,10 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
   // the tenant ring (credential-ring-seal.ts, which uses the shared seal module). Delete this entry once no legacy row exists.
   "apps/backend/src/modules/24-billing-medicaid/credential-crypto.ts": `${VERSION_NONCE_CT_TAG}; legacy format, read until every row is on the ring`,
   "apps/backend/src/modules/26-cap/psr/psr-file-store.ts": DOTTED,
-  "apps/backend/src/modules/29-external-interfaces/inbound/inbound-crypto.ts": DOTTED,
-  "apps/backend/src/modules/29-external-interfaces/outbound/dispatch-crypto.ts": DOTTED,
-  "apps/backend/src/modules/30-quality/cahps/phi-cipher.ts": DOTTED,
-  "apps/backend/src/modules/31-portal/portal-crypto.ts": DOTTED,
+  "apps/backend/src/modules/29-external-interfaces/inbound/inbound-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M29_INBOUND_SEAL_SCHEME=ring`,
+  "apps/backend/src/modules/29-external-interfaces/outbound/dispatch-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M29_OUTBOUND_SEAL_SCHEME=ring`,
+  "apps/backend/src/modules/30-quality/cahps/phi-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M30_CAHPS_SEAL_SCHEME=ring`,
+  "apps/backend/src/modules/31-portal/portal-crypto.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under M31_PORTAL_SEAL_SCHEME=ring`,
   "apps/backend/src/modules/32-ai-platform/invocation/payload-cipher.ts": VERSION_LEN_PREFIXED,
   "apps/backend/src/modules/36-messaging/export/export-crypto.ts": VERSION_NONCE_CT_TAG,
 
