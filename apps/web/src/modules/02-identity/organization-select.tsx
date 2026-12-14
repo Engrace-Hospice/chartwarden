@@ -11,9 +11,11 @@ import type { JSX } from "react";
 // A multi-org user picks the org that binds the session (one-time). Backed by the real M2 routes
 // GET /api/v1/auth/memberships + POST /api/v1/auth/select-organization via the generated client.
 // Imports only leaves (@chartwarden/ui) + react-router — never the backend or the shell internals.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { takePendingNotificationLink } from "../../shell/pending-deep-link";
 import { authClient } from "./auth-client";
+import { returnedFromPasskeyRegistration } from "./auth-continuation";
 import { BrandLockup } from "./brand-lockup";
 import { type TenantInfo, fetchTenantInfo } from "./tenant-info";
 
@@ -34,10 +36,33 @@ type LoadState =
   | { kind: "error"; message: string; action?: { href: string; label: string } }
   | { kind: "ready"; memberships: MembershipView[] };
 
+const ENROLMENT_RETURN_PATH = "/login/organization";
+// `enrolment=required` makes the registration screen say why the person was sent there.
+const PASSKEY_REGISTRATION_URL = `/login/passkey?returnTo=${encodeURIComponent(ENROLMENT_RETURN_PATH)}&enrolment=required`;
+
+/**
+ * True when the refusal means "this person has no passkey yet": send them to register one instead of an error page.
+ * Not for the "sign in again" refusal (they already hold a passkey), and not on a second refusal in the same visit
+ * after they came back from registering (`returnedFromRegistration`) — that one is shown, so it cannot loop.
+ */
+function shouldSendToPasskeyRegistration(
+  error: unknown,
+  returnedFromRegistration: boolean,
+): boolean {
+  if (returnedFromRegistration) return false;
+  const envelope = (error as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  return (
+    envelope?.code === "MFA_ENROLMENT_REQUIRED" &&
+    typeof envelope.message === "string" &&
+    !/sign in again/i.test(envelope.message)
+  );
+}
+
 /**
  * The server refuses to bind an org while the role's MFA requirement is unmet (403 MFA_ENROLMENT_REQUIRED). A
  * first org_admin has no passkey yet, and the passkey screen inside the shell sits behind the pre-org guard, so
- * the refusal links to the chromeless `/login/passkey` instead of a dead "contact your administrator".
+ * the first refusal redirects to the chromeless `/login/passkey` (see `shouldSendToPasskeyRegistration`). This is
+ * the error page for what is not redirected: a repeat refusal after registering links back to it, "sign in again" to /login.
  */
 function selectionFailure(
   error: unknown,
@@ -74,6 +99,10 @@ function selectionFailure(
 
 export function OrganizationSelect(): JSX.Element {
   const client = useApiClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Read once per mount: the loop guard must not change under an in-flight load.
+  const returnedFromRegistration = useRef(returnedFromPasskeyRegistration(location.state));
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [selecting, setSelecting] = useState<string | null>(null);
 
@@ -121,6 +150,10 @@ export function OrganizationSelect(): JSX.Element {
       if (only && hostTenant?.status === "active") {
         const failure = await bind(only.organizationId); // on success the page reloads; the spinner stays up
         if (!active || failure === null) return;
+        if (shouldSendToPasskeyRegistration(failure, returnedFromRegistration.current)) {
+          navigate(PASSKEY_REGISTRATION_URL, { replace: true });
+          return;
+        }
         // Could not bind: a wrong-organization refusal gets its own explanation, anything else falls back to the
         // picker so the person can retry with a click.
         if (
@@ -173,7 +206,12 @@ export function OrganizationSelect(): JSX.Element {
 
   async function select(organizationId: string): Promise<void> {
     const failure = await bind(organizationId);
-    if (failure !== null) setState(selectionFailure(failure, tenant));
+    if (failure === null) return;
+    if (shouldSendToPasskeyRegistration(failure, returnedFromRegistration.current)) {
+      navigate(PASSKEY_REGISTRATION_URL, { replace: true });
+      return;
+    }
+    setState(selectionFailure(failure, tenant));
   }
 
   async function signOutAndRestart(): Promise<void> {
