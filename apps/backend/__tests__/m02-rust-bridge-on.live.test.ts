@@ -27,9 +27,11 @@
  *     an expired assertion, the header twice, a replay; and takes the parity-sweep class on this route;
  *   - the served answer equals the Bun path's; a revoked grant is not served once Bun's cache is invalidated (Rust has no
  *     cache); the bridge adds no audit row (this route writes none);
- *   - two divergences the live run found, pinned: a platform-owned `superadmin` (answered from Bun's code catalog, from stored
- *     rows by Rust) and a legacy tenant-owned role keyed `superadmin` (nothing on Bun, its stored keys on Rust, whose embedded
- *     reserved-role data predates it);
+ *   - superadmin parity: a platform-owned `superadmin` (Bun's code catalog) and a legacy tenant-owned role keyed `superadmin`
+ *     (nothing) are answered the same by Rust as by Bun, and the sweep finds no difference. Only against a real cw-server
+ *     (CW_RUST_SERVER_BIN) do they bite: a chartwarden-rust older than its superadmin-parity change (PR #17) FAILS both, which
+ *     is what makes them a ratchet. In stand-in mode they check the Bun half (the bridge serves what Rust answers) and the
+ *     stand-in's own copy of the fixed rules, and cannot fail on a stale Rust;
  *   - a failing Rust never reaches a client and never skips a control: 500, a rejected assertion, a hang, a reset, a malformed
  *     or over-broad body, a missing socket all end in Bun's own answer; the circuit opens after five failures; a Bun failure
  *     after a Rust failure is the standard error envelope;
@@ -1070,12 +1072,26 @@ describe.skipIf(!DB_URL)(
       }, 120_000);
     });
 
-    // ── 4b. a divergence the live run found ──────────────────────────────────────────────────────────────────
+    // ── 4b. superadmin parity (the two divergences #1243 pinned; chartwarden-rust PR #17 fixed them) ───────
 
-    describe("known parity gap", () => {
-      it("KNOWN GAP, pinned (CW-AC-07): a platform-owned `superadmin` is answered from Bun's code catalog but from stored rows by Rust, so serve mode would answer a different set", async () => {
-        // The CLI path (scripts/db/lib/platform-role.ts) creates this role and stores no `role_permission` row for it; Bun's
-        // store answers it from the code catalog (`answersFromCatalog`), and chartwarden-rust's `load_grants` reads stored rows only.
+    describe("superadmin parity", () => {
+      /** The serve-mode answer, asserted to be RUST's: in serve mode a Rust failure falls back to Bun's own answer, which would equal Bun's by construction. */
+      const answeredByRust = async (cookie: string) => {
+        const before = rustSaw();
+        const servedBefore = serveBridge.bridge.stats().served;
+        const answer = shape(await get(appServe, cookie));
+        expect(rustSaw()).toBe(before + 1);
+        expect(serveBridge.bridge.stats().served).toBe(servedBefore + 1);
+        const seen = standIn.requests[before];
+        expect(seen && accepted(seen)).toBe(true);
+        return answer;
+      };
+
+      it(`a platform-owned \`superadmin\` is answered the same set (the code catalog) by Rust as by Bun, and the sweep finds no difference${REAL_BIN ? "" : " (stand-in mode: Bun catalog on both sides, checks the Bun half only)"}`, async () => {
+        // The CLI path (scripts/db/lib/platform-role.ts) creates this role and stores no `role_permission` row for it. Bun's
+        // store answers it from the code catalog (`answersFromCatalog`); chartwarden-rust now does too (superadmin_catalog.json).
+        // In stand-in mode the catalog is Bun's own, so this case then shows the bridge serves what Rust answers; whether Rust's
+        // snapshot equals Bun's catalog is shown only by a real cw-server (CW_RUST_SERVER_BIN), a recorded prerequisite.
         await admin.query(
           `INSERT INTO role (organization_id, key, name, category, scope_level, enabled)
            VALUES (NULL, 'superadmin', 'Superadmin', 'platform_staff'::role_category, 'organization', true)
@@ -1096,20 +1112,26 @@ describe.skipIf(!DB_URL)(
 
         try {
           const bun = shape(await get(appOff, s.cookie));
-          const bridged = shape(await get(appServe, s.cookie));
+          const bridged = await answeredByRust(s.cookie);
 
           expect(bun.status).toBe(200);
-          expect(bun.permissions?.length ?? 0).toBeGreaterThan(100); // the code catalog
+          expect(bun.permissions?.length ?? 0).toBeGreaterThan(100); // the code catalog, not a handful of stored rows
           expect(bridged.status).toBe(200);
-          // Rust answered; the two sides disagree. When chartwarden-rust learns the catalog path this flips: update CW-AC-07 then.
-          expect(bridged.permissions).not.toEqual(bun.permissions);
-          expect(bridged.permissions?.length ?? 0).toBeLessThan(bun.permissions?.length ?? 0);
+          expect(bridged.permissions).toEqual(bun.permissions);
 
-          // ...and the daily sweep is the control that catches it: one unexplained pair, named by ids only, never a key.
-          const { summary, lines } = await runSweep();
-          expect(summary.unexplained).toBe(1);
-          const line = lines.find((l) => l.obj.outcome === "unexplained");
-          expect(line?.obj).toMatchObject({ user_id: root.userId, org_id: ORG_A });
+          // the daily sweep, which reported this member as the one `unexplained` pair before the fix, now finds none
+          const { summary, lines, requests } = await runSweep();
+          expect(summary.listFailed).toBe(false);
+          expect(summary.errors + summary.orgErrors).toBe(0);
+          expect(summary.compared).toBe(summary.listed);
+          expect(summary.unexplained).toBe(0);
+          expect(summary.match + summary.explainedRace).toBe(summary.compared);
+          expect(lines.filter((l) => l.obj.outcome === "unexplained")).toEqual([]);
+          const rootPair = requests.filter(
+            (r) => r.verdict.ok && r.verdict.claims.sub === root.userId,
+          );
+          expect(rootPair).toHaveLength(1);
+          expect(rootPair[0] && accepted(rootPair[0])).toBe(true);
           allLogLines.push(...lines);
         } finally {
           // leave nothing behind for the cases after this one
@@ -1118,10 +1140,11 @@ describe.skipIf(!DB_URL)(
         }
       }, 120_000);
 
-      it("KNOWN GAP, pinned (CW-AC-07): a tenant-owned role keyed `superadmin` (a row older than migration 1501) confers nothing on Bun but its stored keys on Rust, whose embedded reserved-role list predates it", async () => {
+      it(`a tenant-owned role keyed \`superadmin\` (a row older than migration 1501) confers nothing on Rust, as on Bun${REAL_BIN ? "" : " (stand-in mode: the stand-in carries the fixed rule, checks the Bun half only)"}`, async () => {
         // Migration 1501's CHECK guards new rows only, so drop it in this throwaway database to seed the legacy row. Bun's reader
-        // ignores such a row (RESERVED_PLATFORM_ROLE_KEYS holds `superadmin`); chartwarden-rust's reserved_platform_roles.json was
-        // generated from upstream 9e0899a and holds `ai_safety_owner` alone. The direction matters: Rust grants where Bun refuses.
+        // ignores such a row (RESERVED_PLATFORM_ROLE_KEYS holds `superadmin`). chartwarden-rust's reserved data
+        // (reserved_platform_roles.json, generated from upstream 9e0899a) lacks that key, so Rust used to answer the row's stored
+        // keys, the over-granting direction; since its superadmin-parity change it reserves `superadmin` in code.
         await admin.query(
           'ALTER TABLE "role" DROP CONSTRAINT IF EXISTS "role_platform_authority_platform_owned"',
         );
@@ -1131,11 +1154,10 @@ describe.skipIf(!DB_URL)(
         const s = await sessionFor(legacy, ORG_A);
         try {
           const bun = shape(await get(appOff, s.cookie));
-          const bridged = shape(await get(appServe, s.cookie));
+          const bridged = await answeredByRust(s.cookie);
 
           expect(bun).toEqual({ status: 200, permissions: [], code: undefined });
-          // When chartwarden-rust regenerates its reserved-role data from current upstream this flips: update CW-AC-07 then.
-          expect(bridged).toEqual({ status: 200, permissions: [P_A3], code: undefined });
+          expect(bridged).toEqual(bun); // and not the stored key (P_A3) the row carries
         } finally {
           await admin.query("DELETE FROM membership_role WHERE role_id=$1", [
             roleIds[`${ORG_A}:superadmin`],
