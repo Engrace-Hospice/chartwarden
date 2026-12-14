@@ -16,7 +16,6 @@ import {
   PortalWriteError,
   createInMemoryCaregiverSessionPort,
   createPortalCaregiverSessionResolver,
-  magicBytesMatch,
   planAmendmentRequest,
   planCaregiverAttestation,
   planDocumentUpload,

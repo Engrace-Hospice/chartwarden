@@ -101,6 +101,12 @@ describe("verifyUploadContent", () => {
       expect.objectContaining({ statusCode: 415 }),
     );
   });
+  it("rejects a HEIC upload with 415: M22 files no HEIC and the image stripper does not read it", () => {
+    const heic = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
+    expect(() => verifyUploadContent({ bytes: heic, mimeType: "image/heic" })).toThrowError(
+      expect.objectContaining({ statusCode: 415 }),
+    );
+  });
   it("rejects bytes that do not match the declared MIME", () => {
     expect(() =>
       verifyUploadContent({
