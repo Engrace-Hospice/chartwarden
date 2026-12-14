@@ -39,9 +39,9 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createInMemoryObjectStore,
+  getDocumentRenderer,
   registerDocumentSeams,
 } from "../src/modules/22-documents/index";
-import { getDocumentRenderer } from "../src/modules/22-documents/index";
 import { deriveTenantBucket } from "../src/modules/22-documents/lifecycle/storage";
 import {
   buildDrizzleTenantService,
@@ -61,6 +61,7 @@ const ACTOR_MEMBERSHIP = "66666666-6666-6666-6666-666666666666";
 function fakeShard(moduleKey: string): TenantExportShard {
   return {
     moduleKey,
+    coversChartData: true,
     async streamShardForOrg(_orgId, sink) {
       await sink.write({ table: `${moduleKey}_widget`, row: { id: "1", name: "alpha" } });
       await sink.write({ table: `${moduleKey}_widget`, row: { id: "2", name: "beta" } });
@@ -326,6 +327,6 @@ describe.skipIf(!DB_URL)("GAP-094 — M34 tenant export, LIVE Postgres", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.queue).toBe("tenant.export");
     expect(captured[0]?.payload).toMatchObject({ orgId: ORG });
-    expect((captured[0]?.payload as { jobId?: string }).jobId).toBeTruthy();
+    expect((captured[0]!.payload as { jobId?: string }).jobId).toBeTruthy();
   });
 });

@@ -5,8 +5,8 @@
 // missing threshold is shown as "No threshold confirmed", never assumed. Server messages are shown verbatim and a 409
 // reloads the panel (ADR-0030). Nothing is filed or computed beyond what the letters state.
 import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ActionRail, ButtonRow, ErrorAlert, Facts, Hint, NoticeAlert } from "./action-ui";
 import {

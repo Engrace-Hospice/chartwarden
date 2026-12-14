@@ -1,11 +1,11 @@
 import { Button, InlineAlert, useApiClient, useAttemptKey } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — one-click "File in DDE" on a claim or NOE/NOTR (ADR-0052, #766).
 // FISS-side work (adjust or cancel a paid claim, fix a returned claim, key or correct a notice) has no electronic
 // signal, so the biller queues it here with one click: POST /api/v1/billing/dde-items {itemType, subjectId}. The
 // server resolves provider entity / patient / deadline from the subject and refuses a second open item of the same
 // type (409). Nothing is sent to FISS (D2); the item lands in the DDE queue for a person to key.
 import { useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 
 export type DdeFileItemType = "rtp_correction" | "adjustment" | "cancel" | "noe" | "notr";

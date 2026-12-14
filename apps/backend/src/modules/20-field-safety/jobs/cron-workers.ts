@@ -84,9 +84,9 @@ import {
   logM20Cron,
 } from "./worker-support";
 
-export type { ActiveOrgListPort, M20WorkerDeps } from "./worker-support";
 export { runCoverageGapWatchdogCron } from "./coverage-gap-watchdog";
 export { runOverdueDetectorCron } from "./overdue-detector";
+export type { ActiveOrgListPort, M20WorkerDeps } from "./worker-support";
 
 const SOS = schema.safetySosAlert;
 const SOS_HISTORY = schema.safetySosAlertStateHistory;

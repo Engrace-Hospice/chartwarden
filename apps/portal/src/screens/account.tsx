@@ -7,8 +7,8 @@ import {
   useApiClient,
   useTheme,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchSignedInName } from "../auth-http";
 import { PORTAL_BASE_PATH } from "../base-path";

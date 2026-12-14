@@ -20,8 +20,8 @@ import { registerProblemProposalRoutes } from "./routes/problem-proposal-routes"
 
 export {
   type CarePlanWriteOutboxPort,
-  createDbCarePlanRouteService,
   createDbCarePlanAbacResolver,
+  createDbCarePlanRouteService,
 } from "./care-plan-route-service-db";
 
 /**
@@ -87,64 +87,6 @@ export function mountCarePlanRoutes(
   });
 }
 
-export * from "./lifecycle/index";
-export {
-  type CarePlanAsOfSeed,
-  type CarePlanClockRecord,
-  type CarePlanElementsRecord,
-  type CarePlanReaderSeed,
-  type CarePlanReaderStore,
-  type CarePlanSeamDeps,
-  type CarePlanVersionAtRecord,
-  type ClaimDiagnosisRecord,
-  type ClaimDiagnosisResult,
-  type NowClock,
-  type SeededCarePlanVersion,
-  type StoredRelevantProblem,
-  claimDiagnosesForOrg,
-  createAddendumDiagnosesReader,
-  createCarePlanReader,
-  createUnrelatedProblemItemsReader,
-  UNRELATED_PROBLEM_REASON,
-  createDrizzleCarePlanReaderStore,
-  createInMemoryCarePlanReaderStore,
-  getCarePlanReader,
-  type IdgPacketCarePlanContext,
-  activeProblemIdsForOrg,
-  activeSudProblemIdsForOrg,
-  idgPacketCarePlanContextForOrg,
-  registerCarePlanSeams,
-} from "./seams/index";
-
-// M7-T05 — the §4.1 route inventory behind requirePermission on the §4.5 keys M7 contributes to M3
-// (M7_CONTRIBUTED_PERMISSIONS). The three PATCH routes carry §4.1.1 (M07-F09) Idempotency-Key +
-// If-Match pre-handlers; §7.7 optimistic concurrency raises 409 STALE_VERSION on a stale write. Routes
-// compose over the injected CarePlanRouteService (in-memory slice here; Drizzle in prod under
-// withOrgContext so RLS backstops).
-export { type CarePlanRouteDeps, registerCarePlanRoutes } from "./routes/care-plan-routes";
-export {
-  type CarePlanRouteService,
-  type CarePlanAbacResolver,
-  type CarePlanBackendSeed,
-  type CarePlanFacts,
-  type CarePlanViewer,
-  type ProblemFacts,
-  type VersionFacts,
-  type ElementResult,
-  type CreateProblemInput,
-  type PatchProblemInput,
-  type CreateGoalInput,
-  type PatchGoalInput,
-  type CreateInterventionInput,
-  type PatchInterventionInput,
-  CarePlanAlreadyExistsError,
-  createInMemoryCarePlanBackend,
-} from "./routes/service";
-
-// M7-T06 — §7.3–7.6 authoring: the pure discipline/redaction/goal-attribution helpers + the five §6
-// ABAC predicate resolvers (caseload_or_scope / dpoa_active / sud_disclosure_allowed / signer_role_match
-// / discipline_scope) M7 registers into M3's named-predicate registry.
-export * from "./authoring/index";
 export {
   type CarePlanAbacDeps,
   type InternalSudAccessChecker,
@@ -159,28 +101,36 @@ export {
   sudDisclosureAllowedForActor,
   sudDisclosureAllowedForPatient,
 } from "./abac-predicates";
-
+// M7-T06 — §7.3–7.6 authoring: the pure discipline/redaction/goal-attribution helpers + the five §6
+// ABAC predicate resolvers (caseload_or_scope / dpoa_active / sud_disclosure_allowed / signer_role_match
+// / discipline_scope) M7 registers into M3's named-predicate registry.
+export * from "./authoring/index";
+// WF09 — plan-of-care change proposals recorded in a visit note: draft → (visit finalized) pending → accepted / dismissed.
+export {
+  type CarePlanChangeProposalService,
+  type EncounterReleaseScope,
+  type ProposalAcceptor,
+  type ProposalCaller,
+  createDbChangeProposalService,
+} from "./change-proposals-db";
+// M7-T09 — the `care_plan_record` data eraser (§3.6 / §11 D8; M4 destruction-cert workflow). Pure
+// orchestration over an injectable store; registers the REAL eraser over the Phase-0 deny-stub via the
+// composition root's wireModuleErasers() hook (before validateErasers()).
+export {
+  type CarePlanEraseCounts,
+  type CarePlanEraseStore,
+  type CarePlanEraserDeps,
+  createCarePlanEraser,
+  createDrizzleCarePlanEraseStore,
+  createInMemoryCarePlanEraseStore,
+  eraseCarePlanRecord,
+  registerCarePlanErasers,
+} from "./erasers/care-plan-eraser";
 // M7-T07 — §2.4 outbox contract (the full `m7.*` taxonomy; check-fitness-gaps.ts scans events-by-m7.ts
 // for naming / ownership / consumers) + §4.6 jobs (the `care-plan.gates` 5-day/15-day scans over the
 // due columns derived by lifecycle/gate-clock). The snapshot job remains a shell; M7-T08's M14
 // IDG-decision consumer is live and transactionally idempotent.
 export { M7_OUTBOX_EVENTS } from "./events-by-m7";
-export {
-  type CarePlanGateScanPlan,
-  type CarePlanGateSnapshot,
-  type M7QueueName,
-  type PlannedCarePlanEvent,
-  M7_DLQ,
-  M7_JOB_SCHEDULES,
-  M7_QUEUE_PARAMS,
-  M7_QUEUES,
-  gateScanIdempotencyKey,
-  idgApplyIdempotencyKey,
-  planInitialGateScan,
-  planReviewGateScan,
-  summaryJobId,
-} from "./jobs/index";
-
 // TASK-040D — the LIVE `care-plan.gates` BullMQ Worker/Queue construction (the M25 precedent) + the
 // platform-tenancy registration its active-org fan-out needs.
 export {
@@ -192,8 +142,22 @@ export {
   runCarePlanGatesCron,
   scheduleM7Jobs,
 } from "./jobs/cron-workers";
-export { M7_PLATFORM_JOB_ID, wireM7Tenancy } from "./wiring";
-
+export {
+  type CarePlanGateScanPlan,
+  type CarePlanGateSnapshot,
+  type M7QueueName,
+  M7_DLQ,
+  M7_JOB_SCHEDULES,
+  M7_QUEUES,
+  M7_QUEUE_PARAMS,
+  type PlannedCarePlanEvent,
+  gateScanIdempotencyKey,
+  idgApplyIdempotencyKey,
+  planInitialGateScan,
+  planReviewGateScan,
+  summaryJobId,
+} from "./jobs/index";
+export * from "./lifecycle/index";
 // M7-T08 — the live M14 `idg.decision_recorded` consumer persists a governed proposal (never an active
 // row), refuses what the element machines / the T4 terminal-problem rule reject as a durable `conflict`
 // application, and is idempotent on `idgDecisionId` (D4). The §7.8 encounter-relevance surface M8 consumes is
@@ -204,10 +168,16 @@ export {
   buildM7AdmissionDischargedConsumer,
 } from "./outbox-consumers/m6-admission-lifecycle";
 export {
+  M7_ENCOUNTER_FINALIZED_EVENT,
+  M7_ENCOUNTER_VOIDED_EVENT,
+  buildM7EncounterFinalizedConsumer,
+  buildM7EncounterVoidedConsumer,
+} from "./outbox-consumers/m8-encounter-lifecycle";
+export {
   type M7IdgConsumerOutboxPort,
-  buildM7IdgDecisionConsumer,
   M7_IDG_DECISION_CONSUMER,
   M7_IDG_DECISION_CONSUMER_DEFERRED,
+  buildM7IdgDecisionConsumer,
 } from "./outbox-consumers/m14-idg-decision-recorded";
 // F-238 dx-writeback — DocLens diagnoses → pending problem PROPOSALS (never `problem` rows) + the
 // clinician's accept / dismiss service.
@@ -225,36 +195,60 @@ export {
   type ProposalActor,
   createDbProblemProposalService,
 } from "./problem-proposals-db";
-export { registerProblemProposalRoutes } from "./routes/problem-proposal-routes";
-// WF09 — plan-of-care change proposals recorded in a visit note: draft → (visit finalized) pending → accepted / dismissed.
-export {
-  type CarePlanChangeProposalService,
-  type EncounterReleaseScope,
-  type ProposalAcceptor,
-  type ProposalCaller,
-  createDbChangeProposalService,
-} from "./change-proposals-db";
-export {
-  M7_ENCOUNTER_FINALIZED_EVENT,
-  M7_ENCOUNTER_VOIDED_EVENT,
-  buildM7EncounterFinalizedConsumer,
-  buildM7EncounterVoidedConsumer,
-} from "./outbox-consumers/m8-encounter-lifecycle";
+// M7-T05 — the §4.1 route inventory behind requirePermission on the §4.5 keys M7 contributes to M3
+// (M7_CONTRIBUTED_PERMISSIONS). The three PATCH routes carry §4.1.1 (M07-F09) Idempotency-Key +
+// If-Match pre-handlers; §7.7 optimistic concurrency raises 409 STALE_VERSION on a stale write. Routes
+// compose over the injected CarePlanRouteService (in-memory slice here; Drizzle in prod under
+// withOrgContext so RLS backstops).
+export { type CarePlanRouteDeps, registerCarePlanRoutes } from "./routes/care-plan-routes";
 export {
   type ChangeProposalRouteDeps,
   registerChangeProposalRoutes,
 } from "./routes/change-proposal-routes";
-
-// M7-T09 — the `care_plan_record` data eraser (§3.6 / §11 D8; M4 destruction-cert workflow). Pure
-// orchestration over an injectable store; registers the REAL eraser over the Phase-0 deny-stub via the
-// composition root's wireModuleErasers() hook (before validateErasers()).
+export { registerProblemProposalRoutes } from "./routes/problem-proposal-routes";
 export {
-  type CarePlanEraseCounts,
-  type CarePlanEraseStore,
-  type CarePlanEraserDeps,
-  createCarePlanEraser,
-  createDrizzleCarePlanEraseStore,
-  createInMemoryCarePlanEraseStore,
-  eraseCarePlanRecord,
-  registerCarePlanErasers,
-} from "./erasers/care-plan-eraser";
+  type CarePlanAbacResolver,
+  CarePlanAlreadyExistsError,
+  type CarePlanBackendSeed,
+  type CarePlanFacts,
+  type CarePlanRouteService,
+  type CarePlanViewer,
+  type CreateGoalInput,
+  type CreateInterventionInput,
+  type CreateProblemInput,
+  type ElementResult,
+  type PatchGoalInput,
+  type PatchInterventionInput,
+  type PatchProblemInput,
+  type ProblemFacts,
+  type VersionFacts,
+  createInMemoryCarePlanBackend,
+} from "./routes/service";
+export {
+  type CarePlanAsOfSeed,
+  type CarePlanClockRecord,
+  type CarePlanElementsRecord,
+  type CarePlanReaderSeed,
+  type CarePlanReaderStore,
+  type CarePlanSeamDeps,
+  type CarePlanVersionAtRecord,
+  type ClaimDiagnosisRecord,
+  type ClaimDiagnosisResult,
+  type IdgPacketCarePlanContext,
+  type NowClock,
+  type SeededCarePlanVersion,
+  type StoredRelevantProblem,
+  UNRELATED_PROBLEM_REASON,
+  activeProblemIdsForOrg,
+  activeSudProblemIdsForOrg,
+  claimDiagnosesForOrg,
+  createAddendumDiagnosesReader,
+  createCarePlanReader,
+  createDrizzleCarePlanReaderStore,
+  createInMemoryCarePlanReaderStore,
+  createUnrelatedProblemItemsReader,
+  getCarePlanReader,
+  idgPacketCarePlanContextForOrg,
+  registerCarePlanSeams,
+} from "./seams/index";
+export { M7_PLATFORM_JOB_ID, wireM7Tenancy } from "./wiring";

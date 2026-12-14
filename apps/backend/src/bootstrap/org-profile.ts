@@ -35,10 +35,7 @@ export function buildDrizzleOrgProfilePort(db: DbClient): {
     actorUserId: string,
   ): Promise<OrgProfileView>;
 } {
-  const project = (row: {
-    displayName: string;
-    settings: unknown;
-  }): OrgProfileView => ({
+  const project = (row: { displayName: string; settings: unknown }): OrgProfileView => ({
     displayName: row.displayName,
     orgTimezone:
       organizationSettingsReader.get<string>(

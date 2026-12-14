@@ -13,8 +13,8 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { ONBOARDING_KEYS, useCan } from "./onboarding/permissions";
 import { RecordSaveDialog } from "./onboarding/record-save-dialog";
 import { RoleCannot } from "./onboarding/role-cannot";

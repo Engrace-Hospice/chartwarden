@@ -1,10 +1,10 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { PrivacyWorkQueue } from "../privacy-work-queue";
 
 // The patient search is covered in shell/entity-lookups.dom.test.tsx; here it is a plain input.

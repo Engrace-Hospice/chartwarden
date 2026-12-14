@@ -30,6 +30,7 @@ jobs:
   deploy-path:
     name: Deploy script and compose dry run
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Shell syntax
@@ -58,9 +59,12 @@ jobs:
   docling-pytest:
     name: Docling worker pytest
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.10"
       - name: pytest (locked test extra)
         working-directory: services/docling-worker
         run: uv run --locked --extra test pytest -q
@@ -69,6 +73,7 @@ jobs:
     name: Docling image CVE scan
     needs: docling-pytest
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 60
     if: ${{ !cancelled() && needs.docling-pytest.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
@@ -99,6 +104,7 @@ jobs:
   clamav-scan:
     name: ClamAV image smoke and CVE scan
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Build and smoke-test
@@ -106,6 +112,7 @@ jobs:
           docker build -q -t "chartwarden-clamav:pr-${PR}" deploy/clamav >/dev/null
           docker run --rm --entrypoint clamd "chartwarden-clamav:pr-${PR}" --version
           docker run --rm --entrypoint freshclam "chartwarden-clamav:pr-${PR}" --version
+          sh deploy/clamav/smoke.sh "chartwarden-clamav:pr-${PR}"
         env:
           PR: ${{ github.event.pull_request.number }}
       - name: Scan ClamAV image (HIGH/CRITICAL fail the PR)
@@ -127,6 +134,7 @@ jobs:
   postgres-scan:
     name: Postgres image smoke and CVE scan
     runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Build and smoke-test
@@ -152,12 +160,16 @@ jobs:
           ignore-unfixed: false
           trivyignores: .trivyignore.yaml
       # POSTGRES_IMAGE is the tag built above, so this is the working tree's backup toolchain on the working tree's
-      # Postgres (not the published digest the Dockerfile defaults to). The Dockerfile's own RUN already executes
-      # `pgbackrest version` and `mc --version`; running pgbackrest again here proves the shipped binary starts.
-      - name: Build the backup image and smoke-test pgBackRest
+      # Postgres (not the published digest the Dockerfile defaults to). Compare the server binary across both images,
+      # then run the shipped backup tools so compatibility is checked on the final runtime image.
+      - name: Build the backup image and smoke-test PostgreSQL compatibility and tools
         run: |
           docker build -q -t "chartwarden-backup:pr-${PR}" \
             --build-arg "POSTGRES_IMAGE=chartwarden-postgres:pr-${PR}" deploy/production/backup >/dev/null
+          postgres_version="$(docker run --rm --entrypoint postgres "chartwarden-postgres:pr-${PR}" --version)"
+          backup_postgres_version="$(docker run --rm --entrypoint postgres "chartwarden-backup:pr-${PR}" --version)"
+          test "$postgres_version" = "$backup_postgres_version"
+          docker run --rm --entrypoint mc "chartwarden-backup:pr-${PR}" --version
           docker run --rm --entrypoint pgbackrest "chartwarden-backup:pr-${PR}" version
         env:
           PR: ${{ github.event.pull_request.number }}

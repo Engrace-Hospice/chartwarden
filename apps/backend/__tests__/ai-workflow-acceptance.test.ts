@@ -37,15 +37,25 @@
 // this suite cannot start. Each describe walks the half that exists and asserts the boundary of the half
 // that does not — an absent table is a fact worth a failing test the day somebody adds it.
 
-import { describe, expect, it, vi } from "vitest";
-
 import {
   type ModelBackend,
   aiTokenBudgetFor,
   createModelBackendRegistry,
 } from "@chartwarden/ai-platform";
+import { describe, expect, it, vi } from "vitest";
 import { MODULES } from "../../../architecture/module-manifest";
-
+import type {
+  AiAlertPort,
+  AiCapabilityGovernanceRow,
+  AiGovernanceServiceDeps,
+  AiInvocationCapabilityRow,
+  AiPayloadCipher,
+  AiPlatformAbacResolver,
+  AiPromptTemplateRowProjection,
+  AiSafetyServiceDeps,
+  AiSeamActorResolver,
+  AiTenantOptInRow,
+} from "../src/modules/32-ai-platform/index";
 import {
   M32_ALERT_TYPES,
   M32_OUTBOX_EVENTS,
@@ -73,18 +83,6 @@ import {
   transitionAiCapability,
   transitionAiEvaluationRun,
   triageAiHallucinationReport,
-} from "../src/modules/32-ai-platform/index";
-import type {
-  AiAlertPort,
-  AiCapabilityGovernanceRow,
-  AiGovernanceServiceDeps,
-  AiInvocationCapabilityRow,
-  AiPayloadCipher,
-  AiPlatformAbacResolver,
-  AiPromptTemplateRowProjection,
-  AiSafetyServiceDeps,
-  AiSeamActorResolver,
-  AiTenantOptInRow,
 } from "../src/modules/32-ai-platform/index";
 
 const ORG = "11111111-1111-4111-8111-111111111111";

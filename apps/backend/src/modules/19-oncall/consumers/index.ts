@@ -23,12 +23,12 @@
 //   debounce-bump consumer (F-155/#248 — see `../jobs/` for the drain/catch-up workers this feeds).
 export * from "./bindings";
 export * from "./inbound-trigger";
+export * from "./m8-encounter-signed-binding";
 export * from "./m17-no-show";
 export * from "./m18-late-checkout";
-export * from "./m8-encounter-signed-binding";
+export * from "./m36-afterhours-binding";
+export * from "./m36-afterhours-requested";
 export * from "./m36-delivery-failed";
 export * from "./roster-sync-debounce";
 export * from "./trigger-context";
 export * from "./trigger-ports-drizzle";
-export * from "./m36-afterhours-requested";
-export * from "./m36-afterhours-binding";

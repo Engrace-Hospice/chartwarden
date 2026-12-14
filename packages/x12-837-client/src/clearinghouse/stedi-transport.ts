@@ -235,6 +235,13 @@ const MAX_VENDOR_ID_LENGTH = 200;
 
 function failure<T>(status: number, body: Record<string, unknown> | null): X12WorkerResult<T> {
   const codes = errorCodes(body);
+  if (
+    codes.some((code) =>
+      ["ENROLLMENT_REQUIRED", "PROVIDER_NOT_ENROLLED", "NOT_ENROLLED"].includes(code),
+    )
+  ) {
+    return degraded<T>(CH.NOT_ENROLLED, "the provider is not enrolled for this Stedi operation");
+  }
   if (codes.includes("ACCOUNT_NOT_PROVISIONED")) {
     return degraded<T>(
       CH.NOT_PROVISIONED,
@@ -252,6 +259,24 @@ function failure<T>(status: number, body: Record<string, unknown> | null): X12Wo
   }
   const suffix = codes.length > 0 ? ` (${codes.join(", ")})` : "";
   return degraded<T>(CH.INVALID_REQUEST, `Stedi refused the request, HTTP ${status}${suffix}`);
+}
+
+/** The status endpoint distinguishes a bad key (401) from account-level AccessDenied (403). */
+function claimStatusFailure<T>(
+  status: number,
+  body: Record<string, unknown> | null,
+): X12WorkerResult<T> {
+  if (status === 403) {
+    const mapped = failure<T>(status, body);
+    if (
+      !mapped.ok &&
+      (mapped.degraded.code === CH.NOT_ENROLLED || mapped.degraded.code === CH.NOT_PROVISIONED)
+    ) {
+      return mapped;
+    }
+    return degraded<T>(CH.NOT_PROVISIONED, "the Stedi account is not authorized for claim status");
+  }
+  return failure(status, body);
 }
 
 function submissionIdOf(body: Record<string, unknown> | null, idempotencyKey: string): string {
@@ -625,14 +650,33 @@ export class StediTransport implements ClearinghouseTransport {
     controlNumber: string,
     inquiry?: ClaimStatusInquiry,
   ): Promise<X12WorkerResult<ClaimStatus>> {
-    // UNVERIFIED against a sandbox (contract row U, see stedi-claim-status.ts). Never answers `not_found`.
+    // Stedi's current contract requires production usage and a production API key; Test API keys do not support 276/277.
+    // STEDI_TEST_API_KEY is never read by this adapter. An explicit test context is refused before HTTP.
+    if (ctx.usage !== "production") {
+      return degraded(
+        CH.NOT_WIRED,
+        "Stedi real-time claim status is unavailable for Test-mode claims",
+      );
+    }
     if (!inquiry) {
       return refuse("claim status: an inquiry (subscriber, provider, service dates) is required");
     }
-    if (ctx.billingNpi !== undefined && inquiry.billingProvider.npi !== ctx.billingNpi) {
-      return refuse("the billing provider NPI does not match the context");
+    if (!ctx.billingNpi) {
+      return refuse(
+        "claim status: the billing provider NPI is missing from the clearinghouse context",
+      );
     }
-    const built = buildClaimStatusRequest({ ...inquiry, controlNumber, payerId: ctx.payerId });
+    if (inquiry.billingProvider.npi !== ctx.billingNpi) {
+      return degraded(CH.IDENTITY_MISMATCH, "the billing provider NPI does not match the context");
+    }
+    const built = buildClaimStatusRequest({
+      ...inquiry,
+      controlNumber,
+      payerId: ctx.payerId,
+      canonicalPayerId: inquiry.canonicalPayerId ?? ctx.canonicalPayerId,
+      billingNpi: ctx.billingNpi,
+      today: this.now().toISOString().slice(0, 10),
+    });
     if (!built.ok) return { ok: false, degraded: built.degraded };
     let res: Response;
     try {
@@ -642,14 +686,27 @@ export class StediTransport implements ClearinghouseTransport {
         body: JSON.stringify(built.data),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         redirect: "error",
-        keepalive: false, // see NO_REUSED_CONNECTION
+        keepalive: false,
       });
     } catch {
       return degraded(CH.UNAVAILABLE, "Stedi could not be reached");
     }
     const parsed = await readJson(res);
-    if (!res.ok) return failure(res.status, parsed);
-    return parseClaimStatusResponse(controlNumber, parsed);
+    if (!res.ok) return claimStatusFailure(res.status, parsed);
+    const payerIds = [ctx.payerId, inquiry.canonicalPayerId ?? ctx.canonicalPayerId].filter(
+      (id, index, all): id is string =>
+        typeof id === "string" && id.length > 0 && all.indexOf(id) === index,
+    );
+    return parseClaimStatusResponse(
+      {
+        controlNumber,
+        patientControlNumber: inquiry.patientControlNumber,
+        payerClaimNumber: inquiry.payerClaimNumber,
+        payerIds,
+        billingNpi: ctx.billingNpi,
+      },
+      parsed,
+    );
   }
 
   verifyAndParseEvent(_webhook: RawWebhook): Promise<X12WorkerResult<ClearinghouseEvent>> {

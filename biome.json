@@ -1,35 +1,58 @@
 {
-  "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "ignoreUnknown": true,
-    "ignore": [
-      "node_modules",
-      "dist",
-      "graphify-out",
-      "scratchpad/**/*.workflow.js",
-      ".vscode",
-      "**/*.tsbuildinfo",
-      "packages/ui/src/core/api/schema.ts",
-      "packages/db/migrations/meta",
-      "docs",
-      "audit",
-      "**/*.md",
-      "bun.lock",
-      "**/tsconfig*.json",
-      "**/package.json",
-      "scripts/__fixtures__",
-      "apps/backend/__tests__/__golden__",
-      "services/**/.venv"
+    "includes": [
+      "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,css}",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/graphify-out",
+      "!**/scratchpad/**/*.workflow.js",
+      "!**/.vscode",
+      "!**/*.tsbuildinfo",
+      "!**/packages/ui/src/core/api/schema.ts",
+      "!**/packages/db/migrations/meta",
+      "!**/docs",
+      "!**/audit",
+      "!**/*.md",
+      "!**/bun.lock",
+      "!**/tsconfig*.json",
+      "!**/package.json",
+      "!**/scripts/__fixtures__",
+      "!**/apps/backend/__tests__/__golden__",
+      "!**/services/**/.venv"
     ]
   },
-  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
-  "organizeImports": { "enabled": true },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": {
+          "level": "on",
+          "options": {
+            "identifierOrder": "lexicographic"
+          }
+        }
+      }
+    }
+  },
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
-      "suspicious": { "noExplicitAny": "off" },
+      "preset": "recommended",
+      "suspicious": {
+        "noExplicitAny": "off"
+      },
       "style": {
         "noNonNullAssertion": "off",
         "useImportType": "warn",
@@ -37,5 +60,15 @@
       }
     }
   },
-  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } }
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  }
 }

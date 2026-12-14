@@ -27,12 +27,12 @@ import {
 } from "drizzle-orm/pg-core";
 import { organizations } from "../organizations";
 import { claim } from "./claim";
-import { m23ClaimLineLevelOfCare, m23ClaimLineQCode, m23ClaimLineRevenueCode } from "./types";
 import type {
   ClaimLineBackingEncounterIds,
   ClaimLineIcdPointerPositions,
   ClaimLineModifiers,
 } from "./types";
+import { m23ClaimLineLevelOfCare, m23ClaimLineQCode, m23ClaimLineRevenueCode } from "./types";
 
 export const claimLine = pgTable(
   "claim_line",

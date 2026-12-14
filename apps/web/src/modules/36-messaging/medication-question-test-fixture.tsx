@@ -3,7 +3,7 @@ import { type ApiClient, ApiClientProvider } from "@chartwarden/ui";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { vi } from "vitest";
+import { type Mock, vi } from "vitest";
 
 export const NURSE = { user_id: "u-nurse", display_name: "Nora Nurse" };
 export const COLLEAGUE = { user_id: "u-col", display_name: "Cal Colleague" };
@@ -44,10 +44,7 @@ export const refusal = (status: number, code: string) => ({
 type Handler = (path: string) => unknown;
 
 /** A fresh client per test. `get` answers the options route, `medications` the medication list. */
-export function mountWithClient(
-  ui: ReactNode,
-  options: { get?: Handler; post?: ReturnType<typeof vi.fn> } = {},
-) {
+export function mountWithClient(ui: ReactNode, options: { get?: Handler; post?: Mock } = {}) {
   const GET = vi.fn((path: string) =>
     Promise.resolve(
       options.get
@@ -61,7 +58,7 @@ export function mountWithClient(
             },
     ),
   );
-  const POST = options.post ?? vi.fn().mockResolvedValue(sentAnswer());
+  const POST: Mock = options.post ?? vi.fn().mockResolvedValue(sentAnswer());
   const client = { GET, POST } as unknown as ApiClient;
   const view = render(
     <MemoryRouter>

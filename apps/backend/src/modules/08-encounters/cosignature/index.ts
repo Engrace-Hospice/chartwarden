@@ -8,26 +8,26 @@
 // encounter to `cosigned`; the SLA events fan out via the §4.4 `m8.*` outbox (M36/M33).
 export {
   COSIGNATURE_GRAPH,
-  planCosignatureCreation,
-  transitionCosignature,
   type CosignatureEvent,
   type CosignatureState,
   type CosignatureTransition,
+  planCosignatureCreation,
+  transitionCosignature,
 } from "./cosignature";
 export {
   COSIGNATURE_SLA_HOURS,
+  type CosignatureSlaDeadlines,
+  type CosignatureSlaStage,
   addHours,
   computeCosignatureSlaDeadlines,
   decideCosignatureSlaStage,
   hoursBetween,
-  type CosignatureSlaDeadlines,
-  type CosignatureSlaStage,
 } from "./sla-clock";
 export {
   COSIGN_OPEN_STATUSES,
+  type CosignDisplayStatus,
+  type CosignSubject,
   cosignDisplayStatus,
   cosignSubjectOf,
   eligibleCosigner,
-  type CosignDisplayStatus,
-  type CosignSubject,
 } from "./subject";

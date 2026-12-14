@@ -30,8 +30,7 @@ import type { PsrFileStorePort, PsrReconcileEnqueuePort } from "../psr/psr-recon
 import { orgContextFor } from "../system-actor";
 import { type PatientAccrualRow, persistPatientProjections } from "./patient-projections";
 import { type ProjectionTrigger, persistSnapshot } from "./persist-snapshot";
-import type { M26Actor } from "./read-service";
-import type { PeriodView, ProjectionView, SettlementView } from "./read-service";
+import type { M26Actor, PeriodView, ProjectionView, SettlementView } from "./read-service";
 import type {
   AcknowledgeInput,
   AmendConstantInput,

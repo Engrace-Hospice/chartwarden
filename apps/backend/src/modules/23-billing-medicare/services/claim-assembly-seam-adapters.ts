@@ -8,6 +8,8 @@
 // (or a sibling M23 table) already owns and already has a repository for. The FIVE M6 seams below (F-121,
 // #251) needed exactly that owning-module read-surface addition — `claimAssemblyRangeContextForOrg`
 // (`06-admission/seams/drizzle-store.ts`) — and this file is the adapter over it, not the read itself.
+
+import type { LevelOfCare, NpiStatus, PhysicianResolution } from "@chartwarden/billing";
 import {
   type AdmissionContextReader,
   type BillableEncounterReader,
@@ -32,7 +34,6 @@ import {
   repositories,
   toPerDiemRateTable,
 } from "@chartwarden/billing";
-import type { LevelOfCare, NpiStatus, PhysicianResolution } from "@chartwarden/billing";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError, type PatientCoverageReader } from "@chartwarden/types";
 import { getSeam } from "../../../bootstrap/index";
@@ -366,7 +367,10 @@ function laborSharesMissing(rateTableId: string): ChartWardenError {
   );
 }
 
-export function buildM23ReferenceDataAdapter(db: BillingDb): BillingReferenceDataReader {
+export function buildM23ReferenceDataAdapter(
+  db: BillingDb,
+  allowSyntheticLocalWageIndexForOrg?: (orgId: string, userId: string) => Promise<boolean>,
+): BillingReferenceDataReader {
   return {
     async perDiemRateTable(_macJurisdiction, _fiscalYearStarting, scope) {
       const row = await hospiceRateTableEffectiveForOrg(
@@ -395,11 +399,21 @@ export function buildM23ReferenceDataAdapter(db: BillingDb): BillingReferenceDat
         row.laborShareChc,
       );
     },
-    async wageIndexForCcn(ccn, fiscalYearStarting, orgId) {
+    async wageIndexForCcn(ccn, fiscalYearStarting, orgId, userId) {
       // F-211: the tenant's own `tenant_wage_index` row, else a platform AUTHORITATIVE `wage_index_factor` row; a
       // non-authoritative placeholder (migration 0080) never prices a claim, so this returns null and assembly fails
       // closed `WAGE_INDEX_UNAVAILABLE`.
-      const resolved = await resolveWageIndexForOrg(db, orgId, ccn, fiscalYearStarting);
+      const allowSyntheticLocalOnly =
+        userId && allowSyntheticLocalWageIndexForOrg
+          ? await allowSyntheticLocalWageIndexForOrg(orgId, userId)
+          : false;
+      const resolved = await resolveWageIndexForOrg(
+        db,
+        orgId,
+        ccn,
+        fiscalYearStarting,
+        allowSyntheticLocalOnly,
+      );
       return resolved
         ? { factorDecimal: resolved.factorDecimal, cbsaCode: resolved.cbsaCode }
         : null;

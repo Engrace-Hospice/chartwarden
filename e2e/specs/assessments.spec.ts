@@ -29,8 +29,9 @@
 // re-runnable: a second run against the same database finds the previous run's PPS of 10 sitting there,
 // records 100 over it, and the drop to 10 fires the rule again — where a single low capture would find
 // no drop at all and the queue would stay empty.
-import { expect, test } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 import { openPatientChartByLastName } from "../fixtures/patients";

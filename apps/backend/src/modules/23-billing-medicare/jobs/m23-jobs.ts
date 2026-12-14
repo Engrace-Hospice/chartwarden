@@ -15,6 +15,7 @@ import {
 } from "@chartwarden/billing";
 import type { DbClient } from "@chartwarden/db";
 import * as schema from "@chartwarden/db/schema";
+import { TenantAccountRepository } from "@chartwarden/saas-tenant-platform";
 // apps/backend/src/modules/23-billing-medicare/jobs/m23-jobs.ts — M23 LIVE BullMQ wiring for the §4.8 jobs.
 //
 // The thin, infra-touching adapter that turns the @chartwarden/billing PURE domain (the claim/noe/notr lifecycle
@@ -35,10 +36,10 @@ import * as schema from "@chartwarden/db/schema";
 //     SAME transaction as the mutation (the composition root binds the catalog-validating tx publisher with
 //     `bindCallerModule("m23")`).
 //
-// IMPORT BOUNDARY (the M23 kernel lesson — differs from M27): M23 `dependsOn = [6,8,22,38,40]` does NOT include
-// M1, so this module may NOT import the `@chartwarden/db` ROOT barrel. The Drizzle handle is the package-kernel
-// `repositories.BillingDb`; the one row/insert TYPE it needs is DERIVED from the repo's own method param
-// (`NewClaimAck`) so the module takes no `@chartwarden/db/schema` leaf import at all.
+// IMPORT BOUNDARY (the M23 kernel lesson — differs from M27): M23 declares M1 and M34 dependencies for narrow
+// owner readers/repositories. The claim kernel still supplies `repositories.BillingDb`; M23 does not read
+// M1/M34-owned tables directly, and the one row/insert TYPE it needs is derived from the repo's own method
+// param (`NewClaimAck`).
 //
 // M23 carries NO PHI and NEVER the MBI digit (D13 / §3.6 / §8.7) — every payload is IDs + aggregate billing
 // facts only. The MBI is unlocked + zeroed entirely inside the bound HETS seam, never crossing into this file.
@@ -50,6 +51,7 @@ import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import {
   CH,
   CLEARINGHOUSE_VENDOR_ENV,
+  type ClearinghouseTransport,
   type HospiceHistory,
   type StediClaimJson,
   assertNoMbi,
@@ -57,13 +59,16 @@ import {
   scopeKey,
 } from "@chartwarden/x12-837-client";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
-import { eq } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import {
   type HoldableJob,
   holdUnlessClaimsBillingEntitled,
 } from "../../../bootstrap/claims-billing-gate";
+import { readProviderIdentityOnTx } from "../../../bootstrap/provider-entity-resolver";
 import { isPlatformClaimMdAccount, shouldRunLegacyClaimMdAckPoll } from "../claimmd-capture/config";
 import { claimMdEvidenceAccountMatches, claimMdEvidenceFor } from "../claimmd-evidence/store";
+import type { WorkerAlertPort } from "../services/alert-ports";
+import { buildClaim837iPersistencePort, loadAndRender837i } from "../services/claim-837i-loader";
 import { type Claim837iSubmitDeps, renderClaimForTransport } from "../services/claim-837i-submit";
 import { reviewedClaimSourceIsStale } from "../services/claim-preview-integrity";
 import type { DdeWatchdogPort } from "../services/dde-watchdog";
@@ -71,7 +76,16 @@ import type { MedicareNoticeDispatchStateMachine } from "../services/medicare-no
 import type { MedicareNoticeIssueObservation } from "../services/medicare-notice-operational-issues";
 import { noticeDeadlineIssueObservation } from "../services/medicare-notice-operational-issues";
 import type { MedicareNoticeRenderer } from "../services/medicare-notice-renderer";
-import { baaEnded } from "../tenant-clearinghouse/baa";
+import {
+  type SyntheticClaimRenderer,
+  invokeSyntheticClaimMdFakeUpload,
+  syntheticArtifactDigest,
+  syntheticClaimMdTestArtifactMatches,
+  syntheticClaimMdTestRuntimeAllowed,
+  syntheticFakeTransportRuntimeAllowed,
+} from "../services/synthetic-claim-transport";
+import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "../tenant-clearinghouse/baa";
+import type { BaaEnding } from "../tenant-clearinghouse/baa-expiry-notice";
 import { reportRevokedResponsesPending } from "../tenant-clearinghouse/revoked-responses-alert";
 import { isVoidM23Claim } from "../void-claim";
 import { CLAIMMD_M23_PAYER_ROUTES_ENV, CLEARINGHOUSE_PAYER_ID_ENV } from "./clearinghouse-context";
@@ -173,6 +187,8 @@ export interface ClaimSubmitJob {
   readonly attemptIndex: number;
   readonly expectedRouteFingerprint?: string;
   readonly reviewedSourceFingerprint?: string;
+  /** A queue hint only. The worker must re-read the matching durable authorization. */
+  readonly syntheticAuthorizationId?: string;
 }
 export interface ClaimSubmitRetryJob {
   readonly organizationId: string;
@@ -235,15 +251,7 @@ export interface WorkerOutboxPort {
   publish(tx: BillingDb, input: WorkerOutboxInput): Promise<void>;
 }
 
-/** The §4.9 M36 typed-alert dispatcher (the alert rules in `@chartwarden/billing` alerts fire through M36). */
-export interface WorkerAlertPort {
-  dispatch(input: {
-    readonly alertCode: string;
-    readonly severity: string;
-    readonly organizationId: string;
-    readonly payload: Record<string, unknown>;
-  }): Promise<void>;
-}
+export type { WorkerAlertPort } from "../services/alert-ports";
 
 /** The x12-837-client sidecar (`generate-837i`/`generate-noe`/`generate-notr`/`eligibility-270`/`parse-*`). */
 export interface X12ClientPort {
@@ -601,12 +609,23 @@ export interface M23WorkerDeps {
   readonly noticeDispatch?: MedicareNoticeDispatchStateMachine;
   /** Replaces {@link renderClaimForTransport} (the suites that exercise transport semantics, not rendering). */
   readonly renderClaim?: typeof renderClaimForTransport;
+  /** Exact institutional renderer for the isolated, non-transmitting qualification lane. */
+  readonly syntheticClaimRenderer?: SyntheticClaimRenderer;
+  /** Institutional loader bound to the persisted inactive test route; absent in ordinary workers. */
+  readonly syntheticClaim837i?: Claim837iSubmitDeps;
+  /** Built by isolated application composition; defaults to a network-denying fetch and never uses the production binding. */
+  readonly syntheticClaimMdTestTransport?: {
+    readonly credentialReference: string;
+    readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
+  };
   readonly hets?: HetsEligibilityPort;
   readonly noticeWindow?: NoticeWindowPort;
   readonly validationRunner?: ClaimValidationRunnerPort;
   readonly revalidationTargets?: RevalidationTargetResolverPort;
   readonly enqueue?: JobEnqueuePort;
   readonly activeOrgs?: ActiveOrgListPort;
+  /** Tenant and platform-ops notice for an active tenant-held clearinghouse BAA near or past its recorded end date. */
+  readonly onBaaEnding?: (ending: BaaEnding) => void;
   readonly jurisdictions?: MacJurisdictionListPort;
   /** ADR-0052 — files a DDE work item for each at-risk NOE/NOTR the window-watch crons walk (absent ⇒ no item). */
   readonly ddeWatchdog?: DdeWatchdogPort;
@@ -643,6 +662,9 @@ export type M23ClaimSubmissionWorkerDeps = Pick<
   | "claimMdPlatformResponseReconciliationReady"
   | "claim837i"
   | "renderClaim"
+  | "syntheticClaimRenderer"
+  | "syntheticClaim837i"
+  | "syntheticClaimMdTestTransport"
   | "logger"
 >;
 
@@ -787,7 +809,7 @@ function enqueueOf(deps: M23WorkerDeps): JobEnqueuePort {
   );
 }
 
-function activeOrgsOf(deps: M23WorkerDeps): ActiveOrgListPort {
+function activeOrgsOf(deps: Pick<M23WorkerDeps, "activeOrgs">): ActiveOrgListPort {
   return (
     deps.activeOrgs ?? {
       listActiveOrgs: () =>
@@ -1554,6 +1576,389 @@ export async function runClaimSubmitRetryWithinLegacyTransaction(
  * Registered claim-submit path. Preparation and finalization each use a short tenant transaction;
  * the external transport is deliberately called after the preparation transaction has committed.
  */
+/**
+ * Isolated synthetic Claim.MD path. Fake grants use no network transport; a distinct fixture-bound
+ * genuine-test grant may call only the explicitly injected test adapter. Neither mode emits
+ * m23.claim.submitted or changes the claim state.
+ */
+export async function runSyntheticClaimSubmit(
+  deps: M23ClaimSubmissionWorkerDeps,
+  job: ClaimSubmitJob,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<void> {
+  if (
+    !job.syntheticAuthorizationId ||
+    !(
+      syntheticFakeTransportRuntimeAllowed(env, "worker") ||
+      syntheticClaimMdTestRuntimeAllowed(env, "worker")
+    ) ||
+    job.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
+    (!deps.syntheticClaimRenderer && !deps.syntheticClaim837i)
+  ) {
+    throw new Error("synthetic test transport is unavailable");
+  }
+  const A = schema.syntheticClaimTransportAuthorization;
+  const ctx = systemOrgContext(job.organizationId);
+  const now = (deps.now ?? (() => new Date()))();
+  const request = await withOrgContext(deps.db, ctx, async (tx) => {
+    const [auth] = await tx
+      .select()
+      .from(A)
+      .where(eq(A.id, job.syntheticAuthorizationId as string))
+      .limit(1);
+    const [claim] = await tx
+      .select()
+      .from(schema.claim)
+      .where(eq(schema.claim.id, job.claimId))
+      .limit(1);
+    const submission = await new ClaimSubmissionRepository(tx as unknown as BillingDb).findById(
+      job.submissionId,
+    );
+    const [identity] = await tx
+      .select({
+        slug: schema.organizations.slug,
+        status: schema.organizations.status,
+      })
+      .from(schema.organizations)
+      .where(eq(schema.organizations.id, job.organizationId))
+      .limit(1);
+    const tenantAccount = await new TenantAccountRepository(
+      tx as unknown as DbClient,
+    ).findByOrganizationId(job.organizationId);
+    const [member] = auth
+      ? await tx
+          .select({
+            status: schema.memberships.status,
+            userId: schema.memberships.userId,
+            userStatus: schema.users.status,
+            email: schema.users.email,
+          })
+          .from(schema.memberships)
+          .innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
+          .where(
+            and(
+              eq(schema.memberships.id, auth.operatorMembershipId),
+              eq(schema.memberships.organizationId, job.organizationId),
+            ),
+          )
+          .limit(1)
+      : [];
+    if (
+      !auth ||
+      !claim ||
+      !submission ||
+      !identity ||
+      !member ||
+      identity.slug !== "claimmd-test-hospice" ||
+      identity.status !== "created" ||
+      tenantAccount?.status !== "onboarding" ||
+      tenantAccount.activatedAt !== null ||
+      member.status !== "active" ||
+      member.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||
+      member.userStatus !== "active" ||
+      !member.email?.endsWith("@claimmd-test.example.test") ||
+      auth.organizationId !== job.organizationId ||
+      auth.providerEntityId !== claim.providerEntityId ||
+      job.claimId !== env.SYNTHETIC_BILCH1T_CLAIM_ID ||
+      claim.providerEntityId !== env.SYNTHETIC_BILCH1T_PROVIDER_ID ||
+      auth.claimId !== claim.id ||
+      auth.claimVersion !== claim.version ||
+      auth.submissionId !== submission.id ||
+      auth.accountReference !== "claimmd-test-main" ||
+      auth.accountNumber !== "34652" ||
+      auth.accountUsage !== "test" ||
+      (auth.transportMode === "claimmd_test"
+        ? !syntheticClaimMdTestRuntimeAllowed(env, "worker") ||
+          auth.credentialReference !== env.SYNTHETIC_BILCH1T_CREDENTIAL_REF ||
+          auth.routeApprovalReference !== env.SYNTHETIC_BILCH1T_ROUTE_APPROVAL_REF ||
+          auth.payerRouteId === null ||
+          !deps.syntheticClaim837i ||
+          deps.syntheticClaimMdTestTransport?.credentialReference !== auth.credentialReference
+        : auth.transportMode !== "fake" ||
+          auth.credentialReference !== null ||
+          auth.routeApprovalReference !== null ||
+          auth.payerRouteId !== null) ||
+      auth.payerRoute !== "02001" ||
+      auth.routeFingerprint !== env.SYNTHETIC_BILCH1T_ROUTE_FINGERPRINT ||
+      auth.revokedAt !== null ||
+      auth.validUntil <= now ||
+      submission.organizationId !== job.organizationId ||
+      submission.providerEntityId !== claim.providerEntityId ||
+      submission.claimId !== claim.id ||
+      submission.kind !== "claim_837i" ||
+      submission.claimControlNumber !== job.claimControlNumber ||
+      submission.externalPatientControlNumber !== job.externalPatientControlNumber ||
+      submission.attemptIndex !== job.attemptIndex ||
+      submission.clearinghouseVendor !== "claimmd" ||
+      submission.clearinghouseMode !== "test" ||
+      submission.clearinghouseAccountReference !== auth.accountReference ||
+      submission.expectedRouteFingerprint !== auth.routeFingerprint ||
+      submission.clearinghouseConfigId !== null ||
+      !["VALIDATING", "READY"].includes(claim.state)
+    ) {
+      throw new Error(
+        "synthetic test transport authorization does not match current claim and account facts",
+      );
+    }
+    if (auth.transportMode === "claimmd_test" && auth.testUploadRecordedAt !== null) return null;
+    if (
+      auth.simulatedOutcome !== null &&
+      auth.simulatedResponseId !== null &&
+      auth.completedAt !== null
+    ) {
+      return null;
+    }
+    if (auth.completedAt !== null) {
+      throw new Error("synthetic test transport authorization has an incomplete terminal state");
+    }
+    if (submission.outcome !== "queued" || submission.dispatchState !== "pending") return null;
+    return {
+      organizationId: job.organizationId,
+      providerEntityId: claim.providerEntityId,
+      claimId: claim.id,
+      submissionId: submission.id,
+      claimControlNumber: submission.claimControlNumber,
+      externalPatientControlNumber: submission.externalPatientControlNumber as string,
+      renderedAt: auth.renderedAt,
+      interchangeControlNumber: auth.interchangeControlNumber,
+      tob: claim.tob,
+      serviceFrom: claim.serviceFrom,
+      serviceTo: claim.serviceTo,
+      totalChargeCents: claim.totalChargeCents,
+      diagnosisSnapshot: claim.diagnosisSnapshot,
+      accountReference: auth.accountReference,
+      accountNumber: auth.accountNumber,
+      accountUsage: auth.accountUsage,
+      transportMode: auth.transportMode,
+      credentialReference: auth.credentialReference,
+      routeApprovalReference: auth.routeApprovalReference,
+      payerRouteId: auth.payerRouteId,
+      payerRoute: auth.payerRoute,
+      artifactSha256: auth.artifactSha256,
+      artifactReference: auth.artifactReference,
+    };
+  });
+  if (!request) return; // A committed send reservation is never replayed blindly.
+  let x12: string;
+  if (request.transportMode === "claimmd_test") {
+    const institutional = deps.syntheticClaim837i;
+    if (!institutional) throw new Error("synthetic institutional loader is unavailable");
+    x12 = await withOrgContext(deps.db, ctx, async (tx) => {
+      const loaded = await loadAndRender837i(
+        {
+          ...institutional,
+          persistence: buildClaim837iPersistencePort(tx as unknown as BillingDb),
+          parties: institutional.parties(tx as unknown as DbClient),
+          accountReference: "claimmd-test-main",
+          accountReferenceFor: undefined,
+        },
+        {
+          claimId: request.claimId,
+          context: {
+            organizationId: request.organizationId,
+            providerEntityId: request.providerEntityId,
+            payerId: request.payerRoute,
+            correlationId: request.submissionId,
+            usage: "test",
+            billingNpi: "1111111112",
+          },
+          interchangeControlNumber: request.interchangeControlNumber,
+          createdAt: request.renderedAt,
+          claimControlNumber: request.claimControlNumber,
+        },
+      );
+      if (!loaded.ok) {
+        const fields =
+          loaded.kind === "gaps"
+            ? loaded.gaps.map((g) => `${g.field}:${g.reason}`).join(",")
+            : "claim_not_found";
+        throw new Error(`synthetic institutional 837I has unresolved gaps: ${fields}`);
+      }
+      return loaded.rendered.reveal().x12;
+    });
+  } else {
+    if (!deps.syntheticClaimRenderer) throw new Error("synthetic fake renderer is unavailable");
+    x12 = await deps.syntheticClaimRenderer.render(request);
+  }
+  if (
+    syntheticArtifactDigest(x12) !== request.artifactSha256 ||
+    request.artifactReference !==
+      `synthetic-render:${job.submissionId}:${request.artifactSha256}` ||
+    !x12.startsWith("ISA*") ||
+    !x12.includes("ST*837*") ||
+    !x12.includes("SE*") ||
+    !x12.includes("IEA*") ||
+    (request.transportMode === "claimmd_test" &&
+      !syntheticClaimMdTestArtifactMatches(x12, request.claimControlNumber))
+  ) {
+    await withOrgContext(deps.db, ctx, async (tx) => {
+      const row = await new ClaimSubmissionRepository(tx as unknown as BillingDb).findById(
+        job.submissionId,
+      );
+      if (row?.outcome === "queued" && row.dispatchState === "pending")
+        await new ClaimSubmissionRepository(tx as unknown as BillingDb).terminalize(row.id, {
+          outcome: "held_stale_source",
+          outcomeReason: "CLAIM_PREVIEW_STALE",
+          generatedFileUri: null,
+          submittedAt: null,
+          workerCorrelationId: null,
+        });
+    });
+    return;
+  }
+  const token = await withOrgContext(deps.db, ctx, async (tx) => {
+    const [auth] = await tx
+      .select()
+      .from(A)
+      .where(eq(A.id, job.syntheticAuthorizationId as string))
+      .for("update")
+      .limit(1);
+    const [claim] = await tx
+      .select({
+        version: schema.claim.version,
+        serviceFrom: schema.claim.serviceFrom,
+        serviceTo: schema.claim.serviceTo,
+      })
+      .from(schema.claim)
+      .where(eq(schema.claim.id, job.claimId))
+      .limit(1);
+    let testConfigurationMatches = true;
+    if (auth?.transportMode === "claimmd_test" && claim) {
+      const [profile] = await tx
+        .select({ id: schema.billingEdiProfile.id })
+        .from(schema.billingEdiProfile)
+        .where(
+          and(
+            eq(schema.billingEdiProfile.organizationId, job.organizationId),
+            eq(schema.billingEdiProfile.providerEntityId, auth.providerEntityId),
+            eq(schema.billingEdiProfile.routeKey, "claimmd"),
+            eq(schema.billingEdiProfile.submitterId, "34652"),
+            eq(schema.billingEdiProfile.receiverId, "CLAIMMD"),
+            eq(schema.billingEdiProfile.receiverApplicationCode, "CLAIMMD"),
+          ),
+        )
+        .limit(1);
+      const [route] = await tx
+        .select({ id: schema.claimmdMedicarePayerRoute.id })
+        .from(schema.claimmdMedicarePayerRoute)
+        .where(
+          and(
+            eq(schema.claimmdMedicarePayerRoute.organizationId, job.organizationId),
+            eq(schema.claimmdMedicarePayerRoute.providerEntityId, auth.providerEntityId),
+            eq(schema.claimmdMedicarePayerRoute.accountReference, auth.accountReference),
+            eq(schema.claimmdMedicarePayerRoute.usage, "test"),
+            eq(schema.claimmdMedicarePayerRoute.externalPayerId, auth.payerRoute),
+            eq(schema.claimmdMedicarePayerRoute.id, auth.payerRouteId as string),
+            eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
+            eq(schema.claimmdMedicarePayerRoute.status, "inactive"),
+            lte(schema.claimmdMedicarePayerRoute.effectiveFrom, claim.serviceFrom),
+            or(
+              isNull(schema.claimmdMedicarePayerRoute.effectiveTo),
+              gte(schema.claimmdMedicarePayerRoute.effectiveTo, claim.serviceTo),
+            ),
+          ),
+        )
+        .limit(1);
+      const provider = await readProviderIdentityOnTx(
+        tx as unknown as DbClient,
+        job.organizationId,
+        auth.providerEntityId,
+      );
+      testConfigurationMatches = Boolean(profile && route && provider?.npi === "1111111112");
+    }
+    if (
+      !auth ||
+      !testConfigurationMatches ||
+      auth.revokedAt !== null ||
+      auth.validUntil <= (deps.now ?? (() => new Date()))() ||
+      auth.claimVersion !== claim?.version ||
+      auth.artifactSha256 !== syntheticArtifactDigest(x12) ||
+      (auth.transportMode === "claimmd_test"
+        ? !syntheticClaimMdTestRuntimeAllowed(env, "worker") ||
+          auth.credentialReference !== request.credentialReference ||
+          auth.routeApprovalReference !== request.routeApprovalReference ||
+          auth.payerRouteId !== request.payerRouteId ||
+          deps.syntheticClaimMdTestTransport?.credentialReference !== auth.credentialReference
+        : auth.transportMode !== "fake")
+    )
+      throw new Error("synthetic test transport authorization was revoked or became stale");
+    const reserved = await new ClaimSubmissionRepository(tx as unknown as BillingDb).beginDispatch(
+      job.submissionId,
+      null,
+      (deps.now ?? (() => new Date()))(),
+    );
+    return reserved.kind === "claimed" ? reserved.token : null;
+  });
+  if (!token) return;
+  const isGenuineTest = request.transportMode === "claimmd_test";
+  let simulatedResponseId: string;
+  if (isGenuineTest) {
+    const adapter = deps.syntheticClaimMdTestTransport;
+    if (!adapter || !syntheticClaimMdTestRuntimeAllowed(env, "worker"))
+      throw new Error("synthetic Claim.MD test transport is unavailable");
+    const result = await adapter.transport.submitClaim(
+      {
+        organizationId: job.organizationId,
+        providerEntityId: request.providerEntityId,
+        payerId: request.payerRoute,
+        correlationId: job.submissionId,
+        usage: "test",
+        billingNpi: "1111111112",
+      },
+      {
+        kind: "claim",
+        controlNumber: request.claimControlNumber,
+        idempotencyKey: job.submissionId,
+        payload: { format: "x12", x12 },
+      },
+    );
+    if (!result.ok)
+      throw new Error(`synthetic Claim.MD test adapter refused: ${result.degraded.code}`);
+    if (result.data.replayed) throw new Error("synthetic Claim.MD test adapter replay was refused");
+    simulatedResponseId = result.data.clearinghouseSubmissionId;
+  } else {
+    simulatedResponseId = invokeSyntheticClaimMdFakeUpload({
+      accountReference: request.accountReference,
+      accountNumber: request.accountNumber,
+      usage: request.accountUsage,
+      payerRoute: request.payerRoute,
+      submissionId: job.submissionId,
+      artifactSha256: request.artifactSha256,
+      x12,
+    }).responseId;
+  }
+  await withOrgContext(deps.db, ctx, async (tx) => {
+    const submissions = new ClaimSubmissionRepository(tx as unknown as BillingDb);
+    const finished = await submissions.finishDispatch(job.submissionId, token, "sending", {
+      outcome: "failed_portal",
+      outcomeReason: isGenuineTest
+        ? "SYNTHETIC_CLAIMMD_TEST_UPLOAD_RECORDED"
+        : "SYNTHETIC_FAKE_TRANSPORT_COMPLETE",
+      generatedFileUri: null,
+      submittedAt: null,
+      workerCorrelationId: simulatedResponseId,
+    });
+    if (!finished) return;
+    await tx
+      .update(A)
+      .set(
+        isGenuineTest
+          ? {
+              testUploadResponseId: simulatedResponseId,
+              testUploadRecordedAt: (deps.now ?? (() => new Date()))(),
+            }
+          : {
+              simulatedOutcome: "accepted",
+              simulatedResponseId,
+              completedAt: (deps.now ?? (() => new Date()))(),
+            },
+      )
+      .where(
+        and(eq(A.id, job.syntheticAuthorizationId as string), eq(A.submissionId, job.submissionId)),
+      );
+  });
+}
+
 export async function runClaimSubmit(
   _workerTx: BillingDb,
   deps: M23ClaimSubmissionWorkerDeps,
@@ -3310,6 +3715,42 @@ export async function runEligibilityStaleWatch(deps: M23WorkerDeps): Promise<voi
   }
 }
 
+/**
+ * `tenant-clearinghouse.baa-expiry-watch` (every 15 minutes): inspect only active tenant-owned configuration end-date metadata under
+ * each active organization's ordinary RLS context. It does not open credentials or contact the vendor. The resolver remains the
+ * independent enforcement gate; this scan only ensures idle accounts still receive their existing warning/expired notices.
+ */
+export async function runBaaExpiryWatch(
+  deps: Pick<M23WorkerDeps, "db" | "activeOrgs" | "onBaaEnding" | "now">,
+): Promise<void> {
+  const today = medicareReceiptDay((deps.now ?? (() => new Date()))());
+  const orgs = await activeOrgsOf(deps).listActiveOrgs();
+  const C = schema.tenantClearinghouseConfig;
+
+  for (const { organizationId } of orgs) {
+    await withOrgContext(deps.db, { organizationId, userId: CONSUMER_USER_ID }, async (txAny) => {
+      const tx = txAny as unknown as BillingDb;
+      const rows = await tx
+        .select({ expiresOn: C.baaExpiresOn })
+        .from(C)
+        .where(
+          and(
+            eq(C.status, "active"),
+            inArray(C.vendor, ["stedi", "claimmd"]),
+            isNotNull(C.baaExpiresOn),
+          ),
+        );
+      for (const row of rows) {
+        const expiresOn = row.expiresOn;
+        if (expiresOn === null) continue;
+        const daysLeft = baaDaysLeft(expiresOn, today);
+        if (daysLeft === null || daysLeft > BAA_EXPIRY_WARN_DAYS) continue;
+        deps.onBaaEnding?.({ organizationId, expiresOn, daysLeft });
+      }
+    });
+  }
+}
+
 /** Per-jurisdiction breaker state (§4.8 mac-portal.health): `lastUpAt` is refreshed on EVERY up tick (not
  *  only at a transition), so the `lastSeenUpAt` fact the `.unavailable` payload carries is the actual last
  *  observed-up instant, not merely "since the current streak began." `downedAt` is the instant the CURRENT
@@ -3709,6 +4150,9 @@ export function registerM23WatchCronWorkers(deps: M23WorkerDeps): Worker[] {
       M23_QUEUE_PARAMS.eligibilityStaleWatch.concurrency,
       () => runEligibilityStaleWatch(deps),
     ),
+    cron(M23_CRON_QUEUES.baaExpiryWatch, M23_QUEUE_PARAMS.baaExpiryWatch.concurrency, () =>
+      runBaaExpiryWatch(deps),
+    ),
   ];
 }
 
@@ -3790,6 +4234,21 @@ export function registerM23ClaimSubmissionWorkers(
       async (job, token) => {
         const data = job.data as D;
         if (!data.organizationId) throw new Error(`M23 ${queue} organizationId missing`);
+        if (
+          queue === M23_QUEUES.claimSubmit &&
+          typeof (data as unknown as ClaimSubmitJob).syntheticAuthorizationId === "string"
+        ) {
+          // Only a separate persisted synthetic grant can take this branch. It does not use orgTransport.
+          return runSyntheticClaimSubmit(deps, data as unknown as ClaimSubmitJob, env);
+        }
+        if (
+          queue === M23_QUEUES.claimSubmitRetry &&
+          typeof (data as unknown as ClaimSubmitJob).syntheticAuthorizationId === "string"
+        ) {
+          throw new Error(
+            "synthetic test transport cannot be used on the retry or live transport queue",
+          );
+        }
         // Before transport: billing entitlement and the org's active clearinghouse must permit the send.
         if ((await holdBeforeRun(deps, job, token, queue, data)) === "parked") return;
         return run(deps.db, deps, data);
@@ -3965,6 +4424,11 @@ export async function scheduleM23Jobs(connection: ConnectionOptions): Promise<Qu
       M23_QUEUE_PARAMS.eligibilityStaleWatch,
     ],
     [
+      M23_CRON_QUEUES.baaExpiryWatch,
+      M23_JOB_SCHEDULES.baaExpiryWatch,
+      M23_QUEUE_PARAMS.baaExpiryWatch,
+    ],
+    [
       M23_CRON_QUEUES.macPortalHealth,
       M23_JOB_SCHEDULES.macPortalHealth,
       M23_QUEUE_PARAMS.macPortalHealth,
@@ -3989,7 +4453,7 @@ export async function scheduleM23Jobs(connection: ConnectionOptions): Promise<Qu
   return queues;
 }
 
-/** Schedule only the three watchdog crons (window-watch x2, eligibility stale-watch). */
+/** Schedule the watchdog crons (window-watch x2, eligibility stale-watch and tenant BAA expiry-watch). */
 export async function scheduleM23WatchJobs(connection: ConnectionOptions): Promise<Queue[]> {
   const schedules: readonly [
     M23CronQueueName,
@@ -4010,6 +4474,11 @@ export async function scheduleM23WatchJobs(connection: ConnectionOptions): Promi
       M23_CRON_QUEUES.eligibilityStaleWatch,
       M23_JOB_SCHEDULES.eligibilityStaleWatch,
       M23_QUEUE_PARAMS.eligibilityStaleWatch,
+    ],
+    [
+      M23_CRON_QUEUES.baaExpiryWatch,
+      M23_JOB_SCHEDULES.baaExpiryWatch,
+      M23_QUEUE_PARAMS.baaExpiryWatch,
     ],
   ];
   return Promise.all(
@@ -4102,12 +4571,15 @@ export function buildM23WorkerDeps(deps: {
   noticeRenderer?: MedicareNoticeRenderer;
   noticeDispatch?: MedicareNoticeDispatchStateMachine;
   renderClaim?: typeof renderClaimForTransport;
+  syntheticClaim837i?: M23WorkerDeps["syntheticClaim837i"];
+  syntheticClaimMdTestTransport?: M23WorkerDeps["syntheticClaimMdTestTransport"];
   hets?: HetsEligibilityPort;
   noticeWindow?: NoticeWindowPort;
   validationRunner?: ClaimValidationRunnerPort;
   revalidationTargets?: RevalidationTargetResolverPort;
   enqueue?: JobEnqueuePort;
   activeOrgs?: ActiveOrgListPort;
+  onBaaEnding?: M23WorkerDeps["onBaaEnding"];
   jurisdictions?: MacJurisdictionListPort;
   ddeWatchdog?: DdeWatchdogPort;
   noticeIssueSync?: M23WorkerDeps["noticeIssueSync"];
@@ -4129,12 +4601,15 @@ export function buildM23WorkerDeps(deps: {
     noticeRenderer: deps.noticeRenderer,
     noticeDispatch: deps.noticeDispatch,
     renderClaim: deps.renderClaim,
+    syntheticClaim837i: deps.syntheticClaim837i,
+    syntheticClaimMdTestTransport: deps.syntheticClaimMdTestTransport,
     hets: deps.hets,
     noticeWindow: deps.noticeWindow,
     validationRunner: deps.validationRunner,
     revalidationTargets: deps.revalidationTargets,
     enqueue: deps.enqueue,
     activeOrgs: deps.activeOrgs,
+    onBaaEnding: deps.onBaaEnding,
     jurisdictions: deps.jurisdictions,
     ddeWatchdog: deps.ddeWatchdog,
     noticeIssueSync: deps.noticeIssueSync,

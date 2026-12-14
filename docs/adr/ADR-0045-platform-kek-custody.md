@@ -96,5 +96,8 @@ the chain dead and the diagnosis pointing at the wrong layer.
   shred work, pointed the wrong way. Backup and rotation of this value is an operational
   requirement, not a convenience (`docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md` §key management).
 - **The provision gateway is no longer on the DEK path.** It keeps `/dek/wrap` and `/dek/unwrap` for
-  a future KMS-fronted deployment, and is still required for storage prefixes and invitation
-  delivery; but the platform's root key operation no longer depends on a service that does not exist.
+  a future KMS-fronted deployment, and is still required for tenant shred, storage destruction and
+  DEK rotation; but the platform's root key operation no longer depends on a service that does not
+  exist. With `M34_LOCAL_PROVISIONING_ENABLED=true`, `tenant.provision` runs without the gateway as
+  well: the KEK ring wraps the first DEK, the S3 tenant-storage provisioner ensures the tenant's
+  bucket prefixes, and the M36 transactional-email provider delivers the first-admin invitation.

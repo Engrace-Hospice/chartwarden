@@ -1,11 +1,11 @@
 import { Button, InlineAlert, TextField } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the cited-evidence editor of a QIC reconsideration draft (milestone 4) and the
 // fields a reconsideration adds to the submit form. The redetermination notice names the documentation it found
 // missing; each item is either enclosed (an attached document) or explained, and the person is warned that evidence
 // left out may be excluded at later levels of appeal. The server decides completeness at submit; this only collects
 // the list and refuses the shapes it would refuse.
 import { useState } from "react";
-import type { JSX } from "react";
 import { ButtonRow, Hint } from "./action-ui";
 import { MIN_UNAVAILABLE_REASON, type QicView } from "./qic-api";
 import { isUuid } from "./remittance-api";

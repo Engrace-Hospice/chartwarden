@@ -135,18 +135,13 @@ export interface ExternalFeedReader {
     kind?: string;
     status?: string;
   }): Promise<readonly FeedSeamSummary[]>;
-  getHealth(opts: {
-    organizationId: string;
-    feedId: string;
-  }): Promise<FeedHealthSeamDTO | null>;
+  getHealth(opts: { organizationId: string; feedId: string }): Promise<FeedHealthSeamDTO | null>;
 }
 
 /** §4.4 — read-side projection of platform-shared NPPES providers (M28 Practitioner / M40 roster). */
 export interface NppesProviderReader {
   getByNpi(opts: { npi: string }): Promise<NppesProviderSeamDTO | null>;
-  getByNpis(opts: {
-    npis: readonly string[];
-  }): Promise<Map<string, NppesProviderSeamDTO | null>>;
+  getByNpis(opts: { npis: readonly string[] }): Promise<Map<string, NppesProviderSeamDTO | null>>;
 }
 
 // ── the Drizzle-store the five seams delegate to (impl in ./published-store-drizzle) ───────────────────

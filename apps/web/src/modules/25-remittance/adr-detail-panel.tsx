@@ -1,4 +1,5 @@
 import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the ADR WORK PANEL (hospice ADR/TPE/QIC PRD, milestone 2a). Reads the
 // case fresh (so the If-Match version is the one the server holds NOW), shows HOW the response due date was
 // reached (request date + the MAC window, any business-day roll-back, and whether that window is verified),
@@ -6,7 +7,6 @@ import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/u
 // response packet section (sign-off by a second person, proof, step-up; milestone 2b). The server re-validates
 // every move and every refusal is shown verbatim (ADR-0030).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ActionRail, ButtonRow, ErrorAlert, Facts, Hint, NoticeAlert } from "./action-ui";
 import { AdrPacketPanel } from "./adr-packet-panel";
 import { AdrReadinessPanel } from "./adr-readiness-panel";

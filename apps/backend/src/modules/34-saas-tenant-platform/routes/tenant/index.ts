@@ -36,23 +36,14 @@ export function registerTenantTenantRoutes(app: FastifyInstance, deps: TenantRou
   registerTenantHelpRequestRoutes(app, deps.help);
 }
 
-export {
-  type SupportConsentGrantRouteDeps,
-  registerSupportConsentGrantRoutes,
-} from "./support-consent-grants";
-export {
-  type SupportSessionReadRouteDeps,
-  registerTenantSupportSessionRoutes,
-} from "./support-sessions";
+export { type BaaRouteDeps, registerTenantBaaRoutes } from "./baa";
+export { type DsarExportRouteDeps, registerDsarExportRoutes } from "./dsar-export-jobs";
 export {
   type HelpRequestRateLimit,
   type TenantHelpRequestRouteDeps,
   registerTenantHelpRequestRoutes,
 } from "./help-requests";
-export { type DsarExportRouteDeps, registerDsarExportRoutes } from "./dsar-export-jobs";
-export { type TenantExportRouteDeps, registerTenantExportRoutes } from "./tenant-export-jobs";
 export { type OnboardingRouteDeps, registerOnboardingRoutes } from "./onboarding-tasks";
-export { type BaaRouteDeps, registerTenantBaaRoutes } from "./baa";
 export {
   type EnqueuePort,
   type M34TenantQueueName,
@@ -61,3 +52,12 @@ export {
   type TenantRouteService,
   createInMemoryTenantBackend,
 } from "./service";
+export {
+  type SupportConsentGrantRouteDeps,
+  registerSupportConsentGrantRoutes,
+} from "./support-consent-grants";
+export {
+  type SupportSessionReadRouteDeps,
+  registerTenantSupportSessionRoutes,
+} from "./support-sessions";
+export { type TenantExportRouteDeps, registerTenantExportRoutes } from "./tenant-export-jobs";

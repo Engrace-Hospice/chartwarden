@@ -23,8 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import type { AckService } from "../src/modules/36-messaging/ack-requests/ack-service";
 import { CHANNEL_VISIBILITY_PREDICATE } from "../src/modules/36-messaging/index";
-import { registerAckRoutes } from "../src/modules/36-messaging/routes/ack-routes";
-import { DISABLED_ACK } from "../src/modules/36-messaging/routes/ack-routes";
+import { DISABLED_ACK, registerAckRoutes } from "../src/modules/36-messaging/routes/ack-routes";
 import { REQUIRE_IDEMPOTENCY_KEY } from "../src/modules/36-messaging/routes/messaging-routes";
 
 type Handler = (r: FastifyRequest, p: FastifyReply) => Promise<void>;

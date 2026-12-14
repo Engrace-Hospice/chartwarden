@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -8,7 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/32-ai-platform — M32 §5.3.1 tenant capability opt-in board
 // (`/organization/ai/opt-in`, `ai.tenant_opt_in`). GAP-049.
 //
@@ -28,7 +29,6 @@ import type { operations } from "@chartwarden/ui";
 // that let an org_admin submit an empty attestation and only learn at the server is a worse ceremony for
 // something that ends up in an audit record with their name on it.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 
 type CapabilityPage =
   operations["getApiV1AiCapabilities"]["responses"][200]["content"]["application/json"];

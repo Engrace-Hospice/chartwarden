@@ -4,8 +4,8 @@
 // Signing that addendum (existing flow, step-up) is the accept; "Decline" records a reason. Hidden while the tenant has
 // proposals off (`enabled:false`) or there are none; any server refusal reads as "no longer available".
 import { Button, SelectField, TextAreaField, t, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   PROMOTION_REJECT_REASONS,
   type PromotionProposalView,

@@ -2,8 +2,8 @@
 // cosignature request and for an amendment's (ADR-0114 VN-D30, S1 PR E4). Moved out of encounter-read.tsx with its words unchanged for the
 // note; the amendment says "amendment" where the note says "encounter" or "documentation". State and writes are `use-cosign-ceremony.ts`.
 import { CeremonyModal, Glyph, t } from "@chartwarden/ui";
-import { useId } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useId } from "react";
 import { Link } from "react-router-dom";
 import type { CosignSubjectKind } from "./cosign-model";
 import { type CosignCeremony, RELEASE_REASON_MIN } from "./use-cosign-ceremony";

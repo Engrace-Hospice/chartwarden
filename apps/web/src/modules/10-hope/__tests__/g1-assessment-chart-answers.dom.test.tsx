@@ -117,15 +117,15 @@ describe("The chart numbers behind the A0600B note", () => {
   });
 });
 
+async function useChartsNumber(client: ApiClient) {
+  renderWorkspace(client);
+  fireEvent.click(await screen.findByRole("button", { name: "Reconcile…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use the chart's number in HOPE" }));
+  return screen.getByRole("dialog", { name: "Reconcile Medicare number" });
+}
 describe("Reconcile: use the chart's number in HOPE, when the save does not land", () => {
   useStubbedLocalStorage();
 
-  async function useChartsNumber(client: ApiClient) {
-    renderWorkspace(client);
-    fireEvent.click(await screen.findByRole("button", { name: "Reconcile…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use the chart's number in HOPE" }));
-    return screen.getByRole("dialog", { name: "Reconcile Medicare number" });
-  }
   const patchOf = (client: ApiClient) => client.PATCH as unknown as ReturnType<typeof vi.fn>;
 
   const UNCONFIRMED = /Could not confirm that the HOPE answer was saved/;

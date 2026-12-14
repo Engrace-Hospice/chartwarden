@@ -14,7 +14,9 @@
 // THE WRITE PATH. `evv_event` is append-only (0047 §3.2 Phase C), so the app role cannot UPDATE the coordinate
 // columns. Migration 0494 adds the one sanctioned path: the SECURITY DEFINER `evv_reseal_coords`, owned by the
 // NOLOGIN `evv_coords_rekeyer`, which the append-only trigger lets rewrite exactly those two columns. It is a
-// compare-and-swap on the old ciphertext, so a re-run or a concurrent run never double-writes.
+// compare-and-swap on the old ciphertext, so a re-run or a concurrent run never double-writes. Migration 1619 lets it
+// carry the ring value (`<dekVersion>:<base64>`, ADR-0117) as well as the dotted `v1.` envelope; the selection below is
+// by DEK version, not by format, so both are picked up, and each row is sealed again in the format it already has.
 //
 // PROPERTIES. Org-explicit: each batch is its own `withOrgContext` transaction (a relay tick / cron tick is not
 // a request). Bounded: `batchSize` rows per transaction, `maxBatches` per run (`complete: false` hands the rest
@@ -35,6 +37,7 @@ import {
   LEGACY_COORDS_DEK_VERSION,
   createEvvCoordsCipher,
   isLegacyStoredCoords,
+  storedCoordsFormat,
 } from "../coords";
 
 const EVENT = schema.evvEvent;
@@ -121,7 +124,10 @@ export class EvvCoordsResealError extends Error {
   }
 }
 
-/** True when a row is a real envelope sealed under a version other than `currentVersion`. */
+/**
+ * True when a row is a real envelope (a v1 envelope or a ring value) sealed under a version other than `currentVersion`. A value that
+ * carries ':' but is not a ring value is selected too, so the run reports it by id instead of passing over it as legacy.
+ */
 export function needsReseal(
   row: Pick<ResealCandidate, "coordsCipher" | "coordsDekVersion">,
   currentVersion: string,
@@ -166,7 +172,10 @@ async function resealBatch(
       try {
         const coords = await cipher.open(organizationId, row.coordsCipher);
         if (!coords) throw new Error("envelope opened to no coordinate");
-        sealed = await cipher.seal(organizationId, coords);
+        // The row keeps the format it has: a ring value is sealed again as a ring value, a v1 envelope as a v1 envelope,
+        // whatever the capture scheme says (a re-seal moves the key, never the format; `evv_reseal_coords` refuses a change).
+        const format = storedCoordsFormat(row.coordsCipher) === "ring" ? "ring" : "v1";
+        sealed = await cipher.seal(organizationId, coords, format);
       } catch (error) {
         failures.push({ eventId: row.eventId, reason: reasonOf(error) });
         continue;
@@ -234,7 +243,7 @@ export async function resealOrgCoords(
   return result;
 }
 
-/** The production store: Drizzle + RLS, every write through migration 0494's `evv_reseal_coords`. */
+/** The production store: Drizzle + RLS, every write through `evv_reseal_coords` (migration 0494, widened to the ring value by 1619). */
 export function createDrizzleCoordsResealStore(db: DbClient): EvvCoordsResealStore {
   return {
     inOrg(organizationId, fn) {

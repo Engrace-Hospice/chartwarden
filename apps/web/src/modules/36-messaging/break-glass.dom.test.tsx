@@ -98,6 +98,10 @@ const MESSAGES = {
   ],
 };
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 function mount(
   ui: JSX.Element,
   routes: Routes = {},
@@ -119,7 +123,6 @@ function mount(
     return Promise.resolve(routes.create?.(init?.body) ?? ok(grant()));
   });
   const writes = [vi.fn(), vi.fn(), vi.fn()];
-  const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
   const view = render(
     <MemoryRouter initialEntries={["/messaging"]}>
       <ApiClientProvider

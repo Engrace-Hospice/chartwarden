@@ -5,8 +5,9 @@
 // M13's `CaregiverPortalSessionResolver` deny-stub), document upload → M22 intake (§7.8), and amendment
 // request → M5 §164.526 (§7.9). Every core is PURE (injected facts in, a validated upstream payload or a
 // `PortalWriteError` out); the route + upstream-seam calls land in T07.
-export * from "./errors";
+
+export * from "./amendment-request";
 export * from "./caregiver-attestation";
 export * from "./caregiver-portal-session-resolver";
 export * from "./document-upload";
-export * from "./amendment-request";
+export * from "./errors";

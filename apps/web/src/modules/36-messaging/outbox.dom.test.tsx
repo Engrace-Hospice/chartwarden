@@ -40,8 +40,8 @@ const answered = (status: number, message: string) => ({
 function mountScripted(...steps: Step[]) {
   const queue = [...steps];
   return mountThread({
-    GET: (path) =>
-      path === "/api/v1/messaging/channels/{id}/mention-non-members"
+    GET(path) {
+      return path === "/api/v1/messaging/channels/{id}/mention-non-members"
         ? {
             data: {
               people: [
@@ -51,8 +51,9 @@ function mountScripted(...steps: Step[]) {
             },
             error: undefined,
           }
-        : undefined,
-    POST: (path) => {
+        : undefined;
+    },
+    POST(path) {
       if (path !== MESSAGES) return undefined;
       const step = queue.shift();
       return step === OFFLINE ? Promise.reject(new TypeError("Failed to fetch")) : step;
@@ -93,14 +94,15 @@ describe("queueing a message that got no response", () => {
 
   it("keeps the old preserved-draft error for a send with attachments", async () => {
     const { api } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorizedWith(ATTACHMENT_ID)
           : path === STORE_PATHS.complete
             ? completed("available")
             : path === MESSAGES
               ? Promise.reject(new TypeError("Failed to fetch"))
-              : undefined,
+              : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(screen.getByText("Ready")).toBeTruthy());
@@ -520,7 +522,7 @@ describe("a delivery while the first load is in flight", () => {
     let loads = 0;
     const queue: Step[] = [OFFLINE, ok("m-9")];
     mountThread({
-      GET: (path) => {
+      GET(path) {
         if (path !== MESSAGES) return undefined;
         loads += 1;
         if (loads === 1) return firstLoad;
@@ -546,7 +548,7 @@ describe("a delivery while the first load is in flight", () => {
           error: undefined,
         };
       },
-      POST: (path) => {
+      POST(path) {
         if (path !== MESSAGES) return undefined;
         const step = queue.shift();
         if (step === OFFLINE) return Promise.reject(new TypeError("Failed to fetch"));

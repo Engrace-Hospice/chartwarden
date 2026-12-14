@@ -13,36 +13,33 @@
 // ECR fixed-field writer, the 28-rule validation engine), the Drizzle repositories/services, the routes,
 // and the 8 BullMQ workers land in P2/P3. No PHI on any surface (D18).
 
-// §2.1 / §4.3 canonical shared DOMAIN VALUE TYPES (id aliases + pgEnum-mirroring unions).
-export * from "./contracts";
-// §4.3 the seven published seam interfaces + the published-name tuple.
-export * from "./seams";
-// §4.6 permission-key catalog (`M27_PERMISSIONS`) the backend projects into M3 in a later phase.
-export * from "./permissions";
+export { gustoClientFactory } from "@chartwarden/gusto-client";
+// Re-export the adapter client factories M27 owns (D6) so downstream wiring imports from the package root.
+export { xeroClientFactory } from "@chartwarden/xero-client";
 // §4.7 ABAC predicate-NAME catalog (`M27_ABAC_PREDICATES`).
 export * from "./abac";
-// §4.3 / §4.4 boot-time seam registration ports + the forward-seam deny-stub factory (M23/M26).
-export * from "./seam-registration";
-// §3.7 the destruction eraseFn contract + the survey-evidence destruction gate.
-export * from "./eraser";
-
+// §3.1 / D8 the deterministic cost-allocation chain: step-down, ancillary RCC, program apportionment, settlement.
+export * from "./allocation";
+// §2.1 / §4.3 canonical shared DOMAIN VALUE TYPES (id aliases + pgEnum-mirroring unions).
+export * from "./contracts";
 // ── P2 pure domain (M27 Phase-2) ──────────────────────────────────────────────────────────────────
 // §3.1 shared domain kernels: penny-exact money/ratio (D8), snapshot canonicalization + hash (D10), lifecycle reducer (§2.2).
 export * from "./domain";
-// §4.2 / D3 the 21 CMS-1984-14 worksheet TypeBox schemas + the code → schema resolver.
-export * from "./worksheets";
-// §3.1 / D8 the deterministic cost-allocation chain: step-down, ancillary RCC, program apportionment, settlement.
-export * from "./allocation";
 // D11 / §2.4 ECR/PI generation: fixed-field records, ECR writer, Print Image renderer, snapshot → artifacts adapter.
 export * from "./ecr";
-// §11.B / D9 pre-submission validation: rule model, 28 default rules, MAC profiles, rule engine, suggestion stub.
-export * from "./validation";
-
+// §3.7 the destruction eraseFn contract + the survey-evidence destruction gate.
+export * from "./eraser";
+// §4.6 permission-key catalog (`M27_PERMISSIONS`) the backend projects into M3 in a later phase.
+export * from "./permissions";
 // §3.3 BACKEND SURFACE — the twelve Drizzle repositories (data ports over the 14 M27-owned tables). Each
 // takes a `CostReportDb` (pooled client or a `withOrgContext` tx handle) and issues plain Drizzle queries;
 // the read/write services own the `withOrgContext` scoping + outbox. Pure data access — no Fastify.
 export * from "./repositories";
-
-// Re-export the adapter client factories M27 owns (D6) so downstream wiring imports from the package root.
-export { xeroClientFactory } from "@chartwarden/xero-client";
-export { gustoClientFactory } from "@chartwarden/gusto-client";
+// §4.3 / §4.4 boot-time seam registration ports + the forward-seam deny-stub factory (M23/M26).
+export * from "./seam-registration";
+// §4.3 the seven published seam interfaces + the published-name tuple.
+export * from "./seams";
+// §11.B / D9 pre-submission validation: rule model, 28 default rules, MAC profiles, rule engine, suggestion stub.
+export * from "./validation";
+// §4.2 / D3 the 21 CMS-1984-14 worksheet TypeBox schemas + the code → schema resolver.
+export * from "./worksheets";

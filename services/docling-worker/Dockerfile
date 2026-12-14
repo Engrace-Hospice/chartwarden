@@ -5,7 +5,7 @@
 # only, so musl/Alpine is not an option. Two stages: the venv and models are built with uv on Wolfi, then copied
 # into a runtime that adds only python-3.12 and the tesseract CLI (the primary OCR engine, app/main.py).
 # wolfi-base publishes `latest` only, so it is pinned by digest; bump the digest to pick up OS fixes.
-ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:8509ee4351a2e501b7f98201f2e2642396e82020c61a589cacdcfe74b9de46c1
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
 
 FROM ${WOLFI_BASE} AS build
 RUN apk add --no-cache python-3.12

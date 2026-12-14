@@ -28,8 +28,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
 import {

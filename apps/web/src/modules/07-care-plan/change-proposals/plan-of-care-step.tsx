@@ -12,8 +12,8 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type PanelStatusListener, useReportPanelStatus } from "../../../shell/panel-status";
 import { type CarePlan, fieldErrorsOf } from "../care-plan-api";
 import { isGoalEditable } from "../care-plan-status";

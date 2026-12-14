@@ -12,8 +12,8 @@ import {
   TextAreaField,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { statusLabel } from "./saas-status";
 
 /** `transitionReason` carries a minLength of 8 in the published contract. */

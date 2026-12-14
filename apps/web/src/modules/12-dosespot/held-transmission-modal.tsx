@@ -8,13 +8,13 @@ import {
   stepUpPath,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — an administrator resolves an order HELD for an unconfirmed DoseSpot outcome (review of slice 4, MEDIUM-1).
 // POST /api/v1/medication-orders/:id/resolve-held-transmission (`prescribing.clinic.admin` + a fresh step-up). The administrator checks the
 // prescriber's DoseSpot account and says SENT (entering DoseSpot's prescription id) or NOT SENT (the prescriber retransmits). Nothing is
 // sent by this action. The server decides everything; a refusal is shown as a sentence keyed on its code. A missing fresh step-up goes to the
 // step-up ceremony and back (the typed text is not kept: it can name a patient).
 import { useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { resolveHeldTransmission } from "./medications-api";
 

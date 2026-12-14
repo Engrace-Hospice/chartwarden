@@ -5,10 +5,10 @@
 > (`apps/web`, `apps/portal`, `apps/admin`). Do not hand-edit — the `ui:parity --check`
 > gate (in `arch:fitness`) keeps it in sync with source.
 
-**Coverage:** 121 documented screen specs · 45 module screen-sets registered · 410 screens wired across web/portal/admin.
+**Coverage:** 121 documented screen specs · 45 module screen-sets registered · 411 screens wired across web/portal/admin.
 - **admin**: 44 screen(s)
 - **portal**: 19 screen(s)
-- **web**: 347 screen(s)
+- **web**: 348 screen(s)
 
 > The documented vs implemented counts are a deliberate gap *summary*, not a per-screen join: UI specs are feature-named docs with no shared key to a registered screen, and screen `path`s are frontend routes (not API paths). The per-screen table below is the precise, checkable surface.
 
@@ -372,6 +372,7 @@
 | web | 41-billing-commercial | `commercial.claim` | `/commercial/billing/claims/:claimId` | `commercial_billing.read` | ✅ |
 | web | 41-billing-commercial | `commercial.claim-send-gate` | `/commercial/billing/claims/:claimId/send-gate` | `commercial_billing.read` | ✅ |
 | web | 41-billing-commercial | `commercial.claim-timeline` | `/commercial/billing/claims/:claimId/timeline` | `commercial_billing.read` | ✅ |
+| web | 41-billing-commercial | `commercial.acknowledgments` | `/commercial/billing/acknowledgments` | `commercial_billing.read` | ✅ |
 | web | 41-billing-commercial | `commercial.payers` | `/commercial/billing/payers` | `commercial_billing.read` | ✅ |
 | web | 41-billing-commercial | `commercial.authorizations` | `/commercial/billing/authorizations` | `commercial_billing.read` | ✅ |
 | web | 41-billing-commercial | `commercial.enrollments` | `/commercial/billing/enrollments` | `commercial_billing.read` | ✅ |

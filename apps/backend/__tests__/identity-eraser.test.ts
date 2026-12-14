@@ -7,8 +7,7 @@
 //     buildServer() boot (the deny-stub would have stood otherwise — still passing, but a
 //     right-to-erasure request would silently no-op).
 import { beforeEach, describe, expect, it } from "vitest";
-import { wireErasers } from "../src/bootstrap/erasers/providers";
-import { NotImplementedEraserError } from "../src/bootstrap/erasers/providers";
+import { NotImplementedEraserError, wireErasers } from "../src/bootstrap/erasers/providers";
 import {
   __resetErasersForTest,
   getEraser,

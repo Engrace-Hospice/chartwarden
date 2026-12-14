@@ -3,8 +3,8 @@
 // reason. Hidden while the tenant has proposals off (`enabled:false`) or there are none; every owner-route refusal reads
 // as one neutral "no longer available" line. (No "Open message" link: agenda items do not carry the channel id.)
 import { Button, Panel, SelectField, t, useApiClient, useAttemptKey } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type MeetingPromotionView,
   PROMOTION_REJECT_REASONS,

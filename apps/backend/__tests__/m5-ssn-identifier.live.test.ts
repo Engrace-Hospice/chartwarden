@@ -504,14 +504,14 @@ describe.skipIf(!DB_URL)("GAP-010 M5 SSN envelope + blind index — LIVE Postgre
       appHandle.db.transaction(async (tx) => {
         await tx.execute(sql`SELECT set_config('app.org_id', ${orgId}, true)`);
         const res = await tx.execute(sql`SELECT count(*)::int AS n FROM patient_identifier`);
-        return Number((res.rows?.[0] as { n: number }).n);
+        return Number((res.rows![0] as { n: number }).n);
       });
     expect(await rowsAs("00000000-0000-4000-8000-00000000dead")).toBe(0);
     expect(await rowsAs(ORG_A)).toBeGreaterThan(0);
     // with the GUC unset or empty the policy fails closed (an error or zero rows, never the data)
     const unscoped = await appHandle.db
       .execute(sql`SELECT count(*)::int AS n FROM patient_identifier`)
-      .then((r) => Number((r.rows?.[0] as { n: number }).n))
+      .then((r) => Number((r.rows![0] as { n: number }).n))
       .catch(() => 0);
     expect(unscoped).toBe(0);
   });

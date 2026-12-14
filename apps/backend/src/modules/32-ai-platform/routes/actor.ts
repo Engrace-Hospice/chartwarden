@@ -50,10 +50,7 @@ export const PHI_FULL_READ_GRANT = "phi.full_read";
  * the same resolver `requirePermission` gates on. Fail-safe either way (absent ⇒ masked), which is
  * why nothing surfaced it — a permanently masked ledger and a correctly masked one look identical.
  */
-async function hasPhiFullRead(actor: {
-  organizationId: string;
-  userId: string;
-}): Promise<boolean> {
+async function hasPhiFullRead(actor: { organizationId: string; userId: string }): Promise<boolean> {
   const { organizationId, userId } = actor;
   return (await resolveActorPermissions({ organizationId, userId })).has(PHI_FULL_READ_GRANT);
 }

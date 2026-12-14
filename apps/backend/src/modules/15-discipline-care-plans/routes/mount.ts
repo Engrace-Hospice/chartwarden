@@ -13,13 +13,13 @@ import { registerDisciplinePlanRoutes } from "./plans.routes";
 import { registerAideSupervisoryRoutes } from "./supervisory.routes";
 import { registerVolunteerRoutes } from "./volunteer.routes";
 
-export { registerDisciplinePlanRoutes, type PlanRouteDeps } from "./plans.routes";
-export { registerAideSupervisoryRoutes, type SupervisoryRouteDeps } from "./supervisory.routes";
-export { registerVolunteerRoutes, type VolunteerRouteDeps } from "./volunteer.routes";
 export {
-  registerDisciplinePlanInternalRoutes,
   type InternalRouteDeps,
+  registerDisciplinePlanInternalRoutes,
 } from "./internal.routes";
+export { type PlanRouteDeps, registerDisciplinePlanRoutes } from "./plans.routes";
+export { type SupervisoryRouteDeps, registerAideSupervisoryRoutes } from "./supervisory.routes";
+export { type VolunteerRouteDeps, registerVolunteerRoutes } from "./volunteer.routes";
 
 /** Mount every M15 §4.1 route plugin over the Drizzle-backed (or in-memory) read + write services. */
 export function mountM15Routes(app: FastifyInstance, services: M15RouteServices): void {

@@ -16,8 +16,7 @@
 //     "penicillins") and by documented cross-reactivity — the pure matcher in `@chartwarden/dosespot`
 //     (`allergy/`). A conflict is NOT a hard stop: a prescriber-eligible actor with a FRESH step-up may
 //     acknowledge it with a written reason (spec §6 "Allergy banner"); unreadable data is never overridable.
-import { isSudTreatmentDrug } from "@chartwarden/dosespot";
-import { type AllergyMatch, matchDrugToAllergy } from "@chartwarden/dosespot";
+import { type AllergyMatch, isSudTreatmentDrug, matchDrugToAllergy } from "@chartwarden/dosespot";
 import { ChartWardenError, type PatientAllergyReader } from "@chartwarden/types";
 import { getSeam } from "../../bootstrap/index";
 

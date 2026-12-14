@@ -1,12 +1,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type TotpSecretOptions,
   createAuditorSessionIssuer,
   createDbActorEnrichmentReader,
   createDbSessionContextStore,
   createDbSessionTimeoutEnforcer,
   createIdentityAuth,
   getIdentitySession,
+  loadTwoFactorKeySet,
   registerAbacRegistry,
   registerDbEffectivePermissionResolver,
   requirePermission,
@@ -69,6 +71,8 @@ describe.skipIf(!DB_URL)("M2 §7.7 auditor enrolment — LIVE Postgres", () => {
   let handle: ReturnType<typeof createDbClient>;
   let app: ReturnType<typeof buildServer>;
   let limitedApp: ReturnType<typeof buildServer>;
+  /** The suite's server factory, so one test can mount a server with its own 2FA key set (ADR-0034 §3). */
+  let mountApp: (budget?: number, secrets?: TotpSecretOptions) => ReturnType<typeof buildServer>;
   let rbac: ReturnType<typeof registerDbEffectivePermissionResolver>;
   let seq = 0;
 
@@ -179,7 +183,7 @@ describe.skipIf(!DB_URL)("M2 §7.7 auditor enrolment — LIVE Postgres", () => {
       getResolver: () => getSeam("SessionContextResolver"),
       sessionTimeout: createDbSessionTimeoutEnforcer(handle.db),
     });
-    const mount = (budget?: number) =>
+    const mount = (budget?: number, secrets?: TotpSecretOptions) =>
       buildServer({
         authenticate,
         db: handle.db,
@@ -195,6 +199,7 @@ describe.skipIf(!DB_URL)("M2 §7.7 auditor enrolment — LIVE Postgres", () => {
               db: handle.db,
               access,
               onActivated: (organizationId, uid) => rbac.invalidateActor(organizationId, uid),
+              ...(secrets ? { secrets } : {}),
             }),
             ...(budget
               ? {
@@ -231,6 +236,7 @@ describe.skipIf(!DB_URL)("M2 §7.7 auditor enrolment — LIVE Postgres", () => {
       });
     app = mount();
     limitedApp = mount(2);
+    mountApp = mount;
   }, 240_000);
 
   afterAll(async () => {
@@ -543,6 +549,46 @@ describe.skipIf(!DB_URL)("M2 §7.7 auditor enrolment — LIVE Postgres", () => {
       [uid],
     );
     expect(Number(acceptances.rows[0].n)).toBe(2); // one per engagement
+  });
+
+  it("a SECOND redemption under a rotated 2FA key set re-seals the auditor's secret in the ring format, and only on a correct code (ADR-0034 §3)", async () => {
+    // Arrange: enrolled under the suite's default key, in the legacy format
+    const email = `rotate${++seq}@survey.test`;
+    const { manualEntryKey } = await enrolFirstTime(
+      app,
+      await redeemFresh(ORG_A, await engagement(ORG_A), email),
+    );
+    const uid = await userId(email);
+    const secretOf = async (): Promise<string> =>
+      (await admin.query("SELECT secret_encrypted FROM two_factor WHERE user_id=$1", [uid])).rows[0]
+        .secret_encrypted;
+    const legacy = await secretOf();
+    expect(legacy.startsWith("k2:")).toBe(false);
+    const rotated = mountApp(undefined, {
+      keySet: loadTwoFactorKeySet({
+        TWO_FACTOR_ENCRYPTION_KEY: `k2:${Buffer.alloc(32, 0x7d).toString("base64")}`, // synthetic
+        TWO_FACTOR_ENCRYPTION_KEY_RETIRED: `legacy:${process.env.TWO_FACTOR_ENCRYPTION_KEY}`,
+      }),
+      scheme: "ring",
+    });
+
+    try {
+      const http = enrolmentHttp(
+        rotated,
+        await redeemFresh(ORG_A, await engagement(ORG_A), email, rotated),
+      );
+      const fresh = totpCode(manualEntryKey, Date.now() + STEP_MS);
+
+      // Act + Assert: a wrong code is refused and moves nothing
+      expect((await http.verify({ totpCode: wrongCode(fresh) })).statusCode).toBe(401);
+      expect(await secretOf()).toBe(legacy);
+
+      // Act + Assert: the right code (a fresh step) is accepted and the secret moves to the new key
+      expect((await http.verify({ totpCode: fresh })).statusCode).toBe(200);
+      expect((await secretOf()).startsWith("k2:")).toBe(true);
+    } finally {
+      await rotated.close();
+    }
   });
 
   it("a recovery code works EXACTLY ONCE, and does not claim a TOTP step-up", async () => {

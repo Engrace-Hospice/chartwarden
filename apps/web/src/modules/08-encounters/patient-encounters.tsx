@@ -1,3 +1,4 @@
+import type { DataTableColumn } from "@chartwarden/ui";
 import {
   Button,
   DataTable,
@@ -10,8 +11,6 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-
-import type { DataTableColumn } from "@chartwarden/ui";
 
 // apps/web/src/modules/08-encounters — patient encounters / visits (M8 §5.2, Track B / ADR-0030).
 
@@ -29,22 +28,18 @@ import type { DataTableColumn } from "@chartwarden/ui";
 
 // on the encounter read (/patients/:id/encounters/:encounterId).
 
+import type { CSSProperties, JSX, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { CSSProperties, JSX, ReactNode } from "react";
-
 import { useNavigate, useParams } from "react-router-dom";
-
+import { ChartModuleRail } from "../../shell/chart-module-rail";
 import { AdmissionLookupField } from "../../shell/entity-lookups";
 import {
   ChartPatientBanner,
   PatientSummaryPanel,
   useChartIdentity,
 } from "../../shell/patient-context";
-
 import { useSession } from "../../shell/session";
-
-import { ChartModuleRail } from "../../shell/chart-module-rail";
 
 import { ENCOUNTER_TONE, stateLabel } from "./encounter-status";
 import {

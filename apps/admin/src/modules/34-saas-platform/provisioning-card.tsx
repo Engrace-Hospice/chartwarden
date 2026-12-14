@@ -9,8 +9,8 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const DEFAULT_POLL_MS = 5000;
 

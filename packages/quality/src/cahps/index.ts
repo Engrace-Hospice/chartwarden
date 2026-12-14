@@ -5,5 +5,5 @@
 // classes that implement `CahpsVendorAdapter` live in `@chartwarden/cahps-vendors`.
 export * from "./adapter";
 export * from "./registry";
-export * from "./sampler";
 export * from "./result_ingest";
+export * from "./sampler";

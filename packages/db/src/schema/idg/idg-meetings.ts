@@ -6,8 +6,16 @@ import { sql } from "drizzle-orm";
 // tenancy spine (organization / location) + the intra-module recurring_policy parent; actor/self refs
 // (coordinator_membership_id → M1 membership, rescheduled_from_meeting_id self) are plain uuid
 // app-validated. RLS + grants + the M4 write-audit trigger land in the RLS migration (M14-T02).
-import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { index } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { idgMeetingStatus } from "../../enums";
 import { locations } from "../locations";
 import { organizations } from "../organizations";

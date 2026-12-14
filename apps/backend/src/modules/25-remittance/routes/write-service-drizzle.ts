@@ -77,8 +77,18 @@ export function buildDrizzleM25WriteService(
   const AE = schema.appealCaseEvent;
   const TO = schema.denialTaxonomyOverlay;
 
-  /** Read a denial's current (state, version) or throw NOT_FOUND. */
-  async function denialState(tx: M25Tx, id: string) {
+  /**
+   * Whether the actor's server-derived provider-entity scope covers an entity: `undefined` = unrestricted, an
+   * array = exactly those entities, `[]` = none (the same rules as the reads' `providerEntityScopeCondition`).
+   */
+  const inScope = (actor: M25WriteActor, providerEntityId: string): boolean =>
+    actor.providerEntityScope === undefined || actor.providerEntityScope.includes(providerEntityId);
+
+  /**
+   * Read a denial's current (state, version) or throw NOT_FOUND. A denial outside the actor's provider-entity
+   * scope reads as absent, before anything else about it can be learned or changed.
+   */
+  async function denialState(tx: M25Tx, actor: M25WriteActor, id: string) {
     const rows = await tx
       .select({
         state: DC.state,
@@ -89,7 +99,9 @@ export function buildDrizzleM25WriteService(
       .from(DC)
       .where(eq(DC.id, id))
       .limit(1);
-    if (!rows[0]) throw new NotFoundError("denial case not found");
+    if (!rows[0] || !inScope(actor, rows[0].providerEntityId)) {
+      throw new NotFoundError("denial case not found");
+    }
     return rows[0];
   }
 
@@ -261,7 +273,7 @@ export function buildDrizzleM25WriteService(
     emit?: (tx: M25Tx, cur: Awaited<ReturnType<typeof denialState>>) => Promise<void>,
   ): Promise<VersionedResult> {
     return withOrgContext(db, actor, async (tx) => {
-      const cur = await denialState(tx, id);
+      const cur = await denialState(tx, actor, id);
       if (!canTransitionDenial(cur.state, to)) throw new InvalidTransitionError(cur.state, to);
       const extra = typeof extraOrFn === "function" ? extraOrFn(cur) : extraOrFn;
       const updated = await tx
@@ -283,11 +295,13 @@ export function buildDrizzleM25WriteService(
     async replayAdvice(actor, adviceId) {
       await withOrgContext(db, actor, async (tx) => {
         const rows = await tx
-          .select({ status: RA.parseStatus })
+          .select({ status: RA.parseStatus, providerEntityId: RA.providerEntityId })
           .from(RA)
           .where(eq(RA.id, adviceId))
           .limit(1);
-        if (!rows[0]) throw new NotFoundError("remittance advice not found");
+        if (!rows[0] || !inScope(actor, rows[0].providerEntityId)) {
+          throw new NotFoundError("remittance advice not found");
+        }
         if (rows[0].status !== "failed") {
           throw new ChartWardenError("INVALID_STATE", "only a failed advice can be replayed", 409);
         }
@@ -306,7 +320,7 @@ export function buildDrizzleM25WriteService(
 
     async assignDenial(actor, id, input: DenialAssignInput, ifMatch) {
       return withOrgContext(db, actor, async (tx) => {
-        const cur = await denialState(tx, id);
+        const cur = await denialState(tx, actor, id);
         const updated = await tx
           .update(DC)
           .set({ assigneeMembershipId: input.assigneeMembershipId, version: cur.version + 1 })
@@ -409,17 +423,12 @@ export function buildDrizzleM25WriteService(
 
     async createAppeal(actor, denialCaseId, input: AppealCreateInput) {
       const result = await withOrgContext(db, actor, async (tx) => {
-        const cur = await denialState(tx, denialCaseId);
+        // `denialState` applies the entity scope first, so neither the 409 nor the 422 below is an oracle for
+        // an out-of-scope denial's claim or payer.
+        const cur = await denialState(tx, actor, denialCaseId);
         const tier = input.tier ?? "redetermination";
         if (!cur.claimId)
           throw new ChartWardenError("INVALID_STATE", "the denial has no claim to appeal", 409);
-        // Entity scope first, so the 422 below is no oracle for an out-of-scope denial's payer.
-        if (
-          actor.providerEntityScope !== undefined &&
-          !actor.providerEntityScope.includes(cur.providerEntityId)
-        ) {
-          throw new NotFoundError("denial case not found");
-        }
         await assertNotMedicaidDenial(tx, actor.organizationId, denialCaseId);
         // Milestone 3: a denial the routing rules send to a MAC reopening (a 56900 non-response) is not appealable.
         // The first appeal needs an audited override reason; a later tier follows an appeal that already existed.
@@ -496,7 +505,7 @@ export function buildDrizzleM25WriteService(
 
     async attachAppealDocument(actor, id, documentId, ifMatch) {
       return withOrgContext(db, actor, async (tx) => {
-        const cur = await appealRow(tx, id);
+        const cur = await appealRow(tx, actor, id);
         const updated = await tx
           .update(AC)
           .set({ appealPacketDocumentId: documentId, version: cur.version + 1 })
@@ -636,7 +645,7 @@ export function buildDrizzleM25WriteService(
 
     async decideAppeal(actor, id, input: AppealDecideInput, ifMatch) {
       const result = await withOrgContext(db, actor, async (tx) => {
-        const cur = await appealRow(tx, id);
+        const cur = await appealRow(tx, actor, id);
         if (!canTransitionAppeal(cur.state, "decided"))
           throw new InvalidTransitionError(cur.state, "decided");
         const decidedAt = new Date(input.decidedAt);
@@ -760,8 +769,8 @@ export function buildDrizzleM25WriteService(
     },
   };
 
-  /** Read an appeal's current row facts or throw NOT_FOUND. */
-  async function appealRow(tx: M25Tx, id: string) {
+  /** Read an appeal's current row facts or throw NOT_FOUND (also for an appeal outside the actor's entity scope). */
+  async function appealRow(tx: M25Tx, actor: M25WriteActor, id: string) {
     const rows = await tx
       .select({
         state: AC.state,
@@ -775,7 +784,9 @@ export function buildDrizzleM25WriteService(
       .from(AC)
       .where(eq(AC.id, id))
       .limit(1);
-    if (!rows[0]) throw new NotFoundError("appeal case not found");
+    if (!rows[0] || !inScope(actor, rows[0].providerEntityId)) {
+      throw new NotFoundError("appeal case not found");
+    }
     return rows[0];
   }
 
@@ -793,7 +804,7 @@ export function buildDrizzleM25WriteService(
     guard?: (cur: Awaited<ReturnType<typeof appealRow>>) => void,
   ): Promise<VersionedResult> {
     return withOrgContext(db, actor, async (tx) => {
-      const cur = await appealRow(tx, id);
+      const cur = await appealRow(tx, actor, id);
       if (!canTransitionAppeal(cur.state, to)) throw new InvalidTransitionError(cur.state, to);
       // Federal court is record-only: counsel files the civil action, so WardenX renders and sends nothing for it.
       if (to === "submitted" && !canPacketRender(cur.tier)) {

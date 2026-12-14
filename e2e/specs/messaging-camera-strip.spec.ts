@@ -6,8 +6,9 @@
 // camera shot uses), intercepts the bytes of the upload PUT and walks its JPEG segments. None of the three may be there.
 //
 // Needs the full local stack with seeded demo data (see playwright.config.ts). NOT part of the default `bun run test`.
-import { expect, test } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { signInAs } from "../fixtures/helpers";
 

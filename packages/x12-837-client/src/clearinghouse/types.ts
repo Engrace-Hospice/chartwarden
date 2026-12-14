@@ -52,6 +52,12 @@ export const CH = {
   INVALID_SIGNATURE: "CH_INVALID_SIGNATURE",
   /** The submission was refused before send (payload malformed for this vendor). */
   INVALID_REQUEST: "CH_INVALID_REQUEST",
+  /** A successful HTTP response was not a usable transaction response. */
+  INVALID_RESPONSE: "CH_INVALID_RESPONSE",
+  /** The response cannot be tied to the requested payer or provider. */
+  IDENTITY_MISMATCH: "CH_IDENTITY_MISMATCH",
+  /** More than one payer claim matched the requested claim identity. */
+  AMBIGUOUS_RESPONSE: "CH_AMBIGUOUS_RESPONSE",
 } as const;
 export type ClearinghouseErrorCode = (typeof CH)[keyof typeof CH];
 
@@ -242,32 +248,67 @@ export interface RemittanceFile {
 export type SubmissionState =
   | "not_found"
   | "received"
+  | "pending"
   | "clearinghouse_accepted"
   | "clearinghouse_rejected"
   | "payer_accepted"
   | "payer_partial"
   | "payer_rejected";
 
+/** Read-only 276/277 categories that must remain distinct from claim-submission acknowledgment states. */
+export type ClaimStatusState =
+  | SubmissionState
+  | "claim_received"
+  | "accepted_for_adjudication"
+  | "acknowledged"
+  | "rejected"
+  | "waiting_for_information"
+  | "finalized"
+  | "finalized_paid"
+  | "finalized_denied"
+  | "finalized_revised"
+  | "finalized_no_payment"
+  | "request_for_additional_information"
+  | "processing_error";
+
 /**
  * What a 276 claim-status inquiry needs beyond the control number (issue #820). The payer is `ctx.payerId`. The subscriber block is
  * TRANSIENT PHI: built into the request for one call, never returned, logged, stored or placed in a reason. Dates are YYYY-MM-DD.
  */
 export interface ClaimStatusInquiry {
+  /** The 837 CLM01 patient control number. Used only to correlate the response; Stedi generates its own 276 control number. */
+  readonly patientControlNumber: string;
+  /** Authoritative M40 X12 payer identity accepted when the payer returns its canonical ID instead of the route alias. */
+  readonly canonicalPayerId?: string;
+  /** Payer claim number, when already present in persisted claim/remittance facts. Used for response correlation only. */
+  readonly payerClaimNumber?: string;
   readonly billingProvider: { readonly organizationName: string; readonly npi: string };
   readonly subscriber: {
     readonly memberId: string;
     readonly firstName: string;
     readonly lastName: string;
     readonly dateOfBirth: string;
+    /** Omit when the recorded administrative sex is unknown or unsupported by the payer contract. */
+    readonly gender?: "M" | "F";
   };
   readonly serviceFrom: string;
   readonly serviceTo: string;
 }
 
 export interface ClaimStatus {
+  /** Our 837 CLM01 patient control number; never Stedi's generated transaction control number. */
   readonly controlNumber: string;
-  readonly state: SubmissionState;
+  readonly state: ClaimStatusState;
+  /** A status result is not an acknowledgment event and never advances submission state. */
   readonly latest: AckEvent | null;
+  /** `no_match` is informational and is never proof that a submission was not received. */
+  readonly match?: "matched" | "no_match";
+  /** Only the returned X12 codes are exposed; free-text payer descriptions and raw responses stay private. */
+  readonly categoryCode?: string | null;
+  readonly statusCode?: string | null;
+  readonly payerClaimNumber?: string | null;
+  /** Stedi's generated status-transaction control number, distinct from our patient control number. */
+  readonly transactionControlNumber?: string | null;
 }
 
 // ─── Eligibility ────────────────────────────────────────────────────────────────────────────────

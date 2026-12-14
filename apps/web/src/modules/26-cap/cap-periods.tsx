@@ -11,12 +11,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/26-cap — M26, CAP PERIOD MANAGEMENT (R2, §5.1.3). The current + historical cap periods
 // with status badges (open/active/in_settlement/settled/reopened). GAP-079 wires close (open/active/reopened) and
 // reopen (settled; step-up + a recorded reason) here; the server stays authoritative for cap.period.manage, the
 // cap_period_* predicates and step-up (D12). Lantern: WorkQueueLayout + No-Line table + §6.6 StatusPill; CSS-var tokens only.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { CapActionDialog, sendCapMutation } from "./cap-actions";
 import { PERIOD_STATUS_TONE, humanize, money, shortDate, toneOf } from "./cap-status";
 

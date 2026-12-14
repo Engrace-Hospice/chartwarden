@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { auditPlatformEvent } from "@chartwarden/audit";
 import {
   createCredentialThrottle,
   createDbActorEnrichmentReader,
@@ -15,7 +16,6 @@ import {
   resetRbacEngine,
   resolveMfaEnforcement,
 } from "@chartwarden/auth";
-import { auditPlatformEvent } from "@chartwarden/audit";
 import { createDbClient } from "@chartwarden/db";
 import { ChartWardenError } from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
@@ -125,7 +125,12 @@ describe.skipIf(!DB_URL)("M2 auth audit trail + MFA matrix, LIVE Postgres", () =
    * for the audit write), so poll briefly for the row to land instead of racing it.
    */
   async function refusalRows(userId: string, expected = 1) {
-    let rows: { organization_id: string | null; severity: string; outcome: string; context: Record<string, unknown> }[] = [];
+    let rows: {
+      organization_id: string | null;
+      severity: string;
+      outcome: string;
+      context: Record<string, unknown>;
+    }[] = [];
     for (let attempt = 0; attempt < 40; attempt += 1) {
       rows = (
         await admin.query(
@@ -334,6 +339,68 @@ describe.skipIf(!DB_URL)("M2 auth audit trail + MFA matrix, LIVE Postgres", () =
     ).rows;
     expect(rows).toHaveLength(1);
     expect(rows[0].organization_id).toBe(ORG);
+  });
+
+  it("redacts account credentials, session bearer tokens, and MFA secrets from generic write-audit images", async () => {
+    const u = await seedStaff("audit-redaction", "rn_audit_redaction");
+    const account = await admin.query(
+      `SELECT after->>'password_hash' = '<changed>' AS password_hash_redacted,
+              after->>'access_token_encrypted' = '<changed>' AS access_token_redacted,
+              after->>'refresh_token_encrypted' = '<changed>' AS refresh_token_redacted,
+              after->>'id_token' = '<changed>' AS id_token_redacted,
+              after->>'account_id' = '<changed>' AS account_id_redacted,
+              after->>'scope' = '<changed>' AS scope_redacted
+         FROM audit_event
+        WHERE event_type='account.insert' AND after->>'user_id'=$1
+        ORDER BY created_at DESC LIMIT 1`,
+      [u.userId],
+    );
+    expect(account.rows).toHaveLength(1);
+    expect(account.rows[0]).toMatchObject({
+      password_hash_redacted: true,
+      access_token_redacted: true,
+      refresh_token_redacted: true,
+      id_token_redacted: true,
+      account_id_redacted: true,
+      scope_redacted: true,
+    });
+
+    const session = await admin.query(
+      `SELECT after->>'token' = '<changed>' AS token_redacted,
+              after->>'ip_address' = '<changed>' AS ip_redacted,
+              after->>'user_agent' = '<changed>' AS user_agent_redacted,
+              after->>'scope' = '<changed>' AS scope_redacted
+         FROM audit_event
+        WHERE event_type='session.insert' AND after->>'user_id'=$1
+        ORDER BY created_at DESC LIMIT 1`,
+      [u.userId],
+    );
+    expect(session.rows).toHaveLength(1);
+    expect(session.rows[0]).toMatchObject({
+      token_redacted: true,
+      ip_redacted: true,
+      user_agent_redacted: true,
+      scope_redacted: true,
+    });
+
+    await admin.query(
+      `INSERT INTO two_factor (user_id, secret_encrypted, backup_codes_encrypted, verified)
+       VALUES ($1, 'synthetic-totp-secret-canary', '[{"hash":"synthetic-recovery-canary"}]'::jsonb, true)`,
+      [u.userId],
+    );
+    const factor = await admin.query(
+      `SELECT after->>'secret_encrypted' = '<changed>' AS totp_secret_redacted,
+              after->>'backup_codes_encrypted' = '<changed>' AS recovery_codes_redacted
+         FROM audit_event
+        WHERE event_type='two_factor.insert' AND after->>'user_id'=$1
+        ORDER BY created_at DESC LIMIT 1`,
+      [u.userId],
+    );
+    expect(factor.rows).toHaveLength(1);
+    expect(factor.rows[0]).toMatchObject({
+      totp_secret_redacted: true,
+      recovery_codes_redacted: true,
+    });
   });
 
   it("a password-only clinician is held at MFA enrolment; a verified TOTP lifts the hold", async () => {

@@ -48,7 +48,11 @@ function NavLink({
   to,
   label,
   current,
-}: { to: string; label: string; current: Current }): JSX.Element {
+}: {
+  to: string;
+  label: string;
+  current: Current;
+}): JSX.Element {
   return current ? (
     <Link to={to} aria-current={current === "page" ? "page" : "true"} className="is-current">
       {label}
@@ -62,7 +66,11 @@ export function AreaNav({
   areas,
   label,
   home,
-}: { areas: NavArea[]; label: string; home: string }): JSX.Element {
+}: {
+  areas: NavArea[];
+  label: string;
+  home: string;
+}): JSX.Element {
   const place = currentPlace(areas, useLocation().pathname);
   return (
     <>

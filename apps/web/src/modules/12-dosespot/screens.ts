@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/12-dosespot — M12 screen registration (Track B, ADR-0030, M12-T09).
 // The §6.1 DoseSpot prescribing read screens that have a backing M12 read route on the generated client: the
 // patient chart Medication list (§6.1), the Medication Detail (§6.1 / the prescribe modal in sign-only mode),
@@ -30,7 +31,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // The platform-ops EPCS-certification + webhook-explorer screens (apps/admin) are deferred (`dosespot.epcs`
 // OFF in Phase 1); the M13 administration (eMAR) screens landed with M13.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const MedicationDetail = lazy(() =>
   import("./medication-detail").then((m) => ({ default: m.MedicationDetail })),
 );

@@ -1,8 +1,9 @@
 // M36 WP 3.3 - the organization's effective SBAR policy (platform floor already applied by the server), and the flag.
 import { SBAR_SECTION_KEYS, type SbarSectionKey } from "@chartwarden/types";
-import { useApiClient, useFeatureFlag } from "@chartwarden/ui";
+import { useApiClient } from "@chartwarden/ui";
 import { useCallback, useEffect, useState } from "react";
 import { SBAR_FLAG_KEY } from "./sbar-utils";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 
 export interface SbarPolicyView {
   readonly minChars: Readonly<Record<SbarSectionKey, number>>;
@@ -13,11 +14,7 @@ export interface SbarPolicyView {
 }
 /** Flag read that defaults to OFF with no provider mounted (fail closed). */
 export function useSbarFlag(): boolean {
-  try {
-    return useFeatureFlag(SBAR_FLAG_KEY);
-  } catch {
-    return false;
-  }
+  return useOptionalFeatureFlag(SBAR_FLAG_KEY);
 }
 
 export function parseSbarPolicy(data: unknown): SbarPolicyView | null {

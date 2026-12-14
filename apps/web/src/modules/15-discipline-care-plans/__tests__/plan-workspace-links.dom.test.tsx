@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // apps/web/src/modules/15-discipline-care-plans — the version chain links the two screens that had NO inbound
 // route: the Aide POC editor (`/aide-poc/:versionId/edit`, `discipline_plan.author`) and the IDG revision
@@ -9,8 +9,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import {
   AIDE_POC_EDIT_PERMISSION,
   IDG_REVISION_REVIEW_PERMISSION,

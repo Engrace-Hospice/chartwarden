@@ -5,8 +5,8 @@
 // Postmark `MessageID` back so the signed `/webhooks/postmark/event` callback can reconcile `delivered | bounced`
 // against it, and it must NOT retry internally (the sweep owns retry + backoff).
 import { renderOutOfBand } from "../notification/sanitize";
-import { TransportError } from "./transports";
 import type { OutOfBandTransport } from "./transports";
+import { TransportError } from "./transports";
 import { type VendorFetch, postToVendor } from "./vendor-http";
 
 const POSTMARK_ALERT_DEFAULT_BASE_URL = "https://api.postmarkapp.com";

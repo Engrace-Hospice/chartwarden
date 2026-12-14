@@ -3,8 +3,8 @@
 // loaded messages change (that is how another member's pin or unpin arrives, through the normal list refresh), so the
 // audited pin-list read is not repeated on every hint.
 import { useApiClient } from "@chartwarden/ui";
-import { useEffect, useId, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useId, useState } from "react";
 import type { Message } from "./messaging-types";
 import { onPinsChanged } from "./pin-events";
 import "./message-annotations.css";

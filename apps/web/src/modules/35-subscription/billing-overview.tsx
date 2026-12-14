@@ -7,6 +7,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 Subscription overview (§5.1 `/billing`).
 // The billing home: plan name, subscription status, current period, and — when the org is in dunning —
 // the §5.5 dunning banner (assertive alert for the day_28_suspend+ stages). Composed client-side from
@@ -14,7 +15,6 @@ import {
 // chrome banner also polls). Reads run under withOrgContext server-side (RLS-scoped); the server is the
 // authoritative enforcer, this only presents. Lantern: CSS-var tokens, tabular-nums, §6.6 StatusPill.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import { cap, formatDate, subscriptionTone } from "./billing-status";
 import { DunningBanner } from "./dunning-banner";

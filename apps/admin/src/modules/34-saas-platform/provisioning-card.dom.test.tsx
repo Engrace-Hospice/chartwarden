@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // After "Provision tenant" returns 202 the operator used to learn nothing: no progress, no failure, no retry — a
 // failed `tenant.provision` job left the tenant in `provisioning` indefinitely. The card shows the job's state,

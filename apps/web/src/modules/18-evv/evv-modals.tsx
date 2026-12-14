@@ -6,6 +6,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — the M18 write ceremonies (#91).
 //
 // Four queues that a human has to work for a Medicaid EVV claim to survive, none of which had a control:
@@ -30,7 +31,6 @@ import {
 // delivered, and it is what an auditor reads. Until #165 every one of these was measured at the edge and
 // then dropped before the write — so the count is against a floor that now has somewhere to land.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import {
   type AggregatorSubmissionView,
   type DeviceView,

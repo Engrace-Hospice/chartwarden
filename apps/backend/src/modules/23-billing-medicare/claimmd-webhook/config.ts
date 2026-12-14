@@ -4,8 +4,10 @@
 // missing (names only, never a value). A payload key of the wrong length throws: it must never silently weaken the cipher.
 import {
   type WebhookPayloadCipher,
+  type WebhookV1Refusal,
   createWebhookPayloadCipher,
   parseWebhookPayloadKey,
+  webhookCipherOptionsFromEnv,
 } from "@chartwarden/shared";
 import type { ClaimMdPlatformRunner, ClaimMdUsage } from "./receipt-store";
 
@@ -19,6 +21,8 @@ export const CLAIMMD_WEBHOOK_PAYLOAD_KEY_ENV = "CLAIMMD_WEBHOOK_PAYLOAD_KEY";
  * cipher at 90 days anyway. (CW-AC-05B, ADR-0053 amendment "Key rotation")
  */
 export const CLAIMMD_WEBHOOK_KEY_ID = "claimmd-webhook-v1";
+/** The vendor bound into every `bound` payload envelope (`WEBHOOK_PAYLOAD_SEAL_SCHEME`, shared with M35). */
+export const CLAIMMD_WEBHOOK_VENDOR = "claimmd";
 
 export interface ClaimMdWebhookConfig {
   readonly usage: ClaimMdUsage | null;
@@ -38,6 +42,7 @@ type Env = Record<string, string | undefined>;
 export function claimMdWebhookConfigFromEnv(
   env: Env,
   runner: ClaimMdPlatformRunner | undefined,
+  onV1Refused?: (refusal: WebhookV1Refusal) => void,
 ): ClaimMdWebhookConfig {
   const rawUsage = env.CLAIMMD_ACCOUNT_USAGE?.trim();
   const usage: ClaimMdUsage | null =
@@ -55,6 +60,7 @@ export function claimMdWebhookConfigFromEnv(
   const cipher = createWebhookPayloadCipher(
     parseWebhookPayloadKey(payloadKey, CLAIMMD_WEBHOOK_PAYLOAD_KEY_ENV),
     CLAIMMD_WEBHOOK_KEY_ID,
+    webhookCipherOptionsFromEnv(env, CLAIMMD_WEBHOOK_VENDOR, onV1Refused),
   );
   return { usage, bound: { usage, accountKey, cipher, runner }, missing: [] };
 }

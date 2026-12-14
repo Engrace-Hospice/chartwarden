@@ -29,11 +29,12 @@
 // The TYPE surface (enum mirrors, table descriptors, the `capability_unavailable` envelope, the
 // invocation context) lives in the leaf `@chartwarden/types` `ai-platform.ts`, not here, so a consumer
 // module can speak M32's contracts with no `dependsOn` edge (ADR-0005 D1).
-export * from "./lifecycle";
-export * from "./inventory";
-export * from "./governance";
-export * from "./invocation";
+
 export * from "./backends";
-export * from "./safety";
+export * from "./governance";
+export * from "./inventory";
+export * from "./invocation";
+export * from "./lifecycle";
 export * from "./prompts";
+export * from "./safety";
 export * from "./seams";

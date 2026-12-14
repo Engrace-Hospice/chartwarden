@@ -10,7 +10,6 @@ import type { FastifyInstance } from "fastify";
 import { DISPOSITION_KINDS, LEVEL_KINDS, PAYER_DECISION_OUTCOMES, PAYER_PROGRAMS } from "../domain";
 import { actorOf, writeActorOf } from "./actor";
 import { P } from "./guards";
-import type { LaterTierService } from "./later-tier-service";
 import {
   RecordedDeadlinePatchSchema,
   RecordedDeadlineRequestSchema,
@@ -18,6 +17,7 @@ import {
   RecordedDeadlineViewSchema,
   uuidParam,
 } from "./later-tier.routes";
+import type { LaterTierService } from "./later-tier-service";
 import type { PayerAppealService } from "./payer-appeal-service";
 
 export interface PayerAppealRouteDeps {

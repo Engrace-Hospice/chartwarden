@@ -172,10 +172,7 @@ const NOOP_OUTBOX: EmarWriteOutboxPort = { async publish() {} };
  * `getSeam("CareTeamProvider")`.
  */
 export interface EmarCaseManagerPort {
-  primaryRnUserId(input: {
-    organizationId: string;
-    patientId: string;
-  }): Promise<string | null>;
+  primaryRnUserId(input: { organizationId: string; patientId: string }): Promise<string | null>;
 }
 
 /**
@@ -203,10 +200,7 @@ const UNBOUND_CASE_MANAGER: EmarCaseManagerPort = {
  * a policy change nobody reviewed.
  */
 export interface EmarMedicationOrderPort {
-  administrationIdentity(input: {
-    organizationId: string;
-    medicationOrderId: string;
-  }): Promise<{
+  administrationIdentity(input: { organizationId: string; medicationOrderId: string }): Promise<{
     readonly patientId: string;
     readonly admissionId: string;
     readonly drugName: string;

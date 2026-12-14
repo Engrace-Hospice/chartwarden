@@ -8,8 +8,8 @@
 // step-up); the server stays the authority. A failed read (a 404 included) is an error with a retry, never "no checks" or a pass.
 // No member id appears anywhere: the server resolves it from the patient's coverage and never returns it.
 import { Button, EmptyState, LoadingSpinner, useApiClient, useToast } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField } from "../../shell/entity-lookups";

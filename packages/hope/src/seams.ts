@@ -7,11 +7,11 @@
 // the package + the backend module have a single import site.
 
 export type {
-  HopeTimepointProvider,
-  HopeSubmissionProvider,
-  HopeJ2051Provider,
-  HopeTimepointStatus,
-  HopeJ2051Event,
-  HopeSubmissionStatusView,
   HopeCaptureContext,
+  HopeJ2051Event,
+  HopeJ2051Provider,
+  HopeSubmissionProvider,
+  HopeSubmissionStatusView,
+  HopeTimepointProvider,
+  HopeTimepointStatus,
 } from "@chartwarden/types";

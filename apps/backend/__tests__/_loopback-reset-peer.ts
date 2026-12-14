@@ -14,8 +14,9 @@
 // re-sends (Bun 1.3.5), that the vendor sees one request. It proves nothing about any vendor: no status, header or field name here
 // is a vendor's (every body is invented). The vendor hosts a test names are never contacted: `loopbackFetch` refuses a host it was
 // not given a port for. Never import this file from `src/`.
-import { createServer } from "node:http";
+
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
+import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 
 export const LOOPBACK_HOST = "127.0.0.1";

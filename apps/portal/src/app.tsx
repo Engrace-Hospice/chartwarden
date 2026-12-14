@@ -1,19 +1,19 @@
+import type { ApiClient } from "@chartwarden/ui";
 import {
   ApiClientProvider,
   CorrelationIdProvider,
   ErrorBoundary,
   LoadingSpinner,
 } from "@chartwarden/ui";
-import type { ApiClient } from "@chartwarden/ui";
+import type { ComponentType, JSX } from "react";
 // @chartwarden/portal — the portal SPA shell (M31 §5.1, ADR-0030). Composes the cross-cutting providers around a
 // react-router router built from the portal screen registry. Chromeless surfaces (the sign-in flow) are
 // top-level routes; every other §5.1 screen renders inside the portal frame (brand bar + reading column).
 // The shell reads the registry but imports no screen directly — screens register at composition (main.tsx),
 // the same discipline the M1 web shell keeps.
 import { Suspense, createElement, useEffect, useMemo } from "react";
-import type { ComponentType, JSX } from "react";
-import { RouterProvider, createBrowserRouter } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
+import { RouterProvider, createBrowserRouter } from "react-router-dom";
 import { PORTAL_BASE_PATH } from "./base-path";
 import { PortalNotFound, PortalRouteError } from "./not-found";
 import { PortalAppShell } from "./portal-shell";

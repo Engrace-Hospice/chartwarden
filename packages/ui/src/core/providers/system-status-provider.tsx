@@ -2,8 +2,9 @@
 // Holds the current system-status components in React context. Transport-agnostic: the
 // consuming app passes the live `components` (polled from GET /api/v1/system/status or
 // pushed over the socket), keeping this leaf free of any client dependency.
-import { createContext, useContext } from "react";
+
 import type { JSX, ReactNode } from "react";
+import { createContext, useContext } from "react";
 import type { SystemStatusComponent } from "../types";
 
 export interface SystemStatusContextValue {

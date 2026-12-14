@@ -11,8 +11,8 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LocationForm } from "./wizard/location-form";
 import { ProviderEntityForm } from "./wizard/provider-entity-form";
 
@@ -102,7 +102,10 @@ export function AgencySetup(): JSX.Element {
 function ProviderEntitySection({
   entities,
   onCreated,
-}: { entities: ProviderEntityRow[]; onCreated: () => Promise<void> }): JSX.Element {
+}: {
+  entities: ProviderEntityRow[];
+  onCreated: () => Promise<void>;
+}): JSX.Element {
   return (
     <section aria-label="Provider entities">
       <h2 className="wx-section-title">Provider entities</h2>

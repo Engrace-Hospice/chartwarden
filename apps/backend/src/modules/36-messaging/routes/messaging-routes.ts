@@ -7,12 +7,12 @@ import {
   requirePermission,
   resolveActorPermissions,
 } from "@chartwarden/auth";
-import { isValidNativePushToken, parseNativeDestination } from "@chartwarden/messaging";
 import type {
   AnnouncementService,
   MemberAdminActor,
   MessagingRouteService,
 } from "@chartwarden/messaging";
+import { isValidNativePushToken, parseNativeDestination } from "@chartwarden/messaging";
 // apps/backend/src/modules/36-messaging/routes/messaging-routes.ts — M36-T07 the messaging route
 // inventory (M36 spec §4.1–4.2; the §4.5 permission handshake; the `channel_visibility` ABAC gate).
 //
@@ -36,6 +36,7 @@ import type {
 // `sendMessage` envelope-encrypts the body under the tenant DEK (§3.4). Org/actor binding is always
 // server-side: the org/user come from `request.context`, never the body.
 import { type PreHandler, actorOf } from "@chartwarden/shared/route-kit";
+import type { ExternalShareIndicatorDto } from "@chartwarden/types";
 import {
   ChartWardenError,
   ForbiddenError,
@@ -43,8 +44,8 @@ import {
   MESSAGING_RETENTION_MANAGE_PERMISSION,
   UnauthorizedError,
 } from "@chartwarden/types";
-import type { ExternalShareIndicatorDto } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { webPushTargetRefusal } from "../delivery/web-push-destination";
 import { rejectIfUnderLegalHold } from "../governance/under-hold";
 import { createRoleSendService } from "../oncall-directory/role-send-service";
 import { resolveRichWrite } from "../rich-body-codec";
@@ -982,6 +983,17 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
         throw new ChartWardenError(
           "VALIDATION_FAILED",
           "a native push destination must be registered with its provider",
+          422,
+        );
+      // A web push endpoint is a URL the delivery worker sends to: https, on a public host (the shared destination policy).
+      if (
+        body.channel === "push" &&
+        provider === "web" &&
+        webPushTargetRefusal(body.target) !== null
+      )
+        throw new ChartWardenError(
+          "VALIDATION_FAILED",
+          "a web push endpoint must be an https address on a public host",
           422,
         );
       if (provider !== "web") {

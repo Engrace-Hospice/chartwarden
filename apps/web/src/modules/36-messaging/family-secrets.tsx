@@ -3,8 +3,8 @@
 // The code is shown apart from the link and the panel says to SPEAK it. ChartWarden sends neither (no sender is wired, D17).
 import type { CreatedFamilyInvitationDto } from "@chartwarden/types";
 import { Button, Modal } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { formatTime } from "./export-common";
 import { buildFamilyInvitationLink } from "./family-link";
 import { ft } from "./family-text";
@@ -22,7 +22,11 @@ function Secret({
   label,
   value,
   copyLabel,
-}: { readonly label: string; readonly value: string; readonly copyLabel: string }): JSX.Element {
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly copyLabel: string;
+}): JSX.Element {
   const [note, setNote] = useState("");
   return (
     <>
@@ -54,7 +58,10 @@ function Secret({
 export function FamilySecrets({
   made,
   onDone,
-}: { readonly made: CreatedFamilyInvitationDto; readonly onDone: () => void }): JSX.Element {
+}: {
+  readonly made: CreatedFamilyInvitationDto;
+  readonly onDone: () => void;
+}): JSX.Element {
   const link = buildFamilyInvitationLink(
     window.location.origin,
     made.organizationId,

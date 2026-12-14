@@ -239,7 +239,7 @@ describe("m8.encounter.voided carries no free text", () => {
 
   it("names the encounter and who voided it, and no reason: the reason is the clinician's typed text, and a failed delivery copies the payload into the dead-letter queue", () => {
     expect(
-      Object.keys((voided?.payloadSchema as unknown as { properties: object }).properties).sort(),
+      Object.keys((voided!.payloadSchema as unknown as { properties: object }).properties).sort(),
     ).toEqual(["encounterId", "voidedBy"]);
     expect(Value.Check(voided?.payloadSchema as never, { encounterId: "e1", voidedBy: "m1" })).toBe(
       true,

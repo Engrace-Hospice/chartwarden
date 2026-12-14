@@ -116,29 +116,29 @@ describe("AmendmentDialog", () => {
   });
 });
 
-describe("AmendmentDialog focus after a failure", () => {
-  /** The screen's part: busy while the request is out, then the refusal arrives. */
-  function Attempt(props: { failure: string }): JSX.Element {
-    const [state, setState] = useState<{ busy: boolean; error: string | null }>({
-      busy: false,
-      error: null,
-    });
-    return (
-      <AmendmentDialog
-        kind="inactivation"
-        busy={state.busy}
-        error={state.error}
-        recordLabel="Admission"
-        disciplines={RN}
-        onCancel={() => undefined}
-        onSubmit={() => {
-          setState({ busy: true, error: null });
-          setTimeout(() => setState({ busy: false, error: props.failure }), 0);
-        }}
-      />
-    );
-  }
+/** The screen's part: busy while the request is out, then the refusal arrives. */
+function Attempt(props: { failure: string }): JSX.Element {
+  const [state, setState] = useState<{ busy: boolean; error: string | null }>({
+    busy: false,
+    error: null,
+  });
+  return (
+    <AmendmentDialog
+      kind="inactivation"
+      busy={state.busy}
+      error={state.error}
+      recordLabel="Admission"
+      disciplines={RN}
+      onCancel={() => undefined}
+      onSubmit={() => {
+        setState({ busy: true, error: null });
+        setTimeout(() => setState({ busy: false, error: props.failure }), 0);
+      }}
+    />
+  );
+}
 
+describe("AmendmentDialog focus after a failure", () => {
   it("moves focus to the refusal, so Escape and Tab keep working inside the dialog, each time it fails", async () => {
     render(<Attempt failure="The server refused the request." />);
     const dialog = screen.getByRole("dialog", { name: "Inactivate Admission" });

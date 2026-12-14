@@ -1,6 +1,6 @@
 import { Button, Glyph, Modal, SelectField, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, JSX } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePortalPatient } from "../patient-context";
 import { formatPortalVisitDate, humanize, readError } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -23,13 +23,7 @@ type LibraryState =
 type UploadStage = "idle" | "preparing" | "transferring" | "submitting" | "complete" | "error";
 
 const MAX_UPLOAD_BYTES = 52_428_800;
-const ALLOWED_MIME = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/heic",
-  "image/tiff",
-]);
+const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/tiff"]);
 const PURPOSE_OPTIONS = [
   { value: "insurance_card", label: "Insurance card" },
   { value: "prior_records", label: "Prior records" },
@@ -66,11 +60,7 @@ function DocumentsSkeleton(): JSX.Element {
   );
 }
 
-function DocumentsEmptyState({
-  onUpload,
-}: {
-  onUpload: () => void;
-}): JSX.Element {
+function DocumentsEmptyState({ onUpload }: { onUpload: () => void }): JSX.Element {
   return (
     <section className="wx-documents-empty" aria-labelledby="documents-empty-title">
       <span className="wx-documents-empty__icon" aria-hidden="true">
@@ -139,7 +129,9 @@ function UploadDocumentDialog({
     }
     if (!ALLOWED_MIME.has(selected.type)) {
       setFile(null);
-      setFileError("Choose a PDF, JPEG, PNG, HEIC or TIFF file.");
+      setFileError(
+        "Choose a PDF, JPEG, PNG or TIFF file. HEIC photos are not accepted: share the photo as a JPEG.",
+      );
       return;
     }
     setFile(selected);
@@ -236,18 +228,17 @@ function UploadDocumentDialog({
           <input
             id="portal-document-file"
             type="file"
-            accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,application/pdf,image/jpeg,image/png,image/heic,image/tiff"
+            accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,application/pdf,image/jpeg,image/png,image/tiff"
             disabled={busy || stage === "complete"}
             aria-describedby="portal-document-file-help"
             aria-invalid={fileError ? "true" : undefined}
             onChange={chooseFile}
           />
-          <p id="portal-document-file-help">
-            PDF, JPEG, PNG, HEIC or TIFF. Maximum file size: 50 MB.
-          </p>
+          <p id="portal-document-file-help">PDF, JPEG, PNG or TIFF. Maximum file size: 50 MB.</p>
         </div>
         {file ? (
-          <div className="wx-document-upload__file" aria-label="Selected file">
+          // biome-ignore lint/a11y/useSemanticElements: a named card, not a form's field set; <fieldset> would announce a form group and its default min-width breaks the card layout.
+          <div className="wx-document-upload__file" role="group" aria-label="Selected file">
             <Glyph name="file-text" size={22} aria-hidden="true" />
             <div>
               <strong>{file.name}</strong>
@@ -314,11 +305,7 @@ export function PortalDocumentList(): JSX.Element {
   return <DocumentsForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function DocumentsForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function DocumentsForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const mounted = useRef(true);
   const pendingPopups = useRef<Set<Window>>(new Set());

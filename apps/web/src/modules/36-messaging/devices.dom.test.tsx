@@ -42,6 +42,10 @@ const MINE: DeviceDto[] = [
 
 type Reply = { data?: unknown; error?: unknown; response?: { status: number } };
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname + useLocation().search}</output>;
+}
+
 function mount(
   ui: JSX.Element,
   handlers: { get: () => Reply; del?: (id: string) => Reply | Promise<Reply> },
@@ -54,9 +58,6 @@ function mount(
   const POST = vi.fn();
   const PUT = vi.fn();
   const PATCH = vi.fn();
-  const Where = () => (
-    <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
-  );
   const view = render(
     <MemoryRouter initialEntries={[entry]}>
       <ApiClientProvider client={{ GET, POST, PUT, PATCH, DELETE } as unknown as ApiClient}>

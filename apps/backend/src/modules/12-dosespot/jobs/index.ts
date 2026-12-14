@@ -17,35 +17,12 @@ export type {
   DosespotSyncQueueReason,
   DosespotSyncQueueRow,
 } from "@chartwarden/db/schema";
-export { type EnqueueInput, type EnqueueResult, DosespotSyncQueueRepository } from "./repository";
 export {
-  type DosespotPatientIdResolver,
-  type DosespotSyncDemographicsForOrg,
-  type PatientSyncSnapshotResolver,
-  createDrizzlePatientSyncSnapshotResolver,
-} from "./vendor-boundary";
-export {
-  type ActiveOrgListPort,
-  type DoseSpotSyncWorkerDeps,
-  M12_DOSESPOT_SYNC_QUEUE,
-  M12_DOSESPOT_SYNC_SCHEDULE,
-  registerDoseSpotSyncQueueWorker,
-  runDoseSpotSyncQueueDrain,
-  scheduleDoseSpotSyncQueueDrain,
-} from "./worker";
-export { M12_PLATFORM_JOB_ID, wireM12Tenancy } from "./wiring";
-// GAP-037 — the §4.8 catalog accounted for queue by queue (built vs. explicitly deferred, with the blocker).
-export {
-  type M12DeferredQueue,
-  type M12QueueEntry,
-  M12_DEFERRED_QUEUES,
-  M12_QUEUE_CATALOG,
-  M12_SPEC_QUEUE_NAMES,
-  describeM12AdapterPosture,
-  describeM12EnvFallbackWarning,
-  describeM12PlatformFlagWarnings,
-  describeM12DeferredQueues,
-} from "./queue-catalog";
+  type EpisodeTracker,
+  type M12CronDeps,
+  createEpisodeTracker,
+  runForEachActiveOrg,
+} from "./cron-common";
 // GAP-037 — the seven §4.8 crons (transmission, recovery drain, status sweep, refill SLA, IAL2, EPCS expiry,
 // benefit prewarm), their queue catalog, and the per-org passes a live suite drives directly.
 export {
@@ -57,22 +34,10 @@ export {
   scheduleM12Jobs,
 } from "./cron-workers";
 export {
-  type EpisodeTracker,
-  type M12CronDeps,
-  createEpisodeTracker,
-  runForEachActiveOrg,
-} from "./cron-common";
-export {
   QUEUED_ORDER_ALERT_AGE_MS,
   runHeldAgeAlertForOrg,
   runQueuedAgeAlertForOrg,
 } from "./degradation-reports";
-export {
-  HELD_ORDER_REMINDER_AGE_MS,
-  RESOLVED_NOT_SENT_CLASS,
-  RESOLVED_SENT_CLASS,
-  UNCONFIRMED_OUTCOME_CLASS,
-} from "./hold";
 export {
   EPISODE_CLAIM_MS,
   EPISODE_CLEAN_TICKS,
@@ -83,13 +48,48 @@ export {
   createValkeyEpisodeTracker,
 } from "./episode-store";
 export {
+  HELD_ORDER_REMINDER_AGE_MS,
+  RESOLVED_NOT_SENT_CLASS,
+  RESOLVED_SENT_CLASS,
+  UNCONFIRMED_OUTCOME_CLASS,
+} from "./hold";
+export { runEpcsAttemptExpirySweepForOrg, runIal2ExpiryWarnForOrg } from "./ial2-and-epcs-sweeps";
+// GAP-037 — the §4.8 catalog accounted for queue by queue (built vs. explicitly deferred, with the blocker).
+export {
+  type M12DeferredQueue,
+  type M12QueueEntry,
+  M12_DEFERRED_QUEUES,
+  M12_QUEUE_CATALOG,
+  M12_SPEC_QUEUE_NAMES,
+  describeM12AdapterPosture,
+  describeM12DeferredQueues,
+  describeM12EnvFallbackWarning,
+  describeM12PlatformFlagWarnings,
+} from "./queue-catalog";
+export {
+  type M12CronKey,
   M12_CRON_QUEUES,
   M12_CRON_QUEUE_PARAMS,
   M12_CRON_SCHEDULES,
-  type M12CronKey,
 } from "./queues";
-export { runRecoveryDrainForOrg, runTransmitNewRxForOrg } from "./transmit-newrx";
-export { decideSweepVerdict, runTransmissionSweepForOrg } from "./transmission-sweep";
 export { runRefillSlaForOrg } from "./refill-sla";
-export { runEpcsAttemptExpirySweepForOrg, runIal2ExpiryWarnForOrg } from "./ial2-and-epcs-sweeps";
+export { DosespotSyncQueueRepository, type EnqueueInput, type EnqueueResult } from "./repository";
 export { runRxBenefitPrewarmForOrg } from "./rx-benefit-prewarm";
+export { decideSweepVerdict, runTransmissionSweepForOrg } from "./transmission-sweep";
+export { runRecoveryDrainForOrg, runTransmitNewRxForOrg } from "./transmit-newrx";
+export {
+  type DosespotPatientIdResolver,
+  type DosespotSyncDemographicsForOrg,
+  type PatientSyncSnapshotResolver,
+  createDrizzlePatientSyncSnapshotResolver,
+} from "./vendor-boundary";
+export { M12_PLATFORM_JOB_ID, wireM12Tenancy } from "./wiring";
+export {
+  type ActiveOrgListPort,
+  type DoseSpotSyncWorkerDeps,
+  M12_DOSESPOT_SYNC_QUEUE,
+  M12_DOSESPOT_SYNC_SCHEDULE,
+  registerDoseSpotSyncQueueWorker,
+  runDoseSpotSyncQueueDrain,
+  scheduleDoseSpotSyncQueueDrain,
+} from "./worker";

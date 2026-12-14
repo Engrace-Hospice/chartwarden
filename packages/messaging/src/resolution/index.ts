@@ -7,58 +7,54 @@
 // over Drizzle + the source-of-truth seams; nothing here touches a DB, a clock, or a vendor.
 
 export {
-  FLOOR_CHANNEL,
-  severityAtLeast,
-  preferredOutOfBandChannels,
-  isVacationActive,
-  localWallClock,
-  isWithinQuietHours,
-  suppressedByQuietHours,
-  type RoutingMap,
-  type QuietHoursRange,
-  type QuietHoursConfig,
-  type RecipientPreferences,
-} from "./preferences";
-
-export {
-  createRecipientResolverRegistry,
-  resolveRecipients,
-  UnknownRecipientResolverError,
-  type ResolverArgs,
-  type RecipientResolverFn,
-  type RecipientSourcePorts,
-} from "./recipients";
-
-export {
-  planFanOut,
-  planFanOutDetailed,
   type AlertContext,
-  type PlannedDelivery,
   type FanOutInput,
   type FanOutPolicy,
   type FanOutResult,
+  type PlannedDelivery,
   type PolicyTrailEntry,
+  planFanOut,
+  planFanOutDetailed,
 } from "./fan-out";
-
 export {
-  DESIGNATED_EVENT_TYPES,
-  SUPERVISOR_PAGE_EVENT_TYPES,
-  PLATFORM_CHANNEL_FLOOR,
-  SNOOZABLE_EVENT_TYPES,
-  isSnoozableEvent,
-  decideChannels,
-  designatedClassOf,
   type ChannelDecision,
+  DESIGNATED_EVENT_TYPES,
+  PLATFORM_CHANNEL_FLOOR,
   type PolicyAckClass,
   type PolicyInput,
   type PolicyReason,
+  SNOOZABLE_EVENT_TYPES,
+  SUPERVISOR_PAGE_EVENT_TYPES,
   type ShiftState,
+  decideChannels,
+  designatedClassOf,
+  isSnoozableEvent,
 } from "./notification-policy";
-
 export {
-  computeOutcome,
-  rollUpAlertOutcome,
-  isTerminalDeliveryStatus,
-  type DeliverySettlement,
   type DeliveryRollupRow,
+  type DeliverySettlement,
+  computeOutcome,
+  isTerminalDeliveryStatus,
+  rollUpAlertOutcome,
 } from "./outcome";
+export {
+  FLOOR_CHANNEL,
+  type QuietHoursConfig,
+  type QuietHoursRange,
+  type RecipientPreferences,
+  type RoutingMap,
+  isVacationActive,
+  isWithinQuietHours,
+  localWallClock,
+  preferredOutOfBandChannels,
+  severityAtLeast,
+  suppressedByQuietHours,
+} from "./preferences";
+export {
+  type RecipientResolverFn,
+  type RecipientSourcePorts,
+  type ResolverArgs,
+  UnknownRecipientResolverError,
+  createRecipientResolverRegistry,
+  resolveRecipients,
+} from "./recipients";

@@ -2,8 +2,8 @@
 // shared by the wizard's step 6 and the Agency setup screen. POST /api/v1/locations (`org.manage`). One Idempotency-Key per attempt, so a
 // double submit or a retry after no answer never creates the location twice.
 import { Button, InlineAlert, SelectField, TextField, useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useState } from "react";
 import { FailureNotice } from "./failure-notice";
 import { useOpsWrite } from "./use-ops-write";
 import { useWizardDraft } from "./wizard-drafts";

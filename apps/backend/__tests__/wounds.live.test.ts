@@ -408,10 +408,10 @@ describe.skipIf(!DB_URL)("M9 longitudinal wounds — LIVE Postgres", () => {
         const listed = await auditEvents("wound.list_viewed");
         const viewed = await auditEvents("wound.viewed");
         expect(listed).toHaveLength(1);
-        expect((listed[0]?.context as { patientId?: string }).patientId).toBe(PATIENT_2);
+        expect((listed[0]!.context as { patientId?: string }).patientId).toBe(PATIENT_2);
         expect(viewed).toHaveLength(1);
         expect(viewed[0]?.resource_id).toBe(woundId);
-        expect((viewed[0]?.context as { patientId?: string }).patientId).toBe(PATIENT_2);
+        expect((viewed[0]!.context as { patientId?: string }).patientId).toBe(PATIENT_2);
         // PHI discipline: the write-audit snapshot of an observation carries coded values only
         const snapshot = (await auditEvents("wound_observation.insert"))[0]?.after as Record<
           string,

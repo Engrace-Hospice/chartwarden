@@ -4,8 +4,8 @@
 // answers the plain sign with 422 `CTI_NARRATIVE_REQUIRED`. The signing physician writes the narrative here
 // and it is sent with the signature (`POST /cti/:id/sign-hospice-md` `narrative`). Kit Modal + fields only.
 import { Button, InlineAlert, Modal, TextAreaField, t } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useEffect, useState } from "react";
 
 /** § 418.22(b)(3) narrative minimum the server enforces on a recertification. */
 export const CTI_NARRATIVE_MIN = 200;

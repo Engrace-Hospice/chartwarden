@@ -180,7 +180,7 @@ describe("mark uploaded: an outcome nobody confirmed", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Mark uploaded" }));
     fireEvent.click(button("Confirm: mark uploaded to CMS"));
   }
-  const MARKED = () => json(200, { ...DETAIL, status: "submitted_pending_result" });
+  const marked = () => json(200, { ...DETAIL, status: "submitted_pending_result" });
 
   it.each([
     ["is rejected", offline],
@@ -192,7 +192,7 @@ describe("mark uploaded: an outcome nobody confirmed", () => {
   ])(
     "reads the page again when the request %s, so it shows the status it really has",
     async (_name, answer) => {
-      routes({ writes: { [MARK]: answer }, later: MARKED });
+      routes({ writes: { [MARK]: answer }, later: marked });
       mountDetail();
 
       await confirmMarkUploaded();
@@ -220,7 +220,7 @@ describe("mark uploaded: an outcome nobody confirmed", () => {
     ["a 422 refusal", () => json(422, { error: { code: "VALIDATION_FAILED", message: "No." } })],
     ["a 403 with no body", () => new Response(null, { status: 403 })],
   ])("does not read the page again after %s", async (_name, answer) => {
-    routes({ writes: { [MARK]: answer }, later: MARKED });
+    routes({ writes: { [MARK]: answer }, later: marked });
     mountDetail();
 
     await confirmMarkUploaded();
@@ -239,7 +239,7 @@ describe("mark uploaded: an outcome nobody confirmed", () => {
             fail = reject;
           }),
       },
-      later: MARKED,
+      later: marked,
     });
     const view = mountDetail();
     await confirmMarkUploaded();

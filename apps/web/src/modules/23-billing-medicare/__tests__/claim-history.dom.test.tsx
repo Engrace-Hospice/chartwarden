@@ -1,7 +1,8 @@
 // The claim page's submission history: submissions and acknowledgments read on their own, so an unavailable read is said
 // so and never looks like "no history", and an empty one says what is missing.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClaimHistory } from "../claim-history";

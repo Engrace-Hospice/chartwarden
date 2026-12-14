@@ -37,8 +37,8 @@ beforeEach(resetWorld);
 afterEach(cleanup);
 
 /**
- * The accessible name of a row: the parts as a sentence, the first ended by a stop and the rest by commas. jsdom puts a space round every inline span that a
- * browser does not, so each stop is matched with optional spaces either side.
+ * The accessible name of a row: the parts as a sentence, the first ended by a stop and the rest by commas. A browser, and jsdom 31, put no space round an
+ * inline span (older jsdom did), so each stop is matched with optional spaces either side.
  */
 const sentence = (parts: readonly string[]): RegExp =>
   new RegExp(
@@ -166,7 +166,7 @@ describe("an item's status, in words", () => {
     );
     mount();
     const row = await screen.findByRole("radio", { name: referral });
-    expect(row).toHaveAccessibleName(new RegExp(`, ${words.replace(/[()]/g, "\\$&")}$`));
+    expect(row).toHaveAccessibleName(new RegExp(`,\\s*${words.replace(/[()]/g, "\\$&")}$`));
   });
 
   it("says that a linked item M14 has closed is closed, keeps it checked and says the section still states it", async () => {
@@ -193,7 +193,7 @@ describe("an item's status, in words", () => {
     );
     mount();
     const row = await screen.findByRole("radio", { name: referral });
-    expect(row).toHaveAccessibleName(/, Status unknown$/);
+    expect(row).toHaveAccessibleName(/,\s*Status unknown$/);
   });
 });
 

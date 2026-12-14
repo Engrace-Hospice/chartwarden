@@ -9,6 +9,7 @@ import {
   TextAreaField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — administration detail (M13 §4.1/§6.1 #11, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Detail". Read-only detail of a single
 // administration within the retention-class-C audit boundary: the §2.2 lifecycle status, the §2.5 late-entry
@@ -29,7 +30,6 @@ import {
 // The SERVER enforces every scope incl. ABAC (ADR-0030 — out-of-scope rows 404, never 403). Reads
 // GET /api/v1/administrations/:id via the typed client.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { stashStepUpDraft, stepUpRedirectFor, takeStepUpDraft } from "../../shell/step-up-redirect";
 import {

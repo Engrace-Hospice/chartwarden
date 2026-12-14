@@ -23,8 +23,8 @@ import {
   type ClinicalDraftCreatedFromExtractionPayload,
   type DocLensClinicalLineOutcome,
   type ExtractionAllergiesRequestedPayload,
-  M5_ALLERGY_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M22_EXTRACTION_ALLERGIES_REQUESTED_EVENT,
+  M5_ALLERGY_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   doclensClinicalLineKey,
   parseDocLensClinicalCommit,
 } from "@chartwarden/types";

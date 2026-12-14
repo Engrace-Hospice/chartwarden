@@ -4,9 +4,9 @@
 // (../permission-keys.ts pins the set): rotating it invalidates every outstanding signed search cursor, so
 // a stolen session must not be able to do it. The rotation is a code-side key regeneration — the plaintext
 // key never leaves the server.
-import type { FastifyInstance } from "fastify";
 
 import { actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
+import type { FastifyInstance } from "fastify";
 import { ABAC_IN_ORG, P, STEP_UP } from "./guards";
 import { PutConfigBody, parse } from "./m28-typebox";
 import type { FhirGatewayStore } from "./store";

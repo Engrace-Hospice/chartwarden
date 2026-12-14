@@ -17,8 +17,7 @@ import type {
   OverlayPhysicianFields,
 } from "../interfaces/entity-provider";
 import type { MdmEntityKind, MdmMergeStatus } from "../interfaces/kinds";
-import type { MdmStore } from "../provider/store";
-import type { SeedCanonical } from "../provider/store";
+import type { MdmStore, SeedCanonical } from "../provider/store";
 import type { CanonicalRedirectRow } from "../resolve/follow-merge";
 
 /** A merge-request row (§2.4.2) the platform-ops surface lists/approves/rejects. */

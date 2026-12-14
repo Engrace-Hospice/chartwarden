@@ -6,41 +6,41 @@
 // in later M34 phases (seam-bootstrap, §4.6); this barrel is the single import site for the contracts.
 
 export type {
-  TenantLifecycleProvider,
-  TenantLifecycleStatus,
-  TenantAccountStatus,
-  RetentionExpiry,
-} from "./tenant-lifecycle-provider";
+  DsarExportShardResult,
+  FhirResourceSink,
+  NdjsonSink,
+  TenantExportShard,
+  TenantExportShardResult,
+} from "./tenant-export-shard";
 export type {
-  TenantKeyProvider,
   TenantDek,
+  TenantKeyProvider,
   TenantKeyRingState,
 } from "./tenant-key-provider";
 export type {
-  TenantOnboardingProvider,
+  RetentionExpiry,
+  TenantAccountStatus,
+  TenantLifecycleProvider,
+  TenantLifecycleStatus,
+} from "./tenant-lifecycle-provider";
+export type {
   OnboardingStep,
   OnboardingTaskStatus,
+  TenantOnboardingProvider,
 } from "./tenant-onboarding-provider";
 export type {
-  TenantSupportSessionProvider,
-  SupportConsentGrant,
-} from "./tenant-support-session-provider";
-export type {
-  TenantExportShard,
-  NdjsonSink,
-  FhirResourceSink,
-  TenantExportShardResult,
-  DsarExportShardResult,
-} from "./tenant-export-shard";
-export type {
-  TenantSubscriptionEntitlementReader,
-  TenantEntitlementResult,
-  TenantEntitlements,
-} from "./tenant-subscription-entitlement-reader";
-export { denyStubTenantSubscriptionEntitlementReader } from "./tenant-subscription-entitlement-reader";
-export type {
-  TenantOrgCreationProvider,
   TenantOrgCreationIntent,
+  TenantOrgCreationProvider,
   TenantOrgCreationResult,
 } from "./tenant-org-creation-provider";
 export { denyStubTenantOrgCreationProvider } from "./tenant-org-creation-provider";
+export type {
+  TenantEntitlementResult,
+  TenantEntitlements,
+  TenantSubscriptionEntitlementReader,
+} from "./tenant-subscription-entitlement-reader";
+export { denyStubTenantSubscriptionEntitlementReader } from "./tenant-subscription-entitlement-reader";
+export type {
+  SupportConsentGrant,
+  TenantSupportSessionProvider,
+} from "./tenant-support-session-provider";

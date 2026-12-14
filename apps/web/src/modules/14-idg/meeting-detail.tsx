@@ -8,11 +8,13 @@ import {
   InfoRows,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   humanizeIdentifier,
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/14-idg — Meeting Detail (pre-meeting) (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md. 2026-09 "Lantern Clinical 2.0" redesign
 // (flat page head + Panels, right context rail, kit DataTable, 8px-radius buttons). The IDG Coordinator's
@@ -34,7 +36,6 @@ import {
 // The buttons reflect the CURRENT status only so the coordinator is not offered a transition that is
 // obviously not next; the refusal is still the server's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -476,7 +477,7 @@ export function MeetingDetail(): JSX.Element {
           </output>
         ) : null}
 
-        <div className="wx-stat-grid" aria-label="Meeting summary">
+        <StatGrid label="Meeting summary">
           <IdgStat
             icon="clipboard-list"
             label="Agenda items"
@@ -512,7 +513,7 @@ export function MeetingDetail(): JSX.Element {
               roster.length === 0 ? undefined : missingQuorum.length === 0 ? t.success : t.warning
             }
           />
-        </div>
+        </StatGrid>
 
         <LifecycleModal
           open={lifecycle !== null}
@@ -540,7 +541,6 @@ export function MeetingDetail(): JSX.Element {
           >
             <div
               role="progressbar"
-              tabIndex={0}
               aria-label="Packet build progress"
               aria-valuemin={0}
               aria-valuemax={packets.length}

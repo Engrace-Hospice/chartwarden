@@ -239,13 +239,13 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
       const registry = createPredicateRegistry();
       registry.register(CHANNEL_VISIBILITY_PREDICATE, async (ctx, target) => {
         const id = typeof target.id === "string" ? target.id : null;
-        return !!id && !!ctx.organizationId && !!ctx.userId
+        return id && ctx.organizationId && ctx.userId
           ? service.canViewChannel(ctx.organizationId, ctx.userId, id)
           : false;
       });
       registry.register(CHANNEL_VISIBILITY_READ_PREDICATE, async (ctx, target) => {
         const id = typeof target.id === "string" ? target.id : null;
-        return !!id && !!ctx.organizationId && !!ctx.userId
+        return id && ctx.organizationId && ctx.userId
           ? service.canReadChannel(ctx.organizationId, ctx.userId, id)
           : false;
       });

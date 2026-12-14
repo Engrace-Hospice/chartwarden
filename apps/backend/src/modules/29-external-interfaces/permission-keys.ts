@@ -8,8 +8,8 @@
 import { type M29ContributedPermissionKey, M29_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
 export {
-  M29_CONTRIBUTED_PERMISSIONS,
   type M29ContributedPermissionKey,
+  M29_CONTRIBUTED_PERMISSIONS,
 } from "@chartwarden/auth";
 
 /** Union of every §4.7 permission key M29 owns. */

@@ -8,6 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the SHARED DISCIPLINE PLAN WORKSPACE (§5.1 #2/#6/#8/#9).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CARE_PLAN.md (M07 + M15) — "Use Patient Workspace."
 //
@@ -21,7 +22,6 @@ import {
 // honestly — "content is withheld" — and never hides a row it received. Permission-aware links only shape
 // navigation; the server remains the authorization boundary for every read and write.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

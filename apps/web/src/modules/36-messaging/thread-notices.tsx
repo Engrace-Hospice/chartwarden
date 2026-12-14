@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
+import { useEffect, useRef } from "react";
 import { useLiveAnnouncement } from "./use-live-announcement";
 
 /**

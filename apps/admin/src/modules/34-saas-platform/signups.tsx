@@ -16,6 +16,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/34-saas-platform — Signup Intents queue (M34 Phase-3, §4.1 platform-ops; F02/ADR-0010).
 // Spec: docs/modules/... §5.1 screen inventory. The pre-provision intake funnel a platform-ops actor
 // triages: /signups lists the queue (GET /api/v1/platform/signup-intents); the right drawer (`?intent=<id>`) offers
@@ -23,7 +24,6 @@ import {
 // (`new → rejected` with a recorded rationale, POST .../{id}/reject). Live-wired over the typed
 // client; imports only @chartwarden/ui leaves + the Foundation tone map.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 
 import { SIGNUP_TONE, cap } from "./saas-status";
 

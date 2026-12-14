@@ -18,8 +18,8 @@ import {
   richBodyClinicalLinks,
 } from "@chartwarden/types";
 
-export { CLINICAL_LINK_KINDS };
 export type { ClinicalLinkKind };
+export { CLINICAL_LINK_KINDS };
 
 export const CLINICAL_LINK_NOT_AVAILABLE = "CLINICAL_LINK_NOT_AVAILABLE";
 export const CLINICAL_LINKS_FLAG_KEY = "messaging.clinical_links";

@@ -1,3 +1,9 @@
+import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+} from "@chartwarden/billing/wage-index/synthetic-local-fixture";
 import { ApiClientProvider, ToastProvider, createApiClient } from "@chartwarden/ui";
 // GAP-125 — the Wage Index screen over RECORDED FETCH CALLS: list the tenant-entered values (live + superseded),
 // open one in the drawer, enter a new value (decimal STRING, Idempotency-Key), supersede the live one, and render
@@ -39,6 +45,15 @@ const OLD = {
   supersededAt: `${FY}-09-21T00:00:00.000Z`,
   supersededById: LIVE.wageIndexId,
 };
+const SYNTHETIC_FIXTURE = {
+  ...LIVE,
+  wageIndexId: "55555555-5555-4555-8555-555555555555",
+  ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  cbsaCode: null,
+  factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+  entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+};
 
 type Call = {
   method: string;
@@ -51,6 +66,7 @@ let calls: Call[] = [];
 let rows: unknown[] = [];
 let writeFailure: { status: number; body: unknown } | null = null;
 let listForbidden = false;
+let postResponseOverride: unknown = null;
 
 const json = (code: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -75,8 +91,13 @@ async function stubFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     return json(403, { error: { code: "FORBIDDEN", message: "requires billing.wage_index.read" } });
   if (url.pathname === "/api/v1/billing/wage-indexes" && method === "GET")
     return json(200, { wageIndexes: rows });
-  if (url.pathname === "/api/v1/billing/wage-indexes" && method === "POST")
+  if (url.pathname === "/api/v1/billing/wage-indexes" && method === "POST") {
+    if (postResponseOverride) {
+      rows = [postResponseOverride];
+      return json(201, postResponseOverride);
+    }
     return json(201, { ...LIVE, wageIndexId: "33333333-3333-4333-8333-333333333333" });
+  }
   if (url.pathname.endsWith("/supersede") && method === "POST") {
     // The server keeps the old row as history and answers the new live one.
     rows = [
@@ -96,6 +117,11 @@ const ADMIN_SESSION = {
   roles: ["org_admin"],
   permissions: ["billing.wage_index.read", "billing.wage_index.admin"],
   isAdmin: false,
+};
+const SYNTHETIC_ADMIN_SESSION = {
+  ...ADMIN_SESSION,
+  organizationStage: "onboarding" as const,
+  syntheticBillingPreparation: true,
 };
 
 function mount(session = ADMIN_SESSION): void {
@@ -127,10 +153,43 @@ beforeEach(() => {
   rows = [LIVE, OLD];
   writeFailure = null;
   listForbidden = false;
+  postResponseOverride = null;
 });
 afterEach(() => cleanup());
 
 describe("Wage Index (M23 F-211, GAP-125)", () => {
+  it("offers only the fixed neutral SYN001 fixture to the local synthetic preparation identity", async () => {
+    rows = [];
+    postResponseOverride = SYNTHETIC_FIXTURE;
+    mount(SYNTHETIC_ADMIN_SESSION);
+
+    expect(await screen.findByText(/No CMS wage index is asserted for CCN SYN001/)).toBeTruthy();
+    expect(
+      screen.getByText(/neutral local simulation, not a published CMS wage index/i),
+    ).toBeTruthy();
+    const create = screen.getByRole("button", {
+      name: `Add neutral synthetic FY${FY + 1} fixture`,
+    });
+    expect(screen.queryByRole("button", { name: /Enter wage index/ })).toBeNull();
+    fireEvent.click(create);
+
+    await waitFor(() => expect(writes().length).toBe(1));
+    const post = writes()[0] as Call;
+    expect(post.body).toMatchObject({
+      ccn: "SYN001",
+      fiscalYearStarting: FY,
+      factorDecimal: "1.0000",
+      sourceReference: expect.stringMatching(/^synthetic-local-only:/),
+    });
+    expect(post.idem).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Supersede/ })).toBeNull();
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: /already present/i }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    );
+  });
+
   it("lists live and superseded values with history and opens one in the drawer", async () => {
     mount();
     const table = await screen.findByRole("table", { name: "Wage-index values" });

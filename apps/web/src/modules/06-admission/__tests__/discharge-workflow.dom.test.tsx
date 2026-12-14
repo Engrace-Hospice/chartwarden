@@ -1,11 +1,11 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { DischargeWorkflow } from "../discharge-workflow";
 import { messageForError } from "../discharge-workflow-model";
 
@@ -184,7 +184,7 @@ describe("DischargeWorkflow (M6 discharge / revocation / transfer-out)", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Discharge patient" }));
     await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
-    const body = (POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const body = (POST.mock.calls[0]![1] as { body: Record<string, unknown> }).body;
     expect(body.reason).toBe("no_longer_terminal");
     expect(body.dischargeOrder).toEqual({
       signedByUserId: "md-1",

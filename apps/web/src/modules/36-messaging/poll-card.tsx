@@ -4,8 +4,8 @@ import type { PollDetailView, PollView } from "@chartwarden/types";
 // decoration; a polite live region says what changed. Everything is a native control, so it is keyboard operable
 // (arrow keys move the choice, Tab leaves the group). The question itself is the message body above this card.
 import { Button, useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type PollAction, pollFailureCopy, pollStatusText, voteSummary } from "./poll-utils";
 import "./polls.css";
 

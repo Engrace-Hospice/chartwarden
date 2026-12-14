@@ -11,8 +11,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ASSESSMENT_TONE, stateLabel } from "./assessment-status";
 import type { AssessmentDetailView } from "./assessments-api";

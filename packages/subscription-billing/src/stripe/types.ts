@@ -174,7 +174,8 @@ export interface StripeEventEnvelope {
 /** Envelope-encrypts the raw webhook payload before it lands in `stripe_webhook_event` (D15). Injected so
  *  the pure ingestion core never touches KMS. */
 export interface WebhookPayloadEncryptor {
-  encrypt(plaintext: string): { ciphertext: string; dekRef: string };
+  /** `eventId` is the Stripe event id: a sealing scheme that binds context ties the ciphertext to it. */
+  encrypt(plaintext: string, eventId: string): { ciphertext: string; dekRef: string };
 }
 
 /** The dedup insert of §4.14 (`ON CONFLICT (id) DO NOTHING`). `inserted:false` ⇒ a replay we already have. */

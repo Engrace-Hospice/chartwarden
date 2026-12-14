@@ -9,8 +9,8 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 // apps/web/src/modules/24-billing-medicaid — M24, the R&B ARRANGEMENT DETAIL (R2, §5.1 #12 + the #13 day
 // override modal). One NF Room & Board arrangement: the contract facts, the activate/terminate lifecycle
@@ -411,7 +411,11 @@ function DayOverrideModal({
   day,
   onClose,
   onApplied,
-}: { day: RbDay; onClose: () => void; onApplied: () => void }): JSX.Element {
+}: {
+  day: RbDay;
+  onClose: () => void;
+  onApplied: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [status, setStatus] = useState<string>(day.status === "pending" ? "billable" : "pending");
   const [exclusionReason, setExclusionReason] = useState("");

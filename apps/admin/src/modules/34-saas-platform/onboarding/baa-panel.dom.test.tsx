@@ -490,7 +490,7 @@ describe("BaaPanel: uploading the signed agreement", () => {
     await chooseAndUpload(new File(["%PDF-1.7 b"], "baa.pdf", { type: "application/pdf" }));
     await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
     const keyOf = (i: number) =>
-      (client.POST.mock.calls[i]?.[1] as { params: { header: Record<string, string> } }).params
+      (client.POST.mock.calls[i]![1] as { params: { header: Record<string, string> } }).params
         .header["Idempotency-Key"];
     expect(keyOf(1)).not.toBe(keyOf(0));
   });

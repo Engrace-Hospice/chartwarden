@@ -6,6 +6,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 usage (§5.1 `/billing/usage`).
 // Current-period metered usage over GET /api/v1/usage/current — each meter as a progress bar (% of the
 // included quantity) with its threshold pill (ok/warning/breached) + projected overage cost — over the
@@ -13,7 +14,6 @@ import {
 // (M35 privacy, §4.13); this surface shows only aggregate counts, never patient identity. Lantern: Work
 // Queue, tabular-nums, §6.6 pills.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { USAGE_THRESHOLD_TONE, cap, formatCents, formatDate } from "./billing-status";
 
 interface UsageMeter {

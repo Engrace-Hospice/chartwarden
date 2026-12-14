@@ -1,4 +1,5 @@
 import type { ScreenRegistry } from "@chartwarden/types";
+import type { ApiClient, FeatureFlags, SystemStatusComponent } from "@chartwarden/ui";
 import {
   ApiClientProvider,
   CorrelationIdProvider,
@@ -8,7 +9,7 @@ import {
   SystemStatusProvider,
   ToastProvider,
 } from "@chartwarden/ui";
-import type { ApiClient, FeatureFlags, SystemStatusComponent } from "@chartwarden/ui";
+import type { ComponentType, JSX, ReactNode } from "react";
 // apps/web/src/shell — the app shell (M1, ADR-0030). Composes the cross-cutting providers
 // (error boundary, correlation id, API client, session, feature flags, system status) around a
 // react-router router built from the screen registry. The shell reads the registry but never
@@ -22,7 +23,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import type { ComponentType, JSX, ReactNode } from "react";
+import type { RouteObject } from "react-router-dom";
 import {
   Navigate,
   Outlet,
@@ -31,7 +32,6 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import type { RouteObject } from "react-router-dom";
 import { guardChromedRoute, isScreenDenied } from "./actor-session";
 import { AlertInboxProvider } from "./alert-inbox";
 import { clearAllDrafts } from "./ceremony-drafts";
@@ -49,8 +49,8 @@ import { OfflineBanner } from "./offline-banner";
 import { ONBOARDING_HOME, isOnboardingScreen } from "./onboarding-stage";
 import { RedirectRememberingLink } from "./redirect-remembering-link";
 import type { WebScreen } from "./screen-registry";
-import { ActorSessionProvider, useSessionState } from "./session";
 import type { Session } from "./session";
+import { ActorSessionProvider, useSessionState } from "./session";
 
 export interface AppShellProps {
   registry: ScreenRegistry<WebScreen>;

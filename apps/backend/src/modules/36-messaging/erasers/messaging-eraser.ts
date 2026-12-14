@@ -23,8 +23,8 @@ import {
   eraseTenantMessaging,
 } from "@chartwarden/messaging";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { DegradedError, messagingHoldLockName } from "@chartwarden/types";
 import type { DataEraser } from "@chartwarden/types";
+import { DegradedError, messagingHoldLockName } from "@chartwarden/types";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { registerEraser } from "../../../bootstrap/index";
 import {

@@ -42,7 +42,9 @@ import type { MonthWindow } from "./statement-period";
 
 const UAP = schema.userActivePeriod;
 const MB = schema.memberships;
+
 export { EXTERNAL_AUDITOR_ROLE_KEY };
+
 /** The `role_category` M3's auditor grant stamps on that role (a tenant may also pick this category for its own role). */
 const EXTERNAL_AUDITOR_ROLE_CATEGORY = "external_auditor";
 

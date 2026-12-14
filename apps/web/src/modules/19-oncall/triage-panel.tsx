@@ -41,8 +41,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AdmissionLookupField, PatientLookupField } from "../../shell/entity-lookups";
 import {
@@ -1292,7 +1292,7 @@ export function TriageCallPanel(): JSX.Element {
             </Button>
           }
         >
-          {/* §5.4 — a radio-group, keyboard-navigable, `aria-required`. The set is the SERVER's. */}
+          {/* §5.4 — a radio-group, keyboard-navigable, native `required`. The set is the SERVER's. */}
           <fieldset
             style={{
               border: "none",
@@ -1319,7 +1319,7 @@ export function TriageCallPanel(): JSX.Element {
                   type="radio"
                   name="triage-disposition"
                   value={d}
-                  aria-required="true"
+                  required
                   checked={disposition === d}
                   onChange={() => setDisposition(d)}
                 />

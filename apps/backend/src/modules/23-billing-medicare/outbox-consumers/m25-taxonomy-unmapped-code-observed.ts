@@ -57,7 +57,7 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, gte, sql } from "drizzle-orm";
-import type { WorkerAlertPort } from "../jobs/m23-jobs";
+import type { WorkerAlertPort } from "../services/alert-ports";
 
 const OCC = schema.unmappedTaxonomyOccurrence;
 

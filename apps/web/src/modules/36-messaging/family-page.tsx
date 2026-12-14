@@ -10,8 +10,8 @@
 //   - nothing polls: the contact refreshes by pressing Refresh or by sending (D5).
 import type { FamilyContactMessageDto, FamilyContactStateDto } from "@chartwarden/types";
 import { Button, InlineAlert, TextField, t } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type FamilyResult,
   readFamilyMessages,

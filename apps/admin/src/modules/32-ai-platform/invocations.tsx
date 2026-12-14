@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -11,7 +12,7 @@ import {
   useRequestGuard,
   useSelectionParam,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.4 invocation search (`/admin/ai-platform/invocations`,
 // `ai.invocation.read`). Also embedded, pre-filtered, as the capability detail's Invocations tab.
 //
@@ -35,7 +36,6 @@ import type { operations } from "@chartwarden/ui";
 // backend change (a new route, a new guard, and a decision about what a platform operator may see of a
 // tenant's patients), not something a console should fake with a fan-out.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 import { invocationTone } from "./status";
 import {
@@ -269,7 +269,11 @@ function InvocationDrawer({
   id,
   invocation,
   onClose,
-}: { id: string; invocation: Invocation | null; onClose: () => void }): JSX.Element {
+}: {
+  id: string;
+  invocation: Invocation | null;
+  onClose: () => void;
+}): JSX.Element {
   const drawer = useDrawerA11y<HTMLElement>(onClose);
   return (
     <aside className="wx-admission-drawer" aria-label="Invocation detail" {...drawer}>

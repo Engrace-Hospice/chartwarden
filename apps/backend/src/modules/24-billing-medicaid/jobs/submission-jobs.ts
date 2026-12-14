@@ -20,7 +20,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq } from "drizzle-orm";
 import { holdUnlessClaimsBillingEntitled } from "../../../bootstrap/claims-billing-gate";
-import type { CredentialCipherPort } from "../credential-crypto";
+import type { CredentialCipherPort } from "../credential-cipher";
 import { isUsableCipher } from "../credential-crypto";
 import { isVoidM24Claim } from "../void-claim";
 import { M24_QUEUES, M24_QUEUE_PARAMS } from "./queues";
@@ -81,13 +81,20 @@ export function buildDrizzleCredentialResolver(
         mcoId: row.mcoId,
         tradingPartnerId: row.tradingPartnerId,
         clientId: row.clientId,
+        // Read-only on purpose: a worker holding a plaintext for a submission does not also re-seal (the credential write does).
         clientSecret: isUsableCipher(row.clientSecretCipher)
-          ? cipher.open(organizationId, row.clientSecretCipher as string)
+          ? await cipher.open(
+              { organizationId, rowId: row.id, column: "client_secret_cipher" },
+              row.clientSecretCipher as string,
+            )
           : null,
         sftpHost: row.sftpHost,
         sftpUser: row.sftpUser,
         sftpKey: isUsableCipher(row.sftpKeyCipher)
-          ? cipher.open(organizationId, row.sftpKeyCipher as string)
+          ? await cipher.open(
+              { organizationId, rowId: row.id, column: "sftp_key_cipher" },
+              row.sftpKeyCipher as string,
+            )
           : null,
         portalUrl: row.portalUrl,
         additionalConfig: null,

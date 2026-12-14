@@ -9,8 +9,8 @@ import {
   TextField,
   humanizeIdentifier,
 } from "@chartwarden/ui";
-import { useEffect, useId, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   PREFS_DENIED,
   PREFS_LOAD_FAILED,

@@ -52,11 +52,25 @@ export function mountSchedulingRoutes(
   _registerM17Routes(app, { service: backend });
 }
 
+// M17-T07 — the four §4.7 pre-schedule ABAC predicate resolvers M17 owns + registers into M3.
 export {
-  type SchedulingWriteOutboxPort,
-  type SchedulingAutomationService,
-  createDbSchedulingBackend,
-} from "./scheduling-route-service-db";
+  M17_ABAC_PREDICATES,
+  type SchedulingAbacDeps,
+  type SchedulingAbacResolver,
+  buildSchedulingAbacPredicates,
+  registerSchedulingAbacPredicates,
+} from "./abac-predicates";
+export { M17_ALERT_PAYLOADS } from "./alerts-by-m17";
+export { buildM17AdmissionLifecycleConsumer } from "./consumers/admission-lifecycle";
+export { buildM17CarePlanProposalConsumer } from "./consumers/care-plan-proposals";
+export {
+  type EncounterSignedConsumed,
+  M17_OUTBOX_SUBSCRIPTIONS,
+  type VisitCompletionPlan,
+  buildM17EncounterSignedConsumer,
+  planVisitCompletionFromEncounter,
+} from "./consumers/index";
+export { M17_OUTBOX_EVENTS } from "./events-by-m17";
 export {
   buildM17WorkerDeps,
   registerM17CronWorkers,
@@ -66,71 +80,52 @@ export {
   runVisitAttentionCron,
   scheduleM17Jobs,
 } from "./jobs/cron-workers";
-export { M17_OUTBOX_EVENTS } from "./events-by-m17";
-export { M17_ALERT_PAYLOADS } from "./alerts-by-m17";
-export {
-  type EncounterSignedConsumed,
-  buildM17EncounterSignedConsumer,
-  type VisitCompletionPlan,
-  M17_OUTBOX_SUBSCRIPTIONS,
-  planVisitCompletionFromEncounter,
-} from "./consumers/index";
-export { buildM17AdmissionLifecycleConsumer } from "./consumers/admission-lifecycle";
-export { buildM17CarePlanProposalConsumer } from "./consumers/care-plan-proposals";
-// F-152 (#248) — the D14 EVV-authoritative visit advances + the §7.5 SOS-resolution cancellation, bound live.
-export {
-  M17_EVV_CHECK_IN_CONSUMER,
-  buildM17EvvCheckInConsumer,
-  type EvvCheckInDeps,
-} from "./outbox-consumers/m18-evv-check-in";
-export {
-  M17_EVV_AT_PATIENT_ADDRESS_CONSUMER,
-  buildM17EvvAtPatientAddressConsumer,
-  type EvvAtPatientAddressDeps,
-} from "./outbox-consumers/m18-evv-at-patient-address";
-// F-196 (#248) — the §4.10 missing-EVV resolution stamp, bound live.
-export {
-  M17_EVV_LATE_CHECK_RESOLVED_CONSUMER,
-  buildM17EvvLateCheckResolvedConsumer,
-  type EvvLateCheckResolvedDeps,
-} from "./outbox-consumers/m18-evv-late-check-resolved";
-export {
-  M17_SOS_VISIT_CANCELLATION_CONSUMER,
-  buildM17SosVisitCancellationConsumer,
-  type SosVisitCancellationDeps,
-} from "./outbox-consumers/m20-safety-visit-cancellation";
-// F-158 (#248) — the §3.3 EVV checkout/correction provenance-pointer consumers, bound live.
-export {
-  M17_EVV_CHECK_OUT_CONSUMER,
-  buildM17EvvCheckOutConsumer,
-  type EvvCheckOutDeps,
-} from "./outbox-consumers/m18-evv-check-out";
-export {
-  M17_EVV_EVENT_CORRECTED_CONSUMER,
-  buildM17EvvEventCorrectedConsumer,
-  type EvvEventCorrectedDeps,
-} from "./outbox-consumers/m18-evv-event-corrected";
 // F-166 (#248) — the §7.5 volunteer-gate scheduler warning + the §2.2.4 D5 after-hours triage proposal.
 export {
   M17_VOLUNTEER_ASSIGNMENT_INACTIVATED_CONSUMER,
-  buildM17VolunteerAssignmentInactivatedConsumer,
   type VolunteerAssignmentInactivatedConsumerDeps,
+  buildM17VolunteerAssignmentInactivatedConsumer,
 } from "./outbox-consumers/m15-volunteer-assignment-inactivated";
 export {
+  type EvvAtPatientAddressDeps,
+  M17_EVV_AT_PATIENT_ADDRESS_CONSUMER,
+  buildM17EvvAtPatientAddressConsumer,
+} from "./outbox-consumers/m18-evv-at-patient-address";
+// F-152 (#248) — the D14 EVV-authoritative visit advances + the §7.5 SOS-resolution cancellation, bound live.
+export {
+  type EvvCheckInDeps,
+  M17_EVV_CHECK_IN_CONSUMER,
+  buildM17EvvCheckInConsumer,
+} from "./outbox-consumers/m18-evv-check-in";
+// F-158 (#248) — the §3.3 EVV checkout/correction provenance-pointer consumers, bound live.
+export {
+  type EvvCheckOutDeps,
+  M17_EVV_CHECK_OUT_CONSUMER,
+  buildM17EvvCheckOutConsumer,
+} from "./outbox-consumers/m18-evv-check-out";
+export {
+  type EvvEventCorrectedDeps,
+  M17_EVV_EVENT_CORRECTED_CONSUMER,
+  buildM17EvvEventCorrectedConsumer,
+} from "./outbox-consumers/m18-evv-event-corrected";
+// F-196 (#248) — the §4.10 missing-EVV resolution stamp, bound live.
+export {
+  type EvvLateCheckResolvedDeps,
+  M17_EVV_LATE_CHECK_RESOLVED_CONSUMER,
+  buildM17EvvLateCheckResolvedConsumer,
+} from "./outbox-consumers/m18-evv-late-check-resolved";
+export {
   M17_TRIAGE_VISIT_NEEDED_CONSUMER,
-  buildM17TriageVisitNeededConsumer,
-  type TriageVisitNeededConsumerDeps,
   type TriageVisitAdmissionSiting,
   type TriageVisitAdmissionSitingReader,
+  type TriageVisitNeededConsumerDeps,
+  buildM17TriageVisitNeededConsumer,
 } from "./outbox-consumers/m19-triage-visit-needed";
-// M17-T07 — the four §4.7 pre-schedule ABAC predicate resolvers M17 owns + registers into M3.
 export {
-  type SchedulingAbacDeps,
-  type SchedulingAbacResolver,
-  M17_ABAC_PREDICATES,
-  buildSchedulingAbacPredicates,
-  registerSchedulingAbacPredicates,
-} from "./abac-predicates";
+  M17_SOS_VISIT_CANCELLATION_CONSUMER,
+  type SosVisitCancellationDeps,
+  buildM17SosVisitCancellationConsumer,
+} from "./outbox-consumers/m20-safety-visit-cancellation";
 // M17-T07 — the §4.1 route inventory over an in-memory backend + the route service contract (in-mem slice;
 // Drizzle in prod under withOrgContext so RLS backstops). The service also implements SchedulingAbacResolver.
 export { type SchedulingRouteDeps, registerSchedulingRoutes } from "./routes/scheduling-routes";
@@ -145,13 +140,18 @@ export {
   type RecurringView,
   type RequestTimeOffInput,
   type RescheduleVisitInput,
+  SchedulingRouteService,
   type SchedulingSeed,
   type SchedulingServiceDeps,
   type TimeOffView,
   type UpsertAvailabilityInput,
   type VisitView,
-  SchedulingRouteService,
 } from "./routes/service";
+export {
+  type SchedulingAutomationService,
+  type SchedulingWriteOutboxPort,
+  createDbSchedulingBackend,
+} from "./scheduling-route-service-db";
 export {
   getBillableEncounterReader,
   getMileagePayrollReader,
@@ -168,11 +168,11 @@ export {
   type PortalVisitSeedRow,
   type RouteEfficiencySeedRow,
   type SchedulingMetricsCounts,
+  SchedulingOnCallRosterUnavailableError,
   type SchedulingRouteEfficiency,
   type SchedulingSeamDeps,
   type SchedulingSeamSeed,
   type SchedulingSeamStore,
-  SchedulingOnCallRosterUnavailableError,
   createCredentialReader,
   createDrizzleCredentialStore,
   createDrizzleSchedulingSeamStore,

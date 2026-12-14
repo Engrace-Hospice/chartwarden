@@ -10,6 +10,7 @@ import {
   useApiClient,
   useIdempotencyKeeper,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/11-orders — order detail (M11 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ORDERS.md — "Use Detail" (Order Detail region). Shows the
 // per-order facts the §5 detail pane renders: kind/priority/status, ordering physician + drafter, signature
@@ -21,12 +22,11 @@ import {
 // Reads GET /api/v1/orders/:id via the typed client; the server enforces every scope
 // incl. ABAC (ADR-0030 — no frontend authz; out-of-scope orders 404, never 403). Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useParams } from "react-router-dom";
 import { nameText } from "../../shell/name-display";
 import { usePhysicianNames } from "../../shell/physician-names";
-import { OrderEditor } from "./order-editor";
 import type { EditableOrder } from "./order-editor";
+import { OrderEditor } from "./order-editor";
 import {
   COSIGN_TONE,
   ORDER_TONE,

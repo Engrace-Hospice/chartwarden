@@ -277,7 +277,9 @@ const fixtures: Fixtures = {
   },
   "/api/v1/discipline-plans/{planId}": ({
     params,
-  }: { params?: { path?: Record<string, string> } }) => detail(params?.path?.planId ?? ""),
+  }: {
+    params?: { path?: Record<string, string> };
+  }) => detail(params?.path?.planId ?? ""),
   "/api/v1/discipline-plans/{planId}/summary": summary,
   "/api/v1/discipline-plans/{planId}/versions": page(versions),
   "/api/v1/discipline-plans/{planId}/versions/{versionId}": versionDetail,

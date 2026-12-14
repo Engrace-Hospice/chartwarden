@@ -21,6 +21,7 @@ vi.mock("@chartwarden/x12-837-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@chartwarden/x12-837-client")>()),
   compareStediClaimJsonToX12: () => [],
 }));
+
 import {
   CREDENTIAL_HOLD_MS,
   CREDENTIAL_REJECTED_ALERT,

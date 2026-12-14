@@ -359,7 +359,7 @@ describe("risk view — assessment checkpoints", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Complete assessment" }));
     await waitFor(() => expect(posts).toHaveLength(1));
-    expect((posts[0]?.body.factors as Record<string, unknown>).pg13_score).toBeUndefined();
+    expect((posts[0]!.body.factors as Record<string, unknown>).pg13_score).toBeUndefined();
   });
 });
 

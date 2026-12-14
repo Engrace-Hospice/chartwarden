@@ -2,8 +2,8 @@
 // `requiredPermission` is the real key the routes gate on (commercial_billing.read, created by migration 1265); the server stays
 // the authoritative enforcer, this gates nav visibility only. The lane sits under "Billing" beside Medicare and Medicaid.
 import type { ScreenRegistryModule } from "@chartwarden/types";
-import { lazy } from "react";
 import type { ComponentType } from "react";
+import { lazy } from "react";
 
 const CommercialClaimQueue = lazy(() =>
   import("./claim-queue").then((m) => ({ default: m.CommercialClaimQueue })),
@@ -19,6 +19,9 @@ const CommercialClaimSendGate = lazy(() =>
 );
 const CommercialClaimTimeline = lazy(() =>
   import("./claim-timeline").then((m) => ({ default: m.CommercialClaimTimeline })),
+);
+const CommercialAcknowledgments = lazy(() =>
+  import("./acknowledgments").then((m) => ({ default: m.CommercialAcknowledgments })),
 );
 const SupportedPayers = lazy(() =>
   import("./supported-payers").then((m) => ({ default: m.SupportedPayers })),
@@ -79,6 +82,14 @@ export const commercialBillingScreens: ScreenRegistryModule<ComponentType> = {
       navGroup: "Billing",
       requiredPermission: "commercial_billing.read",
       screen: CommercialClaimTimeline,
+    },
+    {
+      id: "commercial.acknowledgments",
+      path: "/commercial/billing/acknowledgments",
+      title: "Acknowledgment Recovery",
+      navGroup: "Billing",
+      requiredPermission: "commercial_billing.read",
+      screen: CommercialAcknowledgments,
     },
     {
       id: "commercial.payers",

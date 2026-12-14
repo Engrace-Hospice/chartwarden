@@ -48,7 +48,11 @@ const receiptsPath = "/api/v1/messaging/announcements/{messageId}/receipts";
 
 describe("AnnouncementReceiptsDialog", () => {
   it("shows the read count, who read it and who has not", async () => {
-    const api = client({ GET: () => ({ data: RECEIPTS, error: undefined }) });
+    const api = client({
+      GET() {
+        return { data: RECEIPTS, error: undefined };
+      },
+    });
     render(provide(api, <AnnouncementReceiptsDialog messageId="m-1" onClose={() => {}} />));
     expect(await screen.findByText("Read by 1 of 3")).toBeTruthy();
     const read = screen.getByRole("region", { name: "Read (1)" });
@@ -62,10 +66,11 @@ describe("AnnouncementReceiptsDialog", () => {
   it("shows a refusal with Retry, and recovers", async () => {
     let attempts = 0;
     const api = client({
-      GET: () =>
-        ++attempts === 1
+      GET() {
+        return ++attempts === 1
           ? { data: undefined, error: { error: { code: "FORBIDDEN", message: "No access." } } }
-          : { data: RECEIPTS, error: undefined },
+          : { data: RECEIPTS, error: undefined };
+      },
     });
     render(provide(api, <AnnouncementReceiptsDialog messageId="m-1" onClose={() => {}} />));
     expect((await screen.findByRole("alert")).textContent).toContain("No access.");
@@ -75,7 +80,11 @@ describe("AnnouncementReceiptsDialog", () => {
 
   it("closes with Escape and renders nothing while no message is chosen", async () => {
     const onClose = vi.fn();
-    const api = client({ GET: () => ({ data: RECEIPTS, error: undefined }) });
+    const api = client({
+      GET() {
+        return { data: RECEIPTS, error: undefined };
+      },
+    });
     const { rerender } = render(
       provide(api, <AnnouncementReceiptsDialog messageId="m-1" onClose={onClose} />),
     );
@@ -113,10 +122,11 @@ const announcementMessage = {
 
 function mountAnnouncements(permissions: { canAnnounce: boolean }) {
   const api = client({
-    GET: (path) =>
-      path === receiptsPath
+    GET(path) {
+      return path === receiptsPath
         ? { data: RECEIPTS, error: undefined }
-        : { data: { messages: [announcementMessage] }, error: undefined },
+        : { data: { messages: [announcementMessage] }, error: undefined };
+    },
   });
   render(
     provide(
@@ -161,8 +171,8 @@ describe("the announcement channel in a conversation", () => {
 
 describe("DepartmentChannelDialog", () => {
   const handlers = (post?: Handler) => ({
-    GET: (path: string) =>
-      path === "/api/v1/locations"
+    GET(path: string) {
+      return path === "/api/v1/locations"
         ? { data: { items: [{ id: LOCATION_ID, name: "North Campus" }], nextCursor: null } }
         : {
             data: {
@@ -172,7 +182,8 @@ describe("DepartmentChannelDialog", () => {
                 { roleId: "y", name: "Retired RN", category: "clinical_staff", enabled: false },
               ],
             },
-          },
+          };
+    },
     POST: post ?? (() => ({ data: { channelId: "ch-9", created: true }, error: undefined })),
   });
 
@@ -253,8 +264,8 @@ describe("ChannelMembersDialog", () => {
   it("lists members, adds a staff member and removes another", async () => {
     let members = [{ userId: "u-1", displayName: "Nurse One" }];
     const api = client({
-      GET: (path) =>
-        path === "/api/v1/messaging/dm/staff"
+      GET(path) {
+        return path === "/api/v1/messaging/dm/staff"
           ? {
               data: {
                 staff: [
@@ -263,12 +274,13 @@ describe("ChannelMembersDialog", () => {
                 ],
               },
             }
-          : detail(members),
-      POST: () => {
+          : detail(members);
+      },
+      POST() {
         members = [...members, { userId: "u-2", displayName: "Nurse Two" }];
         return { error: undefined };
       },
-      DELETE: () => {
+      DELETE() {
         members = members.filter((m) => m.userId !== "u-1");
         return { error: undefined };
       },
@@ -308,13 +320,16 @@ describe("ChannelMembersDialog", () => {
 
   it("shows a refusal from the server", async () => {
     const api = client({
-      GET: (path) =>
-        path === "/api/v1/messaging/dm/staff"
+      GET(path) {
+        return path === "/api/v1/messaging/dm/staff"
           ? { data: { staff: [{ userId: "u-2", displayName: "Nurse Two", roles: [] }] } }
-          : detail([]),
-      POST: () => ({
-        error: { error: { code: "FORBIDDEN", message: "Not permitted for this channel." } },
-      }),
+          : detail([]);
+      },
+      POST() {
+        return {
+          error: { error: { code: "FORBIDDEN", message: "Not permitted for this channel." } },
+        };
+      },
     });
     render(
       provide(
@@ -336,10 +351,11 @@ describe("ChannelMembersDialog", () => {
 describe("Tranche B review fixes (departments, members, receipts)", () => {
   it("M11: the department type is a pair of toggle buttons (aria-pressed), not a tablist", async () => {
     const api = client({
-      GET: (path: string) =>
-        path === "/api/v1/locations"
+      GET(path: string) {
+        return path === "/api/v1/locations"
           ? { data: { items: [{ id: LOCATION_ID, name: "North Campus" }], nextCursor: null } }
-          : { data: { roles: [] } },
+          : { data: { roles: [] } };
+      },
     });
     render(
       provide(
@@ -359,10 +375,11 @@ describe("Tranche B review fixes (departments, members, receipts)", () => {
 
   it("a failed staff search is shown, not swallowed", async () => {
     const api = client({
-      GET: (path: string) =>
-        path === "/api/v1/messaging/dm/staff"
+      GET(path: string) {
+        return path === "/api/v1/messaging/dm/staff"
           ? { data: undefined, error: { error: { message: "nope" } } }
-          : { data: { members: [] }, error: undefined },
+          : { data: { members: [] }, error: undefined };
+      },
     });
     render(
       provide(
@@ -376,10 +393,11 @@ describe("Tranche B review fixes (departments, members, receipts)", () => {
   it("an older staff search answer cannot overwrite a newer one", async () => {
     const resolvers: Array<(value: unknown) => void> = [];
     const api = client({
-      GET: (path: string) =>
-        path === "/api/v1/messaging/dm/staff"
+      GET(path: string) {
+        return path === "/api/v1/messaging/dm/staff"
           ? new Promise((resolve) => resolvers.push(resolve))
-          : { data: { members: [] }, error: undefined },
+          : { data: { members: [] }, error: undefined };
+      },
     });
     render(
       provide(
@@ -403,13 +421,15 @@ describe("Tranche B review fixes (departments, members, receipts)", () => {
 
   it("an unreadable read time does not break the receipts list", async () => {
     const api = client({
-      GET: () => ({
-        data: {
-          ...RECEIPTS,
-          readers: [{ userId: "u-1", displayName: "Nurse One", readAt: "not-a-date" }],
-        },
-        error: undefined,
-      }),
+      GET() {
+        return {
+          data: {
+            ...RECEIPTS,
+            readers: [{ userId: "u-1", displayName: "Nurse One", readAt: "not-a-date" }],
+          },
+          error: undefined,
+        };
+      },
     });
     render(provide(api, <AnnouncementReceiptsDialog messageId="m-1" onClose={() => {}} />));
     expect(await screen.findByText("Nurse One")).toBeTruthy();

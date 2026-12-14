@@ -673,10 +673,10 @@ describe.skipIf(!DB_URL)("GAP-020 patient wristband -- LIVE Postgres", () => {
       await erase(ORG_A, deceased);
       expect((await row(deceased)).status).toBe("deceased"); // the tombstone keeps it: only the marker says erased
       const retired = await newPatient(ORG_A);
-      await admin.query(
-        "UPDATE patient SET status='merged', merged_into_id=$2 WHERE id=$1",
-        [retired, live],
-      );
+      await admin.query("UPDATE patient SET status='merged', merged_into_id=$2 WHERE id=$1", [
+        retired,
+        live,
+      ]);
       const otherTenants = await newPatient(ORG_B);
 
       const r = reader();
@@ -714,7 +714,9 @@ describe.skipIf(!DB_URL)("GAP-020 patient wristband -- LIVE Postgres", () => {
       // `findById` reads `patient_identifier` (external MRNs, SSN last4); `existenceById` is two columns of `patient` and must not need it.
       await admin.query("REVOKE SELECT ON patient_identifier FROM chartwarden_app");
       try {
-        await expect(reader().findById({ organizationId: ORG_A, id: patientB })).rejects.toMatchObject(
+        await expect(
+          reader().findById({ organizationId: ORG_A, id: patientB }),
+        ).rejects.toMatchObject(
           { cause: { code: "42501" } }, // insufficient_privilege on patient_identifier
         );
         await expect(
@@ -737,7 +739,9 @@ describe.skipIf(!DB_URL)("GAP-020 patient wristband -- LIVE Postgres", () => {
       await expect(appSetsMarker(ORG_A, patientA, null)).rejects.toMatchObject({
         cause: { code: PG_CHECK_VIOLATION },
       });
-      await expect(appSetsMarker(ORG_A, patientA, new Date(stamp.getTime() + 1000))).rejects.toMatchObject({
+      await expect(
+        appSetsMarker(ORG_A, patientA, new Date(stamp.getTime() + 1000)),
+      ).rejects.toMatchObject({
         cause: { code: PG_CHECK_VIOLATION },
       });
       await expect(

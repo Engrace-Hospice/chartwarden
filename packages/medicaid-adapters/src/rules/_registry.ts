@@ -2,8 +2,9 @@
 // M23 BillingRuleRegistry: a mutable-until-frozen container keyed by rule.key + a pure deterministic runner.
 // FREEZE-AT-BOOT: the Phase-3 composition root registers the platform-default rules (+ tenant overlays)
 // then freeze()s; register after freeze THROWS; duplicate keys THROW. PURE DOMAIN — no I/O, no clock, no PHI.
-import { skip } from "./types";
+
 import type { MedicaidRule, MedicaidValidationContext, RuleParameters, RuleResult } from "./types";
+import { skip } from "./types";
 
 /** The platform-default rule-set version (stamped into medicaid_validation_run.rule_registry_version). */
 export const DEFAULT_MEDICAID_RULE_SET_VERSION = "7";

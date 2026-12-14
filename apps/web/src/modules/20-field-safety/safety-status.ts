@@ -17,7 +17,7 @@ import { toLocalInput } from "@chartwarden/ui";
 import { dateTime, humanize, shortDate, shortId, toneOf } from "../../shell/wire-format";
 import type { SafetyConsentPurpose, SafetySubscriptionAlertKind } from "./safety-api";
 
-export { toneOf, humanize, shortDate, dateTime, shortId };
+export { dateTime, humanize, shortDate, shortId, toneOf };
 
 /**
  * `safety_sos_lifecycle_state` (§2.2.2).

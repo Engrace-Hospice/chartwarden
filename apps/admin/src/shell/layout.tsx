@@ -9,12 +9,12 @@ import {
   useOffCanvasNav,
   useTheme,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/shell — the Platform-Ops console frame in the clinical app's 2026-09-25 redesign: a full-height
 // sidebar (brand + grouped nav, admin-nav.ts) beside a column holding the top bar and the routed screen. The markup
 // and `wx-shell` classes match apps/web/src/shell/layout.tsx; the rules live in packages/ui/src/web/styles/app-shell.css,
 // which both apps import. Imports no module slice (ADR-0030) — the nav is derived from the registered screens.
 import { type MouseEvent, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { type AdminNavSection, activeAdminEntry } from "./admin-nav";
 import { resolveAdminBreadcrumbs } from "./breadcrumb-navigation";
@@ -98,6 +98,7 @@ export function AdminLayout({
       <SkipLink targetId="wx-main" />
       {navOpen ? (
         // biome-ignore lint/a11y/useKeyWithClickEvents: a dismiss backdrop, not a control.
+        // biome-ignore lint/a11y/noStaticElementInteractions: a dismiss backdrop, not a control; the nav toggle is the keyboard path.
         <div className="wx-nav-backdrop" onClick={() => setNavOpen(false)} />
       ) : null}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile nav when a (keyboard-reachable) nav link is
@@ -135,6 +136,7 @@ export function AdminLayout({
                       {entry.key === "saas.help-requests" && helpRequestCount > 0 ? (
                         <span
                           className="wx-nav-count"
+                          role="img"
                           aria-label={`${helpRequestCount} open help requests`}
                         >
                           {helpRequestCount > 99 ? "99+" : helpRequestCount}

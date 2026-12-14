@@ -15,8 +15,8 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import {
   type DocLensDiagnosisOutcome,
-  M7_PROBLEM_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M22_EXTRACTION_COMMIT_COMPLETED_EVENT,
+  M7_PROBLEM_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   type ProblemDraftCreatedFromExtractionPayload,
 } from "@chartwarden/types";
 import { and, eq, inArray, isNull, like } from "drizzle-orm";

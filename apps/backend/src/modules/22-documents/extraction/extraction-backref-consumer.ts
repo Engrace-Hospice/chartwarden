@@ -19,8 +19,8 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import {
   type DocLensFieldOutcome,
   type DraftCreatedFromExtractionPayload,
-  M5_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M22_EXTRACTION_COMMIT_COMPLETED_EVENT,
+  M5_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
 } from "@chartwarden/types";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { ExtractionOutboxPort } from "./writeback-commit-db";

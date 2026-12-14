@@ -2,7 +2,8 @@
 // Hosted in apps/web because the Lantern tokens (CSS vars) + self-hosted fonts live here; stories
 // import components from "@chartwarden/ui" and render them under the real index.css theme. react-vite
 // reuses apps/web/vite.config.ts (Tailwind v4 plugin), so the design layer resolves exactly as the
-// app sees it. Run `bun run storybook`; CI builds via `bun run build-storybook`.
+// app sees it. Run `bun run storybook`; `bun run build-storybook` has no CI job, so
+// scripts/__tests__/storybook-declared-deps.test.ts guards the imports that broke it.
 import type { StorybookConfig } from "@storybook/react-vite";
 
 const config: StorybookConfig = {

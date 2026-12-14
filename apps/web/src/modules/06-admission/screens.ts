@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/06-admission — M6 screen registration (Track B, ADR-0030).
 // The §5 admission screens that have a backing M6 read route on the generated client: the Referral
 // Inbox (§5.2.1), the Admission Census (§5.2.12 entry), the Admission Detail + activation gate
@@ -10,7 +11,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // same as M20's `incident-new.tsx` precedent for a create-form screen (any non-param path lands in the
 // shell's nav somewhere; the only choice is which group).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AdmissionCensus = lazy(() =>
   import("./admission-census").then((m) => ({ default: m.AdmissionCensus })),
 );

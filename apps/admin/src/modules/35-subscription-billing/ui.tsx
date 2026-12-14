@@ -118,7 +118,11 @@ export function LoadMore({
   hasMore,
   loading,
   onMore,
-}: { hasMore: boolean; loading: boolean; onMore: () => void }): JSX.Element | null {
+}: {
+  hasMore: boolean;
+  loading: boolean;
+  onMore: () => void;
+}): JSX.Element | null {
   if (!hasMore) return null;
   return (
     <div className="wx-action-row is-center">
@@ -142,7 +146,10 @@ export function StateLoading({ label }: { label: string }): JSX.Element {
 export function StateError({
   message,
   onRetry,
-}: { message: string; onRetry?: () => void }): JSX.Element {
+}: {
+  message: string;
+  onRetry?: () => void;
+}): JSX.Element {
   return (
     <div className="wx-list-state">
       <InlineAlert tone="error">{message}</InlineAlert>
@@ -159,7 +166,10 @@ export function StateError({
 export function StateEmpty({
   icon = "check-circle",
   children,
-}: { icon?: GlyphName; children: ReactNode }): JSX.Element {
+}: {
+  icon?: GlyphName;
+  children: ReactNode;
+}): JSX.Element {
   return (
     <div className="wx-list-state">
       <Glyph name={icon} size={24} />

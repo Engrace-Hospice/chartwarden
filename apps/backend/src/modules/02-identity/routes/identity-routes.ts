@@ -29,13 +29,14 @@
 // replay with an altered org cannot act cross-tenant (§7.12).
 import type { AuditContext, AuditExecutor } from "@chartwarden/audit";
 import {
+  CredentialThrottleError,
   hasOrgWideScope,
+  ipPrefixOf,
   requireAbac,
   requirePermission,
   requireSession,
   resolveActorPermissions,
 } from "@chartwarden/auth";
-import { CredentialThrottleError, ipPrefixOf } from "@chartwarden/auth";
 import { ChartWardenError, ForbiddenError, ValidationError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
@@ -279,6 +280,15 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
     // The shell's "is this organization still being onboarded?" signal: the authenticate hook's own cached answer. A session
     // with no organization yet is confined by nothing, so it reads `live`.
     const confined = orgId ? ((await deps.organizationStage?.isConfined(orgId)) ?? false) : false;
+    const syntheticBillingPreparation = orgId
+      ? ((await deps.organizationStage?.isSyntheticBillingPreparation?.(orgId, actor.userId)) ??
+        (await deps.organizationStage?.isSyntheticBillingTest?.(orgId, actor.userId)) ??
+        false)
+      : false;
+    const syntheticClinicalPreparation = orgId
+      ? ((await deps.organizationStage?.isSyntheticClinicalPreparation?.(orgId, actor.userId)) ??
+        false)
+      : false;
     return {
       userId: actor.userId,
       organizationId: orgId,
@@ -292,6 +302,8 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
       isAdmin: membership?.isAdmin ?? false,
       permissions,
       organizationStage: confined ? "onboarding" : "live",
+      syntheticBillingPreparation,
+      syntheticClinicalPreparation,
     };
   });
 
@@ -526,7 +538,10 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
   });
 
   // --- §7.1 Invite & onboard a clinician -------------------------------------------------
-  app.post("/api/v1/orgs/:id/invitations", async (request, reply) => {
+  // The invitation response carries the link (a bearer credential): the double-submit fence stays, the body is never
+  // stored for replay and never cached.
+  const NO_REPLAY = { config: { idempotencyReplayMode: "conflict" as const } };
+  app.post("/api/v1/orgs/:id/invitations", NO_REPLAY, async (request, reply) => {
     await requirePermission("member.invite")(request);
     const orgId = (request.params as { id: string }).id;
     assertOrgMatch(request, orgId);
@@ -589,6 +604,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
       aggregateId: created.invitationId,
     });
     const inviteUrl = await deliverInvite(deps, orgId, orgName, email, created.token);
+    reply.header("cache-control", "no-store");
     return reply.code(201).send({
       invitationId: created.invitationId,
       expiresAt: created.expiresAt,
@@ -605,7 +621,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
   });
 
   // TASK-030 — re-mint a pending invite's token + expiry (invalidates the prior link) and re-deliver it.
-  app.post("/api/v1/orgs/:id/invitations/:invId/resend", async (request, reply) => {
+  app.post("/api/v1/orgs/:id/invitations/:invId/resend", NO_REPLAY, async (request, reply) => {
     await requirePermission("member.invite")(request);
     const { id: orgId, invId } = request.params as { id: string; invId: string };
     assertOrgMatch(request, orgId);
@@ -633,6 +649,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
     });
     const orgName = await organizationNameFor(deps, actor.userId, orgId);
     const inviteUrl = await deliverInvite(deps, orgId, orgName, target.email, reminted.token);
+    reply.header("cache-control", "no-store");
     return reply.code(200).send({
       invitationId: reminted.invitationId,
       expiresAt: reminted.expiresAt,

@@ -7,8 +7,10 @@
 // per patient, so the second event, and any redelivery, creates nothing and re-sends only deduped alerts. TENANT: from the envelope only. A
 // malformed payload, an unresolved admission, or a patient nobody eligible can own THROWS (relay retry -> DLQ), never a silently unboarded death.
 // Gated on the tenant flag `messaging.death_board`: off => no board is opened (a flag that cannot be read reads as off). Logs carry ids only.
-import type { OutboxConsumerBinding } from "../../../bootstrap/outbox-dispatcher";
-import type { DispatchableOutboxEvent } from "../../../bootstrap/outbox-dispatcher";
+import type {
+  DispatchableOutboxEvent,
+  OutboxConsumerBinding,
+} from "../../../bootstrap/outbox-dispatcher";
 import type { DeathBoardService } from "../death-board/death-board-service";
 import {
   M36_PATIENT_LIFECYCLE_REVIEW_EVENT_TYPES,

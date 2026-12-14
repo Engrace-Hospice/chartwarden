@@ -23,15 +23,15 @@
 //     clinical risk content (D10);
 //   • the §8.5 eraser shreds BEFORE it deletes, and a second erase reports zero.
 import { readFileSync } from "node:fs";
+import type { AbacContext } from "@chartwarden/auth";
 import {
   M16_CONTRIBUTED_PERMISSIONS,
   SESSION_CLASS_PERMISSIONS,
   allPermissionMirrorRows,
 } from "@chartwarden/auth";
-import type { AbacContext } from "@chartwarden/auth";
 import { type PreHandler, clampLimit } from "@chartwarden/shared/route-kit";
-import { ForbiddenError, NotFoundError } from "@chartwarden/types";
 import type { IsoInstant } from "@chartwarden/types";
+import { ForbiddenError, NotFoundError } from "@chartwarden/types";
 import { describe, expect, it } from "vitest";
 import { M16_OUTBOX_EVENTS } from "../src/modules/16-bereavement/events-by-m16";
 import {

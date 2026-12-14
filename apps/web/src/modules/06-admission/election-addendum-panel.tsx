@@ -16,8 +16,8 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "../../shell/session";
 import {
   type AddendumOverview,

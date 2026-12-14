@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -15,7 +16,7 @@ import {
   useRequestGuard,
   useSelectionParam,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.3 kill-switch dashboard
 // (`/admin/ai-platform/kill-switches`, `ai.kill_switch.read` + `ai.kill_switch.activate`).
 //
@@ -37,7 +38,6 @@ import type { operations } from "@chartwarden/ui";
 // from the browser — where a partial failure would leave half the platform stopped and no record of the
 // intent — this activates one capability at a time and says so.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import {
   EmptyListState,

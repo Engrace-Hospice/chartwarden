@@ -26,16 +26,28 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { haveIBeenPwned, magicLink, twoFactor, username } from "better-auth/plugins";
 import { eq, sql } from "drizzle-orm";
-import { type AuthAuditEvent, type AuthAuditSink, buildPasswordResetEvent } from "./auth-audit";
+import {
+  type AuthAuditEvent,
+  type AuthAuditSink,
+  buildMagicLinkRefusedEvent,
+  buildMagicLinkSignInEvent,
+  buildPasswordResetEvent,
+} from "./auth-audit";
 import { credentialAdminPlugin, isAllowedUsername, normalizeUsername } from "./credential-admin";
 import { type EmailTransport, createNoopEmailTransport } from "./email-transport";
 import { hostOnlyCookieOptions } from "./host-only-cookies";
 import { linkSessionPlugin } from "./link-session";
+import { type MagicLinkPolicy, createDbMagicLinkPolicy } from "./magic-link-policy";
 import { argon2idHash, argon2idVerify } from "./password-hash";
 import { SESSION_MAX_ABSOLUTE_SEC, isUserStatusBlocked } from "./session-timeout";
 import { type TenantOriginMatcher, rewriteLinkToRequestOrigin } from "./tenant-origin";
 import { type EncryptableAdapter, withTwoFactorEncryption } from "./two-factor-adapter";
-import { loadTwoFactorKey } from "./two-factor-crypto";
+import {
+  type TwoFactorKeySet,
+  loadTwoFactorKeySet,
+  twoFactorSealSchemeFromEnv,
+} from "./two-factor-key-set";
+import type { TwoFactorResealEvent } from "./two-factor-ring-seal";
 
 /**
  * The Drizzle database handle Better Auth reads/writes through. Typed as the adapter's
@@ -87,6 +99,11 @@ export interface IdentityAuthOptions {
   /** Called when the audit sink rejects; a failed audit write never fails the password reset. */
   readonly onAuditError?: (err: unknown, event: AuthAuditEvent) => void;
   /**
+   * Who may sign in with a stock magic link. Defaults to {@link createDbMagicLinkPolicy} over `db`: refused for any
+   * account with an enrolled second factor or a staff/platform membership. Tests inject a stub.
+   */
+  readonly magicLinkPolicy?: MagicLinkPolicy;
+  /**
    * ADR-0049 D6 — subdomain mode. A request whose Origin is `https://<live tenant>.<base domain>` is trusted by
    * rule on top of the static allowlist, and the passkey ceremony takes the (already validated) request origin.
    * Omitted in single-host mode, which keeps the static allowlist byte for byte.
@@ -95,6 +112,9 @@ export interface IdentityAuthOptions {
   /** Does this email hold an active membership in the organization served at this host? Gates the reset / magic-link host rewrite. */
   readonly userMayUseTenantHost?: (email: string, host: string) => Promise<boolean>;
 }
+
+/** Better Auth's stock magic-link verification endpoint (the one that creates the session from the e-mailed token). */
+const MAGIC_LINK_VERIFY_PATH = "/magic-link/verify";
 
 /** The header the invitee's sign-up carries; its value is the one-time invitation token. */
 export const INVITE_TOKEN_HEADER = "x-invite-token";
@@ -307,6 +327,33 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
   // The delivery transport for reset + magic-link links (no-op unless the host injects one).
   const emailTransport = options.emailTransport ?? createNoopEmailTransport();
   const requireInvite = options.requireInviteForSignUp ?? resolveSignUpRequiresInvite(process.env);
+  // ADR-0034 §3: the 2FA at-rest keys (active + retired) load lazily and once, on the first 2FA operation, so building the
+  // auth instance never needs them. The write scheme is read NOW, so a typo in TWO_FACTOR_SEAL_SCHEME stops the boot.
+  const twoFactorScheme = twoFactorSealSchemeFromEnv(process.env);
+  let twoFactorKeySet: TwoFactorKeySet | undefined;
+  const twoFactorKeys = (): TwoFactorKeySet =>
+    (twoFactorKeySet ??= loadTwoFactorKeySet(process.env));
+  // Metadata only: the outcome, the fields moved and the key id moved to. No user id, no key material, no value.
+  const logTwoFactorReseal = (event: TwoFactorResealEvent): void =>
+    options.authLogger?.(
+      event.outcome === "failed" ? "warn" : "info",
+      `two-factor re-seal ${event.outcome}: fields=${event.fields.join(",")} to=${event.toKeyId}`,
+    );
+  // Better Auth turns a refused read of a 2FA row into a generic server error, so the reason is logged here: the message names
+  // the key id and the variable to put it in (a row whose key was removed), and carries no ciphertext or key material.
+  const logTwoFactorRefusal = (error: Error): void =>
+    options.authLogger?.("error", `two-factor value refused: ${error.message}`);
+  const magicLinkPolicy =
+    options.magicLinkPolicy ?? createDbMagicLinkPolicy(db as unknown as DbClient);
+  // Audit writes from Better Auth's own callbacks: a lost write is reported, never fatal to the request.
+  const emitAudit = async (event: AuthAuditEvent): Promise<void> => {
+    if (!options.auditSink) return;
+    try {
+      await options.auditSink(event);
+    } catch (err) {
+      options.onAuditError?.(err, event);
+    }
+  };
   return betterAuth({
     appName: "ChartWarden",
     secret: process.env.BETTER_AUTH_SECRET,
@@ -369,9 +416,11 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
     // text id. (ADR-0033.)
     advanced: { database: { generateId: () => crypto.randomUUID() }, ...hostOnlyCookieOptions() },
     // ADR-0034: wrap the Drizzle adapter so the twoFactor secret + backup codes are AES-256-GCM-encrypted
-    // at rest (Better Auth's plugin stores them plaintext). The key loads lazily (only on a 2FA op), so
+    // at rest (Better Auth's plugin stores them plaintext). The keys load lazily (only on a 2FA op), so
     // construction never requires TWO_FACTOR_ENCRYPTION_KEY. `database` accepts an adapter factory
-    // (options) => Adapter; the wrapper decorates the inner Drizzle adapter per request.
+    // (options) => Adapter; the wrapper decorates the inner Drizzle adapter per request. Reads understand the legacy and
+    // the ring format under the active and retired keys; TWO_FACTOR_SEAL_SCHEME picks what new writes use (and `ring`
+    // re-seals a row on its next successful sign-in verification).
     database: ((options: unknown) =>
       withTwoFactorEncryption(
         (
@@ -379,13 +428,21 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
             o: unknown,
           ) => EncryptableAdapter
         )(options),
-        () => loadTwoFactorKey(),
+        {
+          keySet: twoFactorKeys,
+          scheme: twoFactorScheme,
+          onReseal: logTwoFactorReseal,
+          onRefusal: logTwoFactorRefusal,
+        },
       )) as never,
     emailAndPassword: {
       // M2 §3.1 (AUTH-T04): NIST 800-63B-aligned — length floor (no composition rules), Argon2id
       // hashing, and the HIBP k-anonymity breach check (haveIBeenPwned plugin below). No upper-bound
       // truncation surprises (max well above any real passphrase).
       enabled: true,
+      // A reset ends every live session of the account (Better Auth keeps them by default): a session opened before the
+      // credential changed signs in again.
+      revokeSessionsOnPasswordReset: true,
       minPasswordLength: 12,
       maxPasswordLength: 256,
       password: {
@@ -483,6 +540,10 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
         // Subdomain mode: Better Auth's global origin check (trustedOrigins above) has already validated the
         // request Origin, and `null` makes the ceremony expect exactly that origin.
         origin: options.tenantOrigins ? null : [...resolvePasskeyOrigins()],
+        // A passkey counts as a proved second factor, so the authenticator must verify the user (PIN or biometric),
+        // not just their presence. Better Auth sends this to the browser and enforces it on the server when it
+        // verifies a registration and an authentication; the step-up verifier already requires it.
+        authenticatorSelection: { userVerification: "required" },
         // Field-map: Better Auth's `credentialID` → M1's drizzle property `credentialId` (the other
         // passkey fields — publicKey/deviceType/backedUp/transports/counter/aaguid — already match the
         // M1 bindings). The WebAuthn ceremony is browser-only, so this is e2e- (not CI-) verified.
@@ -498,6 +559,17 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
           { email, url: rawUrl }: { email: string; url: string },
           ctx?: { request?: Request },
         ) => {
+          // An account that must sign in with its second factor gets no link (the answer to the caller is the
+          // same either way, so this reveals nothing); verification refuses it again for a link issued earlier.
+          const [account] = await (db as unknown as DbClient)
+            .select({ id: schema.users.id })
+            .from(schema.users)
+            .where(eq(schema.users.email, normalizeEmail(email)))
+            .limit(1);
+          if (account && !(await magicLinkPolicy.mayUseMagicLink(account.id))) {
+            await emitAudit(buildMagicLinkRefusedEvent({ userId: account.id, stage: "request" }));
+            return;
+          }
           const url = await rewriteLinkToRequestOrigin(
             rawUrl,
             ctx?.request,
@@ -551,7 +623,7 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
     databaseHooks: {
       session: {
         create: {
-          before: async (session: { userId: string }) => {
+          before: async (session: { userId: string }, ctx?: { path?: string } | null) => {
             const [user] = await (db as unknown as DbClient)
               .select({ status: schema.users.status })
               .from(schema.users)
@@ -559,6 +631,30 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
               .limit(1);
             if (user && isUserStatusBlocked(user.status))
               throw new APIError("FORBIDDEN", { message: "USER_INACTIVE", code: "USER_INACTIVE" });
+            // The stock magic link signs in on the inbox alone, so it is accepted only for an account with no second
+            // factor and no staff/platform membership. Only the verify endpoint: the auditor, collaborator and
+            // funeral-home sessions are minted server-side and never reach this path.
+            if (
+              ctx?.path === MAGIC_LINK_VERIFY_PATH &&
+              !(await magicLinkPolicy.mayUseMagicLink(session.userId))
+            ) {
+              await emitAudit(
+                buildMagicLinkRefusedEvent({ userId: session.userId, stage: "verify" }),
+              );
+              throw new APIError("FORBIDDEN", {
+                message: "MAGIC_LINK_NOT_ALLOWED",
+                code: "MAGIC_LINK_NOT_ALLOWED",
+              });
+            }
+          },
+          after: async (
+            session: { id: string; userId: string } | null,
+            ctx?: { path?: string } | null,
+          ) => {
+            if (session && ctx?.path === MAGIC_LINK_VERIFY_PATH)
+              await emitAudit(
+                buildMagicLinkSignInEvent({ userId: session.userId, sessionId: session.id }),
+              );
           },
         },
       },

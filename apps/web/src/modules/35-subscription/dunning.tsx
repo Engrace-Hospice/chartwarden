@@ -6,13 +6,13 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 dunning (§5.1 `/billing/dunning`).
 // Visible only when the org is in dunning: the current stage, the next-retry / suspension countdown, and
 // the "Update payment method" remediation CTA (via the shared §5.5 DunningBanner). Composed from GET
 // /api/v1/billing/status. When not in dunning the screen states the account is in good standing rather
 // than 404-ing (the route is always reachable to an org_admin/billing_admin). Lantern: Detail pattern.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { cap, dunningTone } from "./billing-status";
 import { DunningBanner } from "./dunning-banner";
 

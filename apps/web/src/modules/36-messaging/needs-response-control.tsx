@@ -3,9 +3,8 @@
 // route (shared with Urgent clinical) lists at least one qualified colleague. The server stays the authority. The picker is an
 // inline radiogroup, not a dialog: it has no <form> of its own, so nothing here can submit the composer's form.
 import { ACK_REQUESTS_FLAG_KEY, URGENT_SEND_PERMISSION } from "@chartwarden/types";
-import { useFeatureFlag } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import type { ChannelKind } from "./messaging-types";
 import {
@@ -24,6 +23,7 @@ import {
 import { recipientChoices } from "./urgent-message-dialog";
 import { NEEDS_CONNECTION_TEXT } from "./urgent-wording";
 import { useOfflineGate } from "./use-offline-gate";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import { useUrgentOptions } from "./use-urgent-options";
 import "./needs-response.css";
 
@@ -35,14 +35,6 @@ const SEND_PERMISSION = "messaging.send";
 export const NEEDS_RESPONSE_PICKER_ID = "messaging-needs-response-picker";
 /** How long the outcome stays on screen. */
 export const NEEDS_RESPONSE_STATUS_MS = 20_000;
-
-function useFlag(key: string): boolean {
-  try {
-    return useFeatureFlag(key);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
-}
 
 export interface NeedsResponse {
   readonly offered: boolean;
@@ -63,7 +55,7 @@ export function useNeedsResponse(channelId: string, kind: ChannelKind): NeedsRes
   const allowed =
     (permissions?.includes(SEND_PERMISSION) ?? false) &&
     (permissions?.includes(URGENT_SEND_PERMISSION) ?? false);
-  const flagOn = useFlag(ACK_REQUESTS_FLAG_KEY);
+  const flagOn = useOptionalFeatureFlag(ACK_REQUESTS_FLAG_KEY); // no provider mounted: fail closed
   const eligible = kind === "care_team" && flagOn && allowed;
   // Deliberate (spec G2): the recipient list is the Urgent clinical options route, so the control also needs that mode on.
   const options = useUrgentOptions(channelId, !eligible);

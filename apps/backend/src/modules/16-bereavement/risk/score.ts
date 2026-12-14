@@ -40,8 +40,8 @@ import type {
   IsoInstant,
   M16RiskScoreComputedPayload,
 } from "@chartwarden/types";
-import { BereavementStateError } from "../lifecycle/index";
 import type { BereavementSideEffect } from "../lifecycle/index";
+import { BereavementStateError } from "../lifecycle/index";
 import { type RiskExtractionInput, gatherRiskEvidence } from "./extract";
 
 /** D8 — why this immutable row was appended. Rides `risk_factors_jsonb` (§3.3.3 forward-seam fields). */

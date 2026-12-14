@@ -36,6 +36,9 @@ Nothing here has been run.
 4. **Working agreement after it is applied.** Every change reaches `main` through a pull request, including the
    owner's. The `pre-push` fitness gate for `main` becomes a second line, not the only one. Deploy-on-merge is
    unchanged (`deploy.yml`).
+5. **Repository visibility.** Trigger: the repository moves to private before the first production tenant with real
+   patient data, or before the first customer security review, whichever comes first. Owner: the organization owner.
+   Review date: `<DATE TO BE SET BY THE OWNER>`.
 
 ## 2. Pre-flight (read-only)
 

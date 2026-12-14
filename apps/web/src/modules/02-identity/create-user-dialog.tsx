@@ -1,17 +1,32 @@
 import { Button, Modal, ReverifyLink, useApiClient, useToast } from "@chartwarden/ui";
-import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { clearStepUpDraft, stashStepUpDraft, takeStepUpDraft } from "../../shell/step-up-redirect";
 import type { LocationOption, ProvisionedUser, RoleOption } from "./user-management-api";
 import { provisionUser } from "./user-management-api";
 
 const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+interface CreateUserDraft {
+  readonly name: string;
+  readonly username: string;
+  readonly email: string;
+  readonly roleIds: string[];
+  readonly locationIds: string[];
+  readonly serverGenerated: boolean;
+  readonly password: string;
+  readonly passwordConfirm: string;
+}
+
 export function CreateUserDialog({
   open,
   organizationId,
   roles,
   locations,
+  draftKey = null,
+  restoreDraft = false,
+  syntheticOnly = false,
   onClose,
   onCreated,
 }: {
@@ -19,6 +34,12 @@ export function CreateUserDialog({
   organizationId: string;
   roles: readonly RoleOption[];
   locations: readonly LocationOption[];
+  /** The form values live in memory only during a step-up round trip. */
+  draftKey?: string | null;
+  /** True only when Staff Management is returning from a successful step-up. */
+  restoreDraft?: boolean;
+  /** Local isolated test flow: require a reserved synthetic address, one approved role, and a generated password. */
+  syntheticOnly?: boolean;
   onClose: () => void;
   onCreated: () => void;
 }): JSX.Element {
@@ -36,6 +57,7 @@ export function CreateUserDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepUpRequired, setStepUpRequired] = useState(false);
+  const [resumedAfterStepUp, setResumedAfterStepUp] = useState(false);
   const [created, setCreated] = useState<ProvisionedUser | null>(null);
 
   const roleNames = useMemo(
@@ -56,10 +78,28 @@ export function CreateUserDialog({
     setPasswordVisible(false);
     setError(null);
     setStepUpRequired(false);
+    setResumedAfterStepUp(false);
     setCreated(null);
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !restoreDraft || draftKey === null) return;
+    const draft = takeStepUpDraft<CreateUserDraft>(draftKey);
+    if (!draft) return;
+    setName(draft.name);
+    setUsername(draft.username);
+    setEmail(draft.email);
+    setRoleIds(draft.roleIds);
+    setLocationIds(draft.locationIds);
+    setServerGenerated(draft.serverGenerated);
+    setPassword(draft.password);
+    setPasswordConfirm(draft.passwordConfirm);
+    setPasswordVisible(false);
+    setResumedAfterStepUp(true);
+  }, [draftKey, open, restoreDraft]);
+
   function close(): void {
+    clearStepUpDraft(draftKey);
     setPassword("");
     setPasswordConfirm("");
     setCreated(null);
@@ -70,6 +110,7 @@ export function CreateUserDialog({
     event.preventDefault();
     setError(null);
     setStepUpRequired(false);
+    setResumedAfterStepUp(false);
     if (!name.trim()) return setError("Full name is required.");
     if (!USERNAME_RE.test(username.trim()))
       return setError(
@@ -77,7 +118,13 @@ export function CreateUserDialog({
       );
     if (email.trim() && !EMAIL_RE.test(email.trim()))
       return setError("Enter a valid email address or leave it blank.");
+    if (syntheticOnly && !email.trim().toLowerCase().endsWith("@claimmd-test.example.test"))
+      return setError("Use an email address ending in @claimmd-test.example.test.");
     if (roleIds.length === 0) return setError("Select at least one authorized role.");
+    if (syntheticOnly && roleIds.length !== 1)
+      return setError("Select only the Medical Director role for this synthetic clinician.");
+    if (syntheticOnly && !serverGenerated)
+      return setError("Synthetic test accounts require a server-generated temporary password.");
     if (!serverGenerated && password.length < 12)
       return setError("The temporary password must be at least 12 characters.");
     if (!serverGenerated && password !== passwordConfirm)
@@ -104,6 +151,7 @@ export function CreateUserDialog({
       );
       return;
     }
+    clearStepUpDraft(draftKey);
     setPassword("");
     setPasswordConfirm("");
     setCreated(result.value);
@@ -155,10 +203,16 @@ export function CreateUserDialog({
       ) : (
         <form onSubmit={submit} style={dialogBodyStyle}>
           <div>
-            <p style={eyebrowStyle}>Direct provisioning</p>
-            <h2 style={titleStyle}>Create User</h2>
+            <p style={eyebrowStyle}>
+              {syntheticOnly ? "Local synthetic testing" : "Direct provisioning"}
+            </p>
+            <h2 style={titleStyle}>
+              {syntheticOnly ? "Create Synthetic Clinician" : "Create User"}
+            </h2>
             <p style={descriptionStyle}>
-              Create an account in the active organization with a temporary password.
+              {syntheticOnly
+                ? "Create a separate local-only clinical account. No invitation email is sent; the server generates a temporary password shown once."
+                : "Create an account in the active organization with a temporary password."}
             </p>
           </div>
 
@@ -197,9 +251,13 @@ export function CreateUserDialog({
               </Field>
             </div>
             <Field
-              label="Email (optional)"
+              label={syntheticOnly ? "Synthetic Email" : "Email (optional)"}
               htmlFor="create-user-email"
-              hint="Users without an email can sign in with their username. Password recovery requires administrator assistance."
+              hint={
+                syntheticOnly
+                  ? "Must use the reserved @claimmd-test.example.test domain."
+                  : "Users without an email can sign in with their username. Password recovery requires administrator assistance."
+              }
             >
               <input
                 id="create-user-email"
@@ -208,6 +266,8 @@ export function CreateUserDialog({
                 onChange={(event) => setEmail(event.target.value)}
                 autoComplete="off"
                 maxLength={320}
+                placeholder={syntheticOnly ? "clinician@claimmd-test.example.test" : undefined}
+                required={syntheticOnly}
                 style={inputStyle}
               />
             </Field>
@@ -235,7 +295,9 @@ export function CreateUserDialog({
                       onChange={(checked) =>
                         setRoleIds((current) =>
                           checked
-                            ? [...current, role.roleId]
+                            ? syntheticOnly
+                              ? [role.roleId]
+                              : [...current, role.roleId]
                             : current.filter((id) => id !== role.roleId),
                         )
                       }
@@ -271,24 +333,26 @@ export function CreateUserDialog({
 
           <section style={sectionStyle} aria-labelledby="create-password-title">
             <h3 id="create-password-title" style={sectionTitleStyle}>
-              Temporary Password
+              {syntheticOnly ? "Generated Sign-in Password" : "Temporary Password"}
             </h3>
-            <div style={modeStyle}>
-              <button
-                type="button"
-                className={serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
-                onClick={() => setServerGenerated(true)}
-              >
-                Generate Secure Password
-              </button>
-              <button
-                type="button"
-                className={!serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
-                onClick={() => setServerGenerated(false)}
-              >
-                Set Password
-              </button>
-            </div>
+            {!syntheticOnly ? (
+              <div style={modeStyle}>
+                <button
+                  type="button"
+                  className={serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
+                  onClick={() => setServerGenerated(true)}
+                >
+                  Generate Secure Password
+                </button>
+                <button
+                  type="button"
+                  className={!serverGenerated ? "wx-btn-primary" : "wx-btn-secondary"}
+                  onClick={() => setServerGenerated(false)}
+                >
+                  Set Password
+                </button>
+              </div>
+            ) : null}
             {serverGenerated ? (
               <p style={descriptionStyle}>
                 ChartWarden will generate a secure password and display it once after creation.
@@ -335,12 +399,33 @@ export function CreateUserDialog({
             </p>
           </section>
 
+          {resumedAfterStepUp ? (
+            <output style={descriptionStyle}>
+              Your details are ready. Review them, then select Create User to continue.
+            </output>
+          ) : null}
+
           {error ? (
             <div role="alert" style={errorStyle}>
               {error}
               {stepUpRequired ? (
                 <div style={{ marginTop: "0.6rem" }}>
-                  <ReverifyLink>Re-verify now</ReverifyLink>
+                  <ReverifyLink
+                    onNavigate={() => {
+                      stashStepUpDraft(draftKey, {
+                        name,
+                        username,
+                        email,
+                        roleIds,
+                        locationIds,
+                        serverGenerated,
+                        password,
+                        passwordConfirm,
+                      } satisfies CreateUserDraft);
+                    }}
+                  >
+                    Re-verify now
+                  </ReverifyLink>
                 </div>
               ) : null}
             </div>
@@ -387,7 +472,11 @@ function CheckChoice({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (checked: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}): JSX.Element {
   return (
     <label style={choiceStyle}>
       <input

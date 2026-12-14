@@ -16,8 +16,10 @@
 // `packages/db/src/schema` type surface, not the `@chartwarden/db` runtime barrel (the import
 // boundary in .dependency-cruiser.cjs). check-ddl-legality.ts keeps the DB enum canonical.
 
+import { ADMITTING_CLINICIAN_DEFAULT_GRANTS } from "./admitting-clinician-grants";
 import { CARE_PLAN_DEFAULT_GRANTS } from "./care-plan-grants";
 import { SYSTEM_ROLE_DISPLAY_NAMES } from "./display-names";
+import { M6_MEDICAL_DIRECTOR_READ_GRANTS } from "./m6-medical-director-read-grants";
 import { NOTE_CLOSURE_DEFAULT_GRANTS } from "./note-closure-grants";
 import { VISIT_NOTE_DRAFT_DEFAULT_GRANTS } from "./visit-note-draft-grants";
 
@@ -452,6 +454,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "messaging.urgent.send",
       "messaging.urgent.receive",
       "messaging.break_glass.invoke",
+      ...M6_MEDICAL_DIRECTOR_READ_GRANTS,
+      ...(ADMITTING_CLINICIAN_DEFAULT_GRANTS.medical_director ?? []),
       ...(CARE_PLAN_DEFAULT_GRANTS.medical_director ?? []),
     ],
   },
@@ -477,6 +481,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "messaging.urgent.receive",
       "messaging.break_glass.invoke",
       ...(CARE_PLAN_DEFAULT_GRANTS.director_of_nursing ?? []),
+      ...(ADMITTING_CLINICIAN_DEFAULT_GRANTS.director_of_nursing ?? []),
       ...(NOTE_CLOSURE_DEFAULT_GRANTS.director_of_nursing ?? []),
       // ADR-0114 VN-D17: the DON can switch the tenant's visit-note draft on or off, as migration 1520 grants.
       ...(VISIT_NOTE_DRAFT_DEFAULT_GRANTS.director_of_nursing ?? []),

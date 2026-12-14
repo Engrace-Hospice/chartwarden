@@ -6,6 +6,7 @@ import {
   toLocalInput,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the QIC RECONSIDERATION section of the appeal panel (hospice ADR/TPE/QIC PRD,
 // milestone 4): the cited-evidence list (draft only), the QIC's own decision clock derived from the receipt date the
 // person records, and the escalation to OMHA once the QIC is late. The server owns every rule (completeness, the
@@ -13,7 +14,6 @@ import {
 // offers the moves the state allows. ChartWarden sends nothing: the escalation request records one made outside it.
 // SME-unconfirmed items (day counting, the escalation procedure, the ALJ threshold) are marked on screen.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

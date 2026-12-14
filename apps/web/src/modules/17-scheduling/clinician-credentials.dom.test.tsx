@@ -1,10 +1,10 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../shell/session";
 import type { Session } from "../../shell/session";
+import { SessionProvider } from "../../shell/session";
 import { stepUpDraftKeys } from "../../shell/step-up-redirect";
 import { ClinicianCredentials } from "./clinician-credentials";
 

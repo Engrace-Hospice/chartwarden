@@ -2,10 +2,10 @@
 // The write/admin surface the backend routes call (reads go through the MdmEntityProvider seam),
 // plus the one in-memory backend that produces both an MdmStore and the service over shared state.
 export {
-  createInMemoryMdmBackend,
+  type BaaRegisterEntry,
+  type InMemoryMdmBackendSeed,
   type MdmRouteService,
   type MergeRequestRow,
-  type BaaRegisterEntry,
   type NppesSyncRun,
-  type InMemoryMdmBackendSeed,
+  createInMemoryMdmBackend,
 } from "./service";

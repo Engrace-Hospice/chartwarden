@@ -20,8 +20,7 @@ import {
   type StagedRow,
   isLoadableSystem,
 } from "@chartwarden/terminology-loader";
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { terminologyRefusalOf } from "../db-errors";
 
 const VER = schema.codeSystemVersions;

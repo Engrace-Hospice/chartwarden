@@ -329,6 +329,7 @@ describe("visit lines honour the confirmed modality (a phone visit must never be
     encounterType: "routine_visit",
     durationMinutes: 60,
     modality,
+    modalityConfirmed: modality !== null,
   });
   const lineCount = (modality: "in_person" | "telephonic" | "video" | null) =>
     buildVisitLines({
@@ -347,9 +348,9 @@ describe("visit lines honour the confirmed modality (a phone visit must never be
   it("emits no RN line for a visit confirmed telephonic, even under a routine encounter type", () => {
     expect(lineCount("telephonic")).toBe(0);
   });
-  it("still emits the line for an in-person visit and for a legacy visit with no recorded modality", () => {
+  it("emits only a confirmed in-person line; a legacy visit with no recorded modality is withheld", () => {
     expect(lineCount("in_person")).toBe(1);
-    expect(lineCount(null)).toBe(1);
+    expect(lineCount(null)).toBe(0);
   });
 });
 
@@ -368,6 +369,8 @@ describe("conformance: the SIA engine and the claim visit lines agree on units",
         discipline: v.discipline,
         encounterType: v.encounterType,
         durationMinutes: v.durationMinutes,
+        modality: v.modality,
+        modalityConfirmed: v.modalityConfirmed,
       })),
       levelOfCarePeriods: [
         {

@@ -1,8 +1,9 @@
 // Billing Home's "Needs attention" strip: a count per source, the most urgent items, and links into the Work Queue
 // pre-filtered. A source that failed or was refused is never reported as 0, and "Nothing is at risk" appears only when
 // every source answered whole.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { JSX } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
@@ -231,16 +232,17 @@ describe("BillingNeedsAttention refused and failed sources", () => {
   });
 });
 
+function Jump(): JSX.Element {
+  const nav = useNavigate();
+  return (
+    <button type="button" onClick={() => nav("/billing/queue")}>
+      jump
+    </button>
+  );
+}
+
 describe("Work Queue opened from Billing Home", () => {
   it("follows the URL when it changes while mounted, and writes filter changes back to it", async () => {
-    function Jump(): JSX.Element {
-      const nav = useNavigate();
-      return (
-        <button type="button" onClick={() => nav("/billing/queue")}>
-          jump
-        </button>
-      );
-    }
     setup(
       { claims: [claim()], noe: [noe()] },
       <>

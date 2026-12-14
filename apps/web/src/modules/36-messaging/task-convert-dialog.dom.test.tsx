@@ -83,7 +83,7 @@ describe("TaskConvertDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(
-      (post.mock.calls[0]?.[1] as { body: { assignee_user_id: string } }).body.assignee_user_id,
+      (post.mock.calls[0]![1] as { body: { assignee_user_id: string } }).body.assignee_user_id,
     ).toBe("u1");
   });
 

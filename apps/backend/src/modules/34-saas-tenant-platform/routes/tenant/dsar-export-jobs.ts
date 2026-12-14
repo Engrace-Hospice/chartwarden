@@ -9,8 +9,9 @@
 // OR caseload on the target patient — M34 reaches the M5 CaseloadProvider seam OPAQUELY, no edge). FULFILL
 // and DENY carry `passkey_recent_5min` step-up (§6/D10). The §164.524 read surfaces are auditRead-declared
 // in the Drizzle service. Mirrors registerDocumentRoutes EXACTLY.
-import { requireAbac, requirePermission, requireStepUp } from "@chartwarden/auth";
+
 import type { GuardRequest } from "@chartwarden/auth";
+import { requireAbac, requirePermission, requireStepUp } from "@chartwarden/auth";
 import { type PreHandler, actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
 import type { FastifyInstance } from "fastify";
 import { screenFreeText } from "../free-text";

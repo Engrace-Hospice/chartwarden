@@ -11,8 +11,7 @@
 // number is passed to the transport and nowhere else: not logged, not in an error, not in the ledger.
 import { auditPhiRead } from "@chartwarden/audit";
 import type { DbClient } from "@chartwarden/db";
-import { withOrgContext } from "@chartwarden/tenancy";
-import { runWithRequestContext } from "@chartwarden/tenancy";
+import { runWithRequestContext, withOrgContext } from "@chartwarden/tenancy";
 import type { IsoInstant, MembershipId, OrgId } from "@chartwarden/types";
 import { logM20Cron } from "../jobs/worker-support";
 import { readEmergencyContact } from "../seams/emergency-contact";

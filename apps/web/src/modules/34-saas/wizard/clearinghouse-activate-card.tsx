@@ -3,8 +3,8 @@
 // attestation. Its result goes to the panel's status line (the button is replaced by text), and a refusal that says the settings moved
 // reloads them (an operator may have voided the BAA since the member last looked).
 import { Button, PendingAttestationWarning, useApiClient, useOpsWrite } from "@chartwarden/ui";
-import { useEffect, useId } from "react";
 import type { JSX } from "react";
+import { useEffect, useId } from "react";
 import { BILLING_ERROR_COPY, isViewMoved } from "./billing-errors";
 import { BillingFailureNotice } from "./billing-failure-notice";
 import type { CardContext } from "./card-context";

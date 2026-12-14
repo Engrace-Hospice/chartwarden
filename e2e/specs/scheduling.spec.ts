@@ -49,8 +49,9 @@
 // the constraint lives on a PARTITIONED table, so its name carries a partition suffix, and the registry
 // is exact-match by design ("a name is not a specification"). CI reseeds before the suite; locally,
 // re-run `bun run db:seed:scenario-field-ops` — or expect the 500 on a second pass.
-import { expect, test } from "@playwright/test";
+
 import type { Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 
@@ -109,18 +110,22 @@ test.describe("Scheduling", () => {
       .first()
       .click();
 
+    // The guided wizard is four steps: who/why -> when/where -> clinician -> review.
+    await dialog.getByLabel("Visit purpose").selectOption("routine_visit");
+    await dialog.getByRole("button", { name: "Continue to time and location" }).click();
+
     // Telephonic rather than a home visit: the demo patient has no recorded address. The setting is the
     // honest choice, not a workaround — a telephonic visit is a real hospice visit setting.
-    await dialog.getByLabel("Visit purpose").selectOption("routine_visit");
     await dialog.getByLabel("Visit setting").selectOption("telephonic");
-
-    // The assignee is now a select of eligible clinicians for this visit.
-    await dialog.getByRole("combobox", { name: /Assigned clinician/ }).selectOption({
-      label: "Rita Alvarez, RN · RN",
-    });
-
     await dialog.getByLabel("Scheduled start").fill(`${day}T14:00`);
     await dialog.getByLabel("Scheduled end").fill(`${day}T15:00`);
+    await dialog.getByRole("button", { name: "Continue to clinician" }).click();
+
+    // The assignee is a select of eligible clinicians for this visit.
+    const clinician = dialog.getByRole("combobox", { name: /Assigned clinician/ });
+    await expect(clinician).toBeEnabled({ timeout: 15_000 });
+    await clinician.selectOption({ label: "Rita Alvarez, RN · RN" });
+    await dialog.getByRole("button", { name: "Continue to review" }).click();
 
     await dialog.getByRole("button", { name: "Create Visit" }).click();
 

@@ -10,14 +10,18 @@ import {
   WorkQueueLayout,
   safeReturnTo,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/02-identity — Passkey enrollment & management (M2 Auth, ADR-0034 follow-up).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "passkey enrollment". An authenticated user registers a
 // WebAuthn passkey (authClient.passkey.addPasskey) and lists/removes them. The WebAuthn ceremony is
 // browser-only (a real authenticator) — not CI-testable — so this is build-/e2e-verified.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { markPasskeyEnrolledDuringPage } from "../../shell/passkey-prompt-state";
+import { useSession } from "../../shell/session";
+import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 import { authClient } from "./auth-client";
+import { PASSKEY_REGISTERED_STATE } from "./auth-continuation";
 
 const PASSKEY_PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 
@@ -32,11 +36,16 @@ export function SecurityPasskeys(): JSX.Element {
   >("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  // Sent here from the step-up page (no passkey yet): after registering, offer the way back. Same guard as step-up.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const session = useSession();
+  // The same-origin path to resume after successful registration, validated like the step-up return target.
   const [params] = useSearchParams();
   const rawReturnTo = params.get("returnTo");
   const returnTo = rawReturnTo === null ? null : safeReturnTo(rawReturnTo);
   const [registered, setRegistered] = useState(false);
+  // Set only by organization select when the server refused to bind an org for want of a passkey.
+  const sentByRefusal = params.get("enrolment") === "required";
 
   const load = useCallback(async () => {
     const { data, error: err } = await authClient.passkey.listUserPasskeys();
@@ -63,17 +72,30 @@ export function SecurityPasskeys(): JSX.Element {
     );
     setBusy(false);
     if (err) {
+      // Changing a sign-in factor needs a fresh second-factor check: send the user to prove it, then back here.
+      const toStepUp = stepUpRedirectFor(err, `${location.pathname}${location.search}`);
+      if (toStepUp !== null) {
+        navigate(toStepUp);
+        return;
+      }
       setError("Passkey registration failed or was cancelled.");
       return;
     }
     setName("");
-    setRegistered(true);
+    if (session?.userId) markPasskeyEnrolledDuringPage(session.userId);
     void load();
+    if (returnTo) navigate(returnTo, { replace: true, state: PASSKEY_REGISTERED_STATE });
+    else setRegistered(true);
   }
 
   async function remove(id: string): Promise<void> {
     const { error: err } = await authClient.passkey.deletePasskey({ id });
     if (err) {
+      const toStepUp = stepUpRedirectFor(err, `${location.pathname}${location.search}`);
+      if (toStepUp !== null) {
+        navigate(toStepUp);
+        return;
+      }
       setError("Could not remove that passkey.");
       return;
     }
@@ -121,12 +143,16 @@ export function SecurityPasskeys(): JSX.Element {
       }
       filters={
         <div style={filterShellStyle}>
-          {registered && returnTo ? (
+          {sentByRefusal && !registered ? (
+            <div role="alert" style={noticeBannerStyle}>
+              <Glyph name="alert" size={16} />
+              <span>A passkey is required for your role. Register one now.</span>
+            </div>
+          ) : null}
+          {registered ? (
             <output style={inlineClusterStyle}>
               <Glyph name="check" size={16} />
-              <span>
-                Passkey registered. <Link to={returnTo}>Continue where you left off</Link>
-              </span>
+              <span>Passkey registered successfully.</span>
             </output>
           ) : null}
           {error ? (
@@ -384,6 +410,14 @@ const errorBannerStyle: CSSProperties = {
   alignItems: "center",
   justifyContent: "space-between",
   gap: "0.75rem",
+};
+const noticeBannerStyle: CSSProperties = {
+  ...inlineClusterStyle,
+  padding: "0.625rem 1rem",
+  borderRadius: "var(--radius-md)",
+  background: "var(--color-primary-tint)",
+  color: "var(--color-on-surface)",
+  fontSize: "0.85rem",
 };
 const searchInputStyle: CSSProperties = {
   // flex: 1,

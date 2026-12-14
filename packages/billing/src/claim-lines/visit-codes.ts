@@ -104,6 +104,9 @@ export interface VisitCodeInput {
 export function visitCodeFor(input: VisitCodeInput): VisitCode | null {
   const encounterType = input.encounterType ?? null;
   if (encounterType !== null && NON_VISIT_ENCOUNTER_TYPES.has(encounterType)) return null;
+  // This mapper only knows the established in-person and telephonic claim lines. A video visit must
+  // never inherit an in-person code by falling through the discipline switch.
+  if (input.modality === "video") return null;
   const telephonic = encounterType === "telephonic" || input.modality === "telephonic";
   switch (normalizeDiscipline(input.discipline)) {
     case "rn":

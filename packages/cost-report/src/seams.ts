@@ -54,9 +54,7 @@ export interface CostReportProvider {
 //   Consumers: M34 (offboarding gate, tenant compliance-posture summary).
 // -----------------------------------------------------------------------------
 export interface CostReportFilingStatusReader {
-  getOpenReportsForProvider(input: {
-    providerEntityId: ProviderEntityId;
-  }): Promise<
+  getOpenReportsForProvider(input: { providerEntityId: ProviderEntityId }): Promise<
     Array<{
       costReportId: CostReportId;
       fiscalYearEndDate: string;
@@ -66,9 +64,7 @@ export interface CostReportFilingStatusReader {
     }>
   >;
 
-  getMostRecentSubmissionFor(input: {
-    providerEntityId: ProviderEntityId;
-  }): Promise<{
+  getMostRecentSubmissionFor(input: { providerEntityId: ProviderEntityId }): Promise<{
     costReportId: CostReportId;
     fiscalYearEndDate: string;
     submittedAt: string | null;
@@ -82,9 +78,7 @@ export interface CostReportFilingStatusReader {
 //   Consumers: M28 (FHIR DocumentReference projection).
 // -----------------------------------------------------------------------------
 export interface EcrArtifactReader {
-  getArtifactsForSubmission(input: {
-    submissionId: EcrSubmissionId;
-  }): Promise<{
+  getArtifactsForSubmission(input: { submissionId: EcrSubmissionId }): Promise<{
     ecrFileDocumentId: string | null;
     piFileDocumentId: string | null;
     supportingDocumentsDocumentIds: string[];
@@ -96,9 +90,7 @@ export interface EcrArtifactReader {
 //   Consumers: M33 (worklist views), the auto-rule-suggestion pipeline.
 // -----------------------------------------------------------------------------
 export interface ValidationResultProvider {
-  getLatestValidationFor(input: {
-    costReportId: CostReportId;
-  }): Promise<{
+  getLatestValidationFor(input: { costReportId: CostReportId }): Promise<{
     validationId: string;
     passedCount: number;
     failedCount: number;
@@ -128,10 +120,7 @@ export interface GustoClientFactory {
 //   Consumers: M33 (per-tenant rule-failure aggregation + the platform-team review rollup).
 // -----------------------------------------------------------------------------
 export interface CostReportMetricsProvider {
-  getRuleFailureFrequency(input: {
-    organizationId: OrganizationId;
-    sinceDate: string;
-  }): Promise<
+  getRuleFailureFrequency(input: { organizationId: OrganizationId; sinceDate: string }): Promise<
     Array<{
       ruleCode: string;
       failureCount: number;
@@ -140,9 +129,7 @@ export interface CostReportMetricsProvider {
     }>
   >;
 
-  getPlatformRuleEffectivenessAnonymized(input: {
-    sinceDate: string;
-  }): Promise<
+  getPlatformRuleEffectivenessAnonymized(input: { sinceDate: string }): Promise<
     Array<{
       ruleCode: string;
       ruleSetVersion: number;

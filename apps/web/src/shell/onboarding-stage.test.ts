@@ -6,8 +6,12 @@ import { describe, expect, it } from "vitest";
 import {
   ONBOARDING_HOME,
   ONBOARDING_SCREENS,
+  SYNTHETIC_BILLING_PREPARATION_SCREENS,
+  SYNTHETIC_CLINICAL_PREPARATION_SCREENS,
   isOnboardingScreen,
   isOnboardingSession,
+  isSyntheticBillingPreparationScreen,
+  isSyntheticClinicalPreparationScreen,
 } from "./onboarding-stage";
 
 describe("isOnboardingScreen", () => {
@@ -39,6 +43,95 @@ describe("isOnboardingSession", () => {
     expect(isOnboardingSession({ organizationStage: "live" })).toBe(false);
     expect(isOnboardingSession({})).toBe(false);
     expect(isOnboardingSession(null)).toBe(false);
+  });
+});
+
+describe("synthetic billing preparation screens", () => {
+  it("names only synthetic billing preparation and read screens", () => {
+    expect(SYNTHETIC_BILLING_PREPARATION_SCREENS).toEqual([
+      "/admin/staff",
+      "/billing/claims",
+      "/billing/claims/new",
+      "/billing/claims/:claimId",
+      "/billing/claims/:claimId/validation",
+      "/billing/mac-credentials",
+      "/billing/wage-indexes",
+      "/billing/rate-tables",
+      "/billing/sequestration-policy",
+      "/patients/:patientId",
+      "/admissions",
+      "/admissions/:admissionId",
+    ]);
+  });
+
+  it("matches exact registered screens and leaves submission, remittance, and other billing pages unavailable", () => {
+    expect(isSyntheticBillingPreparationScreen("/admin/staff")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/admin/staff/member/1")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/admin/account")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/new")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/validation")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/rate-tables")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/sequestration-policy")).toBe(true);
+    expect(
+      isSyntheticBillingPreparationScreen("/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189"),
+    ).toBe(true);
+    expect(
+      isSyntheticBillingPreparationScreen(
+        "/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189/election-certification",
+      ),
+    ).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/admissions")).toBe(true);
+    expect(
+      isSyntheticBillingPreparationScreen("/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb"),
+    ).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/admissions/new")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submissions")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submit")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/remittance/claimmd-era-review")).toBe(false);
+    expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials/real-account-edit")).toBe(
+      false,
+    );
+    expect(isSyntheticBillingPreparationScreen("/billing/sequestration-policy/:id")).toBe(false);
+  });
+});
+
+describe("synthetic clinical preparation screens", () => {
+  it("limits the separately configured clinician to patient and admission charts", () => {
+    expect(SYNTHETIC_CLINICAL_PREPARATION_SCREENS).toEqual([
+      "/patients",
+      "/patients/:patientId",
+      "/patients/:patientId/*",
+      "/admissions",
+      "/admissions/:admissionId",
+      "/admissions/:admissionId/level-of-care/new",
+    ]);
+    expect(isSyntheticClinicalPreparationScreen("/patients")).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen("/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189"),
+    ).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen(
+        "/patients/c2f3a27b-dcd3-41b3-b2b5-85c4771d0189/election-certification",
+      ),
+    ).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen("/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb"),
+    ).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen(
+        "/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb/level-of-care/new",
+      ),
+    ).toBe(true);
+    expect(
+      isSyntheticClinicalPreparationScreen(
+        "/admissions/c86bd285-a551-4642-b25c-b8d3db1302eb/discharge",
+      ),
+    ).toBe(false);
+    expect(isSyntheticClinicalPreparationScreen("/billing/claims")).toBe(false);
+    expect(isSyntheticClinicalPreparationScreen("/admin/staff")).toBe(false);
   });
 });
 

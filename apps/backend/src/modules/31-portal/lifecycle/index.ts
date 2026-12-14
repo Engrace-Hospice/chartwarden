@@ -6,9 +6,10 @@
 // impure resolvers (`resolvePortalAccessConsent`, `resolveBereavedInWindow`) that read an already-registered
 // upstream seam OPAQUELY from the M1 registry, fail-CLOSED. The route layer (M31-T07) and the §7.5/§7.6
 // outbox consumers (M31-T06) execute the plans + gates inside one transaction.
+
+export * from "./bereaved-flip";
 export * from "./errors";
-export * from "./scope-set";
-export * from "./session";
 export * from "./invitation";
 export * from "./portal-access-gate";
-export * from "./bereaved-flip";
+export * from "./scope-set";
+export * from "./session";

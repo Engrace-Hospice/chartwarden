@@ -1,12 +1,12 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { RoleHome } from "./role-home";
 import type { WebScreenDescriptor } from "./screen-registry";
-import { SessionProvider } from "./session";
 import type { Session } from "./session";
+import { SessionProvider } from "./session";
 
 const screens: WebScreenDescriptor[] = [
   {

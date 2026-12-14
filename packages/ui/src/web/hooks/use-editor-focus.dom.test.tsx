@@ -2,8 +2,8 @@
 // An editor opening takes focus to its heading; closing gives it back to the control that opened it, or, when that control is gone, to
 // the control now carrying the same `data-editor-return` name.
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { useEditorFocus } from "./use-editor-focus";
 

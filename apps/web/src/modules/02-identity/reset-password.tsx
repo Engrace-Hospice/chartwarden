@@ -1,11 +1,11 @@
 import { CenteredCardLayout } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Reset Password (M2 Auth, AUTH polish).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "password reset" (step 2, /reset-password). The reset
 // link from /forgot lands here with `?token=…` (or `?error=…` if Better Auth rejected it before redirect).
 // Set a new password (length floor mirrors the server's minPasswordLength=12; the server stays
 // authoritative and also runs the HIBP breach check), then hand off to /login.
 import { useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { BrandLockup } from "./brand-lockup";

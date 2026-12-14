@@ -7,16 +7,16 @@
 // whatever opened it, except that Escape does nothing while a draft or an attachment is held (a stray key never loses
 // the text); Tab is never trapped.
 import { Button, EmptyState, Glyph, LoadingSpinner } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent, MutableRefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AttachButton, AttachmentChips } from "./attachment-composer";
 import { sendBlockedReason, voiceNoteNeedsText } from "./attachment-utils";
 import { DraftSyncNotice, escapeKeepsMine } from "./draft-conflict-prompt";
 import { LegalHoldChip } from "./legal-hold-chip";
 import { MessageRow } from "./message-row";
 import { useAttachmentUploads } from "./use-attachment-upload";
-import { sentMessageRow, useMessageSender } from "./use-message-sender";
 import type { SentMessage } from "./use-message-sender";
+import { sentMessageRow, useMessageSender } from "./use-message-sender";
 import { useServerDraft } from "./use-server-draft";
 import { type LiveHint, useThread } from "./use-thread";
 import "./thread-panel.css";

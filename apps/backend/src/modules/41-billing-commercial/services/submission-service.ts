@@ -23,12 +23,12 @@ import {
 } from "@chartwarden/types";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ALWAYS_READY, type DrainReadiness } from "../jobs/readiness";
+import type { SendGateReason } from "./claim-send-gate";
 import {
   type ClaimSendGateResult,
   evaluateClaimSendGate,
   statusForReasons,
 } from "./claim-send-gate";
-import type { SendGateReason } from "./claim-send-gate";
 import { resolveBinding } from "./org-binding";
 import { assertRowReachable } from "./scope-guard";
 import type { CommercialActor, CommercialClaimSeams, CommercialDb, CommercialTx } from "./types";

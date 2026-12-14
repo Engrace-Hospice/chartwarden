@@ -7,7 +7,7 @@
 // the M23 self-contained mirror, M25 references the auth package directly).
 import { type M25ContributedPermissionKey, M25_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
-export { M25_CONTRIBUTED_PERMISSIONS, type M25ContributedPermissionKey } from "@chartwarden/auth";
+export { type M25ContributedPermissionKey, M25_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
 /** Union of every §4.6 permission key M25 owns. */
 export type M25PermissionKey = M25ContributedPermissionKey;

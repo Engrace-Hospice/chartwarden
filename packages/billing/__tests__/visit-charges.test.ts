@@ -48,6 +48,8 @@ describe("visit-charge disciplines", () => {
         discipline,
         encounterType,
         durationMinutes: 30,
+        modality: "in_person" as const,
+        modalityConfirmed: true,
       })),
       levelOfCarePeriods: [
         {

@@ -1,5 +1,6 @@
-import { StatusPill, TableScroll, useApiClient, useRequestGuard } from "@chartwarden/ui";
 import type { operations } from "@chartwarden/ui";
+import { StatusPill, TableScroll, useApiClient, useRequestGuard } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.8 drift overview (`/admin/ai-platform/drift`,
 // `ai.capability.read`).
 //
@@ -18,7 +19,6 @@ import type { operations } from "@chartwarden/ui";
 // time series the API does not expose (one run per finding, not a series), so it is not drawn. A chart
 // interpolated from a single point would be a picture of nothing.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { driftTone } from "./status";
 import {

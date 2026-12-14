@@ -75,7 +75,7 @@ describe("createSosContactCaller", () => {
       from: "+15005550006",
       fetch: async (_url, init) => {
         twiml = new URLSearchParams(String(init.body)).get("Twiml") ?? "";
-        return { status: 201, json: async () => ({ sid: "CA9" }), text: async () => "" } as never;
+        return new Response(JSON.stringify({ sid: "CA9" }), { status: 201 });
       },
     });
     const result = await createSosContactCaller(voice).place(INPUT);

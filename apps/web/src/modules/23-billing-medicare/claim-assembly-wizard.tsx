@@ -1,10 +1,12 @@
 import {
   ClaimsBillingNotice,
   Glyph,
+  InlineAlert,
   PageHeader,
   useApiClient,
   useClaimsBilling,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the CLAIM ASSEMBLY screen (R2, §5.1 #4).
 // One compact screen (it was a four-step stepper): provider entity + patient + service-date range + Type-of-Bill on
 // the left, what the server will assemble on the right. The single server action is the existing route #1 POST
@@ -16,10 +18,10 @@ import {
 // NON_MEDICARE_PRIMARY_PAYER (D15) / PATIENT_NOT_ELECTED, a 422 ASSEMBLY_VALIDATION_FAILED and a 503 (seams unbound,
 // fail-closed) each surface inline (role="alert"), never a toast. CSS-var tokens only; tones via billing-status.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
+import { useSession } from "../../shell/session";
 import { tobLabel } from "./billing-status";
 import { assembleErrorMessage } from "./claim-assembly-errors";
 import {
@@ -71,6 +73,10 @@ export function ClaimAssemblyWizard(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   // ADR-0110 — assembling a new claim is new claims-billing work: paused without the add-on (when enforced).
   const claimsBilling = useClaimsBilling();
+  // Only the server-derived one-user synthetic preparation lane may assemble local drafts without a tenant add-on.
+  // The server independently checks this identity on the assembly request; this value only controls presentation.
+  const syntheticPreparation = useSession()?.syntheticBillingPreparation === true;
+  const assemblyEntitlementBlocked = claimsBilling.blocked && !syntheticPreparation;
 
   useEffect(() => {
     saveDraft(DRAFT_KEY, { form });
@@ -144,7 +150,15 @@ export function ClaimAssemblyWizard(): JSX.Element {
       <PageHeader title="Assemble Claim">
         <BillingTabs />
       </PageHeader>
-      <ClaimsBillingNotice />
+      {syntheticPreparation ? (
+        <InlineAlert tone="info">
+          Synthetic local claim preparation is enabled for this test identity. It allows draft
+          assembly and validation only; it does not grant claims-billing entitlement or permit
+          submission.
+        </InlineAlert>
+      ) : (
+        <ClaimsBillingNotice />
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -250,9 +264,11 @@ export function ClaimAssemblyWizard(): JSX.Element {
             <button
               type="submit"
               style={
-                !valid || busy || claimsBilling.blocked ? disabledButtonStyle : primaryButtonStyle
+                !valid || busy || assemblyEntitlementBlocked
+                  ? disabledButtonStyle
+                  : primaryButtonStyle
               }
-              disabled={!valid || busy || claimsBilling.blocked}
+              disabled={!valid || busy || assemblyEntitlementBlocked}
               aria-describedby={
                 payerBlocked
                   ? "payer-preflight"
@@ -282,7 +298,10 @@ export function ClaimAssemblyWizard(): JSX.Element {
 function PayerPreflightNote({
   status,
   onRetry,
-}: { status: PayerPreflightStatus; onRetry: () => void }): JSX.Element {
+}: {
+  status: PayerPreflightStatus;
+  onRetry: () => void;
+}): JSX.Element {
   const regionRef = useRef<HTMLOutputElement>(null);
   const message = PAYER_PREFLIGHT_MESSAGES[status];
   const blocking = BLOCKING_STATUSES.has(status);
@@ -406,7 +425,11 @@ function DtDd({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <>
       <dt style={{ fontSize: "0.75rem", color: "var(--color-on-surface-variant)" }}>{label}</dt>

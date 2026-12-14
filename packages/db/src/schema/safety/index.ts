@@ -51,12 +51,12 @@
 // active-SOS guard on the location stream in 0111. The §7.x lifecycle services, the overdue/SLA workers
 // and the polygon evaluator land in M20-T03.
 
-export * from "./safety-policy"; // safety_policy, safety_policy_version
+export * from "./safety-acknowledgments"; // safety_acknowledgment
 export * from "./safety-check-ins"; // safety_check_in_schedule, safety_check_in
+export * from "./safety-emergency-contact-consents"; // safety_emergency_contact_consent
+export * from "./safety-high-risk-areas"; // safety_high_risk_area
+export * from "./safety-incidents"; // safety_incident, safety_incident_state_history
+export * from "./safety-policy"; // safety_policy, safety_policy_version
 export * from "./safety-sos-alerts"; // safety_sos_alert (+ location_stream, alert_state_history)
 export * from "./safety-sos-terminus-actions"; // safety_sos_terminus_action (GAP-032)
-export * from "./safety-incidents"; // safety_incident, safety_incident_state_history
-export * from "./safety-acknowledgments"; // safety_acknowledgment
 export * from "./safety-supervisor-subscriptions"; // safety_supervisor_subscription
-export * from "./safety-high-risk-areas"; // safety_high_risk_area
-export * from "./safety-emergency-contact-consents"; // safety_emergency_contact_consent

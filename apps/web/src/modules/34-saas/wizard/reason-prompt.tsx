@@ -10,8 +10,8 @@ import {
   checkReason,
   normalizeReason,
 } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export function ReasonPrompt({
   open,

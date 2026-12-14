@@ -5,8 +5,8 @@
 // profile, and the 837I loader reports a typed gap. An upsert is a compare-and-set on `version`: a first insert carries no
 // `If-Match`; an update of an existing row requires the version the caller last read (428 absent, 409 STALE_VERSION stale).
 import type { repositories } from "@chartwarden/billing";
-import { billingEdiProfile } from "@chartwarden/db/schema";
 import type * as schema from "@chartwarden/db/schema";
+import { billingEdiProfile } from "@chartwarden/db/schema";
 import { StaleVersionError, isUniqueViolation } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";

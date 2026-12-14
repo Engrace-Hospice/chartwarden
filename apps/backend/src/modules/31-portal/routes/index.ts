@@ -5,12 +5,7 @@
 // precedent). The store owns the three tables; the video vendor adapter is injected structurally so the
 // route layer takes no `@chartwarden/telehealth-client` edge (the composition root binds the real Daily.co
 // adapter).
-export {
-  type PortalStore,
-  buildDrizzlePortalStore,
-  buildPortalAbacResolverFromStore,
-  PORTAL_DISCLOSURE_CATEGORIES,
-} from "./store";
+
 export {
   type M31Actor,
   actorOf,
@@ -26,10 +21,16 @@ export {
   ABAC_RECORDING_STATE,
   ABAC_TELEHEALTH_CONSENT,
   P,
-  rejectOffsetPagination,
   STEP_UP,
+  rejectOffsetPagination,
 } from "./guards";
 export { parse, parseQuery } from "./portal-typebox";
+export {
+  PORTAL_DISCLOSURE_CATEGORIES,
+  type PortalStore,
+  buildDrizzlePortalStore,
+  buildPortalAbacResolverFromStore,
+} from "./store";
 
 import type { M31EventEmitter } from "../events";
 import type { PortalReasonCipher, PortalRoomCipher } from "../portal-crypto";

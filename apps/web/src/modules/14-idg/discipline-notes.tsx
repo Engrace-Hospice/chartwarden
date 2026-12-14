@@ -22,8 +22,8 @@
 //
 // PART 2 (42 CFR): a note the server withheld (`bodyWithheld`) renders a pill, never text or reason.
 import { Button, CountBadge, EmptyState, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useMemo, useState } from "react";
 import {
   type AddendumState,
   type AttendanceView,
@@ -41,6 +41,7 @@ import {
 export const NOTE_MAX = 4000;
 const SUPERSEDED_MESSAGE =
   "A newer IDG has adjourned for this patient; its record now supersedes this meeting — add your note there.";
+
 export { ADDENDUM_REASON_MAX };
 
 /** `unavailable` = the read failed and there is nothing to show — one quiet line, not a broken pane. */

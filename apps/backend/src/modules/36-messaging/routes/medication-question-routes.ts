@@ -1,6 +1,6 @@
 import type { PreHandler } from "@chartwarden/shared/route-kit";
-import { NotFoundError, UnauthorizedError } from "@chartwarden/types";
 import type { RichBody } from "@chartwarden/types";
+import { NotFoundError, UnauthorizedError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type {
   MedicationQuestionActorRef,

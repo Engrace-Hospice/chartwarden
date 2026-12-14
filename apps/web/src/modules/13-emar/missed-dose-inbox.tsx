@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/13-emar — missed-dose inbox (M13 §4.1/§6.1 #8, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Work Queue" (missed-dose queue /
 // chart-level banner). The queue of unacknowledged missed doses for a patient, KPI'd by acknowledged-vs-open,
@@ -20,7 +21,6 @@ import {
 // on the queue with its acknowledged stamp rather than disappearing. The SERVER owns the §2.5 missed-dose
 // detection (ADR-0030). Reads GET /api/v1/missed-doses?patient via the typed client.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import {
   type MissedDoseView,

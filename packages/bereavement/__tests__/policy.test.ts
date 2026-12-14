@@ -4,9 +4,9 @@
 // tighten-only cadence floor, the D3/D17 `unknown`-aware deterministic scorer (including the §7.3 worked
 // example and the §7.17 partial-data case), the D7/D9 closure + opt-out windows, and the D18
 // external-source first-contact gate.
-import { describe, expect, it } from "vitest";
 
 import type { BereavementRiskFactorInputs } from "@chartwarden/types";
+import { describe, expect, it } from "vitest";
 
 import {
   BEREAVEMENT_CADENCE_FLOOR,

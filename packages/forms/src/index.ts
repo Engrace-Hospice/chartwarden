@@ -7,14 +7,18 @@
 // overlay composer, and the seam-registration boot land in later M22 tasks. Leaf-import only
 // (`@chartwarden/types`) — no app/db import on the contract surface.
 
+export type {
+  PrintDispatchResult,
+  PrintVendorAdapter,
+} from "./adapters/print-vendors/interface";
+export { denyStubPrintVendorAdapter } from "./adapters/print-vendors/interface";
 export type { FormTemplateDescriptor } from "./templates/interface";
-export {
-  FORM_TEMPLATE_REGISTRY,
-  BEREAVEMENT_LETTER_KINDS,
-  V1_TEMPLATE_VERSION,
-  findFormTemplate,
-} from "./templates/registry";
-export type { BereavementLetterKind } from "./templates/registry";
+export type {
+  OverlayValidationResult,
+  OverlayViolation,
+  ResolvedTemplate,
+  TenantTemplateOverlay,
+} from "./templates/library";
 export {
   PLATFORM_FIELD_VALUE_SPACE,
   TemplateResolutionError,
@@ -22,14 +26,10 @@ export {
   resolveTemplate,
   validateOverlay,
 } from "./templates/library";
-export type {
-  OverlayValidationResult,
-  OverlayViolation,
-  ResolvedTemplate,
-  TenantTemplateOverlay,
-} from "./templates/library";
-export type {
-  PrintVendorAdapter,
-  PrintDispatchResult,
-} from "./adapters/print-vendors/interface";
-export { denyStubPrintVendorAdapter } from "./adapters/print-vendors/interface";
+export type { BereavementLetterKind } from "./templates/registry";
+export {
+  BEREAVEMENT_LETTER_KINDS,
+  FORM_TEMPLATE_REGISTRY,
+  V1_TEMPLATE_VERSION,
+  findFormTemplate,
+} from "./templates/registry";

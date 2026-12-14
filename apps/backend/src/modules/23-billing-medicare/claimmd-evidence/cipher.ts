@@ -1,4 +1,65 @@
+// TWO STORED FORMATS in `billing_tin_ciphertext` (`claimmd_submission_evidence`, `claimmd_notice_submission_evidence`), told apart by the stored text
+// (a reader never tries one and falls back to the other):
+//   v1.<b64url dekVersion>.<nonce>.<tag>.<ciphertext>   the envelope below. What every row written before the `ring` scheme is, and what the `legacy`
+//                                   scheme still writes, so the previous release can read it. Never contains `:`.
+//   <dekVersion>:<base64>           the shared "ring value" (ADR-0117, packages/shared ring-value-seal.ts): the shared seal envelope under a per-column
+//                                   subkey of the tenant DEK (HKDF-SHA256), bound to the organisation, the evidence row, the provider entity, the
+//                                   attempt key, the record kind (claim or notice: the purpose differs) and the DEK version.
+// WHICH ONE IS WRITTEN is `M23_CLAIMMD_EVIDENCE_SEAL_SCHEME` (`legacy`, the default, or `ring`), applied to `seal` only; a release that predates the ring
+// format cannot read a ring value, so `ring` is switched on only after every process that reads these rows runs this release. READS understand both.
+// These evidence tables refuse every UPDATE and DELETE (migrations 1352 and 1361), so a legacy row can never be re-sealed: the `v1.` reader below stays
+// as long as such a row exists. The legacy code is the hand-rolled cipher left in this file (arch:cipher-primitive baseline).
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  type RingValueErrors,
+  type RingValueSpec,
+  isRingKeyId,
+  openRingValue,
+  sealRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
+
+/** The variable that chooses the format NEW sealed billing TINs use. Reads understand both whatever it says. */
+export const CLAIMMD_EVIDENCE_SEAL_SCHEME_ENV = "M23_CLAIMMD_EVIDENCE_SEAL_SCHEME";
+export type ClaimMdEvidenceSealScheme = "legacy" | "ring";
+
+/** `M23_CLAIMMD_EVIDENCE_SEAL_SCHEME`: `legacy` (the default) or `ring`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function claimMdEvidenceSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): ClaimMdEvidenceSealScheme {
+  const raw = env[CLAIMMD_EVIDENCE_SEAL_SCHEME_ENV]?.trim().toLowerCase();
+  if (!raw || raw === "legacy") return "legacy";
+  if (raw === "ring") return "ring";
+  throw new Error(`${CLAIMMD_EVIDENCE_SEAL_SCHEME_ENV} must be 'legacy' or 'ring'`);
+}
+
+export interface ClaimMdEvidenceCipherOptions {
+  /** The format NEW values are written in. Default: `M23_CLAIMMD_EVIDENCE_SEAL_SCHEME` from the process environment (legacy when unset). */
+  readonly scheme?: ClaimMdEvidenceSealScheme;
+}
+
+const SEAL_COLUMN = "billing_tin_ciphertext";
+const ringErrors: RingValueErrors = {
+  keyUnavailable: () => new Error("tenant DEK must be 32 bytes"),
+  unreadable: () => new Error("evidence cipher envelope could not be opened"),
+};
+
+const ringSpec = (input: {
+  evidenceId: string;
+  organizationId: string;
+  providerEntityId: string;
+  attemptKey: string;
+  recordKind?: "claim" | "notice";
+}): RingValueSpec => ({
+  purpose:
+    input.recordKind === "notice"
+      ? "m23.claimmd-notice-submission-evidence"
+      : "m23.claimmd-submission-evidence",
+  column: SEAL_COLUMN,
+  organizationId: input.organizationId,
+  rowId: input.evidenceId,
+  bindings: { providerEntityId: input.providerEntityId, attemptKey: input.attemptKey },
+});
 
 export interface ClaimMdEvidenceKeys {
   dekForOrg(organizationId: string): Promise<{ version: string; key: Buffer }>;
@@ -32,7 +93,11 @@ const aad = (input: {
   );
 
 /** Tenant-DEK envelope with evidence-row-bound AAD; provider-row ciphertext cannot be replayed here. */
-export function createClaimMdEvidenceCipher(keys: ClaimMdEvidenceKeys) {
+export function createClaimMdEvidenceCipher(
+  keys: ClaimMdEvidenceKeys,
+  options: ClaimMdEvidenceCipherOptions = {},
+) {
+  const scheme = options.scheme ?? claimMdEvidenceSealSchemeFromEnv(process.env);
   return {
     async seal(input: {
       evidenceId: string;
@@ -42,8 +107,15 @@ export function createClaimMdEvidenceCipher(keys: ClaimMdEvidenceKeys) {
       tin: string;
       recordKind?: "claim" | "notice";
     }) {
-      const { version, key } = await keys.dekForOrg(input.organizationId);
+      const dek = await keys.dekForOrg(input.organizationId);
+      const { version, key } = dek;
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
+      if (scheme === "ring") {
+        // the ring format stores the version label beside the value, so it must be a plain label (the legacy format took any)
+        if (!isRingKeyId(version))
+          throw new Error("tenant DEK version label is not supported by the ring format");
+        return sealRingValue(input.tin, dek, ringSpec(input), ringErrors);
+      }
       const nonce = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", key, nonce);
       cipher.setAAD(aad(input));
@@ -64,6 +136,11 @@ export function createClaimMdEvidenceCipher(keys: ClaimMdEvidenceKeys) {
       sealed: string;
       recordKind?: "claim" | "notice";
     }) {
+      const ringValue = splitRingValue(input.sealed); // a legacy value never contains `:`, so a `<legal version>:` prefix says "ring"
+      if (ringValue) {
+        const { key } = await keys.dekForOrgVersion(input.organizationId, ringValue.keyId);
+        return openRingValue(ringValue, key, ringSpec(input), ringErrors);
+      }
       const [versionTag, versionEncoded, nonce, tag, ciphertext] = input.sealed.split(".");
       if (versionTag !== "v1" || !versionEncoded || !nonce || !tag || ciphertext === undefined)
         throw new Error("evidence cipher envelope is malformed");

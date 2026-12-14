@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { type AdlBody, IMMUTABLE_AFTER_SIGN, loadAdl, saveAdl } from "./findings-api";
 import { ENCOUNTER_ID, type Handler, errorReply, mountWithApi } from "./findings-test-harness";

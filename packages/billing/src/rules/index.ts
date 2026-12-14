@@ -14,13 +14,11 @@
 // (visits skipped for lack of a documented duration). Every default is
 // `regulatoryRequired: true` (the platform floor a tenant cannot disable, D5) except
 // `eligibility_check_freshness_30d`, `evv_bracket_coherence` (ADR-0008) and `rhc_carry_over_hets_fresh`.
-export * from "./types";
+
 export * from "./_registry";
+export * from "./types";
 
 import { BillingRuleRegistry } from "./_registry";
-// ── the 26 platform-default rules (one file per rule) ──────────────────────────────────────────────────
-import type { Rule } from "./types";
-
 import { admissionCodesPresent } from "./admission-codes-present";
 import { aggregateCapProjection } from "./aggregate-cap-projection";
 import { bereavementDischargeLegitimacy } from "./bereavement-discharge";
@@ -64,48 +62,50 @@ import {
 import { rhcCarryOverHetsFresh } from "./rhc-carry-over-hets";
 import { siaCalculationCorrect } from "./sia-calculation";
 import { tobAndDatesConsistency } from "./tob-dates-consistency";
+// ── the 26 platform-default rules (one file per rule) ──────────────────────────────────────────────────
+import type { Rule } from "./types";
 import { visitLinesReportable } from "./visit-lines-reportable";
 
 export {
-  admissionCodesPresent,
-  cbsaValueCodesPresent,
-  claimTotalMatchesLines,
-  visitLinesReportable,
-  patientEligibilityPartAActive,
-  eligibilityCheckFreshness30d,
-  electionPeriodActive,
-  ctiSignedPerPeriod,
-  f2fAttestedForRecert,
-  f2fTelehealthG0679,
-  telehealthF2fDatesRequiringG0679,
+  ADDENDUM_APPLIES_TO_ELECTIONS_FROM,
+  ADDENDUM_ENFORCE_FROM,
+  CMS_HOSPICE_MODIFIER_VALUE_SET,
   G0679_ALLOWED_TOB_PREFIXES,
   G0679_EFFECTIVE_FROM,
   G0679_HCPCS,
   G0679_REVENUE_CODE,
   G0679_UNITS_PER_ENCOUNTER,
   G0679_UNIT_CHARGE_CENTS,
-  levelOfCareCoherence,
-  perDiemClassCodingCorrect,
-  siaCalculationCorrect,
-  icd10Sequencing,
-  physicianCredentialsActive,
-  noeTimeliness5d,
-  tobAndDatesConsistency,
-  duplicateBillingCheck,
-  placeOfServiceConsistency,
-  aggregateCapProjection,
-  ipuCapProjection,
-  bereavementDischargeLegitimacy,
-  modifierCodesValid,
-  evvBracketCoherence,
-  electionAddendumSigned,
-  ADDENDUM_APPLIES_TO_ELECTIONS_FROM,
-  ADDENDUM_ENFORCE_FROM,
-  rhcCarryOverHetsFresh,
-  CMS_HOSPICE_MODIFIER_VALUE_SET,
   POS_BY_QCODE,
   POS_LABEL_ALIASES,
+  admissionCodesPresent,
+  aggregateCapProjection,
+  bereavementDischargeLegitimacy,
+  cbsaValueCodesPresent,
+  claimTotalMatchesLines,
+  ctiSignedPerPeriod,
+  duplicateBillingCheck,
+  electionAddendumSigned,
+  electionPeriodActive,
+  eligibilityCheckFreshness30d,
+  evvBracketCoherence,
+  f2fAttestedForRecert,
+  f2fTelehealthG0679,
+  icd10Sequencing,
+  ipuCapProjection,
+  levelOfCareCoherence,
+  modifierCodesValid,
+  noeTimeliness5d,
+  patientEligibilityPartAActive,
+  perDiemClassCodingCorrect,
+  physicianCredentialsActive,
+  placeOfServiceConsistency,
   qCodeForPlaceOfService,
+  rhcCarryOverHetsFresh,
+  siaCalculationCorrect,
+  telehealthF2fDatesRequiringG0679,
+  tobAndDatesConsistency,
+  visitLinesReportable,
 };
 
 /**

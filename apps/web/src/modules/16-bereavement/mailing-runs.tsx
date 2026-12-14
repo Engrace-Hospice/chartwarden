@@ -14,8 +14,8 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { type MailingRun, type MailingRunStatus, listMailingRuns } from "./bereavement-api";

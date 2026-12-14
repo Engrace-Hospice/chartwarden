@@ -32,8 +32,10 @@ import {
   createElevatedApprovalReader,
   createElevatedApprovalService,
 } from "../src/modules/02-identity/index";
-import { buildM27AbacPredicates } from "../src/modules/27-cost-report/abac-predicates";
-import { buildDrizzleM27AbacResolver } from "../src/modules/27-cost-report/abac-predicates";
+import {
+  buildDrizzleM27AbacResolver,
+  buildM27AbacPredicates,
+} from "../src/modules/27-cost-report/abac-predicates";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;

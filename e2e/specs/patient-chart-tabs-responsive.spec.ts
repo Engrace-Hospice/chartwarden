@@ -5,8 +5,9 @@
 // and every tab must be reachable — fully visible, or the strip scrolls and scrolling brings the tab into view.
 //
 // Needs the full local stack with seeded demo data (see playwright.config.ts). NOT part of the default `bun run test`.
-import { expect, test } from "@playwright/test";
+
 import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { signInAs } from "../fixtures/helpers";
 import { openFirstPatientChart } from "../fixtures/patients";

@@ -4,8 +4,9 @@
 // (unlike `denialMetrics`). Nothing here selects a patient, claim, person or free-text column: the output is counts,
 // dollars and day counts. Deadline-based figures compare against the due date STORED ON THE CASE; whether that date came
 // from a verified rule is returned beside it, never assumed. Dates are UTC days; "median days" counts UTC calendar days.
-import { schema } from "@chartwarden/db";
+
 import type { DbClient } from "@chartwarden/db";
+import { schema } from "@chartwarden/db";
 import { type SQL, sql } from "drizzle-orm";
 import { providerEntityScopeCondition } from "./scope";
 

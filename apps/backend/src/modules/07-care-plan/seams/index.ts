@@ -10,18 +10,6 @@ import { getSeam, registerSeam } from "../../../bootstrap/index";
 import { type NowClock, createCarePlanReader } from "./reader";
 import { type CarePlanReaderStore, createInMemoryCarePlanReaderStore } from "./store";
 
-export {
-  type CarePlanAsOfSeed,
-  type CarePlanClockRecord,
-  type CarePlanElementsRecord,
-  type CarePlanReaderSeed,
-  type CarePlanReaderStore,
-  type CarePlanVersionAtRecord,
-  type SeededCarePlanVersion,
-  type StoredRelevantProblem,
-  createInMemoryCarePlanReaderStore,
-} from "./store";
-export { type NowClock, createCarePlanReader } from "./reader";
 // FY2027 — the election statement addendum's M7 sources (42 CFR 418.24(c)(4)–(5)).
 export {
   UNRELATED_PROBLEM_REASON,
@@ -33,13 +21,25 @@ export {
 export {
   type ClaimDiagnosisRecord,
   type ClaimDiagnosisResult,
-  claimDiagnosesForOrg,
-  createDrizzleCarePlanReaderStore,
   type IdgPacketCarePlanContext,
   activeProblemIdsForOrg,
   activeSudProblemIdsForOrg,
+  claimDiagnosesForOrg,
+  createDrizzleCarePlanReaderStore,
   idgPacketCarePlanContextForOrg,
 } from "./drizzle-store";
+export { type NowClock, createCarePlanReader } from "./reader";
+export {
+  type CarePlanAsOfSeed,
+  type CarePlanClockRecord,
+  type CarePlanElementsRecord,
+  type CarePlanReaderSeed,
+  type CarePlanReaderStore,
+  type CarePlanVersionAtRecord,
+  type SeededCarePlanVersion,
+  type StoredRelevantProblem,
+  createInMemoryCarePlanReaderStore,
+} from "./store";
 
 /** Deps for M7's reader-seam registration (slice defaults to the in-memory store + real clock). */
 export interface CarePlanSeamDeps {

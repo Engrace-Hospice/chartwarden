@@ -2,8 +2,8 @@
 // cancelled, the 409 texts) live in hope-submission-cancel.ts so the in-memory slice shares them.
 import { type DbClient, schema } from "@chartwarden/db";
 import { require_ } from "@chartwarden/hope";
-import { NotFoundError } from "@chartwarden/types";
 import type { HopeSubmissionCancelReasonCode } from "@chartwarden/types";
+import { NotFoundError } from "@chartwarden/types";
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { takeBoundedLock } from "./hope-assessment-lock";
 import { errorClassForLog, idForLog } from "./hope-log-id";

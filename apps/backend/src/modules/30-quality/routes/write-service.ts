@@ -16,12 +16,6 @@
 // added HERE are the ones not already owned by the package — and even those DELEGATE to the package's
 // canonical guard (the two-person co-sign split, V-11 / V-12).
 import type { DbClient } from "@chartwarden/db";
-import {
-  type PipClosureCosign,
-  type SraClosureCosign,
-  assertPipClosureCosign,
-  assertSraClosureCosign,
-} from "@chartwarden/quality";
 import type {
   CopStatus,
   IncidentKind,
@@ -29,6 +23,12 @@ import type {
   MeasurePeriodKind,
   QapiProjectPhase,
   SraCycleStatus,
+} from "@chartwarden/quality";
+import {
+  type PipClosureCosign,
+  type SraClosureCosign,
+  assertPipClosureCosign,
+  assertSraClosureCosign,
 } from "@chartwarden/quality";
 import type { M30WriteActor } from "./actor";
 import type {
@@ -555,5 +555,6 @@ export type {
   CahpsExportJobView,
   CahpsResultSummaryView,
   CahpsVendorBindingView,
+  MeasurePeriodKind,
+  SraCycleStatus,
 };
-export type { MeasurePeriodKind, SraCycleStatus };

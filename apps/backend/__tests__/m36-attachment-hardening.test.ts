@@ -98,7 +98,7 @@ describe("clamd adapter: abort destroys the socket", () => {
       server = createServer((socket) => {
         socket.on("data", () => undefined); // swallow the stream, never reply
         socket.on("close", () => serverSawClose());
-      }).listen(0, "127.0.0.1", () => resolve((server?.address() as { port: number }).port));
+      }).listen(0, "127.0.0.1", () => resolve((server!.address() as { port: number }).port));
     });
     const scanner = createClamdScanner({ host: "127.0.0.1", port, timeoutMs: 60_000 });
     const controller = new AbortController();

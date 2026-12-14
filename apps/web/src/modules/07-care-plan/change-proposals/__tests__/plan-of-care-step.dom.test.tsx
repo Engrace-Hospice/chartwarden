@@ -2,8 +2,8 @@
 // toggle (the visit <-> element link), the six proposal kinds as compact forms in a right-hand drawer, this visit's drafts with Edit and
 // Withdraw, and every empty / read-only / refused state. Assertions are on the RECORDED requests: method, path, exact body, headers.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PanelStatus } from "../../../../shell/panel-status";
 import { PlanOfCareStep } from "../plan-of-care-step";

@@ -6,13 +6,13 @@
 // switch a prior incident already flipped, that the triage write commits independently of the follow-up,
 // and that D10's evidence check refuses a citation the presence-only gate waved through.
 
+import { AiGovernanceError } from "@chartwarden/ai-platform";
 import { describe, expect, it } from "vitest";
 
-import { AiGovernanceError } from "@chartwarden/ai-platform";
-
 import { transitionAiCapability } from "../src/modules/32-ai-platform/governance/service";
-import { createInMemoryAiGovernanceStores } from "../src/modules/32-ai-platform/governance/store";
 import type { AiCapabilityGovernanceRow } from "../src/modules/32-ai-platform/governance/store";
+import { createInMemoryAiGovernanceStores } from "../src/modules/32-ai-platform/governance/store";
+import type { AiSafetyServiceDeps } from "../src/modules/32-ai-platform/safety";
 import {
   activateAiKillSwitch,
   activateAiKillSwitchAs,
@@ -28,7 +28,6 @@ import {
   transitionAiEvaluationRun,
   triageAiHallucinationReport,
 } from "../src/modules/32-ai-platform/safety";
-import type { AiSafetyServiceDeps } from "../src/modules/32-ai-platform/safety";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER_ORG = "99999999-9999-4999-8999-999999999999";

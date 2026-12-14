@@ -1,4 +1,5 @@
 import { Button, SelectField, StatusPill, TextField, useApiClient } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/25-remittance — one appointment of representative in the right rail (milestone 13a). The signed copy
 // is an M22 document the server validates against the patient and the document's ACTIVE version before linking; the
 // element checklist is the organization's own form version; a SECOND person (not the recorder, not the last editor) with a
@@ -6,7 +7,6 @@ import { Button, SelectField, StatusPill, TextField, useApiClient } from "@chart
 // A refused or stale action keeps every typed value and reloads the record behind a visible "record changed" cue. The step-up
 // round trip stashes what was typed (shell/step-up-redirect) and restores it on a genuine return.
 import { useId, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

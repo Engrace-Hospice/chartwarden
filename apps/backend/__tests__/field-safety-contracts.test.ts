@@ -9,8 +9,6 @@
 // check-in trigger); each is the kind of decision that quietly reverts the next time someone reads §3.2
 // verbatim, so it is asserted rather than commented.
 
-import { describe, expect, it } from "vitest";
-
 import {
   safetyAcknowledgmentTargetKind,
   safetyCheckInKind,
@@ -54,6 +52,7 @@ import {
   type SafetySosLifecycleState,
   type SafetySubscriptionModel,
 } from "@chartwarden/types";
+import { describe, expect, it } from "vitest";
 import { MODULES } from "../../../architecture/module-manifest";
 
 /** Each triple is (SQL type name, the pgEnum's runtime values, the leaf union's members). The third

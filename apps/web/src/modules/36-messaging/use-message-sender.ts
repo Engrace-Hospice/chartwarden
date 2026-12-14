@@ -5,19 +5,19 @@ import {
   richBodyToPlainText,
 } from "@chartwarden/types";
 import { useApiClient } from "@chartwarden/ui";
-import { useCallback, useRef, useState } from "react";
 import type { FormEvent, MutableRefObject } from "react";
+import { useCallback, useRef, useState } from "react";
 import { apiErrorCode, toSentAttachments, voiceNoteNeedsText } from "./attachment-utils";
 import { type ClinicalLinkRef, draftToRichBody } from "./draft-to-rich-body";
 import { type SendBody, buildSendBody, referenceInput } from "./message-send-body";
 import type { Message, MessageAttachment, MessageReferenceInput } from "./messaging-types";
+import type { SendAttempt } from "./messaging-utils";
 import {
   REQUEST_TIMEOUT_MS,
   apiErrorMessage,
   rotateIdempotencyKey,
   sendAttemptFor,
 } from "./messaging-utils";
-import type { SendAttempt } from "./messaging-utils";
 import { type NeedsResponseSend, requestResponse } from "./needs-response";
 import { SBAR_SEND_ERRORS, sbarIssuesFromError } from "./sbar-utils";
 import type { AttachmentUploads } from "./use-attachment-upload";

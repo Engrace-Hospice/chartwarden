@@ -1,14 +1,14 @@
 // apps/backend/src/modules/36-messaging/delivery/webhook-mount.ts — GAP-101: mounts the three §4.9 inbound
 // vendor webhooks (`/webhooks/twilio/sms-status`, `/webhooks/twilio/voice-status`, `/webhooks/postmark/event`).
 //
-// AUTH IS SIGNATURE-BASED, never a header taken on trust: each request is gated by the §4.9 two layers inside
-// `registerMessagingWebhookRoutes` (replay window, then Twilio HMAC-SHA1 over URL + sorted params / Postmark
-// source-IP allowlist + constant-time bearer token). The headers that carry those proofs are registered in
-// `scripts/check-request-header-auth.ts` (`x-twilio-signature` verified; the timestamps not-authorization).
+// AUTH IS SIGNATURE-BASED, never a header taken on trust: each request is gated inside
+// `registerMessagingWebhookRoutes` by vendor verification (Twilio HMAC-SHA1 over URL + sorted params / Postmark
+// source-IP allowlist + constant-time bearer token). The header that carries the Twilio proof is registered in
+// `scripts/check-request-header-auth.ts` (`x-twilio-signature`, verified); no other request header is consulted.
 //
 // FAIL-CLOSED: the vendor secrets come from the environment (the M1 §8.3 tenant secret store is not built).
-// With a secret unset its resolver throws a 503 `WEBHOOK_UNCONFIGURED` — evaluated AFTER the replay window and
-// BEFORE any verification, so an unconfigured deployment never verifies against a default and never reconciles.
+// With a secret unset its resolver throws a 503 `WEBHOOK_UNCONFIGURED` — evaluated BEFORE any verification,
+// so an unconfigured deployment never verifies against a default and never reconciles.
 //   TWILIO_AUTH_TOKEN, POSTMARK_WEBHOOK_TOKEN, MESSAGING_WEBHOOK_PUBLIC_BASE_URL (the exact URL origin the
 //   vendor signs against), POSTMARK_WEBHOOK_SOURCE_IPS (comma-separated Postmark egress IPs).
 //

@@ -11,8 +11,9 @@
 //                       custom rule's predicate DSL is evaluated by any engine today, so a persisted "rule"
 //                       would be dead data that never ran. A key that already exists is a 409; a new key is an
 //                       honest 501 naming exactly what is missing — never a 2xx that registered nothing.
-import { DEFAULT_BILLING_RULES, validateWageIndexEntry } from "@chartwarden/billing";
+
 import type { repositories } from "@chartwarden/billing";
+import { DEFAULT_BILLING_RULES, validateWageIndexEntry } from "@chartwarden/billing";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError, ValidationError } from "@chartwarden/types";
 import { sql } from "drizzle-orm";

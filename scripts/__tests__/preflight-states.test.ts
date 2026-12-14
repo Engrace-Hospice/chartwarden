@@ -35,8 +35,16 @@ mkdirSync(binDir);
 writeFileSync(join(binDir, "docker"), DOCKER_STUB);
 chmodSync(join(binDir, "docker"), 0o755);
 
+/** A usable Valkey password (hex, as `openssl rand -hex 32` makes). `run` adds it to every state that does not set its own. */
+const VALKEY_PASSWORD_LINE = `VALKEY_PASSWORD=${"0123456789abcdef".repeat(4)}`;
+
 interface State {
   readonly env: readonly string[];
+  /** Leave VALKEY_PASSWORD out of `.env.production` (the default is a good one, so the other states test their own rule). */
+  readonly omitValkeyPassword?: boolean;
+  /** Lines of the optional `.audit-archive.env` (CW-MON-01); omitted = no such file. Written mode 0600 unless `archiveEnvMode` says otherwise. */
+  readonly archiveEnv?: readonly string[];
+  readonly archiveEnvMode?: number;
   readonly volumes?: readonly string[];
   readonly pgProjects?: readonly string[];
   readonly runningPg?: boolean;
@@ -48,7 +56,17 @@ interface State {
 
 function run(state: State): { code: number; out: string } {
   const dir = mkdtempSync(join(scratch, "deploy-"));
-  writeFileSync(join(dir, ".env.production"), `${state.env.join("\n")}\n`);
+  const setsValkeyPassword = state.env.some((l) => l.startsWith("VALKEY_PASSWORD="));
+  const env =
+    state.omitValkeyPassword || setsValkeyPassword
+      ? state.env
+      : [VALKEY_PASSWORD_LINE, ...state.env];
+  writeFileSync(join(dir, ".env.production"), `${env.join("\n")}\n`);
+  if (state.archiveEnv) {
+    const archiveFile = join(dir, ".audit-archive.env");
+    writeFileSync(archiveFile, `${state.archiveEnv.join("\n")}\n`);
+    chmodSync(archiveFile, state.archiveEnvMode ?? 0o600);
+  }
   const r = spawnSync("sh", [PREFLIGHT], {
     cwd: dir,
     encoding: "utf8",
@@ -115,6 +133,42 @@ describe("preflight.sh across the infra-rename windows", () => {
       });
     },
   );
+
+  // Valkey requires a password and compose splices it into REDIS_URL unencoded. Without one the stack would not start (compose
+  // refuses an empty ${VALKEY_PASSWORD:?}), after the deploy had already begun: refuse before anything changes, naming the variable.
+  describe("VALKEY_PASSWORD", () => {
+    it("refuses a host that has none, naming the variable and how to make one", () => {
+      const r = run({ env: [], omitValkeyPassword: true });
+      expect(r.code, r.out).toBe(67);
+      expect(r.out).toContain("VALKEY_PASSWORD");
+      expect(r.out).toContain("openssl rand -hex 32");
+      expect(r.out).toContain("nothing was changed");
+    });
+
+    it("refuses an empty value, the example placeholder, a URL-unsafe value and a short one", () => {
+      for (const value of [
+        "",
+        "REPLACE_WITH_AT_LEAST_32_CHARACTERS",
+        `${"a".repeat(31)}@`,
+        "a".repeat(31),
+      ]) {
+        const r = run({ env: [`VALKEY_PASSWORD=${value}`] });
+        expect(r.code, `${value}\n${r.out}`).toBe(67);
+        expect(r.out).toContain("VALKEY_PASSWORD");
+        expect(r.out).not.toContain(value === "" ? "\u0000" : value);
+      }
+    });
+
+    it("accepts a long URL-safe value from .env.production or from the environment", () => {
+      expect(run({ env: [] }).code).toBe(0);
+      const exported = run({
+        env: [],
+        omitValkeyPassword: true,
+        exported: { VALKEY_PASSWORD: "b".repeat(48) },
+      });
+      expect(exported.code, exported.out).toBe(0);
+    });
+  });
 
   it("does not check the backup image when neither name enables the overlay", () => {
     const r = run({ env: ["CHARTWARDEN_BACKUP_IMAGE=chartwarden-backup:local"] });
@@ -289,10 +343,92 @@ describe("preflight.sh across the infra-rename windows", () => {
     });
   });
 
+  // The same rule bootstrap/env.ts applies at boot and in the deploy's env-validation step, caught here before anything is uploaded.
+  describe("in-memory binding assertion (CHARTWARDEN_INMEM_ASSERT)", () => {
+    const FLAG = "CHARTWARDEN_INMEM_ASSERT";
+    const REASON = "CHARTWARDEN_INMEM_ASSERT_REASON";
+    const WHY = "CHG-0002 synthetic standing reason";
+    const refusedWith = (env: readonly string[], needle: RegExp) => {
+      const r = run({ env });
+      expect(r.code, r.out).toBe(67);
+      expect(r.out).toMatch(needle);
+      expect(r.out).toContain("nothing was changed");
+      return r;
+    };
+
+    it("accepts the variable unset, empty, or enforcing, whatever the reason says", () => {
+      for (const env of [
+        [],
+        [`${FLAG}=`],
+        [`${FLAG}=enforce`],
+        [`${FLAG}=Enforce`, `${REASON}=x`],
+      ]) {
+        const r = run({ env });
+        expect(r.code, r.out).toBe(0);
+      }
+    });
+
+    it("accepts warn with a reason of 12 or more characters, however the line is written", () => {
+      for (const reasonLine of [
+        `${REASON}=${WHY}`,
+        `${REASON}="${WHY}"`,
+        `${REASON}=${WHY} # ticket`,
+      ]) {
+        for (const flag of ["warn", "WARN", " warn "]) {
+          const r = run({ env: [`${FLAG}=${flag}`, reasonLine] });
+          expect(r.code, r.out).toBe(0);
+        }
+      }
+      expect(run({ env: [`${FLAG}=warn`, `${REASON}=123456789012`] }).code).toBe(0);
+    });
+
+    it("refuses warn with no usable reason, naming the variable and never the value", () => {
+      for (const env of [
+        [`${FLAG}=warn`],
+        [`${FLAG}=warn`, `${REASON}=`],
+        [`${FLAG}=warn`, `# ${REASON}=${WHY}`],
+        [`${FLAG}=warn`, `${REASON}=12345678901`],
+        [`${FLAG}=warn`, `${REASON}=   short   `],
+      ]) {
+        const r = refusedWith(env, new RegExp(`${FLAG}=warn needs ${REASON}`));
+        expect(r.out).not.toContain("short");
+      }
+    });
+
+    it("refuses a reason longer than 200 characters (it is recorded in the audit trail), accepts exactly 200", () => {
+      const ok = run({ env: [`${FLAG}=warn`, `${REASON}=${"x".repeat(200)}`] });
+      expect(ok.code, ok.out).toBe(0);
+      const r = refusedWith(
+        [`${FLAG}=warn`, `${REASON}=${"x".repeat(201)}`],
+        /longer than 200 characters/,
+      );
+      expect(r.out).not.toContain("xxxxx");
+    });
+
+    it("refuses a value other than enforce or warn: it would enforce at runtime and fail the boot", () => {
+      for (const bad of ["wran", "off", "true", "1", "warn,enforce"]) {
+        refusedWith(
+          [`${FLAG}=${bad}`, `${REASON}=${WHY}`],
+          new RegExp(`${FLAG} is not one of enforce, warn`),
+        );
+      }
+    });
+
+    it("lets an exported variable win over the file, as compose does", () => {
+      const r = run({ env: [`${FLAG}=warn`], exported: { [REASON]: WHY } });
+      expect(r.code, r.out).toBe(0);
+      const fallback = run({
+        env: [`${FLAG}=warn`, `${REASON}=${WHY}`],
+        exported: { [REASON]: "" },
+      });
+      expect(fallback.code, fallback.out).toBe(0); // an empty export falls back to the file, like every other key here
+    });
+  });
+
   describe("CW-MON-01 follow-up 2 audit-archive password", () => {
     const PASSWORD = "0123456789abcdef0123456789abcdef";
 
-    it("warns, without failing or printing it, when it is still in .env.production (seven containers load that file)", () => {
+    it("warns, without failing or printing it, when it is still in .env.production (the worker no longer loads that file)", () => {
       const r = run({ env: [`CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD=${PASSWORD}`] });
       expect(r.code, r.out).toBe(0);
       expect(r.out).toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set in \.env\.production/);
@@ -316,6 +452,10 @@ describe("preflight.sh across the infra-rename windows", () => {
         const r = run({ env });
         expect(r.code, r.out).toBe(0);
         expect(r.out).not.toMatch(/CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD/);
+      }
+    });
+  });
+
   // CW-MON-01 follow-up (#1211): the audit.archive job runs on its own login, built from CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD. With the
   // bucket set and no usable password the worker only warns at boot and the monthly job fails, so the deploy refuses first. Same rule
   // as the provisioner (scripts/db/provision-runtime-roles.ts); every value below is synthetic.
@@ -351,20 +491,20 @@ describe("preflight.sh across the infra-rename windows", () => {
       expect(r.out).toContain("at least 16 characters");
     });
 
-    it("accepts a valid password with the bucket unset, and with it set, without printing it", () => {
-      for (const env of [
-        [`${NAME}=${GOOD}`],
-        [BUCKET, `${NAME}=${GOOD}`],
-        [BUCKET, `${NAME}="${GOOD}"`],
+    it("accepts a valid password with the bucket unset, and with it set in .audit-archive.env, without printing it", () => {
+      for (const state of [
+        { env: [`${NAME}=${GOOD}`] },
+        { env: [BUCKET], archiveEnv: [`${NAME}=${GOOD}`] },
+        { env: [BUCKET], archiveEnv: [`${NAME}="${GOOD}"`] },
       ]) {
-        const r = run({ env });
+        const r = run(state);
         expect(r.code, r.out).toBe(0);
         expect(r.out).not.toContain(GOOD);
       }
     });
 
     it("accepts the shortest allowed password (16 characters)", () => {
-      const r = run({ env: [BUCKET, `${NAME}=${GOOD.slice(0, 16)}`] });
+      const r = run({ env: [BUCKET], archiveEnv: [`${NAME}=${GOOD.slice(0, 16)}`] });
       expect(r.code, r.out).toBe(0);
     });
 
@@ -405,6 +545,144 @@ describe("preflight.sh across the infra-rename windows", () => {
       ]) {
         refused([`${NAME}=${bad}`], bad);
       }
+    });
+
+    // #1235 moved the password into the optional <deploy dir>/.audit-archive.env (mode 0600), which compose lists AFTER .env.production for
+    // `provision` and `worker` only; #1232's check kept reading .env.production alone, so a host that followed #1235 was refused (#1261).
+    // Every password below is a SYNTHETIC fixture, never a real secret. #1235 ships no mode check (0600 is documented, and a 0644 file is
+    // read like any other), so none is pinned here: a world-readable refusal would be a new control, not part of this fix.
+    describe("read from .audit-archive.env, with .env.production as the legacy location (#1261)", () => {
+      const FILE = ".audit-archive.env";
+      const LEGACY_WARNING = /CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is set in \.env\.production/;
+      const OTHER_GOOD = "fedcba9876543210fedcba9876543210fedcba9876543210"; // synthetic, valid, different from GOOD
+      const SHORT = "synthetic-short"; // 15 characters
+      const UNSAFE = `${GOOD.slice(0, 20)}/${GOOD.slice(20)}`;
+      const PLACEHOLDER = "REPLACE_WITH_AT_LEAST_32_CHARACTERS";
+      const refusedFrom = (state: State, needle: RegExp | string, ...secrets: string[]) => {
+        const r = run(state);
+        expect(r.code, r.out).toBe(67);
+        expect(r.out).toContain(NAME);
+        expect(r.out).toMatch(needle);
+        for (const secret of secrets) expect(r.out).not.toContain(secret);
+        return r;
+      };
+
+      it("accepts the password in .audit-archive.env alone, with the bucket set or unset, and says nothing about it", () => {
+        for (const env of [[BUCKET], []]) {
+          for (const line of [
+            `${NAME}=${GOOD}`,
+            `${NAME}="${GOOD}"`,
+            `${NAME}=${GOOD} # synthetic`,
+          ]) {
+            const r = run({ env, archiveEnv: [line] });
+            expect(r.code, r.out).toBe(0);
+            expect(r.out).toContain("preflight ok");
+            expect(r.out).not.toContain(GOOD);
+            expect(r.out).not.toMatch(LEGACY_WARNING); // nothing is left in .env.production
+          }
+        }
+      });
+
+      it("accepts the shortest allowed password (16 characters) in the file", () => {
+        const r = run({ env: [BUCKET], archiveEnv: [`${NAME}=${GOOD.slice(0, 16)}`] });
+        expect(r.code, r.out).toBe(0);
+      });
+
+      it("refuses the bucket set with the password absent from both files, naming the file to create and never a value", () => {
+        for (const archiveEnv of [
+          undefined, // no file at all
+          [], // empty file
+          [`# ${NAME}=${PLACEHOLDER}`], // the template's shape: the line is commented out
+          [`${NAME}=`], // present but empty
+          ["SOMETHING_ELSE=1"],
+        ] as const) {
+          const r = refusedFrom({ env: [BUCKET], archiveEnv }, FILE, PLACEHOLDER);
+          expect(r.out).toContain("AUDIT_ARCHIVE_BUCKET");
+          expect(r.out).toContain("is not");
+          expect(r.out).toContain("nothing was changed");
+        }
+      });
+
+      it("leaves the password optional (no file, no key) while the bucket is unset", () => {
+        for (const archiveEnv of [undefined, [], [`# ${NAME}=${PLACEHOLDER}`]] as const) {
+          const r = run({ env: [], archiveEnv });
+          expect(r.code, r.out).toBe(0);
+          expect(r.out).not.toContain(NAME);
+        }
+      });
+
+      it("still accepts the legacy .env.production location while the bucket is unset, with the warning and without printing the value", () => {
+        const r = run({ env: [`${NAME}=${GOOD}`] });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).toMatch(LEGACY_WARNING);
+        expect(r.out).not.toContain(GOOD);
+      });
+
+      // The worker takes .audit-archive.env and a named allow-list, never .env.production, so a password that is only in the legacy
+      // location would be provisioned for yet never reach the job that runs on that login.
+      it("refuses the bucket set with the password only in .env.production, naming the variable and the file to move it to", () => {
+        for (const exported of [undefined, { [NAME]: OTHER_GOOD }]) {
+          for (const archiveEnv of [undefined, [], ["SOMETHING_ELSE=1"]] as const) {
+            const r = refusedFrom(
+              { env: [BUCKET, `${NAME}=${GOOD}`], archiveEnv, exported },
+              /no longer loads \.env\.production.*\.audit-archive\.env/,
+              GOOD,
+              OTHER_GOOD,
+            );
+            expect(r.out).toContain("nothing was changed");
+          }
+        }
+      });
+
+      it.each([
+        ["shorter than 16 characters", SHORT, /at least 16 characters/],
+        ["not URL-safe", UNSAFE, /not URL-safe/],
+        ["the example placeholder", PLACEHOLDER, /example placeholder/],
+      ])(
+        "refuses a password in .audit-archive.env that is %s, with the bucket set or unset, naming the file only",
+        (_why, bad, needle) => {
+          for (const env of [[BUCKET], []]) {
+            const r = refusedFrom({ env, archiveEnv: [`${NAME}=${bad}`] }, needle, bad);
+            expect(r.out).toContain(`from ${FILE}`);
+          }
+        },
+      );
+
+      it("takes the value from the file that supplies it: .audit-archive.env wins, as the later env_file does in compose", () => {
+        // A bad value in the winning file is refused even though the legacy one is fine.
+        refusedFrom(
+          { env: [BUCKET, `${NAME}=${OTHER_GOOD}`], archiveEnv: [`${NAME}=${SHORT}`] },
+          /at least 16 characters/,
+          SHORT,
+          OTHER_GOOD,
+        );
+        // A bad legacy value is never read once the archive file holds the key (the legacy line still draws the warning).
+        const r = run({ env: [BUCKET, `${NAME}=${SHORT}`], archiveEnv: [`${NAME}=${GOOD}`] });
+        expect(r.code, r.out).toBe(0);
+        expect(r.out).toMatch(LEGACY_WARNING);
+        for (const secret of [GOOD, SHORT]) expect(r.out).not.toContain(secret);
+        // An empty line in the archive file wins too: compose hands the containers an empty password, so the legacy value does not rescue it.
+        refusedFrom(
+          { env: [BUCKET, `${NAME}=${OTHER_GOOD}`], archiveEnv: [`${NAME}=`] },
+          /overrides \.env\.production/,
+          OTHER_GOOD,
+        );
+      });
+
+      // A file the deploy user cannot read must not be taken for "absent" (the script would then pass a host whose provisioner cannot read it).
+      // root reads anything, so the check cannot be shown as that user.
+      it.skipIf(process.getuid?.() === 0)(
+        "refuses an .audit-archive.env that exists but cannot be read, never reading it as absent",
+        () => {
+          for (const env of [[BUCKET], []]) {
+            refusedFrom(
+              { env, archiveEnv: [`${NAME}=${GOOD}`], archiveEnvMode: 0o000 },
+              /cannot read it/,
+              GOOD,
+            );
+          }
+        },
+      );
     });
   });
 

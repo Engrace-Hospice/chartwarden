@@ -9,8 +9,8 @@ import type {
   RetentionOverviewDto,
 } from "@chartwarden/types";
 import { Button, EmptyState, LoadingSpinner, PageHeader, StatusPill } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import { useStepUpOwner, useStepUpReturn } from "../../shell/use-step-up-return";
 import { CreateHoldDialog, ReleaseHoldDialog } from "./legal-hold-dialogs";
@@ -34,7 +34,10 @@ import "./retention.css";
 function ClassRow({
   row,
   mode,
-}: { readonly row: RetentionClassDto; readonly mode: string | null | undefined }): JSX.Element {
+}: {
+  readonly row: RetentionClassDto;
+  readonly mode: string | null | undefined;
+}): JSX.Element {
   return (
     <li className="wx-retention-row">
       <div className="wx-retention-main">

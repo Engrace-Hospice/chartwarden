@@ -1,4 +1,5 @@
 import { unsupportedScopes } from "@chartwarden/fhir";
+import { actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
 // apps/backend/src/modules/28-fhir/routes/admin-clients.routes.ts — §4.1 R23-R30: the FHIR client
 // registry admin surface.
 //
@@ -6,14 +7,17 @@ import { unsupportedScopes } from "@chartwarden/fhir";
 // (revoke/suspend → sessions revoked + in-flight exports cancelled) live in the store's §2.2 FSM path; the
 // routes bind the §4.6 permission + §4.7 ABAC and shape the request. `rate_limit_rps` is a PLATFORM-FLOOR /
 // tenant-tighten-only value (§2.3): the tier's floor is the default and an override may only LOWER it.
-import { NotFoundError, ValidationError } from "@chartwarden/types";
-import { FHIR_TIER_RATE_LIMIT_FLOOR_RPS, type FhirClientTier } from "@chartwarden/types";
+import {
+  FHIR_TIER_RATE_LIMIT_FLOOR_RPS,
+  type FhirClientTier,
+  NotFoundError,
+  ValidationError,
+} from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
-
-import { actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
 import type { FhirBaaStatusView } from "../seams/index";
 import { assertBaaInForceForClient, parseIpAllowlist, withBaaStatus } from "./client-baa-ops";
 import { ABAC_CLIENT_ORG, ABAC_IN_ORG, P } from "./guards";
+import { jwksUriRefusal } from "./jwks-destination";
 import {
   ApproveClientBody,
   ClientIdParams,
@@ -61,7 +65,11 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
   // R24 — propose a new client (D12: the proposer is stamped as the FIRST of the two distinct approvers).
   app.post(
     "/api/v1/fhir/clients",
-    { preHandler: [P("fhir.client.admin"), ABAC_IN_ORG("fhir.client.admin")] },
+    {
+      preHandler: [P("fhir.client.admin"), ABAC_IN_ORG("fhir.client.admin")],
+      // The response carries the API key once: keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
+    },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const body = parse(CreateClientBody, request.body);
@@ -95,6 +103,17 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
           },
         ]);
       }
+      // #1254: the API tier fetches this uri, so it must name a PUBLIC host (the fetch re-checks it).
+      const jwksRefusal = body.jwksUri ? jwksUriRefusal(body.jwksUri) : null;
+      if (jwksRefusal) {
+        throw new ValidationError("jwksUri must name a public host", [
+          {
+            field: "jwksUri",
+            code: "JWKS_URI_NOT_PUBLIC",
+            message: `the jwks host is not a public address (${jwksRefusal})`,
+          },
+        ]);
+      }
       const ipAllowlist = parseIpAllowlist(body.ipAllowlist);
       // Never register a client that could not mint: the reference must resolve to an in-force M40 contract now.
       await assertBaaInForceForClient(baa, {
@@ -113,6 +132,7 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
         baaContractReference: body.baaContractReference,
         proposedByMembershipId: actor.membershipId,
       });
+      reply.header("cache-control", "no-store");
       return reply.code(201).send(result);
     },
   );
@@ -164,10 +184,15 @@ export function registerAdminClientRoutes(app: FastifyInstance, deps: AdminClien
   // R28 — rotate the API-key credential (plaintext returned ONCE; the prior credential is retired).
   app.post(
     "/api/v1/fhir/clients/:id/credentials/rotate",
-    { preHandler: [P("fhir.client.admin"), ABAC_CLIENT_ORG("fhir.client.admin")] },
-    async (request) => {
+    {
+      preHandler: [P("fhir.client.admin"), ABAC_CLIENT_ORG("fhir.client.admin")],
+      // The response carries the new API key once: keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
+    },
+    async (request, reply) => {
       const actor = writeActorOf(request);
       const { id } = parse(ClientIdParams, request.params);
+      reply.header("cache-control", "no-store");
       return store.rotateCredential(actor.organizationId, id, actor.membershipId);
     },
   );

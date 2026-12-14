@@ -7,6 +7,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — IV continuous session (M13 §4.1/§6.1 #5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Detail". The IPU-specific surface
 // (limited Phase-1 utility; primary value lands at M37). The session's ordered segment sequence
@@ -24,7 +25,6 @@ import {
 // this view refuses and the refusal is shown verbatim. Reads
 // GET /api/v1/administrations/iv-sessions/:sessionId via the typed client.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useParams } from "react-router-dom";
 import {
   type ActiveMedicationOrder,

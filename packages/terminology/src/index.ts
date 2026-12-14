@@ -7,144 +7,133 @@
 // expansion/deprecation (T07), seed (T08), FHIR projection + flag-gated semantic
 // search (T09), and jobs/cache/eraser (T10).
 
-export { CODE_SYSTEM_IDS } from "./interfaces/kinds";
-
-export type {
-  CodeSystemId,
-  ConceptStatus,
-  ValueSetScope,
-  DeprecationMappingKind,
-  VersionLoadStatus,
-  TerminologyUpdateAction,
-  Icd10cmProperties,
-  SnomedProperties,
-  LoincProperties,
-  RxnormProperties,
-  HcpcsProperties,
-  GenericConceptProperties,
-  ConceptPropertiesBySystem,
-  ConceptProperties,
-  ResolvedConcept,
-  ExpansionMember,
-  ValueSetMembershipSource,
-  FhirCodeSystemProjection,
-  FhirValueSetProjection,
-} from "./interfaces/kinds";
-
-export type {
-  TerminologyProvider,
-  DeprecationMappingResponse,
-  ValidateResult,
-  MembershipResult,
-  ExpandOptions,
-  MembershipOptions,
-  SearchOptions,
-  CodeSystemVersionWindow,
-} from "./interfaces/provider";
-
-// The as-of resolution engine (M38-T04, §2.1, §7.1–7.2).
-export {
-  toIsoDate,
-  normalizeAsOf,
-  includesAsOf,
-  resolveAsOf,
-  resolveBatchAsOf,
-  isUsableStatus,
-  toValidateResult,
-  type ConceptCandidate,
-} from "./resolution";
-
-// The real TerminologyProvider seam + its injectable data port (M38-T05, §4.5).
-export {
-  createTerminologyProvider,
-  createInMemoryTerminologyStore,
-  type TerminologyStore,
-  type TenantExtensionInput,
-  type CodeSystemMeta,
-  type InMemoryTerminologySeed,
-} from "./provider";
-
-// Value-set expansion engine (M38-T07, §7.5) — materialized expansion + B-tree membership + freshness.
-export {
-  computeExpansion,
-  expansionIncludesAsOf,
-  memberRowAtAsOf,
-  isMemberAtAsOf,
-  staleIncludedSystems,
-  isExpansionStale,
-  toExpansionMember,
-  type ValueSetMemberRow,
-  type ExpansionRow,
-  type SystemVersionLoad,
-} from "./expansion";
-
-// Tenant value-set extension rules (M38-T07, §7.6) — add-only/never-weaken classification + union.
-export {
-  classifyTenantExtension,
-  unionTenantExtensions,
-  type TenantExtensionContext,
-  type TenantExtensionOutcome,
-  type TenantExtensionRefusal,
-} from "./extensions";
-
-// Annual deprecation remediation rollup (M38-T07, §7.3).
-export {
-  buildRemediationReport,
-  type TenantCodeRecord,
-  type RemediationLine,
-  type RemediationReport,
-  type RemediationOptions,
-} from "./remediation";
-
-// Platform seed corpus (M38-T08, §3.9) — code-system catalog + value-set definitions + curated
-// members. CPT stays absent until D4 (§7.8): the catalog is keyed by CodeSystemId.
-export {
-  PLATFORM_CODE_SYSTEMS,
-  PLATFORM_VALUE_SETS,
-  PLATFORM_VALUE_SET_MEMBERS,
-  platformValueSetUrl,
-  toInMemorySeed,
-  SUD_TEST_LOINC_ENTRIES,
-  SUD_TEST_LOINC_VALUE_SET_ID,
-  type SudTestLoincEntry,
-  type PlatformCodeSystemSeed,
-  type CodeSystemLicenseSource,
-  type PlatformValueSetSeed,
-  type PlatformValueSetMemberSeed,
-} from "./seed";
-
-// D8 tenant-offboarding eraseFn (M38-T10, §11 D8) — deletes the org's value-set extensions only;
-// platform reference tables are never touched.
-export { eraseTenantTerminology, type TerminologyEraseStore } from "./destruction/index";
-
 // Cache key grammar + TTLs + invalidation + the cache port (M38-T10, §4.6).
 export {
   TERMINOLOGY_CACHE_TTL_SECONDS,
+  type TerminologyCache,
+  createInMemoryTerminologyCache,
+  hashQueryOpts,
   lookupKey,
   lookupSystemPrefix,
-  valueSetMembershipKey,
-  valueSetPrefix,
   searchKey,
   searchSystemPrefix,
   tenantExtensionKey,
+  valueSetMembershipKey,
+  valueSetPrefix,
   versionLoadInvalidationPrefixes,
-  hashQueryOpts,
-  type TerminologyCache,
-  createInMemoryTerminologyCache,
 } from "./cache/index";
-
+// D8 tenant-offboarding eraseFn (M38-T10, §11 D8) — deletes the org's value-set extensions only;
+// platform reference tables are never touched.
+export { type TerminologyEraseStore, eraseTenantTerminology } from "./destruction/index";
+// Value-set expansion engine (M38-T07, §7.5) — materialized expansion + B-tree membership + freshness.
+export {
+  type ExpansionRow,
+  type SystemVersionLoad,
+  type ValueSetMemberRow,
+  computeExpansion,
+  expansionIncludesAsOf,
+  isExpansionStale,
+  isMemberAtAsOf,
+  memberRowAtAsOf,
+  staleIncludedSystems,
+  toExpansionMember,
+} from "./expansion";
+// Tenant value-set extension rules (M38-T07, §7.6) — add-only/never-weaken classification + union.
+export {
+  type TenantExtensionContext,
+  type TenantExtensionOutcome,
+  type TenantExtensionRefusal,
+  classifyTenantExtension,
+  unionTenantExtensions,
+} from "./extensions";
+export type {
+  CodeSystemId,
+  ConceptProperties,
+  ConceptPropertiesBySystem,
+  ConceptStatus,
+  DeprecationMappingKind,
+  ExpansionMember,
+  FhirCodeSystemProjection,
+  FhirValueSetProjection,
+  GenericConceptProperties,
+  HcpcsProperties,
+  Icd10cmProperties,
+  LoincProperties,
+  ResolvedConcept,
+  RxnormProperties,
+  SnomedProperties,
+  TerminologyUpdateAction,
+  ValueSetMembershipSource,
+  ValueSetScope,
+  VersionLoadStatus,
+} from "./interfaces/kinds";
+export { CODE_SYSTEM_IDS } from "./interfaces/kinds";
+export type {
+  CodeSystemVersionWindow,
+  DeprecationMappingResponse,
+  ExpandOptions,
+  MembershipOptions,
+  MembershipResult,
+  SearchOptions,
+  TerminologyProvider,
+  ValidateResult,
+} from "./interfaces/provider";
 // Background jobs (M38-T10, §4.3) — queue catalog + schedules + pure processors + in-memory ports.
 export {
-  TERMINOLOGY_QUEUES,
-  TERMINOLOGY_JOB_SCHEDULES,
-  type TerminologyQueueName,
-  runRefreshExpansions,
-  runTenantDeprecationScan,
   type RefreshExpansionsPorts,
   type RefreshExpansionsResult,
+  type ScanDeprecation,
+  TERMINOLOGY_JOB_SCHEDULES,
+  TERMINOLOGY_QUEUES,
   type TenantDeprecationScanPorts,
   type TenantDeprecationScanResult,
-  type ScanDeprecation,
+  type TerminologyQueueName,
   createInMemoryRefreshExpansionsPorts,
   createInMemoryTenantDeprecationScanPorts,
+  runRefreshExpansions,
+  runTenantDeprecationScan,
 } from "./jobs/index";
+// The real TerminologyProvider seam + its injectable data port (M38-T05, §4.5).
+export {
+  type CodeSystemMeta,
+  type InMemoryTerminologySeed,
+  type TenantExtensionInput,
+  type TerminologyStore,
+  createInMemoryTerminologyStore,
+  createTerminologyProvider,
+} from "./provider";
+// Annual deprecation remediation rollup (M38-T07, §7.3).
+export {
+  type RemediationLine,
+  type RemediationOptions,
+  type RemediationReport,
+  type TenantCodeRecord,
+  buildRemediationReport,
+} from "./remediation";
+// The as-of resolution engine (M38-T04, §2.1, §7.1–7.2).
+export {
+  type ConceptCandidate,
+  includesAsOf,
+  isUsableStatus,
+  normalizeAsOf,
+  resolveAsOf,
+  resolveBatchAsOf,
+  toIsoDate,
+  toValidateResult,
+} from "./resolution";
+// Platform seed corpus (M38-T08, §3.9) — code-system catalog + value-set definitions + curated
+// members. CPT stays absent until D4 (§7.8): the catalog is keyed by CodeSystemId.
+export {
+  type CodeSystemLicenseSource,
+  PLATFORM_CODE_SYSTEMS,
+  PLATFORM_VALUE_SETS,
+  PLATFORM_VALUE_SET_MEMBERS,
+  type PlatformCodeSystemSeed,
+  type PlatformValueSetMemberSeed,
+  type PlatformValueSetSeed,
+  SUD_TEST_LOINC_ENTRIES,
+  SUD_TEST_LOINC_VALUE_SET_ID,
+  type SudTestLoincEntry,
+  platformValueSetUrl,
+  toInMemorySeed,
+} from "./seed";

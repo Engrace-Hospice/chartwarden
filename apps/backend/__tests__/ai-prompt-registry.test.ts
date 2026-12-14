@@ -7,7 +7,10 @@
 // cache holds resolved details without ever holding a D18 answer.
 
 import { describe, expect, it } from "vitest";
-
+import type {
+  AiPromptArtifactReader,
+  AiPromptTemplateRowProjection,
+} from "../src/modules/32-ai-platform/prompts";
 import {
   AiPromptArtifactError,
   activateAiPromptTemplate,
@@ -15,10 +18,6 @@ import {
   createInMemoryAiPromptTemplateStore,
   createUnresolvableAiPromptArtifactReader,
   verifyActiveAiPromptArtifacts,
-} from "../src/modules/32-ai-platform/prompts";
-import type {
-  AiPromptArtifactReader,
-  AiPromptTemplateRowProjection,
 } from "../src/modules/32-ai-platform/prompts";
 
 const T0 = "2026-08-15T12:00:00.000Z";

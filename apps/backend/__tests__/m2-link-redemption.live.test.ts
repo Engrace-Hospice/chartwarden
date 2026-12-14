@@ -23,8 +23,7 @@ import { createDbClient } from "@chartwarden/db";
 import type { FastifyInstance } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildServer, createSessionAuthenticate } from "../src/bootstrap/index";
-import { registerSeam } from "../src/bootstrap/index";
+import { buildServer, createSessionAuthenticate, registerSeam } from "../src/bootstrap/index";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { funeralSessionPinnedPatientPredicate } from "../src/modules/02-identity/abac-predicates";
 import {
@@ -96,6 +95,10 @@ describe.skipIf(!DB_URL)("M2 funeral / collaborator link redemption, LIVE Postgr
   const sent: { to: string; text: string }[] = [];
   let failNextSend = false;
   let failNextMint = false;
+  /** What the bound BAA register answers for every funeral home; a test flips it and MUST restore it. */
+  let funeralBaaActive = true;
+  /** The funeral home the invites name (a uuid; the BAA register is a fake keyed on nothing else). */
+  const FUNERAL_HOME_ID = "5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a";
   const pe: Record<string, string> = {};
   const deceasedA = { id: "", name: "Ada Lovelace", died: "2026-09-30" };
   let deceasedA2 = "";
@@ -202,7 +205,10 @@ describe.skipIf(!DB_URL)("M2 funeral / collaborator link redemption, LIVE Postgr
         "x-csrf-token": staff.csrf,
         "idempotency-key": randomUUID(),
       },
-      payload: body,
+      // The funeral route names the funeral home the link is minted for (a uuid, and its BAA is re-proved at mint,
+      // at delivery and at redemption). Only one unspent credential may exist per case AND funeral home (migration
+      // 1479), so each call defaults to a fresh funeral home; a test that cares passes its own `funeralHomeId`.
+      payload: path === "/api/v1/funeral/invite" ? { funeralHomeId: randomUUID(), ...body } : body,
     });
 
   const redeem = (token: unknown, target: FastifyInstance = app) =>
@@ -375,6 +381,7 @@ describe.skipIf(!DB_URL)("M2 funeral / collaborator link redemption, LIVE Postgr
           isDeceased: (org: string, patient: string) =>
             patientIsDeceasedForOrg(handle.db, org, patient),
         },
+        funeralHomeBaaActive: async () => funeralBaaActive,
         audit: createOrgScopedAuditExecutor(handle.db),
         outbox,
         linkRecipientRequired: true,
@@ -728,6 +735,7 @@ describe.skipIf(!DB_URL)("M2 funeral / collaborator link redemption, LIVE Postgr
       patientId: deceasedA.id,
       invitedByMembershipId: staffA.membershipId,
       kind: "funeral_home",
+      funeralHomeEntityId: randomUUID(),
       maxUses: 2,
     });
     const token = created.token as string;
@@ -803,6 +811,55 @@ describe.skipIf(!DB_URL)("M2 funeral / collaborator link redemption, LIVE Postgr
       recipientEmail: "not-an-email",
     });
     expect(badRecipient.statusCode).toBe(422);
+  });
+
+  it("fails closed on the funeral home's BAA: no executed BAA means no link at mint, and a lapse before redemption refuses a minted link", async () => {
+    const count = async () =>
+      (await admin.query("SELECT count(*)::int n FROM collaborator_link")).rows[0].n as number;
+
+    const named = { patientId: deceasedA.id, funeralHomeId: FUNERAL_HOME_ID };
+
+    // At mint: no BAA in force for the named funeral home -> 409, nothing minted, nothing sent.
+    const base = await count();
+    const sentBefore = sent.length;
+    funeralBaaActive = false;
+    try {
+      const refused = await invite(staffA, { ...named, recipientEmail: "nobaa@home.test" });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.code).toBe("FUNERAL_HOME_BAA_REQUIRED");
+    } finally {
+      funeralBaaActive = true;
+    }
+    expect(await count()).toBe(base);
+    expect(sent).toHaveLength(sentBefore);
+
+    // A funeral home id that is not a uuid is a 422 before any register is consulted.
+    const malformed = await invite(staffA, {
+      patientId: deceasedA.id,
+      recipientEmail: "x@home.test",
+      funeralHomeId: "not-a-uuid",
+    });
+    expect(malformed.statusCode).toBe(422);
+
+    // At redemption: the BAA is re-proved for the funeral home the link was minted for. The use is handed back.
+    const minted = await invite(staffA, { ...named, recipientEmail: "baa@home.test" });
+    expect(minted.statusCode).toBe(201);
+    const token = tokenFromLastEmail();
+    // ...and one unspent credential per case and funeral home (migration 1479): a second mint is a 409.
+    const duplicate = await invite(staffA, { ...named, recipientEmail: "baa2@home.test" });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().error.code).toBe("FUNERAL_LINK_ALREADY_ACTIVE");
+    funeralBaaActive = false;
+    try {
+      const lapsed = await redeem(token);
+      expect(lapsed.statusCode).toBe(410);
+    } finally {
+      funeralBaaActive = true;
+    }
+    const row = await linkRow(token);
+    expect(row.funeral_home_entity_id).toBe(FUNERAL_HOME_ID);
+    expect(row.use_count).toBe(0);
+    expect((await redeem(token)).statusCode).toBe(200);
   });
 
   it("the synthetic principal cannot sign in any other way", async () => {

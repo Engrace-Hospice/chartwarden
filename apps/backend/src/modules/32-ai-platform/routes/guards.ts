@@ -34,9 +34,8 @@
 // states why binding either at a route would be an inversion or a category error. Nothing in this file
 // should grow a builder for them without reading it.
 import { requireAbac, requirePermission, requireStepUp } from "@chartwarden/auth";
-import type { FastifyReply, FastifyRequest } from "fastify";
-
 import type { PreHandler } from "@chartwarden/shared/route-kit";
+import type { FastifyReply, FastifyRequest } from "fastify";
 
 type TargetRequest = {
   readonly params?: unknown;

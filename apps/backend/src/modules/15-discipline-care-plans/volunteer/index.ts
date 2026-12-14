@@ -9,7 +9,24 @@
 // denominator are injected — so the M15-T06 routes and the `volunteer-gate-watcher` /
 // `volunteer-hour-aggregator` crons compose them inside one optimistic-locked transaction. Fail-CLOSED
 // per §8.7 / M15-F11: an unreadable gate store denies the booking, it never assumes compliance.
+
 export {
+  type AssignmentInactivation,
+  type CreateVolunteerAssignmentDecision,
+  type CreateVolunteerAssignmentFacts,
+  type InactivationCascade,
+  type OpenVolunteerAssignment,
+  decideCreateVolunteerAssignment,
+  decideInactivateAssignmentsForGate,
+  decideReactivateAssignment,
+  gateExpiredReason,
+} from "./assignments";
+export { GATE_STORE_UNAVAILABLE, effectiveStatusFor, statusEdge } from "./effective-status";
+export {
+  type RecordGateDecision,
+  type RecordGateFacts,
+  type VolunteerGateExpiryNotice,
+  type VolunteerGateFacts,
   daysUntilExpiry,
   decideExpireGate,
   decideRecordGate,
@@ -18,30 +35,14 @@ export {
   gatesToExpire,
   isGateClearing,
   planGateExpiryAlerts,
-  type RecordGateDecision,
-  type RecordGateFacts,
-  type VolunteerGateExpiryNotice,
-  type VolunteerGateFacts,
 } from "./gates";
-export { GATE_STORE_UNAVAILABLE, effectiveStatusFor, statusEdge } from "./effective-status";
 export {
-  decideCreateVolunteerAssignment,
-  decideInactivateAssignmentsForGate,
-  decideReactivateAssignment,
-  gateExpiredReason,
-  type AssignmentInactivation,
-  type CreateVolunteerAssignmentDecision,
-  type CreateVolunteerAssignmentFacts,
-  type InactivationCascade,
-  type OpenVolunteerAssignment,
-} from "./assignments";
-export {
+  type VolunteerHourAggregate,
+  type VolunteerHourEntryFacts,
+  type VolunteerVisitCandidate,
   aggregateVolunteerHours,
   checkVolunteerHourEntry,
   computeVolunteerHourRatio,
   fiscalYearFor,
   ratioAlertSeverity,
-  type VolunteerHourAggregate,
-  type VolunteerHourEntryFacts,
-  type VolunteerVisitCandidate,
 } from "./hours";

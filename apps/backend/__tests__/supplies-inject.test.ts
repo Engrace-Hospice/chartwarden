@@ -45,11 +45,6 @@ import type { CursorPage } from "@chartwarden/shared/route-kit";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
-import {
-  M21_PERMISSION_KEY_LIST,
-  buildSuppliesAbacPredicates,
-  mountM21Routes,
-} from "../src/modules/21-supplies/index";
 import type {
   ComfortKitReturnDetail,
   ComfortKitReturnedLineView,
@@ -65,6 +60,11 @@ import type {
   SupplyItemView,
   SupplyRequestDetail,
   VendorRoutingRuleView,
+} from "../src/modules/21-supplies/index";
+import {
+  M21_PERMISSION_KEY_LIST,
+  buildSuppliesAbacPredicates,
+  mountM21Routes,
 } from "../src/modules/21-supplies/index";
 import { decideCoverageDetermination } from "../src/modules/21-supplies/lifecycle/index";
 

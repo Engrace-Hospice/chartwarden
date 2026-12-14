@@ -188,7 +188,7 @@ export async function runVisitPairingReconciliation(
  * The failure as codes: the error name, the SQLSTATE when the driver gave one, and where. Never the driver's
  * message: it can echo row values.
  */
-function errorCode(error: unknown, where: string): string {
+export function errorCode(error: unknown, where: string): string {
   const name = error instanceof Error ? error.name : "Error";
   const state = sqlState(error);
   return `${name}${state ? ` (SQLSTATE ${state})` : ""} while processing ${where}`;

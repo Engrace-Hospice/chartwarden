@@ -105,9 +105,7 @@ export function s3ObjectStoreConfigFromEnv(
   };
 }
 
-const ENCRYPTION_CONFIG_XML =
-  `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault>` +
-  `<SSEAlgorithm>${SSE_ALGORITHM}</SSEAlgorithm></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`;
+const ENCRYPTION_CONFIG_XML = `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>${SSE_ALGORITHM}</SSEAlgorithm></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`;
 const ENCRYPTION_CONFIG_RE = new RegExp(`<SSEAlgorithm>\\s*${SSE_ALGORITHM}\\s*</SSEAlgorithm>`);
 
 /**
@@ -135,7 +133,10 @@ export async function ensureBucketDefaultEncryption(
     // "no default yet" is ServerSideEncryptionConfigurationNotFoundError: HTTP 404 on SeaweedFS, 400 on RustFS.
     if (!res.ok && /ServerSideEncryptionConfigurationNotFoundError/.test(text)) return false;
     if (res.status === 404) return false;
-    if (!res.ok) throw new Error(`m22 s3 object store: 'getEncryption' failed with HTTP ${res.status} for bucket ${bucket}`);
+    if (!res.ok)
+      throw new Error(
+        `m22 s3 object store: 'getEncryption' failed with HTTP ${res.status} for bucket ${bucket}`,
+      );
     return ENCRYPTION_CONFIG_RE.test(text);
   };
   if (await read()) return false;
@@ -152,7 +153,10 @@ export async function ensureBucketDefaultEncryption(
       "content-type": "application/xml",
     },
   });
-  if (!put.ok) throw new Error(`m22 s3 object store: 'putEncryption' failed with HTTP ${put.status} for bucket ${bucket}`);
+  if (!put.ok)
+    throw new Error(
+      `m22 s3 object store: 'putEncryption' failed with HTTP ${put.status} for bucket ${bucket}`,
+    );
   if (!(await read()))
     throw new Error(`m22 s3 object store: bucket ${bucket} did not keep its default encryption`);
   return true;
@@ -772,6 +776,8 @@ export function createS3ObjectStore(
   };
 }
 
+const SCOPE_LISTING_PAGE_SIZE = 1000;
+
 /**
  * Idempotently provision the M22 tenant bucket (`tenant-<organizationId>`) for M34 lifecycle jobs.
  * Prefixes remain logical S3 key prefixes; no `.keep` objects are materialized.
@@ -795,6 +801,16 @@ export function createS3TenantStorageProvisioner(
     readonly days: number;
     readonly signal?: AbortSignal;
   }): Promise<{ readonly applied: boolean }>;
+  /**
+   * List-after-delete check for a tenant's whole object scope (the bucket): the number of object versions and
+   * delete markers still present, counting the first page only (zero is the only value a caller may act on). Zero
+   * is returned only for a `NoSuchBucket` answer or a recognisable, entry-free version listing; every other
+   * response (a refusal, another 404, a body that is not a version listing) throws.
+   */
+  countTenantScopeEntries(input: {
+    readonly organizationId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<{ readonly remainingEntries: number }>;
 } {
   const signedFetch = createS3SignedFetch(config, deps, "createS3TenantStorageProvisioner");
 
@@ -914,6 +930,39 @@ export function createS3TenantStorageProvisioner(
       if (!(await read("verifyLifecycle")).includes(`<ID>${ruleId}</ID>`))
         throw opError("verifyLifecycle", 409, bucket);
       return { applied: true };
+    },
+
+    async countTenantScopeEntries({ organizationId, signal }) {
+      const bucket = deriveTenantBucket(organizationId as OrgId);
+      const res = await signedFetch({
+        method: "GET",
+        bucket,
+        objectKey: null,
+        query: [
+          ["versions", ""],
+          ["max-keys", String(SCOPE_LISTING_PAGE_SIZE)],
+        ],
+        payload: null,
+        ...(signal ? { signal } : {}),
+      });
+      const body = await res.text();
+      // Zero is reported only for a bucket the store says does not exist, or for a listing that is a recognisable
+      // (namespaced or not) ListVersionsResult with no version or delete-marker element in it. Anything else throws.
+      if (res.status === 404) {
+        if (/<Code>\s*NoSuchBucket\s*<\/Code>/.test(body)) return { remainingEntries: 0 };
+        throw opError("countTenantScopeEntries", res.status, bucket);
+      }
+      if (!res.ok) throw opError("countTenantScopeEntries", res.status, bucket);
+      if (!/<ListVersionsResult[\s>]/.test(body))
+        throw new Error(
+          `m34 s3 tenant storage: 'countTenantScopeEntries' got an unrecognised listing for bucket ${bucket}`,
+        );
+      const page = parseListObjectVersionsXml(body);
+      const entryElements = body.match(/<(?:Version|DeleteMarker)>/g)?.length ?? 0;
+      // A truncated page, or an entry the parser could not read, is not proof of emptiness: report it as non-empty.
+      return {
+        remainingEntries: Math.max(page.entries.length, entryElements, page.isTruncated ? 1 : 0),
+      };
     },
   };
 }

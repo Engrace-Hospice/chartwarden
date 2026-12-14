@@ -9,6 +9,7 @@
 // Nothing here is mounted: M32-T07 adds the §4.1 routes, §4.6 permission keys and §4.7 predicates that
 // decide who may call any of it, and M32-T06 binds the seams. Until then these are functions with no
 // caller, which is the intended end-state of this task.
+
+export * from "./service";
 export * from "./store";
 export * from "./store-drizzle";
-export * from "./service";

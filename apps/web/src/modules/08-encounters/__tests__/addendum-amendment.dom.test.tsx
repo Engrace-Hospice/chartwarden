@@ -304,10 +304,12 @@ describe("when the amended sections cannot be shown", () => {
   it("explains a stale confirmation on resolve and re-reads the draft", async () => {
     const user = userEvent.setup();
     const { GET } = mount([amending], {
-      PUT: async () => ({
-        error: { error: { code: "DRAFT_SECTION_STALE", message: "stale" } },
-        response: { status: 409 },
-      }),
+      async PUT() {
+        return {
+          error: { error: { code: "DRAFT_SECTION_STALE", message: "stale" } },
+          response: { status: 409 },
+        };
+      },
     });
     const inReview = await review();
     await inReview.findByText("Redrafted pain.");
@@ -369,10 +371,12 @@ describe("a confirmation by someone other than the addendum's author", () => {
   it("says only the author can confirm or deselect when the API answers 403, and leaves the section unresolved with Sign waiting", async () => {
     const user = userEvent.setup();
     const { PUT } = mount([amending], {
-      PUT: async () => ({
-        error: { error: { code: "FORBIDDEN", message: "only the author of an addendum" } },
-        response: { status: 403 },
-      }),
+      async PUT() {
+        return {
+          error: { error: { code: "FORBIDDEN", message: "only the author of an addendum" } },
+          response: { status: 403 },
+        };
+      },
     });
     const inReview = await review();
     await inReview.findByText("Redrafted pain.");

@@ -39,8 +39,8 @@ import {
 } from "../src/modules/06-admission/admission-route-service-db";
 import { createPortalAdmissionSigners } from "../src/modules/06-admission/portal-document-signers";
 import { createPortalSigningTargetCheck } from "../src/modules/06-admission/portal-signing-targets";
-import { createM31EventEmitter } from "../src/modules/31-portal/events";
 import type { M31EventEmitter } from "../src/modules/31-portal/events";
+import { createM31EventEmitter } from "../src/modules/31-portal/events";
 import { M31_OUTBOX_EVENTS } from "../src/modules/31-portal/events-by-m31";
 import {
   M31_SIGNATURE_REMINDER_INTERVAL_MS,
@@ -49,14 +49,14 @@ import {
 import { buildM31SignatureRequestPushConsumer } from "../src/modules/31-portal/outbox-consumers/signature-request-push";
 import { mountM31Routes } from "../src/modules/31-portal/routes/mount";
 import {
+  attestationTextFor,
+  signedContentFor,
+} from "../src/modules/31-portal/routes/signature.routes";
+import {
   SIGNED_COPY_REJECTED,
   buildStaffSignatureStore,
 } from "../src/modules/31-portal/routes/signature-staff-store";
 import { buildPortalSignatureStore } from "../src/modules/31-portal/routes/signature-store";
-import {
-  attestationTextFor,
-  signedContentFor,
-} from "../src/modules/31-portal/routes/signature.routes";
 import { buildDrizzlePortalStore } from "../src/modules/31-portal/routes/store";
 import {
   activePortalUserIds,

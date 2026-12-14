@@ -17,6 +17,7 @@ import {
   InMemoryAttemptStore,
   UNBOUND_BINDING,
 } from "@chartwarden/x12-837-client";
+import { Queue, QueueEvents } from "bullmq";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildServer,
@@ -25,6 +26,7 @@ import {
   registerSeam,
   stepUpFreshFor,
 } from "../../../bootstrap";
+import { configureClaimsBillingGate } from "../../../bootstrap/claims-billing-gate";
 import type { NoteClosureGate } from "../../../bootstrap/note-closure-gate";
 import type { OrganizationStageReader } from "../../../bootstrap/onboarding-org-gate";
 import { registerM23AbacPredicates } from "../abac-predicates";
@@ -34,6 +36,7 @@ import type { AckCursorKey, M23TransportDeps } from "../jobs/clearinghouse-submi
 import {
   type ClaimSubmitJob,
   type M23WorkerDeps,
+  registerM23ClaimSubmissionWorkers,
   runClaimSubmit,
   runTransportAckPull,
 } from "../jobs/m23-jobs";
@@ -312,6 +315,10 @@ function loaderDeps(claimId: string): Claim837iLoaderDeps {
 
 const fakeClaimMd = () => createStrictClaimMdFake({ accountKey: TEST_KEY, billingNpi: NPI });
 
+// Opt-in smoke against isolated qualification Redis DB 15. The disposable claim lives only in memory.
+// The M23 BullMQ registrar, processor, and response-only Claim.MD fake are otherwise real.
+const queueSmoke = process.env.BILCH1T_QUEUE_SMOKE === "1" ? it : it.skip;
+
 async function readySyntheticClaim(): Promise<{ claimId: string; sourceFingerprint: string }> {
   const assembled = await buildClaimAssemblyService(
     makeFakeDb() as never,
@@ -378,6 +385,44 @@ afterEach(() => {
 });
 
 describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
+  it("refuses a validating claim before reserving a submission", async () => {
+    const assembled = await buildClaimAssemblyService(
+      makeFakeDb() as never,
+      assemblySeams(),
+    ).assemble(actor, {
+      providerEntityId: PROVIDER,
+      patientId: PATIENT,
+      serviceFrom: "2026-01-01",
+      serviceTo: "2026-01-07",
+      tob: "812",
+    });
+    const claim = store.claims.get(assembled.claimId);
+    const validating = reduce(claim.state, "begin_validation");
+    expect(validating.error).toBeUndefined();
+    await new billing.repositories.ClaimRepository({} as never).transitionToState(
+      claim.id,
+      claim.version,
+      validating.state,
+      {},
+    );
+    const write = buildDrizzleM23WriteService(makeFakeDb() as never, {
+      providerCcn: { ccnForProviderEntity: async () => "123456" },
+      jobs: {
+        enqueue: async () => {
+          throw new Error("submission must not enqueue");
+        },
+      },
+      outbox: { publish: async () => undefined },
+    });
+    await expect(
+      write.submitClaim(actor, claim.id, {
+        expectedVersion: store.claims.get(claim.id).version,
+        reviewedSourceFingerprint: "a".repeat(64),
+      }),
+    ).rejects.toThrow("only a READY claim can be submitted");
+    expect(store.submissions.size).toBe(0);
+  });
+
   it("T1-01/T1-02 assembles, validates, routes and renders a synthetic institutional claim", async () => {
     const { claimId, sourceFingerprint } = await readySyntheticClaim();
     const rendered = await loadAndRender837i(loaderDeps(claimId), {
@@ -548,6 +593,143 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
       }),
     ).toThrow("CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE");
   });
+
+  queueSmoke(
+    "processes one disposable synthetic claim through the real M23 BullMQ worker",
+    async () => {
+      const { claimId, sourceFingerprint } = await readySyntheticClaim();
+      const connection = {
+        host: "127.0.0.1",
+        port: 56379,
+        db: 15,
+        maxRetriesPerRequest: null,
+      };
+      const queue = new Queue("claim.submit", { connection });
+      const retryQueue = new Queue("claim.submit.retry", { connection });
+      const events = new QueueEvents("claim.submit", { connection });
+      const vendor = fakeClaimMd();
+      const attempts = new InMemoryAttemptStore();
+      const transport = new ClaimMdTransport({
+        keys: { test: TEST_KEY },
+        attempts,
+        fetch: vendor.fetch,
+        now: () => NOW,
+      });
+      const workerDeps = {
+        connection,
+        db: makeFakeDb(),
+        claim837i: {} as never,
+        transport: {
+          binding: { vendor: "claimmd", account: "tenant", transport },
+          contexts: {
+            contextFor: async () => context,
+            providerEntitiesFor: async () => [PROVIDER],
+          },
+          attempts,
+          tenantClaimMdEvidence: {
+            submission: () => ({
+              accountReference: tenantClaimMdAccountReference(ORG),
+              usage: "test",
+              reserve: async () => "queue-smoke-evidence",
+              observe: async () => undefined,
+            }),
+            notice: () => ({}) as never,
+          },
+        },
+        renderClaim: async () => {
+          const rendered = await loadAndRender837i(loaderDeps(claimId), {
+            claimId,
+            context,
+            interchangeControlNumber: 42,
+            createdAt: NOW,
+            claimControlNumber: store.submissions.values().next().value
+              ?.externalPatientControlNumber,
+            routeFingerprint: route.routeFingerprint,
+          });
+          if (!rendered.ok) throw new Error("disposable queue claim did not render");
+          return {
+            ...rendered.rendered.reveal(),
+            correlationId: "queue-smoke-render",
+            sourceFingerprint: rendered.sourceFingerprint,
+            submittedLines: [],
+          };
+        },
+        outbox: {
+          publish: async (_tx: unknown, event: unknown) => void store.emitted.push(event),
+        },
+        now: () => NOW,
+      } as never;
+      configureClaimsBillingGate({ mode: "off" }); // Only this isolated in-process test fixture.
+      const workers = registerM23ClaimSubmissionWorkers(workerDeps, {
+        NODE_ENV: "test",
+        CLEARINGHOUSE_VENDOR: "claimmd",
+        CLAIMMD_M23_PAYER_ROUTES: "isolated-fake-route",
+      });
+      try {
+        await events.waitUntilReady();
+        await Promise.all(workers.map((worker) => worker.waitUntilReady()));
+        const write = buildDrizzleM23WriteService(makeFakeDb() as never, {
+          providerCcn: { ccnForProviderEntity: async () => "123456" },
+          jobs: {
+            enqueue: async (name, _key, payload) => {
+              const job = await queue.add(name, {
+                organizationId: ORG,
+                ...payload,
+              });
+              return { jobId: job.id! };
+            },
+          },
+          outbox: {
+            publish: async (_tx, event) => void store.emitted.push(event),
+          },
+          now: () => NOW,
+        });
+        const accepted = await write.submitClaim(actor, claimId, {
+          expectedVersion: store.claims.get(claimId).version,
+          expectedRouteFingerprint: route.routeFingerprint,
+          reviewedSourceFingerprint: sourceFingerprint,
+          routingBinding: {
+            vendor: "claimmd",
+            accountReference: tenantClaimMdAccountReference(ORG),
+            mode: "test",
+            configId: null,
+            configVersion: null,
+            credentialFingerprint: null,
+            routeFingerprint: route.routeFingerprint,
+          },
+        });
+        const job = await queue.getJob(accepted.jobId);
+        expect(job).not.toBeNull();
+        await job!.waitUntilFinished(events, 10_000);
+        expect(vendor.uploadCalls()).toBe(1);
+        expect(store.submissions.get(accepted.submissionId)).toMatchObject({
+          outcome: "submitted",
+          dispatchState: "finished",
+        });
+        expect(store.claims.get(claimId).state).toBe("submitted");
+        const replay = await queue.add("claim.submit", { ...job!.data });
+        await replay.waitUntilFinished(events, 10_000);
+        expect(vendor.uploadCalls()).toBe(1);
+        const crossTenant = await queue.add("claim.submit", {
+          ...job!.data,
+          organizationId: ORG_B,
+        });
+        await expect(crossTenant.waitUntilFinished(events, 10_000)).rejects.toThrow(
+          "claim submission reservation does not match the worker job",
+        );
+        expect(vendor.uploadCalls()).toBe(1);
+      } finally {
+        await Promise.all(workers.map((worker) => worker.close()));
+        await events.close();
+        await queue.obliterate({ force: true }); // DB 15 was empty and is reserved for this disposable smoke.
+        await retryQueue.obliterate({ force: true });
+        await queue.close();
+        await retryQueue.close();
+        configureClaimsBillingGate({ mode: "enforce" });
+      }
+    },
+    20_000,
+  );
 
   it("T1-07 reconciles an ambiguous upload by filename without sending the claim twice", async () => {
     const { claimId } = await readySyntheticClaim();

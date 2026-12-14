@@ -29,14 +29,10 @@ export function TableScroll({ children }: { children: ReactNode }): JSX.Element 
     return () => observer.disconnect();
   }, [measure]);
 
+  // A name only ever rides on the region role (aria-label is unsupported on a role-less div).
+  const region = needsStop && name ? ({ role: "region", "aria-label": name } as const) : undefined;
   return (
-    <div
-      ref={ref}
-      className="wx-list-table-wrap"
-      tabIndex={needsStop ? 0 : undefined}
-      role={needsStop && name ? "region" : undefined}
-      aria-label={needsStop ? name : undefined}
-    >
+    <div ref={ref} className="wx-list-table-wrap" tabIndex={needsStop ? 0 : undefined} {...region}>
       {children}
     </div>
   );

@@ -16,8 +16,9 @@
 // On success we return to `?returnTo` (the action that demanded step-up) — but only a same-origin,
 // app-relative path (see `safeReturnTo`): the parameter is attacker-controllable via a crafted link, and
 // navigating to it after a successful re-verification would otherwise be an open redirect.
-import { useEffect, useState } from "react";
+
 import type { FormEvent, JSX, ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useApiClient } from "../../core/api/provider";
 import { CenteredCardLayout } from "../layouts/patterns";

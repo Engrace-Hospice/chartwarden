@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // One-click "File in DDE" (ADR-0052, #766): the offered items follow the subject's state, a click posts
 // {itemType, subjectId} with an Idempotency-Key, and the server's refusal (an open item exists) shows inline.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

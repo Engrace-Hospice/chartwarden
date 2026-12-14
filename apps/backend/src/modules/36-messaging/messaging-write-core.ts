@@ -8,6 +8,7 @@
 // boundary is plaintext by contract (§3.4) and the ciphertext never leaves this layer except as the
 // `message.body_cipher` bytea.
 import { type DbClient, schema } from "@chartwarden/db";
+import type { MessageBodyKind, RingBodyDek } from "@chartwarden/messaging";
 import {
   bodyEnvelopeScheme,
   deriveOrgDek,
@@ -19,8 +20,6 @@ import {
   sealMessageBody,
   sealMessageBodyRing,
 } from "@chartwarden/messaging";
-import type { RingBodyDek } from "@chartwarden/messaging";
-import type { MessageBodyKind } from "@chartwarden/messaging";
 import {
   ChartWardenError,
   IdempotencyConflictError,
@@ -71,12 +70,16 @@ export type Tx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
 /** Which envelope NEW writes use. `legacy` = HKDF(MESSAGING_ENCRYPTION_KEY, org); `ring` = the M34 wrapped-DEK ring. */
 export type BodySealScheme = "legacy" | "ring";
 
-/** `M36_BODY_SEAL_SCHEME` (default `legacy`: ring writes are switched on only after the read-both release soaked). */
+/**
+ * `M36_BODY_SEAL_SCHEME` (default `legacy`: ring writes are switched on only after the read-both release soaked). A typo refuses and is
+ * never read as `legacy`; the value is not echoed. The boot check (`assertM36BodyBootEnv`) and the cipher constructor share this parse; env.ts
+ * keeps its own copy of the rule, as it does for every other seal flag.
+ */
 export function bodySealSchemeFromEnv(env: NodeJS.ProcessEnv = process.env): BodySealScheme {
   const raw = env.M36_BODY_SEAL_SCHEME?.trim().toLowerCase();
   if (!raw || raw === "legacy") return "legacy";
   if (raw === "ring") return "ring";
-  throw new Error(`M36_BODY_SEAL_SCHEME must be 'legacy' or 'ring' (got '${raw}')`);
+  throw new Error("M36_BODY_SEAL_SCHEME must be 'legacy' or 'ring'");
 }
 
 /**
@@ -103,7 +106,11 @@ export interface MessageBodyCipher {
   open(orgId: string, cipher: Buffer, aadContext?: string): Promise<string>;
 }
 
-/** Build the lazy, per-process {@link MessageBodyCipher}. `kek`, `keys`, `ringCache` and `sealScheme` are injectable for tests. */
+/**
+ * Build the lazy, per-process {@link MessageBodyCipher}. `kek`, `keys`, `ringCache` and `sealScheme` are injectable for tests.
+ * The write scheme (`sealScheme`, else `M36_BODY_SEAL_SCHEME`) is resolved HERE, so a mistyped setting stops whatever builds the
+ * cipher instead of surfacing on the first send.
+ */
 export function createMessageBodyCipher(
   opts: {
     kek?: Buffer;
@@ -112,6 +119,7 @@ export function createMessageBodyCipher(
     sealScheme?: BodySealScheme;
   } = {},
 ): MessageBodyCipher {
+  const writeScheme = opts.sealScheme ?? bodySealSchemeFromEnv();
   let kek: Buffer | undefined = opts.kek;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic lazy memoization via ??=.
   const getKek = (): Buffer => (kek ??= loadMessagingKek());
@@ -149,8 +157,7 @@ export function createMessageBodyCipher(
   return {
     sealRing,
     async seal(orgId, plaintext, aadContext) {
-      if ((opts.sealScheme ?? bodySealSchemeFromEnv()) === "ring")
-        return sealRing(orgId, plaintext, aadContext);
+      if (writeScheme === "ring") return sealRing(orgId, plaintext, aadContext);
       if (aadContext !== undefined)
         throw new Error("message body crypto: context binding requires ring encryption");
       return {

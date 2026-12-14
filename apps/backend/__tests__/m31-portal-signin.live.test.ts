@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type AuthAuditEvent,
   createCredentialThrottle,
   createDbActorEnrichmentReader,
   createDbSessionContextStore,
@@ -84,6 +85,7 @@ describe.skipIf(!DB_URL)("M31 portal invitee sign-in, LIVE Postgres", () => {
   let app: FastifyInstance;
   let auth: ReturnType<typeof createIdentityAuth>;
   const sentLinks: { to: string; url: string }[] = [];
+  const auditEvents: AuthAuditEvent[] = [];
   const peByOrg: Record<string, string> = {};
   const patientByOrg: Record<string, string> = {};
   const emailOf = (label: string) => `${label}-${randomUUID().slice(0, 8)}@m31-signin.test`;
@@ -256,6 +258,9 @@ describe.skipIf(!DB_URL)("M31 portal invitee sign-in, LIVE Postgres", () => {
       connectionString: await appRoleConnectionString(admin, DB_URL as string),
     });
     auth = createIdentityAuth(handle.db as never, {
+      auditSink: async (event) => {
+        auditEvents.push(event);
+      },
       emailTransport: {
         async send(message) {
           const url = /https?:\/\/\S+/.exec(message.text)?.[0] ?? "";
@@ -604,6 +609,13 @@ describe.skipIf(!DB_URL)("M31 portal invitee sign-in, LIVE Postgres", () => {
   it("a portal session holds portal keys only: a clinician who also signs into the portal reaches no clinical route", async () => {
     const p = await seedUser("both");
     await seedAccount(ORG_A, p.userId);
+    // The e-mailed link is refused once an account holds a staff membership, so the session is minted first and the
+    // membership granted after (a role granted to a signed-in portal user): the session must still hold portal keys only.
+    const signedIn = await withCsrf(await signInByLink(p));
+    const portalSessionId = await sessionIdOf(p.userId);
+    const staffLink = await withCsrf(await signInByLink(p));
+    const staffSessionId = await sessionIdOf(p.userId);
+    expect(staffSessionId).not.toBe(portalSessionId);
     // Give the same user an ACTIVE staff membership with a clinical role in ORG_A.
     const membership = (
       await admin.query(
@@ -628,9 +640,8 @@ describe.skipIf(!DB_URL)("M31 portal invitee sign-in, LIVE Postgres", () => {
       "INSERT INTO membership_role (organization_id,membership_id,role_id) VALUES ($1,$2,$3)",
       [ORG_A, membership, role],
     );
-    const s = await withCsrf(await signInByLink(p));
+    const s = signedIn;
     expect((await establish(s)).statusCode).toBe(200);
-    const portalSessionId = await sessionIdOf(p.userId);
     // The user's membership role grants `patient.read` to a STAFF session; the PORTAL session must not carry it,
     // while it does hold the portal keys. (Probe routes behind the real requirePermission.)
     const clinical = await get(s, "/__probe/clinical");
@@ -638,15 +649,58 @@ describe.skipIf(!DB_URL)("M31 portal invitee sign-in, LIVE Postgres", () => {
     const portal = await get(s, "/__probe/portal");
     expect(portal.statusCode).toBe(200);
     // The SAME user, as a plain staff session in the same tenant, does hold the clinical key.
-    const staff = await withCsrf(await signInByLink(p));
-    const staffSessionId = await sessionIdOf(p.userId);
-    expect(staffSessionId).not.toBe(portalSessionId);
+    const staff = staffLink;
     await admin.query("UPDATE session SET active_organization_id=$1 WHERE id=$2", [
       ORG_A,
       staffSessionId,
     ]);
     expect((await get(staff, "/__probe/clinical")).statusCode).toBe(200);
     expect((await get(staff, "/__probe/portal")).statusCode).toBe(403);
+  });
+
+  it("the e-mailed link is not sent to an account with a staff membership, and one issued earlier is refused on use", async () => {
+    const p = await seedUser("staff-link");
+    // A link issued while the account had no membership...
+    const before = sentLinks.length;
+    const req = await app.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/magic-link",
+      headers: { origin: ORIGIN },
+      payload: { email: p.email, callbackURL: `${ORIGIN}/signed-in` },
+    });
+    expect(req.statusCode).toBe(200);
+    expect(sentLinks.length).toBe(before + 1);
+    const issued = new URL(sentLinks[sentLinks.length - 1]?.url as string);
+    // ...then the account becomes staff: a fresh request sends nothing (and answers the same), and the old link is refused.
+    await admin.query(
+      "INSERT INTO membership (user_id, organization_id, status) VALUES ($1,$2,'active')",
+      [p.userId, ORG_A],
+    );
+    const again = await app.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/magic-link",
+      headers: { origin: ORIGIN },
+      payload: { email: p.email, callbackURL: `${ORIGIN}/signed-in` },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(sentLinks.length).toBe(before + 1);
+    const verify = await app.inject({
+      method: "GET",
+      url: `${issued.pathname}${issued.search}`,
+      headers: { origin: ORIGIN },
+    });
+    expect(verify.statusCode).toBe(403);
+    expect(verify.json().code).toBe("MAGIC_LINK_NOT_ALLOWED");
+    expect(
+      (await admin.query("SELECT count(*)::int n FROM session WHERE user_id = $1", [p.userId]))
+        .rows[0].n,
+    ).toBe(0);
+    // Both refusals left an audit row naming the account, through the real hooks (no address in either).
+    const refusals = auditEvents.filter(
+      (event) => event.eventType === "m2.auth.magic_link_refused" && event.userId === p.userId,
+    );
+    expect(refusals.map((event) => event.context?.stage).sort()).toEqual(["request", "verify"]);
+    expect(JSON.stringify(refusals)).not.toContain(p.email);
   });
 
   it("failed binds trip the §5.3.1 budget: the sixth refusal is 429 with Retry-After", async () => {

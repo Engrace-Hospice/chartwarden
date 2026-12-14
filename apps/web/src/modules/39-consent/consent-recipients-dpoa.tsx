@@ -7,6 +7,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/39-consent — M39 CONSENT RECIPIENTS & DPOA (§5.1, Track B / ADR-0030).
 // Spec: docs/design/screens/compliance/CHARTWARDEN_UI_CONSENT_RECIPIENTS_DPOA.md.
 //
@@ -19,7 +20,6 @@ import {
 // after it is withdrawn. `active` is derived SERVER-side by the pure recipient/DPOA machines — the browser
 // never re-decides who is currently authorised.
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useParams } from "react-router-dom";
 import {
   ACTIVE_TONE,

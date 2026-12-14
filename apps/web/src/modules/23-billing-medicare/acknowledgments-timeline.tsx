@@ -6,6 +6,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the ACKNOWLEDGMENTS TIMELINE (R2,
 // §5.1 #9). All `claim_acknowledgment` rows for one claim — 999 / 277CA / 835 — each with its MAC
 // jurisdiction, receipt/parse timestamps, outcome (§6.6 pill), and an expandable parsed-payload viewer.
@@ -15,7 +16,6 @@ import {
 // (§6.7), mono identifiers (MAC, ack id), tabular-nums, CSS-var tokens only; tones flow through
 // billing-status.ts (§6.6). NOTE: the openapi marks the body as `never`, so the result payload is cast.
 import { Fragment, useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { ackOutcomeTone, statusLabel } from "./billing-status";
 
 export interface ClaimAcknowledgment {

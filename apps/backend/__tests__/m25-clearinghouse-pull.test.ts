@@ -3,8 +3,8 @@
 // `ux_remittance_envelope_dedupe` index (that index is proved live in m25-835-ingestion.live.test.ts).
 import { createHash } from "node:crypto";
 import type { ParsedRemittanceAdvice, X12835WorkerClient } from "@chartwarden/x12-835-client";
-import { CH, DEFAULT_SCOPE } from "@chartwarden/x12-837-client";
 import type { ClearinghouseContext } from "@chartwarden/x12-837-client";
+import { CH, DEFAULT_SCOPE } from "@chartwarden/x12-837-client";
 import { InMemoryClearinghouse } from "@chartwarden/x12-837-client/testing";
 import { describe, expect, it } from "vitest";
 import {

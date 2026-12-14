@@ -32,6 +32,11 @@ function Harness() {
   );
 }
 
+const Switcher = ({ id }: { id: string }) => {
+  const clinical = useClinicalData(id, chart, true);
+  return <ClinicalRail patient={patient} data={chart} clinical={clinical} />;
+};
+
 function mount(replies: Record<string, unknown>) {
   // A reply may be a function so a test can answer the first call and the retry differently.
   const get = vi.fn((path: string) => {
@@ -205,10 +210,6 @@ describe("Clinical tab read states", () => {
         ? new Promise((resolve) => resolvers.push(resolve))
         : Promise.resolve(base[path as never] ?? ok({})),
     );
-    const Switcher = ({ id }: { id: string }) => {
-      const clinical = useClinicalData(id, chart, true);
-      return <ClinicalRail patient={patient} data={chart} clinical={clinical} />;
-    };
     const tree = (id: string) => (
       <ApiClientProvider client={{ GET: get } as unknown as ApiClient}>
         <MemoryRouter>

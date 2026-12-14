@@ -11,7 +11,6 @@ import { AUDIT_AUTHORITY_KINDS } from "../domain";
 import { actorOf, writeActorOf } from "./actor";
 import type { AuditRequestService } from "./audit-request-service";
 import { P } from "./guards";
-import type { DeadlineSubject, LaterTierService } from "./later-tier-service";
 import {
   RecordedDeadlinePatchSchema,
   RecordedDeadlineRequestSchema,
@@ -19,6 +18,7 @@ import {
   RecordedDeadlineViewSchema,
   uuidParam,
 } from "./later-tier.routes";
+import type { DeadlineSubject, LaterTierService } from "./later-tier-service";
 import { clampLimit } from "./m25-typebox";
 
 export interface AuditRequestRouteDeps {

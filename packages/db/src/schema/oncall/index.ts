@@ -48,15 +48,15 @@
 // guard in 0108. The ≥25-protocol platform-floor seed (§3.2 Phase E / §10 task 5) lands with the protocol
 // engine in M19-T03, which owns the red-flag predicate shape the question rows encode.
 
-export * from "./tenant-oncall-policy"; // tenant_oncall_policy
 export * from "./external-triage-vendors"; // external_triage_vendor
-export * from "./on-call-shifts"; // on_call_shift
-export * from "./triage-protocols"; // triage_protocol (platform floor + tenant overlay)
-export * from "./triage-protocol-questions"; // triage_protocol_question
-export * from "./triage-calls"; // triage_call
-export * from "./triage-call-answers"; // triage_call_answer (append-only)
-export * from "./triage-escalations"; // triage_escalation
-export * from "./triage-call-state-history"; // triage_call_state_history (append-only)
-export * from "./triage-paper-reentry-worklist"; // triage_paper_reentry_worklist (M19-F08 BCP)
 export * from "./on-call-roster-sync-queue"; // on_call_roster_sync_queue (§4.8 debounce table, F-155/#248)
+export * from "./on-call-shifts"; // on_call_shift
+export * from "./tenant-oncall-policy"; // tenant_oncall_policy
 export * from "./triage-afterhours-decision"; // triage_afterhours_decision (ADR-0082 S2 redelivery guard)
+export * from "./triage-call-answers"; // triage_call_answer (append-only)
+export * from "./triage-call-state-history"; // triage_call_state_history (append-only)
+export * from "./triage-calls"; // triage_call
+export * from "./triage-escalations"; // triage_escalation
+export * from "./triage-paper-reentry-worklist"; // triage_paper_reentry_worklist (M19-F08 BCP)
+export * from "./triage-protocol-questions"; // triage_protocol_question
+export * from "./triage-protocols"; // triage_protocol (platform floor + tenant overlay)

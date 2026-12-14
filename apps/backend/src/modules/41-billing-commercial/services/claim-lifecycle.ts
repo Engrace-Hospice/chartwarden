@@ -19,8 +19,7 @@ import {
   NotFoundError,
   StepUpRequiredError,
 } from "@chartwarden/types";
-import { and, eq } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { assertRowReachable } from "./scope-guard";
 import { assertNoLiveSubmission } from "./submission-guards";
 import type { CommercialActor, CommercialClaimSeams, CommercialDb, CommercialTx } from "./types";

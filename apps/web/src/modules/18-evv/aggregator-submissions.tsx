@@ -10,6 +10,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/18-evv — Aggregator Submission Queue (M18 §5.1 `/app/evv/aggregator-submissions`,
 // Track B / ADR-0030).
 //
@@ -21,7 +22,6 @@ import {
 // `submissionActions` narrows which button a row OFFERS — an affordance over the D7 graph, not a gate.
 // Server-side state_code/status narrowing and the transition machine remain authoritative (ADR-0030).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useSearchParams } from "react-router-dom";
 import { type AggregatorSubmissionView, submissionActions } from "./evv-api";
 import { type SubmissionAction, SubmissionActionModal } from "./evv-modals";
@@ -79,7 +79,7 @@ export function EvvAggregatorSubmissions(): JSX.Element {
       setLoading(false);
       return;
     }
-    setRows(((data ?? []) as SubmissionRow[]) ?? []);
+    setRows((data ?? []) as SubmissionRow[]);
     setLoading(false);
   }, [client, stateCode, status]);
 
@@ -562,7 +562,10 @@ const SUBMISSION_STATUS_EXPLANATION: Record<string, string> = {
 function SubmissionEvidenceModal({
   row,
   onClose,
-}: { row: SubmissionRow; onClose: () => void }): JSX.Element {
+}: {
+  row: SubmissionRow;
+  onClose: () => void;
+}): JSX.Element {
   return (
     <Modal open ariaLabel="Submission evidence" onClose={onClose} width="38rem">
       <div style={evidenceModalStyle}>
@@ -627,7 +630,12 @@ function EvidenceItem({
   value,
   mono = false,
   wide = false,
-}: { label: string; value: string; mono?: boolean; wide?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  wide?: boolean;
+}): JSX.Element {
   return (
     <div style={{ ...evidenceItemStyle, ...(wide ? { gridColumn: "1 / -1" } : {}) }}>
       <dt style={evidenceLabelStyle}>{label}</dt>

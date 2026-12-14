@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/09-assessments — M9 screen registration (Track B, ADR-0030).
 // The §5 Clinical Assessments screens that have a backing M9 read route on the generated client: the
 // patient-scoped Assessment Timeline (§5.2), the Per-scale Trend (§5.2), the per-patient Significant-change
@@ -16,7 +17,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // and belongs beside a capture-detail surface that does not exist yet), the cosignature, and the
 // scale-licence renewal + policy edits (admin surfaces whose reads are built).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AssessmentSummary = lazy(() =>
   import("./assessment-summary").then((m) => ({ default: m.AssessmentSummary })),
 );

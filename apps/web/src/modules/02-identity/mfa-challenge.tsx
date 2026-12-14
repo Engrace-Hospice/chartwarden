@@ -1,4 +1,5 @@
 import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — MFA Challenge (M2 Auth, ADR-0034 task 4).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "MFA challenge" (/login/2fa). Matched to the P0
 // Pencil frame (chartwarden-P0-foundation.pen `a1dbhD`, "Card Two-factor verification"): branded card,
@@ -8,7 +9,6 @@ import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
 // session completes → org-select. NB: our 2FA is authenticator-based (TOTP), so the frame's "Resend
 // code" link — which implies SMS/email OTP — is replaced by the functional backup-code toggle.
 import { useRef, useState } from "react";
-import type { CSSProperties, FormEvent, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { authenticationContinuation, continuationPath } from "./auth-continuation";
@@ -114,7 +114,10 @@ export function MfaChallenge(): JSX.Element {
 function OtpInput({
   value,
   onChange,
-}: { value: string; onChange: (v: string) => void }): JSX.Element {
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}): JSX.Element {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const digits = Array.from({ length: OTP_LEN }, (_, i) => value[i] ?? "");
 

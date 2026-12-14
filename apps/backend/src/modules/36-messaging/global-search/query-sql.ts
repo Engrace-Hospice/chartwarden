@@ -119,7 +119,11 @@ export async function selectCandidates(
       HAVING count(DISTINCT t.tag) = q.k
     ),
     -- ONE row per message BEFORE the LIMIT: a message indexed under two live key versions must not take two of the 501 slots.
-    hit_messages AS (SELECT DISTINCT message_id FROM hits)
+    -- MATERIALIZED is a plan-shape hint only (same rows, same order). The planner estimates ONE row for the grouped hits (VALUES +
+    -- HAVING). Inlined, that estimate made it nest-loop the joins below with a sequential scan of channel per hit (a dominant word
+    -- has ~34k hits: ~6M rows filtered, about two thirds of the query). As a CTE scan the joins walk the channel and membership
+    -- indexes instead. The estimate is still wrong; only the chosen plan differs, so re-check the plan if the planner changes.
+    hit_messages AS MATERIALIZED (SELECT DISTINCT message_id FROM hits)
     SELECT m.id::text AS id, m.channel_id::text AS channel_id, m.status::text AS status,
            to_char(date_trunc('milliseconds', m.created_at) AT TIME ZONE 'UTC', ${ISO_MS}) AS created_at_iso,
            c.channel_kind::text AS kind, c.subject_id::text AS subject_id, c.is_archived AS is_archived,

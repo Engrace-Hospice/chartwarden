@@ -20,8 +20,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type BlockerFunction, Link, useBlocker } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -614,7 +614,7 @@ function AddendumEditor({ encounterId, addendumId, amendment, onClose }: EditorP
   const contentHint = addendumContentHint(draft, amendment);
 
   return (
-    <div style={editor} aria-label="Addendum editor">
+    <section style={editor} aria-label="Addendum editor">
       {template.sections.map((section) => {
         const sec = draft[section.sectionId];
         return (
@@ -725,7 +725,7 @@ function AddendumEditor({ encounterId, addendumId, amendment, onClose }: EditorP
           </footer>
         </div>
       </Modal>
-    </div>
+    </section>
   );
 }
 

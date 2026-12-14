@@ -64,6 +64,7 @@ import { RHC_HIGH_TIER_LAST_DAY } from "./calculator";
 
 /** Max gap (days from a stay's last day to the next stay's first day) that still continues the count. */
 export { RHC_CARRY_OVER_MAX_GAP_DAYS };
+
 /** Two hospices may share exactly one day (the transfer day); a longer overlap is the same stay. */
 const SAME_STAY_MIN_OVERLAP_DAYS = 2;
 /** Medicare began 1965-07-30 (no hospice day can precede it); the floor of a sane HETS date. */

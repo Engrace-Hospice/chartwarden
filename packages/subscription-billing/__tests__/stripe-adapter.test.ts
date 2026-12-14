@@ -439,7 +439,7 @@ describe("dispatchStripeCall: a failure's text never carries a database error's 
     });
     expect(recorded).toEqual(["redacted by the caller"]);
     if (out.kind !== "failed_permanent") throw new Error("unreachable");
-    expect((out.outbox[0]?.payload as { errorText: string }).errorText).toBe(
+    expect((out.outbox[0]!.payload as { errorText: string }).errorText).toBe(
       "redacted by the caller",
     );
   });

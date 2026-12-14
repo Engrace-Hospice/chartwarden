@@ -1,3 +1,4 @@
+import type { GlyphName, paths } from "@chartwarden/ui";
 import {
   Button,
   CeremonyModal,
@@ -22,7 +23,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
-import type { GlyphName, paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/34-saas — Feature Flags admin (M34, §4.7 / D13, platform-ops surface).
 // Spec: docs/design/screens — M34 §5.1 screen inventory. Matched to the P4 Pencil frame
 // (chartwarden-P4-admin-platform.pen `bxUqf`): a KPI strip (total / enabled / kill-switches / per-tenant)
@@ -34,7 +35,6 @@ import type { GlyphName, paths } from "@chartwarden/ui";
 // Laid out as the redesign's list + right drawer (outbox is the reference): KPI stat grid, filter row,
 // list table, and the selected flag in an `aside.wx-admission-drawer`.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { FLAG_KIND_TONE, statusLabel } from "./saas-status";
 
 // §4.7 wire enums (platform-typebox `FLAG_KIND` / `FLAG_VALUE_TYPE`) — the UI owns its copy.

@@ -52,10 +52,11 @@ describe("WP 1.5 attachment-only messages (web)", () => {
       release = resolve;
     });
     mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? gate.then(() => authorizedWith(ATTACHMENT_ID))
-          : uploadOk(path),
+          : uploadOk(path);
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(sendButton().disabled).toBe(true));
@@ -76,7 +77,7 @@ describe("WP 1.5 attachment-only messages (web)", () => {
   it("rotates the Idempotency-Key after an answered error but keeps the clientMessageId", async () => {
     let attempts = 0;
     const { api } = mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path !== STORE_PATHS.messages) return uploadOk(path);
         attempts += 1;
         return attempts === 1 ? envelope("INTERNAL", "boom", 500) : undefined;

@@ -1,6 +1,6 @@
 import { type CursorPage, pageQuery } from "@chartwarden/shared/route-kit";
-import { ValidationError } from "@chartwarden/types";
 import type { PortalTriageSummary } from "@chartwarden/types";
+import { ValidationError } from "@chartwarden/types";
 // apps/backend/src/modules/19-oncall/routes/m19-typebox.ts — M19-T07 (§4.2) request schemas.
 //
 // TypeBox request bodies, path params and list queries for the §4.1 On-Call Triage routes. Named

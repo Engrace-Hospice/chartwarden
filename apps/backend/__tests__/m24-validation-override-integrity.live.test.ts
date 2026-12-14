@@ -15,7 +15,11 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMedicaidRevalidate } from "../src/modules/24-billing-medicaid/jobs/revalidate-jobs";
-import { buildDrizzleM24WriteService } from "../src/modules/24-billing-medicaid/routes/write-service-drizzle";
+import {
+  type AdmissionCadenceReaderPort,
+  type CoverageResolverPort,
+  buildDrizzleM24WriteService,
+} from "../src/modules/24-billing-medicaid/routes/write-service-drizzle";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -23,6 +27,7 @@ const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
 
 const ORG_A = "11111111-1111-1111-1111-111111111111";
 const USER = "33333333-3333-3333-3333-333333333333";
+const LOC_PERIOD_ID = "44444444-4444-4444-4444-444444444444";
 
 describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#809)", () => {
   let admin: Client;
@@ -81,6 +86,16 @@ describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#80
         `CN-${claimId.slice(0, 8)}`,
         USER,
       ],
+    );
+    // A hospice_only claim needs at least one hospice line before validateClaim will run (#876:
+    // claimStructureFailure -> hospice_lines_required); the line's content is irrelevant to override integrity.
+    await admin.query(
+      `INSERT INTO medicaid_claim_line
+         (organization_id, provider_entity_id, medicaid_claim_id, line_number, service_date,
+          revenue_code, q_code, level_of_care, loc_period_id, units, rate_at_assembly_cents,
+          state_rate_schedule_id_snapshot, charges_cents, is_rb, service_date_to)
+       VALUES ($1,$2,$3,1,'2026-01-01','0651','Q5001','RHC',$4,31,10000,$5,310000,false,'2026-01-31')`,
+      [ORG_A, peA, claimId, LOC_PERIOD_ID, randomUUID()],
     );
     return claimId;
   }
@@ -146,6 +161,94 @@ describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#80
     };
   }
   const svc = () => buildDrizzleM24WriteService(handle.db, outbox);
+
+  /**
+   * validateClaim rechecks payer responsibility and the stay facts through M5/M6 seams (unbound = DegradedError), so
+   * the two tests that run the REAL validateClaim bind minimal seam fakes that agree with the seeded claim and line:
+   * one uniform rank-1 Medicaid coverage, an active admission, and a single open RHC period covering the line.
+   * Everything else (the claim lock, the run/result inserts, the outbox, RLS) is the production code on a real DB.
+   */
+  function validatingSvc(publisher: typeof outbox) {
+    const claimOf = async (col: "patient_id" | "admission_id", id: string) =>
+      (
+        await admin.query(
+          `SELECT patient_id, patient_payer_id, provider_entity_id FROM medicaid_claim WHERE ${col}=$1`,
+          [id],
+        )
+      ).rows[0];
+    const coverages: CoverageResolverPort = {
+      activeMedicaidCoverage: async () => null,
+      claimCoverageForRange: async () => {
+        throw new Error("not used by validateClaim");
+      },
+      claimCoverageSnapshotInTransaction: async (_tx, q) => {
+        const claim = await claimOf("patient_id", q.patientId);
+        const coverage = {
+          id: claim.patient_payer_id as string,
+          patientId: q.patientId,
+          payerId: randomUUID(),
+          rank: 1,
+          coverageKind: "medicaid" as const,
+          subscriberId: "synthetic-member-0001",
+          groupNumber: null,
+          current: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        };
+        const resolution = { status: "uniform" as const, coverage };
+        return {
+          medicaid: resolution,
+          primary: resolution,
+          patientLifecycle: { status: "active" as const, deceasedDate: null },
+        };
+      },
+    };
+    const admissions: AdmissionCadenceReaderPort = {
+      cadenceSnapshotInTransaction: async (_tx, _org, admissionId) => {
+        const claim = await claimOf("admission_id", admissionId);
+        return {
+          patientId: claim.patient_id,
+          providerEntityId: claim.provider_entity_id,
+          locationId: null,
+          serviceAddressState: "OR",
+          dischargedAt: null,
+          status: "active",
+          stayEndFacts: {
+            dischargeDate: null,
+            dischargeReason: null,
+            deceasedDate: null,
+            pendingDischargeDates: [],
+            transferOut: null,
+            revocationDate: null,
+          },
+        };
+      },
+      periodsForAdmissionInTransaction: async () => [
+        {
+          id: LOC_PERIOD_ID,
+          levelOfCare: "routine_home_care",
+          effectiveAt: new Date("2026-01-01T00:00:00Z"),
+          endedAt: null,
+          facilityId: null,
+          ipuBedAssignmentId: null,
+        },
+      ],
+    };
+    return buildDrizzleM24WriteService(
+      handle.db,
+      publisher,
+      undefined,
+      coverages,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      admissions,
+    );
+  }
 
   beforeAll(async () => {
     admin = new Client({ connectionString: DB_URL });
@@ -275,7 +378,7 @@ describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#80
     await admin.query("BEGIN");
     try {
       await admin.query("SELECT id FROM medicaid_claim WHERE id=$1 FOR UPDATE", [f.claimId]);
-      const validating = svc().validateClaim(ACTOR, f.claimId);
+      const validating = validatingSvc(outbox).validateClaim(ACTOR, f.claimId);
       expect(await settledWithin(validating, 800)).toBe(false);
       await admin.query("COMMIT");
       await validating;
@@ -307,7 +410,7 @@ describe.skipIf(!DB_URL)("M24 validation override integrity - LIVE Postgres (#80
   it("an override racing the real validateClaim blocks on its claim lock, then is rejected as superseded", async () => {
     const f = await fixture();
     const { state, outbox: raceOutbox } = overrideStartedMidRevalidate(f.latestFail);
-    await buildDrizzleM24WriteService(handle.db, raceOutbox).validateClaim(ACTOR, f.claimId);
+    await validatingSvc(raceOutbox).validateClaim(ACTOR, f.claimId);
     expect(state.blocked).toBe(true);
     expect(await state.override).toBe("OVERRIDE_RESULT_SUPERSEDED");
     expect(await overrideCount(f.latestFail)).toBe(0);

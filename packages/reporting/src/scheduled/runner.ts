@@ -76,10 +76,7 @@ export interface RecipientScopeValidationPort {
  * is the one that must materialize, so it returns the rows too.
  */
 export interface SnapshotQueryPort {
-  build(input: {
-    readonly reportViewId: string;
-    readonly organizationId: string;
-  }): Promise<{
+  build(input: { readonly reportViewId: string; readonly organizationId: string }): Promise<{
     /** The executed SELECT, carried for PROVENANCE (what was rendered), not for execution downstream. */
     readonly snapshotQuery: string;
     readonly viewId: string;

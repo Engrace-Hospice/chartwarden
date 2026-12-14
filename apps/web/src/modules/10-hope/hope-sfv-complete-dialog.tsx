@@ -7,8 +7,8 @@
 // content): it survives a step-up round trip, not a page reload.
 import { HOPE_SFV_ATTESTATION_STATEMENT } from "@chartwarden/types";
 import { Modal } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { clearStepUpDraft } from "../../shell/step-up-redirect";
 import { HopeAttestation } from "./hope-attestation";
 import { sfvDialogFrame, sfvModalBody } from "./hope-dialog-styles";

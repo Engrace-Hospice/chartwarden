@@ -8,9 +8,9 @@ import {
   FAMILY_MESSAGING_FLAG_KEY,
   FAMILY_RESPOND_PERMISSION,
 } from "@chartwarden/types";
-import { Button, EmptyState, PageHeader, useFeatureFlag } from "@chartwarden/ui";
-import { useRef, useState } from "react";
+import { Button, EmptyState, PageHeader } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import { FamilyGate } from "./family-failure";
 import { FamilyInviteDialog } from "./family-invite";
@@ -20,23 +20,16 @@ import { FamilySettingsPanel } from "./family-settings";
 import { ft } from "./family-text";
 import { FamilyThreadDrawer } from "./family-thread";
 import { useFamilyContacts } from "./use-family";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import "./export.css";
 import "./family.css";
-
-function useFlag(key: string): boolean {
-  try {
-    return useFeatureFlag(key);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
-}
 
 export function FamilyLane(): JSX.Element {
   const { view, reload, refreshFailed } = useFamilyContacts();
   const permissions = useSession()?.permissions ?? [];
   const canManage = permissions.includes(FAMILY_MANAGE_PERMISSION);
   const canRespond = permissions.includes(FAMILY_RESPOND_PERMISSION);
-  const flagOn = useFlag(FAMILY_MESSAGING_FLAG_KEY);
+  const flagOn = useOptionalFeatureFlag(FAMILY_MESSAGING_FLAG_KEY); // no provider mounted: fail closed
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);

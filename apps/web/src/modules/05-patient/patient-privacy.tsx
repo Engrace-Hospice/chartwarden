@@ -23,8 +23,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   DRIFT_TEXT,
@@ -90,6 +90,19 @@ interface ResyncResult {
 
 const flagList = (flags: string[]): string =>
   flags.length === 0 ? "none" : flags.map(privacyFlagLabel).join(", ");
+
+/** History entries carry no id: key each by its content plus how many identical entries precede it. */
+function keyHistoryEntries<T extends { at: string; flagsBefore: string[]; flagsAfter: string[] }>(
+  entries: readonly T[],
+): { key: string; entry: T }[] {
+  const seen = new Map<string, number>();
+  return entries.map((entry) => {
+    const content = `${entry.at}|${entry.flagsBefore.join(",")}|${entry.flagsAfter.join(",")}`;
+    const occurrence = (seen.get(content) ?? 0) + 1;
+    seen.set(content, occurrence);
+    return { key: `${content}#${occurrence}`, entry };
+  });
+}
 
 const sectionTitle = {
   margin: `0 0 ${t.space3}`,
@@ -374,8 +387,8 @@ export function PatientPrivacy(): JSX.Element {
             <p style={muted}>No recorded change to this patient's restrictions.</p>
           ) : (
             <ol style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: t.space2 }}>
-              {view.history.map((h, i) => (
-                <li key={`${h.at}-${i}`}>
+              {keyHistoryEntries(view.history).map(({ key, entry: h }) => (
+                <li key={key}>
                   <strong>{usDateTime(h.at)}</strong> — {flagList(h.flagsBefore)} →{" "}
                   {flagList(h.flagsAfter)}
                   <span style={muted}>

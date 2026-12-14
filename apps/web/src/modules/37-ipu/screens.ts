@@ -50,8 +50,9 @@
 //     RBAC + step-up + the registered predicate, and the service re-checks the attester server-side. The
 //     CoP 418.108 "hospice MD only" rule is therefore enforced on the backend, not by this surface.
 import type { ScreenRegistryModule } from "@chartwarden/types";
-import { lazy } from "react";
 import type { ComponentType } from "react";
+import { lazy } from "react";
+
 const IpuAdmissions = lazy(() =>
   import("./ipu-admissions").then((m) => ({ default: m.IpuAdmissions })),
 );

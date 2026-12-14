@@ -55,6 +55,7 @@
 // prefilter-only, plaintext-scan or unaudited answer. No tag, term or query text is logged.
 import { type AuditContext, auditPhiRead } from "@chartwarden/audit";
 import type { DbClient } from "@chartwarden/db";
+import type { ChannelKind, ChannelMemberSource } from "@chartwarden/messaging";
 import {
   CANDIDATE_CAP,
   DECRYPT_BUDGET,
@@ -68,7 +69,6 @@ import {
   decodeSearchCursor,
   encodeSearchCursor,
 } from "@chartwarden/messaging";
-import type { ChannelKind, ChannelMemberSource } from "@chartwarden/messaging";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
 import { sql } from "drizzle-orm";

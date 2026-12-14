@@ -527,9 +527,7 @@ export interface OrderProvider {
   getDiscontinuationReason(input: {
     orderId: OrderRecordId;
   }): Promise<OrderDiscontinuationDto | null>;
-  getVerbalOrderTimeliness(input: {
-    orderId: OrderRecordId;
-  }): Promise<{
+  getVerbalOrderTimeliness(input: { orderId: OrderRecordId }): Promise<{
     deadlineAt: string;
     signedAt: string | null;
     status: VerbalOrderStatus;

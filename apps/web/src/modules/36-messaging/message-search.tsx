@@ -3,8 +3,8 @@
 // with the same jump the pinned bar and thread links use. Not offered in an archived conversation (the server refuses
 // it there), so the browser's own find keeps working.
 import { Button, Glyph } from "@chartwarden/ui";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Message } from "./messaging-types";
 import { absoluteTime } from "./messaging-utils";
 import { searchWords, snippetSegments } from "./search-snippet";
@@ -161,10 +161,10 @@ export function MessageSearch({
         <span>Search</span>
       </button>
       {open ? (
+        // biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use.
         <form
           id={panelId}
           className="wx-msg-search-panel"
-          // biome-ignore lint/a11y/useSemanticElements: role="search" on the form is the intended, widely-supported pattern.
           role="search"
           aria-label="Search this conversation"
           onKeyDown={onPanelKey}
@@ -236,7 +236,6 @@ export function MessageSearch({
             </label>
           </div>
 
-          {/* biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only; this region holds paragraphs. */}
           <div className="wx-msg-search-status" role="status">
             {inverted ? (
               <p>"After" is later than "Before". Change one of the dates.</p>

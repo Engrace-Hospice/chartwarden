@@ -1,6 +1,6 @@
 import { Button, LoadingSpinner, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 
 type State = "checking" | "allowed" | "required" | "unavailable";

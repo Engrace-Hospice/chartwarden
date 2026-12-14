@@ -50,15 +50,15 @@
 // `comfort_kit_dispatch` in 0105; RLS/grants, the M4 write-audit triggers (D13 denylists), the
 // discrepancy computation and the expiration floor in 0106.
 
-export * from "./supply-items"; // supply_item (PLATFORM-shared, no organization_id)
-export * from "./tenant-supply-item-extensions"; // tenant_supply_item_extension
-export * from "./comfort-kit-templates"; // comfort_kit_template
-export * from "./comfort-kit-template-medications"; // comfort_kit_template_medication
-export * from "./vendor-routing-rules"; // vendor_routing_rule
-export * from "./par-stock"; // par_stock
-export * from "./supply-requests"; // supply_request (PARTITIONED, monthly by created_at)
-export * from "./comfort-kit-dispatches"; // comfort_kit_dispatch (PARTITIONED, monthly by dispatched_at)
 export * from "./comfort-kit-dispatched-contents"; // comfort_kit_dispatched_content
-export * from "./comfort-kit-returns"; // comfort_kit_return
+export * from "./comfort-kit-dispatches"; // comfort_kit_dispatch (PARTITIONED, monthly by dispatched_at)
 export * from "./comfort-kit-returned-contents"; // comfort_kit_returned_content
+export * from "./comfort-kit-returns"; // comfort_kit_return
+export * from "./comfort-kit-template-medications"; // comfort_kit_template_medication
+export * from "./comfort-kit-templates"; // comfort_kit_template
+export * from "./par-stock"; // par_stock
+export * from "./supply-items"; // supply_item (PLATFORM-shared, no organization_id)
 export * from "./supply-request-pharmacy-dispenses"; // supply_request_pharmacy_dispense (F-233, migration 0306)
+export * from "./supply-requests"; // supply_request (PARTITIONED, monthly by created_at)
+export * from "./tenant-supply-item-extensions"; // tenant_supply_item_extension
+export * from "./vendor-routing-rules"; // vendor_routing_rule

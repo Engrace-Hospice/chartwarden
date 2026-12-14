@@ -1,3 +1,4 @@
+import type { ApiClient, StatusTone } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -6,9 +7,9 @@ import {
   SelectField,
   StatusPill,
   t,
+  useApiClient,
 } from "@chartwarden/ui";
-import type { ApiClient, StatusTone } from "@chartwarden/ui";
-import { useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/06-admission — the referral page's "Records" tab (F-238). Intake starts with the
 // referral: the records a referral source faxes, emails or hands over on paper are filed AGAINST the
 // referral and read by DocLens (M22) — the batch takes the referral's patient once M6 has resolved one.
@@ -24,7 +25,6 @@ import { useApiClient } from "@chartwarden/ui";
 // would cycle the module graph). The status tone comes from the shared shell (`lifecycleTone`, which
 // M22's lantern re-exports); the short status / channel labels below mirror `22-documents/doclens-model`.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import { lifecycleTone } from "../../shell/document-lifecycle-tone";
 import { withIntakeReturnTo } from "../../shell/intake-return";

@@ -17,12 +17,12 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type DbClient, createDbClient, schema } from "@chartwarden/db";
+import type { ScheduledSendService } from "@chartwarden/messaging";
 import {
   MESSAGING_JOB_SCHEDULES,
   MESSAGING_QUEUES,
   eraseTenantMessaging,
 } from "@chartwarden/messaging";
-import type { ScheduledSendService } from "@chartwarden/messaging";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { NotFoundError } from "@chartwarden/types";
 import { Queue } from "bullmq";

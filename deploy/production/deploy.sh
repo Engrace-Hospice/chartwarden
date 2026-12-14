@@ -93,6 +93,8 @@ deploy_alert() {
     alert_what="HELD before any schema change (exit $alert_rc): nothing applied, previous release untouched, a pending migration needs an operator"
   elif [ "$alert_rc" -eq "$HOLD_EXIT" ]; then
     alert_what="operator decision required (exit $alert_rc), automatic rollback refused"
+  elif [ -n "${settled_by_exit:-}" ]; then
+    alert_what="stopped (exit $alert_rc) with the new release configured; the previous release was restored on exit"
   else
     alert_what="failed (exit $alert_rc)"
   fi
@@ -113,7 +115,17 @@ deploy_alert() {
 }
 # A killed deploy (ssh dropped, runner cancelled) still alerts: the signal trap turns the signal into an exit, which
 # runs the EXIT trap below with the conventional 128+N status. This composes with the exit-75 hold path, which exits
-# normally and never hits these.
+# normally and never hits these. From the moment .env.production names the new release, that exit trap also settles the
+# release (settle_release below): restore it, or hold it for an operator, exactly as the failure handlers would have.
+#
+# Where the release stands, so that a stop no failure handler saw can still be settled:
+#   untouched  .env.production has not been switched to the new release; there is nothing to undo
+#   switched   .env.production names the new release; a stop from here must end restored or held
+#   restoring  restore_previous_release or hold_for_operator has started and has not finished
+#   settled    restored or held
+#   released   the new release passed the smoke test
+release_state=untouched
+alert_exit=0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -251,8 +263,25 @@ cleanup() {
   rm -f "$next_file" "$backup_file"
   [ -z "${ledger_before:-}" ] || rm -f "$ledger_before" "$ledger_before.after"
 }
+# A deploy can stop with no failure handler having run: a signal, or a write to an ssh session that has gone away
+# ending the script under `set -e`. When that happens after .env.production was switched to the new release and the
+# release is neither restored nor held yet, do here what the failure handlers do: restore_previous_release restores
+# the previous release when the schema allows it and otherwise holds for an operator. Runs from the EXIT trap, with
+# signals ignored, so it finishes once started and a second pass (after a stop inside a restore) is harmless: it
+# repeats the same writes. Returns HOLD_EXIT when it held, 0 otherwise; the trap alerts with that status.
+settle_release() {
+  [ "$alert_exit" -ne 0 ] || return 0
+  case "$release_state" in
+    switched | restoring) ;;
+    *) return 0 ;;
+  esac
+  echo "deploy stopped (exit $alert_exit) at step $deploy_step with the new release configured; restoring or holding it before exit" >&2
+  settling_from_exit=1
+  restore_previous_release || return $?
+  settled_by_exit=restored
+}
 # shellcheck disable=SC2154 # alert_exit is assigned inside the trap string itself
-trap 'alert_exit=$?; trap "" PIPE HUP INT TERM; cleanup || :; deploy_alert "$alert_exit"; exit "$alert_exit"' EXIT
+trap 'alert_exit=$?; trap "" PIPE HUP INT TERM; settle_release || alert_exit=$?; cleanup || :; deploy_alert "$alert_exit"; exit "$alert_exit"' EXIT
 
 awk -v backend="$backend_image" -v web="$web_image" -v docling="$docling_image" '
   BEGIN { saw_backend = 0; saw_web = 0; saw_docling = 0 }
@@ -333,8 +362,14 @@ assess_schema_change() {
 # written for this schema, so a later `up` does not quietly start the old one; the previous file is kept beside it
 # for an operator who has verified that rolling back is safe.
 hold_for_operator() {
-  cp "$backup_file" .env.production.previous-release
-  chmod 600 .env.production.previous-release
+  release_state=restoring
+  # Run from the EXIT trap this is inside `||`, where `set -e` does not apply: each write is checked, and the banner
+  # says what was actually saved.
+  if cp "$backup_file" .env.production.previous-release && chmod 600 .env.production.previous-release; then
+    previous_saved="saved as $deploy_dir/.env.production.previous-release."
+  else
+    previous_saved="NOT saved (the copy failed); the previous image references were:"
+  fi
   {
     echo ""
     echo "!! DEPLOY HALTED FOR AN OPERATOR DECISION: AUTOMATIC ROLLBACK REFUSED (#861)"
@@ -347,7 +382,10 @@ hold_for_operator() {
     echo "!! The previous release was NOT restarted and no container was recreated by this failure path. Whatever"
     echo "!! was running is still running: the previous api/worker/web if the failure came at or before 'provision',"
     echo "!! the new ones if it came at 'up' or smoke. .env.production names the NEW release; the previous one is"
-    echo "!! saved as $deploy_dir/.env.production.previous-release."
+    echo "!! $previous_saved"
+    case "$previous_saved" in
+      NOT*) grep '^CHARTWARDEN_.*IMAGE=' "$backup_file" | sed 's/^/!!     /' || : ;;
+    esac
     echo "!! Decide, then act (deploy/production/README.md, 'When a deploy halts for an operator decision'):"
     echo "!!   roll forward: fix the cause and re-run deploy.sh with the new (or a fixed) release; migrate is idempotent"
     echo "!!   roll back:    ONLY after confirming the previous code works on this schema:"
@@ -355,15 +393,25 @@ hold_for_operator() {
     echo "!!     docker compose --env-file .env.production -f compose.yml up -d --no-deps --force-recreate api worker web"
     echo ""
   } >&2
+  release_state=settled
+  # From settle_release (the EXIT trap) the caller still has the cleanup and the alert to run, so it gets the status back.
+  [ -z "${settling_from_exit:-}" ] || return "$HOLD_EXIT"
   exit "$HOLD_EXIT"
 }
 
 restore_previous_release() {
+  release_state=restoring
   if [ "$schema_verdict" = unsafe ]; then
     hold_for_operator
+    return "$HOLD_EXIT" # reached only from settle_release; every other caller exits inside hold_for_operator
   fi
   echo "deploy failed; restoring the previous image references" >&2
-  cp "$backup_file" .env.production
+  if ! cp "$backup_file" .env.production; then
+    echo "could not restore .env.production: it still names the NEW release and the previous release was NOT restored" >&2
+    echo "restore the previous image references by hand: they were" >&2
+    grep '^CHARTWARDEN_.*IMAGE=' "$backup_file" | sed 's/^/    /' >&2 || :
+    return 1
+  fi
   if [ "$migrate_ok" -eq 1 ]; then
     docker compose --env-file .env.production -f compose.yml up -d --no-deps --force-recreate api worker web || true
   else
@@ -376,6 +424,8 @@ restore_previous_release() {
     echo "rollback is clean: this deploy applied no migrations, so the restored image is running" >&2
     echo "against the same schema it ran against before." >&2
   fi
+  release_state=settled
+  return 0
 }
 
 # ── supply-chain verification (F-040 / #100) ────────────────────────────────────────────────────────
@@ -513,7 +563,36 @@ else
   fi
 fi
 
-# Make the new release configuration visible only after its image references have been validated.
+# The backup sidecar's image (compose.backup.yml, CHARTWARDEN_BACKUP_IMAGE) is neither pulled nor rolled by deploy.sh, but a
+# deploy still refuses a host whose backup overlay would run an image nobody signed (#993). It is verified against
+# backup-image.yml's own identity, trusted for THIS image only: the identity is fixed (like the Rust one), so neither the
+# CHARTWARDEN_COSIGN_IDENTITY opt-in nor CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED applies to it. preflight.sh has already required
+# tag@sha256, so the digest cosign verified must equal the pinned one; .env.production is not rewritten. Only with the overlay
+# configured: a copied .env.production.example carries a placeholder there that nothing consumes.
+backup_cosign_identity=https://github.com/Engrace-Hospice/chartwarden/.github/workflows/backup-image.yml@refs/heads/main
+if [ "$backup_overlay_configured" -eq 1 ]; then
+  backup_image=${CHARTWARDEN_BACKUP_IMAGE:-$(sed -n 's/^CHARTWARDEN_BACKUP_IMAGE=//p' .env.production | tail -n 1 | tr -d '\r' | sed -e 's/^"\([^"]*\)".*$/\1/' -e "s/^'\([^']*\)'.*\$/\1/" -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//')}
+  if ! command -v cosign >/dev/null 2>&1; then
+    echo "cosign is not installed, so CHARTWARDEN_BACKUP_IMAGE cannot be verified (CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED does not apply to it)." >&2
+    restore_previous_release; exit 1
+  fi
+  # Self-contained: only the published repository's tag@sha256 form ever reaches cosign (preflight.sh checks it too).
+  case "$backup_image" in
+    ghcr.io/engrace-hospice/chartwarden-backup:*@sha256:*) backup_digest=$(verify_image_digest "$backup_image" "$backup_cosign_identity") ;;
+    *) backup_digest= ;;
+  esac
+  if [ "$backup_digest" != "sha256:${backup_image##*@sha256:}" ]; then
+    echo "signature verification FAILED for CHARTWARDEN_BACKUP_IMAGE=$backup_image" >&2
+    echo "expected identity: $backup_cosign_identity, and the verified digest must be the pinned one (verified: ${backup_digest:-none})" >&2
+    restore_previous_release; exit 1
+  fi
+  echo "verified $backup_image -> $backup_digest"
+fi
+
+# Make the new release configuration visible only after its image references have been validated. From here a stop
+# that no failure handler saw is settled by the EXIT trap (settle_release); the state is set first so that a stop
+# between the two commands restores a file that is still the old one, which is harmless.
+release_state=switched
 mv "$next_file" .env.production
 
 deploy_step=pull
@@ -526,10 +605,12 @@ docker compose --env-file .env.production -f compose.yml pull migrate provision 
 # touching the schema or recreating a live service: otherwise a missing secret presents only as two
 # crash-looping API/worker containers after an otherwise successful migration. This import is pure
 # environment validation — it opens no database, Redis, or storage connection — and its error names
-# variable keys and rules, never their values.
+# variable keys and rules, never their values. The contract is a no-op for any run mode other than the exact
+# string "production", so the step refuses such a mode itself rather than reporting a check that never ran; the
+# guard is inline (not a new export of env.ts) so this script still works against an older image on a rollback.
 deploy_step=env-validation
 if ! docker compose --env-file .env.production -f compose.yml run --rm --no-deps api \
-  bun -e 'import { assertProductionEnv } from "./apps/backend/src/bootstrap/env.ts"; assertProductionEnv(); console.log("production environment contract validated");'; then
+  bun -e 'import { assertProductionEnv } from "./apps/backend/src/bootstrap/env.ts"; if (process.env.NODE_ENV !== "production") { throw new Error("NODE_ENV must be exactly production: the production environment contract is skipped for any other value"); } assertProductionEnv(); console.log("production environment contract validated");'; then
   echo "new release environment validation failed; no migrations were applied and no new release service was started" >&2
   restore_previous_release
   exit 1
@@ -610,6 +691,10 @@ if ! { docker compose --env-file .env.production -f compose.yml up -d --no-recre
   exit 1
 fi
 deploy_step=migrate
+# Until the ledger has been read again below, what the migrate run committed is unknown: a stop in that window (a
+# signal, a dropped ssh session) is held for an operator, never settled as "no migration applied". assess_schema_change
+# replaces this on every path.
+schema_verdict=unsafe
 if docker compose --env-file .env.production -f compose.yml run --rm --no-deps migrate \
   bun run scripts/db/migrate.ts --strict --schema-only --hold-contract; then
   migrate_ok=1
@@ -667,10 +752,23 @@ fi
 docker compose --env-file .env.production -f compose.yml run --rm --no-deps tenant-buckets \
   || echo "WARNING: tenant bucket backfill failed; uploads create a missing bucket on demand" >&2
 deploy_step=up
+# Valkey requires a password and sits on its own internal network. `up --no-deps` below never starts it, so apply a changed
+# definition here, right before the api/worker swap that carries the matching REDIS_URL: compose recreates valkey only when its
+# config differs (the first deploy of the password; a no-op after that). The data volume (AOF) survives the recreate.
+docker compose --env-file .env.production -f compose.yml up -d --no-deps --wait valkey || {
+  echo "valkey did not become healthy with its password; restoring the previous release" >&2
+  restore_previous_release
+  exit 1
+}
 docker compose --env-file .env.production -f compose.yml up -d --no-deps --force-recreate api worker web docling-worker || {
   restore_previous_release
   exit 1
 }
+# The hl7-listener profile is outside the swap above. A running listener keeps its old REDIS_URL and network and cannot reach
+# Valkey until it is recreated; the deploy itself is fine (nothing else depends on it), so say so rather than fail.
+if [ -n "$(docker ps -q --filter label=com.docker.compose.service=hl7-listener </dev/null 2>/dev/null)" ]; then
+  echo "WARNING: hl7-listener is running and was not recreated; recreate it so it picks up the Valkey password and network: docker compose --profile hl7-listener --env-file .env.production -f compose.yml up -d --no-deps --force-recreate hl7-listener" >&2
+fi
 
 # Post-deploy verification (F-038/#98). This used to be a single loop against
 # `http://127.0.0.1:3000/ready` — one process answering its own readiness endpoint on loopback, which
@@ -682,6 +780,7 @@ if ! ./smoke.sh; then
   restore_previous_release
   exit 1
 fi
+release_state=released
 
 rm -f "$backup_file"
 echo "deployed backend=$backend_ref web=$web_ref docling=${docling_ref:-unchanged}"

@@ -22,8 +22,8 @@
 // the refusal's audit row back with everything else.
 //
 import { type AuditContext, audit } from "@chartwarden/audit";
-import { isUserStatusBlocked } from "@chartwarden/auth";
 import type { AuditorSessionIssuer, IssuedAuditorSession } from "@chartwarden/auth";
+import { isUserStatusBlocked } from "@chartwarden/auth";
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";

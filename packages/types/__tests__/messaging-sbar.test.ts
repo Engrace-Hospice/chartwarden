@@ -1,5 +1,6 @@
 // M36 WP 3.3 - the closed `sbar` block node: structural sanitiser, projection, link walk, and the shared validator.
 import { describe, expect, it } from "vitest";
+import type { RichBody } from "../src/messaging-rich-body";
 import {
   canonicalRichBodyJson,
   parseStoredRichBody,
@@ -9,7 +10,6 @@ import {
   sanitizeRichBody,
   storedBodyToPlainText,
 } from "../src/messaging-rich-body";
-import type { RichBody } from "../src/messaging-rich-body";
 import {
   type EffectiveSbarPolicy,
   SBAR_MAX_SECTION_CHARS,

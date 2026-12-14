@@ -11,8 +11,8 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useMemo, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useMemo, useState } from "react";
 import { createElectionCertificationApi } from "./election-certification-api";
 import { f2fErrorMessage } from "./face-to-face-forms";
 

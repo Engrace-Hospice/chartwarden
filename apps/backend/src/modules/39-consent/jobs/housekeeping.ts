@@ -19,8 +19,7 @@
 // only ever remove `status='draft' AND signed_at IS NULL` rows. Not a retention commitment (§2.2.1).
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { M39_CRON_BOUNDS } from "./index";
 
 const CRC = schema.consentRenewalCycle;

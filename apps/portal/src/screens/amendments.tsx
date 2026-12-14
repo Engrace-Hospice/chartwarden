@@ -6,10 +6,10 @@ import {
   TextAreaField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // M31 portal amendment requests: M5 owns the workflow. This screen can submit and track a
 // request; it must never suggest that submitting changes the medical record directly.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { usePortalPatient } from "../patient-context";
 import { formatPortalInstant, humanize, readError, statusTone } from "./portal-format";
 import { PortalPage } from "./portal-page";
@@ -75,11 +75,7 @@ export function PortalAmendments(): JSX.Element {
   return <AmendmentsForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function AmendmentsForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function AmendmentsForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   const [history, setHistory] = useState<HistoryState>({
     status: "loading",

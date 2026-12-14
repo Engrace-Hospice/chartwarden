@@ -12,8 +12,8 @@ import {
   useApiClient,
   useEditorFocus,
 } from "@chartwarden/ui";
-import { useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useId, useRef, useState } from "react";
 import { statusLabel } from "../saas-status";
 import { AttestCard, attestDraftName } from "./attest-card";
 import { FailureNotice } from "./failure-notice";

@@ -5,11 +5,11 @@
 
 export { createMdmEntityProvider } from "./provider";
 export {
-  createInMemoryMdmStore,
-  type MdmStore,
   type InMemoryMdmSeed,
+  type MdmStore,
+  type SeedBaa,
   type SeedCanonical,
   type SeedOverlay,
   type SeedRelationship,
-  type SeedBaa,
+  createInMemoryMdmStore,
 } from "./store";

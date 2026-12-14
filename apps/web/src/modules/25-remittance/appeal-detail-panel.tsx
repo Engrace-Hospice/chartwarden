@@ -9,6 +9,7 @@ import {
   nowLocalInput,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the APPEAL LIFECYCLE PANEL (GAP-074): attach packet document / submit /
 // MAC acknowledgement / record decision / withdraw / close, over the live /api/v1/appeals/{id}/* routes
 // (§2.4 appeal machine: draft → submitted → under_review → decided → closed, withdraw from any open state).
@@ -16,7 +17,6 @@ import {
 // reason/narrative floors; the panel reads the appeal fresh for its If-Match version, offers only the arcs the
 // machine has from the appeal's own `state`, and shows every refusal verbatim.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

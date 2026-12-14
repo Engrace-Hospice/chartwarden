@@ -3685,10 +3685,20 @@
         "tags": [
           "29-external-interfaces"
         ],
-        "summary": "Trigger a manual NPPES sync — platform-only (`nppes_platform_job_caller`, W-XI-12; step-up). A tenant session is refused; the real sync runs under the platform scheduler (§4.1.4)",
-        "parameters": [],
+        "summary": "Trigger a manual NPPES sync — platform-only (`nppes_platform_job_caller`, W-XI-12; step-up) and requires an Idempotency-Key. An ambiguous enqueue returns IDEMPOTENCY_KEY_STUCK and keeps the claim pending; reconcile queue/worker state before using a new key because a missing run row does not prove enqueue failed (§4.1.4)",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated key (1-128 chars) that prevents a duplicate NPPES queue effect. If enqueue acknowledgement is lost, the response is 409 IDEMPOTENCY_KEY_STUCK and the key remains pending; do not retry with this key. Inspect sync-run history and reconcile queue/worker state. A missing run row does not prove the job was not accepted; use a new key only after confirming no job can run.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
-          "200": {
+          "202": {
             "description": "OK"
           },
           "4XX": {
@@ -54250,7 +54260,9 @@
                     "orgWidePatientScope",
                     "isAdmin",
                     "permissions",
-                    "organizationStage"
+                    "organizationStage",
+                    "syntheticBillingPreparation",
+                    "syntheticClinicalPreparation"
                   ],
                   "properties": {
                     "userId": {
@@ -54337,6 +54349,12 @@
                           "type": "string"
                         }
                       ]
+                    },
+                    "syntheticBillingPreparation": {
+                      "type": "boolean"
+                    },
+                    "syntheticClinicalPreparation": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -84106,6 +84124,43 @@
         }
       }
     },
+    "/api/v1/billing/claims/{id}/837i/synthetic-preview": {
+      "get": {
+        "operationId": "getApiV1BillingClaimsById837iSyntheticpreview",
+        "tags": [
+          "23-billing-medicare"
+        ],
+        "summary": "Download a local synthetic institutional 837I preview for an isolated billing-preparation claim; this route never queues or transmits a claim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/edi-x12": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/billing/claims/{id}/acknowledgments": {
       "get": {
         "operationId": "getApiV1BillingClaimsByIdAcknowledgments",
@@ -85837,15 +85892,23 @@
         "tags": [
           "41-billing-commercial"
         ],
-        "summary": "The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none",
+        "summary": "Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none",
         "parameters": [
           {
             "name": "providerEntityId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "name": "includeResolved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -85866,14 +85929,21 @@
                         "type": "object",
                         "required": [
                           "id",
+                          "providerEntityId",
                           "reason",
                           "controlNumber",
                           "clearinghouseKey",
                           "hasEvent",
-                          "createdAt"
+                          "createdAt",
+                          "resolvedAt",
+                          "resolution"
                         ],
                         "properties": {
                           "id": {
+                            "type": "string"
+                          },
+                          "providerEntityId": {
+                            "format": "uuid",
                             "type": "string"
                           },
                           "reason": {
@@ -85897,6 +85967,26 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "resolvedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "resolution": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -85988,11 +86078,29 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "providerEntityId"
+                  "providerEntityId",
+                  "reasonCode",
+                  "confirmation"
                 ],
                 "properties": {
                   "providerEntityId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "reasonCode": {
+                    "anyOf": [
+                      {
+                        "const": "malformed_event_reviewed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "reconciled_outside_chartwarden",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "confirmation": {
+                    "const": "RESOLVE_HELD_ACKNOWLEDGMENT",
                     "type": "string"
                   }
                 }
@@ -86053,7 +86161,20 @@
               "schema": {
                 "additionalProperties": false,
                 "type": "object",
-                "properties": {}
+                "required": [
+                  "reasonCode",
+                  "confirmation"
+                ],
+                "properties": {
+                  "reasonCode": {
+                    "const": "foreign_stream_not_current_binding",
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "const": "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS",
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -86116,11 +86237,16 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "providerEntityId"
+                  "providerEntityId",
+                  "confirmation"
                 ],
                 "properties": {
                   "providerEntityId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "const": "REPLAY_HELD_ACKNOWLEDGMENTS",
                     "type": "string"
                   }
                 }
@@ -87682,6 +87808,466 @@
           },
           "5XX": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/commercial/claims/{id}/status-capability": {
+      "get": {
+        "operationId": "getApiV1BillingCommercialClaimsByIdStatuscapability",
+        "tags": [
+          "41-billing-commercial"
+        ],
+        "summary": "Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "claimId",
+                    "available",
+                    "reasonCode",
+                    "message",
+                    "clearinghouseKey",
+                    "payerId",
+                    "submissionId"
+                  ],
+                  "properties": {
+                    "claimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "reasonCode": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "claim_not_received",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_not_accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unbound",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unsupported",
+                              "type": "string"
+                            },
+                            {
+                              "const": "production_only",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_context_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "claim_information_incomplete",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_identity_mismatch",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_ambiguous",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unrecognized",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_enrollment_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "account_not_provisioned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "credential_rejected",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_request_invalid",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "clearinghouseKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "submissionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/commercial/claims/{id}/status-inquiry": {
+      "post": {
+        "operationId": "postApiV1BillingCommercialClaimsByIdStatusinquiry",
+        "tags": [
+          "41-billing-commercial"
+        ],
+        "summary": "Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated key (1-128 chars). A retried request with the same key + body returns the cached result instead of re-executing (§4.1.1). The same key with a different body is 409 IDEMPOTENCY_CONFLICT. A duplicate that arrives while the first request is still running is 409 IDEMPOTENCY_IN_FLIGHT: keep the key and retry with the SAME key for at most 15 minutes (renewing it would start a second write). A claim still pending after 15 minutes answers 409 IDEMPOTENCY_KEY_STUCK: the first request's outcome is unknown, so do not retry with this key and do not assume it failed; read the resource to see whether the change was applied, and use a new key only if it was not.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "claimId",
+                    "available",
+                    "reasonCode",
+                    "message",
+                    "clearinghouseKey",
+                    "payerId",
+                    "submissionId",
+                    "requestedAt",
+                    "result",
+                    "state",
+                    "categoryCode",
+                    "statusCode",
+                    "payerClaimNumber",
+                    "transactionControlNumber"
+                  ],
+                  "properties": {
+                    "claimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "reasonCode": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "claim_not_received",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_not_accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unbound",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unsupported",
+                              "type": "string"
+                            },
+                            {
+                              "const": "production_only",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_context_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "claim_information_incomplete",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_identity_mismatch",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_ambiguous",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unrecognized",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_enrollment_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "account_not_provisioned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "credential_rejected",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_request_invalid",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "clearinghouseKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "submissionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "requestedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "result": {
+                      "anyOf": [
+                        {
+                          "const": "matched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_match",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unavailable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "categoryCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "statusCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerClaimNumber": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transactionControlNumber": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "confirmation"
+                ],
+                "properties": {
+                  "confirmation": {
+                    "const": "CHECK_PAYER_CLAIM_STATUS",
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -158161,6 +158747,398 @@
         }
       }
     },
+    "/api/v1/encounters/{encounterId}/in-home-respite": {
+      "get": {
+        "operationId": "getApiV1EncountersByEncounterIdInhomerespite",
+        "tags": [
+          "08-encounters"
+        ],
+        "summary": "Read delivered in-home respite evidence derived from a signed encounter; this is clinical evidence only and does not establish pricing or institutional billing qualification",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "serviceId",
+                      "version",
+                      "sourceEncounterId",
+                      "sourceEncounterVersion",
+                      "serviceDate",
+                      "serviceStartedAt",
+                      "serviceEndedAt",
+                      "observedDurationSeconds",
+                      "timeSource",
+                      "supersedesId",
+                      "recordedByMembershipId",
+                      "createdAt"
+                    ],
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "serviceId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "version": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "sourceEncounterId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "sourceEncounterVersion": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "serviceDate": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "serviceStartedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "serviceEndedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "observedDurationSeconds": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "timeSource": {
+                        "anyOf": [
+                          {
+                            "const": "evv",
+                            "type": "string"
+                          },
+                          {
+                            "const": "clinician",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "supersedesId": {
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recordedByMembershipId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postApiV1EncountersByEncounterIdInhomerespite",
+        "tags": [
+          "08-encounters"
+        ],
+        "summary": "Record delivered in-home respite evidence from a signed encounter after an authorized clinician attests to the documented service; no reimbursement or billing code is inferred",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "serviceId",
+                    "version",
+                    "sourceEncounterId",
+                    "sourceEncounterVersion",
+                    "serviceDate",
+                    "serviceStartedAt",
+                    "serviceEndedAt",
+                    "observedDurationSeconds",
+                    "timeSource",
+                    "supersedesId",
+                    "recordedByMembershipId",
+                    "createdAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "serviceId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "version": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "sourceEncounterId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "sourceEncounterVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "serviceDate": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "serviceStartedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "serviceEndedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "observedDurationSeconds": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "timeSource": {
+                      "anyOf": [
+                        {
+                          "const": "evv",
+                          "type": "string"
+                        },
+                        {
+                          "const": "clinician",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "supersedesId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recordedByMembershipId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/encounters/{encounterId}/in-home-respite/corrections": {
+      "post": {
+        "operationId": "postApiV1EncountersByEncounterIdInhomerespiteCorrections",
+        "tags": [
+          "08-encounters"
+        ],
+        "summary": "Correct an in-home respite service observation from its signed source encounter using an expected evidence version; the prior observation remains auditable",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "serviceId",
+                    "version",
+                    "sourceEncounterId",
+                    "sourceEncounterVersion",
+                    "serviceDate",
+                    "serviceStartedAt",
+                    "serviceEndedAt",
+                    "observedDurationSeconds",
+                    "timeSource",
+                    "supersedesId",
+                    "recordedByMembershipId",
+                    "createdAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "serviceId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "version": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "sourceEncounterId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "sourceEncounterVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "serviceDate": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "serviceStartedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "serviceEndedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "observedDurationSeconds": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "timeSource": {
+                      "anyOf": [
+                        {
+                          "const": "evv",
+                          "type": "string"
+                        },
+                        {
+                          "const": "clinician",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "supersedesId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recordedByMembershipId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "serviceId",
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "serviceId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/encounters/{encounterId}/late-entry-override": {
       "post": {
         "operationId": "postApiV1EncountersByEncounterIdLateentryoverride",
@@ -202256,6 +203234,104 @@
                   "displayName": {
                     "maxLength": 200,
                     "type": "string"
+                  },
+                  "proposed": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "entityKind",
+                          "firstName",
+                          "lastName"
+                        ],
+                        "properties": {
+                          "entityKind": {
+                            "const": "physician",
+                            "type": "string"
+                          },
+                          "firstName": {
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "type": "string"
+                          },
+                          "lastName": {
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "type": "string"
+                          },
+                          "credentials": {
+                            "maxLength": 16,
+                            "type": "string"
+                          },
+                          "isNp": {
+                            "type": "boolean"
+                          },
+                          "specialtyTaxonomy": {
+                            "maxLength": 32,
+                            "type": "string"
+                          },
+                          "licenseStates": {
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "minLength": 2,
+                              "maxLength": 2,
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "entityKind",
+                          "displayName",
+                          "payerKind"
+                        ],
+                        "properties": {
+                          "entityKind": {
+                            "const": "payer",
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "payerKind": {
+                            "anyOf": [
+                              {
+                                "const": "medicare",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medicaid",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medicare_advantage",
+                                "type": "string"
+                              },
+                              {
+                                "const": "commercial",
+                                "type": "string"
+                              },
+                              {
+                                "const": "other",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "stateCode": {
+                            "minLength": 2,
+                            "maxLength": 2,
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
               }
@@ -211961,6 +213037,67 @@
                                   }
                                 ]
                               },
+                              "electionDayRange": {
+                                "type": "object",
+                                "required": [
+                                  "basis",
+                                  "dayFrom",
+                                  "dayTo",
+                                  "rateBucketFrom",
+                                  "rateBucketTo"
+                                ],
+                                "properties": {
+                                  "basis": {
+                                    "const": "current_signed_election_calendar_days_v1",
+                                    "type": "string"
+                                  },
+                                  "dayFrom": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "dayTo": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "rateBucketFrom": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "rateBucketTo": {
+                                    "anyOf": [
+                                      {
+                                        "minimum": 1,
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "ircEpisodeDayRange": {
+                                "type": "object",
+                                "required": [
+                                  "episodeStartDate",
+                                  "dayFrom",
+                                  "dayTo"
+                                ],
+                                "properties": {
+                                  "episodeStartDate": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "dayFrom": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "dayTo": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  }
+                                }
+                              },
                               "reasonCodes": {
                                 "type": "array",
                                 "items": {
@@ -218410,7 +219547,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "201": {
             "description": "OK",
             "content": {
               "application/json": {
@@ -303499,6 +304636,29 @@
                                   "type": "boolean"
                                 }
                               }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
+                                  "type": "boolean"
+                                }
+                              }
                             }
                           }
                         },
@@ -303947,6 +305107,29 @@
                                 },
                                 "sameDocument": {
                                   "description": "True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation.",
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
                                   "type": "boolean"
                                 }
                               }
@@ -304477,6 +305660,29 @@
                                   "type": "boolean"
                                 }
                               }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
+                                  "type": "boolean"
+                                }
+                              }
                             }
                           }
                         },
@@ -304968,6 +306174,29 @@
                                   "type": "boolean"
                                 }
                               }
+                            },
+                            "previousLapse": {
+                              "type": "object",
+                              "required": [
+                                "expiresOn",
+                                "reRecordedAt",
+                                "sameDocument"
+                              ],
+                              "properties": {
+                                "expiresOn": {
+                                  "format": "date",
+                                  "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                  "type": "string"
+                                },
+                                "reRecordedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "sameDocument": {
+                                  "const": true,
+                                  "type": "boolean"
+                                }
+                              }
                             }
                           }
                         },
@@ -305445,6 +306674,29 @@
                                       "type": "boolean"
                                     }
                                   }
+                                },
+                                "previousLapse": {
+                                  "type": "object",
+                                  "required": [
+                                    "expiresOn",
+                                    "reRecordedAt",
+                                    "sameDocument"
+                                  ],
+                                  "properties": {
+                                    "expiresOn": {
+                                      "format": "date",
+                                      "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                      "type": "string"
+                                    },
+                                    "reRecordedAt": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    },
+                                    "sameDocument": {
+                                      "const": true,
+                                      "type": "boolean"
+                                    }
+                                  }
                                 }
                               }
                             },
@@ -305912,6 +307164,29 @@
                                     },
                                     "sameDocument": {
                                       "description": "True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation.",
+                                      "type": "boolean"
+                                    }
+                                  }
+                                },
+                                "previousLapse": {
+                                  "type": "object",
+                                  "required": [
+                                    "expiresOn",
+                                    "reRecordedAt",
+                                    "sameDocument"
+                                  ],
+                                  "properties": {
+                                    "expiresOn": {
+                                      "format": "date",
+                                      "description": "The previous recorded end date, which had passed before this same document was re-recorded.",
+                                      "type": "string"
+                                    },
+                                    "reRecordedAt": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    },
+                                    "sameDocument": {
+                                      "const": true,
                                       "type": "boolean"
                                     }
                                   }
@@ -347150,7 +348425,7 @@
         "tags": [
           "33-reporting"
         ],
-        "summary": "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201)",
+        "summary": "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event",
         "parameters": [],
         "responses": {
           "200": {

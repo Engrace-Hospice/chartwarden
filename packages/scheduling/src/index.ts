@@ -14,9 +14,9 @@
 // `@chartwarden/emar` / M14 `@chartwarden/idg` precedent) rather than the `@chartwarden/domain` leaf because it reads
 // the local policy constants.
 
-export * from "./policy";
-export * from "./pairing";
 export * from "./cancellation-reasons";
-export * from "./rrule";
 export * from "./frequency";
 export * from "./lifecycle";
+export * from "./pairing";
+export * from "./policy";
+export * from "./rrule";

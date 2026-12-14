@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import {
   type JSX,
+  type ReactNode,
   StrictMode,
   createRef,
   forwardRef,
@@ -97,6 +98,7 @@ const GridWithDrawer = forwardRef<RowsHandle, { attr: "aria-pressed" | "aria-cur
       <div>
         {/* biome-ignore lint/a11y/useSemanticElements: the point is the `[role=row]` selector, which a real <table> never exercises */}
         <div role="grid" aria-label="grid">
+          {/* biome-ignore lint/a11y/useSemanticElements: same reason as the grid above, the `[role=row]` selector is what is under test. */}
           <div
             role="row"
             aria-label="grid row a"
@@ -192,6 +194,102 @@ function Drawer({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
+/** The drawer the keyed/opener scenarios mount: no content of its own, just the a11y hook. */
+function KeyedDrawer(): JSX.Element {
+  const props = useDrawerA11y<HTMLElement>(() => undefined);
+  return <aside aria-label="Detail" {...props} />;
+}
+
+function Opener(): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [openerShown, setOpenerShown] = useState(true);
+  return (
+    <div>
+      {openerShown ? (
+        <button type="button" onClick={() => setOpen(true)}>
+          open
+        </button>
+      ) : null}
+      <button type="button" onClick={() => setOpenerShown(false)}>
+        hide opener
+      </button>
+      {open ? <RowDrawer onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+function Routes(): JSX.Element {
+  const [page, setPage] = useState<"list" | "other">("list");
+  return (
+    <div>
+      <button type="button" onClick={() => setPage("other")}>
+        go
+      </button>
+      {page === "list" ? (
+        <div className="wx-list-drawer">
+          <table>
+            <tbody>
+              <tr aria-label="row a" className="is-selected" tabIndex={0}>
+                <td>a</td>
+              </tr>
+            </tbody>
+          </table>
+          <KeyedDrawer />
+        </div>
+      ) : (
+        <table>
+          <tbody>
+            <tr aria-label="new page row" className="is-selected" tabIndex={0}>
+              <td>n</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function WithSelect(): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <select aria-label="status" onChange={() => setOpen(true)}>
+        <option>a</option>
+        <option>b</option>
+      </select>
+      {open ? <KeyedDrawer /> : null}
+    </div>
+  );
+}
+
+function WithField({ field }: { field: ReactNode }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      {field}
+      <button type="button" onClick={() => setOpen(true)}>
+        open
+      </button>
+      {open ? <KeyedDrawer /> : null}
+    </div>
+  );
+}
+
+function Rows(): JSX.Element {
+  const [id, setId] = useState<string | null>(null);
+  return (
+    <div>
+      <button type="button" onClick={() => setId("a")}>
+        row a
+      </button>
+      <button type="button" onClick={() => setId("b")}>
+        row b
+      </button>
+      {id ? <KeyedDrawer key={id} /> : null}
+    </div>
+  );
+}
+
 describe("useDrawerA11y", () => {
   it("moves focus into the drawer, closes on Escape and returns focus to the opener", () => {
     const onClose = vi.fn();
@@ -282,23 +380,6 @@ describe("useDrawerA11y focus hand-off", () => {
   });
 
   it("does nothing harmful when the opener left the page and no row is selected", () => {
-    function Opener(): JSX.Element {
-      const [open, setOpen] = useState(false);
-      const [openerShown, setOpenerShown] = useState(true);
-      return (
-        <div>
-          {openerShown ? (
-            <button type="button" onClick={() => setOpen(true)}>
-              open
-            </button>
-          ) : null}
-          <button type="button" onClick={() => setOpenerShown(false)}>
-            hide opener
-          </button>
-          {open ? <RowDrawer onClose={() => setOpen(false)} /> : null}
-        </div>
-      );
-    }
     render(<Opener />);
     const opener = screen.getByRole("button", { name: "open" });
     opener.focus();
@@ -397,40 +478,6 @@ describe("useDrawerA11y selected-row lookup", () => {
   });
 
   it("does not move focus into a different page's list when the drawer's list is gone (a route change)", () => {
-    function Routes(): JSX.Element {
-      const [page, setPage] = useState<"list" | "other">("list");
-      return (
-        <div>
-          <button type="button" onClick={() => setPage("other")}>
-            go
-          </button>
-          {page === "list" ? (
-            <div className="wx-list-drawer">
-              <table>
-                <tbody>
-                  <tr aria-label="row a" className="is-selected" tabIndex={0}>
-                    <td>a</td>
-                  </tr>
-                </tbody>
-              </table>
-              <KeyedDrawer />
-            </div>
-          ) : (
-            <table>
-              <tbody>
-                <tr aria-label="new page row" className="is-selected" tabIndex={0}>
-                  <td>n</td>
-                </tr>
-              </tbody>
-            </table>
-          )}
-        </div>
-      );
-    }
-    function KeyedDrawer(): JSX.Element {
-      const props = useDrawerA11y<HTMLElement>(() => undefined);
-      return <aside aria-label="Detail" {...props} />;
-    }
     render(<Routes />);
     fireEvent.click(screen.getByRole("button", { name: "go" }));
     expect(screen.getByLabelText("new page row")).toBeTruthy();
@@ -481,22 +528,6 @@ describe("useDrawerA11y selected-row lookup", () => {
   });
 
   it("a native select outside the drawer does not keep focus (only text entry does)", () => {
-    function WithSelect(): JSX.Element {
-      const [open, setOpen] = useState(false);
-      return (
-        <div>
-          <select aria-label="status" onChange={() => setOpen(true)}>
-            <option>a</option>
-            <option>b</option>
-          </select>
-          {open ? <KeyedDrawer /> : null}
-        </div>
-      );
-    }
-    function KeyedDrawer(): JSX.Element {
-      const props = useDrawerA11y<HTMLElement>(() => undefined);
-      return <aside aria-label="Detail" {...props} />;
-    }
     render(<WithSelect />);
     const select = screen.getByLabelText("status");
     select.focus();
@@ -510,6 +541,7 @@ describe("useDrawerA11y selected-row lookup", () => {
     // jsdom has no `isContentEditable`, so mark the attribute the hook reads.
     [
       "a contenteditable region",
+      // biome-ignore lint/a11y/useSemanticElements: the case under test is a contenteditable element (not an <input> or <textarea>), which carries role="textbox".
       <div
         key="c"
         contentEditable
@@ -520,23 +552,7 @@ describe("useDrawerA11y selected-row lookup", () => {
       />,
     ],
   ])("leaves focus in %s outside the drawer", (_name, field) => {
-    function WithField(): JSX.Element {
-      const [open, setOpen] = useState(false);
-      return (
-        <div>
-          {field}
-          <button type="button" onClick={() => setOpen(true)}>
-            open
-          </button>
-          {open ? <KeyedDrawer /> : null}
-        </div>
-      );
-    }
-    function KeyedDrawer(): JSX.Element {
-      const props = useDrawerA11y<HTMLElement>(() => undefined);
-      return <aside aria-label="Detail" {...props} />;
-    }
-    render(<WithField />);
+    render(<WithField field={field} />);
     const typing = screen.getByLabelText("typing");
     typing.focus();
     // Open the drawer without moving focus off the field (as a debounced filter result would).
@@ -698,6 +714,34 @@ function Nav(): JSX.Element {
   );
 }
 
+function NavWithMain(): JSX.Element {
+  const main = useRef<HTMLElement>(null);
+  const { setNavOpen, closeForNavigation, sidebarRef, toggleRef } = useOffCanvasNav(
+    () => main.current,
+  );
+  return (
+    <div>
+      <button type="button" ref={toggleRef} onClick={() => setNavOpen((o) => !o)}>
+        toggle
+      </button>
+      <aside ref={sidebarRef}>
+        <a
+          href="/first"
+          onClick={(e) => {
+            e.preventDefault();
+            closeForNavigation();
+          }}
+        >
+          first
+        </a>
+      </aside>
+      <main ref={main} tabIndex={-1}>
+        page
+      </main>
+    </div>
+  );
+}
+
 describe("useOffCanvasNav", () => {
   it("focuses the first link on open, and Escape closes it back to the toggle", async () => {
     render(<Nav />);
@@ -732,24 +776,6 @@ describe("review regressions", () => {
   });
 
   it("closing a drawer does not pull focus back when the user already moved it (switching rows)", () => {
-    function Rows(): JSX.Element {
-      const [id, setId] = useState<string | null>(null);
-      return (
-        <div>
-          <button type="button" onClick={() => setId("a")}>
-            row a
-          </button>
-          <button type="button" onClick={() => setId("b")}>
-            row b
-          </button>
-          {id ? <KeyedDrawer key={id} /> : null}
-        </div>
-      );
-    }
-    function KeyedDrawer(): JSX.Element {
-      const props = useDrawerA11y<HTMLElement>(() => undefined);
-      return <aside aria-label="Detail" {...props} />;
-    }
     render(<Rows />);
     const a = screen.getByRole("button", { name: "row a" });
     const b = screen.getByRole("button", { name: "row b" });
@@ -761,33 +787,6 @@ describe("review regressions", () => {
   });
 
   it("useOffCanvasNav does not focus the toggle on first render, and a link-activated close focuses main instead of the toggle", async () => {
-    function NavWithMain(): JSX.Element {
-      const main = useRef<HTMLElement>(null);
-      const { setNavOpen, closeForNavigation, sidebarRef, toggleRef } = useOffCanvasNav(
-        () => main.current,
-      );
-      return (
-        <div>
-          <button type="button" ref={toggleRef} onClick={() => setNavOpen((o) => !o)}>
-            toggle
-          </button>
-          <aside ref={sidebarRef}>
-            <a
-              href="/first"
-              onClick={(e) => {
-                e.preventDefault();
-                closeForNavigation();
-              }}
-            >
-              first
-            </a>
-          </aside>
-          <main ref={main} tabIndex={-1}>
-            page
-          </main>
-        </div>
-      );
-    }
     render(<NavWithMain />);
     expect(document.activeElement).toBe(document.body);
     const toggle = screen.getByRole("button", { name: "toggle" });

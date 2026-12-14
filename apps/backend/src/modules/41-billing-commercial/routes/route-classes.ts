@@ -8,6 +8,7 @@ export const M41_ROUTE_CLASSES: readonly RouteClassRule[] = [
   { cls: "new_work", method: "POST", path: "/api/v1/billing/commercial/claims/assemble" },
   { cls: "new_work", method: "POST", path: "/api/v1/billing/commercial/claims/:id/ready" },
   { cls: "new_work", method: "POST", path: "/api/v1/billing/commercial/claims/:id/submit" },
+  { cls: "new_work", method: "POST", path: "/api/v1/billing/commercial/claims/:id/status-inquiry" },
   // A clearinghouse-rejection correction assembles a new draft claim from current source facts (D5 claim create).
   {
     cls: "new_work",

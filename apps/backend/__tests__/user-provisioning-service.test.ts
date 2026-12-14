@@ -4,6 +4,7 @@ import {
   type CredentialLifecycleStore,
   createUserProvisioningService,
 } from "../src/modules/02-identity/credential-lifecycle";
+import type { MembershipRecord } from "../src/modules/02-identity/identity-ports";
 import {
   createInMemoryMembershipRepository,
   createInMemorySessionWriter,
@@ -14,8 +15,11 @@ const USER = "22222222-2222-4222-8222-222222222222";
 const ACTOR = "33333333-3333-4333-8333-333333333333";
 const auditContext = { organizationId: ORG, userId: ACTOR, correlationId: "test" } as const;
 
-function fixture(overrides: Partial<CredentialLifecycleStore> = {}) {
-  const memberships = createInMemoryMembershipRepository();
+function fixture(
+  overrides: Partial<CredentialLifecycleStore> = {},
+  membershipSeed: MembershipRecord[] = [],
+) {
+  const memberships = createInMemoryMembershipRepository(membershipSeed);
   const sessions = createInMemorySessionWriter();
   const auditRows: NewAuditEvent[] = [];
   const lifecycle: CredentialLifecycleStore = {
@@ -140,5 +144,68 @@ describe("direct user provisioning and credential lifecycle", () => {
       }),
     ).rejects.toMatchObject({ code: "CREDENTIAL_STATE_CHANGED" });
     expect(f.sessions.revokedUsers()).toEqual([USER]);
+  });
+
+  it("audits a pre-organization password change in every non-revoked tenant", async () => {
+    const first: MembershipRecord = {
+      membershipId: "66666666-6666-4666-8666-666666666666",
+      userId: USER,
+      organizationId: ORG,
+      organizationName: "Hospice A",
+      status: "active",
+      isAdmin: false,
+      defaultLocationIds: [],
+    };
+    const second: MembershipRecord = {
+      membershipId: "77777777-7777-4777-8777-777777777777",
+      userId: USER,
+      organizationId: "44444444-4444-4444-8444-444444444444",
+      organizationName: "Hospice B",
+      status: "active",
+      isAdmin: false,
+      defaultLocationIds: [],
+    };
+    const revoked: MembershipRecord = {
+      membershipId: "88888888-8888-4888-8888-888888888888",
+      userId: USER,
+      organizationId: "55555555-5555-4555-8555-555555555555",
+      organizationName: "Former Hospice",
+      status: "revoked",
+      isAdmin: false,
+      defaultLocationIds: [],
+    };
+    const f = fixture({}, [first, second, revoked]);
+
+    await expect(
+      f.service.completeRequiredChange({
+        userId: USER,
+        currentPassword: "Temporary-Password-123!",
+        newPassword: "A-New-Long-Password-456!",
+        requestHeaders: new Headers(),
+        auditContext: { organizationId: null, userId: USER, correlationId: "password-change" },
+      }),
+    ).resolves.toEqual({ signInRequired: true });
+
+    expect(
+      f.auditRows
+        .filter((row) => row.eventType === "m2.user.password_change_completed")
+        .map((row) => row.organizationId),
+    ).toEqual([ORG, second.organizationId]);
+    expect(f.sessions.revokedUsers()).toEqual([USER]);
+  });
+
+  it("does not rotate a required password when no tenant is available for its audit", async () => {
+    const f = fixture();
+    await expect(
+      f.service.completeRequiredChange({
+        userId: USER,
+        currentPassword: "Temporary-Password-123!",
+        newPassword: "A-New-Long-Password-456!",
+        requestHeaders: new Headers(),
+        auditContext: { organizationId: null, userId: USER, correlationId: "password-change" },
+      }),
+    ).rejects.toMatchObject({ code: "CREDENTIAL_SCOPE_UNAVAILABLE", statusCode: 409 });
+    expect(f.credentials.changeOwnPassword).not.toHaveBeenCalled();
+    expect(f.lifecycle.completePasswordChange).not.toHaveBeenCalled();
   });
 });

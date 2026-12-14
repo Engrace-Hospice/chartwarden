@@ -27,7 +27,7 @@ import type {
   TriageInboundChannel,
 } from "./oncall-api";
 
-export { toneOf, humanize, shortDate, dateTime, shortId };
+export { dateTime, humanize, shortDate, shortId, toneOf };
 
 /**
  * `triage_call_state` (§2.2.1 / D6).

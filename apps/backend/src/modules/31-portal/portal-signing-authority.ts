@@ -95,7 +95,7 @@ export const PORTAL_SIGNING_AUTHORITY: Readonly<Record<PortalSigningGrantKind, R
   },
 };
 
-const has = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+const has = (obj: object, key: string): boolean => Object.hasOwn(obj, key);
 
 /** Decide whether a portal grant may sign a document, and under what role and with what explanation. */
 export function decideSigningAuthority(input: {

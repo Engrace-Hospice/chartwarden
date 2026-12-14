@@ -12,12 +12,12 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/04-audit — Audit Log Viewer (M4, Track A).
 // Spec: docs/design/screens/admin/CHARTWARDEN_UI_AUDIT_LOG_VIEWER.md — "Use Work Queue."
 // Filterable, cursor-paginated audit-event table with a right detail panel, over the real route
 // GET /api/v1/audit/events via the generated typed client. Imports only leaves (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 // Wire shape mirrored from apps/backend/.../audit-typebox.ts AuditEventSchema (UI owns its copy).
 interface AuditEvent {
@@ -324,9 +324,9 @@ function AuditTable({
         </thead>
         <tbody>
           {items.map((e) => (
+            // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
             <tr
               key={e.id}
-              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
               role="button"
               tabIndex={0}
               aria-pressed={e.id === selectedId}

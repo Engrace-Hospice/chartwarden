@@ -9,8 +9,8 @@ import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { AdminApp } from "../src/app";
 import { adminAuthScreens } from "../src/shell/auth-screens";
-import { createAdminRegistry } from "../src/shell/registry";
 import type { AdminScreen } from "../src/shell/registry";
+import { createAdminRegistry } from "../src/shell/registry";
 import type { Session } from "../src/shell/session";
 import { adminSystemScreens } from "../src/shell/system-pages";
 

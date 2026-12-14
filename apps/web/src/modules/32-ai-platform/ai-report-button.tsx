@@ -1,4 +1,5 @@
 import { Modal, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/32-ai-platform — M32 §5.5 `AIReportButton` (GAP-049).
 //
 // The widget consumer modules render adjacent to any AI-enhanced UI region so a clinician can report a
@@ -19,7 +20,6 @@ import { Modal, StatusPill, useApiClient } from "@chartwarden/ui";
 // provenance is already broken and the clinician cannot name the call. The widget passes `null` rather
 // than refusing to file.
 import { useState } from "react";
-import type { CSSProperties, JSX } from "react";
 
 const SEVERITIES = [
   { value: "low", hint: "Wrong, but nobody would act on it." },

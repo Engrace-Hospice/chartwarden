@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   SelectField,
@@ -19,14 +20,13 @@ import {
   useStaleSelection,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Plans list + create (`/admin/plans`, plan.admin.read).
 // Cross-tenant plan catalog over GET /api/admin/plans; a draft plan is created via POST /api/admin/plans
 // (plan.admin.write — step-up + Idempotency-Key, enforced server-side). Amounts are integer cents formatted once.
 // The redesign's list + right drawer: a row opens the plan in the drawer (`?plan=<id>`), whose action leads to the
 // meter/pricing editor (`/admin/plans/:id/edit`); "New plan" opens the create form in the same drawer.
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { PLAN_EMPTY_FORM, type PlanForm, planFormErrors } from "./form-rules";
 import { cap, formatCents } from "./status";

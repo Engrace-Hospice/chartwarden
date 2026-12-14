@@ -86,7 +86,7 @@ export function registerFamilyRoutes(app: FastifyInstance, deps: FamilyRouteDeps
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
 
   /** Off => the uniform 404, before the step-up is asked for. */
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOn: PreHandler = async (request) => {
     if (!(await staff.isEnabled(actorOf(request).organizationId)))
       throw new NotFoundError("patient");
   };
@@ -139,7 +139,7 @@ export function registerFamilyRoutes(app: FastifyInstance, deps: FamilyRouteDeps
   app.post(
     "/api/v1/messaging/family/invitations",
     {
-      preHandler: [MANAGE, FLAG_ON, STEP_UP],
+      preHandler: [MANAGE, flagOn, STEP_UP],
       schema: { response: { 201: CreatedFamilyInvitationResponseSchema } },
       // The 201 holds the link token AND the code. The shared idempotency capture would copy both into one stored row (and replay them): never.
       config: { noIdempotencyCapture: true },
@@ -191,7 +191,7 @@ export function registerFamilyRoutes(app: FastifyInstance, deps: FamilyRouteDeps
   app.post(
     "/api/v1/messaging/family/contacts/:contactId/reply",
     {
-      preHandler: [requireUuidParams("contactId"), RESPOND, FLAG_ON],
+      preHandler: [requireUuidParams("contactId"), RESPOND, flagOn],
       schema: { response: { 201: FamilyReplyResponseSchema } },
     },
     async (request, reply) => {

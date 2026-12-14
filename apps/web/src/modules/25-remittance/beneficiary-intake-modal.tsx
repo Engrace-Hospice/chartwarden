@@ -1,4 +1,5 @@
 import { LoadingSpinner, SelectField, TextField, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — record an appeal the beneficiary (or their representative) filed (milestone 13a).
 // ChartWarden RECORDS it; it computes no deadline and files nothing. The tier is the label the notice uses; every date is
 // typed; nothing is pre-chosen (filer and level start at "Choose..."). Only ACTIVE appointments of this patient can be linked.
@@ -6,7 +7,6 @@ import { LoadingSpinner, SelectField, TextField, useApiClient } from "@chartward
 // list actually loaded: if it failed the form says so and waits for a Retry, so "unlinked" is never recorded by accident.
 // A refusal keeps everything typed.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ActionModal, ErrorAlert, FormButtons, Hint, PhiNotice, RetryAlert } from "./action-ui";
 import {
   FILER_KINDS,

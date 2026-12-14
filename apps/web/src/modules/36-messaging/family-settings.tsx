@@ -2,8 +2,8 @@
 // bereavement support number. Manage permission only. The numbers are shown to contacts on every page they open, so each is bounded and plain text.
 import { FAMILY_SETTING_TEXT_MAX, type FamilySettingsDto } from "@chartwarden/types";
 import { Button, Modal, TextField } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { FamilyGate, useFamilyFailureText } from "./family-failure";
 import { ft } from "./family-text";
 import { useFamilyActions, useFamilySettings } from "./use-family";

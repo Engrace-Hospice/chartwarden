@@ -1,6 +1,7 @@
 // @chartwarden/medicaid-adapters — §4.6 COB (dual-eligible) + rate-schedule rules. PURE: read ctx only.
-import { fail, pass, skip } from "./types";
+
 import type { MedicaidRule } from "./types";
+import { fail, pass, skip } from "./types";
 
 /** Mandatory platform gate: both payers and their full-range responsibility must be resolved by M5. */
 export const medicaidPayerResponsibilityResolved: MedicaidRule = {

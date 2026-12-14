@@ -6,8 +6,9 @@
 // seam (no M35→M2-internal import; resolved via the M1 seam registry). The `organization` table is the
 // tenancy ROOT (NON_ORG_SCOPED), so a by-id lookup spans tenants with the plain `db` handle and needs no
 // `app.org_id` scope — exactly what a cross-tenant admin list requires. Read-only; PHI-free (name/slug only).
-import { schema } from "@chartwarden/db";
+
 import type { DbClient } from "@chartwarden/db";
+import { schema } from "@chartwarden/db";
 import type { OrganizationReader, OrganizationSummary } from "@chartwarden/types";
 import { inArray } from "drizzle-orm";
 

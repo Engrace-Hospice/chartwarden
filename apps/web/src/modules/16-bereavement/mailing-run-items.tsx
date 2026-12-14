@@ -5,8 +5,8 @@
 // A 403 renders nothing. Any other failure is announced and keeps the rows on screen. `refreshKey` changes whenever the run moved
 // (generated, confirmed, cancelled): the items reload, and the rows already shown stay until the new ones arrive.
 import { Button, LoadingSpinner, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useCallback, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { type MailingItem, type MailingItemStatus, listMailingItems } from "./bereavement-api";
 import { countLabel, humanize, shortId, toneOf } from "./bereavement-status";

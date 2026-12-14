@@ -1,4 +1,16 @@
 // packages/hearthnote/src/draft/index.ts — S1 PR B. Visit-note draft compiler barrel.
+
+export { type CanonicalValue, canonicalJson, normalizeText } from "./canonical";
+export { compileDraft } from "./compile";
+export {
+  draftSourceNeeds,
+  draftedSectionIds,
+  emptyDraft,
+  readsActiveOrders,
+  readsAdmissionRecord,
+  readsBenefitPeriod,
+  templateHasDraftedSection,
+} from "./scope";
 export type {
   AdvanceDirectiveAcknowledgmentInput,
   BenefitPeriodDraftInput,
@@ -33,15 +45,4 @@ export type {
   WeightBaselineInput,
   WeightDraftInput,
 } from "./types";
-export { type CanonicalValue, canonicalJson, normalizeText } from "./canonical";
-export { compileDraft } from "./compile";
-export {
-  draftSourceNeeds,
-  draftedSectionIds,
-  emptyDraft,
-  readsActiveOrders,
-  readsAdmissionRecord,
-  readsBenefitPeriod,
-  templateHasDraftedSection,
-} from "./scope";
 export { DraftInputError, isCaregiverRelationship, isWeightUnit } from "./validate";

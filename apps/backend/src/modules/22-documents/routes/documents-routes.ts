@@ -394,6 +394,14 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: DocumentRoute
     );
   }
 
+  const linkTargetScope: PreHandler = async (request) => {
+    const { organizationId } = actorOf(request);
+    const docId = docIdOf(request);
+    const body = parse(LinkDocumentRequest, request.body);
+    await assertLinkTargetInScope(request, docId, body);
+    await assertAdmissionMatchesPatient(request, organizationId, docId, body);
+  };
+
   async function assertAdmissionBelongsTo(
     organizationId: string,
     admissionId: string | null | undefined,
@@ -439,14 +447,18 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: DocumentRoute
     );
   }
 
+  const uploadTargetScope: PreHandler = async (request) => {
+    const body = parse(UploadDocumentRequest, request.body);
+    await assertUploadTargetAllowed(request, body);
+  };
+
   // 1 — upload new document (creates document + version v1).
   app.post(
     "/api/v1/documents",
-    { preHandler: [UPLOAD, IDEMPOTENT], bodyLimit: UPLOAD_BODY_LIMIT_BYTES },
+    { preHandler: [UPLOAD, IDEMPOTENT, uploadTargetScope], bodyLimit: UPLOAD_BODY_LIMIT_BYTES },
     async (request, reply) => {
       const { organizationId, actor } = actorOf(request);
       const body = parse(UploadDocumentRequest, request.body);
-      await assertUploadTargetAllowed(request, body);
       const res = await service.uploadDocument(organizationId, actor, {
         patientId: body.patientId ?? null,
         admissionId: body.admissionId ?? null,
@@ -476,7 +488,11 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: DocumentRoute
   // 7 — list documents (static path before the :id routes; filtered + cursor-paginated).
   app.get(
     "/api/v1/documents",
-    { preHandler: [READ], config: { auditRead: { resourceKind: "document", list: true } } },
+    {
+      preHandler: [READ],
+      // A tag value is free text typed by staff: the row shows that it was used, never what it was.
+      config: { auditRead: { resourceKind: "document", list: true, filterOmit: ["tagValue"] } },
+    },
     async (request) => {
       const { organizationId, actor, roles } = actorOf(request);
       const q = parse(DocumentListQuerySchema, request.query);
@@ -628,12 +644,10 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: DocumentRoute
 
   app.post(
     "/api/v1/documents/:id/links",
-    { preHandler: [EDIT, SCOPE_WRITE_LINK, ABAC_LEGAL_HOLD] },
+    { preHandler: [EDIT, SCOPE_WRITE_LINK, linkTargetScope, ABAC_LEGAL_HOLD] },
     async (request) => {
       const { organizationId, actor } = actorOf(request);
       const body = parse(LinkDocumentRequest, request.body);
-      await assertLinkTargetInScope(request, docIdOf(request), body);
-      await assertAdmissionMatchesPatient(request, organizationId, docIdOf(request), body);
       return service.linkDocument(
         organizationId,
         actor,

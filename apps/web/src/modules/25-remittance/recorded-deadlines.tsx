@@ -1,9 +1,9 @@
 import { Button, SelectField, StatusPill, TextField, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — recorded deadlines (milestone 7a-1), shared by the later-tier panel and the
 // audit detail. A recorded deadline is a date the user typed from a notice, with the source note that says which
 // notice. The app computes nothing and applies no default: no deadline recorded reads as exactly that, loudly.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ActionModal, ButtonRow, ErrorAlert, FormButtons, Hint, PhiNotice } from "./action-ui";
 import {
   type DeadlineSubject,

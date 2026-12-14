@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   EmptyState,
   LoadingSpinner,
@@ -6,7 +7,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/33-reporting — M33 Reporting & Analytics, the SCHEDULE MANAGEMENT queue (R2).
 // Spec §5.1.6 (`/reports/schedules`) — the scheduled-delivery pipeline (D7): list schedules (My
 // Schedules / Affecting Me tabs), then read a selected schedule's run ledger. Backed by GET
@@ -16,7 +17,6 @@ import type { paths } from "@chartwarden/ui";
 // Lantern: No-Line tables, primary-tint selected row, mono ids (wx-data-md), tabular-nums dates,
 // CSS-var tokens only. Run/schedule status pills resolve through the §6.6 tone map (reporting-status.ts).
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { runTone, scheduleTone, statusLabel } from "./reporting-status";
 
 type Tab = "mine" | "affecting";
@@ -163,7 +163,11 @@ function TabButton({
   active,
   onClick,
   children,
-}: { active: boolean; onClick: () => void; children: React.ReactNode }): JSX.Element {
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}): JSX.Element {
   return (
     <button
       type="button"
@@ -220,9 +224,9 @@ function ScheduleTable({
         </thead>
         <tbody>
           {schedules.map((s) => (
+            // biome-ignore lint/a11y/useSemanticElements: clickable row → reveals run ledger.
             <tr
               key={s.id}
-              // biome-ignore lint/a11y/useSemanticElements: clickable row → reveals run ledger.
               role="button"
               tabIndex={0}
               aria-pressed={s.id === selectedId}

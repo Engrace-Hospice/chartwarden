@@ -10,6 +10,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — the ADMINISTER ceremony (M13 §2.1/§2.4/§2.6/§2.9, §6.1 #1; F-031).
 //
 // The screen that displayed a dose grid and could not record a dose is the sharp end of F-031: an eMAR a
@@ -37,7 +38,6 @@ import {
 //     field holds a well-formed, checksum-valid code - so a misread is a "rescan", never a false wrong-patient
 //     alarm. WHOSE band it is, and whether it is the current one, is M5's answer, not this form's.
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

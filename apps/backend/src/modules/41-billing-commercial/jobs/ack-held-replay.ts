@@ -8,9 +8,10 @@
 //   - malformed       : nothing valid was kept, so there is nothing to replay; review only.
 // Replay is idempotent: an applied row collapses on the unique (organization, clearinghouse, event id) key and is stamped resolved.
 //
-// A held row ALWAYS leaves the queue, and never silently. Past ACK_POLL_MAX_AGE_DAYS a held payer answer is first ASKED about
-// (`fetchClaimStatus`, outside any transaction; only the `latest` acknowledgment it returns is used, and `not_found` is never read as
-// "not received"). Whatever cannot apply is then abandoned with a `resolution`, and that abandonment is an `m41.claim.ack_abandoned`
+// A held row ALWAYS leaves the queue, and never silently. Scheduled sweeps and operator replay only apply or settle existing evidence;
+// claim-status inquiries are sent only through the separately authorized and audited claim-status route. A
+// returned acknowledgment must match this control number and apply through normal rules; `not_found` is never read as "not received".
+// Whatever cannot apply is then abandoned with a `resolution`, and that abandonment is an `m41.claim.ack_abandoned`
 // event in the same transaction as the stamp (plus the row's own write audit and a warn-level log, ids only): it may be the only proof
 // a file arrived. Relay ticks are not requests: everything here takes an explicit organization and runs under `inOrg`.
 import { schema } from "@chartwarden/db";
@@ -24,7 +25,6 @@ import {
   DAY_MS,
   type QuarantineReason,
   type Scope,
-  applyAckEvent,
   applyValidEvent,
   inOrg,
   nowOf,
@@ -47,8 +47,12 @@ type HeldResolution =
   | "abandoned_foreign_vendor"
   | "abandoned_operator";
 
-/** What the claim-status inquiry made of an aged row: not tried, no answer or not wired, or it produced an applied acknowledgment. */
-type InquiryOutcome = "not_attempted" | "unavailable" | "no_answer" | "applied";
+/** The field remains for historical audit-event compatibility; new replay decisions never issue a status inquiry. */
+type InquiryOutcome = "not_attempted";
+export type OperatorAckReasonCode =
+  | "foreign_stream_not_current_binding"
+  | "malformed_event_reviewed"
+  | "reconciled_outside_chartwarden";
 
 interface HeldRow {
   readonly id: string;
@@ -62,7 +66,6 @@ interface HeldRow {
 interface SubmissionRef {
   readonly claimId: string;
   readonly requestedAt: Date;
-  readonly payerId: string;
 }
 
 /**
@@ -101,7 +104,6 @@ const submissionOf = (
           .select({
             claimId: S.claimId,
             requestedAt: S.requestedAt,
-            payerId: S.clearinghousePayerId,
           })
           .from(S)
           .where(
@@ -116,45 +118,6 @@ const submissionOf = (
         return s ?? null;
       });
 
-/**
- * Ask the clearinghouse where an aged held claim stands, and apply the acknowledgment it reports (the normal apply rules, so a
- * duplicate collapses and a mismatch is refused). Never throws: an unwired or failing transport is `unavailable`.
- */
-async function inquireStatus(
-  deps: AckApplyDeps,
-  scope: Scope,
-  row: HeldRow,
-  submission: SubmissionRef,
-): Promise<InquiryOutcome> {
-  if (row.controlNumber === null) return "not_attempted";
-  try {
-    const ctx = await deps.contexts.contextFor(
-      scope.organizationId,
-      scope.providerEntityId,
-      submission.payerId,
-    );
-    if (ctx === null) return "unavailable";
-    // the 276 needs a subscriber and service dates: read from the inquiry port for this one call (never stored or logged)
-    const inquiry = deps.inquiries
-      ? await deps.inquiries.inquiryFor(scope, submission.claimId)
-      : undefined;
-    if (inquiry === null) return "unavailable";
-    const status = await deps.binding.transport.fetchClaimStatus(ctx, row.controlNumber, inquiry);
-    if (!status.ok) return "unavailable";
-    const latest = status.data.latest;
-    // only an answer about THIS control number counts, and only one that really applied now (a duplicate applied nothing)
-    if (latest === null || latest.controlNumber !== row.controlNumber) return "no_answer";
-    const out = await applyAckEvent(deps, scope, latest);
-    return out.result === "applied" ? "applied" : "no_answer";
-  } catch (err) {
-    deps.log?.({
-      event: "ack.status_inquiry_failed",
-      code: err instanceof Error ? err.name : "error",
-    });
-    return "unavailable";
-  }
-}
-
 /** Stamp a held row and, for an abandonment, publish the explicit event in the SAME transaction. */
 async function settle(
   deps: AckApplyDeps,
@@ -165,6 +128,7 @@ async function settle(
   claimId: string | null,
   statusInquiry: InquiryOutcome,
   operatorUserId?: string,
+  operatorReasonCode?: OperatorAckReasonCode,
 ): Promise<void> {
   const Q = schema.commercialAckQuarantine;
   // guarded: two overlapping ticks stamp (and publish) once; the loser changes nothing
@@ -187,6 +151,7 @@ async function settle(
       resolution,
       statusInquiry,
       ...(operatorUserId ? { operatorUserId } : {}),
+      ...(operatorReasonCode ? { operatorReasonCode } : {}),
     },
   });
   deps.log?.({
@@ -206,9 +171,20 @@ const abandonOutright = (
   claimId: string | null,
   statusInquiry: InquiryOutcome,
   operatorUserId?: string,
+  operatorReasonCode?: OperatorAckReasonCode,
 ) =>
   inOrg(deps, scope.organizationId, (tx) =>
-    settle(deps, tx, scope, row, resolution, claimId, statusInquiry, operatorUserId),
+    settle(
+      deps,
+      tx,
+      scope,
+      row,
+      resolution,
+      claimId,
+      statusInquiry,
+      operatorUserId,
+      operatorReasonCode,
+    ),
   );
 
 /** One row, one pass. Returns how it left (or `held` when it stays). */
@@ -238,17 +214,8 @@ async function replayRow(
     submission?.requestedAt.getTime() ?? Number.POSITIVE_INFINITY,
   );
   if (refTime < cutoff) {
-    // a payer answer is asked about once before it is given up on (the other reasons are about the wrong scope or vendor, and a
-    // foreign stream is not ours to ask about: no inquiry)
-    const inquiry: InquiryOutcome =
-      own && row.reason === "no_receipt" && submission
-        ? await inquireStatus(deps, scope, row, submission)
-        : "not_attempted";
-    if (inquiry === "applied") {
-      await abandonOutright(deps, scope, row, "applied_status_inquiry", claimId, inquiry);
-      return "applied";
-    }
-    await abandonOutright(deps, scope, row, "abandoned_aged", claimId, inquiry);
+    // A 276 is a separate, actor-authorized operation; replay only closes stored evidence after its retention window.
+    await abandonOutright(deps, scope, row, "abandoned_aged", claimId, "not_attempted");
     return "abandoned";
   }
   if (!own) return "held"; // a foreign stream's row is only ever aged out, never applied
@@ -430,6 +397,7 @@ export async function abandonForeignHeldEvents(
   rawDeps: AckApplyDeps,
   organizationId: string,
   operatorUserId?: string,
+  operatorReasonCode: OperatorAckReasonCode = "foreign_stream_not_current_binding",
 ): Promise<{ readonly abandoned: number }> {
   const deps = await withOrgBinding(rawDeps, organizationId, rawDeps.log);
   const vendor = deps.binding.vendor;
@@ -470,12 +438,17 @@ export async function abandonForeignHeldEvents(
       submission?.claimId ?? null,
       "not_attempted",
       operatorUserId,
+      operatorReasonCode,
     );
   }
   return { abandoned: rows.length };
 }
 
-export type OperatorResolveOutcome = "resolved" | "already_resolved" | "not_found";
+export type OperatorResolveOutcome =
+  | "resolved"
+  | "already_resolved"
+  | "not_found"
+  | "reason_mismatch";
 
 /**
  * Operator call: close ONE unresolved quarantine row of the organization, whatever its reason (this is the only exit for a `malformed`
@@ -488,6 +461,7 @@ export async function resolveHeldRowByOperator(
   scope: Scope,
   rowId: string,
   operatorUserId: string,
+  operatorReasonCode: OperatorAckReasonCode,
 ): Promise<OperatorResolveOutcome> {
   const Q = schema.commercialAckQuarantine;
   const [row] = await inOrg(deps, scope.organizationId, (tx) =>
@@ -514,6 +488,12 @@ export async function resolveHeldRowByOperator(
   );
   if (!row) return "not_found";
   if (row.resolvedAt !== null) return "already_resolved";
+  if (
+    (row.reason === "malformed" && operatorReasonCode !== "malformed_event_reviewed") ||
+    (row.reason !== "malformed" && operatorReasonCode !== "reconciled_outside_chartwarden")
+  ) {
+    return "reason_mismatch";
+  }
   const { resolvedAt: _resolvedAt, ...held } = row;
   const submission = await submissionOf(deps, scope, held.controlNumber);
   await abandonOutright(
@@ -524,6 +504,7 @@ export async function resolveHeldRowByOperator(
     submission?.claimId ?? null,
     "not_attempted",
     operatorUserId,
+    operatorReasonCode,
   );
   return "resolved";
 }
@@ -531,34 +512,49 @@ export async function resolveHeldRowByOperator(
 /** The unresolved rows of one provider entity, newest first, bounded. Ids, reason, control number and age only (no event payload). */
 export interface HeldRowView {
   readonly id: string;
+  readonly providerEntityId: string;
   readonly reason: string;
   readonly controlNumber: string | null;
   readonly clearinghouseKey: string;
   readonly hasEvent: boolean;
   readonly createdAt: Date;
+  readonly resolvedAt: Date | null;
+  readonly resolution: string | null;
 }
 const HELD_LIST_LIMIT = 200;
 export async function listHeldRows(
   deps: AckApplyDeps,
-  scope: Scope,
+  scope: {
+    readonly organizationId: string;
+    readonly providerEntityId?: string;
+    readonly providerEntityIds?: readonly string[];
+    readonly includeResolved?: boolean;
+  },
 ): Promise<readonly HeldRowView[]> {
+  if (scope.providerEntityIds?.length === 0) return [];
   const Q = schema.commercialAckQuarantine;
   const rows = await inOrg(deps, scope.organizationId, (tx) =>
     tx
       .select({
         id: Q.id,
+        providerEntityId: Q.providerEntityId,
         reason: Q.reason,
         controlNumber: Q.controlNumber,
         clearinghouseKey: Q.clearinghouseKey,
         hasEvent: sql<boolean>`${Q.event} is not null`,
         createdAt: Q.createdAt,
+        resolvedAt: Q.resolvedAt,
+        resolution: Q.resolution,
       })
       .from(Q)
       .where(
         and(
           eq(Q.organizationId, scope.organizationId),
-          eq(Q.providerEntityId, scope.providerEntityId),
-          isNull(Q.resolvedAt),
+          ...(scope.providerEntityId ? [eq(Q.providerEntityId, scope.providerEntityId)] : []),
+          ...(scope.providerEntityIds
+            ? [inArray(Q.providerEntityId, [...scope.providerEntityIds])]
+            : []),
+          ...(scope.includeResolved ? [] : [isNull(Q.resolvedAt)]),
         ),
       )
       .orderBy(desc(Q.createdAt))

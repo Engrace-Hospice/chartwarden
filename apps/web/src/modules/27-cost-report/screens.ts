@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/27-cost-report — M27 Cost Report screen registration (R2, ADR-0030, §5). The read
 // surface over the live /api/v1/cost-reports/* + /api/v1/cost-report-validation-rules backend. Each
 // `requiredPermission` is the REAL §4.6 M27 key the matching route gates on (mirrored into
@@ -6,7 +7,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // nav visibility only. All six surfaces sit under "Billing" (the revenue cycle). Aligned to the realigned
 // Form CMS-1984-14 worksheet model (A → B/B-1 → C per-diem; no D/E-1/G/H).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const CostReportBadDebt = lazy(() =>
   import("./cost-report-bad-debt").then((m) => ({ default: m.CostReportBadDebt })),
 );

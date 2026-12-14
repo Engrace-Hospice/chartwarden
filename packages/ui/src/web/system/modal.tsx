@@ -2,8 +2,9 @@
 // Glass scrim + centered floating card, focus-trapped, Escape-to-close. Blocking/ceremony dialogs and
 // ConfirmDialog compose this; it is also exported directly (UI-005) so callers needing a bespoke
 // dialog build on the accessible shell instead of copying a scrim+panel by hand.
-import { useCallback, useEffect, useRef } from "react";
+
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { t } from "../theme/tokens";
 
 const FOCUSABLE =
@@ -100,6 +101,7 @@ export function Modal({
   if (!open) return null;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the scrim only receives the bubbled Escape / Tab-trap keydown for the dialog inside it (focus may sit on the sibling scrim button); it is not a control.
     <div
       className="wx-modal-scrim"
       onKeyDown={onKeyDown}
@@ -130,6 +132,7 @@ export function Modal({
         }}
       />
       {/* The dialog card is the focus-trap root (tabIndex -1 is programmatic-focus only). */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: `role` is the typed prop "dialog" | "alertdialog", both of which support aria-modal; the rule cannot resolve a non-literal role. */}
       <div
         ref={cardRef}
         data-wx-modal-card=""

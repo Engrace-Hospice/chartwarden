@@ -642,7 +642,7 @@ describe("PricingPlans", () => {
     fireEvent.click(within(d).getByRole("button", { name: "Save prices" }));
     confirmWithReason("Save prices");
     await screen.findByText(/"Hospice core" prices saved/);
-    expect((sent[0]?.body as { description: string }).description).toBe(
+    expect((sent[0]!.body as { description: string }).description).toBe(
       "DEMO prices for local development",
     );
   });

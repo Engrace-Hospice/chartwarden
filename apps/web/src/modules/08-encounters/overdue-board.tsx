@@ -22,16 +22,17 @@ import {
   KpiCard,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { formatClosureInstant } from "../../shell/closure-instant";
-import { usePatientNames } from "../../shell/patient-names";
 import type { PatientNames } from "../../shell/patient-names";
+import { usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";
 import { clearStepUpDraft, stashStepUpDraft } from "../../shell/step-up-redirect";
 import { useRefreshCues } from "../../shell/use-refresh-cues";
@@ -62,8 +63,8 @@ import {
 } from "./override-grant-drawer";
 import { useIsMounted } from "./use-is-mounted";
 import { useNow } from "./use-now";
-import { clinicianLabel, useStaffNames } from "./use-staff-names";
 import type { StaffNames } from "./use-staff-names";
+import { clinicianLabel, useStaffNames } from "./use-staff-names";
 
 /** Why the last read of the board failed: a refusal is final ("not available"), anything else is worth a retry. */
 interface ReadFailure {
@@ -367,7 +368,7 @@ function Summary({ board }: { board: OverdueBoardView | null }): JSX.Element {
   const counts = countByStage(board?.items ?? []);
   const value = (count: number): number | string => (board ? count : "—");
   return (
-    <div className="wx-stat-grid" aria-label="Overdue note summary">
+    <StatGrid label="Overdue note summary">
       <KpiCard
         icon="alert-circle"
         tone="danger"
@@ -389,7 +390,7 @@ function Summary({ board }: { board: OverdueBoardView | null }): JSX.Element {
         value={value(counts.atRisk)}
         detail="Close to the deadline"
       />
-    </div>
+    </StatGrid>
   );
 }
 

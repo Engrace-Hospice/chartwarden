@@ -6,6 +6,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — the §2.2/§2.3/§2.5/§2.7 write ceremonies the M12 queues are for (#91).
 //
 // Four of this module's nine screens are QUEUES whose entire reason to exist is an action they did not
@@ -29,7 +30,6 @@ import {
 // reason: the repo has one authority-derivation input (M3 role keys) and `discipline-derivation.test.ts`
 // pins that no module invents a second.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";
 import {

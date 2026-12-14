@@ -6,7 +6,7 @@
 // RxNorm/ICD-10) for Patient/Encounter/Condition/Goal/CarePlan/MedicationRequest/MedicationStatement.
 
 import { describe, expect, it } from "vitest";
-
+import type { MapperContext } from "../src";
 import {
   type CarePlanDomain,
   type ConditionDomain,
@@ -26,7 +26,6 @@ import {
   mrnSystemUri,
   patientMapper,
 } from "../src";
-import type { MapperContext } from "../src";
 
 const ctx: MapperContext = {
   organizationId: "org-1",

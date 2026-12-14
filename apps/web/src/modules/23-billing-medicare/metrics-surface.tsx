@@ -11,6 +11,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the METRICS SURFACE (R2, §5.1 #22 /
 // §4.6 `billing.claim.read_metrics`). The per-window aggregate drill-down behind the AR dashboard: the
 // claim-state mix the M33 reporting consumer projects, narrowable to a single ProviderEntity ("window").
@@ -21,7 +22,6 @@ import {
 // tabular figure) + No-Line table (§6.7), tabular-nums, CSS-var tokens only; state tones resolve through
 // billing-status.ts (§6.6).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { claimStateTone, dollars, statusLabel } from "./billing-status";
 

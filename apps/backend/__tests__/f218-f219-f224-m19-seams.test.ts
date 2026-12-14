@@ -175,7 +175,7 @@ describe("F-218 / F-219 — M14 and M37 pull, they are not outbox-push consumers
   it("the summary event declares m22 as its (bound) consumer and requires recipientKind", () => {
     const summary = entry("m19.triage.summary_requested");
     expect(summary?.declaredConsumers).toEqual(["m22"]);
-    const required = (summary?.payloadSchema as { required?: string[] }).required ?? [];
+    const required = (summary!.payloadSchema as { required?: string[] }).required ?? [];
     expect(required).toContain("recipientKind");
     expect(required).toContain("patientId");
   });

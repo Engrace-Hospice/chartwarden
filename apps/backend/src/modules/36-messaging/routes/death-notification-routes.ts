@@ -51,7 +51,7 @@ export function registerDeathNotificationRoutes(
     if (!orgId) throw new UnauthorizedError();
     return deps.isEnabled(orgId).catch(() => false);
   };
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOnOf: PreHandler = async (request) => {
     if (!(await flagOn(request))) throw new NotFoundError("death_notification");
   };
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
@@ -81,7 +81,7 @@ export function registerDeathNotificationRoutes(
   app.post(
     "/api/v1/messaging/death-notifications/:notificationId/ack",
     {
-      preHandler: [READ, PATIENT_READ, FLAG_ON, requireUuidParams("notificationId"), ...limited],
+      preHandler: [READ, PATIENT_READ, flagOnOf, requireUuidParams("notificationId"), ...limited],
       schema: { response: { 200: DeathNotificationResponseSchema } },
     },
     async (request, reply) => {
@@ -99,7 +99,7 @@ export function registerDeathNotificationRoutes(
         READ,
         PATIENT_READ,
         FUNERAL_INVITE,
-        FLAG_ON,
+        flagOnOf,
         requireUuidParams("boardId"),
         ...limited,
       ],

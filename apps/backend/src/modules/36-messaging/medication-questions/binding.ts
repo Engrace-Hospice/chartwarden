@@ -5,8 +5,8 @@
 // the WP 3.5 recipient rule (messaging read/send, patient read, Part 2 gate).
 import type { MessagingRouteService } from "@chartwarden/messaging";
 import { MEDICATION_QUESTION_FLAG_KEY } from "@chartwarden/types";
-import { recipientEligible } from "../handoffs/handoff-eligibility";
 import type { EligibilityPorts } from "../handoffs/handoff-eligibility";
+import { recipientEligible } from "../handoffs/handoff-eligibility";
 import type { HintOutboxPort } from "../message-hint-events";
 import { cacheFlagRead } from "../presence/binding";
 import { seamCareTeamMembers, seamPrimaryRn } from "../tasks/binding";

@@ -44,7 +44,7 @@ describe("deploy/production/nginx/chartwarden-platform.conf", () => {
     expect(baa).toContain("proxy_read_timeout 90s;");
   });
 
-  it("the snippet carries all eight proxy directives, the stripped actor assertion and the REPLACED X-Forwarded-Host included", () => {
+  it("the snippet carries all ten proxy directives, the stripped actor assertion and internal credential headers and the REPLACED X-Forwarded-Host included", () => {
     const snippet = withoutComments(
       readFileSync(join(NGINX, "chartwarden-platform-proxy.conf"), "utf8"),
     );
@@ -55,6 +55,8 @@ describe("deploy/production/nginx/chartwarden-platform.conf", () => {
     expect(directives).toEqual([
       "proxy_pass http://127.0.0.1:3000;",
       'proxy_set_header X-CW-Actor-Assertion "";',
+      'proxy_set_header X-Internal-Service-Token "";',
+      'proxy_set_header X-Internal-Org-Id "";',
       "proxy_http_version 1.1;",
       "proxy_set_header Host $host;",
       "proxy_set_header X-Forwarded-Host $host;",

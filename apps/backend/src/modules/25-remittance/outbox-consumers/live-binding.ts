@@ -22,10 +22,7 @@ export interface M25EdiReceivedConsumerBinding {
   readonly consumerName: "m25.parse-and-post";
   readonly consumerModule: "m25";
   readonly eventTypes: readonly ["m25.edi.835_received"];
-  handle(event: {
-    readonly payload: unknown;
-    readonly organizationId: string;
-  }): Promise<void>;
+  handle(event: { readonly payload: unknown; readonly organizationId: string }): Promise<void>;
 }
 
 function remittanceAdviceIdOf(payload: unknown): string {

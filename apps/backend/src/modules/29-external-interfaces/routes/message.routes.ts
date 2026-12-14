@@ -5,10 +5,10 @@
 // step-up decrypt route). Replay re-enqueues a parse_error/rejected inbound message; retry re-queues a
 // failed/dlq outbound message (D9). The compliance decrypt of a stored payload needs the per-tenant DEK,
 // which no module binds in Phase 1, so it fails closed with a typed 501 (honest "not yet", not a 404).
-import { NotFoundError } from "@chartwarden/types";
-import type { FastifyInstance } from "fastify";
 
 import { actorOf, writeActorOf } from "@chartwarden/shared/route-kit";
+import { NotFoundError } from "@chartwarden/types";
+import type { FastifyInstance } from "fastify";
 import { ABAC_IN_ORG, P, STEP_UP } from "./guards";
 import { InboundMessageListQuery, OutboundMessageListQuery, parseQuery } from "./m29-typebox";
 import {

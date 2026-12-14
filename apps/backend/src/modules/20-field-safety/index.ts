@@ -119,50 +119,13 @@
 //     step earlier, a configuration that LOOKS complete and pages a membership that will not answer.
 //
 // Still to land: the §5 screens (T07).
-export * from "./alert-rules";
-export * from "./alerts";
-export * from "./consumers";
-export * from "./events-by-m20";
-export * from "./lifecycle";
-export * from "./permission-keys";
-export * from "./routes/index";
-export * from "./routes/mount";
-export * from "./safety-crypto";
-export * from "./sos-recipient-count";
-export * from "./seams";
-// F-111 (#249) — the §4.8 `m20.sos-sla-watchdog.cron` LIVE BullMQ Worker/Queue construction (the
-// M9/M25/M7 precedent) + the platform-tenancy registration its active-org fan-out needs.
+
 export {
-  M20_DLQ,
-  M20_COVERAGE_GAP_WATCHDOG_JOB_NAME,
-  M20_JOB_SCHEDULES,
-  M20_OVERDUE_DETECTOR_JOB_NAME,
-  M20_QUEUES,
-  M20_QUEUE_PARAMS,
-  M20_SOS_WATCHDOG_JOB_NAME,
-} from "./jobs/index";
-export {
-  type ActiveOrgListPort as M20ActiveOrgListPort,
-  type M20WorkerDeps,
-  buildM20WorkerDeps,
-  registerM20CronWorkers,
-  runCoverageGapWatchdogCron,
-  runOverdueDetectorCron,
-  runSosSlaWatchdogCron,
-  scheduleM20Jobs,
-} from "./jobs/cron-workers";
-export {
-  type SosTerminusPageInput,
-  type SosTerminusPort,
-  OpsPageError,
-  createWebhookOpsPager,
-} from "./jobs/terminus-port";
-export type { SpokenNames, TerminusDeps } from "./terminus/deps";
-export { buildM20TerminusDeps } from "./terminus/build";
-export { runTerminusExecutorForOrg } from "./terminus/executor";
-export { M20_PLATFORM_JOB_ID, wireM20Tenancy } from "./wiring";
-export {
+  ACTIVE_SOS_RESPONDER_STATES,
+  FIELD_ELIGIBLE_ROLE_KEYS,
   type M20RegisteredAbacPredicate,
+  M20_ABAC_PREDICATES,
+  SAFETY_OVERSIGHT_ROLES,
   type SafetyAbacDeps,
   type SafetyAbacPorts,
   type SafetyAbacResolver,
@@ -171,10 +134,6 @@ export {
   type SafetyIncidentAbacFacts,
   type SafetySosAbacFacts,
   type SafetySubscriptionAbacFacts,
-  ACTIVE_SOS_RESPONDER_STATES,
-  FIELD_ELIGIBLE_ROLE_KEYS,
-  M20_ABAC_PREDICATES,
-  SAFETY_OVERSIGHT_ROLES,
   buildFieldSafetyAbacPredicates,
   decideActiveSosResponder,
   decideFieldEligibleForSos,
@@ -191,17 +150,59 @@ export {
   type SafetyRoleGrantReader,
   buildDrizzleSafetyAbacResolver,
 } from "./abac-resolver-drizzle";
+export * from "./alert-rules";
+export * from "./alerts";
+export * from "./consumers";
 export {
   type InMemorySafetyEraseSeed,
+  SAFETY_REDACTED_CIPHER_SQL,
+  SAFETY_REDACTED_TEXT,
   type SafetyEraseCounts,
   type SafetyEraseOptions,
   type SafetyEraseStore,
   type SafetyEraserDeps,
-  SAFETY_REDACTED_CIPHER_SQL,
-  SAFETY_REDACTED_TEXT,
   createDrizzleSafetyEraseStore,
   createInMemorySafetyEraseStore,
   createSafetyEraser,
   eraseSafetyRecord,
   registerSafetyErasers,
 } from "./erasers/field-safety-eraser";
+export * from "./events-by-m20";
+export {
+  type ActiveOrgListPort as M20ActiveOrgListPort,
+  type M20WorkerDeps,
+  buildM20WorkerDeps,
+  registerM20CronWorkers,
+  runCoverageGapWatchdogCron,
+  runOverdueDetectorCron,
+  runSosSlaWatchdogCron,
+  scheduleM20Jobs,
+} from "./jobs/cron-workers";
+// F-111 (#249) — the §4.8 `m20.sos-sla-watchdog.cron` LIVE BullMQ Worker/Queue construction (the
+// M9/M25/M7 precedent) + the platform-tenancy registration its active-org fan-out needs.
+export {
+  M20_COVERAGE_GAP_WATCHDOG_JOB_NAME,
+  M20_DLQ,
+  M20_JOB_SCHEDULES,
+  M20_OVERDUE_DETECTOR_JOB_NAME,
+  M20_QUEUES,
+  M20_QUEUE_PARAMS,
+  M20_SOS_WATCHDOG_JOB_NAME,
+} from "./jobs/index";
+export {
+  OpsPageError,
+  type SosTerminusPageInput,
+  type SosTerminusPort,
+  createWebhookOpsPager,
+} from "./jobs/terminus-port";
+export * from "./lifecycle";
+export * from "./permission-keys";
+export * from "./routes/index";
+export * from "./routes/mount";
+export * from "./safety-crypto";
+export * from "./seams";
+export * from "./sos-recipient-count";
+export { buildM20TerminusDeps } from "./terminus/build";
+export type { SpokenNames, TerminusDeps } from "./terminus/deps";
+export { runTerminusExecutorForOrg } from "./terminus/executor";
+export { M20_PLATFORM_JOB_ID, wireM20Tenancy } from "./wiring";

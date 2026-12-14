@@ -25,8 +25,8 @@ import {
   requireIdempotencyKey,
   requireIfMatch,
 } from "@chartwarden/shared/route-kit";
-import { ForbiddenError, NotFoundError, UnauthorizedError } from "@chartwarden/types";
 import type { InterventionDiscipline } from "@chartwarden/types";
+import { ForbiddenError, NotFoundError, UnauthorizedError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getSeam } from "../../../bootstrap/index";
 import { disciplineScopeOf, membershipIdOf } from "../abac-predicates";

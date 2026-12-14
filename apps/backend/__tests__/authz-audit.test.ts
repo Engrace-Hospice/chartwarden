@@ -33,6 +33,6 @@ describe("M3-T10 §8.1 audit catalog completion", () => {
     expect(row?.severity).toBe("info");
     expect(row?.retentionClass).toBe("operational");
     // §8.3: the denial row names the gate that fired, never PHI contents.
-    expect((row?.context as { predicate: string }).predicate).toBe("caseload_membership");
+    expect((row!.context as { predicate: string }).predicate).toBe("caseload_membership");
   });
 });

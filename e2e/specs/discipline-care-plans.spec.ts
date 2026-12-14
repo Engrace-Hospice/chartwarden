@@ -29,7 +29,8 @@ test.describe("Discipline-specific care plans", () => {
       "the discipline overview should reflow without horizontal overflow",
     ).toBe(true);
 
-    await expect(page.getByText("No volunteer plan yet.")).toBeVisible();
+    // The demo seed's field-ops step records a draft volunteer plan for this patient, so its card offers the plan.
+    await expect(page.getByRole("link", { name: "Open Volunteer Plan" })).toBeVisible();
     const aide = page.getByRole("link", { name: "Open Aide Plan of Care" });
     await aide.focus();
     await aide.press("Enter");

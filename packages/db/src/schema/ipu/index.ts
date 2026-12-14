@@ -12,11 +12,12 @@
 // Free-text PHI columns (justification/rationale/notes/reason/visitor_name/…) are §3.6 audit-denylisted
 // (D11). Enums land in packages/db/src/enums.ts (M37-T01); tables + RLS/grants + M4 write-audit triggers
 // in migrations 0148–0152 (M37-T02).
-export * from "./units";
+
 export * from "./admission";
+export * from "./census";
+export * from "./clinical";
+export * from "./equipment";
 export * from "./gip-irc";
 export * from "./staffing";
-export * from "./clinical";
+export * from "./units";
 export * from "./visitor-meal";
-export * from "./equipment";
-export * from "./census";

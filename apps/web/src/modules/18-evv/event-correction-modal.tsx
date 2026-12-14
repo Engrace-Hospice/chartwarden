@@ -6,8 +6,8 @@ import {
   toLocalInput,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useState } from "react";
 import {
   type CorrectEventBody,
   type CorrectEventResult,

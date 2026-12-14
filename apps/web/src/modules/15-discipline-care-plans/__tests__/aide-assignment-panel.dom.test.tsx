@@ -3,8 +3,9 @@
 // supervising RN BY NAME from the plan location's roster (never typed ids), and saves them with the plan row version as
 // `If-Match`. It refuses to save until both are chosen and something changed, says why a refused save was refused, survives a
 // dropped connection, and cannot be used while the roster is unavailable or the plan is discharged.
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,7 +65,11 @@ function Harness({
   plan,
   roster,
   onSaved,
-}: { plan: PlanDetail; roster: AideRoster; onSaved: () => Promise<void> }) {
+}: {
+  plan: PlanDetail;
+  roster: AideRoster;
+  onSaved: () => Promise<void>;
+}) {
   const [aidePick, setAidePick] = useState<string | null>(null);
   const [rnPick, setRnPick] = useState<string | null>(null);
   return (

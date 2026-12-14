@@ -16,8 +16,8 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { TRIAGE_DOCUMENTED_CLOSE_GRACE_MINUTES } from "@chartwarden/types";
 import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { stateHistoryPort } from "../consumers/bindings";
-import { autoResolveOnCallClose } from "../lifecycle/escalation";
 import type { TriageEscalationFacts } from "../lifecycle/escalation";
+import { autoResolveOnCallClose } from "../lifecycle/escalation";
 import { closeCall } from "../lifecycle/triage-call";
 import { runEffects } from "../routes/effects-runner";
 import {

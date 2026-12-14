@@ -1,4 +1,23 @@
 // packages/hearthnote/src/assembly/index.ts — M8-T05. Layer-1 assembly barrel.
+
+export {
+  type AssembledBlock,
+  type AssemblyErrorCode,
+  HearthnoteAssemblyError,
+  NOTE_BLOCK_SEPARATOR,
+  assemble,
+  assembleBlocks,
+  assembleLayer1,
+  joinBlocks,
+  renderSection,
+  resolveSelectionTemplate,
+} from "./assemble";
+export { finishSentence, interpolate, joinSentences } from "./grammar";
+export {
+  describeRecordedAdl,
+  describeRecordedNutrition,
+  describeRecordedWounds,
+} from "./recorded-findings";
 export type {
   AdlDevice,
   AdlItem,
@@ -49,22 +68,4 @@ export {
   WOUND_ODORS,
   WOUND_TRENDS,
 } from "./types";
-export { finishSentence, interpolate, joinSentences } from "./grammar";
 export { describeRecordedBodyMeasures, describeRecordedVitals } from "./vitals";
-export {
-  describeRecordedAdl,
-  describeRecordedNutrition,
-  describeRecordedWounds,
-} from "./recorded-findings";
-export {
-  HearthnoteAssemblyError,
-  NOTE_BLOCK_SEPARATOR,
-  assemble,
-  assembleBlocks,
-  assembleLayer1,
-  joinBlocks,
-  renderSection,
-  resolveSelectionTemplate,
-  type AssembledBlock,
-  type AssemblyErrorCode,
-} from "./assemble";

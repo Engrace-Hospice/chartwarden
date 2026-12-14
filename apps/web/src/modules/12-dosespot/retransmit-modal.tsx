@@ -1,10 +1,10 @@
 import { Button, InlineAlert, Modal, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — the Retransmit confirmation (GAP-125; spec CHARTWARDEN_UI_DOSESPOT_TRANSMIT_QUEUE.md
 // "Retry a transmission_failed order (creates a new medication_order with replaces_medication_order_id set — never an
 // in-place retransmit)"). The server decides who may (prescribing.sign + the sign standing rule); a refusal is shown here
 // as a user-facing sentence keyed on its error code (retransmitErrorMessage), never as the raw server string.
 import { useState } from "react";
-import type { JSX } from "react";
 import { retransmitOrder } from "./medications-api";
 
 /** User-facing copy for the retransmit refusals a signer can actually hit, keyed on the envelope's `code`. */

@@ -19,8 +19,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { type Session, SessionProvider } from "../../shell/session";
 import { SbarFormDialog } from "./sbar-form-dialog";
-import { buildSbarBody, emptySbarValues } from "./sbar-utils";
-import { SBAR_FLAG_KEY } from "./sbar-utils";
+import { SBAR_FLAG_KEY, buildSbarBody, emptySbarValues } from "./sbar-utils";
 import { StaffMessaging } from "./staff-messaging";
 import type { AttachmentUploads } from "./use-attachment-upload";
 import { useMessageSender } from "./use-message-sender";
@@ -407,35 +406,35 @@ describe("SBAR form", () => {
   });
 });
 
-describe("SBAR dialog focus, on its own (Modal's restore, not the composer's)", () => {
-  function Harness() {
-    const [open, setOpen] = useState(false);
-    const [values, setValues] = useState(emptySbarValues("discipline"));
-    return (
-      <>
-        <button type="button" onClick={() => setOpen(true)}>
-          Opener
-        </button>
-        {open ? (
-          <SbarFormDialog
-            policy={parseSbarPolicy(POLICY) as SbarPolicyView}
-            values={values}
-            onChange={setValues}
-            sending={false}
-            serverIssues={[]}
-            sendError={null}
-            onEdit={() => {}}
-            onSubmit={() => {}}
-            onCancel={() => setOpen(false)}
-            onDiscard={() => setOpen(false)}
-          />
-        ) : null}
-      </>
-    );
-  }
+function FocusHarness() {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState(emptySbarValues("discipline"));
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Opener
+      </button>
+      {open ? (
+        <SbarFormDialog
+          policy={parseSbarPolicy(POLICY) as SbarPolicyView}
+          values={values}
+          onChange={setValues}
+          sending={false}
+          serverIssues={[]}
+          sendError={null}
+          onEdit={() => {}}
+          onSubmit={() => {}}
+          onCancel={() => setOpen(false)}
+          onDiscard={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
 
+describe("SBAR dialog focus, on its own (Modal's restore, not the composer's)", () => {
   it("Escape closes and Modal itself returns focus to the element that opened it", async () => {
-    render(<Harness />);
+    render(<FocusHarness />);
     const opener = screen.getByRole("button", { name: "Opener" });
     await userEvent.click(opener);
     const dialog = await screen.findByRole("dialog", { name: "SBAR message" });

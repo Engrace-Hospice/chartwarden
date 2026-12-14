@@ -75,16 +75,17 @@ describe("message trigger", () => {
   });
 });
 
+function Probe() {
+  const { promotions } = usePromotionsIndex();
+  return <p data-testid="ids">{promotions.map((p) => p.id).join(",")}</p>;
+}
+
 describe("usePromotionsIndex", () => {
   it("ignores a read that a refresh overtook", async () => {
     const first = deferred<unknown>();
     const second = deferred<unknown>();
     const GET = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const client = { GET, POST: vi.fn() } as unknown as ApiClient;
-    function Probe() {
-      const { promotions } = usePromotionsIndex();
-      return <p data-testid="ids">{promotions.map((p) => p.id).join(",")}</p>;
-    }
     render(
       <ApiClientProvider client={client}>
         <Probe />

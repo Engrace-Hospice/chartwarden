@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   type FieldErrors,
   type OpsFailure,
@@ -7,7 +8,6 @@ import {
   parseHundredths,
   parsePriceCents,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
 // apps/admin/src/modules/35-subscription-billing — the price plan editor's rules, with no React: the form's text and its parse to the
 // API body, the server's rules mirrored so a refusal names the field (pricing-typebox.ts caps, validatePlanPricing: managed billing
 // never below billing software, a higher census band never cheaper), what a plan says in words, and which writes a plan allows.

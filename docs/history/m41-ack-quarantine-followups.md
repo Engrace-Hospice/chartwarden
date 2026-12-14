@@ -70,3 +70,38 @@ write audit plus one `m41.claim.ack_abandoned` event carrying `operatorUserId`; 
 - Retention is in-repo, not a VPS cron: `m41.quarantine-prune` (Sundays 03:17) deletes RESOLVED `commercial_ack_quarantine` rows 180 days
   after `resolved_at`, per active org, bounded per tick. Migration 1286 grants the app role DELETE and refuses an unresolved delete.
 - Not pruned: `clearinghouse_interchange_number` (M23 memo; app role has no DELETE, and the memo must outlive any redelivery window). Revisit with its owner.
+
+## Round 4 (#820): an operator replay tool, CW-PI-07 (no migration)
+
+State found on `main` before this round: the automatic replay already covers `no_receipt`, `scope_mismatch` and `vendor_mismatch`, the
+operator routes close `malformed` rows and foreign-stream rows, and `fetchClaimStatus(ctx, controlNumber, inquiry?)` is on the port with
+an in-memory implementation, a Claim.MD implementation, a fixture-tested Stedi implementation (fresh connection per POST, #1239) and a
+direct-MAC refusal. What was missing was an on-demand, reviewable, capped and attributed replay: `bun run m41:replay-held-acks`.
+
+| reason | replay safe? | re-checked before each replay | stays manual |
+|---|---|---|---|
+| `no_receipt` | yes, once the submission has a recorded receipt (or the held answer is clearinghouse-stage) | submission found for the same provider entity, newest-submission rule, 45-day window, stream, stored event still validates, receipt now `sent`, claim state through the normal transition table | a submission still `in_doubt`/`queued`: reconcile it first |
+| `scope_mismatch` | yes, only if the same provider entity now owns a matching submission; never re-routed to the other entity | as above, plus provider-entity scope | a row whose submission never appears ages out through the audited sweep |
+| `vendor_mismatch` | yes, only if the submission now went out through the stream the answer came from; never applied under another vendor | as above, plus submission clearinghouse key = the named stream | as above |
+| `malformed` | no: nothing valid was kept | n/a | closed by the `resolve` route |
+
+Payer identifiers cannot be re-checked: the stored event carries none (the existing trust binding is scope, control number,
+clearinghouse and receipt). Duplicate-send risk does not exist in the tool: it holds no clearinghouse (a binding whose transport throws if
+called), and an acknowledgment already recorded collapses on its unique key (outcome `duplicate`).
+
+Design: a pure read-only classifier (`jobs/ack-replay-classify.ts`) gives every held row a replay verdict or a blocking code; the plan
+(`jobs/ack-replay-tool.ts`) is read-only; the apply runs one transaction per tenant, locks each row, classifies it again with fresh facts and
+the clock now, then applies through `applyValidEvent` and stamps `applied`. One `m41.claim.ack_replayed` event per replayed row goes through the
+catalog-validating publisher in the same transaction (a payload the catalog refuses rolls the tenant back); the run id is also the correlation
+id of the table's row-level write audit, and the transaction carries a lock timeout (10 s) and a statement timeout (120 s). Rows past the
+45-day window are counted as `aged` and never touched; they leave only through the sweep (an inquiry, then `m41.claim.ack_abandoned`), and rows
+held from another stream are counted too, so neither can crowd replayable rows out of the scan. The cap (`--max-rows`, default 25, ceiling 500)
+and a partial plan (more than 1000 younger held rows of the named stream in one tenant) refuse the whole run with exit 3. `--reason` is a ticket
+id (`INC-1234`); a non-local database host needs `sslmode=verify-full`.
+
+Differences from the pull, on purpose: the tool holds no credential, so `--vendor` and `--org` are the operator's assertion instead of the
+organization's resolved binding and active status; it has none of the routes' permission, provider-scope and step-up checks (access is the
+database credential); and a clearinghouse-stage replay that settles an `in_doubt` submission leaves the payer answer behind it for the next run.
+
+`fetchClaimStatus` against a real vendor remains open and vendor-dependent: no Stedi sandbox contract verification has happened in code or
+tests, and the production source of the inquiry's subscriber block is deliberately unwired.

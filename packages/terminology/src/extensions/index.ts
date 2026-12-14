@@ -2,9 +2,9 @@
 // Add-only/never-weaken: the add-time classification + the read-time platform∪tenant union.
 
 export {
-  classifyTenantExtension,
-  unionTenantExtensions,
   type TenantExtensionContext,
   type TenantExtensionOutcome,
   type TenantExtensionRefusal,
+  classifyTenantExtension,
+  unionTenantExtensions,
 } from "./extensions";

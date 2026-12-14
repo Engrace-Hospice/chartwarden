@@ -14,8 +14,8 @@
 //
 // Both read and write over HTTP only (no M5 import); the server enforces scope and permissions.
 import { Panel, StatusPill, t, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 interface AllergyRow {
   id: string;

@@ -145,7 +145,7 @@ if (PULL_REQUESTED && !output.includes(PULL_LOG)) {
 }
 // ADR-0053 D10 - the M41 commercial submission drain is constructed whenever a queue connection exists, bound or not (an unbound tick
 // fails loudly; it must never be absent).
-if (Boolean(process.env.REDIS_URL) && !output.includes(M41_DRAIN_LOG)) {
+if (process.env.REDIS_URL && !output.includes(M41_DRAIN_LOG)) {
   fail(
     `REDIS_URL is set but the backend never constructed the M41 commercial submission drain (no "${M41_DRAIN_LOG}" line) - queued commercial submissions would never be sent`,
   );

@@ -4,8 +4,8 @@ import type { CommercialAdminService } from "../eligibility/admin-service";
 import type { EligibilityService } from "../eligibility/service";
 import type { EnrollmentReportService } from "../services/enrollment-report-service";
 import { registerCommercialEligibilityRoutes } from "./eligibility.routes";
-import { registerCommercialEnrollmentReportRoutes } from "./enrollment-report.routes";
 import { registerCommercialEnrollmentRoutes } from "./enrollment.routes";
+import { registerCommercialEnrollmentReportRoutes } from "./enrollment-report.routes";
 
 export interface M41RouteServices {
   readonly eligibility: EligibilityService;

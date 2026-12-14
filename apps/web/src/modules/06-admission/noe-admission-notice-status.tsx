@@ -1,6 +1,6 @@
 import { InlineAlert, StatusPill, type StatusTone, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 interface NoeSummary {
@@ -49,7 +49,9 @@ const lifecycleLabel = (lifecycle: string | undefined): { label: string; tone: S
 /** Contextual M6→M23 read only. A billing permission denial or unavailable seam renders no notice details. */
 export function NoeAdmissionNoticeStatus({
   admissionId,
-}: { readonly admissionId: string }): JSX.Element | null {
+}: {
+  readonly admissionId: string;
+}): JSX.Element | null {
   const client = useApiClient();
   const [notice, setNotice] = useState<NoeSummary | null>(null);
 

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { JSX } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";

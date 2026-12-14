@@ -50,4 +50,8 @@ export interface Session {
    * server stays the authority.
    */
   organizationStage?: "onboarding" | "live";
+  /** Server-derived presentation hint for the one operator-configured local synthetic billing-preparation identity. */
+  syntheticBillingPreparation?: boolean;
+  /** Server-derived presentation hint for the separate local synthetic clinician identity. */
+  syntheticClinicalPreparation?: boolean;
 }

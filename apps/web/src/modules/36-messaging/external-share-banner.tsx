@@ -6,8 +6,8 @@
 // error or a server error, since nothing was learned. It says access was GRANTED, not that it is in use: a share not yet opened by the partner counts.
 // The banner is a persistent status region (an <output>) and is never dismissible.
 import { useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { readChannelDetail } from "./use-channel-detail";
 
 /** How often an open, visible thread re-asks whether a partner has been given access. */
@@ -25,7 +25,9 @@ function untilText(iso: string): string {
 
 export function ExternalShareBanner({
   channelId,
-}: { readonly channelId: string }): JSX.Element | null {
+}: {
+  readonly channelId: string;
+}): JSX.Element | null {
   const client = useApiClient();
   // Tied to the channel it was read for: switching channels never shows the old channel's banner, and nothing is reset to null in between.
   const [shown, setShown] = useState<Shown | null>(null);

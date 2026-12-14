@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/15-discipline-care-plans — M15 Discipline Care Plans screen registration
 // (Track B / ADR-0030, §5.1). The read + write surface over the live /api/v1/discipline-plans +
 // /api/v1/volunteer-* backend (28 routes, M15-T06).
@@ -17,7 +18,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // volunteer-assignment gate check and the gate create/correct/revoke forms live inside their parent
 // screens, because each one needs the parent's already-read row `version` for its `If-Match`.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AidePocEditor = lazy(() =>
   import("./aide-poc-editor").then((m) => ({ default: m.AidePocEditor })),
 );

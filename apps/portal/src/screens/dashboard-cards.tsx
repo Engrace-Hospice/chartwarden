@@ -54,7 +54,11 @@ export function CardError({
   message,
   onRetry,
   focusId,
-}: { message: string; onRetry: () => void; focusId?: string }): JSX.Element {
+}: {
+  message: string;
+  onRetry: () => void;
+  focusId?: string;
+}): JSX.Element {
   function retry(): void {
     onRetry();
     if (focusId) requestAnimationFrame(() => document.getElementById(focusId)?.focus());

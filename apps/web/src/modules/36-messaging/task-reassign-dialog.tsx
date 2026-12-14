@@ -2,8 +2,8 @@
 // the person can read the channel and does not already hold an active task on the message.
 import type { TaskDto } from "@chartwarden/types";
 import { Button, Modal } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { type Assignee, AssigneePicker } from "./task-assignee-picker";
 import { CHOOSE_ASSIGNEE_TEXT, TASK_NOTICE, isStaleRefusal, taskErrorText } from "./task-wording";
 import { useTaskActions } from "./use-tasks";

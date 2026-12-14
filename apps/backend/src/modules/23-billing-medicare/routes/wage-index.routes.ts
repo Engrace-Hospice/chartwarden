@@ -1,3 +1,11 @@
+import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+  hospiceFiscalYearStartingOf,
+} from "@chartwarden/billing";
 // apps/backend/src/modules/23-billing-medicare/routes/wage-index.routes.ts — M23 (F-211).
 //
 // The TENANT-ENTERED CMS hospice wage index `POST /claims/assemble` prices from, per CCN + federal fiscal year: create, list /
@@ -12,6 +20,7 @@ import {
   rejectAiActor,
   requireIdempotencyKey,
 } from "@chartwarden/shared/route-kit";
+import { ChartWardenError } from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
 import { writeActorOf } from "./actor";
 import { P } from "./guards";
@@ -27,6 +36,11 @@ import {
 
 export interface WageIndexRouteDeps {
   readonly wageIndexService: WageIndexRouteService;
+  /** Server-owned identity check; request bodies cannot opt into synthetic preparation. */
+  readonly isSyntheticBillingPreparation?: (
+    organizationId: string,
+    userId: string,
+  ) => Promise<boolean>;
 }
 
 const READ = P("billing.wage_index.read");
@@ -91,6 +105,31 @@ export function registerWageIndexRoutes(app: FastifyInstance, deps: WageIndexRou
       const actor = writeActorOf(request);
       assertFactorIsString(request.body);
       const body = parse(CreateWageIndexBodySchema, request.body);
+      const isSyntheticPreparation =
+        (await deps.isSyntheticBillingPreparation?.(actor.organizationId, actor.userId)) ?? false;
+      const usesReservedSyntheticMarker = body.sourceReference.startsWith(
+        SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX,
+      );
+      if (isSyntheticPreparation || usesReservedSyntheticMarker) {
+        const currentFiscalYearStarting = hospiceFiscalYearStartingOf(
+          new Date().toISOString().slice(0, 10),
+        );
+        const isFixedLocalFixture =
+          isSyntheticPreparation &&
+          body.ccn === SYNTHETIC_LOCAL_WAGE_INDEX_CCN &&
+          body.fiscalYearStarting === currentFiscalYearStarting &&
+          body.cbsaCode === undefined &&
+          body.factorDecimal === SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL &&
+          body.sourceReference === SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE &&
+          body.entryReason === SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON;
+        if (!isFixedLocalFixture) {
+          throw new ChartWardenError(
+            "SYNTHETIC_WAGE_INDEX_RESTRICTED",
+            "only the fixed neutral current-year fixture is available to the configured local synthetic preparation identity",
+            403,
+          );
+        }
+      }
       return reply.code(201).send(await wageIndexService.createWageIndex(actor, body));
     },
   );

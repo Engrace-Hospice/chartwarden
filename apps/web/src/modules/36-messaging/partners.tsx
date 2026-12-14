@@ -23,15 +23,15 @@ import {
   PageHeader,
   StatusPill,
   TextField,
-  useFeatureFlag,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { LoadGate, formatTime, useFailureText } from "./export-common";
 import { useOnlineStatus } from "./offline-banner";
 import { buildPartnerInvitationLink } from "./partner-link";
 import { PartnerPreview } from "./partner-preview";
 import type { ExportResult } from "./use-export";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import { useExternalShares, usePartnerActions } from "./use-partners";
 import "./export.css";
 
@@ -42,14 +42,6 @@ const KIND_LABELS: Record<ExternalSharePartnerKind, string> = {
   other: "Other partner",
 };
 const STATUS_LABELS = { active: "Active", expired: "Expired", revoked: "Revoked" } as const;
-
-function useFlag(key: string): boolean {
-  try {
-    return useFeatureFlag(key);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
-}
 
 interface Draft {
   readonly channelId: string;
@@ -453,7 +445,7 @@ export function ExternalPartners(): JSX.Element {
   const { view, reload, refreshFailed } = useExternalShares();
   const actions = usePartnerActions();
   const failureText = useShareFailureText();
-  const flagOn = useFlag(EXTERNAL_PARTNERS_FLAG_KEY);
+  const flagOn = useOptionalFeatureFlag(EXTERNAL_PARTNERS_FLAG_KEY); // no provider mounted: fail closed
   const online = useOnlineStatus();
   const inFlight = useRef(false);
   const statusRef = useRef<HTMLOutputElement>(null);

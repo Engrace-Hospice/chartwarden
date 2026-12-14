@@ -24,8 +24,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   type ContactRow,
@@ -265,7 +265,11 @@ function ReferralModal({
   contact,
   onClose,
   onDone,
-}: { contact: ContactRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  contact: ContactRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [externalResourceId, setExternalResourceId] = useState("");
   const [contactAt, setContactAt] = useState("");

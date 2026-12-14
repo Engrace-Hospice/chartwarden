@@ -1,4 +1,4 @@
-import { EmptyState, Glyph, KpiCard, Panel, StatusPill } from "@chartwarden/ui";
+import { EmptyState, Glyph, KpiCard, Panel, StatGrid, StatusPill } from "@chartwarden/ui";
 // apps/web/src/modules/06-admission — "Discharge / transfer" hub (`/admissions/discharges`, nav: Admissions, right
 // below New admission). The one place to start or finish an end-of-episode workflow, drawn in the 2026-09-25 redesign
 // idiom (page head, flat panels with list tables, a right context rail):
@@ -88,7 +88,7 @@ export function DischargesHub(): JSX.Element {
           </Link>
         </header>
 
-        <div className="wx-work-summary" aria-label="Discharge work overview">
+        <StatGrid label="Discharge work overview" className="wx-work-summary">
           <KpiCard
             icon="user"
             label="Ready to review"
@@ -109,7 +109,7 @@ export function DischargesHub(): JSX.Element {
             value={recent.error || recent.loading ? "—" : recent.items.length}
             detail="Loaded live discharges"
           />
-        </div>
+        </StatGrid>
 
         <Panel
           title="Ready for discharge"

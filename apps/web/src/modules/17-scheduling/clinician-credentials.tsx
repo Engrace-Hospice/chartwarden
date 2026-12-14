@@ -5,13 +5,14 @@ import {
   KpiCard,
   LoadingSpinner,
   Modal,
+  StatGrid,
   StatusPill,
   formatDateOnly,
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { MembershipLookupField } from "../../shell/entity-lookups";
 import { useSession } from "../../shell/session";
@@ -256,7 +257,7 @@ export function ClinicianCredentials(): JSX.Element {
         <LoadingSpinner />
       ) : error ? null : (
         <>
-          <div className="wx-work-summary" aria-label="Credential overview">
+          <StatGrid label="Credential overview" className="wx-work-summary">
             <KpiCard
               icon="check-circle"
               tone="success"
@@ -277,7 +278,7 @@ export function ClinicianCredentials(): JSX.Element {
               value={revokedCount}
               detail="Historical records"
             />
-          </div>
+          </StatGrid>
           <section className="wx-form-section" aria-labelledby="credential-list-heading">
             <div className="wx-work-panel-head">
               <div className="wx-form-section-head" style={{ marginBottom: 0 }}>

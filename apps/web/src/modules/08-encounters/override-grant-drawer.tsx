@@ -28,8 +28,8 @@ import {
   useAttemptKey,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { formatClosureInstant } from "../../shell/closure-instant";
 import {

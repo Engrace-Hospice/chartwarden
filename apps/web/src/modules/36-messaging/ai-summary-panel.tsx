@@ -5,6 +5,7 @@
 import type { MessagingAiSummaryDto } from "@chartwarden/types";
 import { Glyph } from "@chartwarden/ui";
 import { type JSX, useEffect, useRef } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 import {
   AI_BACK_TO_SUMMARY,
   AI_CANCEL,
@@ -211,8 +212,8 @@ function DraftsBody(
   return (
     <>
       <ol className="wx-ai-drafts">
-        {props.drafts.map((text, index) => (
-          <li key={`${index}|${text}`}>
+        {keyedByText(props.drafts, (text) => text).map(({ key, item: text, index }) => (
+          <li key={key}>
             <p>{text}</p>
             {props.canDraft ? (
               <button type="button" onClick={() => props.onCopyToDraft(text)}>

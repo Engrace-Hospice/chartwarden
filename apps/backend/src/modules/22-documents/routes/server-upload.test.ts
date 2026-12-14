@@ -101,6 +101,12 @@ describe("verifyUploadContent", () => {
       expect.objectContaining({ statusCode: 415 }),
     );
   });
+  it("rejects a HEIC upload with 415: M22 files no HEIC and the image stripper does not read it", () => {
+    const heic = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
+    expect(() => verifyUploadContent({ bytes: heic, mimeType: "image/heic" })).toThrowError(
+      expect.objectContaining({ statusCode: 415 }),
+    );
+  });
   it("rejects bytes that do not match the declared MIME", () => {
     expect(() =>
       verifyUploadContent({
@@ -316,7 +322,10 @@ describe("createServerUploadService: the put and the commit while the caller hol
         destroyAllVersions: async ({
           objectKey,
           signal,
-        }: { objectKey: string; signal?: AbortSignal }) => {
+        }: {
+          objectKey: string;
+          signal?: AbortSignal;
+        }) => {
           destroyed.push(objectKey);
           destroySignals.push(signal);
         },
@@ -755,5 +764,182 @@ describe("createServerUploadService.createVersion", () => {
     await expect(
       svc.createVersion(ORG, ACTOR, DOC_ID, { content: ARGS.content }),
     ).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+// Image metadata policy (owner decision 2026-12-13): an image is stored WITHOUT its location and descriptive metadata. The strip runs
+// after the checksum check and the scan (both over the ORIGINAL bytes) and before the object is stored; what is recorded (size, SHA-256)
+// is what is stored.
+describe("createServerUploadService: image metadata is stripped before storage", () => {
+  const enc = (s: string) => Array.from(new TextEncoder().encode(s));
+  const seg = (code: number, payload: number[]) => [
+    0xff,
+    code,
+    (payload.length + 2) >> 8,
+    (payload.length + 2) & 0xff,
+    ...payload,
+  ];
+  const SECRET = "GPSLAT-secret";
+  const SCAN = [...seg(0xda, [1, 1, 0, 0, 63, 0]), 1, 2, 0xff, 0x00, 3, 0xff, 0xd9];
+  const jpeg = (...segments: number[][]) =>
+    new Uint8Array([0xff, 0xd8, ...segments.flat(), ...SCAN]);
+  const sof = seg(0xc0, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]);
+  const jfif = seg(0xe0, [...enc("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+  const gpsExif = seg(0xe1, [...enc("Exif\0\0"), ...enc(`MM\0*${SECRET}`)]);
+  const LEAKY = jpeg(jfif, gpsExif, sof);
+  const LEAKY_JPEG = { bytes: LEAKY, mimeType: "image/jpeg" };
+  const contains = (bytes: Uint8Array, text: string) =>
+    Buffer.from(bytes).includes(Buffer.from(text));
+  const onlyStored = (mem: ReturnType<typeof createInMemoryObjectStore>): Uint8Array => {
+    const stored = [...mem.objects.values()];
+    expect(stored).toHaveLength(1);
+    return stored[0] as Uint8Array;
+  };
+
+  it("stores the stripped bytes and records THEIR size and SHA-256 (createDocument)", async () => {
+    const { db, inserts } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    await svc.createDocument(ORG, ACTOR, { ...ARGS, content: LEAKY_JPEG });
+    const stored = onlyStored(mem);
+    expect(contains(stored, SECRET)).toBe(false);
+    expect(stored.byteLength).toBeLessThan(LEAKY.byteLength);
+    // the pixel data (SOS header, entropy-coded data, EOI) is byte-identical
+    expect(Buffer.from(stored).subarray(-SCAN.length)).toEqual(Buffer.from(SCAN));
+    expect(inserts.find((i) => i.table === schema.documentVersions)?.values).toMatchObject({
+      byteSize: String(stored.byteLength),
+      sha256Hex: sha(stored),
+    });
+  });
+
+  it("verifies the declared digest and scans the ORIGINAL bytes, then strips", async () => {
+    const { db } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const scanned: Uint8Array[] = [];
+    const scanner: DocumentContentScanner = {
+      scan: async ({ bytes }) => {
+        scanned.push(bytes);
+        return { verdict: "clean" };
+      },
+    };
+    const svc = createServerUploadService({ db, objects: mem.store, scanner });
+    await svc.createDocument(ORG, ACTOR, {
+      ...ARGS,
+      content: { ...LEAKY_JPEG, sha256Hex: sha(LEAKY) },
+    });
+    expect(scanned).toHaveLength(1);
+    expect(scanned[0]).toEqual(LEAKY);
+    expect(contains(onlyStored(mem), SECRET)).toBe(false);
+  });
+
+  it("does not store anything for an image the scanner rejects", async () => {
+    const { db } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const scanner: DocumentContentScanner = { scan: async () => ({ verdict: "infected" }) };
+    const svc = createServerUploadService({ db, objects: mem.store, scanner });
+    await expect(
+      svc.createDocument(ORG, ACTOR, { ...ARGS, content: LEAKY_JPEG }),
+    ).rejects.toMatchObject({ statusCode: 422 });
+    expect(mem.objects.size).toBe(0);
+  });
+
+  it("refuses an image it cannot strip (422 UPLOAD_IMAGE_UNPARSEABLE), storing nothing and never delivering the original", async () => {
+    const { db, inserts } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    const truncated = { bytes: LEAKY.subarray(0, LEAKY.length - 6), mimeType: "image/jpeg" };
+    await expect(
+      svc.createDocument(ORG, ACTOR, { ...ARGS, content: truncated }),
+    ).rejects.toMatchObject({ statusCode: 422, code: "UPLOAD_IMAGE_UNPARSEABLE" });
+    expect(mem.objects.size).toBe(0);
+    expect(inserts).toHaveLength(0);
+  });
+
+  it("stores a clean image byte for byte", async () => {
+    const { db, inserts } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    const clean = jpeg(jfif, sof);
+    await svc.createDocument(ORG, ACTOR, {
+      ...ARGS,
+      content: { bytes: clean, mimeType: "image/jpeg" },
+    });
+    expect(onlyStored(mem)).toEqual(clean);
+    expect(inserts.find((i) => i.table === schema.documentVersions)?.values).toMatchObject({
+      sha256Hex: sha(clean),
+    });
+  });
+
+  it("leaves a non-image document alone", async () => {
+    const { db } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    await svc.createDocument(ORG, ACTOR, ARGS);
+    expect(onlyStored(mem)).toEqual(PDF);
+  });
+
+  it("stores the original when the setting is switched off (non-production only: production refuses it at boot)", async () => {
+    const { db } = fakeDb();
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store, stripImageMetadata: false });
+    await svc.createDocument(ORG, ACTOR, { ...ARGS, content: LEAKY_JPEG });
+    expect(onlyStored(mem)).toEqual(LEAKY);
+  });
+
+  it("reports the stripped size and digest to a caller that files on its own transaction (createDocumentOn)", async () => {
+    const { db } = fakeDb();
+    const { tx } = db as unknown as { tx: DbClient };
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db: {} as DbClient, objects: mem.store });
+    const filed = await svc.createDocumentOn(tx, ORG, ACTOR, { ...ARGS, content: LEAKY_JPEG });
+    const stored = onlyStored(mem);
+    expect(contains(stored, SECRET)).toBe(false);
+    expect(filed).toMatchObject({ byteSize: stored.byteLength, sha256Hex: sha(stored) });
+  });
+
+  it("strips a new version too (createVersion)", async () => {
+    const DOC_ID = "44444444-4444-4444-8444-444444444444";
+    const writable = {
+      id: DOC_ID,
+      status: "active",
+      aggregateType: "other",
+      activeVersionId: "v1",
+    };
+    const { db, inserts } = fakeDb({
+      selects: [[writable], [], [writable], [], [{ versionNumber: "1" }]],
+    });
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    await svc.createVersion(ORG, ACTOR, DOC_ID, { content: LEAKY_JPEG });
+    const stored = onlyStored(mem);
+    expect(contains(stored, SECRET)).toBe(false);
+    expect(inserts[0]?.values).toMatchObject({
+      byteSize: String(stored.byteLength),
+      sha256Hex: sha(stored),
+    });
+  });
+
+  it("refuses a new version it cannot strip (createVersion: 422 UPLOAD_IMAGE_UNPARSEABLE), storing nothing", async () => {
+    const DOC_ID = "44444444-4444-4444-8444-444444444444";
+    const writable = {
+      id: DOC_ID,
+      status: "active",
+      aggregateType: "other",
+      activeVersionId: "v1",
+    };
+    const { db, inserts } = fakeDb({
+      selects: [[writable], [], [writable], [], [{ versionNumber: "1" }]],
+    });
+    const mem = createInMemoryObjectStore();
+    const svc = createServerUploadService({ db, objects: mem.store });
+    const truncated = { bytes: LEAKY.subarray(0, LEAKY.length - 6), mimeType: "image/jpeg" };
+    await expect(
+      svc.createVersion(ORG, ACTOR, DOC_ID, { content: truncated }),
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: "UPLOAD_IMAGE_UNPARSEABLE",
+    });
+    expect(mem.objects.size).toBe(0);
+    expect(inserts).toHaveLength(0);
   });
 });

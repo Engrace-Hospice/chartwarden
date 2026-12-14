@@ -1,6 +1,8 @@
 // apps/web/src/modules/34-saas/wizard — step 3, BAA: the business associate agreement between ChartWarden and your organization.
 // ChartWarden records it; your compliance officer attests it here (POST /api/v1/tenant/baa/:id/attest, a fresh step-up). The facts are
 // the server's own go-live checks in your words: executed, attested, and more than 90 days left.
+
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   type Fact,
@@ -10,9 +12,8 @@ import {
   useApiClient,
   useLoad,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { FailureNotice } from "./failure-notice";
 import { type StepPanelProps, isStepOpenForWork } from "./panel-props";
 import { ONBOARDING_KEYS } from "./permissions";

@@ -2,8 +2,9 @@
 // "You may not see this, or not yet" gets one consistent treatment: masked identifiers reveal only
 // under step-up; SUD/Part-2 content reads as a sealed block, never a blank; an active break-glass
 // session paints a persistent alert banner. Token-driven + No-Line; maps 1:1 to D2-sensitivity.
-import { useState } from "react";
+
 import type { JSX, ReactNode } from "react";
+import { useState } from "react";
 import { ghostBorder, t, tint } from "../theme/tokens";
 import { Glyph } from "./glyphs";
 
@@ -66,11 +67,15 @@ export function MaskedIdentifier({
     }
   }
 
+  // The accessible name only ever rides on a role (aria-label is unsupported on a role-less span).
+  const labelledGroup = label
+    ? ({ role: "group", "aria-label": `${label}${revealed ? "" : ", masked"}` } as const)
+    : undefined;
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
       <span
         className="wx-masked-id"
-        aria-label={label ? `${label}${revealed ? "" : ", masked"}` : undefined}
+        {...labelledGroup}
         style={{
           fontFamily: t.fontMono,
           fontSize: "0.8125rem",

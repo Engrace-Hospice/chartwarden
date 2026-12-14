@@ -8,8 +8,8 @@ import type { SupervisorAttentionDeps } from "../ack-escalation/supervisor-atten
 import type { AckService } from "../ack-requests/ack-service";
 import type { SessionDeviceService } from "../session-devices/session-device-service";
 import type { Tx } from "../session-devices/session-device-types";
-import { createOffboardingService } from "./offboarding-service";
 import type { OffboardingService } from "./offboarding-service";
+import { createOffboardingService } from "./offboarding-service";
 import type { OffboardingAuditEntry, OffboardingDeps, Standing } from "./offboarding-types";
 import { channelMembershipsStep, sessionsDevicesStep } from "./steps-access";
 import {

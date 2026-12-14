@@ -2,8 +2,8 @@
 // /resume; GAP-021). The reason is required on hold (server: 10-500 chars); both writes carry the
 // optimistic-lock `ifVersion`. The server enforces `admission.hold` + scope — this only shapes the request.
 import { Button, InlineAlert, TextAreaField, useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useState } from "react";
 
 export const HOLD_REASON_MIN_CHARS = 10;
 export const HOLD_REASON_MAX_CHARS = 500;

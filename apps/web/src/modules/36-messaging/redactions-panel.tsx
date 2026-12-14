@@ -4,8 +4,8 @@
 // available). Message ids, names and instants only: never a message body or a reason. Step-up is handled like the hold dialogs.
 import type { MessageRedactionDto } from "@chartwarden/types";
 import { Button, EmptyState, StatusPill } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import { useStepUpOwner } from "../../shell/use-step-up-return";
 import { DecisionDialog, RequestRedactionDialog } from "./redaction-dialogs";

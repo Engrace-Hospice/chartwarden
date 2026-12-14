@@ -538,7 +538,7 @@ describe.skipIf(!DB_URL)(
       );
       expect(replies).toHaveLength(2);
       expect(
-        (replies[1]?.payload.lineOutcomes as Array<{ outcome: string }>).every(
+        (replies[1]!.payload.lineOutcomes as Array<{ outcome: string }>).every(
           (o) => o.outcome === "already_present",
         ),
       ).toBe(true);

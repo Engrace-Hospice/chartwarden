@@ -7,8 +7,8 @@ import {
   type FamilyStaffMessageDto,
 } from "@chartwarden/types";
 import { Button } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatTime } from "./export-common";
 import { FamilyGate, useFamilyFailureText } from "./family-failure";
 import { FamilyManageActions } from "./family-manage-actions";
@@ -23,7 +23,10 @@ const REPLY_MAX_CHARS = 2000;
 function Message({
   message,
   channelId,
-}: { readonly message: FamilyStaffMessageDto; readonly channelId: string | null }): JSX.Element {
+}: {
+  readonly message: FamilyStaffMessageDto;
+  readonly channelId: string | null;
+}): JSX.Element {
   const fromContact = message.from === "contact";
   const author = fromContact
     ? ft("family.thread.fromContact")

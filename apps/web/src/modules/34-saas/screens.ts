@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/34-saas — M34 SaaS Tenant Platform screen registration (R2, ADR-0030).
 // The tenant-facing /admin/* surface only — the platform-ops control plane (§5.1: Tenants, Support
 // Sessions, Feature Flags, DSAR/Tenant Exports, Onboarding Templates, BAA Register, Signup Intents,
@@ -9,7 +10,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // (apps/backend/src/modules/34-saas-tenant-platform/permission-keys.ts) — the server stays the
 // authoritative enforcer; this only gates nav visibility.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AgencySetup = lazy(() => import("./agency-setup").then((m) => ({ default: m.AgencySetup })));
 const Account = lazy(() => import("./account").then((m) => ({ default: m.Account })));
 const OnboardingWizard = lazy(() =>

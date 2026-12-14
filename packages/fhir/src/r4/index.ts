@@ -4,7 +4,7 @@
 // (`uris.ts`, D9), the single-entity + multi-source mappers (`mappers/`, §4.5/§4.11), and the search
 // translator + parameter catalog (`search/`, D6/W-FHIR-14). R5 / R6 are Phase-3 compile-shells (D1).
 
-export * from "./types";
-export * from "./uris";
 export * from "./mappers";
 export * from "./search";
+export * from "./types";
+export * from "./uris";

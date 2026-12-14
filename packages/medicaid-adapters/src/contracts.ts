@@ -19,8 +19,8 @@ import type {
 
 export type {
   AdmissionId,
-  ClaimId,
   Cents,
+  ClaimId,
   IsoDate,
   IsoDateTime,
   MedicareClaimEvidenceStatus,

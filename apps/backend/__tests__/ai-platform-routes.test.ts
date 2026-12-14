@@ -643,7 +643,7 @@ describe("M32-T07 §4.11 — the `m32.*` outbox catalog", () => {
     expect(disclosure?.declaredConsumers).not.toContain("m4");
     expect(
       Object.keys(
-        (invoked?.payloadSchema as unknown as unknown as { properties: object }).properties,
+        (invoked!.payloadSchema as unknown as unknown as { properties: object }).properties,
       ),
     ).not.toContain("patientId");
   });
@@ -666,7 +666,7 @@ describe("M32-T07 §4.11 — the `m32.*` outbox catalog", () => {
     // Nothing left the agency's own hardware, so there is nothing for M35 to meter.
     const local = M32_OUTBOX_EVENTS.find((e) => e.eventName === "m32.local_inference.recorded");
     const props = Object.keys(
-      (local?.payloadSchema as unknown as { properties: object }).properties,
+      (local!.payloadSchema as unknown as { properties: object }).properties,
     );
     expect(props).not.toContain("inputTokens");
     expect(props).not.toContain("outputTokens");

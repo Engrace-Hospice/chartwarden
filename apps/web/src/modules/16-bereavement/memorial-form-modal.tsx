@@ -2,8 +2,8 @@
 // version: a create) and "Edit" (the version the page READ goes in `If-Match`). One Idempotency-Key per attempt; a lost response retries
 // under the same key. Nothing here writes invitation wording: that is the invitation mailing run's, written by staff on its own page.
 import { Button, useApiClient, useAttemptKey } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { errorMessage, isStaleVersion, isStaleWrite } from "./bereavement-api";
 import { FormShell, SelectField, TextAreaField, TextField } from "./bereavement-ui";
 import { intOrNull, isHttpsUrl, isoToLocal, localToIso, orNull } from "./program-status";

@@ -3,8 +3,8 @@
 import { type OpsWrite, useOpsWrite as useKitOpsWrite } from "@chartwarden/ui";
 import { WIZARD_ERROR_COPY } from "./wizard-errors";
 
-export { AFTER_SUCCESS_TIMEOUT_MS } from "@chartwarden/ui";
 export type { OpsWrite, OpsWriteOutcome } from "@chartwarden/ui";
+export { AFTER_SUCCESS_TIMEOUT_MS } from "@chartwarden/ui";
 
 export function useOpsWrite(): OpsWrite {
   return useKitOpsWrite(WIZARD_ERROR_COPY);

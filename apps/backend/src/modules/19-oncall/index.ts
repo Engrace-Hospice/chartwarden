@@ -54,33 +54,20 @@
 //     every `hybrid`/`centralized` handoff refuses and the call stays in-agency.
 //
 // Still to land: the §5 screens (T08).
-export * from "./lifecycle";
-export * from "./roster";
-export * from "./consumers";
-export * from "./clinical";
-export * from "./seams/index";
-export * from "./alerts";
-export * from "./vendor/index";
+
 export {
-  M19_CONTRIBUTED_PERMISSIONS,
-  M19_PERMISSION_KEY_LIST,
-  M19_STEP_UP_PERMISSION_KEYS,
-  M19_VENDOR_SESSION_PERMISSION_KEYS,
-  type M19PermissionKey,
-} from "./permission-keys";
-export {
-  type OncallAbacDeps,
-  type OncallAbacPorts,
-  type OncallAbacResolver,
-  type OnCallShiftAbacFacts,
-  type TriageCallAbacFacts,
-  type TriageEscalationAbacFacts,
   ESCALATION_TIER_ROLES,
   M19_ABAC_PREDICATES,
   ONCALL_OVERSIGHT_ROLES,
+  type OnCallShiftAbacFacts,
+  type OncallAbacDeps,
+  type OncallAbacPorts,
+  type OncallAbacResolver,
   PORTAL_SESSION_CLASSES,
   ROLES_BY_ESCALATION_TIER,
   TRIAGE_DISCIPLINE_FOR_ROLE_KEY,
+  type TriageCallAbacFacts,
+  type TriageEscalationAbacFacts,
   VENDOR_SESSION_CLASSES,
   buildOncallAbacPredicates,
   decideEscalationRecipient,
@@ -97,89 +84,9 @@ export {
   type OncallRoleGrantReader,
   buildDrizzleOncallAbacResolver,
 } from "./abac-resolver-drizzle";
-export * from "./routes/index";
-export { mountM19Routes } from "./routes/mount";
-// F-030 — the vendor-session bind surface (the route mounts only when this reader is supplied).
-export {
-  buildDrizzleVendorSessionBindReader,
-  registerVendorSessionRoutes,
-  type VendorBindingFacts,
-  type VendorSessionBindReader,
-  type VendorSessionRouteDeps,
-} from "./routes/mount";
-export { M19_OUTBOX_EVENTS } from "./events-by-m19";
-// §4.8 `m19.shift-sync.debounced` — the roster-sync debounce table's queue catalog + live BullMQ
-// construction + platform-tenancy wiring (m19 `handlers-unbound` group, #248; F-155's own finding, now
-// built). Named re-exports rather than `export * from "./jobs"`: `./jobs/index.ts` is deliberately pure
-// data with no BullMQ import (see its own header), and `./jobs/worker.ts`/`./jobs/wiring.ts` are the live
-// construction the composition root binds at boot.
-export {
-  M19_DLQ,
-  M19_JOB_SCHEDULES,
-  M19_QUEUE_PARAMS,
-  M19_QUEUES,
-  M19_ROSTER_SYNC_CATCHUP_JOB_NAME,
-  M19_ROSTER_SYNC_DEBOUNCE_WINDOW_MS,
-  M19_ROSTER_SYNC_DRAIN_JOB_NAME,
-} from "./jobs/index";
-export {
-  type M19WorkerDeps,
-  registerM19CronWorkers,
-  runOnCallRosterSyncCatchupTick,
-  runOnCallRosterSyncDrainTick,
-  scheduleM19Jobs,
-} from "./jobs/worker";
-export { M19_PLATFORM_JOB_ID, wireM19Tenancy } from "./jobs/wiring";
-// GAP-057 — the three §4.8 Tier-1 crons (shift-open, shift-close, coverage-gap watchdog).
-export {
-  M19_COVERAGE_GAP_WATCHDOG_JOB_NAME,
-  M19_SHIFT_CLOSE_JOB_NAME,
-  M19_SHIFT_OPEN_JOB_NAME,
-} from "./jobs/index";
-export {
-  type M19ShiftCronDeps,
-  type ShiftCronOrgResult,
-  runShiftCloseTick,
-  runShiftOpenTick,
-} from "./jobs/shift-cron";
-export { type M19CoverageGapDeps, runCoverageGapWatchdogTick } from "./jobs/coverage-gap-watchdog";
-export {
-  type M19Tier1WorkerDeps,
-  registerM19Tier1CronWorkers,
-  scheduleM19Tier1Jobs,
-} from "./jobs/tier1-workers";
-// GAP-057 follow-up — the four non-Tier-1 §4.8 crons (callback-sla, awaiting-callback-timeout,
-// close-documented, escalation-sla).
-export {
-  M19_AWAITING_CALLBACK_TIMEOUT_JOB_NAME,
-  M19_CALLBACK_SLA_JOB_NAME,
-  M19_CLOSE_DOCUMENTED_JOB_NAME,
-  M19_ESCALATION_SLA_JOB_NAME,
-} from "./jobs/index";
-export type {
-  M19TriageCronDeps,
-  TriageCronOrgResult,
-} from "./jobs/triage-cron-common";
-export { runCallbackSlaTick } from "./jobs/callback-sla";
-export { runAwaitingCallbackTimeoutTick } from "./jobs/awaiting-callback-timeout";
-export { runCloseDocumentedTick } from "./jobs/close-documented";
-export { runEscalationSlaTick } from "./jobs/escalation-sla";
-export {
-  type M19TriageWorkerDeps,
-  registerM19TriageCronWorkers,
-  scheduleM19TriageJobs,
-} from "./jobs/triage-workers";
-export {
-  type EnsureCatchUpPendingInput,
-  type TriggerDebounceInput,
-  OnCallRosterSyncQueueRepository,
-} from "./jobs/repository";
-export {
-  type OrgReconcileResult,
-  type OrgRosterReadPort,
-  type ProviderEntityPolicyRow,
-  reconcileOrgOnCallRoster,
-} from "./jobs/reconcile";
+export * from "./alerts";
+export * from "./clinical";
+export * from "./consumers";
 export {
   type InMemoryTriageEraseSeed,
   type TriageEraseCounts,
@@ -192,3 +99,93 @@ export {
   eraseTriageRecord,
   registerTriageErasers,
 } from "./erasers/oncall-eraser";
+export { M19_OUTBOX_EVENTS } from "./events-by-m19";
+export { runAwaitingCallbackTimeoutTick } from "./jobs/awaiting-callback-timeout";
+export { runCallbackSlaTick } from "./jobs/callback-sla";
+export { runCloseDocumentedTick } from "./jobs/close-documented";
+export { type M19CoverageGapDeps, runCoverageGapWatchdogTick } from "./jobs/coverage-gap-watchdog";
+export { runEscalationSlaTick } from "./jobs/escalation-sla";
+// §4.8 `m19.shift-sync.debounced` — the roster-sync debounce table's queue catalog + live BullMQ
+// construction + platform-tenancy wiring (m19 `handlers-unbound` group, #248; F-155's own finding, now
+// built). Named re-exports rather than `export * from "./jobs"`: `./jobs/index.ts` is deliberately pure
+// data with no BullMQ import (see its own header), and `./jobs/worker.ts`/`./jobs/wiring.ts` are the live
+// construction the composition root binds at boot.
+// GAP-057 — the three §4.8 Tier-1 crons (shift-open, shift-close, coverage-gap watchdog).
+// GAP-057 follow-up — the four non-Tier-1 §4.8 crons (callback-sla, awaiting-callback-timeout,
+// close-documented, escalation-sla).
+export {
+  M19_AWAITING_CALLBACK_TIMEOUT_JOB_NAME,
+  M19_CALLBACK_SLA_JOB_NAME,
+  M19_CLOSE_DOCUMENTED_JOB_NAME,
+  M19_COVERAGE_GAP_WATCHDOG_JOB_NAME,
+  M19_DLQ,
+  M19_ESCALATION_SLA_JOB_NAME,
+  M19_JOB_SCHEDULES,
+  M19_QUEUES,
+  M19_QUEUE_PARAMS,
+  M19_ROSTER_SYNC_CATCHUP_JOB_NAME,
+  M19_ROSTER_SYNC_DEBOUNCE_WINDOW_MS,
+  M19_ROSTER_SYNC_DRAIN_JOB_NAME,
+  M19_SHIFT_CLOSE_JOB_NAME,
+  M19_SHIFT_OPEN_JOB_NAME,
+} from "./jobs/index";
+export {
+  type OrgReconcileResult,
+  type OrgRosterReadPort,
+  type ProviderEntityPolicyRow,
+  reconcileOrgOnCallRoster,
+} from "./jobs/reconcile";
+export {
+  type EnsureCatchUpPendingInput,
+  OnCallRosterSyncQueueRepository,
+  type TriggerDebounceInput,
+} from "./jobs/repository";
+export {
+  type M19ShiftCronDeps,
+  type ShiftCronOrgResult,
+  runShiftCloseTick,
+  runShiftOpenTick,
+} from "./jobs/shift-cron";
+export {
+  type M19Tier1WorkerDeps,
+  registerM19Tier1CronWorkers,
+  scheduleM19Tier1Jobs,
+} from "./jobs/tier1-workers";
+export type {
+  M19TriageCronDeps,
+  TriageCronOrgResult,
+} from "./jobs/triage-cron-common";
+export {
+  type M19TriageWorkerDeps,
+  registerM19TriageCronWorkers,
+  scheduleM19TriageJobs,
+} from "./jobs/triage-workers";
+export { M19_PLATFORM_JOB_ID, wireM19Tenancy } from "./jobs/wiring";
+export {
+  type M19WorkerDeps,
+  registerM19CronWorkers,
+  runOnCallRosterSyncCatchupTick,
+  runOnCallRosterSyncDrainTick,
+  scheduleM19Jobs,
+} from "./jobs/worker";
+export * from "./lifecycle";
+export {
+  type M19PermissionKey,
+  M19_CONTRIBUTED_PERMISSIONS,
+  M19_PERMISSION_KEY_LIST,
+  M19_STEP_UP_PERMISSION_KEYS,
+  M19_VENDOR_SESSION_PERMISSION_KEYS,
+} from "./permission-keys";
+export * from "./roster";
+export * from "./routes/index";
+// F-030 — the vendor-session bind surface (the route mounts only when this reader is supplied).
+export {
+  type VendorBindingFacts,
+  type VendorSessionBindReader,
+  type VendorSessionRouteDeps,
+  buildDrizzleVendorSessionBindReader,
+  mountM19Routes,
+  registerVendorSessionRoutes,
+} from "./routes/mount";
+export * from "./seams/index";
+export * from "./vendor/index";

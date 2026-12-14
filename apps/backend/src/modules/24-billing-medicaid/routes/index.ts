@@ -1,10 +1,11 @@
 // apps/backend/src/modules/24-billing-medicaid/routes/index.ts — M24 route-service surface barrel. The split
 // `{ readService, writeService }` deps each route plugin takes, plus the Drizzle-backed builders the
 // composition root binds (the M25/M26 routes/index.ts precedent).
-export type { M24ReadService } from "./read-service";
-export type { M24WriteService, WriteOutboxPort, OutboxEmission } from "./write-service";
-export { buildDrizzleM24ReadService } from "./read-service-drizzle";
+
 export { buildMedicaidOnboardingCredentialPort } from "./onboarding-credential-port";
+export type { M24ReadService } from "./read-service";
+export { buildDrizzleM24ReadService } from "./read-service-drizzle";
+export type { M24WriteService, OutboxEmission, WriteOutboxPort } from "./write-service";
 export {
   buildDrizzleM24WriteService,
   buildM24MedicaidCoverageResolver,

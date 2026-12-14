@@ -10,6 +10,7 @@
 //   - audit-writer.ts          — envelope-encrypt the filter context under the per-tenant DEK → insert-only
 //                                `report_drilldown_audit` + emit `m33.drilldown.*`; FAIL-CLOSED (deny) when the
 //                                DEK is unavailable (never plaintext at rest)
-export * from "./url-template-resolver";
-export * from "./consent-narrowing";
+
 export * from "./audit-writer";
+export * from "./consent-narrowing";
+export * from "./url-template-resolver";

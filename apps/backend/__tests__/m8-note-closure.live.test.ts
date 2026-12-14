@@ -1463,6 +1463,8 @@ describe.skipIf(!DB_URL)("M8 visit-note closure clock (ADR-0113) — LIVE Postgr
           `${method} ${routeTemplate}`,
         ).toBe("pass");
       }
+    });
+
     it("CW-AC-47: a refusal is tied to its member in the audit trail: one m8.encounter.closure_refused a minute, counting the rest, written as chartwarden_app and invisible to another tenant; an allowlisted call and a clear member write none", async () => {
       const refused = await seedMember(orgs.A, "refusal-clinician");
       const oldest = await seedEncounter({

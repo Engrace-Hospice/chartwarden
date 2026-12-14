@@ -169,7 +169,7 @@ export function TypeOfBillPanel({
           </p>
         ) : null}
         {changed && t?.derived && t.remedy ? (
-          <div style={{ display: "grid", gap: "0.5rem" }} aria-label="Type of bill changed">
+          <section style={{ display: "grid", gap: "0.5rem" }} aria-label="Type of bill changed">
             <InlineAlert tone={remedyText(t.remedy, state, t.derived).tone}>
               <strong>
                 Type of bill changed: {tob} → {t.derived}.
@@ -180,7 +180,7 @@ export function TypeOfBillPanel({
               {remedyText(t.remedy, state, t.derived).text}
             </InlineAlert>
             {action ? <div>{action}</div> : null}
-          </div>
+          </section>
         ) : null}
       </div>
     </Panel>

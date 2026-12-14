@@ -1,6 +1,7 @@
-import { resetAuthorizationContract, setAbacEvaluator } from "@chartwarden/auth";
 import {
+  resetAuthorizationContract,
   resetEffectivePermissionResolver,
+  setAbacEvaluator,
   setEffectivePermissionResolver,
 } from "@chartwarden/auth";
 import Fastify from "fastify";

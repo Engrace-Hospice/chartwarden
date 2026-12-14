@@ -514,7 +514,7 @@ describe("the prescriber's own link confirmation routes", () => {
 
 describe("an administrator's resolution of a held transmission", () => {
   const ORDER = "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c";
-  const URL_OF = (id: string) => `/api/v1/medication-orders/${id}/resolve-held-transmission`;
+  const urlOf = (id: string) => `/api/v1/medication-orders/${id}/resolve-held-transmission`;
   const REASON = "Checked the prescriber's DoseSpot account with the clinic lead.";
   const SENT = { outcome: "sent", reason: REASON, dosespotPrescriptionId: "9001" };
   const NOT_SENT = { outcome: "not_sent", reason: REASON };
@@ -522,7 +522,7 @@ describe("an administrator's resolution of a held transmission", () => {
   it("needs the org-level clinic admin key, a fresh step-up, no AI actor and an Idempotency-Key; no other key opens it", async () => {
     const { app, calls } = makeServer();
     const send = (headers: Record<string, string>) =>
-      app.inject({ method: "POST", url: URL_OF(ORDER), headers, payload: NOT_SENT });
+      app.inject({ method: "POST", url: urlOf(ORDER), headers, payload: NOT_SENT });
     expect((await send({ ...idem() })).statusCode).toBe(401);
     for (const user of ["reader_1", "roster_1", "prescriber_1", "none_1"]) {
       // neither the clinic READ key, the roster key nor the prescriber's signing key is an administrator's
@@ -543,7 +543,7 @@ describe("an administrator's resolution of a held transmission", () => {
   it("resolves with the order from the path and the acting administrator from the session; both outcomes reach the service", async () => {
     const { app, calls } = makeServer();
     const post = (payload: object) =>
-      app.inject({ method: "POST", url: URL_OF(ORDER), headers: { ...ADMIN, ...idem() }, payload });
+      app.inject({ method: "POST", url: urlOf(ORDER), headers: { ...ADMIN, ...idem() }, payload });
     const sent = await post(SENT);
     expect(sent.statusCode).toBe(200);
     expect(sent.json()).toEqual({ orderId: ORDER, outcome: "sent", status: "transmitted" });
@@ -580,7 +580,7 @@ describe("an administrator's resolution of a held transmission", () => {
     const { app, calls } = makeServer();
     const post = (url: string, payload: object) =>
       app.inject({ method: "POST", url, headers: { ...ADMIN, ...idem() }, payload });
-    expect((await post(URL_OF("not-a-uuid"), SENT)).statusCode).toBe(422);
+    expect((await post(urlOf("not-a-uuid"), SENT)).statusCode).toBe(422);
     for (const bad of [
       { ...SENT, outcome: "maybe" },
       { ...SENT, reason: "too short" },
@@ -593,7 +593,7 @@ describe("an administrator's resolution of a held transmission", () => {
       { ...NOT_SENT, membershipId: "99999999-9999-4999-8999-999999999999" },
       {},
     ]) {
-      expect((await post(URL_OF(ORDER), bad)).statusCode, JSON.stringify(bad)).toBe(422);
+      expect((await post(urlOf(ORDER), bad)).statusCode, JSON.stringify(bad)).toBe(422);
     }
     expect(calls).toEqual([]);
     await app.close();

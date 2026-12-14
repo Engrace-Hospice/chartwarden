@@ -8,8 +8,8 @@
 // close-write-off / appeal-submit compose the §D15 step-up, and every mutating route declares
 // `Idempotency-Key` (§F05).
 import type { FastifyInstance } from "fastify";
-import { registerAdrReadinessRoutes } from "./adr-readiness.routes";
 import { registerAdrRoutes } from "./adr.routes";
+import { registerAdrReadinessRoutes } from "./adr-readiness.routes";
 import { registerAppealRoutes } from "./appeals.routes";
 import { registerAuditRequestRoutes } from "./audit-request.routes";
 import { registerAuditResponseRoutes } from "./audit-response.routes";
@@ -23,8 +23,8 @@ import { registerInternalRoutes } from "./internal.routes";
 import { registerLaterTierRoutes } from "./later-tier.routes";
 import { registerMedicaidEraReviewRoutes } from "./medicaid-era-review.routes";
 import { registerMedicalReviewReportRoutes } from "./medical-review-report.routes";
-import { registerPayerAppealPathRoutes } from "./payer-appeal-path.routes";
 import { registerPayerAppealRoutes } from "./payer-appeal.routes";
+import { registerPayerAppealPathRoutes } from "./payer-appeal-path.routes";
 import { registerPlaybookRoutes } from "./playbook.routes";
 import { registerQicRoutes } from "./qic.routes";
 import { registerRemittanceRoutes } from "./remittance.routes";
@@ -34,39 +34,39 @@ import { registerSubmissionRoutes } from "./submission.routes";
 import { registerTaxonomyRoutes } from "./taxonomy.routes";
 import { registerTpeRoutes } from "./tpe.routes";
 
-export { registerAdrRoutes, type AdrRouteDeps } from "./adr.routes";
-export { registerAdrReadinessRoutes, type AdrReadinessRouteDeps } from "./adr-readiness.routes";
+export { type AdrRouteDeps, registerAdrRoutes } from "./adr.routes";
+export { type AdrReadinessRouteDeps, registerAdrReadinessRoutes } from "./adr-readiness.routes";
+export { type AppealRouteDeps, registerAppealRoutes } from "./appeals.routes";
+export { type AuditRequestRouteDeps, registerAuditRequestRoutes } from "./audit-request.routes";
+export { type AuditResponseRouteDeps, registerAuditResponseRoutes } from "./audit-response.routes";
 export {
-  registerMedicalReviewReportRoutes,
-  type MedicalReviewReportRouteDeps,
-} from "./medical-review-report.routes";
-export { registerPlaybookRoutes, type PlaybookRouteDeps } from "./playbook.routes";
-export { registerReopeningRoutes, type ReopeningRouteDeps } from "./reopening.routes";
-export { registerTpeRoutes, type TpeRouteDeps } from "./tpe.routes";
-export { registerQicRoutes, type QicRouteDeps } from "./qic.routes";
-export { registerRemittanceRoutes, type RemittanceRouteDeps } from "./remittance.routes";
-export { registerDenialRoutes, type DenialRouteDeps } from "./denials.routes";
-export { registerAppealRoutes, type AppealRouteDeps } from "./appeals.routes";
-export { registerTaxonomyRoutes, type TaxonomyRouteDeps } from "./taxonomy.routes";
-export { registerInternalRoutes, type InternalRouteDeps } from "./internal.routes";
-export { registerSubmissionRoutes, type SubmissionRouteDeps } from "./submission.routes";
-export { registerAuditRequestRoutes, type AuditRequestRouteDeps } from "./audit-request.routes";
-export { registerAuditResponseRoutes, type AuditResponseRouteDeps } from "./audit-response.routes";
-export { registerLaterTierRoutes, type LaterTierRouteDeps } from "./later-tier.routes";
-export { registerCaseViewRoutes, type CaseViewRouteDeps } from "./case-view.routes";
-export {
-  registerPayerAppealPathRoutes,
-  type PayerAppealPathRouteDeps,
-} from "./payer-appeal-path.routes";
-export { registerPayerAppealRoutes, type PayerAppealRouteDeps } from "./payer-appeal.routes";
-export {
-  registerRepresentativeRoutes,
-  type RepresentativeRouteDeps,
-} from "./representative.routes";
-export {
-  registerBeneficiaryAppealRoutes,
   type BeneficiaryAppealRouteDeps,
+  registerBeneficiaryAppealRoutes,
 } from "./beneficiary-appeal.routes";
+export { type CaseViewRouteDeps, registerCaseViewRoutes } from "./case-view.routes";
+export { type DenialRouteDeps, registerDenialRoutes } from "./denials.routes";
+export { type InternalRouteDeps, registerInternalRoutes } from "./internal.routes";
+export { type LaterTierRouteDeps, registerLaterTierRoutes } from "./later-tier.routes";
+export {
+  type MedicalReviewReportRouteDeps,
+  registerMedicalReviewReportRoutes,
+} from "./medical-review-report.routes";
+export { type PayerAppealRouteDeps, registerPayerAppealRoutes } from "./payer-appeal.routes";
+export {
+  type PayerAppealPathRouteDeps,
+  registerPayerAppealPathRoutes,
+} from "./payer-appeal-path.routes";
+export { type PlaybookRouteDeps, registerPlaybookRoutes } from "./playbook.routes";
+export { type QicRouteDeps, registerQicRoutes } from "./qic.routes";
+export { type RemittanceRouteDeps, registerRemittanceRoutes } from "./remittance.routes";
+export { type ReopeningRouteDeps, registerReopeningRoutes } from "./reopening.routes";
+export {
+  type RepresentativeRouteDeps,
+  registerRepresentativeRoutes,
+} from "./representative.routes";
+export { type SubmissionRouteDeps, registerSubmissionRoutes } from "./submission.routes";
+export { type TaxonomyRouteDeps, registerTaxonomyRoutes } from "./taxonomy.routes";
+export { type TpeRouteDeps, registerTpeRoutes } from "./tpe.routes";
 
 /** Mount every M25 §4.1 route plugin over the Drizzle-backed (or in-memory slice) read + write services. */
 export function mountM25Routes(app: FastifyInstance, services: M25RouteServices): void {

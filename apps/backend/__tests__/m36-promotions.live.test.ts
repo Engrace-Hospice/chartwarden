@@ -195,8 +195,10 @@ describe.skipIf(!DB_URL)("M36 WP 3.7 chart promotion - LIVE Postgres", () => {
       allowedUserIds: async ({
         patientId,
         userIds,
-      }: { patientId: string; userIds: readonly string[] }) =>
-        new Set(userIds.filter((u) => !part2Denied.has(`${u}:${patientId}`))),
+      }: {
+        patientId: string;
+        userIds: readonly string[];
+      }) => new Set(userIds.filter((u) => !part2Denied.has(`${u}:${patientId}`))),
     };
     const build = (enabled: boolean) => {
       const promotions = buildPromotionDeps({

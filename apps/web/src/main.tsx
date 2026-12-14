@@ -27,7 +27,9 @@ import { patientScreens } from "./modules/05-patient";
 import { admissionScreens } from "./modules/06-admission";
 import { carePlanScreens } from "./modules/07-care-plan";
 import { encounterScreens } from "./modules/08-encounters";
-import { assessmentScreens } from "./modules/09-assessments";
+// Deep import: the 09-assessments barrel also re-exports VisitWoundsPanel, which would pull the wound
+// forms into the entry chunk (the barrel exists for 08-encounters' composer, a lazy route).
+import { assessmentScreens } from "./modules/09-assessments/screens";
 import { hopeScreens } from "./modules/10-hope";
 import { orderScreens } from "./modules/11-orders";
 import { dosespotScreens } from "./modules/12-dosespot";
@@ -72,6 +74,11 @@ initTheme();
 // The idle screen-lock pulls in the better-auth client; it only matters after 5 min idle, so keep it out of the entry (#849).
 const ScreenLock = lazy(() =>
   import("./modules/02-identity/screen-lock").then((m) => ({ default: m.ScreenLock })),
+);
+const PasskeyOnboardingPrompt = lazy(() =>
+  import("./modules/02-identity/passkey-onboarding-prompt").then((m) => ({
+    default: m.PasskeyOnboardingPrompt,
+  })),
 );
 
 const registry = createScreenRegistry();
@@ -137,11 +144,18 @@ createRoot(rootEl).render(
       registry={registry}
       client={client}
       chromeOverlay={
-        <ErrorBoundary fallback={<ScreenLockUnavailable />}>
-          <Suspense fallback={null}>
-            <ScreenLock />
-          </Suspense>
-        </ErrorBoundary>
+        <>
+          <ErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <PasskeyOnboardingPrompt />
+            </Suspense>
+          </ErrorBoundary>
+          <ErrorBoundary fallback={<ScreenLockUnavailable />}>
+            <Suspense fallback={null}>
+              <ScreenLock />
+            </Suspense>
+          </ErrorBoundary>
+        </>
       }
       chromeGuard={CredentialStateGuard}
       screenGuard={OnboardingScreenGate}

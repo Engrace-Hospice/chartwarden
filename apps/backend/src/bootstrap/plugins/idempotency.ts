@@ -15,7 +15,8 @@
 // with the SAME body returns the cached response; a DIFFERENT body is a 409
 // IDEMPOTENCY_CONFLICT (a record written under another server key, i.e. after a secret rotation, is a 409
 // IDEMPOTENCY_KEY_STALE); a concurrent duplicate still in flight is a 409 IDEMPOTENCY_IN_FLIGHT.
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import type { CommitTracker } from "@chartwarden/db";
 // A concurrent duplicate uses its own code so a client keeps its key and retries instead of renewing it while the first
 // request is still writing.
 //
@@ -30,7 +31,7 @@ import { createHmac, randomBytes } from "node:crypto";
 // this request's (the async context was lost, so its writes were not seen). A SELECT that calls a function counts as a write
 // unless the function is a known read-only builtin. Released, the same key runs again once the store is reachable; if the
 // release itself fails (a database outage that caused the 5xx usually breaks it too) the key stays `pending` and a retry
-// answers 409 in flight until the record's 24h TTL ends. What the tracker cannot see (an outbound call, a queue or object-store
+// answers 409 in flight or STUCK until the outcome is reconciled. What the tracker cannot see (an outbound call, a queue or object-store
 // write made directly in a route) is not counted: those belong behind the outbox, after the commit.
 //
 // A claim that is never completed or released (the process died after it, the store failed on `complete` and on `release`, or a
@@ -64,7 +65,6 @@ import {
   runOutsideCommitTracker,
   runWithCommitTracker,
 } from "@chartwarden/db";
-import type { CommitTracker } from "@chartwarden/db";
 import {
   type IdempotencyRecord,
   type IdempotencyStore,
@@ -72,24 +72,51 @@ import {
   claimIdempotencyKey,
   computeIdempotencyHash,
 } from "@chartwarden/shared";
+import { ConflictError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { reservedPlaceholderProblem } from "../env";
 
 declare module "fastify" {
   interface FastifyContextConfig {
     /**
-     * Opt this route out of `Idempotency-Key` capture. For a response that carries a one-time secret
-     * (GAP-020: the wristband token): it must never reach `idempotency_key.response_body`.
+     * Opt this route out of shared claim/response capture. Use only when the route's own operation
+     * semantics prevent duplicate writes. For one-time response secrets on a write operation, use
+     * `idempotencyReplayMode: "conflict"` so the shared claim still fences concurrent requests.
      */
     noIdempotencyCapture?: boolean;
+    /**
+     * Keep the shared claim and write fence, but refuse to replay any completed response body.
+     * Use for operations whose first response contains a one-time bearer credential.
+     */
+    idempotencyReplayMode?: "conflict";
+    /**
+     * For an operation with an external side effect, keep retryable outcomes after its handler
+     * starts. A preHandler refusal can still release the claim; once the handler ran, its outcome
+     * may be unknown even when the database commit tracker is clean.
+     */
+    idempotencyRetainAfterHandlerStart?: boolean;
   }
 }
 
 /** Per-request marker: a `pending` lock this request opened and must `complete` (or `release`) on send. */
 const pendingCaptures = new WeakMap<
   FastifyRequest,
-  { orgId: string; key: string; requestHash: string }
+  {
+    orgId: string;
+    key: string;
+    claimId: string;
+    requestHash: string;
+    suppressResponseReplay: boolean;
+  }
 >();
+/** Cached responses wait until route-level authorization and scope preHandlers have succeeded. */
+const pendingReplays = new WeakMap<
+  FastifyRequest,
+  | { readonly kind: "response"; readonly response: IdempotentResponse }
+  | { readonly kind: "conflict" }
+>();
+/** Routes with non-database side effects can retain a retryable outcome after handler entry. */
+const idempotencyHandlersStarted = new WeakSet<FastifyRequest>();
 
 /**
  * The error codes of the retryable 409s: the deadlock/serialization 409 (error-handler.ts), M10's lock-wait timeout
@@ -114,8 +141,8 @@ const commitTrackers = new WeakMap<FastifyRequest, CommitTracker>();
  * A 401/403 is here because the claim is made BEFORE the route's own guards run, so a refusal (a 403 STEP_UP_REQUIRED, a
  * permission not yet granted) would otherwise be replayed to a same-key retry made after the caller completed the step-up
  * or was granted the permission: the refusal is a fact about the caller at that moment, not about the request. Only
- * refusals are released. A 2xx is still replayed before the guards run (the fingerprint binds org, user and actor kind, and
- * the replayed body is what that same user was already given); re-running scope on a replay was not added here.
+ * refusals are released. Successful cached responses are sent only after the current route preHandlers have run, so current
+ * permission, ABAC, and route-level scope decisions remain authoritative without re-executing the mutation.
  */
 function isRetryableOutcome(statusCode: number, body: unknown): boolean {
   if (statusCode >= 500 || statusCode === 401 || statusCode === 403) return true;
@@ -202,11 +229,35 @@ export function applyIdempotency(
     commitTrackers.set(request, tracker);
     runWithCommitTracker(tracker, () => done());
   });
-  app.addHook("preHandler", async (request, reply) => {
+
+  // A cached success must not bypass current permission, ABAC, caseload, or entitlement checks.
+  // Wrap the route handler so replay happens only after Fastify has completed every global and
+  // route-level preHandler. The original mutation handler is not invoked for a replay.
+  app.addHook("onRoute", (routeOptions) => {
+    const originalHandler = routeOptions.handler;
+    routeOptions.handler = async function (this: FastifyInstance, request, reply) {
+      const replay = pendingReplays.get(request);
+      if (replay) {
+        pendingReplays.delete(request);
+        if (replay.kind === "conflict") {
+          throw new ConflictError(
+            "A prior attempt may have completed. Refresh the current state before continuing.",
+          );
+        }
+        return reply.code(Number(replay.response.status) || 200).send(replay.response.body);
+      }
+      if (request.routeOptions?.config?.idempotencyRetainAfterHandlerStart === true) {
+        idempotencyHandlersStarted.add(request);
+      }
+      return originalHandler.call(this, request, reply);
+    };
+  });
+
+  app.addHook("preHandler", async (request, _reply) => {
     if (request.method === "GET" || request.method === "HEAD") return;
-    // A route that returns a ONE-TIME SECRET (GAP-020: the wristband token) opts out: its response must never be
-    // copied into `idempotency_key.response_body`, even though the shared web client sends a key on every mutation.
-    // It has no pending claim, so `onSend` below captures nothing. Its double-submit safety is its own precondition.
+    // An explicitly opted-out route delegates both deduplication and response handling to its own
+    // operation semantics. Routes with a sensitive one-time response should keep the shared claim and
+    // set `idempotencyReplayMode: "conflict"` instead.
     if (request.routeOptions?.config?.noIdempotencyCapture === true) return;
     const key = request.headers["idempotency-key"];
     if (typeof key !== "string" || key.length === 0) return;
@@ -219,8 +270,7 @@ export function applyIdempotency(
     // resource id / method / route, or with another query string (it selects what a handler does), or retried with another
     // version, is a conflict (409), never a replay of the first request's cached response (which for e.g. a billing override
     // echoes the typed rationale, and for a 428 would keep answering "version missing" to a retry that now sends it). It is
-    // answered before any route-level permission guard runs, so the actor kind must be in the fingerprint: a guard that
-    // refuses an AI principal never gets to run on a replay. JSON-encoded, so no field can bleed into its neighbour.
+    // Actor kind remains bound as a separate defense-in-depth dimension. JSON-encoded, so no field can bleed into its neighbour.
     const actorKind = request.context?.attributes?.actorKind;
     const scope = JSON.stringify([
       orgId,
@@ -238,8 +288,30 @@ export function applyIdempotency(
     // 409 IDEMPOTENCY_KEY_STALE, a duplicate still in flight is 409 IDEMPOTENCY_IN_FLIGHT, and an abandoned old claim is
     // 409 IDEMPOTENCY_KEY_STUCK. Only the keyed `h1:` fingerprint matches: a record the pre-HMAC middleware wrote (plain SHA-256,
     // no prefix) is never replayed and never re-run, it answers 409 IDEMPOTENCY_CONFLICT until its 24 h TTL ends (CW-SEC-02).
-    const cached = await claimIdempotencyKey(store, orgId, key, requestHash);
-    if (cached) return reply.code(Number(cached.status) || 200).send(cached.body);
+    const claim = await claimIdempotencyKey(store, orgId, key, requestHash);
+    if (claim.kind === "replay") {
+      const replayMode = request.routeOptions?.config?.idempotencyReplayMode;
+      if (replayMode === "conflict") {
+        // A prior deployment may have captured a one-time response before this route switched to
+        // conflict-only replay. Scrub that completed body by the same request fingerprint when the
+        // store supports it; the route still refuses the replay if scrubbing is unavailable.
+        try {
+          await store.redactCompletedResponse?.(orgId, key, requestHash);
+        } catch {
+          request.log.error(
+            { idempotencyKey: key },
+            "idempotency: could not scrub a prior non-replayable response body",
+          );
+        }
+      }
+      pendingReplays.set(
+        request,
+        replayMode === "conflict"
+          ? { kind: "conflict" }
+          : { kind: "response", response: claim.response },
+      );
+      return;
+    }
     // Only what commits AFTER the claim is the write the key guards (authentication may touch a session row before it).
     const tracker = commitTrackers.get(request);
     if (tracker) {
@@ -256,7 +328,13 @@ export function applyIdempotency(
         );
       }
     }
-    pendingCaptures.set(request, { orgId, key, requestHash });
+    pendingCaptures.set(request, {
+      orgId,
+      key,
+      claimId: claim.claimId,
+      requestHash,
+      suppressResponseReplay: request.routeOptions?.config?.idempotencyReplayMode === "conflict",
+    });
   });
 
   app.addHook("onSend", async (request, reply, payload) => {
@@ -267,12 +345,32 @@ export function applyIdempotency(
       status: String(reply.statusCode),
       body: parsePayload(payload),
     };
+    // IDEMPOTENCY_KEY_STUCK describes an operation whose outcome is unknown. In particular, an external queue may have
+    // accepted work before its acknowledgement was lost. Do not turn this response into a completed 24-hour record: after
+    // that TTL, a same-key retry could enqueue the work again. Keep the generation pending until an operator reconciles it.
+    const error =
+      typeof response.body === "object" && response.body !== null
+        ? (response.body as { error?: unknown }).error
+        : undefined;
+    const errorCode =
+      typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+    if (reply.statusCode === 409 && errorCode === "IDEMPOTENCY_KEY_STUCK") {
+      request.log.warn(
+        "idempotency: an operation has an unknown outcome; its claim stays pending until reconciliation",
+      );
+      return payload;
+    }
     const tracker = commitTrackers.get(request);
     // No tracker to ask means no proof that nothing committed: cache (never release). The same when the ambient tracker is not
     // this request's: the context was lost somewhere after the claim, so the writes of the handler were not seen either. And the
     // same while a write of this request is still open or unanswered (one half of a Promise.all that has not committed YET, a
     // transaction still running behind a 503 deadline): its COMMIT would land under a freed key.
     const retryable = isRetryableOutcome(reply.statusCode, response.body);
+    const retainForExternalOutcome =
+      retryable &&
+      request.routeOptions?.config?.idempotencyRetainAfterHandlerStart === true &&
+      idempotencyHandlersStarted.has(request);
+    idempotencyHandlersStarted.delete(request);
     const ownsContext = tracker !== undefined && currentCommitTracker() === tracker;
     if (retryable && tracker !== undefined && !ownsContext) {
       request.log.warn(
@@ -288,6 +386,7 @@ export function applyIdempotency(
     const log = request.log;
     const mayRelease =
       retryable &&
+      !retainForExternalOutcome &&
       tracker !== undefined &&
       ownsContext &&
       fenceIfUncommitted(tracker, () =>
@@ -298,12 +397,12 @@ export function applyIdempotency(
       );
     if (mayRelease) {
       // Nothing of this request committed, so "retry" is true: free the key so the same-key retry runs instead of replaying
-      // the failure. A failed release leaves the record `pending` (a retry answers 409 in flight until the record's TTL), the
+      // the failure. A failed release leaves the record `pending` (a retry answers 409 in flight or STUCK until reconciliation), the
       // same fail-safe as a failed `complete`; it is logged, never allowed to rewrite the response.
       try {
         // Outside the request's tracker: the release is a DELETE, a write, and the request is fenced from this line on.
         await runOutsideCommitTracker(() =>
-          store.release(marker.orgId, marker.key, marker.requestHash),
+          store.release(marker.orgId, marker.key, marker.claimId, marker.requestHash),
         );
       } catch (error) {
         request.log.error(
@@ -325,7 +424,12 @@ export function applyIdempotency(
     // under the SAME key then answers 409 rather than re-running, so duplicate prevention still
     // fails safe. Reporting the truth about the write is the property worth keeping here.
     try {
-      await store.complete(marker.orgId, marker.key, response);
+      await store.complete(
+        marker.orgId,
+        marker.key,
+        marker.claimId,
+        marker.suppressResponseReplay ? { status: "409", body: null } : response,
+      );
     } catch (error) {
       request.log.error(
         { err: error, idempotencyKey: marker.key },
@@ -348,7 +452,8 @@ export interface InMemoryIdempotencyStoreOptions {
 /**
  * In-memory IdempotencyStore — the slice default (single instance). `putPending` is the atomic
  * claim (check-and-set with no await between), so concurrent duplicates serialize: exactly one
- * caller gets `true`. An expired record is absent to `load` and is reclaimed by `putPending`.
+ * caller gets a generation token. Completed records expire and can be reclaimed; a pending record
+ * has an unknown outcome and remains protected until it is completed or reconciled.
  * Production injects the Postgres-backed store with the same contract. Exported for boot wiring + tests.
  */
 export function createInMemoryIdempotencyStore(
@@ -356,44 +461,66 @@ export function createInMemoryIdempotencyStore(
 ): IdempotencyStore {
   const ttlMs = options.ttlMs ?? IN_MEMORY_TTL_MS;
   const now = options.now ?? Date.now;
-  type Entry = { record: IdempotencyRecord; expiresAt: number; claimedAt: number };
+  type Entry = { record: IdempotencyRecord; expiresAt: number; claimedAt: number; claimId: string };
   const entries = new Map<string, Entry>();
   const k = (orgId: string, key: string) => `${orgId} ${key}`;
-  const live = (orgId: string, key: string): Entry | undefined => {
-    const entry = entries.get(k(orgId, key));
-    return entry && entry.expiresAt > now() ? entry : undefined;
-  };
   return {
     async load(orgId, key) {
-      const entry = live(orgId, key);
+      const entry = entries.get(k(orgId, key));
       if (!entry) return null;
-      return entry.record.state === "pending"
-        ? { ...entry.record, pendingForMs: now() - entry.claimedAt }
-        : entry.record;
+      if (entry.record.state === "pending")
+        return { ...entry.record, pendingForMs: now() - entry.claimedAt };
+      return entry.expiresAt > now() ? entry.record : null;
     },
     async putPending(orgId, key, requestHash) {
-      if (live(orgId, key)) return false;
+      const existing = entries.get(k(orgId, key));
+      if (existing && (existing.record.state === "pending" || existing.expiresAt > now()))
+        return null;
+      const claimId = randomUUID();
       entries.set(k(orgId, key), {
         record: { state: "pending", requestHash },
         expiresAt: now() + ttlMs,
         claimedAt: now(),
+        claimId,
       });
-      return true;
+      return claimId;
     },
-    async complete(orgId, key, response) {
-      const existing = live(orgId, key);
-      // Only the claim holder completes a pending record (mirrors the Postgres store's narrowing).
-      if (existing?.record.state !== "pending") return;
+    async complete(orgId, key, claimId, response) {
+      const existing = entries.get(k(orgId, key));
+      // Only the exact claim generation may complete; TTL does not release an unknown pending outcome.
+      if (existing?.record.state !== "pending" || existing.claimId !== claimId) return;
       entries.set(k(orgId, key), {
         record: { state: "complete", requestHash: existing.record.requestHash, response },
-        expiresAt: existing.expiresAt,
+        expiresAt: now() + ttlMs,
         claimedAt: existing.claimedAt,
+        claimId,
       });
     },
-    async release(orgId, key, requestHash) {
-      // Only the claimant's own pending record goes (same hash, still pending); never a completed response.
-      const existing = live(orgId, key);
-      if (existing?.record.state !== "pending" || existing.record.requestHash !== requestHash) {
+    async redactCompletedResponse(orgId, key, requestHash) {
+      const existing = entries.get(k(orgId, key));
+      if (
+        existing?.record.state !== "complete" ||
+        existing.record.requestHash !== requestHash ||
+        existing.expiresAt <= now()
+      ) {
+        return;
+      }
+      entries.set(k(orgId, key), {
+        ...existing,
+        record: {
+          ...existing.record,
+          response: { status: "409", body: null },
+        },
+      });
+    },
+    async release(orgId, key, claimId, requestHash) {
+      // Only the exact claimant's pending record goes; never a newer generation or completed response.
+      const existing = entries.get(k(orgId, key));
+      if (
+        existing?.record.state !== "pending" ||
+        existing.claimId !== claimId ||
+        existing.record.requestHash !== requestHash
+      ) {
         return;
       }
       entries.delete(k(orgId, key));

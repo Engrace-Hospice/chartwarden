@@ -1,8 +1,8 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   ClaimsBillingNotice,
   EmptyState,
-  Glyph,
   InlineAlert,
   KpiCard,
   LoadingSpinner,
@@ -13,7 +13,7 @@ import {
   useAttemptKey,
   useClaimsBilling,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/41-billing-commercial — COMMERCIAL CLAIM DETAIL (M41, issue #726; spec section 5). One claim with the four
 // things a biller needs before it can go out: the PAYER and PLAN, the AUTHORIZATION on file, the COORDINATION OF BENEFITS, and the
 // VALIDATION (with audited overrides of soft blocks). Lines are the priced level-of-care stretches.
@@ -24,7 +24,6 @@ import type { paths } from "@chartwarden/ui";
 // An authorization is shown by status and period, never its number. A blocked "ready" is a 409 whose message tells the user what
 // to fix; it is shown inline, never as a toast. Authorization to write is the server's; the buttons follow the session's grants.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
@@ -35,6 +34,7 @@ import {
   authorizationPosture,
   authorizationRequirementLabel,
   claimStateTone,
+  claimStatusLabel,
   dollars,
   filingIndicatorLabel,
   levelOfCareLabel,
@@ -53,6 +53,10 @@ type SendGate =
   paths["/api/v1/billing/commercial/claims/{id}/send-gate"]["get"]["responses"][200]["content"]["application/json"];
 type PaymentReconciliation =
   paths["/api/v1/billing/commercial/claims/{id}/payment-reconciliation"]["get"]["responses"][200]["content"]["application/json"];
+type ClaimStatusCapability =
+  paths["/api/v1/billing/commercial/claims/{id}/status-capability"]["get"]["responses"][200]["content"]["application/json"];
+type ClaimStatusResponse =
+  paths["/api/v1/billing/commercial/claims/{id}/status-inquiry"]["post"]["responses"][200]["content"]["application/json"];
 
 type Load =
   | { readonly status: "loading" }
@@ -119,6 +123,18 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
   >({ status: "loading" });
   const [paymentRetry, setPaymentRetry] = useState(0);
   const paymentRequestKeyRef = useRef("");
+  const [claimStatusCapability, setClaimStatusCapability] = useState<
+    | { readonly status: "loading" }
+    | { readonly status: "denied" | "error" }
+    | { readonly status: "ready"; readonly value: ClaimStatusCapability }
+  >({ status: "loading" });
+  const [claimStatusRetry, setClaimStatusRetry] = useState(0);
+  const [claimStatusResult, setClaimStatusResult] = useState<ClaimStatusResponse | null>(null);
+  const [claimStatusBusy, setClaimStatusBusy] = useState(false);
+  const [claimStatusConfirm, setClaimStatusConfirm] = useState(false);
+  const [claimStatusError, setClaimStatusError] = useState<string | null>(null);
+  const claimStatusControls = useRef<HTMLDivElement>(null);
+  const claimStatusWasOpen = useRef(false);
   const voidControls = useRef<HTMLSpanElement>(null);
   const voidWasOpen = useRef(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -129,6 +145,14 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
     if (confirmVoid || voidWasOpen.current) voidControls.current?.querySelector("button")?.focus();
     voidWasOpen.current = confirmVoid;
   }, [confirmVoid]);
+
+  // Keep keyboard focus inside the payer inquiry flow, then return it to the trigger when canceled or complete.
+  useEffect(() => {
+    if (claimStatusConfirm || claimStatusWasOpen.current) {
+      claimStatusControls.current?.querySelector("button")?.focus();
+    }
+    claimStatusWasOpen.current = claimStatusConfirm;
+  }, [claimStatusConfirm]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is a retry trigger, not a value the effect reads.
   useEffect(() => {
@@ -147,6 +171,38 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
       active = false;
     };
   }, [client, claimId, reloadKey]);
+
+  const canReadClaimStatus = permissions.includes("commercial_billing.read");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: claimStatusRetry is a deliberate retry trigger.
+  useEffect(() => {
+    let active = true;
+    setClaimStatusCapability({ status: "loading" });
+    setClaimStatusResult(null);
+    if (!canReadClaimStatus || !claimId) {
+      setClaimStatusCapability({ status: "denied" });
+      return () => {
+        active = false;
+      };
+    }
+    void client
+      .GET("/api/v1/billing/commercial/claims/{id}/status-capability", {
+        params: { path: { id: claimId } },
+      })
+      .then(({ data, response }) => {
+        if (!active) return;
+        setClaimStatusCapability(
+          data
+            ? { status: "ready", value: data }
+            : { status: response.status === 403 ? "denied" : "error" },
+        );
+      })
+      .catch(() => {
+        if (active) setClaimStatusCapability({ status: "error" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [canReadClaimStatus, claimId, claimStatusRetry, client]);
 
   const canReadRemittance =
     permissions.includes("commercial_billing.read") && permissions.includes("remittance.read");
@@ -335,6 +391,41 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
     }
   };
 
+  const requestClaimStatus = async (): Promise<void> => {
+    setClaimStatusBusy(true);
+    setClaimStatusError(null);
+    setClaimStatusResult(null);
+    try {
+      const { data, error, response } = await attempt.run(
+        `claim-status|${claimId}`,
+        (idempotencyKey) =>
+          client.POST("/api/v1/billing/commercial/claims/{id}/status-inquiry", {
+            params: { path: { id: claimId }, header: { "Idempotency-Key": idempotencyKey } },
+            body: { confirmation: "CHECK_PAYER_CLAIM_STATUS" },
+          }),
+      );
+      if (error || !data) {
+        const env = (error as { error?: { code?: string } } | undefined)?.error;
+        const redirect = authFailureRedirect(response.status, env?.code, window.location.pathname);
+        if (redirect) return void navigate(redirect);
+        setClaimStatusError(
+          response.status === 403
+            ? "A fresh step-up and commercial submit permission are required for this inquiry."
+            : "The payer status could not be retrieved. Review claim history before trying again.",
+        );
+        return;
+      }
+      setClaimStatusResult(data);
+      setClaimStatusConfirm(false);
+    } catch {
+      setClaimStatusError(
+        "The inquiry outcome is unresolved. Review the claim and clearinghouse records before requesting another status check.",
+      );
+    } finally {
+      setClaimStatusBusy(false);
+    }
+  };
+
   if (load.status === "loading") {
     return (
       <output className="wx-list-state" aria-live="polite">
@@ -433,6 +524,126 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
         <ClaimsBillingNotice />
 
         <BillingTabs />
+
+        <Panel title="Payer claim status" icon="search">
+          <p className="wx-row-sub">
+            This read-only inquiry uses the claim’s current clearinghouse route. It does not create
+            an acknowledgment, ERA, payment or claim submission.
+          </p>
+          {claimStatusCapability.status === "loading" ? (
+            <output aria-live="polite">Loading claim-status availability…</output>
+          ) : null}
+          {claimStatusCapability.status === "denied" ? (
+            <p role="status">Claim-status availability is hidden for your current permissions.</p>
+          ) : null}
+          {claimStatusCapability.status === "error" ? (
+            <div role="status">
+              <p>Claim-status availability could not be loaded.</p>
+              <Button
+                tone="secondary"
+                size="sm"
+                onClick={() => setClaimStatusRetry((key) => key + 1)}
+              >
+                Retry availability check
+              </Button>
+            </div>
+          ) : null}
+          {claimStatusCapability.status === "ready" ? (
+            <>
+              <dl className="wx-kv">
+                <dt>Clearinghouse</dt>
+                <dd>{claimStatusCapability.value.clearinghouseKey ?? "Unavailable"}</dd>
+                <dt>Payer identifier</dt>
+                <dd>{claimStatusCapability.value.payerId ?? "Unavailable"}</dd>
+                <dt>Submission</dt>
+                <dd>
+                  {claimStatusCapability.value.submissionId
+                    ? shortId(claimStatusCapability.value.submissionId)
+                    : "Unavailable"}
+                </dd>
+              </dl>
+              {!claimStatusCapability.value.available ? (
+                <p role="status">{claimStatusCapability.value.message}</p>
+              ) : !permissions.includes("commercial_billing.submit") ? (
+                <p role="status">
+                  A commercial submit permission and fresh step-up are required to request payer
+                  status.
+                </p>
+              ) : (
+                <div ref={claimStatusControls}>
+                  {claimStatusConfirm ? (
+                    <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                      <legend className="wx-sr-only">Confirm payer status inquiry</legend>
+                      <p>
+                        Confirm one status request to the current payer. Stedi real-time status
+                        requires a production credential and a claim already in payer processing.
+                      </p>
+                      <Button disabled={claimStatusBusy} onClick={() => void requestClaimStatus()}>
+                        {claimStatusBusy ? "Requesting status…" : "Confirm status inquiry"}
+                      </Button>{" "}
+                      <Button
+                        tone="tertiary"
+                        disabled={claimStatusBusy}
+                        onClick={() => setClaimStatusConfirm(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </fieldset>
+                  ) : (
+                    <Button tone="secondary" onClick={() => setClaimStatusConfirm(true)}>
+                      Request payer claim status
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
+          ) : null}
+          {claimStatusError ? <InlineAlert tone="error">{claimStatusError}</InlineAlert> : null}
+          {claimStatusResult ? (
+            <div aria-live="polite">
+              <h3>
+                {claimStatusResult.result === "matched"
+                  ? "Payer result matched"
+                  : claimStatusResult.result === "no_match"
+                    ? "No matching payer claim"
+                    : claimStatusResult.result === "unsupported"
+                      ? "Inquiry unavailable"
+                      : "Inquiry unresolved"}
+              </h3>
+              {claimStatusResult.message ? <p>{claimStatusResult.message}</p> : null}
+              {claimStatusResult.state === "finalized_paid" ? (
+                <p role="note">
+                  This 277 status reports that the payer considers the claim or line paid. It is not
+                  835 remittance evidence and does not confirm that funds were received or posted.
+                  Review the remittance reconciliation below for 835 evidence.
+                </p>
+              ) : null}
+              <dl className="wx-kv">
+                <dt>Result state</dt>
+                <dd>
+                  {claimStatusResult.state
+                    ? claimStatusLabel(claimStatusResult.state)
+                    : "Unavailable"}
+                </dd>
+                <dt>Category code</dt>
+                <dd>{claimStatusResult.categoryCode ?? "Unavailable"}</dd>
+                <dt>Status code</dt>
+                <dd>{claimStatusResult.statusCode ?? "Unavailable"}</dd>
+                <dt>Payer claim number</dt>
+                <dd>{claimStatusResult.payerClaimNumber ?? "Unavailable"}</dd>
+                <dt>Transaction control number</dt>
+                <dd>{claimStatusResult.transactionControlNumber ?? "Unavailable"}</dd>
+                <dt>Requested</dt>
+                <dd>{new Date(claimStatusResult.requestedAt).toLocaleString()}</dd>
+              </dl>
+              {claimStatusResult.result === "no_match" ? (
+                <p role="note">
+                  No match does not prove that the submitted claim was never received.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </Panel>
 
         <Panel title="Remittance payment reconciliation" icon="dollar">
           <p className="wx-row-sub">
@@ -665,7 +876,7 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
           ) : null}
         </Panel>
 
-        <div className="wx-stat-grid" aria-label="Claim totals">
+        <section className="wx-stat-grid" aria-label="Claim totals">
           <KpiCard
             icon="receipt"
             label="Charge"
@@ -684,7 +895,7 @@ function ClaimDetailView({ claimId }: { claimId: string }): JSX.Element {
             value={claim.tob}
             detail={filingIndicatorLabel(claim.claimFilingIndicator)}
           />
-        </div>
+        </section>
 
         <Panel title="Service lines" icon="clipboard-list" flush>
           <div className="wx-list-table-wrap">

@@ -1,4 +1,5 @@
 import { type DbClient, schema } from "@chartwarden/db";
+import { escapeLike } from "@chartwarden/shared/like";
 // apps/backend/src/modules/19-oncall/routes/read-service-drizzle.ts — the Drizzle-backed M19 READ service.
 //
 // Every method opens its own `withOrgContext` so RLS scopes each statement to `app.org_id`; no query
@@ -93,10 +94,7 @@ const isoReq = (d: Date | string): IsoInstant => iso(d) as IsoInstant;
  * here", and the route surfaces that as an error rather than as an empty transcript.
  */
 export interface TranscriptCipherPort {
-  decrypt(input: {
-    readonly organizationId: string;
-    readonly cipher: string;
-  }): Promise<string>;
+  decrypt(input: { readonly organizationId: string; readonly cipher: string }): Promise<string>;
 }
 
 /** The default port: refuses. See {@link TranscriptCipherPort}. */
@@ -806,7 +804,7 @@ export function buildDrizzleM19ReadService(db: DbClient, deps: M19ReadDeps = {})
                 ? [eq(PROTOCOL.disciplineRequired, filters.disciplineRequired)]
                 : []),
               ...(filters.search
-                ? [sql`${PROTOCOL.chiefComplaintLabel} ILIKE ${`%${filters.search}%`}`]
+                ? [sql`${PROTOCOL.chiefComplaintLabel} ILIKE ${`%${escapeLike(filters.search)}%`}`]
                 : []),
               // §4.1.1 keyset: `(effective_from DESC, id)`.
               ...(cursor

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { MedicaidRule, MedicaidValidationContext } from "../src/rules";
 import {
   DEFAULT_MEDICAID_RULES,
   createDefaultMedicaidRegistry,
@@ -8,7 +9,6 @@ import {
   medicarePrimaryRequiredForDual,
   runMedicaidRules,
 } from "../src/rules";
-import type { MedicaidRule, MedicaidValidationContext } from "../src/rules";
 
 function baseCtx(): MedicaidValidationContext {
   return {

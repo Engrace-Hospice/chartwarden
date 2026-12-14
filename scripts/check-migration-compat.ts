@@ -122,7 +122,10 @@ function defaultedColumns(statements: readonly string[]): Set<string> {
 /** Every obviously contracting statement in `sql`, as short human-readable findings. */
 export function findContractingDdl(sql: string): string[] {
   // Dollar-quote delimiters split too, so a function/DO body's statements are judged on their own.
+  // A RAISE message is diagnostic text, never executable DDL. Keeping it in the scan made
+  // "must revoke authorization" look like a SQL REVOKE and falsely held migration 1600.
   const statements = stripSqlComments(sql)
+    .replace(/\bRAISE\s+EXCEPTION\s+'(?:''|[^'])*'/gi, "RAISE EXCEPTION ''")
     .split(/;|\$[A-Za-z_]*\$/)
     .map((s) => s.replace(/\s+/g, " ").trim().toUpperCase())
     .filter(Boolean);

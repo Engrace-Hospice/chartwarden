@@ -6,7 +6,12 @@
 // opposite asserted too.
 
 import { describe, expect, it } from "vitest";
-
+import type {
+  AiBackendRoutingRow,
+  AiInvocationGateFacts,
+  AiRouteResolutionInput,
+  AiRoutingCapabilitySnapshot,
+} from "../src/index";
 import {
   AI_ROUTABLE_HEALTH_STATUSES,
   AI_TOKEN_SOFT_CAP_DEFAULT_RATIO,
@@ -19,12 +24,6 @@ import {
   aiTokenSoftCapCrossedBy,
   evaluateAiInvocationGates,
   resolveAiRoute,
-} from "../src/index";
-import type {
-  AiBackendRoutingRow,
-  AiInvocationGateFacts,
-  AiRouteResolutionInput,
-  AiRoutingCapabilitySnapshot,
 } from "../src/index";
 
 const T0 = "2026-08-15T12:00:00.000Z";

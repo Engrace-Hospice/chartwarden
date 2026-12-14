@@ -37,8 +37,8 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   type ComfortKitTemplateView,

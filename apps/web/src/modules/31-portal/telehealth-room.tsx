@@ -7,12 +7,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/31-portal - M31 clinician telehealth room (GAP-054, spec section 5.2): the roster of the
 // organisation's telehealth visits (GET /api/v1/admin/telehealth/visits) and the clinician-side join / end over
 // POST /api/v1/telehealth/visits/{visitId}/join|end. The vendor room is framed from the join ticket; the join url
 // is never rendered as a link. Recording start / stop is out of this pane (it needs the two-party consent ceremony).
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   type JoinTicket,
   TELEHEALTH_FRAME_ALLOW,

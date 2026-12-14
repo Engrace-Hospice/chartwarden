@@ -17,8 +17,8 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
-import { useMemo, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MedicaidBillingTabs } from "../../shell/medicaid-billing-tabs";
 import { patientLabel, usePatientNames } from "../23-billing-medicare/use-patient-names";
@@ -51,7 +51,10 @@ function matchesType(item: MedicaidWorkItem, type: TypeFilter): boolean {
 export function MedicaidSourceProblems({
   sources,
   onRetry,
-}: { sources: MedicaidWorkSources; onRetry: () => void }): JSX.Element | null {
+}: {
+  sources: MedicaidWorkSources;
+  onRetry: () => void;
+}): JSX.Element | null {
   const states = Object.entries(sources) as [keyof MedicaidWorkSources, SourceState<unknown>][];
   const failed = states.filter(([, s]) => s.status === "error").map(([k]) => SOURCE_NOUN[k]);
   const refused = states.filter(([, s]) => s.status === "denied").map(([k]) => SOURCE_NOUN[k]);

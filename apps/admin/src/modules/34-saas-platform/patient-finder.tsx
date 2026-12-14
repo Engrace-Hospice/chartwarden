@@ -4,10 +4,10 @@
 // patient here grants nothing; the DSAR routes still authorize the job. An actor without `patient.read` gets
 // "Lookup unavailable." from the field and falls back to typing the id.
 import { formatMrn } from "@chartwarden/types";
-import { EntityLookupField, useApiClient } from "@chartwarden/ui";
 import type { EntityLookupLoadInput, EntityLookupLoadResult } from "@chartwarden/ui";
-import { useCallback, useState } from "react";
+import { EntityLookupField, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useCallback, useState } from "react";
 
 const MIN_QUERY_CHARS = 2;
 

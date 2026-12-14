@@ -20,8 +20,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BAA_TONE, lifecycleTone, statusLabel } from "./saas-status";
 
 interface OnboardingTaskView {
@@ -246,7 +246,10 @@ function Card({
 function Field({
   label,
   children,
-}: { label: string; children: JSX.Element | string }): JSX.Element {
+}: {
+  label: string;
+  children: JSX.Element | string;
+}): JSX.Element {
   return (
     <div style={{ marginBottom: "0.6rem" }}>
       <div style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>{label}</div>

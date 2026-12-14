@@ -66,6 +66,7 @@ if (!FormatRegistry.Has("uuid")) {
 if (!FormatRegistry.Has("date-time")) {
   FormatRegistry.Set("date-time", (v) => typeof v === "string" && !Number.isNaN(Date.parse(v)));
 }
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import {

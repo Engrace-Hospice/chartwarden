@@ -110,7 +110,7 @@ describe("patchAlertRule promotes a legacy unlocked clone of a now-locked event"
     const svc = createDbMessagingRouteService({} as never);
     await svc.patchAlertRule(ORG, { ruleId: RULE, patch: { severityFloor: "critical" } });
     expect(captured.set?.resolverArgs).toEqual({ providerEntityIdPath: "providerEntityId" });
-    expect([...(captured.set?.channelsOverride as string[])].sort()).toEqual(
+    expect([...(captured.set!.channelsOverride as string[])].sort()).toEqual(
       ["email", "in_app", "push", "sms", "voice"].sort(),
     );
   });

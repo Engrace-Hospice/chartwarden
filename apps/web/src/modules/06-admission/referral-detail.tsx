@@ -1267,13 +1267,7 @@ function Fact({ label, value }: { label: string; value: string }): JSX.Element {
   );
 }
 
-function ReadOnly({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}): JSX.Element {
+function ReadOnly({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div>
       <div style={factLabel}>{label}</div>

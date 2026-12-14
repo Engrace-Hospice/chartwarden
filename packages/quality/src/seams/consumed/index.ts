@@ -18,11 +18,11 @@ export * from "./m11-orders";
 export * from "./m12-medication-order";
 export * from "./m13-emar";
 export * from "./m14-idg";
-export * from "./m17-scheduling";
-export * from "./m18-evv";
-export * from "./m33-metrics";
 // ABSENT producers (consumer interface + forward-seam deny-stub value).
 export * from "./m15-discipline";
 export * from "./m16-bereavement";
+export * from "./m17-scheduling";
+export * from "./m18-evv";
 export * from "./m23-billing";
 export * from "./m27-cost-report";
+export * from "./m33-metrics";

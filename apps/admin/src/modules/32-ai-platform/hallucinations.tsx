@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   Glyph,
@@ -14,7 +15,7 @@ import {
   useRequestGuard,
   useSelectionParam,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.5 hallucination triage queue
 // (`/admin/ai-platform/hallucinations`, `ai.hallucination.triage`). D9's queue, keyed on
 // `ai_hallucination_triage_status`: a count per triage column, then one list in column order, and a right
@@ -34,7 +35,6 @@ import type { operations } from "@chartwarden/ui";
 // THE SLA BADGE runs from `reportedAt` while the report is UNCLOSED — acknowledging a report does not
 // stop the clock a clinician started (status.ts `slaBreach`).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { TRIAGE_COLUMNS, severityTone, slaBreach, triageTone } from "./status";
 import {

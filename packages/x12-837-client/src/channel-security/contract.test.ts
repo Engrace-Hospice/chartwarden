@@ -197,6 +197,23 @@ describe("the approved origin is exact, https and a DNS name", () => {
     expect(isApprovableOrigin(SYNTHETIC_ORIGIN)).toBe(true);
     expect(isApprovableOrigin(null)).toBe(false);
   });
+
+  // CW-VM-01 baselines Semgrep's `detect-redos` hit on the DNS-name pattern as a false positive: its labels are separated by a literal dot, so a
+  // failed match costs time linear in the host (about 0.5 ms at 64 KB). A quadratic pattern would take seconds here.
+  it("reads a 64 KB host of every backtracking shape in milliseconds", () => {
+    const LONG = 32_768;
+    for (const host of [
+      `${"a".repeat(2 * LONG)}!.invalid`,
+      `${"a-".repeat(LONG)}.invalid`,
+      `${"a.".repeat(LONG)}-`,
+      `${"a.a-".repeat(LONG / 2)}-`,
+      `a.${"a-".repeat(LONG)}`,
+    ]) {
+      const start = performance.now();
+      isApprovableOrigin(`https://${host}`);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  });
 });
 
 describe("the configured destination must equal the approved origin", () => {

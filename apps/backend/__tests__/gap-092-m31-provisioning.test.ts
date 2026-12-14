@@ -244,6 +244,96 @@ describe("portal document upload staging", () => {
     ).rejects.toMatchObject({ statusCode: 410 });
   });
 
+  describe("image metadata (owner decision 2026-12-13: location data is removed before storage)", () => {
+    const enc = (s: string) => Array.from(new TextEncoder().encode(s));
+    const seg = (code: number, payload: number[]) => [
+      0xff,
+      code,
+      (payload.length + 2) >> 8,
+      (payload.length + 2) & 0xff,
+      ...payload,
+    ];
+    const SECRET = "GPSLAT-secret";
+    const SCAN = [...seg(0xda, [1, 1, 0, 0, 63, 0]), 1, 2, 0xff, 0x00, 3, 0xff, 0xd9];
+    const SOF = seg(0xc0, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]);
+    const EXIF = seg(0xe1, [...enc("Exif\0\0"), ...enc(`MM\0*${SECRET}`)]);
+    const LEAKY = Buffer.from([0xff, 0xd8, ...EXIF, ...SOF, ...SCAN]);
+    const CLEAN = Buffer.from([0xff, 0xd8, ...SOF, ...SCAN]);
+    const image = (bytes: Buffer) =>
+      uploadRow({ declaredMime: "image/jpeg", expectedByteSize: bytes.byteLength });
+
+    it("stage stores the STRIPPED bytes and records their size and digest (the declared size is checked on the original)", async () => {
+      const c = cipher();
+      const { db, rec } = fakeDb({ portal_document_upload: [image(LEAKY)] });
+      const out = await createPortalUploads({ db, cipher: c, now: () => NOW }).stage({
+        ...base,
+        uploadId: UPLOAD,
+        bytes: LEAKY,
+      });
+      const set = rec.updates.find((u) => u.set.status === "staged")?.set;
+      const opened = await c.decrypt(
+        ORG,
+        "portal_document_upload.content_cipher",
+        String(set?.contentCipher),
+      );
+      expect(opened.includes(Buffer.from(SECRET))).toBe(false);
+      expect(opened.subarray(-SCAN.length)).toEqual(Buffer.from(SCAN));
+      expect(set?.byteSize).toBe(opened.byteLength);
+      expect(set?.contentSha256).toBe(createHash("sha256").update(opened).digest("hex"));
+      expect(out.byteSize).toBe(opened.byteLength);
+      expect(opened.byteLength).toBeLessThan(LEAKY.byteLength);
+    });
+
+    it("stage keeps a clean image byte for byte", async () => {
+      const c = cipher();
+      const { db, rec } = fakeDb({ portal_document_upload: [image(CLEAN)] });
+      await createPortalUploads({ db, cipher: c, now: () => NOW }).stage({
+        ...base,
+        uploadId: UPLOAD,
+        bytes: CLEAN,
+      });
+      const set = rec.updates.find((u) => u.set.status === "staged")?.set;
+      const opened = await c.decrypt(
+        ORG,
+        "portal_document_upload.content_cipher",
+        String(set?.contentCipher),
+      );
+      expect(opened.equals(CLEAN)).toBe(true);
+    });
+
+    it("stage refuses an image it cannot strip: the upload is closed as rejected, nothing is staged", async () => {
+      const truncated = LEAKY.subarray(0, LEAKY.byteLength - 6);
+      const { db, rec } = fakeDb({ portal_document_upload: [image(truncated)] });
+      await expect(
+        createPortalUploads({ db, cipher: cipher(), now: () => NOW }).stage({
+          ...base,
+          uploadId: UPLOAD,
+          bytes: truncated,
+        }),
+      ).rejects.toMatchObject({ code: "UPLOAD_IMAGE_UNPARSEABLE", statusCode: 422 });
+      expect(rec.updates.some((u) => u.set.status === "rejected")).toBe(true);
+      expect(rec.updates.some((u) => u.set.status === "staged")).toBe(false);
+    });
+
+    it("stage stores the original only when the setting is off (non-production: production refuses it at boot)", async () => {
+      const c = cipher();
+      const { db, rec } = fakeDb({ portal_document_upload: [image(LEAKY)] });
+      await createPortalUploads({
+        db,
+        cipher: c,
+        now: () => NOW,
+        stripImageMetadata: false,
+      }).stage({ ...base, uploadId: UPLOAD, bytes: LEAKY });
+      const set = rec.updates.find((u) => u.set.status === "staged")?.set;
+      const opened = await c.decrypt(
+        ORG,
+        "portal_document_upload.content_cipher",
+        String(set?.contentCipher),
+      );
+      expect(opened.equals(LEAKY)).toBe(true);
+    });
+  });
+
   it("stage 404s an upload that is not this account's", async () => {
     await expect(
       createPortalUploads({ db: fakeDb({}).db, cipher: cipher(), now: () => NOW }).stage({
@@ -449,7 +539,7 @@ describe("portal invitations", () => {
       proposedScopeOverlay: expect.objectContaining({ assessments: false, visits: false }),
     });
     // 72h TTL floor
-    expect((invitation?.expiresAt as Date).getTime() - NOW.getTime()).toBe(72 * 3_600_000);
+    expect((invitation!.expiresAt as Date).getTime() - NOW.getTime()).toBe(72 * 3_600_000);
   });
 
   it("issue writes nothing without an active portal-access consent, and returns the link when nothing delivered it", async () => {
@@ -548,7 +638,7 @@ describe("portal invitations", () => {
       sourceConsentRecordId: CONSENT.consentRecordId,
       sourceConsentVersion: "4",
     });
-    expect((grant?.scopeSetJsonb as { floorVersion: string }).floorVersion).toBe(
+    expect((grant!.scopeSetJsonb as { floorVersion: string }).floorVersion).toBe(
       PORTAL_SCOPE_FLOOR_VERSION,
     );
     expect(u.verified).toEqual([USER]);

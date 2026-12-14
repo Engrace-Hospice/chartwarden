@@ -10,14 +10,15 @@ import {
   ROLE_SEND_PERMISSION,
   URGENT_SEND_PERMISSION,
 } from "@chartwarden/types";
-import { Button, useFeatureFlag } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
+import { Button } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import type { ChannelKind } from "./messaging-types";
 import { RoleSendDialog, type RoleSent } from "./role-send-dialog";
 import { ROLE_SEND_BUTTON_LABEL, SENT_REPLAY_TEXT, sentText } from "./role-send-wording";
 import { useOfflineGate } from "./use-offline-gate";
+import { useOptionalFeatureFlag } from "./use-optional-context";
 import { useUrgentDraft } from "./use-urgent-draft";
 import { useUrgentOptions } from "./use-urgent-options";
 import "./urgent.css";
@@ -25,14 +26,6 @@ import "./urgent.css";
 const SEND_PERMISSION = "messaging.send";
 /** How long the "sent" status stays on screen. */
 export const ROLE_SEND_STATUS_MS = 20_000;
-
-function useFlag(key: string): boolean {
-  try {
-    return useFeatureFlag(key);
-  } catch {
-    return false; // no provider mounted: fail closed
-  }
-}
 
 interface ButtonProps {
   channelId: string;
@@ -50,7 +43,7 @@ export function RoleSendButton(props: ButtonProps): JSX.Element | null {
   const allowed = [SEND_PERMISSION, URGENT_SEND_PERMISSION, ROLE_SEND_PERMISSION].every((key) =>
     permissions?.includes(key),
   );
-  const flagOn = useFlag(ROLE_SEND_FLAG_KEY);
+  const flagOn = useOptionalFeatureFlag(ROLE_SEND_FLAG_KEY); // no provider mounted: fail closed
   if (!(flagOn && allowed && props.kind === "care_team")) return null;
   return <RoleSendControl key={props.channelId} {...props} />;
 }

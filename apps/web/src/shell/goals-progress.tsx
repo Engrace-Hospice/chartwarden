@@ -61,7 +61,10 @@ export function GoalsProgressPanel({
 export function Donut({
   parts,
   total,
-}: { parts: { value: number; color: string }[]; total: number }): JSX.Element {
+}: {
+  parts: { value: number; color: string }[];
+  total: number;
+}): JSX.Element {
   const size = 104;
   const r = size / 2 - 9;
   const c = 2 * Math.PI * r;

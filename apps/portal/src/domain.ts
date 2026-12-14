@@ -5,14 +5,14 @@
 // the M31 leaf contracts the portal renders over — the lay-language data categories, the account/grant
 // lifecycle enums, and the PHI-minimal read DTOs — so the screen task builds against a typed foundation.
 export type {
+  PortalAccessGrantDigest,
+  PortalAccessGrantKind,
+  PortalAccountDigest,
   PortalAccountRelationship,
   PortalAccountStatus,
-  PortalAccessGrantKind,
   PortalDataCategory,
   PortalScopeSet,
-  PortalAccountDigest,
-  PortalAccessGrantDigest,
-  TelehealthVisitDigest,
   TelehealthLifecycleState,
   TelehealthScheduledVisitSetting,
+  TelehealthVisitDigest,
 } from "@chartwarden/types";

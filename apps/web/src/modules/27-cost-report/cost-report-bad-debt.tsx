@@ -11,11 +11,11 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/27-cost-report — the BAD-DEBT log (R2, §5 / D7). Pick a report → its Medicare
 // bad-debt entries (deductible / coinsurance) with the CMS-allowability signal (collection efforts
 // documented + supporting docs). Read-only; the server is the only authz point (ADR-0030).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   ReportPicker,
   cellStyle,

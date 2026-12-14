@@ -14,6 +14,8 @@
 // `failed_worker` / `failed_portal` with its reason and the notice stays READY, so staff see the failure on the
 // worklist and resubmit (a new attempt row). Rethrowing would make BullMQ retry against an attempt row that is
 // already terminal.
+
+import type { TransferNoticeDocument837i } from "@chartwarden/billing";
 import {
   type NoticeState,
   buildTransferNoticeDocument,
@@ -22,7 +24,6 @@ import {
   transferNoticeMachine,
   transferNoticeOccurrenceCodes,
 } from "@chartwarden/billing";
-import type { TransferNoticeDocument837i } from "@chartwarden/billing";
 
 type BillingDb = repositories.BillingDb;
 

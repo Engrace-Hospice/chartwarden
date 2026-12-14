@@ -2,8 +2,7 @@
 // POST/PATCH surface) + the transactional-outbox port. Each command runs under withOrgContext (RLS),
 // validates the §2.2 transition via the pure cap-period state machine, stamps the acting user, and emits
 // the §4.10 outbox event on the caller's tx through the injected WriteOutboxPort (transactional outbox).
-import type { M26Actor } from "./read-service";
-import type { PeriodView, ProjectionView, SettlementView } from "./read-service";
+import type { M26Actor, PeriodView, ProjectionView, SettlementView } from "./read-service";
 
 /** A §4.10 `m26.cap.*` transactional-outbox emission. PHI-free payload by construction (D13). */
 export interface OutboxEmission {

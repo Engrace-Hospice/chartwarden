@@ -9,11 +9,13 @@
 //   OBJECT_STORE_ENDPOINT, OBJECT_STORE_REGION (default us-east-1)
 //   OBJECT_STORE_ADMIN_ACCESS_KEY / _SECRET_KEY   store admin: bucket versioning + the out-of-scope bucket
 //   OBJECT_STORE_APP_ACCESS_KEY / _SECRET_KEY     the app's scoped key (tenant-* / chartwarden-*), as in prod
-//   OBJECT_STORE_AUDIT_SINK_PORT                  the suite listens here for the per-request audit records
+//   OBJECT_STORE_AUDIT_SINK_PORT                  direct HTTP sink port: the suite starts the sink itself (a store that can reach the host)
+//   OBJECT_STORE_AUDIT_SINK_FILE                  authenticated deliveries from the sink sidecar on the store's private network (both up-scripts)
 //   OBJECT_STORE_AUDIT_TOKEN                      optional: the bearer the store's audit delivery must present
 //                                                 the store (or its log shipper) POSTs as JSON
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { OrgId, SignedUrlDescriptor } from "@chartwarden/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,6 +43,7 @@ const env = process.env;
 const ENDPOINT = env.OBJECT_STORE_ENDPOINT?.trim();
 const REGION = env.OBJECT_STORE_REGION?.trim() || "us-east-1";
 const AUDIT_SINK_PORT = Number(env.OBJECT_STORE_AUDIT_SINK_PORT);
+const AUDIT_SINK_FILE = env.OBJECT_STORE_AUDIT_SINK_FILE?.trim();
 /** When set, every audit delivery must present `Bearer <token>` (the production webhook auth). */
 const AUDIT_TOKEN = env.OBJECT_STORE_AUDIT_TOKEN?.trim();
 const AUDIT_WAIT_MS = 20_000;
@@ -147,6 +150,31 @@ interface AuditDelivery {
   readonly consumptions: readonly ObjectConsumption[];
 }
 
+function readSidecarDeliveries(): AuditDelivery[] {
+  if (!AUDIT_SINK_FILE) return [];
+  try {
+    return readFileSync(AUDIT_SINK_FILE, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .flatMap((line) => {
+        try {
+          const delivery = JSON.parse(line) as { authorization?: string; body?: unknown };
+          return [
+            {
+              authorization: delivery.authorization,
+              consumptions: parseConsumptions(delivery.body, new Date()),
+            },
+          ];
+        } catch {
+          // An incomplete final append is retried on the next poll.
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+}
+
 describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", () => {
   const app = credentials("APP");
   const admin = credentials("ADMIN");
@@ -162,34 +190,38 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
   beforeAll(async () => {
     expect(app.accessKeyId, "OBJECT_STORE_APP_ACCESS_KEY is required").not.toBe("");
     expect(admin.accessKeyId, "OBJECT_STORE_ADMIN_ACCESS_KEY is required").not.toBe("");
-    expect(
-      Number.isInteger(AUDIT_SINK_PORT) && AUDIT_SINK_PORT > 0,
-      "OBJECT_STORE_AUDIT_SINK_PORT is required",
-    ).toBe(true);
+    if (!AUDIT_SINK_FILE) {
+      expect(
+        Number.isInteger(AUDIT_SINK_PORT) && AUDIT_SINK_PORT > 0,
+        "OBJECT_STORE_AUDIT_SINK_PORT is required",
+      ).toBe(true);
+    }
     store = createS3ObjectStore(app);
     provisioner = createS3TenantStorageProvisioner(app);
 
-    sink = createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on("data", (c: Buffer) => chunks.push(c));
-      req.on("end", () => {
-        try {
-          const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          // the production ingestor's parser, not a test-local one: proves it reads this store's records
-          audit.push({
-            authorization: req.headers.authorization,
-            consumptions: parseConsumptions(parsed, new Date()),
-          });
-        } catch {
-          // not a JSON batch: the audit test reports the missing record
-        }
-        res.writeHead(200).end();
+    if (!AUDIT_SINK_FILE) {
+      sink = createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on("data", (c: Buffer) => chunks.push(c));
+        req.on("end", () => {
+          try {
+            const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            // the production ingestor's parser, not a test-local one, proves it reads this store's records.
+            audit.push({
+              authorization: req.headers.authorization,
+              consumptions: parseConsumptions(parsed, new Date()),
+            });
+          } catch {
+            // not a JSON batch: the audit test reports the missing record
+          }
+          res.writeHead(200).end();
+        });
       });
-    });
-    await new Promise<void>((resolve, reject) => {
-      sink?.once("error", reject); // EADDRINUSE fails the suite instead of hanging beforeAll
-      sink?.listen(AUDIT_SINK_PORT, "0.0.0.0", resolve);
-    });
+      await new Promise<void>((resolve, reject) => {
+        sink?.once("error", reject); // EADDRINUSE fails the suite instead of hanging beforeAll
+        sink?.listen(AUDIT_SINK_PORT, "0.0.0.0", resolve);
+      });
+    }
 
     // The scoped app key creates its own tenant bucket, exactly as M34 provisioning does.
     const ensured = await provisioner.ensureTenantPrefixes({ organizationId, prefixes: [] });
@@ -363,15 +395,33 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
     it("the adapter's put, HEAD, ranged GET and a presigned GET all report AES256, and the checksum still verifies", async () => {
       const key = `conformance/${randomUUID()}`;
       const bytes = bytesOf(`sse paths ${key}`);
-      const { sha256Hex } = await store.putObject({ bucket, objectKey: key, bytes, mimeType: MIME });
+      const { sha256Hex } = await store.putObject({
+        bucket,
+        objectKey: key,
+        bytes,
+        mimeType: MIME,
+      });
 
-      const head = await rawS3(app, { method: "HEAD", bucket, key, headers: { "x-amz-checksum-mode": "ENABLED" } });
+      const head = await rawS3(app, {
+        method: "HEAD",
+        bucket,
+        key,
+        headers: { "x-amz-checksum-mode": "ENABLED" },
+      });
       expect(head.headers.get(SSE)).toBe("AES256");
       expect((await store.inspectObject({ bucket, objectKey: key }))?.sha256Hex).toBe(sha256Hex);
-      const ranged = await rawS3(app, { method: "GET", bucket, key, headers: { range: "bytes=0-2" } });
+      const ranged = await rawS3(app, {
+        method: "GET",
+        bucket,
+        key,
+        headers: { range: "bytes=0-2" },
+      });
       expect(ranged.status).toBe(206);
       expect(await ranged.text()).toBe("sse");
-      const { url } = await store.presign({ descriptor: descriptorFor(bucket, key), organizationId });
+      const { url } = await store.presign({
+        descriptor: descriptorFor(bucket, key),
+        organizationId,
+      });
       const viaUrl = await fetch(url);
       expect(viaUrl.status).toBe(200);
       expect(viaUrl.headers.get(SSE)).toBe("AES256");
@@ -381,7 +431,13 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
     it("a bucket WITHOUT the default stores a client PUT in the clear, which inspectObject reports as null (the upload guard's input)", async () => {
       const plain = `cw-conformance-plain-${randomUUID().slice(0, 8)}`;
       expect((await rawS3(admin, { method: "PUT", bucket: plain })).ok).toBe(true);
-      const put = await rawS3(admin, { method: "PUT", bucket: plain, key: "k", body: bytesOf("clear"), headers: { "content-type": MIME } });
+      const put = await rawS3(admin, {
+        method: "PUT",
+        bucket: plain,
+        key: "k",
+        body: bytesOf("clear"),
+        headers: { "content-type": MIME },
+      });
       expect(put.ok).toBe(true);
       expect(put.headers.get(SSE)).toBeNull();
       const head = await rawS3(admin, { method: "HEAD", bucket: plain, key: "k" });
@@ -402,17 +458,32 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
         const sealedMarker = `CW-AC05-SYNTHETIC-SEALED-${randomUUID()}`;
         const clearMarker = `CW-AC05-SYNTHETIC-CLEAR-${randomUUID()}`;
         const bodyOf = (marker: string): Uint8Array => bytesOf(`%PDF-1.4 ${marker} `.repeat(64));
-        await store.putObject({ bucket, objectKey: `conformance/${randomUUID()}`, bytes: bodyOf(sealedMarker), mimeType: MIME });
+        await store.putObject({
+          bucket,
+          objectKey: `conformance/${randomUUID()}`,
+          bytes: bodyOf(sealedMarker),
+          mimeType: MIME,
+        });
         // The control: a bucket with no encryption default and a PUT that names none, so the store keeps it in the clear.
         const plain = `cw-conformance-control-${randomUUID().slice(0, 8)}`;
         expect((await rawS3(admin, { method: "PUT", bucket: plain })).ok).toBe(true);
-        const clear = await rawS3(admin, { method: "PUT", bucket: plain, key: "control", body: bodyOf(clearMarker), headers: { "content-type": MIME } });
+        const clear = await rawS3(admin, {
+          method: "PUT",
+          bucket: plain,
+          key: "control",
+          body: bodyOf(clearMarker),
+          headers: { "content-type": MIME },
+        });
         expect(clear.ok).toBe(true);
 
         const filesWith = (marker: string): string => {
           try {
             // -F: a fixed string (the images' busybox grep misses a hyphenated marker as a pattern in a binary volume file)
-            return execFileSync("docker", ["exec", STORE_CONTAINER ?? "", "grep", "-rlF", marker, STORE_DATA_DIR], { encoding: "utf8" });
+            return execFileSync(
+              "docker",
+              ["exec", STORE_CONTAINER ?? "", "grep", "-rlF", marker, STORE_DATA_DIR],
+              { encoding: "utf8" },
+            );
           } catch {
             return ""; // grep exits 1 when nothing matches
           }
@@ -423,8 +494,14 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
           controlFiles = filesWith(clearMarker);
           if (controlFiles === "") await new Promise((r) => setTimeout(r, 500));
         }
-        expect(controlFiles, "the plaintext control is not on the volume: this check cannot see plaintext").not.toBe("");
-        expect(filesWith(sealedMarker), "an encrypted object's marker is readable in the store's own files").toBe("");
+        expect(
+          controlFiles,
+          "the plaintext control is not on the volume: this check cannot see plaintext",
+        ).not.toBe("");
+        expect(
+          filesWith(sealedMarker),
+          "an encrypted object's marker is readable in the store's own files",
+        ).toBe("");
       },
     );
   });
@@ -463,8 +540,10 @@ describe.skipIf(!ENDPOINT)("object-store conformance — LIVE (ADR-0050 D6)", ()
 
         const deadline = Date.now() + AUDIT_WAIT_MS;
         while (!audit.some(isOurGet) && Date.now() < deadline) {
+          audit.push(...readSidecarDeliveries());
           await new Promise((r) => setTimeout(r, AUDIT_POLL_MS));
         }
+        audit.push(...readSidecarDeliveries());
 
         expect(audit.some(isOurGet), `no GET audit record for ${key} in ${AUDIT_WAIT_MS}ms`).toBe(
           true,

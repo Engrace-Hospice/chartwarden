@@ -1,5 +1,4 @@
-import type { GlyphName } from "@chartwarden/ui";
-import type { BreadcrumbItem } from "@chartwarden/ui";
+import type { BreadcrumbItem, GlyphName } from "@chartwarden/ui";
 import { matchPath } from "react-router-dom";
 import { PORTAL_SCREEN_MANIFEST } from "./screens/manifest";
 

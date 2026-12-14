@@ -52,6 +52,10 @@ type Reply = { data?: unknown; error?: unknown; response?: { status: number } };
 const ok = (body: OffboardingDto): Reply => ({ data: body, response: { status: 200 } });
 const fail = (status: number, error: unknown = {}): Reply => ({ error, response: { status } });
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname + useLocation().search}</output>;
+}
+
 function mount(handlers: { get: () => Reply; post?: () => Reply }, entry = URL_OK) {
   const GET = vi.fn((_path: string, _init?: unknown) => Promise.resolve(handlers.get()));
   const POST = vi.fn((_path: string, _init?: unknown) =>
@@ -60,9 +64,6 @@ function mount(handlers: { get: () => Reply; post?: () => Reply }, entry = URL_O
   const PUT = vi.fn();
   const PATCH = vi.fn();
   const DELETE = vi.fn();
-  const Where = () => (
-    <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
-  );
   const view = render(
     <MemoryRouter initialEntries={[entry]}>
       <ApiClientProvider client={{ GET, POST, PUT, PATCH, DELETE } as unknown as ApiClient}>

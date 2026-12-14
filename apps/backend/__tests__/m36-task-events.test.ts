@@ -65,7 +65,7 @@ describe("m36.task.* outbox catalog", () => {
     "%s schema carries no patient or reason key",
     (eventName) => {
       const keys = Object.keys(
-        (entry(eventName)?.payloadSchema as unknown as { properties: object }).properties,
+        (entry(eventName)!.payloadSchema as unknown as { properties: object }).properties,
       );
       for (const forbidden of [
         "patientId",

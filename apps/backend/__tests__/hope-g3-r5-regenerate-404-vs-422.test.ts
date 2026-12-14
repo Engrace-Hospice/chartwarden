@@ -56,8 +56,12 @@ describe("regenerate-schedules: 404 from the scope guard vs 422 for a visible, u
 
   it("the scope predicate denies (so the route answers 404) when the admission cannot be resolved", () => {
     const predicates = source(`${HOPE}/abac-predicates.ts`);
+    // Admission resolution is shared with the break-glass subject resolver. Preserve the invariant
+    // at the shared lookup and predicate boundary instead of pinning this test to the old inline body.
+    expect(predicates).toContain("const patientId = await hopeScopePatientId(");
+    expect(predicates).toContain("if (patientId === null) return false;");
     expect(predicates).toMatch(
-      /const facts = await resolveAdmissionPatient\(context\.organizationId, admissionId\);\s*if \(!facts\) return false;/,
+      /async \(\) => \(await resolveAdmissionPatient\(organizationId, admissionId\)\)\?\.patientId \?\? null/,
     );
     expect(predicates).toContain("if (summary.organizationId !== organizationId) return null;");
   });

@@ -3,6 +3,8 @@
 //
 // Creates a draft. OSHA-reportable classification is deliberately absent; it is a supervisor step-up on
 // the incident detail.
+
+import type { GateItem, GateStatus } from "@chartwarden/ui";
 import {
   Button,
   GateStepper,
@@ -12,9 +14,8 @@ import {
   StickyFooterActions,
   useApiClient,
 } from "@chartwarden/ui";
-import type { GateItem, GateStatus } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { MembershipLookupField, PatientLookupField } from "../../shell/entity-lookups";
 import {

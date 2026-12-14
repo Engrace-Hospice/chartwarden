@@ -35,11 +35,12 @@ import {
 } from "../src/modules/25-remittance/domain";
 import { runAppealDeadlineCron } from "../src/modules/25-remittance/jobs/cron-workers";
 import { buildSeamAppealSourcePorts } from "../src/modules/25-remittance/routes/appeal-packet-sources";
-import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { registerCaseViewRoutes } from "../src/modules/25-remittance/routes/case-view.routes";
+import { buildDrizzleCaseViewService } from "../src/modules/25-remittance/routes/case-view-service";
 import { buildDrizzleLaterTierService } from "../src/modules/25-remittance/routes/later-tier-service";
-import { buildDrizzlePayerAppealPathService } from "../src/modules/25-remittance/routes/payer-appeal-path-service";
+import { registerPayerAppealRoutes } from "../src/modules/25-remittance/routes/payer-appeal.routes";
 import { registerPayerAppealPathRoutes } from "../src/modules/25-remittance/routes/payer-appeal-path.routes";
+import { buildDrizzlePayerAppealPathService } from "../src/modules/25-remittance/routes/payer-appeal-path-service";
 import {
   AWAITING_VERIFICATION_PROMPT,
   NO_DUE_DATE_PROMPT,
@@ -47,7 +48,6 @@ import {
   PAYER_UNRESOLVED_PROMPT,
   buildDrizzlePayerAppealService,
 } from "../src/modules/25-remittance/routes/payer-appeal-service";
-import { registerPayerAppealRoutes } from "../src/modules/25-remittance/routes/payer-appeal.routes";
 import { type PayerSeam, buildSeamPayerSeam } from "../src/modules/25-remittance/routes/payer-seam";
 import { createDbMdmStore, registerMdmSeams } from "../src/modules/40-mdm/index";
 import { type M7Fixture, ORG, ORG_B, daysAgo, daysAhead, setupM7Fixture } from "./_m25-m7-fixture";
@@ -86,9 +86,9 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       sources: buildSeamAppealSourcePorts(),
     });
   const tier = () => buildDrizzleLaterTierService(fx.handle.db, { providerZones });
-  const A = () => fx.actor();
-  const R = () => ({ ...fx.actor(), userId: userR, membershipId: memberR });
-  const B = () => fx.actor(ORG_B);
+  const actorA = () => fx.actor();
+  const actorR = () => ({ ...fx.actor(), userId: userR, membershipId: memberR });
+  const b = () => fx.actor(ORG_B);
 
   /** A made-up fixture window for the arithmetic only: it is not any payer's rule. */
   const level = (over: Record<string, unknown> = {}) => ({
@@ -116,8 +116,8 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     ...over,
   });
   async function activePath(over: Record<string, unknown> = {}): Promise<string> {
-    const created = await pathSvc().createPath(A(), pathInput(over) as never);
-    await pathSvc().verifyPath(R(), created.id, created.version);
+    const created = await pathSvc().createPath(actorA(), pathInput(over) as never);
+    await pathSvc().verifyPath(actorR(), created.id, created.version);
     return created.id;
   }
 
@@ -276,19 +276,19 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
   // ── no path: nothing is computed, the absence is visible ─────────────────────────────────────────────────
   it("a commercial denial with NO claim opens a payer appeal; with no path no deadline is computed and the absence is shown", async () => {
     const denial = await mkDenial("commercial");
-    const before = await appealSvc().getForDenial(A(), denial);
+    const before = await appealSvc().getForDenial(actorA(), denial);
     expect(before.refusal).toBeNull();
     expect(before.path).toBeNull();
     expect(before.pathPrompt).toBe(NO_PATH_PROMPT);
     expect(before.payerName).toBe("Payer One");
 
-    const opened = await appealSvc().open(A(), denial, {
+    const opened = await appealSvc().open(actorA(), denial, {
       levelLabel: "Provider dispute",
       levelKind: "internal",
       noticeDate: daysAgo(2),
     });
     expect(opened.deadlineSource).toBe("none");
-    const c = await appealSvc().getCase(A(), opened.id);
+    const c = await appealSvc().getCase(actorA(), opened.id);
     expect(c).toMatchObject({
       claimId: null,
       deadlineAt: null,
@@ -301,20 +301,26 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     expect(d.state).toBe("appealed");
     // a second level cannot open while one is in flight
     expect(
-      (await fx.refused(appealSvc().open(A(), denial, { levelLabel: "x", levelKind: "internal" })))
-        ?.code,
+      (
+        await fx.refused(
+          appealSvc().open(actorA(), denial, { levelLabel: "x", levelKind: "internal" }),
+        )
+      )?.code,
     ).toBe("PAYER_APPEAL_IN_FLIGHT");
   });
 
   it("the case can be given a due date by typing it from the notice, and that alerts at the recorded boundary once", async () => {
     const denial = await mkDenial("commercial");
-    const opened = await appealSvc().open(A(), denial, { levelLabel: "L1", levelKind: "internal" });
+    const opened = await appealSvc().open(actorA(), denial, {
+      levelLabel: "L1",
+      levelKind: "internal",
+    });
     const rec = await tier().createDeadline(
-      A(),
+      actorA(),
       { kind: "payer_appeal", id: opened.id },
       { label: "Payer response", dueOn: daysAhead(7), sourceNote: "denial letter p.2" },
     );
-    const c = await appealSvc().getCase(A(), opened.id);
+    const c = await appealSvc().getCase(actorA(), opened.id);
     expect(c?.deadlineState).toBe("recorded");
     expect(c?.prompt).toBeNull();
     const first = await cron();
@@ -333,7 +339,10 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
 
   it("a draft with no due date of either kind raises ONE payer_appeal.no_deadline alert", async () => {
     const denial = await mkDenial("commercial");
-    const opened = await appealSvc().open(A(), denial, { levelLabel: "L1", levelKind: "internal" });
+    const opened = await appealSvc().open(actorA(), denial, {
+      levelLabel: "L1",
+      levelKind: "internal",
+    });
     await fx.admin.query(
       "ALTER TABLE payer_appeal_case DISABLE TRIGGER trg_payer_appeal_case_guard",
     );
@@ -359,13 +368,13 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
 
   // ── the path: verification, freeze, snapshot ─────────────────────────────────────────────────────────────
   it("an unresolvable payer cannot be written into a path (the seam fails closed)", async () => {
-    const e = await fx.refused(pathSvc(downPayers).createPath(A(), pathInput() as never));
+    const e = await fx.refused(pathSvc(downPayers).createPath(actorA(), pathInput() as never));
     expect(e?.code).toBe("PAYER_UNRESOLVED");
   });
 
   it("a path is born a draft, the author cannot verify it (service and database), a second person can", async () => {
-    const created = await pathSvc().createPath(A(), pathInput({ payerId: payerId2 }) as never);
-    const own = await fx.refused(pathSvc().verifyPath(A(), created.id, created.version));
+    const created = await pathSvc().createPath(actorA(), pathInput({ payerId: payerId2 }) as never);
+    const own = await fx.refused(pathSvc().verifyPath(actorA(), created.id, created.version));
     expect(own?.code).toBe("PATH_VERIFIER_IS_AUTHOR");
     // the database refuses it too, bypassing the service: the author tries to activate through a raw UPDATE as the app role
     const dbMsg = await fx.dbMessage(
@@ -376,9 +385,9 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       ),
     );
     expect(dbMsg).toMatch(/verifier_not_author|M25_PAYER_PATH_VERIFIER/);
-    const ok = await pathSvc().verifyPath(R(), created.id, created.version);
+    const ok = await pathSvc().verifyPath(actorR(), created.id, created.version);
     expect(ok.version).toBe(created.version + 1);
-    const view = await pathSvc().getPath(A(), created.id);
+    const view = await pathSvc().getPath(actorA(), created.id);
     expect(view).toMatchObject({
       status: "active",
       verifiedByMembershipId: memberR,
@@ -386,7 +395,7 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     });
     // a stale second verify is a conflict, not a second activation
     expect(
-      (await fx.refused(pathSvc().verifyPath(R(), created.id, created.version)))?.code,
+      (await fx.refused(pathSvc().verifyPath(actorR(), created.id, created.version)))?.code,
     ).toBeDefined();
   });
 
@@ -417,20 +426,20 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
         fx.asApp((tx) => tx.execute(sql`DELETE FROM payer_appeal_path WHERE id=${id}`)),
       ),
     ).toMatch(/permission denied/);
-    const cur = await pathSvc().getPath(A(), id);
-    const retired = await pathSvc().retirePath(A(), id, cur?.version ?? 0);
+    const cur = await pathSvc().getPath(actorA(), id);
+    const retired = await pathSvc().retirePath(actorA(), id, cur?.version ?? 0);
     expect(retired.version).toBeGreaterThan(cur?.version ?? 0);
-    expect((await pathSvc().getPath(A(), id))?.status).toBe("retired");
+    expect((await pathSvc().getPath(actorA(), id))?.status).toBe("retired");
   });
 
   it("a duplicate live path for the same scope and date is a conflict (case-insensitive contract label)", async () => {
     await pathSvc().createPath(
-      A(),
+      actorA(),
       pathInput({ payerId: payerId2, contractLabel: "Gold", effectiveFrom: "2020-03-01" }) as never,
     );
     const e = await fx.refused(
       pathSvc().createPath(
-        A(),
+        actorA(),
         pathInput({
           payerId: payerId2,
           contractLabel: " gold ",
@@ -446,14 +455,14 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     known.set(pid, { id: pid, name: "Payer Three", kind: "commercial" });
     const pathId = await activePath({ payerId: pid });
     const denial = await mkDenial("commercial", { payer: pid });
-    const view = await appealSvc().getForDenial(A(), denial);
+    const view = await appealSvc().getForDenial(actorA(), denial);
     expect(view.path).toMatchObject({ id: pathId, verified: true });
     expect(view.pathPrompt).toBeNull();
 
     const notice = daysAgo(3);
-    const opened = await appealSvc().open(A(), denial, { noticeDate: notice });
+    const opened = await appealSvc().open(actorA(), denial, { noticeDate: notice });
     expect(opened.deadlineSource).toBe("path_rule");
-    const c = await appealSvc().getCase(A(), opened.id);
+    const c = await appealSvc().getCase(actorA(), opened.id);
     const expected = await expectedDeadline(notice);
     expect(c?.deadlineAt).toBe(expected?.toISOString());
     expect(c).toMatchObject({
@@ -467,14 +476,14 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     expect(c?.derivation?.presumedReceiptOn).toBeNull();
 
     // the organization retires the path and writes a different window; the open case keeps its snapshot
-    const cur = await pathSvc().getPath(A(), pathId);
-    await pathSvc().retirePath(A(), pathId, cur?.version ?? 0);
+    const cur = await pathSvc().getPath(actorA(), pathId);
+    await pathSvc().retirePath(actorA(), pathId, cur?.version ?? 0);
     await activePath({
       payerId: pid,
       effectiveFrom: "2020-06-01",
       levels: [level({ filingWindowDays: 30 })],
     });
-    const after = await appealSvc().getCase(A(), opened.id);
+    const after = await appealSvc().getCase(actorA(), opened.id);
     expect(after?.deadlineAt).toBe(c?.deadlineAt);
     // and the database refuses to move it even by a direct write
     expect(
@@ -487,21 +496,21 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       ),
     ).toMatch(/M25_PAYER_APPEAL_DEADLINE_FROZEN/);
     // the alert for a computed deadline carries ids only
-    const within = await appealSvc().getCase(A(), opened.id);
+    const within = await appealSvc().getCase(actorA(), opened.id);
     expect(within?.version).toBe(opened.version);
   });
 
   it("a draft (unverified) path computes NO deadline: the level shows 'awaiting verification' and a typed notice date does not change that", async () => {
     const pid = randomUUID();
     known.set(pid, { id: pid, name: "Payer Four", kind: "commercial" });
-    await pathSvc().createPath(A(), pathInput({ payerId: pid }) as never);
+    await pathSvc().createPath(actorA(), pathInput({ payerId: pid }) as never);
     const denial = await mkDenial("commercial", { payer: pid });
-    const view = await appealSvc().getForDenial(A(), denial);
+    const view = await appealSvc().getForDenial(actorA(), denial);
     expect(view.path).toMatchObject({ status: "draft", verified: false });
     expect(view.pathPrompt).toBe(AWAITING_VERIFICATION_PROMPT);
-    const opened = await appealSvc().open(A(), denial, { noticeDate: daysAgo(1) });
+    const opened = await appealSvc().open(actorA(), denial, { noticeDate: daysAgo(1) });
     expect(opened.deadlineSource).toBe("none");
-    const c = await appealSvc().getCase(A(), opened.id);
+    const c = await appealSvc().getCase(actorA(), opened.id);
     expect(c).toMatchObject({
       deadlineAt: null,
       windowVerified: false,
@@ -509,17 +518,17 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       prompt: AWAITING_VERIFICATION_PROMPT,
       levelLabel: "First level",
     });
-    const noted = await appealSvc().recordNotice(A(), opened.id, daysAgo(2), opened.version);
+    const noted = await appealSvc().recordNotice(actorA(), opened.id, daysAgo(2), opened.version);
     expect(noted.deadlineSource).toBe("none");
   });
 
   it("a payer the directory cannot resolve gets no defaulted program and no path lookup", async () => {
     const denial = await mkDenial("commercial");
-    const view = await appealSvc(downPayers).getForDenial(A(), denial);
+    const view = await appealSvc(downPayers).getForDenial(actorA(), denial);
     expect(view).toMatchObject({ payerUnresolved: true, payerName: null, path: null });
     expect(view.pathPrompt).toBe(PAYER_UNRESOLVED_PROMPT);
     const e = await fx.refused(
-      appealSvc(downPayers).open(A(), denial, { levelLabel: "L", levelKind: "internal" }),
+      appealSvc(downPayers).open(actorA(), denial, { levelLabel: "L", levelKind: "internal" }),
     );
     expect(e?.code).toBe("PAYER_UNRESOLVED");
   });
@@ -527,12 +536,16 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
   it("a caller-chosen program must agree with the payer's kind", async () => {
     const ma = await mkDenial("commercial", { payer: maPayerId });
     const bad = await fx.refused(
-      appealSvc().open(A(), ma, { program: "commercial", levelLabel: "L", levelKind: "internal" }),
+      appealSvc().open(actorA(), ma, {
+        program: "commercial",
+        levelLabel: "L",
+        levelKind: "internal",
+      }),
     );
     expect(bad?.code).toBe("PROGRAM_KIND_MISMATCH");
     const com = await mkDenial("commercial");
     const bad2 = await fx.refused(
-      appealSvc().open(A(), com, {
+      appealSvc().open(actorA(), com, {
         program: "medicare_advantage",
         levelLabel: "L",
         levelKind: "internal",
@@ -546,17 +559,19 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     known.set(pid, { id: pid, name: "Payer Five", kind: "commercial" });
     await activePath({ payerId: pid });
     const denial = await mkDenial("commercial", { payer: pid });
-    const opened = await appealSvc().open(A(), denial, {});
+    const opened = await appealSvc().open(actorA(), denial, {});
     expect(opened.deadlineSource).toBe("none");
     // the path's verified state is snapshotted at opening, before any deadline exists
-    expect((await appealSvc().getCase(A(), opened.id))?.windowVerified).toBe(true);
-    const noted = await appealSvc().recordNotice(A(), opened.id, daysAgo(2), opened.version);
+    expect((await appealSvc().getCase(actorA(), opened.id))?.windowVerified).toBe(true);
+    const noted = await appealSvc().recordNotice(actorA(), opened.id, daysAgo(2), opened.version);
     expect(noted.deadlineSource).toBe("path_rule");
-    expect(await appealSvc().getCase(A(), opened.id)).toMatchObject({
+    expect(await appealSvc().getCase(actorA(), opened.id)).toMatchObject({
       windowVerified: true,
       deadlineState: "computed",
     });
-    const e = await fx.refused(appealSvc().recordNotice(A(), opened.id, daysAgo(1), noted.version));
+    const e = await fx.refused(
+      appealSvc().recordNotice(actorA(), opened.id, daysAgo(1), noted.version),
+    );
     expect(e?.code).toBe("DEADLINE_FROZEN");
   });
 
@@ -577,12 +592,12 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       ],
     });
     const denial = await mkDenial("commercial", { payer: pid });
-    const first = await appealSvc().open(A(), denial, {});
+    const first = await appealSvc().open(actorA(), denial, {});
     expect(
       (
         await fx.refused(
           appealSvc().move(
-            A(),
+            actorA(),
             first.id,
             "submit",
             { externalReviewerName: "Someone" },
@@ -591,13 +606,13 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
         )
       )?.code,
     ).toBe("REVIEWER_NOT_EXTERNAL");
-    const sub = await appealSvc().move(A(), first.id, "submit", {}, first.version);
-    const rev = await appealSvc().move(A(), first.id, "begin_review", {}, sub.version);
+    const sub = await appealSvc().move(actorA(), first.id, "submit", {}, first.version);
+    const rev = await appealSvc().move(actorA(), first.id, "begin_review", {}, sub.version);
     expect(
-      (await fx.refused(appealSvc().move(A(), first.id, "decide", {}, rev.version)))?.code,
+      (await fx.refused(appealSvc().move(actorA(), first.id, "decide", {}, rev.version)))?.code,
     ).toBe("OUTCOME_REQUIRED");
     const decided = await appealSvc().move(
-      A(),
+      actorA(),
       first.id,
       "decide",
       { outcome: "unfavorable" },
@@ -605,28 +620,30 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     );
     // a stale version is a conflict
     expect(
-      (await fx.refused(appealSvc().move(A(), first.id, "close", {}, rev.version)))?.code,
+      (await fx.refused(appealSvc().move(actorA(), first.id, "close", {}, rev.version)))?.code,
     ).toBe("STALE_VERSION");
     // the next level is opened manually, after the prior one is decided
-    const second = await appealSvc().open(A(), denial, { priorLevelCaseId: first.id });
-    const c2 = await appealSvc().getCase(A(), second.id);
+    const second = await appealSvc().open(actorA(), denial, { priorLevelCaseId: first.id });
+    const c2 = await appealSvc().getCase(actorA(), second.id);
     expect(c2).toMatchObject({
       levelOrdinal: 2,
       levelKind: "external_review",
       priorLevelCaseId: first.id,
     });
     const sub2 = await appealSvc().move(
-      A(),
+      actorA(),
       second.id,
       "submit",
       { externalReviewerName: "Reviewer Org" },
       second.version,
     );
     expect(sub2.version).toBeGreaterThan(second.version);
-    expect((await appealSvc().getCase(A(), second.id))?.externalReviewerName).toBe("Reviewer Org");
+    expect((await appealSvc().getCase(actorA(), second.id))?.externalReviewerName).toBe(
+      "Reviewer Org",
+    );
     expect(decided.version).toBeGreaterThan(rev.version);
     // a closed level is frozen by the database
-    const d1 = await appealSvc().move(A(), first.id, "close", {}, decided.version);
+    const d1 = await appealSvc().move(actorA(), first.id, "close", {}, decided.version);
     expect(d1.version).toBeGreaterThan(decided.version);
     expect(
       await fx.dbMessage(
@@ -641,48 +658,60 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
   it("a Medicare denial is refused for a payer appeal; so are Medicaid and a denial with no advice", async () => {
     const med = await mkDenial("medicare", { claimId: fx.claim1 });
     expect(
-      (await fx.refused(appealSvc().open(A(), med, { levelLabel: "x", levelKind: "internal" })))
-        ?.code,
+      (
+        await fx.refused(
+          appealSvc().open(actorA(), med, { levelLabel: "x", levelKind: "internal" }),
+        )
+      )?.code,
     ).toBe("MEDICARE_PAYER");
-    expect((await appealSvc().getForDenial(A(), med)).refusal).toBe("MEDICARE_PAYER");
+    expect((await appealSvc().getForDenial(actorA(), med)).refusal).toBe("MEDICARE_PAYER");
     const mcd = await mkDenial("medicaid");
     expect(
-      (await fx.refused(appealSvc().open(A(), mcd, { levelLabel: "x", levelKind: "internal" })))
-        ?.code,
+      (
+        await fx.refused(
+          appealSvc().open(actorA(), mcd, { levelLabel: "x", levelKind: "internal" }),
+        )
+      )?.code,
     ).toBe("MEDICAID_PAYER");
     const none = await mkDenial("commercial", { noAdvice: true });
     expect(
-      (await fx.refused(appealSvc().open(A(), none, { levelLabel: "x", levelKind: "internal" })))
-        ?.code,
+      (
+        await fx.refused(
+          appealSvc().open(actorA(), none, { levelLabel: "x", levelKind: "internal" }),
+        )
+      )?.code,
     ).toBe("NO_PAYER_ADVICE");
   });
 
   it("a Medicare Advantage plan's denial reads the plan's kind through the seam and shows the hint; the program is only a label", async () => {
     const denial = await mkDenial("commercial", { payer: maPayerId });
-    const v = await appealSvc().getForDenial(A(), denial);
+    const v = await appealSvc().getForDenial(actorA(), denial);
     expect(v.maHint).toBe(true);
-    const opened = await appealSvc().open(A(), denial, {
+    const opened = await appealSvc().open(actorA(), denial, {
       levelLabel: "Plan reconsideration",
       levelKind: "internal",
     });
-    expect((await appealSvc().getCase(A(), opened.id))?.program).toBe("medicare_advantage");
+    expect((await appealSvc().getCase(actorA(), opened.id))?.program).toBe("medicare_advantage");
   });
 
   // ── tenancy ──────────────────────────────────────────────────────────────────────────────────────────────
   it("another tenant sees no path, no case and no denial; a cross-tenant denial id fails closed", async () => {
     const denial = await mkDenial("commercial");
-    const opened = await appealSvc().open(A(), denial, { levelLabel: "L", levelKind: "internal" });
+    const opened = await appealSvc().open(actorA(), denial, {
+      levelLabel: "L",
+      levelKind: "internal",
+    });
     const pathId = await activePath({
       payerId: payerId2,
       contractLabel: "tenant",
       effectiveFrom: "2020-04-01",
     });
-    expect((await pathSvc().listPaths(B(), {})).items).toEqual([]);
-    expect(await pathSvc().getPath(B(), pathId)).toBeNull();
-    expect(await appealSvc().getCase(B(), opened.id)).toBeNull();
-    expect((await fx.refused(appealSvc().getForDenial(B(), denial)))?.statusCode).toBe(404);
+    expect((await pathSvc().listPaths(b(), {})).items).toEqual([]);
+    expect(await pathSvc().getPath(b(), pathId)).toBeNull();
+    expect(await appealSvc().getCase(b(), opened.id)).toBeNull();
+    expect((await fx.refused(appealSvc().getForDenial(b(), denial)))?.statusCode).toBe(404);
     expect(
-      (await fx.refused(appealSvc().open(B(), denial, { levelLabel: "L", levelKind: "internal" })))
+      (await fx.refused(appealSvc().open(b(), denial, { levelLabel: "L", levelKind: "internal" })))
         ?.statusCode,
     ).toBe(404);
     // the database refuses a case that names another tenant's denial even with RLS-valid org columns
@@ -701,9 +730,12 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
   // ── the denial-keyed case view and its read audit ────────────────────────────────────────────────────────
   it("the denial-keyed case view shows a claim-less commercial denial's levels and recorded deadlines, and the read is audited", async () => {
     const denial = await mkDenial("commercial");
-    const opened = await appealSvc().open(A(), denial, { levelLabel: "L1", levelKind: "internal" });
+    const opened = await appealSvc().open(actorA(), denial, {
+      levelLabel: "L1",
+      levelKind: "internal",
+    });
     await tier().createDeadline(
-      A(),
+      actorA(),
       { kind: "payer_appeal", id: opened.id },
       { label: "Reply", dueOn: daysAhead(20), sourceNote: "letter" },
     );
@@ -779,8 +811,11 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
 
   it("the claim-keyed case view also lists payer levels that carry that claim", async () => {
     const denial = await mkDenial("commercial", { claimId: fx.claim1b });
-    const opened = await appealSvc().open(A(), denial, { levelLabel: "L1", levelKind: "internal" });
-    const view = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(A(), fx.claim1b, {
+    const opened = await appealSvc().open(actorA(), denial, {
+      levelLabel: "L1",
+      levelKind: "internal",
+    });
+    const view = await buildDrizzleCaseViewService(fx.handle.db).getCaseView(actorA(), fx.claim1b, {
       includeAdr: false,
       includeReopening: false,
       includeAudits: false,
@@ -809,7 +844,7 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       )
     ).rows[0].id as string;
     const created = await pathSvc().createPath(
-      A(),
+      actorA(),
       pathInput({ payerId: payerId2, contractLabel: "sod", effectiveFrom: "2020-05-01" }) as never,
     );
     const activate = (member: string, day = "CURRENT_DATE") =>
@@ -826,7 +861,7 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     expect(await activate(dup)).toMatch(/same person as the author/);
     // service-level: the same person acting through the other membership
     const viaDup = await fx.refused(
-      pathSvc().verifyPath({ ...A(), membershipId: dup }, created.id, created.version),
+      pathSvc().verifyPath({ ...actorA(), membershipId: dup }, created.id, created.version),
     );
     expect(viaDup?.code).toBe("PATH_VERIFIER_IS_AUTHOR");
     // a membership that is not active cannot verify
@@ -852,7 +887,7 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     known.set(pid, { id: pid, name: "Payer Seven", kind: "commercial" });
     await activePath({ payerId: pid }); // a made-up 10-day calendar window
     const denial = await mkDenial("commercial", { payer: pid });
-    const opened = await appealSvc().open(A(), denial, { noticeDate: daysAgo(4) });
+    const opened = await appealSvc().open(actorA(), denial, { noticeDate: daysAgo(4) });
     const mine = (d: Awaited<ReturnType<typeof cron>>) =>
       d.filter(
         (a) =>
@@ -881,7 +916,7 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     known.set(pid, { id: pid, name: "Payer Eight", kind: "commercial" });
     await activePath({ payerId: pid });
     const denial = await mkDenial("commercial", { payer: pid });
-    const opened = await appealSvc().open(A(), denial, { noticeDate: daysAgo(4) });
+    const opened = await appealSvc().open(actorA(), denial, { noticeDate: daysAgo(4) });
     const [t1, t2] = await Promise.all([cron(), cron()]);
     const mine = [...t1, ...t2].filter(
       (a) =>
@@ -901,7 +936,7 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
 
   it("a draft path cannot be given a verifier or a verification day without being activated", async () => {
     const created = await pathSvc().createPath(
-      A(),
+      actorA(),
       pathInput({
         payerId: payerId2,
         contractLabel: "draft-edit",
@@ -922,8 +957,14 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
   it("read events land on every payer-appeal read, with the claim's patient when there is one and an explicit unattributed marker when there is none", async () => {
     const claimless = await mkDenial("commercial");
     const withClaim = await mkDenial("commercial", { claimId: fx.claim1b });
-    const c1 = await appealSvc().open(A(), claimless, { levelLabel: "L", levelKind: "internal" });
-    const c2 = await appealSvc().open(A(), withClaim, { levelLabel: "L", levelKind: "internal" });
+    const c1 = await appealSvc().open(actorA(), claimless, {
+      levelLabel: "L",
+      levelKind: "internal",
+    });
+    const c2 = await appealSvc().open(actorA(), withClaim, {
+      levelLabel: "L",
+      levelKind: "internal",
+    });
     const claimPatient = (
       await fx.admin.query("SELECT patient_id::text AS p FROM claim WHERE id=$1", [fx.claim1b])
     ).rows[0].p as string;
@@ -1003,12 +1044,12 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
       sources: buildSeamAppealSourcePorts(),
     });
 
-    const created = await realPath.createPath(A(), pathInput({ payerId: realPayer }) as never);
-    await realPath.verifyPath(R(), created.id, created.version);
-    expect((await realPath.getPath(A(), created.id))?.payerName).toBe("Real Seam Payer");
+    const created = await realPath.createPath(actorA(), pathInput({ payerId: realPayer }) as never);
+    await realPath.verifyPath(actorR(), created.id, created.version);
+    expect((await realPath.getPath(actorA(), created.id))?.payerName).toBe("Real Seam Payer");
 
     const denial = await mkDenial("commercial", { payer: realPayer });
-    const view = await realAppeal.getForDenial(A(), denial);
+    const view = await realAppeal.getForDenial(actorA(), denial);
     expect(view).toMatchObject({
       payerName: "Real Seam Payer",
       payerUnresolved: false,
@@ -1016,20 +1057,20 @@ describe.skipIf(!DB_URL)("M25 payer appeals (milestone 12a-1) - LIVE Postgres", 
     });
 
     // no typed notice date: the window is complete but nothing is computed
-    const noNotice = await realAppeal.open(A(), denial, {
+    const noNotice = await realAppeal.open(actorA(), denial, {
       levelLabel: "L1",
       levelKind: "internal",
     });
     expect(noNotice.deadlineSource).toBe("none");
-    const noticeless = await realAppeal.getCase(A(), noNotice.id);
+    const noticeless = await realAppeal.getCase(actorA(), noNotice.id);
     expect(noticeless?.deadlineAt).toBeNull();
 
     // typed notice date under the verified path: computed, equal to the pure function
     const denial2 = await mkDenial("commercial", { payer: realPayer });
     const notice = daysAgo(3);
-    const opened = await realAppeal.open(A(), denial2, { noticeDate: notice });
+    const opened = await realAppeal.open(actorA(), denial2, { noticeDate: notice });
     expect(opened.deadlineSource).toBe("path_rule");
-    const c = await realAppeal.getCase(A(), opened.id);
+    const c = await realAppeal.getCase(actorA(), opened.id);
     expect(c?.deadlineAt).toBe((await expectedDeadline(notice))?.toISOString());
     expect(c).toMatchObject({
       pathId: created.id,

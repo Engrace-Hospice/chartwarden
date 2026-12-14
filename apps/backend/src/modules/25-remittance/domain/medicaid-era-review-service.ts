@@ -6,8 +6,8 @@ import {
   classifyIntraArtifactDuplicates,
   strictestDuplicate,
 } from "./medicaid-era-duplicate-scan";
-import { observeParsedMedicaidEra } from "./medicaid-era-observation";
 import type { MedicaidEraObservation } from "./medicaid-era-observation";
+import { observeParsedMedicaidEra } from "./medicaid-era-observation";
 import {
   type AuthenticatedMedicaidEraSource,
   type MedicaidEraAccountEvidence,

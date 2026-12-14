@@ -12,8 +12,8 @@ import {
   safeLinkHref,
   sanitizeRichBody,
 } from "@chartwarden/types";
-import { useMemo } from "react";
 import type { JSX, ReactNode } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { ClinicalLinkChip, ClinicalLinkIdsContext, clinicalLinkKey } from "./clinical-link-chip";
 import { needsDestinationSuffix } from "./link-destination";

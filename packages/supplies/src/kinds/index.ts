@@ -17,11 +17,11 @@ import { ComfortKitReplenishRequestDataSchema } from "./comfort-kit-replenish/ty
 import { DmeRequestDataSchema } from "./dme/typebox";
 import { SupplyRequestDataSchema } from "./supply/typebox";
 
-export * from "./shared";
-export * from "./dme/typebox";
-export * from "./supply/typebox";
 export * from "./comfort-kit-deploy/typebox";
 export * from "./comfort-kit-replenish/typebox";
+export * from "./dme/typebox";
+export * from "./shared";
+export * from "./supply/typebox";
 
 /** D1 — the one place `supply_request.kind` maps to the schema that validates its `data` jsonb. Every
  *  write path goes through here; a kind with no schema is a build error, not a silently unvalidated row. */

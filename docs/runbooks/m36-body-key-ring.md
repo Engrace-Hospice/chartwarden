@@ -45,8 +45,11 @@ through the platform login).
 cannot send: the seal fails with a 503-class `BodyKeyUnavailableError`). Check `tenant_key_ring` against the active organizations first;
 the boot only validates the variable and the KEK / platform pool, not each tenant.
 
-Set `M36_BODY_SEAL_SCHEME=ring` and restart. Rollback is setting it back to `legacy` (ring rows already written stay
-readable; the reader stays deployed).
+Set `M36_BODY_SEAL_SCHEME=ring` and recreate the API and the workers (a restart does not re-read the environment file). Rollback is
+setting it back to `legacy` (ring rows already written stay readable; the reader stays deployed). Rollback stops new ring writes
+only; every ring row already written stays ring and stays readable only while a build with the WP 2.13 reader, `M34_TENANT_KEK`,
+`DATABASE_PLATFORM_URL` and the tenant's non-destroyed key ring remain in place, and new legacy writes still need
+`MESSAGING_ENCRYPTION_KEY`.
 
 ## Stage 3: backfill (ONE TENANT AT A TIME)
 

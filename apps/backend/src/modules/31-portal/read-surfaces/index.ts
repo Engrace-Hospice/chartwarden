@@ -4,8 +4,9 @@
 // resolvers (`resolve.ts`) + the §8.4 minimization rules (`minimize.ts`) + the M38 lay-label utility
 // (`terminology.ts`). The routes that gate (T03 consent + ABAC) and emit (§164.528 accounting) these views
 // land in M31-T07; the telehealth + write surfaces are M31-T05/T06.
-export * from "./terminology";
+
 export * from "./minimize";
-export * from "./views";
 export * from "./project";
 export * from "./resolve";
+export * from "./terminology";
+export * from "./views";

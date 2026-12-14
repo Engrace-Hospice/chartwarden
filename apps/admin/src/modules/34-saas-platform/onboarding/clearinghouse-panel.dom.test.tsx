@@ -658,6 +658,26 @@ describe("ClearinghousePanel: verifying the vendor BAA (pinned to the record rea
     expect(init.body).toEqual({ reason: "Read the signed agreement, ticket CHG-8001" });
   });
 
+  it("shows an expired prior term when the same document reference is re-recorded for verification", async () => {
+    mount({
+      ...CLAIMMD,
+      baa: {
+        ...BAA,
+        previousLapse: {
+          expiresOn: "2026-10-31",
+          reRecordedAt: "2026-11-20T08:30:00.000Z",
+          sameDocument: true,
+        },
+      },
+    });
+    await openBaa();
+    const notice = within(screen.getByRole("dialog")).getByText(/This same document reference/);
+    expect(notice.textContent).toContain("previously recorded with an end date of 2026-10-31");
+    expect(notice.textContent).toContain(
+      "Check the current agreement evidence and scope before verifying.",
+    );
+  });
+
   it("when the tenant re-recorded its BAA meanwhile: says so, shows the new record, and the second confirm pins the NEW one", async () => {
     let reads = 0;
     const { client } = mount(

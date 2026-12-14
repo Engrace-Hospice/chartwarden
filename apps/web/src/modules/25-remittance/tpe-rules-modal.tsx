@@ -3,8 +3,8 @@
 // organization records the number from its MAC's TPE letter, with the source and the day it was verified. Until it
 // does, the tracker says "No threshold confirmed" instead of assuming one.
 import { TextField, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActionModal, ErrorAlert, FormButtons, Hint } from "./action-ui";
 import { type TpeRulesPage, loadTpeRules, saveTpeRule } from "./tpe-api";
 

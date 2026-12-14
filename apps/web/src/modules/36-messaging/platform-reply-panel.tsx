@@ -10,8 +10,8 @@ import {
   TextAreaField,
   TextField,
 } from "@chartwarden/ui";
-import { useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useState } from "react";
 import { CATEGORY_LABEL, type PlatformReplyAdmin } from "./saved-replies-types";
 
 export interface OverlayWrites {
@@ -25,7 +25,10 @@ export interface OverlayWrites {
 function PlatformReplyRow({
   item,
   writes,
-}: { item: PlatformReplyAdmin; writes: OverlayWrites }): JSX.Element {
+}: {
+  item: PlatformReplyAdmin;
+  writes: OverlayWrites;
+}): JSX.Element {
   const overlay = item.overlay;
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(overlay?.title ?? item.floorTitle);
@@ -190,7 +193,10 @@ function PlatformReplyRow({
 export function PlatformReplyPanel({
   items,
   writes,
-}: { items: readonly PlatformReplyAdmin[]; writes: OverlayWrites }): JSX.Element {
+}: {
+  items: readonly PlatformReplyAdmin[];
+  writes: OverlayWrites;
+}): JSX.Element {
   return (
     <Panel
       title="Platform templates"

@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // GAP-009 — the accept page when the visitor is already signed in. The server binds the one-time token to
 // the invited address (403 INVITATION_EMAIL_MISMATCH, token NOT burned), so the page must say "wrong

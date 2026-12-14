@@ -13,6 +13,8 @@ import { hospiceFiscalYearStartingOf } from "../rate-table";
 export const WAGE_INDEX_MIN = 0.5;
 export const WAGE_INDEX_MAX = 2.5;
 
+export * from "./synthetic-local-fixture";
+
 const FACTOR_SHAPE = /^\d(\.\d{1,4})?$/;
 const CCN_SHAPE = /^[0-9A-Za-z]{6}$/;
 const CBSA_SHAPE = /^[0-9]{5}$/;
@@ -87,15 +89,29 @@ export interface ResolvedWageIndex {
  * The lookup precedence (F-211): the tenant's own live row wins; else a platform row ONLY if it is authoritative; else
  * `null` (the caller fails closed with `WAGE_INDEX_UNAVAILABLE`). A non-authoritative placeholder is never a fallback.
  */
-export function resolveWageIndex(candidates: {
-  readonly tenant: { readonly factorDecimal: string; readonly cbsaCode: string | null } | null;
-  readonly platform: {
-    readonly factorDecimal: string;
-    readonly cbsaCode: string | null;
-    readonly isAuthoritative: boolean;
-  } | null;
-}): ResolvedWageIndex | null {
-  if (candidates.tenant) {
+export function resolveWageIndex(
+  candidates: {
+    readonly tenant: {
+      readonly factorDecimal: string;
+      readonly cbsaCode: string | null;
+      readonly isSyntheticLocalOnly?: boolean;
+      readonly isFixedSyntheticLocalFixture?: boolean;
+    } | null;
+    readonly platform: {
+      readonly factorDecimal: string;
+      readonly cbsaCode: string | null;
+      readonly isAuthoritative: boolean;
+    } | null;
+  },
+  options: { readonly allowSyntheticLocalOnly?: boolean } = {},
+): ResolvedWageIndex | null {
+  if (
+    candidates.tenant &&
+    (!candidates.tenant.isSyntheticLocalOnly ||
+      (options.allowSyntheticLocalOnly === true &&
+        candidates.tenant.isFixedSyntheticLocalFixture === true &&
+        !candidates.platform?.isAuthoritative))
+  ) {
     return {
       factorDecimal: candidates.tenant.factorDecimal,
       cbsaCode: candidates.tenant.cbsaCode,

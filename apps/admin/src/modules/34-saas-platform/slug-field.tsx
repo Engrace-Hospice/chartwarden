@@ -11,8 +11,8 @@ import {
   validateTenantSlug,
 } from "@chartwarden/types";
 import { TextField, useApiClient, useDebouncedValue } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 export const SLUG_CHECK_DEBOUNCE_MS = 300;
 const SLUG_MAX_LENGTH = 63;

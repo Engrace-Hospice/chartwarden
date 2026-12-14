@@ -7,6 +7,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — the §2.11 D11 IV-CONTINUOUS SEGMENT ceremony (F-031 / #134).
 //
 // A continuous infusion is not a dose, it is a SESSION: an append-only sequence of rows sharing one
@@ -27,7 +28,6 @@ import {
 //     states no bounds authorises no titration at all, and the refusal says so — the remedy is the
 //     prescriber amending the order, which is not something this screen can or should route around.
 import { useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   type IvSegmentMode,
   type RecordAdministrationBody,

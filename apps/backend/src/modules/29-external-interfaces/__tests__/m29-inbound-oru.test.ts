@@ -16,8 +16,8 @@ import {
   SUD_REDACTED_SENTINEL,
   planLabAttach,
 } from "../inbound/lab-attach-planner";
-import { type LabOrderPort, resolveLabPatient } from "../inbound/lab-patient-resolver";
 import type { LabPatientResolution } from "../inbound/lab-patient-resolver";
+import { type LabOrderPort, resolveLabPatient } from "../inbound/lab-patient-resolver";
 import {
   type LabConsentPort,
   type LabSudTerminologyPort,

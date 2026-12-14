@@ -2,8 +2,9 @@
 // "ChartWarden is the warden." Guards explain, gates checklist, blockers stop, ceremonies attest, and
 // clocks count down — one consistent, legible visual language. Token-driven + No-Line; every
 // colored signal carries a glyph partner (§10.10). These map 1:1 to the D1-ceremonies board.
-import { useEffect, useId, useState } from "react";
+
 import type { JSX, ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import { ghostBorder, t, tint } from "../theme/tokens";
 import { Glyph, type GlyphName } from "./glyphs";
 import { Modal } from "./modal";

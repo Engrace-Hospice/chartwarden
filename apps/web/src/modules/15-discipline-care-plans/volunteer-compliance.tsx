@@ -9,6 +9,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the VOLUNTEER COMPLIANCE GATES MANAGER (§5.1 #11).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_VOLUNTEER_MANAGEMENT.md — "Use Work Queue."
 //
@@ -24,7 +25,6 @@ import {
 // This is a WORKFORCE-credential surface, not patient data: no patient identifier appears, which is why
 // route 19 carries a documented read-audit waiver rather than a patient-less PHI read event.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { MembershipLookupField } from "../../shell/entity-lookups";
 import { FormDrawer } from "../../shell/form-drawer";
 import { type GateView, errorMessage, listGates, writeHeaders } from "./discipline-api";
@@ -492,7 +492,11 @@ function RevokeGateModal({
   gate,
   onClose,
   onSaved,
-}: { gate: GateView; onClose: () => void; onSaved: () => void }): JSX.Element {
+}: {
+  gate: GateView;
+  onClose: () => void;
+  onSaved: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [revokedReason, setReason] = useState("");
   const [busy, setBusy] = useState(false);

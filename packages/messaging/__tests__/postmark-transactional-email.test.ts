@@ -2,13 +2,13 @@
 // stands in for Postmark: no network. Locks the request shape, retry/backoff policy, permanent-failure
 // classification, the no-PHI/no-secret log rule, and the env-driven bind decision.
 import { describe, expect, it } from "vitest";
+import type { FetchLike } from "../src/notification/postmark-transactional-email";
 import {
   EmailDeliveryError,
   createPostmarkTransactionalEmailTransport,
   postmarkConfigAttempted,
   resolvePostmarkConfig,
 } from "../src/notification/postmark-transactional-email";
-import type { FetchLike } from "../src/notification/postmark-transactional-email";
 
 const TOKEN = "pm-server-token-SECRET-0123456789";
 const TO = "invitee@recipient.test";

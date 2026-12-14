@@ -461,9 +461,10 @@ add one only on purpose.
 - Only exports that write an audit event are seen by `export.request_burst`; bulk reads are covered by `access.bulk_record_access`.
 - Review runs every 15 minutes: an alert reaches the destination within one run of the event, not instantly.
 - The sign-in rules count the network prefix the auth bridge records (a /24 or /48). An address it cannot parse is recorded as
-  `unknown` and is ignored by the rules; an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is recorded as one shared prefix, which would
-  pool every such client, so the backend is expected to see plain IPv4 addresses (it listens on `0.0.0.0`). Fixing `ipPrefixOf` for
-  mapped addresses is a one-line follow-up in the auth package.
+  `unknown` and is ignored by the rules; an IPv4-mapped IPv6 address (`::ffff:a.b.c.d` or `::ffff:cb00:710b`) is recorded as the /24
+  of the IPv4 address it wraps, and a compressed or zoned IPv6 address (`2001:db8::1`, `fe80::1%en0`) as its /48 (`2001:db8::/48`,
+  `fe80::/48`). Rows written before that fix (#1309) carry the old strings: the shared `::ffff::/48` for mapped clients, and for a
+  compressed address a prefix with host bits in it (`2001::1::/48`), so a window that spans the fix may count one network as two.
 - Reads are row-capped (20,000 new rows and 5,000 look-back rows per scope per run, and one shared cap across the rule event types),
   so a flood of one event type can crowd out another within a run. The caps are recorded and raised (`review.incomplete_scan`), not silent.
 - Suspended organizations are reviewed; closed ones, and the tenant-offboarding shred event, are not.
@@ -504,7 +505,10 @@ Nothing needs draining; the order matters:
    the worker prefers it to the password, so a rotation in `.audit-archive.env` would not reach the worker while it stands: remove it too (`preflight.sh` warns about it as well).
 1. Merge and let the deploy run: it stops at the hold and the previous release keeps serving, its platform lane and archive job still working (the grants are still there).
    With the archive on and no usable password it stops earlier, at the preflight (exit 67), and never prints the hold message that carries the apply command: add the password
-   (step 0) and run the deploy again.
+   (step 0) and run the deploy again. The preflight reads the password from `.audit-archive.env` first (a line for it there decides, even an empty one, as the later `env_file` does in
+   compose) and from `.env.production` only as the legacy location, where it is still accepted, with a warning. It refuses when the bucket is set and the password is absent, shorter than
+   16 characters, not URL-safe or a `REPLACE_` placeholder in the file that supplies it; a present password is checked even with the bucket unset; a `.audit-archive.env` the deploy user
+   cannot read is refused rather than read as absent. It never prints the value.
 2. Apply the migrations by hand with the **new** release's image, without `--hold-contract` (the command is in the hold message), and **re-run the deploy straight away**.
    Until the new release is serving: the previous release's platform lane fails each tick (42501), loudly and with nothing recorded (the cursor holds and the next run
    resumes from it; the org lanes are not affected), and its audit.archive job, if it runs (monthly, `30 3 2 * *`, and only with a bucket set), fails with 42501 before it

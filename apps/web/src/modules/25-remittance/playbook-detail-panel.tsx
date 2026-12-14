@@ -1,4 +1,5 @@
 import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the playbook work rail (hospice ADR/TPE/QIC PRD milestone 9a-1): every version of one
 // playbook, newest first, with the actions each state allows. A draft can be edited by its author side and PUBLISHED by a
 // different person (the server refuses the author, and the message is shown); a published version is frozen, so a change is
@@ -6,7 +7,6 @@ import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/u
 // A failed reload keeps the detail on screen with a Retry above it, and only the newest response may land. The editor is a
 // sibling of the rail (a modal never nests inside the drawer) and reads the latest draft by id, so a conflict rebases it.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useSession } from "../../shell/session";
 import {
   ActionRail,

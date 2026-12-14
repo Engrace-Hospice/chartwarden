@@ -21,7 +21,9 @@ function lastTestSchemas(): { where: string; schema: { description?: string } }[
   const found: { where: string; schema: { description?: string } }[] = [];
   const walk = (node: Json, where: string): void => {
     if (Array.isArray(node)) {
-      node.forEach((v, i) => walk(v, `${where}[${i}]`));
+      node.forEach((v, i) => {
+        walk(v, `${where}[${i}]`);
+      });
       return;
     }
     if (node === null || typeof node !== "object") return;

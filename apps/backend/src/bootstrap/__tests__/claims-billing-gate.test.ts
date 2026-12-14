@@ -32,6 +32,8 @@ import {
   claimsBillingLogOnlyReasonProblem,
   parseClaimsBillingLogOnlyReason,
 } from "../env";
+import { applyErrorHandler } from "../plugins/error-handler";
+import { applyIdempotency, createInMemoryIdempotencyStore } from "../plugins/idempotency";
 import { claimsBillingEntitlementReaderDenyStub } from "../seams/providers";
 import { __resetSeamsForTest, registerSeam } from "../seams/registry";
 
@@ -304,6 +306,57 @@ describe("the route gate — a rule's exemption (a void claim stays submittable)
     });
     expect((await app.inject({ method: "POST", url: "/claims/c1/submit" })).statusCode).toBe(200);
     expect(looked).toBe(0);
+    await app.close();
+  });
+});
+
+describe("claims-billing gate with idempotency replay", () => {
+  it("rechecks current entitlement before replaying a completed response", async () => {
+    configureClaimsBillingGate({ mode: "enforce", log: () => {} });
+    bindReader({ entitled: true });
+    let handlerRuns = 0;
+    const app = Fastify();
+    app.decorateRequest("context", null as never);
+    app.addHook("onRequest", async (request) => {
+      (request as unknown as { context: unknown }).context = {
+        organizationId: ORG,
+        userId: "u",
+        roles: [],
+        attributes: {},
+      };
+    });
+    applyErrorHandler(app);
+    // Match production registration order: the shared idempotency hook is installed before the
+    // scoped route-classification hook appends its entitlement preHandler.
+    applyIdempotency(app, createInMemoryIdempotencyStore(), { hmacKey: "synthetic-test-key" });
+    withClaimsBillingGate(
+      app,
+      [{ cls: "new_work", method: "POST", path: "/claims/submit" }],
+      () => {
+        app.post("/claims/submit", async () => {
+          handlerRuns += 1;
+          return { postingId: "synthetic-posting" };
+        });
+      },
+    );
+    await app.ready();
+
+    const request = () =>
+      app.inject({
+        method: "POST",
+        url: "/claims/submit",
+        headers: { "idempotency-key": "synthetic-posting-key" },
+        payload: { amountCents: 500 },
+      });
+    const first = await request();
+    expect(first.statusCode).toBe(200);
+    expect(handlerRuns).toBe(1);
+
+    bindReader({ entitled: false, reason: "subscription_paused" });
+    const replay = await request();
+    expect(replay.statusCode).toBe(402);
+    expect(replay.json().error.code).toBe("CLAIMS_BILLING_ADDON_REQUIRED");
+    expect(handlerRuns).toBe(1);
     await app.close();
   });
 });

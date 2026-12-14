@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/11-orders — M11 screen registration (Track B, ADR-0030).
 // The §5 Orders read screens that have a backing M11 read route on the generated client: the global
 // physician Signature Inbox (§5, pending-signature), the per-patient Orders list (§5, "Use Patient
@@ -34,7 +35,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // queue was permanently empty on a seeded stack and the only spec anyone could have written would have
 // asserted the empty state, passing forever and proving nothing (the #106/F-046 shape).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const CosignQueue = lazy(() => import("./cosign-queue").then((m) => ({ default: m.CosignQueue })));
 const OrderDetail = lazy(() => import("./order-detail").then((m) => ({ default: m.OrderDetail })));
 const HeldTransmissions = lazy(() =>

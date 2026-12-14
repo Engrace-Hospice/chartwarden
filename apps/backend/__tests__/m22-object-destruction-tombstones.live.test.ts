@@ -33,8 +33,8 @@ import {
   eraseDocumentRecord,
 } from "../src/modules/22-documents/erasers/document-eraser";
 import { deriveObjectKey, deriveTenantBucket } from "../src/modules/22-documents/lifecycle/storage";
-import { createInMemoryObjectStore } from "../src/modules/22-documents/seams/store";
 import type { ObjectStorePort } from "../src/modules/22-documents/seams/store";
+import { createInMemoryObjectStore } from "../src/modules/22-documents/seams/store";
 import {
   LIVE_APP_ROLE_PASSWORD,
   appRoleUrl,

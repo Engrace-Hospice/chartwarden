@@ -6,9 +6,9 @@ import type { StatusTone } from "@chartwarden/ui";
 import { formatClosureInstant } from "../../shell/closure-instant";
 import { type NoteStage, STAGE_LABEL, STAGE_TONE } from "./closure-model";
 
-export type { NoteStage };
 // Where an open note is worked on is the shell's (the banner links there too); re-exported so this screen's imports keep one home.
 export { noteHref, openNoteLabel } from "../../shell/note-href";
+export type { NoteStage };
 
 /** `GET /encounters/my-drafts` rows carry this per note. */
 export interface NoteClosure {

@@ -21,11 +21,6 @@
 //     evaluator (drilldown maximal-narrows), and the tile/export SQL executor (tiles serve the
 //     forward-seam empty result). The replica-lag gate reports a healthy single-pool primary (no replica
 //     ⇒ no lag).
-import { DegradedError } from "@chartwarden/types";
-import type { ConnectionOptions } from "bullmq";
-import { Queue } from "bullmq";
-import { parseExpression } from "cron-parser";
-import { sql } from "drizzle-orm";
 
 import type { DbClient } from "@chartwarden/db";
 import {
@@ -46,6 +41,11 @@ import {
 } from "@chartwarden/reporting";
 import { isValidTimeZone } from "@chartwarden/shared/dates";
 import { registerPlatformJob, withOrgContext } from "@chartwarden/tenancy";
+import { DegradedError } from "@chartwarden/types";
+import type { ConnectionOptions } from "bullmq";
+import { Queue } from "bullmq";
+import { CronExpressionParser } from "cron-parser";
+import { sql } from "drizzle-orm";
 
 import { getSeam, registerSeam } from "../../bootstrap/index";
 import { resolveReportableScope } from "./abac-predicates";
@@ -325,8 +325,9 @@ const HEALTHY_SINGLE_POOL_LAG_GATE: ReplicaLagGatePort = {
  *
  * TWO refusals `cron-parser` will NOT make for us, both of which must be caught here rather than persisted:
  *
- *  1. **A BLANK expression parses as `* * * * *`.** `parseExpression("")` and `parseExpression("   ")` both
- *     return a valid every-minute schedule rather than throwing. On create/update the §2.3 cadence floor
+ *  1. **An EMPTY expression parses as `* * * * *`.** `CronExpressionParser.parse("")` returns a valid
+ *     every-minute schedule rather than throwing (cron-parser 4.x did the same for whitespace-only input;
+ *     5.x throws on that). On create/update the §2.3 cadence floor
  *     happens to reject that (a 1-minute gap < 5 minutes → CRON_TOO_FREQUENT), but `resumeSchedule` only
  *     computes the FIRST fire and never asserts cadence — so a blank expression would resume as a
  *     once-a-minute report. Rejected explicitly, at the one place both paths funnel through.
@@ -335,13 +336,13 @@ const HEALTHY_SINGLE_POOL_LAG_GATE: ReplicaLagGatePort = {
  *     PARAM-004 helper) is checked first so the 422 names the actual problem.
  *
  * Everything else (out-of-range fields, malformed syntax, an expression with no future occurrence such as
- * `0 9 30 2 *`) throws inside `parseExpression`/`next()` and is wrapped with its own message intact.
+ * `0 9 30 2 *`) throws inside `CronExpressionParser.parse`/`next()` and is wrapped with its own message intact.
  */
 export const LIVE_CRON: CronPort = {
   nextRunAfter(cronExpression, tenantTimezone, after) {
     if (cronExpression.trim().length === 0) {
       throw new CronExpressionInvalidError(
-        "the expression is blank (a blank cron parses as '* * * * *' — every minute — rather than failing)",
+        "the expression is blank (an empty cron parses as '* * * * *' — every minute — rather than failing)",
       );
     }
     if (!isValidTimeZone(tenantTimezone)) {
@@ -350,7 +351,7 @@ export const LIVE_CRON: CronPort = {
       );
     }
     try {
-      return parseExpression(cronExpression, {
+      return CronExpressionParser.parse(cronExpression, {
         currentDate: after,
         tz: tenantTimezone,
       })
@@ -374,10 +375,9 @@ export const LIVE_CRON: CronPort = {
  * `registered`-status base still forward-seams to the empty tile (D6; that gate is inside `translateSpec`
  * itself, not this executor).
  */
-export function buildDrizzleM33ReadService(deps: {
-  db: DbClient;
-  enqueue: M33ReadEnqueuePort;
-}): { service: M33ReadRouteService } {
+export function buildDrizzleM33ReadService(deps: { db: DbClient; enqueue: M33ReadEnqueuePort }): {
+  service: M33ReadRouteService;
+} {
   const published = buildReportingPublishedSeams(deps.db);
   return createDrizzleM33ReadBackend({
     replica: buildLiveReplicaSession(deps.db),
@@ -435,10 +435,7 @@ function buildReportScopeResolver(db: DbClient): ReportScopeResolverPort {
  * `m33.*` outbox emit is bound when the composition root passes `outbox` (the catalog-validating tx
  * publisher); omitted in slice/tests, where it stays a best-effort no-op (zero regression).
  */
-export function buildDrizzleM33WriteService(deps: {
-  db: DbClient;
-  outbox?: WriteOutboxPort;
-}): {
+export function buildDrizzleM33WriteService(deps: { db: DbClient; outbox?: WriteOutboxPort }): {
   service: M33WriteRouteService;
 } {
   return createDrizzleM33WriteBackend({

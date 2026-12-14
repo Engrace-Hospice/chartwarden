@@ -1,11 +1,11 @@
 import { type ApiClient, LoadingSpinner, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/22-documents — the F-238 PROSPECT SUMMARY panel of the DocLens review workspace: once a
 // review is complete, GET /api/v1/intake/uploads/:id/summary — the reviewer-approved values as one cited
 // picture of the prospect plus copyable plain text (built deterministically by the server; no model). The
 // render itself is shared from the shell (`ProspectSummaryView`), so the patient chart's Overview and a
 // referral's Records tab show the same thing; it is re-exported here.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { type ProspectSummary, ProspectSummaryView } from "../../shell/prospect-summary";
 
 export {

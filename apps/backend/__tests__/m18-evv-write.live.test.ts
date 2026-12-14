@@ -42,15 +42,22 @@ import {
   clinicianCapture,
   createDbEvvBackend,
   createDrizzleEvvSeamStore,
+  createEvvCoordsCipher,
   registerEvvRoutes,
   systemCapture,
 } from "../src/modules/18-evv/index";
+import { UNRESTRICTED_EVV_READ_SCOPE } from "../src/modules/18-evv/routes/read-scope";
 
 // GAP-055 — these fixtures drive M18 state through the service, not the capture guards (covered in
 // evv-capture-guards.test.ts / evv-inject.test.ts); the explicit typed system marker says so.
 const SYSTEM_FIXTURE = systemCapture("live-suite fixture");
+
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
-import { TEST_COORDS_DEK_VERSION, createTestEvvCoordsCipher } from "./_m18-coords-test-cipher";
+import {
+  TEST_COORDS_DEK_VERSION,
+  createTestCoordsKeyRing,
+  createTestEvvCoordsCipher,
+} from "./_m18-coords-test-cipher";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
@@ -92,6 +99,10 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
   let svcUnbound: ReturnType<typeof createDbEvvBackend>;
   // GAP-133 — the §D10 envelope (production code) over an in-memory per-tenant DEK ring.
   const coordsCipher = createTestEvvCoordsCipher();
+  // ADR-0117 — the same envelope code with `M18_EVV_COORDS_SEAL_SCHEME=ring`: the capture then writes the shared ring value.
+  const ringCoordsKeys = createTestCoordsKeyRing();
+  const ringCoordsCipher = createEvvCoordsCipher(ringCoordsKeys, { scheme: "ring" });
+  let svcRing: ReturnType<typeof createDbEvvBackend>;
   const seeded: Record<string, Seed> = {};
 
   async function resetSchema() {
@@ -266,6 +277,11 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
       coordsCipher,
     });
     svcUnbound = createDbEvvBackend(handle.db, outbox, { addressCoordinate });
+    svcRing = createDbEvvBackend(handle.db, outbox, {
+      deviceAttestationEnforced: true,
+      addressCoordinate,
+      coordsCipher: ringCoordsCipher,
+    });
 
     const actor = seeded[ORG_A];
     resetAuthorizationContract();
@@ -390,9 +406,25 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
     expect(await eventsFor(co.eventId)).toContain("m18.evv.check_out_recorded");
 
     // §4.3 the event projection is coordinate-free; the bracket is present.
-    const bracket = await svc.bracketForVisit(ORG_A, visit);
+    const bracket = await svc.bracketForVisit(ORG_A, visit, UNRESTRICTED_EVV_READ_SCOPE);
     expect(bracket.bracketState).toBe("present");
     expect("coordsCipher" in (bracket.checkInEvent ?? {})).toBe(false);
+
+    // The bracket narrows to the caller: found for the assignee and for a caseload patient's visit, absent otherwise.
+    const stranger = "99999999-9999-4999-8999-999999999999";
+    await expect(
+      svc.bracketForVisit(ORG_A, visit, { patientIds: [], membershipId: stranger }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    const asAssignee = await svc.bracketForVisit(ORG_A, visit, {
+      patientIds: [],
+      membershipId: member,
+    });
+    expect(asAssignee.bracketState).toBe("present");
+    const asCaseload = await svc.bracketForVisit(ORG_A, visit, {
+      patientIds: [PATIENT],
+      membershipId: stranger,
+    });
+    expect(asCaseload.bracketState).toBe("present");
 
     // GAP-032 — the coordinate-bearing read recovers what the capture actually stored. This returned a
     // hardcoded (0, 0) for every clinician in every tenant, and `lat`/`lng` were non-nullable, so no
@@ -440,6 +472,50 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
         createDrizzleEvvSeamStore(handle.db).lastKnownLocationForClinician(member),
       ),
     ).rejects.toBeInstanceOf(EvvCoordsKeyUnboundError);
+  });
+
+  it("ADR-0117 — with the ring scheme a capture writes ONE ring value into both columns, and the readers open it", async () => {
+    const { member } = seeded[ORG_A];
+    const visit = await seedVisit(ORG_A);
+
+    const ci = await svcRing.recordCapture(
+      ORG_A,
+      member,
+      "check_in",
+      {
+        visitId: visit,
+        coords: { lat: 45.523, lng: -122.6789 },
+        accuracyM: 4.5,
+        capturedAt: new Date().toISOString(),
+      },
+      SYSTEM_FIXTURE,
+    );
+
+    const atRest = (
+      await admin.query(
+        `SELECT e.coords_cipher, e.coords_dek_version, g.device_coords_cipher
+           FROM evv_event e JOIN evv_geofence_evaluation g ON g.evv_event_id = e.id
+          WHERE e.id = $1`,
+        [ci.eventId],
+      )
+    ).rows[0];
+    expect(atRest.coords_cipher.startsWith(`${TEST_COORDS_DEK_VERSION}:`)).toBe(true);
+    expect(atRest.coords_cipher).not.toMatch(/^v1\./);
+    expect(atRest.coords_cipher).not.toContain("45.523");
+    expect(atRest.coords_dek_version).toBe(TEST_COORDS_DEK_VERSION);
+    // The geofence snapshot is the SAME string, written in the same transaction (sealed once).
+    expect(atRest.device_coords_cipher).toBe(atRest.coords_cipher);
+    expect(await ringCoordsCipher.open(ORG_A, atRest.coords_cipher)).toEqual({
+      lat: 45.523,
+      lng: -122.6789,
+    });
+    // The value is bound to the tenant, as the v1 envelope is.
+    await expect(ringCoordsCipher.open(ORG_B, atRest.coords_cipher)).rejects.toThrow();
+    // A read through a cipher that is still on the default (legacy) scheme opens it too: reads dual-read by format.
+    expect(await createEvvCoordsCipher(ringCoordsKeys).open(ORG_A, atRest.coords_cipher)).toEqual({
+      lat: 45.523,
+      lng: -122.6789,
+    });
   });
 
   it("offline receipt deduplicates concurrent/replayed capture atomically across event partitions", async () => {
@@ -1021,7 +1097,7 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
              WHERE organization_id=$1 AND replaces_event_id=$2) AS replacements,
            (SELECT count(*)::int FROM outbox_event
              WHERE organization_id=$1 AND event_type='m18.evv.event_corrected'
-               AND payload->>'supersededEventId'=$2) AS envelopes,
+               AND payload->>'supersededEventId'=$2::text) AS envelopes,
            (SELECT count(*)::int FROM evv_missing_resolution
              WHERE organization_id=$1 AND visit_id=$3
                AND detected_by_source='correction_of_record') AS resolutions,
@@ -1175,7 +1251,7 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
     expect(open[0].detected_by_source).toBe("correction_of_record");
 
     // The bracket follows the live head, not the row that was corrected away.
-    const bracket = await svc.bracketForVisit(ORG_A, visit);
+    const bracket = await svc.bracketForVisit(ORG_A, visit, UNRESTRICTED_EVV_READ_SCOPE);
     expect(bracket.checkInEvent?.id).toBe(corrected.eventId);
   });
 

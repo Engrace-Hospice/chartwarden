@@ -6,15 +6,15 @@
 // tenant-override floor enforcement) land in `detector.ts` (M9-T08); this file is the metadata surface
 // (rule→scale map + first-emission severity) the detector and the §4.9 alert builder share.
 
-import { CRITICAL_RULES, isCriticalRule } from "@chartwarden/types";
 import type {
   AssessmentAlertSeverity,
   ScaleType,
   SignificantChangeRuleId,
 } from "@chartwarden/types";
+import { CRITICAL_RULES, isCriticalRule } from "@chartwarden/types";
 
+export type { AssessmentAlertSeverity, SignificantChangeRuleId };
 export { CRITICAL_RULES, isCriticalRule };
-export type { SignificantChangeRuleId, AssessmentAlertSeverity };
 
 /** The scale each §2.4 rule evaluates against (so the detector dispatches only the relevant rules per
  * captured `scaleType`). D2 thresholds + tenant-override floors are applied in the per-scale

@@ -1,4 +1,5 @@
 import { StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the PLAYBOOK section of the denial work panel and of the appeal panel (through the
 // appeal's denial), hospice ADR/TPE/QIC PRD milestone 9a-1. It shows the guidance YOUR ORGANIZATION wrote for this denial's
 // reason code: a summary, its source, who reviewed it, which version is in force and the ordered steps. There is no platform
@@ -6,7 +7,6 @@ import { StatusPill, useApiClient } from "@chartwarden/ui";
 // it never fills the gap with advice. Guidance only: ticks are for the team's own tracking and gate nothing, and the banner
 // says the text is neither legal advice nor a CMS or MAC requirement. The parent mounts this with `key={denialId}`.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { ErrorAlert, Facts, Hint, RetryAlert, WarningAlert } from "./action-ui";

@@ -524,7 +524,7 @@ describe.skipIf(!DB_URL)("GAP-051 — M33 export render, LIVE Postgres", () => {
       "",
     );
     const [bRow] = await outboxFor(b.exportId);
-    expect((bRow?.payload as { title: string }).title).toBe("Census Export — B");
+    expect((bRow!.payload as { title: string }).title).toBe("Census Export — B");
 
     // Cross-tenant: B may not export A's view at all.
     await expect(

@@ -23,7 +23,11 @@ export function PortalOnboardingHeading({
   eyebrow,
   title,
   description,
-}: { eyebrow: string; title: string; description?: ReactNode }): JSX.Element {
+}: {
+  eyebrow: string;
+  title: string;
+  description?: ReactNode;
+}): JSX.Element {
   return (
     <div className="wx-portal-auth-heading">
       <span className="wx-portal-auth-heading__eyebrow">{eyebrow}</span>

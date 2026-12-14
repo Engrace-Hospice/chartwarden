@@ -967,7 +967,7 @@ describe.skipIf(!DB_URL)("F-234 — M14 ⇄ M15 IDG-decision loop, LIVE Postgres
         );
       const [dischargeAudit] = await dischargeAudits();
       expect(dischargeAudit?.outcome).toBe("success");
-      expect((dischargeAudit?.context as { sourceEventId?: string }).sourceEventId).toBe(
+      expect((dischargeAudit!.context as { sourceEventId?: string }).sourceEventId).toBe(
         sourceEventId,
       );
 
@@ -976,7 +976,7 @@ describe.skipIf(!DB_URL)("F-234 — M14 ⇄ M15 IDG-decision loop, LIVE Postgres
       const sealed = await dischargeVersions(target.planId);
       expect(sealed).toHaveLength(1);
       expect(sealed[0]?.status).toBe("signed");
-      expect((sealed[0]?.state_snapshot as { systemSigned?: boolean }).systemSigned).toBe(true);
+      expect((sealed[0]!.state_snapshot as { systemSigned?: boolean }).systemSigned).toBe(true);
       expect(
         (
           await dbRows(

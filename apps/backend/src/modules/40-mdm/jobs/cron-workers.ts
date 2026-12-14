@@ -16,8 +16,8 @@
 //   mdm.repoint_<consumer>     (event)    the per-consumer re-point is a one-liner each downstream module adds beside its
 //                                         own FK column (spec §11 / Lock status) — owned by those modules, not built here.
 import type { DbClient } from "@chartwarden/db";
-import { MDM_JOB_SCHEDULES, MDM_QUEUES } from "@chartwarden/mdm";
 import type { NppesFreshRecord } from "@chartwarden/mdm";
+import { MDM_JOB_SCHEDULES, MDM_QUEUES } from "@chartwarden/mdm";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import type { M40ActiveOrgPort, M40AlertPort } from "../outbox-consumers/nppes-consumer-ports";
 import { runBaaExpirationScan } from "./baa-scan";

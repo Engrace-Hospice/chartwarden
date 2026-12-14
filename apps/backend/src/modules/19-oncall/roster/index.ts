@@ -9,6 +9,7 @@
 //
 // All PURE (facts in, plan/effects out). The §4.8 `shift-open.cron` / `shift-close.cron` /
 // `coverage-gap-watchdog.cron` / `shift-sync.debounced` workers that execute them live in `../jobs`.
+
+export * from "./coverage-gap";
 export * from "./shift-machine";
 export * from "./shift-sync";
-export * from "./coverage-gap";

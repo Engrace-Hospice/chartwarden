@@ -12,6 +12,6 @@
 //                         emit `m33.scheduled_report.delivered`; + the §4.3 recipient-revocation cascade
 //   - retention.ts      — the operational-retention sweep over aged terminal occurrences
 export * from "./cron-evaluator";
-export * from "./runner";
 export * from "./delivery";
 export * from "./retention";
+export * from "./runner";

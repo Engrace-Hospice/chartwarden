@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // apps/web/src/modules/15-discipline-care-plans — the printable summary hides its own controls when printed.
 // `.wx-print-hide` (app-shell.css, inside `@media print`) must sit on a wrapper with NO inline display: the
@@ -7,8 +7,8 @@ import type { ApiClient } from "@chartwarden/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { DisciplinePlansSummary } from "../plans-summary";
 
 const session: Session = {

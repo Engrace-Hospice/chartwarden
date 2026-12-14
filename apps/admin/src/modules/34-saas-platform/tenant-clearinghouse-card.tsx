@@ -12,14 +12,14 @@ import {
   useApiClient,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { NoticeFilingsDrawer } from "./notice-filings-drawer";
 import { RevokeBaa } from "./onboarding/clearinghouse-baa-revoke";
 import { VerifyBaa } from "./onboarding/clearinghouse-baa-verify";
-import { MODE_LABEL, VENDOR_LABEL, isTransmitting } from "./onboarding/clearinghouse-model";
 import type { ClearinghouseView } from "./onboarding/clearinghouse-model";
+import { MODE_LABEL, VENDOR_LABEL, isTransmitting } from "./onboarding/clearinghouse-model";
 import { ReleaseCredentials } from "./onboarding/clearinghouse-release";
 import { SwitchToVendor } from "./onboarding/clearinghouse-switch";
 import { ContractModeBanner } from "./onboarding/contract-mode-banner";

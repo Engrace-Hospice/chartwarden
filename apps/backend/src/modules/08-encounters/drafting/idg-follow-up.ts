@@ -76,7 +76,7 @@ export interface IdgFollowUpCandidate {
 }
 
 const labelOf = (kind: string): string | undefined =>
-  Object.prototype.hasOwnProperty.call(IDG_DECISION_KIND_LABELS, kind)
+  Object.hasOwn(IDG_DECISION_KIND_LABELS, kind)
     ? (IDG_DECISION_KIND_LABELS as Readonly<Record<string, string>>)[kind]
     : undefined;
 

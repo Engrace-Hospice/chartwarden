@@ -236,6 +236,7 @@ export function buildClaimAssemblyService(
         patientId,
         serviceFrom,
         serviceTo,
+        actorUserId: actor.userId,
       });
       const {
         admission,
@@ -320,7 +321,7 @@ export function buildClaimAssemblyService(
           );
         }
         const priorClaim = [...admissionClaims]
-          .filter((c) => interimTobs.has(c.tob))
+          .filter((c) => interimTobs.has(c.tob) && c.serviceTo < serviceFrom)
           .sort((a, b) => (a.serviceTo < b.serviceTo ? 1 : a.serviceTo > b.serviceTo ? -1 : 0))[0];
         const hasPriorClaimForAdmission = priorClaim !== undefined;
         // The stay ends on a completed discharge_event, a transfer-out or a revocation (claim-discharge.ts) —

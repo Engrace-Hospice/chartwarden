@@ -3,8 +3,8 @@
 // messaging.promote AND the channel is a patient's care-team conversation; the server stays the authority on all three.
 import type { ChartPromotionDto } from "@chartwarden/types";
 import { Button, StatusPill } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "../../shell/session";
 import { PromotionDialog } from "./promotion-dialog";
 import {

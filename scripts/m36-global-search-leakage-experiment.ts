@@ -343,9 +343,13 @@ function refineAttack(
   const K = Math.min(K_REFINE, base.buckets.length, aux.labels.length);
   const N = idx.msgBuckets.length;
   const obsPos = new Map<number, number>();
-  base.buckets.slice(0, K).forEach((b, i) => obsPos.set(b, i));
+  base.buckets.slice(0, K).forEach((b, i) => {
+    obsPos.set(b, i);
+  });
   const auxPos = new Map<string, number>();
-  aux.labels.slice(0, K).forEach((l, i) => auxPos.set(l, i));
+  aux.labels.slice(0, K).forEach((l, i) => {
+    auxPos.set(l, i);
+  });
   const cObs = new Float32Array(K * K);
   const cAux = new Float32Array(K * K);
   const fill = (rows: number[][], mat: Float32Array): void => {
@@ -534,9 +538,9 @@ function nameLinkage(
 ): { rate: number; baseline: number; n: number } {
   const N = corpus.messages.length;
   const byChannel = new Map<number, number[]>();
-  corpus.messages.forEach((m, i) =>
-    (byChannel.get(m.channel) ?? (byChannel.set(m.channel, []).get(m.channel) as number[])).push(i),
-  );
+  corpus.messages.forEach((m, i) => {
+    (byChannel.get(m.channel) ?? (byChannel.set(m.channel, []).get(m.channel) as number[])).push(i);
+  });
   let hit = 0;
   let n = 0;
   let base = 0;

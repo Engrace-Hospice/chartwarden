@@ -344,6 +344,16 @@ export interface ProposedRoleAttacher {
     /** GAP-008 — the INVITER; the attach is bounded by THEIR permissions. `null` ⇒ nothing attaches. */
     readonly grantedByUserId: string | null;
   }): Promise<{ readonly attached: readonly string[]; readonly unresolved: readonly string[] }>;
+  /**
+   * Local test lane only: attach the fixed Medical Director role to a newly provisioned synthetic
+   * clinician. M3 binds this separately to the configured synthetic billing operator and test tenant;
+   * it is never used by invitation acceptance or ordinary role assignment.
+   */
+  attachSyntheticClinician?(input: {
+    readonly organizationId: string;
+    readonly membershipId: string;
+    readonly grantedByUserId: string;
+  }): Promise<{ readonly attached: readonly string[]; readonly unresolved: readonly string[] }>;
 }
 
 /**
@@ -783,7 +793,15 @@ export interface IdentityRouteDeps {
    * `organizationStage` from it: confined = `onboarding`, otherwise `live`. Omitted (slice boots, unit tests): `live`, because no
    * gate exists to confine the session. A read that throws propagates: the shell is never told `live` on a guess.
    */
-  organizationStage?: { isConfined(organizationId: string): Promise<boolean> };
+  organizationStage?: {
+    isConfined(organizationId: string): Promise<boolean>;
+    /** Local, operator-configured synthetic billing-preparation hint; never an authorization grant. */
+    isSyntheticBillingTest?(organizationId: string, userId: string): Promise<boolean>;
+    /** Narrow presentation hint for the billing-preparation account; clinician actors do not receive it. */
+    isSyntheticBillingPreparation?(organizationId: string, userId: string): Promise<boolean>;
+    /** Presentation-only hint for the separately configured synthetic clinician; it grants no API permissions. */
+    isSyntheticClinicalPreparation?(organizationId: string, userId: string): Promise<boolean>;
+  };
   /**
    * GAP-005 - the MFA matrix gate (M2 section 2.3). Present: `select-organization` refuses to bind an organization
    * whose roles require a second factor the user has not enrolled (403 MFA_ENROLMENT_REQUIRED). Omitted (slice

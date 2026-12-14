@@ -3,8 +3,8 @@
 // the same hook and model as the Medicaid Work Queue, so the two agree, and it only links. A source that failed or was
 // refused shows "—" (never 0), and "Nothing is stuck" appears only once every source answered whole.
 import { KpiCard, KpiStrip, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useMemo } from "react";
 import type { JSX } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { patientLabel, usePatientNames } from "../23-billing-medicare/use-patient-names";
 import { type SourceState, countLabel } from "../23-billing-medicare/work-queue-model";

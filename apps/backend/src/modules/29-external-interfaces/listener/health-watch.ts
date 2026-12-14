@@ -22,8 +22,11 @@
 // recovery from an outage nobody was told about.
 //
 // A feed with no heartbeat yet is given a grace period (twice its threshold from activation) before it can be called down.
-import { type ListenerCircuitState, evaluateListenerCircuit } from "./circuit-breaker";
-import { LISTENER_DOWN_THRESHOLD_FLOOR_MS } from "./circuit-breaker";
+import {
+  LISTENER_DOWN_THRESHOLD_FLOOR_MS,
+  type ListenerCircuitState,
+  evaluateListenerCircuit,
+} from "./circuit-breaker";
 import { inStoredQuietWindow } from "./quiet-window";
 import type { TcpProbe } from "./tcp-probe";
 

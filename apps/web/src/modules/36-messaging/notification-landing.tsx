@@ -11,8 +11,8 @@
 // replaces the resolving line, so a screen reader announces the change. On success it replaces itself with the thread (`/messaging?channelId=&messageId=`),
 // which scrolls to the message and, for an acknowledgment request, focuses its card. Nothing here acknowledges anything.
 import { CenteredStatusLayout, Glyph, useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { notificationIdFromPath } from "../../shell/pending-deep-link";
 

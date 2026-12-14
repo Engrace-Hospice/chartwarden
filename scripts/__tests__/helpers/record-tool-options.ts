@@ -21,7 +21,7 @@
  * otherwise; the production tables ask on an unverified entry. Options the tool rejects are listed in `rejected` and left out.
  */
 import { execFile, execFileSync } from "node:child_process";
-import { constants, accessSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 

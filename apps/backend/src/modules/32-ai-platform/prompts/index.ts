@@ -7,6 +7,7 @@
 //   · ./service   R30's activation, which reads the artifact rather than trusting the submitted hash
 //
 // The seam publish (`ai.prompt_registry`) is M32-T06's and the R29/R30 routes are M32-T07's.
-export * from "./store";
+
 export * from "./registry";
 export * from "./service";
+export * from "./store";

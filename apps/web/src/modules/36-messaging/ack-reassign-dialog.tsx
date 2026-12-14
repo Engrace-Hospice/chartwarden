@@ -4,8 +4,8 @@
 // opened it. It names no patient, no message text and no id.
 import { ACK_SUPERVISOR_REASON_CODES } from "@chartwarden/types";
 import { Button, Modal } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   REASSIGN_CANCEL_LABEL,
   REASSIGN_CARD_NOTICE,

@@ -10,8 +10,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { HandoffPolicySection } from "./handoff-policy-section";
 import { PlatformReplyPanel } from "./platform-reply-panel";
 import {
@@ -20,8 +20,8 @@ import {
   type SavedReply,
   savedReplyErrorText,
 } from "./saved-replies-types";
-import { SavedReplySection } from "./saved-reply-section";
 import type { ReplyWrites } from "./saved-reply-section";
+import { SavedReplySection } from "./saved-reply-section";
 import { SbarPolicySection } from "./sbar-policy-section";
 import { useSavedReplies } from "./use-saved-replies";
 import "./saved-replies.css";

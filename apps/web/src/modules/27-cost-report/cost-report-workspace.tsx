@@ -9,12 +9,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/27-cost-report — the COST REPORT WORKSPACE (R2, §5.1 cost-report workbench). Pick a
 // report → its lifecycle state, the filing-deadline countdown, the latest validation roll-up, and the
 // realigned Form CMS-1984-14 worksheet navigation (A → B/B-1 → C per-diem; no D/E-1/G/H). Nav surface plus the
 // GAP-082 write actions (cost-report-actions.tsx) — the server is the only authz point (ADR-0030). Lantern: WorkQueueLayout + worksheet grid.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { CostReportActions } from "./cost-report-actions";
 import {
   ReportPicker,

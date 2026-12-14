@@ -1,7 +1,7 @@
-import { Button, Glyph, Modal, StatusPill, t, toLocalInput, useApiClient } from "@chartwarden/ui";
 import type { ApiClient, EntityLookupOption } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Glyph, Modal, StatusPill, t, toLocalInput, useApiClient } from "@chartwarden/ui";
 import type { CSSProperties, FormEvent, JSX, ReactNode, RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AdmissionLookupField,
@@ -157,11 +157,7 @@ export function shortId(id: string | null | undefined): string {
 }
 
 /** The shared shell owns Scheduling's route navigation; feature pages retain only this workflow action. */
-export function NewVisitButton({
-  onNewVisit,
-}: {
-  onNewVisit: () => void;
-}): JSX.Element | null {
+export function NewVisitButton({ onNewVisit }: { onNewVisit: () => void }): JSX.Element | null {
   const session = useSession();
   if (!hasPermission(session?.permissions, "visit.create")) return null;
   return (

@@ -95,7 +95,7 @@ describe("refund amount", () => {
     set(/Reason detail/, REFUND.detail);
     fireEvent.click(screen.getByRole("button", { name: /Request refund|Submit/ }));
     await waitFor(() => expect(posted).toHaveLength(1));
-    expect((posted[0]?.body as { amountCents: number }).amountCents).toBe(29);
+    expect((posted[0]!.body as { amountCents: number }).amountCents).toBe(29);
   });
 });
 

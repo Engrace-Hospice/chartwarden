@@ -1,6 +1,7 @@
 // @chartwarden/medicaid-adapters — §4.6 eligibility + recipient-ID rules. PURE: read ctx only.
-import { fail, pass, skip } from "./types";
+
 import type { MedicaidRule, RuleParameters } from "./types";
+import { fail, pass, skip } from "./types";
 
 /** medicaid_eligibility_active — eligibility outcome must be active or mco_assignment; inactive blocks. */
 export const medicaidEligibilityActive: MedicaidRule = {

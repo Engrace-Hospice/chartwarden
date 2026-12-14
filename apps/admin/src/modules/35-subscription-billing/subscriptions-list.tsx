@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   StatusPill,
@@ -9,14 +10,13 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Subscriptions list (`/admin/subscriptions`,
 // subscription.admin.read). The cross-tenant subscription roster over GET /api/admin/subscriptions, filtered
 // by status (server) with the org DISPLAY NAME (M35A-T03 seam) rendered instead of a raw UUID, plus plan,
 // dunning stage, and payment-method context. Cursor-paged. Redesign list + right drawer: a row opens the
 // subscription in the drawer (`?subscription=<id>`), whose actions lead to its detail, pause and apply-promo pages.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { SUBSCRIPTION_STATUSES, cap, dunningTone, orgLabel, subscriptionTone } from "./status";
 import { DrawerHead, LoadMore, StateEmpty, StateError, StateLoading } from "./ui";
