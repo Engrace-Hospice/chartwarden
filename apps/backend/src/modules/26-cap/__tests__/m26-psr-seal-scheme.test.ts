@@ -174,6 +174,19 @@ describe("what is read", () => {
     await expect(f.store.get(ORG_A, KEY_A)).rejects.toThrow();
   });
 
+  it("refuses a malformed DEK label before the provider, and lets a provider failure through as itself", async () => {
+    const f = fixture("ring");
+    await f.store.put(ORG_A, KEY_A, CSV);
+    const [prefix, , body] = text(f.objects, ORG_A, KEY_A).split(".");
+    const badLabel = [prefix, Buffer.from("../x", "utf8").toString("base64url"), body].join(".");
+    f.objects.set(`${ORG_A}/${KEY_A}`, Buffer.from(badLabel, "utf8"));
+    await expect(f.store.get(ORG_A, KEY_A)).rejects.toThrow("PS&R file could not be opened");
+    f.deks.delete("1"); // the key ring no longer knows the version: an outage-shaped failure, not a tampered file
+    const original = [prefix, Buffer.from("1", "utf8").toString("base64url"), body].join(".");
+    f.objects.set(`${ORG_A}/${KEY_A}`, Buffer.from(original, "utf8"));
+    await expect(f.store.get(ORG_A, KEY_A)).rejects.toThrow("no such DEK version");
+  });
+
   it("refuses a DEK that is not 32 bytes on write, under both schemes", async () => {
     for (const scheme of ["legacy", "ring"] as const) {
       const f = fixture(scheme);

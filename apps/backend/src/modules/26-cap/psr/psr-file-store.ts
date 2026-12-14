@@ -20,7 +20,7 @@
 // text (a PS&R file may be Latin-1), so they are sealed as bytes, never through a string.
 import { Buffer } from "node:buffer";
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { openEnvelope, sealEnvelope } from "@chartwarden/shared";
+import { SealOpenError, isRingKeyId, openEnvelope, sealEnvelope } from "@chartwarden/shared";
 import type { PsrFileStorePort } from "./psr-reconcile";
 
 /** The slice of M34's `TenantKeyProvider` this store needs. */
@@ -137,21 +137,23 @@ export function createPsrFileStore(deps: {
     const [, versionB64, body] = parts;
     if (parts.length !== 3 || !versionB64 || !body) throw new Error(UNREADABLE);
     const version = Buffer.from(versionB64, "base64url").toString("utf8");
+    // The label comes from the stored object: refuse a malformed one before it reaches the provider. A provider failure (outage, retired
+    // version) propagates as itself, so an operator does not read it as a tampered file.
+    if (!isRingKeyId(version)) throw new Error(UNREADABLE);
+    const { key: dek } = await deps.keys.dekForOrgVersion(organizationId, version);
+    if (dek.byteLength !== DEK_BYTES) throw new Error(UNREADABLE);
+    const key = subkey(dek);
     try {
-      const { key: dek } = await deps.keys.dekForOrgVersion(organizationId, version);
-      if (dek.byteLength !== DEK_BYTES) throw new Error(UNREADABLE);
-      const key = subkey(dek);
-      try {
-        return openEnvelope(
-          key,
-          Buffer.from(body, "base64url"),
-          contextFor(organizationId, objectKey, version),
-        );
-      } finally {
-        key.fill(0);
-      }
-    } catch {
-      throw new Error(UNREADABLE); // one refusal: nothing about the key ring or the cipher is an oracle
+      return openEnvelope(
+        key,
+        Buffer.from(body, "base64url"),
+        contextFor(organizationId, objectKey, version),
+      );
+    } catch (error) {
+      if (error instanceof SealOpenError) throw new Error(UNREADABLE); // one refusal: the cipher is no oracle
+      throw error;
+    } finally {
+      key.fill(0);
     }
   }
 

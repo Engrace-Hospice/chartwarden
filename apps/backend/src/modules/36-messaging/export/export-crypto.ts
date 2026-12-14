@@ -10,6 +10,8 @@
 // written by an earlier release is worth reading once its link is gone. The retired layout began with the byte 0x01; it is NOT opened any
 // more, and the reader names it (`ExportLegacyFormatError`) so the download route answers "expired" rather than a server error. Deploy
 // replaces the code at once: a job that was `ready` in the old format and is downloaded after the deploy is refused and must be requested again.
+// The change is one-way: a release without it cannot open the new layout (it answers a server error, not "expired"), so recreate the api and
+// the worker together, and a rollback leaves every artefact sealed since the deploy unreadable until its 24 hours are up.
 import { createHash } from "node:crypto";
 import { SealOpenError, SealUsageError, openEnvelope, sealEnvelope } from "@chartwarden/shared";
 import type { PlatformKekAdapter } from "../../../bootstrap/tenant-kek";
