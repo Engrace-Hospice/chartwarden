@@ -476,6 +476,56 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; new `provider_entity.tax_id_encrypted` values in the old `v2.` dotted format) or `ring` (the shared seal envelope
+    // under the tenant key ring, bound to the organisation, the provider entity and the DEK version). New writes only; reads open both.
+    key: "M2_TAX_ID_SEAL_SCHEME",
+    when: (env) => Boolean(env.M2_TAX_ID_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new `patient_identifier.value_encrypted` values in the old 0x01 envelope) or `ring` (the shared seal envelope under
+    // the tenant key ring, bound to the organisation, the identifier row, the kind and the DEK version). New writes only; reads open both.
+    key: "M5_IDENTIFIER_SEAL_SCHEME",
+    when: (env) => Boolean(env.M5_IDENTIFIER_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new Claim.MD evidence billing TINs in the old `v1.` dotted format) or `ring` (the shared seal envelope under the
+    // tenant key ring, bound to the evidence row, provider entity, attempt and DEK version). New writes only; reads open both.
+    key: "M23_CLAIMMD_EVIDENCE_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_CLAIMMD_EVIDENCE_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new tenant Claim.MD inbox batches in the old nonce-first layout) or `ring` (the shared seal envelope under the tenant
+    // key ring, bound to the batch row, account, usage, cursor and DEK version). New writes only; reads open both.
+    key: "M23_CLAIMMD_INBOX_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_CLAIMMD_INBOX_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new Claim.MD protected payloads as `v1.`) or `bound` (`v2.`: the shared seal envelope under a per-purpose subkey of the
+    // secret-manager ring key, bound to the purpose, key id, stream and item). New writes only; reads open both.
+    key: "CLAIMMD_PAYLOAD_SEAL_SCHEME",
+    when: (env) => Boolean(env.CLAIMMD_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
     // Optional: whole days after which a processed Stripe webhook event's sealed payload is cleared. Unset keeps every payload.
     key: "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS",
     when: (env) => Boolean(env.STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS?.trim()),
@@ -486,6 +536,36 @@ const REQUIREMENTS: readonly Requirement[] = [
     // organisation, the column and the DEK version in the AAD). Applies to new writes only; reads understand both.
     key: "DOSESPOT_WEBHOOK_SEAL_SCHEME",
     when: (env) => Boolean(env.DOSESPOT_WEBHOOK_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; the sealed DoseSpot clinic credential in the old `v1.` format) or `ring` (the shared seal envelope under
+    // the tenant key ring, bound to the organisation, environment, clinic and DEK version). New writes only; reads open both.
+    key: "DOSESPOT_CLINIC_SECRET_SEAL_SCHEME",
+    when: (env) => Boolean(env.DOSESPOT_CLINIC_SECRET_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; the M26 PS&R raw-file object in the old `v1.` format) or `ring` (`v2.`: the shared seal envelope under the
+    // tenant key ring, bound to the organisation, the object key and the DEK version). New writes only; reads open both.
+    key: "M26_PSR_SEAL_SCHEME",
+    when: (env) => Boolean(env.M26_PSR_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new `patient_pseudonym_key` rows in the old 0x01 envelope) or `bound` (the shared seal envelope, 0x80, bound
+    // to the KEK id, the key epoch and the column). New writes only; reads open both.
+    key: "M35_PSEUDONYM_SEAL_SCHEME",
+    when: (env) => Boolean(env.M35_PSEUDONYM_SEAL_SCHEME?.trim()),
     rule: (v) => {
       const scheme = v.trim().toLowerCase();
       return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
@@ -945,6 +1025,25 @@ function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
 }
 
 /**
+ * Image metadata stripping is ON unless `IMAGE_METADATA_STRIP_ENABLED` is exactly `false` (`imageMetadataStripEnabled` in
+ * `@chartwarden/shared/image-metadata`; this bootstrap file imports no package, so the literal is mirrored here and
+ * `env-validation.test.ts` pins them together). Production refuses the opt-out: it would store uploaded images with their GPS
+ * position and descriptive metadata, and there is no per-tenant reason that outweighs that.
+ */
+export const IMAGE_METADATA_STRIP_ENABLED_ENV = "IMAGE_METADATA_STRIP_ENABLED";
+
+function imageMetadataStripProblems(env: EnvLike): EnvProblem[] {
+  if (env[IMAGE_METADATA_STRIP_ENABLED_ENV] !== "false") return [];
+  return [
+    {
+      key: IMAGE_METADATA_STRIP_ENABLED_ENV,
+      problem:
+        "must not be 'false' in production: it would store uploaded images with their location data (GPS) and descriptive metadata; leave it unset or 'true'",
+    },
+  ];
+}
+
+/**
  * The in-memory binding assertion (in-memory-ledger.ts) enforces in production unless `CHARTWARDEN_INMEM_ASSERT=warn`. An
  * unrecognized value enforces at runtime, so a typo is refused here with a message instead of surfacing as a refusal to boot
  * later; `warn` without a written reason is refused because the boot audits the relaxation as
@@ -1063,6 +1162,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
     if (env[key]?.trim()) problems.push({ key, problem });
   }
   problems.push(...mfaRelaxationProblems(env));
+  problems.push(...imageMetadataStripProblems(env));
   problems.push(...inMemoryAssertProblems(env));
   problems.push(...rateLimitEnvProblems(env));
   for (const key of INTEGRATION_SWITCHES) {

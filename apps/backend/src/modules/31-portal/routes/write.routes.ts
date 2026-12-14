@@ -308,14 +308,7 @@ export function registerPortalWriteRoutes(app: FastifyInstance, deps: PortalRout
   // document upload — the bytes. Same-origin PUT under the caregiver's session: the body is size-checked,
   // magic-byte-checked against the declared MIME and kept ONLY as a tenant-DEK envelope (encrypted staging).
   app.addContentTypeParser(
-    [
-      "application/pdf",
-      "image/jpeg",
-      "image/png",
-      "image/heic",
-      "image/tiff",
-      "application/octet-stream",
-    ],
+    ["application/pdf", "image/jpeg", "image/png", "image/tiff", "application/octet-stream"],
     { parseAs: "buffer", bodyLimit: PORTAL_UPLOAD_MAX_BYTES + 1024 * 1024 },
     (_request, body, done) => done(null, body),
   );
