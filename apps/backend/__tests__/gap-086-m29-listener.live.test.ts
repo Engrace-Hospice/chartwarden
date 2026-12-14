@@ -29,6 +29,7 @@ import {
   startListenerProcess,
 } from "../src/modules/29-external-interfaces/index";
 import { DEFAULT_LISTENER_LIMITS } from "../src/modules/29-external-interfaces/listener/connection-limits";
+import { createCredentialLoader } from "../src/modules/29-external-interfaces/listener/credential-loader";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { ackCode, createTlsFixtures, freePort, hasOpenssl, sendMllp } from "./_m29-tls-fixtures";
 
@@ -122,6 +123,7 @@ describe.skipIf(!DB_URL || !hasOpenssl())("GAP-086 M29 listener + parse worker �
   let handle: ReturnType<typeof createDbClient>;
   let store: ReturnType<typeof createDrizzleM29Store>;
   let storeNoCipher: ReturnType<typeof createDrizzleM29Store>;
+  let ringStore: ReturnType<typeof createDrizzleM29Store>;
   let listener: Awaited<ReturnType<typeof startListenerProcess>>;
   let fixtures: ReturnType<typeof createTlsFixtures>;
   let portLab = 0;
@@ -236,6 +238,10 @@ describe.skipIf(!DB_URL || !hasOpenssl())("GAP-086 M29 listener + parse worker �
     };
     store = createDrizzleM29Store(handle.db, { outbox: m29Outbox, credentialCipher: cipher });
     storeNoCipher = createDrizzleM29Store(handle.db, { outbox: m29Outbox });
+    ringStore = createDrizzleM29Store(handle.db, {
+      outbox: m29Outbox,
+      credentialCipher: createInboundCipher(keys, { scheme: "ring" }),
+    });
 
     // The mint route's store path: a TLS bundle is validated + SEALED. FEED_LEGACY gets the pre-GAP-086 digest-only row.
     for (const feed of [FEED_LAB, FEED_ADT, FEED_BAA]) {
@@ -714,6 +720,48 @@ describe.skipIf(!DB_URL || !hasOpenssl())("GAP-086 M29 listener + parse worker �
     expect(rebound.stopped).toEqual([FEED_ADT]);
     expect(rebound.started).toEqual([FEED_ADT]);
     expect(ackCode(await send(portAdt, adt("A04", "CTRL-OLD-SENDER")))).toBe("AR");
+  });
+
+  // ── ring scheme: the feed credential is bound to its row ───────────────────────────────────────────────────────
+  it("ring scheme (M29_INBOUND_SEAL_SCHEME=ring): a minted bundle opens for its own row only, so a bundle copied into another credential row does not load", async () => {
+    const feedOne = "00000000-0000-0000-0000-0000000fe090";
+    const feedTwo = "00000000-0000-0000-0000-0000000fe091";
+    await seedFeed(feedOne, "adt_inbound", await freePort(), ["LABFAC"]);
+    await seedFeed(feedTwo, "adt_inbound", await freePort(), ["LABFAC"]);
+    for (const feed of [feedOne, feedTwo]) {
+      await ringStore.mintCredential(ORG, USER, feed, {
+        kind: "mllp_client_cert",
+        secret: fixtures.bundleJson,
+      } as never);
+    }
+    const rows = await rowsOf(
+      "SELECT id, feed_id, secret_cipher FROM external_feed_credential WHERE feed_id = ANY($1::uuid[]) ORDER BY feed_id",
+      [[feedOne, feedTwo]],
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.secret_cipher.startsWith("v1.")).toBe(false);
+      expect(row.secret_cipher.startsWith("v1:")).toBe(true);
+      expect(row.secret_cipher).not.toContain("BEGIN");
+    }
+    const load = createCredentialLoader({
+      db: handle.db,
+      cipher: createInboundCipher(keys, { scheme: "ring" }),
+    });
+    await expect(load({ id: feedOne, organizationId: ORG } as never)).resolves.toBeDefined();
+    await expect(load({ id: feedTwo, organizationId: ORG } as never)).resolves.toBeDefined();
+
+    // A same-organisation writer copies feed one's sealed bundle over feed two's credential row.
+    await q("UPDATE external_feed_credential SET secret_cipher=$1 WHERE id=$2", [
+      rows[0].secret_cipher,
+      rows[1].id,
+    ]);
+    await expect(load({ id: feedTwo, organizationId: ORG } as never)).rejects.toMatchObject({
+      code: "credential_undecryptable",
+    });
+    await expect(load({ id: feedOne, organizationId: ORG } as never)).resolves.toBeDefined();
+
+    await q("DELETE FROM external_feed WHERE id = ANY($1::uuid[])", [[feedOne, feedTwo]]);
   });
 
   it("drains and unbinds every listener on shutdown", async () => {

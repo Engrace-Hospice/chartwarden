@@ -268,6 +268,20 @@ const generatedSecretRule = (v: string): string | null =>
       ? "is still the .env.production.example placeholder"
       : null;
 
+/**
+ * Optional per-module settings (ADR-0117, WP4): `legacy` (the default; the module's old dotted `v1.` format for new values) or `ring`
+ * (the shared ring value under the tenant key ring, bound to the organisation, column and DEK version). New writes only; reads open
+ * both. Each module has its own variable, so one module is switched on by itself. A typo is named here and again by the cipher.
+ */
+export const RING_SEAL_SCHEME_KEYS = [
+  "M16_BEREAVEMENT_SEAL_SCHEME",
+  "M22_CANDIDATE_VALUE_SEAL_SCHEME",
+  "M29_INBOUND_SEAL_SCHEME",
+  "M29_OUTBOUND_SEAL_SCHEME",
+  "M30_CAHPS_SEAL_SCHEME",
+  "M31_PORTAL_SEAL_SCHEME",
+] as const;
+
 const REQUIREMENTS: readonly Requirement[] = [
   { key: "DATABASE_URL" },
   {
@@ -416,6 +430,16 @@ const REQUIREMENTS: readonly Requirement[] = [
       return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
     },
   },
+  ...RING_SEAL_SCHEME_KEYS.map(
+    (key): Requirement => ({
+      key,
+      when: (env) => Boolean(env[key]?.trim()),
+      rule: (v) => {
+        const scheme = v.trim().toLowerCase();
+        return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+      },
+    }),
+  ),
   {
     // Optional: `legacy` (the default; the old format of the stored MAC-portal and clearinghouse secrets) or `ring` (the tenant key
     // ring). The boot assertion in 23-billing-medicare/secret-ring.ts adds what `ring` needs (M34_TENANT_KEK, DATABASE_PLATFORM_URL,
