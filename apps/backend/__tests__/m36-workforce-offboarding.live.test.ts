@@ -554,9 +554,10 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
       // Identity deactivates the member (the membership ends; the sessions are still on the books in this scenario).
       await admin.query("UPDATE membership SET status='revoked' WHERE user_id=$1", [leaver.userId]);
       await admin.query(`UPDATE "user" SET status='deactivated' WHERE id=$1`, [leaver.userId]);
-      // The sessions are still on the books, so until the execute step revokes them the session is still alive for plain REST.
+      // The session rows are still on the books (the execute step revokes them), but authenticate denies a session whose
+      // membership has ended, so plain REST is already closed to the leaver.
       expect((await call("GET", "/api/v1/devices", leaverSessions[0] as Login)).statusCode).toBe(
-        200,
+        401,
       );
       const before = await footprint();
       const res = await preview(officerLogin, leaver.userId);
