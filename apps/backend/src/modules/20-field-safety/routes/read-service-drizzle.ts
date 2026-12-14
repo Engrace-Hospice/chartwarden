@@ -61,6 +61,7 @@ import {
 import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { ACTIVE_SOS_RESPONDER_STATES, decideSafetySupervisorOrAbove } from "../abac-predicates";
 import { mergeEffectivePolicy, safetyPolicyFloorSeed } from "../lifecycle/policy";
+import type { SafetyCipherColumn } from "../safety-cipher-columns";
 import { getSafetyDashboardProvider } from "../seams/index";
 import type { M20ReadActor } from "./actor";
 import { coordinatesCaptured, decodeCoordinates } from "./coordinates";
@@ -103,9 +104,11 @@ export const CHECK_IN_AMENDMENT_GRACE_MINUTES = 5;
  * narrative is unreadable.
  */
 export interface SafetyDecipherPort {
+  /** `column` names the sealed column the bytes were read from; a ring value opens only under the column it was sealed for. */
   decrypt(input: {
     readonly organizationId: string;
     readonly cipher: Uint8Array;
+    readonly column: SafetyCipherColumn;
   }): Promise<string | null>;
 }
 
@@ -131,11 +134,12 @@ async function openCipher(
   port: SafetyDecipherPort | undefined,
   organizationId: string,
   cipher: Uint8Array | null,
+  column: SafetyCipherColumn,
 ): Promise<{ value: string | null; available: boolean }> {
   if (cipher === null) return { value: null, available: true }; // the row genuinely carries none
   if (port === undefined) return { value: null, available: false };
   try {
-    return { value: await port.decrypt({ organizationId, cipher }), available: true };
+    return { value: await port.decrypt({ organizationId, cipher, column }), available: true };
   } catch {
     return { value: null, available: false };
   }
@@ -346,6 +350,7 @@ export function buildDrizzleM20ReadService(db: DbClient, deps: M20ReadDeps = {})
           decipher,
           actor.organizationId,
           row.resolutionNarrativeCipher,
+          "safety_sos_alert.resolution_narrative_cipher",
         );
         return {
           id: row.id,
@@ -432,7 +437,12 @@ export function buildDrizzleM20ReadService(db: DbClient, deps: M20ReadDeps = {})
 
         const opened = await Promise.all(
           rows.map(async (r) => {
-            const plain = await openCipher(decipher, actor.organizationId, r.coordinatesCipher);
+            const plain = await openCipher(
+              decipher,
+              actor.organizationId,
+              r.coordinatesCipher,
+              "safety_sos_location_stream.coordinates_cipher",
+            );
             // An unusable sample is DROPPED below rather than rendered at 0,0 — a real place in the Gulf
             // of Guinea, and the wrong place to put a clinician's marker (./coordinates.ts).
             const decoded = decodeCoordinates(plain.value);
@@ -524,9 +534,24 @@ export function buildDrizzleM20ReadService(db: DbClient, deps: M20ReadDeps = {})
           .where(eq(INCIDENT_HISTORY.incidentId, incidentId))
           .orderBy(asc(INCIDENT_HISTORY.transitionedAt));
         const [narrative, witnesses, actionPlan] = await Promise.all([
-          openCipher(decipher, actor.organizationId, row.narrativeCipher),
-          openCipher(decipher, actor.organizationId, row.witnessesCipher),
-          openCipher(decipher, actor.organizationId, row.actionPlanCipher),
+          openCipher(
+            decipher,
+            actor.organizationId,
+            row.narrativeCipher,
+            "safety_incident.narrative_cipher",
+          ),
+          openCipher(
+            decipher,
+            actor.organizationId,
+            row.witnessesCipher,
+            "safety_incident.witnesses_cipher",
+          ),
+          openCipher(
+            decipher,
+            actor.organizationId,
+            row.actionPlanCipher,
+            "safety_incident.action_plan_cipher",
+          ),
         ]);
         return {
           id: row.id,

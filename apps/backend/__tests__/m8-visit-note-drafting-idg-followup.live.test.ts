@@ -589,7 +589,13 @@ describe.skipIf(!DB_URL)(
          FROM hearthnote_signed_section WHERE encounter_id = $1 AND addendum_id IS NULL ORDER BY position`,
         [v.encounterId],
       );
-    const open = (org: OrgFixture, cipher: string) => CIPHERS.narrative.open(org.orgId, cipher);
+    const open = (
+      org: OrgFixture,
+      cipher: string,
+      column:
+        | "hearthnote_assembled_output.final_cipher"
+        | "hearthnote_signed_section.text_cipher" = "hearthnote_signed_section.text_cipher",
+    ) => CIPHERS.narrative.open(org.orgId, cipher, column);
     const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
     const finalCipherOf = async (v: Visit): Promise<string> =>
       one(
@@ -604,7 +610,9 @@ describe.skipIf(!DB_URL)(
       expect(sealed.length).toBeGreaterThan(0);
       expect(sealed.map((r) => r.position)).toEqual(sealed.map((_, i) => i));
       const texts = await Promise.all(sealed.map((r) => open(v.org, r.text_cipher)));
-      expect(texts.join("\n\n")).toBe(await open(v.org, await finalCipherOf(v)));
+      expect(texts.join("\n\n")).toBe(
+        await open(v.org, await finalCipherOf(v), "hearthnote_assembled_output.final_cipher"),
+      );
       for (const [i, row] of sealed.entries())
         expect(row.content_hash).toBe(sha256(texts[i] ?? ""));
     }

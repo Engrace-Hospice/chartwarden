@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { createSafetyCiphers, encryptOrNull } from "../src/modules/20-field-safety/safety-crypto";
 import { createSosRecipientCounter } from "../src/modules/20-field-safety/sos-recipient-count";
 
+const COLUMN = "safety_incident.narrative_cipher" as const;
+
 const KEYS = new Map<string, Buffer>([
   ["v1", randomBytes(32)],
   ["v2", randomBytes(32)],
@@ -34,7 +36,7 @@ describe("createSafetyCiphers", () => {
       },
     });
     const err = await cipher
-      .encrypt({ organizationId: "org-a", plaintext: "x" })
+      .encrypt({ organizationId: "org-a", plaintext: "x", column: COLUMN })
       .catch((e: unknown) => e);
     expect(err).toMatchObject({ code: "SAFETY_CIPHER_UNBOUND", statusCode: 503 });
     expect((err as Error).message).not.toContain("org-a");
@@ -53,7 +55,7 @@ describe("createSafetyCiphers", () => {
       (cause) => faults.push(cause),
     );
     const err = await cipher
-      .encrypt({ organizationId: "org-a", plaintext: "x" })
+      .encrypt({ organizationId: "org-a", plaintext: "x", column: COLUMN })
       .catch((e: unknown) => e);
     expect(err).toMatchObject({ code: "SAFETY_KEY_UNAVAILABLE", statusCode: 503, cause: boom });
     expect(faults).toEqual([boom]);
@@ -71,7 +73,9 @@ describe("createSafetyCiphers", () => {
         },
         (cause) => faults.push(cause),
       );
-      await expect(cipher.encrypt({ organizationId: "o", plaintext: "x" })).rejects.toMatchObject({
+      await expect(
+        cipher.encrypt({ organizationId: "o", plaintext: "x", column: COLUMN }),
+      ).rejects.toMatchObject({
         code: "SAFETY_CIPHER_UNBOUND",
       });
       expect(faults).toEqual([]);
@@ -80,23 +84,41 @@ describe("createSafetyCiphers", () => {
 
   it("round-trips plaintext through bytea-shaped ciphertext that is not the plaintext", async () => {
     const { cipher, decipher } = createSafetyCiphers(keyProvider("v1"));
-    const sealed = await cipher.encrypt({ organizationId: "org-a", plaintext: "narrative" });
+    const sealed = await cipher.encrypt({
+      organizationId: "org-a",
+      plaintext: "narrative",
+      column: COLUMN,
+    });
     expect(Buffer.isBuffer(sealed)).toBe(true);
     expect(sealed.toString("utf8")).not.toContain("narrative");
-    expect(await decipher.decrypt({ organizationId: "org-a", cipher: sealed })).toBe("narrative");
+    expect(
+      await decipher.decrypt({ organizationId: "org-a", cipher: sealed, column: COLUMN }),
+    ).toBe("narrative");
   });
 
   it("refuses to open a blob under another tenant (AAD binds the org)", async () => {
     const { cipher, decipher } = createSafetyCiphers(keyProvider("v1"));
-    const sealed = await cipher.encrypt({ organizationId: "org-a", plaintext: "x" });
-    await expect(decipher.decrypt({ organizationId: "org-b", cipher: sealed })).rejects.toThrow();
+    const sealed = await cipher.encrypt({
+      organizationId: "org-a",
+      plaintext: "x",
+      column: COLUMN,
+    });
+    await expect(
+      decipher.decrypt({ organizationId: "org-b", cipher: sealed, column: COLUMN }),
+    ).rejects.toThrow();
   });
 
   it("opens a row sealed under a previous DEK version after rotation", async () => {
     const old = createSafetyCiphers(keyProvider("v1"));
-    const sealed = await old.cipher.encrypt({ organizationId: "org-a", plaintext: "old" });
+    const sealed = await old.cipher.encrypt({
+      organizationId: "org-a",
+      plaintext: "old",
+      column: COLUMN,
+    });
     const rotated = createSafetyCiphers(keyProvider("v2"));
-    expect(await rotated.decipher.decrypt({ organizationId: "org-a", cipher: sealed })).toBe("old");
+    expect(
+      await rotated.decipher.decrypt({ organizationId: "org-a", cipher: sealed, column: COLUMN }),
+    ).toBe("old");
   });
 
   it("throws on a malformed envelope rather than returning bytes as text", async () => {
@@ -105,6 +127,7 @@ describe("createSafetyCiphers", () => {
       decipher.decrypt({
         organizationId: "org-a",
         cipher: Buffer.from("m20:no-coordinate-consent"),
+        column: COLUMN,
       }),
     ).rejects.toThrow();
   });
@@ -117,7 +140,9 @@ describe("createSafetyCiphers", () => {
       },
     };
     const { cipher } = createSafetyCiphers(bad);
-    await expect(cipher.encrypt({ organizationId: "o", plaintext: "x" })).rejects.toThrow();
+    await expect(
+      cipher.encrypt({ organizationId: "o", plaintext: "x", column: COLUMN }),
+    ).rejects.toThrow();
   });
 });
 
@@ -174,7 +199,7 @@ describe("createSosRecipientCounter", () => {
 });
 
 describe("encryptOrNull (#622)", () => {
-  const input = { organizationId: "org-1", plaintext: "1,2" };
+  const input = { organizationId: "org-1", plaintext: "1,2", column: COLUMN };
 
   it("answers null for a keyless tenant so the SOS / check-in degrades instead of failing", async () => {
     const { cipher } = createSafetyCiphers({

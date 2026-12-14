@@ -233,11 +233,12 @@ describe("F-236 — payload cipher", () => {
     dekForOrgVersion: async (_o, v) => ({ version: v, key: keys.get(v) as Buffer }),
   });
   it("round-trips across rotation, never stores plaintext, and is bound to the org", async () => {
-    const env = await cipher.encrypt("org-a", "Mae Doclens DOB 1938");
+    const column = "ai_invocation.prompt_payload_cipher";
+    const env = await cipher.encrypt("org-a", "Mae Doclens DOB 1938", column);
     expect(env.toString("utf8")).not.toContain("Doclens");
     active = "v2";
-    expect(await cipher.decrypt("org-a", env)).toBe("Mae Doclens DOB 1938");
-    await expect(cipher.decrypt("org-b", env)).rejects.toThrow();
+    expect(await cipher.decrypt("org-a", env, column)).toBe("Mae Doclens DOB 1938");
+    await expect(cipher.decrypt("org-b", env, column)).rejects.toThrow();
   });
 });
 

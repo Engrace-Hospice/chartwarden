@@ -28,6 +28,7 @@ export async function openEmergencyContact(
     const plaintext = await deps.decipher.decrypt({
       organizationId: deps.organizationId,
       cipher: Buffer.from(sealed, "base64"),
+      column: "safety_emergency_contact_consent.scope_detail_contact",
     });
     if (plaintext === null) return { kind: "unreadable" };
     const phone = (JSON.parse(plaintext) as { phone?: unknown }).phone;
