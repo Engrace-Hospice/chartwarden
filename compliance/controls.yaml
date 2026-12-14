@@ -400,6 +400,18 @@ controls:
       # WP4 messaging bodies: the ring envelope's own tests and the boot and constructor validation of M36_BODY_SEAL_SCHEME.
       - file: packages/messaging/__tests__/body-crypto-ring.test.ts
       - file: apps/backend/__tests__/m36-body-wiring.test.ts
+      # WP4 batch 5: the three writers, one seal-scheme test per store, the test that pins the per-column ring labels, and the two ring live suites.
+      - file: apps/backend/src/modules/08-encounters/hearthnote-crypto.ts
+      - file: apps/backend/src/modules/20-field-safety/safety-crypto.ts
+      - file: apps/backend/src/modules/32-ai-platform/invocation/payload-cipher.ts
+      - file: apps/backend/__tests__/m8-hearthnote-seal-scheme.test.ts
+      - file: apps/backend/__tests__/m20-safety-seal-scheme.test.ts
+      - file: apps/backend/__tests__/m32-ai-payload-seal-scheme.test.ts
+      - file: apps/backend/__tests__/ring-seal-batch5-labels.test.ts
+      - script: test:m32:ai-payload-ring:live
+      - file: apps/backend/__tests__/m32-ai-payload-ring.live.test.ts
+      - script: test:m20:routes:ring:live
+      - file: apps/backend/__tests__/m20-routes.live.test.ts
       - file: docs/adr/ADR-0117-symmetric-encryption-primitive-and-hybrid-tls.md
       - file: docs/architecture/CHARTWARDEN_OPS_RUNBOOK_v0.1.md
     gap:
@@ -454,8 +466,14 @@ controls:
         decrypts to the same coordinate, and the write audit records each re-seal with the cipher scrubbed. A mistyped flag stops the boot
         and the value is not echoed. An older build reads a ring coordinate as unavailable and never re-seals it, so the release must not be
         rolled back past this one once the flag is flipped, and setting legacy again does not undo ring values already written; set it only
-        after every API and worker host runs this release. The row stays partial. The ciphers that have not moved are listed in
-        scripts/cipher-primitive-baseline.ts. One of them, body-crypto.ts, will not move: it stays outside the shared seal module
+        after every API and worker host runs this release. The row stays partial. M8 note text and draft free text
+        (M8_HEARTHNOTE_SEAL_SCHEME), M20 field-safety columns (M20_FIELD_SAFETY_SEAL_SCHEME) and M32 AI invocation payloads
+        (M32_AI_PAYLOAD_SEAL_SCHEME) can be written in the shared seal format, each flag defaulting to legacy and set by nothing in the
+        repo. Each column has its own label: for M8, draft free text, layer 1, final text and signed-section text. A ring value is bound to
+        organisation, purpose, label and key version but not to the row, so it can be replayed between rows of the same organisation and
+        column; a value moved to another column does not open. Reads open both formats. A release older than the dual-read release cannot
+        read a ring value. Stored AI payloads and signed note text are immutable, so their ring values are never converted. The ciphers
+        that have not moved are listed in scripts/cipher-primitive-baseline.ts. One of them, body-crypto.ts, will not move: it stays outside the shared seal module
         permanently (ADR-0117, amendment 2026-12-14 (second)) and leaves that list only when the gate records it as an allowlisted kind.
       owner: platform
       review_by: 2027-01-31
