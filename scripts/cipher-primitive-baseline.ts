@@ -49,7 +49,11 @@ export const CIPHER_PRIMITIVE_BASELINE: Readonly<Record<string, string>> = {
 
   // ── packages ─────────────────────────────────────────────────────────────────────────────────────
   "packages/auth/src/identity/two-factor-crypto.ts": VERSION_NONCE_CT_TAG,
-  "packages/messaging/src/crypto/body-crypto.ts": `${PENDING}; binary version‖nonce‖ciphertext‖tag and a key-ring variant 0x02‖keyVersionLen‖keyVersion‖nonce‖ciphertext‖tag`,
+  // Two formats live in this file. The 0x01 envelope (version‖nonce‖ciphertext‖tag) is the legacy format: its reader stays while a 0x01 row exists and its writer
+  // while M36_BODY_SEAL_SCHEME=legacy (the default) is a supported setting. The 0x02 key-ring envelope (keyVersionLen‖keyVersion‖nonce‖ciphertext‖tag) is the
+  // format 0x01 retires into (ADR-0117 decision 5: the key ring, not the shared module); it is written under M36_BODY_SEAL_SCHEME=ring and, under any setting,
+  // for M23 notice artifacts and by the backfill. This entry is therefore permanent: deleting the 0x01 reader and writer leaves the 0x02 code, and the entry, in place.
+  "packages/messaging/src/crypto/body-crypto.ts": `binary 0x01‖nonce‖ciphertext‖tag (legacy: the reader stays while a 0x01 row exists, the writer while M36_BODY_SEAL_SCHEME=legacy is supported) and the key-ring envelope 0x02‖keyVersionLen‖keyVersion‖nonce‖ciphertext‖tag (the format 0x01 retires into under ADR-0117 decision 5, not moved onto the shared primitive; this part of the entry stays after the 0x01 code is deleted)`,
   "packages/shared/src/crypto/webhook-payload-cipher.ts": `${DOTTED}; the v1 reader and the legacy-scheme writer, new writes use the shared seal module under WEBHOOK_PAYLOAD_SEAL_SCHEME=bound`,
   "packages/subscription-billing/src/pseudonym/key-envelope.ts": `${VERSION_NONCE_CT_TAG}; the 0x01 reader and the legacy-scheme writer, new writes use the shared seal module (0x80) under M35_PSEUDONYM_SEAL_SCHEME=bound`,
 };

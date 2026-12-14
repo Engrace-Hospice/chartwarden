@@ -539,6 +539,7 @@ describe("collectEnvProblems", () => {
     ["DOSESPOT_CLINIC_SECRET_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
     ["M26_PSR_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
     ["M35_PSEUDONYM_SEAL_SCHEME", "bound", "bund", "must be 'legacy' or 'bound'"],
+    ["M36_BODY_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
   ] as const)("the %s seal scheme", (key, other, typo, message) => {
     it(`accepts legacy, ${other} and an unset value, in any case`, () => {
       for (const scheme of [undefined, "", "legacy", other, ` ${other.toUpperCase()} `]) {
