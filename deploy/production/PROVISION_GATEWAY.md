@@ -44,6 +44,10 @@ bundle-expiry workers, which stay with the gateway block; those capabilities rem
 The send runs inside the job's database transaction, so during an email-provider outage it holds a
 platform-database connection for the provider's retry window (about 40 seconds at most) per attempt.
 
+The email is sent before the transaction commits. If the commit fails after a successful send, or the
+provider accepts a message and then times out, the retry sends a second email with a fresh token; only
+the newest link works.
+
 A failed send fails the job step and rolls the invitation row back, so a retry mints a fresh token.
 The email is neutral (no tenant, patient or invitee name), goes to the first-admin address of the
 provisioning request, and the application never logs the token, the link or the address.

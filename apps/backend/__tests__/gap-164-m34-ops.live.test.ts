@@ -309,7 +309,7 @@ describe.skipIf(!DB_URL)("GAP-164 M34 ops service, LIVE Postgres on the real rol
       } as NodeJS.ProcessEnv);
       if (!ring) throw new Error("test KEK ring did not load");
       const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M34_OUTBOX_EVENTS]));
-      const deps = buildM34WorkerDeps({
+      const baseDeps = buildM34WorkerDeps({
         connection: {} as never,
         db: app.db,
         platformDb: platform.db,
@@ -328,6 +328,10 @@ describe.skipIf(!DB_URL)("GAP-164 M34 ops service, LIVE Postgres on the real rol
           },
         },
       });
+      // The 14-day invitation TTL sits exactly on the table's `expires_at <= issued_at + 14 days` check and
+      // `issued_at` is the database clock, so a container clock a few ms behind the host trips it. Run the
+      // worker clock one minute early to leave a margin.
+      const deps = { ...baseDeps, now: () => new Date(Date.now() - 60_000) };
       return {
         ...buildM34WorkerPorts(deps).provision,
         // M2's org-creation seam is outside this suite; the org row already exists, so confirm it as the route does.

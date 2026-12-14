@@ -615,15 +615,6 @@ const REQUIREMENTS: readonly Requirement[] = [
   // DATABASE_PLATFORM_URL and the M34_TENANT_KEK ring are already unconditional production requirements, and the
   // POSTMARK_* trio becomes mandatory through `postmarkRequired`.
   {
-    // An https-less override leaves the Postmark adapter unbound (it only accepts https in production), which would
-    // surface as a late `M34InfraPortUnbound` on the first provision. Checked here, for local provisioning only, so an
-    // existing deployment that already carries an override is not newly refused.
-    key: "POSTMARK_API_BASE_URL",
-    rule: (v) => (/^https:\/\//.test(v) ? null : "must be an https:// URL"),
-    when: (env) =>
-      localProvisioningEnabled(env) && (env.POSTMARK_API_BASE_URL?.trim() ?? "") !== "",
-  },
-  {
     key: "OBJECT_STORE_ENDPOINT",
     when: localProvisioningEnabled,
   },
