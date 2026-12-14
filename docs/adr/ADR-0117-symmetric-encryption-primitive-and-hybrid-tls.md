@@ -177,7 +177,8 @@ A row-less ring variant of the ring value exists (`sealRowlessRingValue` and `op
 not to a row, used where no row id exists at seal time. The owner decided on 2026-12-14 that the message-body key-ring envelope (`0x02`,
 `packages/messaging/src/crypto/body-crypto.ts`) stays outside the shared seal module permanently, which settles what item 3 of the
 amendment above left open, and that it is to be recorded as an allowlisted kind in the `arch:cipher-primitive` gate; the gate change is
-a later, separate code change, and this amendment changes no gate, list, setting or stored value.
+a later, separate code change, and this amendment changes no gate, list, setting or stored value. Decision 5 only retires the v1 body
+format through the key ring; that the ring envelope stays outside the shared seal module is decided here.
 
 ## Out of scope
 

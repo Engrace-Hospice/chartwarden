@@ -1723,7 +1723,7 @@ compose environment allow-list (`x-app-env`).
    listener. This changes what new writes
    use and **does not rewrite stored values**: every value already written in the new format stays in it, opens only on a build that
    has the reader, and the release must not be rolled back past the dual-read release once a setting has been flipped. These settings
-   rewrite nothing (message bodies have their own backfill, in [`docs/runbooks/m36-body-key-ring.md`](../runbooks/m36-body-key-ring.md)); the Claim.MD evidence and inbox batch tables refuse
+   rewrite nothing (message bodies have their own backfill, in [`docs/runbooks/m36-body-key-ring.md`](../runbooks/m36-body-key-ring.md), which production runs only when the operator sets the self-attested `M36_BODY_BACKFILL_ESCROW_DRILL_CONFIRMED` and which does not cover a draft or scheduled send that is saved again); the Claim.MD evidence and inbox batch tables refuse
    UPDATE and DELETE, so their legacy rows and readers are permanent and old DEK versions must be retained.
 
 **`M24_CREDENTIAL_ENCRYPTION_KEY`, `MESSAGING_ENCRYPTION_KEY` — not

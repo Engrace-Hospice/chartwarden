@@ -434,12 +434,16 @@ controls:
         build cannot read a ring or v2 value, so the release must not be rolled back past this one once a flag is flipped. Message bodies
         (M36): new bodies, revisions, drafts, scheduled sends and poll option labels are written in the 0x01 envelope (key derived from
         MESSAGING_ENCRYPTION_KEY) by default. M36_BODY_SEAL_SCHEME=ring (default legacy, enabled by nothing in the repo) writes the 0x02
-        key-ring envelope under the tenant data key from M34. Reads open both. A stored value is re-sealed only by the per-tenant backfill,
-        which production refuses without a recorded escrow drill. The ring envelope binds organisation and key version only, not row or
-        column, and body-crypto.ts stays outside the shared seal module (ADR-0117 decision 5). A mistyped value stops the boot and any later
+        key-ring envelope under the tenant data key from M34. Reads open both. A stored message, revision or poll option label is re-sealed
+        only by the per-tenant backfill, which production refuses unless the operator sets M36_BODY_BACKFILL_ESCROW_DRILL_CONFIRMED to
+        true (an operator attestation that the escrow drill passed; nothing checks that a drill happened); a draft or scheduled send that
+        is saved again is written in the current scheme and is not covered by the backfill. The ring envelope binds organisation and key
+        version only, not row or column, and body-crypto.ts stays outside the shared seal module (ADR-0117 amendment 2026-12-14 (second);
+        decision 5 only retires the v1 body format through the key ring). A mistyped value stops the boot and any later
         cipher construction, and the value is not echoed. A build older than WP 2.13 cannot read a 0x02 value. The row stays partial for
-        message bodies until body_envelope_version = 1 is zero for every tenant; rows under a legal hold stay legacy, so the count cannot
-        reach zero for those tenants until the hold is released. The ciphers that have not moved are listed in
+        message bodies until body_envelope_version = 1 is zero for every tenant, and so must label_envelope_version = 1 (poll option
+        labels, migration 1094, which the first count excludes); rows under a legal hold stay legacy, so the count cannot reach zero for
+        those tenants until the hold is released. The ciphers that have not moved are listed in
         scripts/cipher-primitive-baseline.ts. One of them, body-crypto.ts, will not move: it stays outside the shared seal module
         permanently (ADR-0117, amendment 2026-12-14 (second)) and leaves that list only when the gate records it as an allowlisted kind.
       owner: platform
