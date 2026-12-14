@@ -279,7 +279,6 @@ describe.skipIf(!DB_URL)("M23 MAC credential cipher — LIVE Postgres", () => {
   it("re-seals on update (428 without If-Match, then a fresh ciphertext with it)", async () => {
     const env = { M24_CREDENTIAL_ENCRYPTION_KEY: KEK_B64 };
     const app = serverWith(env, { portalAnswers: true });
-    const before = (await stored())[0];
     const portalCheck = await app.inject({
       method: "POST",
       url: `/api/v1/billing/mac-credentials/${PE}/test`,
@@ -287,6 +286,8 @@ describe.skipIf(!DB_URL)("M23 MAC credential cipher — LIVE Postgres", () => {
     });
     expect(portalCheck.statusCode, portalCheck.body).toBe(200);
     expect((await stored())[0].last_sandbox_test_at).not.toBeNull();
+    // Read after the portal check: it stamps the row, so an earlier read holds a stale version for If-Match.
+    const before = (await stored())[0];
     const noMatch = await app.inject({
       method: "POST",
       url: "/api/v1/billing/mac-credentials",

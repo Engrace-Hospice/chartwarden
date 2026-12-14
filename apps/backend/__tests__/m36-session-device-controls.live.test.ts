@@ -328,17 +328,52 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
       );
     }, 300_000);
 
+    // Every close is bounded: the hook has no timeout of its own, so one close that never settles used to hold the
+    // whole file to vitest's 180 s hook default (CI: 9 tests passed, then the hook timed out). A step that overruns
+    // is named on stderr so the blocker shows up in the log instead of as a bare HookTimeoutError.
+    const TEARDOWN_STEP_MS = 15_000;
+    const teardownStep = async (label: string, step: () => unknown) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const overran = new Promise<"overran">((resolve) => {
+        timer = setTimeout(() => resolve("overran"), TEARDOWN_STEP_MS);
+      });
+      try {
+        const outcome = await Promise.race([
+          Promise.resolve()
+            .then(step)
+            .then(() => "done" as const),
+          overran,
+        ]);
+        if (outcome === "overran") {
+          process.stderr.write(
+            `m36-session-device-controls teardown: "${label}" still pending after ${TEARDOWN_STEP_MS} ms\n`,
+          );
+        }
+      } catch (error) {
+        // A failing close must not skip the closes after it (they would leak their pools).
+        process.stderr.write(
+          `m36-session-device-controls teardown: "${label}" failed: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     afterAll(async () => {
       for (const s of sockets) s.close();
-      await realtime?.close();
-      await app?.close();
+      await teardownStep("realtime.close", () => realtime?.close());
+      // A websocket the server still holds keeps `server.close()` waiting; at teardown nothing may outlive the app.
+      await teardownStep("app.close", async () => {
+        app?.server.closeAllConnections();
+        await app?.close();
+      });
       for (const r of redis) r.disconnect();
       resetAbacRegistry();
       resetAuthorizationContract();
       resetRbacEngine();
-      await handle?.close();
-      await admin?.end();
-    });
+      await teardownStep("handle.close", () => handle?.close());
+      await teardownStep("admin.end", () => admin?.end());
+    }, 120_000);
 
     it("is unauthenticated-safe: no session means 401 on every route", async () => {
       expect((await call("GET", "/api/v1/devices", null)).statusCode).toBe(401);
