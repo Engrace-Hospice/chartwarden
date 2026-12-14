@@ -452,6 +452,56 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; new `provider_entity.tax_id_encrypted` values in the old `v2.` dotted format) or `ring` (the shared seal envelope
+    // under the tenant key ring, bound to the organisation, the provider entity and the DEK version). New writes only; reads open both.
+    key: "M2_TAX_ID_SEAL_SCHEME",
+    when: (env) => Boolean(env.M2_TAX_ID_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new `patient_identifier.value_encrypted` values in the old 0x01 envelope) or `ring` (the shared seal envelope under
+    // the tenant key ring, bound to the organisation, the identifier row, the kind and the DEK version). New writes only; reads open both.
+    key: "M5_IDENTIFIER_SEAL_SCHEME",
+    when: (env) => Boolean(env.M5_IDENTIFIER_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new Claim.MD evidence billing TINs in the old `v1.` dotted format) or `ring` (the shared seal envelope under the
+    // tenant key ring, bound to the evidence row, provider entity, attempt and DEK version). New writes only; reads open both.
+    key: "M23_CLAIMMD_EVIDENCE_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_CLAIMMD_EVIDENCE_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new tenant Claim.MD inbox batches in the old nonce-first layout) or `ring` (the shared seal envelope under the tenant
+    // key ring, bound to the batch row, account, usage, cursor and DEK version). New writes only; reads open both.
+    key: "M23_CLAIMMD_INBOX_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_CLAIMMD_INBOX_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new Claim.MD protected payloads as `v1.`) or `bound` (`v2.`: the shared seal envelope under a per-purpose subkey of the
+    // secret-manager ring key, bound to the purpose, key id, stream and item). New writes only; reads open both.
+    key: "CLAIMMD_PAYLOAD_SEAL_SCHEME",
+    when: (env) => Boolean(env.CLAIMMD_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
     // Optional: whole days after which a processed Stripe webhook event's sealed payload is cleared. Unset keeps every payload.
     key: "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS",
     when: (env) => Boolean(env.STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS?.trim()),

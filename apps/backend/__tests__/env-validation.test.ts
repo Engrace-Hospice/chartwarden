@@ -470,6 +470,24 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe.each([
+    ["M2_TAX_ID_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M5_IDENTIFIER_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M23_CLAIMMD_EVIDENCE_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M23_CLAIMMD_INBOX_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["CLAIMMD_PAYLOAD_SEAL_SCHEME", "bound", "bund", "must be 'legacy' or 'bound'"],
+  ] as const)("the %s seal scheme", (key, other, typo, message) => {
+    it(`accepts legacy, ${other} and an unset value, in any case`, () => {
+      for (const scheme of [undefined, "", "legacy", other, ` ${other.toUpperCase()} `]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: scheme })).toEqual([]);
+      }
+    });
+
+    it("flags any other value, without repeating it", () => {
+      expect(collectEnvProblems({ ...GOOD, [key]: typo })).toEqual([{ key, problem: message }]);
+    });
+  });
+
   describe("the Stripe webhook payload retention setting", () => {
     it("accepts an unset value and a whole number of days", () => {
       for (const days of [undefined, "", "1", " 90 ", "3650"]) {
