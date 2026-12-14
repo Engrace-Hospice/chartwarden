@@ -17,10 +17,13 @@ const ciphers = createSafetyCiphers({
   dekForOrgVersion: async () => ({ version: "1", key }),
 });
 
+const CONTACT_COLUMN = "safety_emergency_contact_consent.scope_detail_contact" as const;
+
 async function sealedDetail(contact: unknown, org = ORG_A) {
   const sealed = await ciphers.cipher.encrypt({
     organizationId: org,
     plaintext: JSON.stringify(contact),
+    column: CONTACT_COLUMN,
   });
   return { contact: Buffer.from(sealed).toString("base64"), enc: "dek" };
 }
@@ -55,7 +58,11 @@ describe("openEmergencyContact", () => {
     expect(await openEmergencyContact({ contact: "not-base64-cipher" }, deps)).toEqual({
       kind: "unreadable",
     });
-    const garbage = await ciphers.cipher.encrypt({ organizationId: ORG_A, plaintext: "{nope" });
+    const garbage = await ciphers.cipher.encrypt({
+      organizationId: ORG_A,
+      plaintext: "{nope",
+      column: CONTACT_COLUMN,
+    });
     expect(
       await openEmergencyContact({ contact: Buffer.from(garbage).toString("base64") }, deps),
     ).toEqual({ kind: "unreadable" });

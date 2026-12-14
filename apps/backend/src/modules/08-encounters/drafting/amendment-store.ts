@@ -9,6 +9,7 @@
 //   * sealed rows  at sign, one `hearthnote_signed_section` row per amended section, against the addendum's own assembled output.
 import { type DbClient, schema } from "@chartwarden/db";
 import { and, asc, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
+import type { HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import { EncounterStateError } from "../lifecycle/errors";
 import type { AmendedSection } from "./amendment-note";
 import { sha256Hex } from "./compute";
@@ -207,7 +208,7 @@ export interface AmendmentRowsWrite {
   readonly addendum: AmendingAddendum;
   readonly sections: readonly AmendedSection[];
   /** Seals one text under the tenant DEK with the narrative's envelope. */
-  readonly seal: (plaintext: string) => Promise<string>;
+  readonly seal: (plaintext: string, column: HearthnoteNarrativeColumn) => Promise<string>;
 }
 
 /**
@@ -234,7 +235,10 @@ export async function writeAmendmentRows(tx: DbClient, write: AmendmentRowsWrite
     (await originalSectionsOf(tx, addendum.encounterId)).map((o) => [o.sectionId, o]),
   );
   const sealed = await Promise.all(
-    sections.map(async (section) => ({ section, textCipher: await write.seal(section.text) })),
+    sections.map(async (section) => ({
+      section,
+      textCipher: await write.seal(section.text, "hearthnote_signed_section.text_cipher"),
+    })),
   );
   await tx.insert(SIGNED).values(
     sealed.map(({ section, textCipher }) => {

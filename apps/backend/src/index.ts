@@ -713,6 +713,7 @@ import {
   encounterIdsForVisitsForOrg,
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
+  hearthnoteSealSchemeFromEnv,
   mountEncounterRoutes,
   readInHomeRespiteForBillingInTransaction,
   recordClosureRefusal,
@@ -950,6 +951,7 @@ import {
   M16_OUTBOX_EVENTS,
   M16_PLATFORM_JOB_ID,
   MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
+  bereavementSealSchemeFromEnv,
   buildDrizzleBereavementAbacResolver,
   buildDrizzleM16DraftService,
   buildDrizzleM16GroupService,
@@ -969,7 +971,6 @@ import {
   buildM16IdgDecisionConsumer,
   buildM16MailingEnqueuePort,
   buildM16PatientOptOutChangedConsumer,
-  bereavementSealSchemeFromEnv,
   buildM16WorkerDeps,
   createBereavementCipher,
   createDrizzleBereavementEraseStore,
@@ -1093,6 +1094,7 @@ import {
   createSafetyPolicyProvider,
   createSosRecipientCounter,
   denyStubSafetyAbacResolver,
+  fieldSafetySealSchemeFromEnv,
   lazyTenantKeys,
   mountM20Routes,
   registerFieldSafetyAbacPredicates,
@@ -1677,12 +1679,12 @@ import {
   createFeedRateLimiter as createM29OutboundRateLimiter,
   denyStubM29AbacResolver,
   inboundSealSchemeFromEnv,
-  outboundSealSchemeFromEnv,
   lastCompletedNppesSyncAt,
   mountM29Routes,
   ormOutboundEvidenceForOrder,
   ormOutboundFeedsForOrders,
   outboundBaaCleared,
+  outboundSealSchemeFromEnv,
   primaryTaxonomyCode,
   probeTcpPort,
   registerM29AbacPredicates,
@@ -1789,6 +1791,7 @@ import {
   M32_OUTBOX_EVENTS,
   M32_PLATFORM_JOB_ID,
   aiBackendConfigFromEnv,
+  aiPayloadSealSchemeFromEnv,
   buildConfiguredModelBackends,
   buildDrizzleAiPlatformAbacResolver,
   buildDrizzleM32ReadService,
@@ -3156,6 +3159,7 @@ export function wireModuleSeams(
             dekForOrgVersion: (orgId, version) =>
               getTenantKeyProvider().dekForOrgVersion(orgId, version),
           },
+          sealScheme: aiPayloadSealSchemeFromEnv(process.env),
           flags: createDrizzleFeatureFlagReader(deps.db),
           backends: m32Backends,
           events: wiredM32Events,
@@ -4077,6 +4081,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m29OutboundSealScheme = outboundSealSchemeFromEnv(process.env);
   const m30CahpsSealScheme = cahpsSealSchemeFromEnv(process.env);
   const m31PortalSealScheme = portalSealSchemeFromEnv(process.env);
+  const m8HearthnoteSealScheme = hearthnoteSealSchemeFromEnv(process.env);
+  const m20SafetySealScheme = fieldSafetySealSchemeFromEnv(process.env);
   // CW-RUST-M02 P1 — the Bun→Rust bridge. Everything is OFF unless RUST_ROUTES / RUST_PARITY_SWEEP say otherwise, and a
   // bad bridge config refuses to boot (fail closed) rather than silently forwarding nothing.
   const rustBridgeConfig = parseRustBridgeConfig(process.env);
@@ -7158,7 +7164,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             app,
             dbHandle.db,
             m8OutboxPublisher,
-            createHearthnoteCiphers(getTenantKeyProvider()),
+            createHearthnoteCiphers(getTenantKeyProvider(), { scheme: m8HearthnoteSealScheme }),
             // ADR-0113 D6 - the SAME policy cache the closure gate reads, so a closure-policy PUT invalidates the gate's view.
             {
               ...(closurePolicyCache ? { policyCache: closurePolicyCache } : {}),
@@ -7355,7 +7361,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             featureFlagReader,
             {
               outbox: m22OutboxPublisher,
-              cipher: createCandidateValueCipher(getTenantKeyProvider(), { scheme: m22CandidateSealScheme }),
+              cipher: createCandidateValueCipher(getTenantKeyProvider(), {
+                scheme: m22CandidateSealScheme,
+              }),
             },
             // F-236 — `POST /intake/uploads/:id/extraction/run` enqueues; the worker process runs it.
             queueConnection ? createDocLensIntakeEnqueue(queueConnection) : undefined,
@@ -9856,8 +9864,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // paragraph above describes the pre-GAP-060 behaviour): the DEK envelope sits over
           // `getTenantKeyProvider()` (the M8/M29/M31/M39 precedent, resolved lazily) and the §4.5 count is
           // M20's own §4.3 supervisor registry (a floor — `null`, never 0, when nobody is confirmed).
-          const m20Ciphers = createSafetyCiphers(lazyTenantKeys(getTenantKeyProvider), (err) =>
-            app.log.error({ err }, "M20 tenant key provider fault (not a keyless tenant)"),
+          const m20Ciphers = createSafetyCiphers(
+            lazyTenantKeys(getTenantKeyProvider),
+            (err) => app.log.error({ err }, "M20 tenant key provider fault (not a keyless tenant)"),
+            { scheme: m20SafetySealScheme },
           );
           const m20ReadService = buildDrizzleM20ReadService(dbHandle.db, {
             decipher: m20Ciphers.decipher,
@@ -10119,7 +10129,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             // and the failed-bind throttle. Without these two routes would answer 503, never fake a sign-in.
             signIn: createPortalSignInStore(dbHandle.db, createOrgScopedAuditExecutor(dbHandle.db)),
             signInThrottle: portalSignInThrottle,
-            reasonCipher: createPortalReasonCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
+            reasonCipher: createPortalReasonCipher(getTenantKeyProvider(), {
+              scheme: m31PortalSealScheme,
+            }),
             // F-220 (#248) — the lazy telehealth room mint: M17's org-explicit published visit read + the
             // per-tenant DEK envelope for the two vendor-room columns. The vendor adapter stays UNBOUND above,
             // so a lazy mint fails closed (503) until a per-tenant vendor key vault exists.
@@ -10127,7 +10139,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               visitForOrg: (organizationId, visitId) =>
                 getSeam("VisitReader").visitForEncounter(organizationId, visitId),
             },
-            roomCipher: createPortalRoomCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
+            roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+              scheme: m31PortalSealScheme,
+            }),
             // GAP-006 — the portal §164.526 submit lands as a real M5 `patient_amendment_request` row.
             amendmentIntake: createDbPortalAmendmentIntake(dbHandle.db),
             // GAP-092 — the caregiver-attested dose lands as a real M13 `administration_record`.
@@ -10299,7 +10313,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m29OutboxPublisher,
               patients: () => getPatientReader(),
               // GAP-086 — an `mllp_client_cert` credential is validated + SEALED under the tenant DEK so the listener can bind it.
-              credentialCipher: () => createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
+              credentialCipher: () =>
+                createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
             }),
             ...(m29NppesSync ? { nppesSyncTrigger: m29NppesSync.trigger } : {}),
           });
@@ -15915,7 +15930,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           return url;
         },
-        cipher: createCandidateValueCipher(getTenantKeyProvider(), { scheme: m22CandidateSealScheme }),
+        cipher: createCandidateValueCipher(getTenantKeyProvider(), {
+          scheme: m22CandidateSealScheme,
+        }),
         classifier: () => getSeam("DocLensClassifier") as DocLensClassifierPort,
         extractor: () => getSeam("DocLensExtractor") as DocLensExtractorPort,
         // F-237 — stage 5 and the model pass of SUD detection go through the same governed M32 seams

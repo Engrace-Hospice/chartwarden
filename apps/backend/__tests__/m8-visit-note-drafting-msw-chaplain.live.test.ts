@@ -649,7 +649,13 @@ describe.skipIf(!DB_URL)(
           [v.encounterId],
         ),
       ).final_cipher;
-    const open = (org: OrgFixture, cipher: string) => CIPHERS.narrative.open(org.orgId, cipher);
+    const open = (
+      org: OrgFixture,
+      cipher: string,
+      column:
+        | "hearthnote_assembled_output.final_cipher"
+        | "hearthnote_signed_section.text_cipher" = "hearthnote_signed_section.text_cipher",
+    ) => CIPHERS.narrative.open(org.orgId, cipher, column);
     const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
     /** The sealed rows joined are exactly the pinned final text (the invariant the per-viewer view stands on). */
     async function expectSealedEqualFinal(v: Visit): Promise<string[]> {
@@ -657,7 +663,9 @@ describe.skipIf(!DB_URL)(
       expect(sealed.length).toBeGreaterThan(0);
       expect(sealed.map((r) => r.position)).toEqual(sealed.map((_, i) => i));
       const texts = await Promise.all(sealed.map((r) => open(v.org, r.text_cipher)));
-      expect(texts.join("\n\n")).toBe(await open(v.org, await finalCipherOf(v)));
+      expect(texts.join("\n\n")).toBe(
+        await open(v.org, await finalCipherOf(v), "hearthnote_assembled_output.final_cipher"),
+      );
       for (const [i, row] of sealed.entries())
         expect(row.content_hash).toBe(sha256(texts[i] ?? ""));
       return texts;

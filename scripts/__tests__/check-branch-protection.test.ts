@@ -281,15 +281,20 @@ describe("pr-gate.yml", () => {
     expect(uses.length).toBeGreaterThanOrEqual(4);
     for (const u of uses) expect(u, u).toMatch(/@[0-9a-f]{40}$/);
     const checkouts = prGate.split("actions/checkout@").slice(1);
-    expect(checkouts).toHaveLength(2);
+    expect(checkouts).toHaveLength(3);
     for (const c of checkouts)
       expect(c.split("- name:")[0]).toContain("persist-credentials: false");
   });
 
+  // The lint job is split off here: it is the one job that installs dependencies and runs a package script, so it
+  // cannot carry the config-off flags (the install needs bunfig.toml's hoisted linker and the trusted `@biomejs/biome`
+  // install script). Its own shape is pinned in the test after the next one.
+  const [scanAndComplianceJobs = "", lintJob = ""] = prGate.split("\n  repo-wide-lint:\n");
+
   it("runs every repo script with Bun's config, env file and tsconfig switched off", () => {
     // A PR's own bunfig.toml, .env or tsconfig must not change what these checks execute.
     const flags = ["--config=/dev/null", "--no-env-file", "--tsconfig-override=/dev/null"];
-    const bunRuns = prGate.split("\n").filter((l) => /^\s+run: bun /.test(l));
+    const bunRuns = scanAndComplianceJobs.split("\n").filter((l) => /^\s+run: bun /.test(l));
     // A package script would start a second bun without the flags, so each step runs the file itself, except the
     // one command the compliance register cites by name, whose script body carries the flags.
     const packaged = bunRuns.filter((l) => !l.includes(" scripts/"));
@@ -301,6 +306,39 @@ describe("pr-gate.yml", () => {
     const direct = bunRuns.filter((l) => l.includes(" scripts/"));
     expect(direct.length).toBeGreaterThanOrEqual(4);
     for (const l of direct) for (const f of flags) expect(l, l).toContain(f);
+  });
+
+  it("keeps the lint job to a frozen install and `bun run lint`, with nothing that can skip or soften it", () => {
+    expect(lintJob).not.toBe("");
+    // `(?:- )?` so a step written `- run: ...` (the key is the first one of the step) is counted too.
+    const runs = lintJob
+      .split("\n")
+      .filter((l) => /^\s*(?:- )?run:/.test(l))
+      .map((l) => l.trim().replace(/^- /, ""));
+    expect(runs).toEqual(["run: bun install --frozen-lockfile", "run: bun run lint"]);
+    // A check that a condition can skip never reports (and would block a PR once required); one that can be told to
+    // continue on error is advisory, whatever value it is given.
+    const code = lintJob
+      .split("\n")
+      .filter((l) => !/^\s*#/.test(l))
+      .join("\n");
+    expect(code).not.toMatch(/^\s*(?:- )?(?:if|needs):|continue-on-error:/m);
+    // It runs the PR's own scripts, so it keeps the workflow-level read-only token: no job-level `permissions:` to
+    // widen it and no reference to `secrets`.
+    expect(code).not.toMatch(/^\s*permissions:/m);
+    expect(code).not.toMatch(/\bsecrets\b/);
+  });
+
+  it("runs the lint job on a GitHub-hosted runner and the scan and compliance jobs on the self-hosted ci label", () => {
+    // The lint job installs packages and runs the PR's own scripts, so it stays off the runner that deploys production
+    // and off the deploy queue; the two original jobs keep the label the rest of CI uses.
+    const runnersOf = (text: string): string[] =>
+      [...text.matchAll(/^\s*runs-on:\s*(.+?)\s*$/gm)].map((m) => m[1] as string);
+    expect(runnersOf(lintJob)).toEqual(["ubuntu-latest"]);
+    expect(runnersOf(scanAndComplianceJobs)).toEqual([
+      "[self-hosted, Linux, X64, ci]",
+      "[self-hosted, Linux, X64, ci]",
+    ]);
   });
 
   it("runs on pull_request, never pull_request_target, with a read-only token", () => {

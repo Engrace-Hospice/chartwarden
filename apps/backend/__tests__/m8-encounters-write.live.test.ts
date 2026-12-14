@@ -1174,7 +1174,9 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     const sealed = await CIPHERS.freeText.seal(ORG_A, "Family to call if pain escalates.");
     // Same key, same scheme, different AAD — so a free-text envelope written into `final_cipher` fails
     // to open rather than decrypting into the wrong column, and vice versa.
-    await expect(CIPHERS.narrative.open(ORG_A, sealed)).rejects.toThrow();
+    await expect(
+      CIPHERS.narrative.open(ORG_A, sealed, "hearthnote_assembled_output.final_cipher"),
+    ).rejects.toThrow();
     // And the org is in the AAD too: another tenant's key ring cannot open this one's note.
     await expect(CIPHERS.freeText.open(ORG_B, sealed)).rejects.toThrow();
   });

@@ -7,7 +7,7 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { cosignDisplayStatus } from "../cosignature/subject";
-import type { HearthnoteEnvelopeCipher } from "../hearthnote-crypto";
+import type { HearthnoteNarrativeCipher, HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import { EncounterStateError } from "../lifecycle/errors";
 import {
   type NoteHistory,
@@ -34,7 +34,7 @@ const iso = (v: Date | string | null): string | null =>
 
 export interface WorkspaceReadDeps {
   /** The per-tenant narrative envelope; unbound, the pinned narrative cannot be shown at all. */
-  readonly narrativeCipher: HearthnoteEnvelopeCipher | undefined;
+  readonly narrativeCipher: HearthnoteNarrativeCipher | undefined;
   /** Runs one tenant-DEK operation, turning a key-resolve failure into the service's designed 503. */
   readonly withTenantDek: <T>(what: string, run: () => Promise<T>) => Promise<T>;
   /** The seam-backed half of the draft ports (M7, M9, M12, M39); resolved per call. */
@@ -62,7 +62,9 @@ interface FinalPayload {
 
 export interface WorkspaceReader {
   /** Opens one pinned narrative envelope under the tenant DEK; unbound, the pinned narrative cannot be shown at all. */
-  readonly openPinned: (organizationId: string) => (cipher: string) => Promise<string>;
+  readonly openPinned: (
+    organizationId: string,
+  ) => (cipher: string, column: HearthnoteNarrativeColumn) => Promise<string>;
   /**
    * Whether `viewer` may read this patient's 42 CFR Part 2 content: M39's per-actor verdict, the one the draft asks (a failure is not a "no",
    * see `readPinnedNote`). A document consumer has no viewer and is never entitled: documents are broadly readable (design 3.1).
@@ -97,7 +99,7 @@ export function createWorkspaceReader(deps: WorkspaceReadDeps): WorkspaceReader 
       viewer !== null &&
       deps.draftSeams().part2DisclosureAllowed({ organizationId, patientId, viewer });
 
-  const openPinned: WorkspaceReader["openPinned"] = (organizationId) => (cipher) => {
+  const openPinned: WorkspaceReader["openPinned"] = (organizationId) => (cipher, column) => {
     if (!narrativeCipher) {
       throw new EncounterStateError(
         "HEARTHNOTE_CIPHER_UNBOUND",
@@ -105,7 +107,7 @@ export function createWorkspaceReader(deps: WorkspaceReadDeps): WorkspaceReader 
       );
     }
     return withTenantDek("the pinned narrative could not be opened", () =>
-      narrativeCipher.open(organizationId, cipher),
+      narrativeCipher.open(organizationId, cipher, column),
     );
   };
 

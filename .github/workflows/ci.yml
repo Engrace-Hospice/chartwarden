@@ -869,7 +869,8 @@ jobs:
                 "M22 Documents",
               ],
               scripts:
-                "test:foundation-site-reader:live test:m20:routes:live test:m40:psap-jurisdiction:live
+                "test:foundation-site-reader:live test:m20:routes:live test:m20:routes:ring:live
+                test:m40:psap-jurisdiction:live
                 test:m22:read:live test:m22:write:live test:m22:document-seam-store:live",
             }
           - {
@@ -1514,18 +1515,22 @@ jobs:
             }
           # ── M32 kill-switch role key ──
           # GAP-096 (M32) — a tenant-minted `ai_safety_owner` cannot write the platform kill switch.
+          # ── M32 ring-sealed AI payloads ──
+          # ADR-0117 — ring-format payloads written through `ai_invocation` as chartwarden_app: accepted on insert,
+          # the immutability trigger still refuses a rewrite, and another tenant reads and opens none of it.
           # ── M36 Channel membership ──
           # GAP-104 — care_team channel membership lifecycle (unassign revokes access, discharge archives).
           - {
-              name: "G057 — M32 kill-switch role key, M36 Messaging alerts, M36 Channel membership",
+              name: "G057 — M32 kill-switch role key, M32 ring-sealed AI payloads, M36 Messaging alerts (+1 more)",
               members: [
                 "M32 kill-switch role key",
+                "M32 ring-sealed AI payloads",
                 "M36 Messaging alerts",
                 "M36 Channel membership",
               ],
               scripts:
-                "test:m32:kill-switch-role-key:live test:m36:alert-emitter:live
-                test:m36:alert-outcome:live test:m36:locked-alert-rule:live
+                "test:m32:kill-switch-role-key:live test:m32:ai-payload-ring:live
+                test:m36:alert-emitter:live test:m36:alert-outcome:live test:m36:locked-alert-rule:live
                 test:m36:channel-membership:live",
             }
           # ── M36 Realtime ──
