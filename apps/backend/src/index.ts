@@ -66,6 +66,7 @@ import {
   type PseudonymKeyProvider,
   createStripePaymentMethodVerifier,
   loadPseudonymKekRing,
+  pseudonymSealSchemeFromEnv,
 } from "@chartwarden/subscription-billing";
 import type { PlatformBypassAuditor } from "@chartwarden/tenancy";
 import {
@@ -829,6 +830,7 @@ import {
   buildM12RecertificationMedHxConsumer,
   buildM12ReconciliationDiscontinueConsumer,
   buildM12VerbalExpiredConsumer,
+  clinicSecretSealSchemeFromEnv,
   createBreakerEdgeRecorder,
   createDoseSpotClinicService,
   createDrizzleAdmissionIdForElectionPeriodPort,
@@ -1576,6 +1578,7 @@ import {
   createDrizzleCapRedactStore,
   createPsrFileStore,
   mountM26Routes,
+  psrSealSchemeFromEnv,
   registerCapErasers,
   registerM26AbacPredicates,
   registerM26CronWorkers,
@@ -4092,10 +4095,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // tenant key ring, read per call so a deactivation or rotation takes effect on the very next call), layered IN FRONT of the env
   // map: a tenant WITH a row is served by the row alone, a tenant with none keeps its env entry (the demo tenant).
   const m12EnvConfig = createEnvTenantConfigResolver();
-  const m12ClinicCipher = buildClinicSecretCipher({
-    dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-    dekForOrgVersion: (orgId, version) => getTenantKeyProvider().dekForOrgVersion(orgId, version),
-  });
+  // DOSESPOT_CLINIC_SECRET_SEAL_SCHEME picks the format NEW clinic credentials are sealed in (legacy by default; a typo stops the boot here); reads open both.
+  const m12ClinicCipher = buildClinicSecretCipher(
+    {
+      dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+      dekForOrgVersion: (orgId, version) => getTenantKeyProvider().dekForOrgVersion(orgId, version),
+    },
+    { scheme: clinicSecretSealSchemeFromEnv(process.env) },
+  );
   const m12TenantConfig = dbHandle
     ? createLayeredTenantConfigResolver({
         source: createDrizzleTenantConfigSource({
@@ -4134,7 +4141,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const pseudonymKeyRing = loadPseudonymKekRing(process.env);
   const pseudonymKeyProvider: PseudonymKeyProvider =
     platformDbHandle && pseudonymKeyRing
-      ? createDrizzlePseudonymKeyProvider(platformDbHandle.db, pseudonymKeyRing)
+      ? // M35_PSEUDONYM_SEAL_SCHEME picks the format NEW key rows are sealed in (legacy by default; a typo stops the boot here); reads open both.
+        createDrizzlePseudonymKeyProvider(
+          platformDbHandle.db,
+          pseudonymKeyRing,
+          undefined,
+          pseudonymSealSchemeFromEnv(process.env),
+        )
       : {
           activeKey() {
             return Promise.reject(
@@ -5722,6 +5735,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     : null;
   const m26PsrFiles = m26PsrObjects
     ? createPsrFileStore({
+        // M26_PSR_SEAL_SCHEME picks the format NEW PS&R objects are written in (legacy by default; a typo stops the boot here); reads open both.
+        scheme: psrSealSchemeFromEnv(process.env),
         keys: {
           dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
           dekForOrgVersion: (orgId, version) =>

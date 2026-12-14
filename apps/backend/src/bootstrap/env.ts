@@ -468,6 +468,36 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; the sealed DoseSpot clinic credential in the old `v1.` format) or `ring` (the shared seal envelope under
+    // the tenant key ring, bound to the organisation, environment, clinic and DEK version). New writes only; reads open both.
+    key: "DOSESPOT_CLINIC_SECRET_SEAL_SCHEME",
+    when: (env) => Boolean(env.DOSESPOT_CLINIC_SECRET_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; the M26 PS&R raw-file object in the old `v1.` format) or `ring` (`v2.`: the shared seal envelope under the
+    // tenant key ring, bound to the organisation, the object key and the DEK version). New writes only; reads open both.
+    key: "M26_PSR_SEAL_SCHEME",
+    when: (env) => Boolean(env.M26_PSR_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new `patient_pseudonym_key` rows in the old 0x01 envelope) or `bound` (the shared seal envelope, 0x80, bound
+    // to the KEK id, the key epoch and the column). New writes only; reads open both.
+    key: "M35_PSEUDONYM_SEAL_SCHEME",
+    when: (env) => Boolean(env.M35_PSEUDONYM_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
     // TASK-008/SEC-001 — the §7.4 witness-attestation HMAC secret (M13 emar-route-service-db.ts). Raw
     // HMAC key material (not base64), so the length rule mirrors BETTER_AUTH_SECRET, not the base64 KEKs.
     key: "M13_WITNESS_SIGNING_KEY",

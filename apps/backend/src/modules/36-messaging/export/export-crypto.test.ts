@@ -1,9 +1,11 @@
 // WP 5.7 - the artefact envelope (round trip, tamper, wrong tenant/job/key), the wrap helper over the real KEK adapter, and the reader's refusals.
-import { randomBytes } from "node:crypto";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { SEAL_ENVELOPE_VERSION } from "@chartwarden/shared";
 import { describe, expect, it } from "vitest";
 import { createPlatformKekAdapter } from "../../../bootstrap/tenant-kek";
 import {
   ExportCryptoError,
+  ExportLegacyFormatError,
   createExportKeyWrap,
   openArtefact,
   sealArtefact,
@@ -22,12 +24,27 @@ const kekAdapter = () => {
   return createPlatformKekAdapter({ active, byId: new Map([[active.kekId, active.key]]) } as never);
 };
 
+/** The retired format (version byte 0x01, AAD `chartwarden-m36-export:v1:<org>:<job>`), built by hand so the refusal is tested against real legacy bytes. */
+function legacyArtefact(dek: Buffer): Buffer {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", dek, nonce);
+  cipher.setAAD(Buffer.from(`chartwarden-m36-export:v1:${ORG}:${JOB}`, "utf8"));
+  const ct = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([Buffer.from([1]), nonce, ct, cipher.getAuthTag()]);
+}
+
 describe("artefact envelope", () => {
   it("round-trips and never stores the plaintext", () => {
     const dek = randomBytes(32);
     const sealed = sealArtefact(plain, dek, ctx);
     expect(sealed.includes(Buffer.from("hello"))).toBe(false);
     expect(openArtefact(sealed, dek, ctx).equals(plain)).toBe(true);
+  });
+
+  it("is the shared seal envelope: version 0x80, then nonce, ciphertext and a 16-byte tag", () => {
+    const sealed = sealArtefact(plain, randomBytes(32), ctx);
+    expect(sealed[0]).toBe(SEAL_ENVELOPE_VERSION);
+    expect(sealed.length).toBe(1 + 12 + plain.length + 16);
   });
 
   it("detects a flipped byte, a wrong key, another tenant and another job", () => {
@@ -44,6 +61,32 @@ describe("artefact envelope", () => {
       ExportCryptoError,
     );
     expect(() => openArtefact(Buffer.from([9, 9]), dek, ctx)).toThrow(ExportCryptoError);
+  });
+
+  it("refuses a relabelled version byte and a tag cut short", () => {
+    const dek = randomBytes(32);
+    const sealed = sealArtefact(plain, dek, ctx);
+    for (const version of [0x00, 0x01, 0x02, 0x81, 0xff]) {
+      const relabelled = Buffer.from(sealed);
+      relabelled[0] = version;
+      expect(() => openArtefact(relabelled, dek, ctx)).toThrow(ExportCryptoError);
+    }
+    expect(() => openArtefact(sealed.subarray(0, sealed.length - 4), dek, ctx)).toThrow(
+      ExportCryptoError,
+    );
+  });
+
+  it("refuses a data key that is not 32 bytes, on seal and on open", () => {
+    expect(() => sealArtefact(plain, randomBytes(16), ctx)).toThrow(ExportCryptoError);
+    const sealed = sealArtefact(plain, randomBytes(32), ctx);
+    expect(() => openArtefact(sealed, randomBytes(16), ctx)).toThrow(ExportCryptoError);
+  });
+
+  it("refuses the retired 0x01 format by name and never opens it (a 24-hour artefact: the link is gone)", () => {
+    const dek = randomBytes(32);
+    const legacy = legacyArtefact(dek);
+    expect(() => openArtefact(legacy, dek, ctx)).toThrow(ExportLegacyFormatError);
+    expect(() => openArtefact(legacy, dek, ctx)).toThrow(ExportCryptoError);
   });
 });
 
@@ -85,6 +128,15 @@ describe("artefact reader", () => {
     await expect(read({ ...ref, wrappedDek: null as unknown as string })).rejects.toThrow(
       /expired/,
     );
+  });
+
+  it("refuses an artefact stored in the retired 0x01 format with the named legacy error", async () => {
+    const { keys, ref } = await stored();
+    const dek = await keys.unwrap(ORG, ref.wrappedDek);
+    const legacy = legacyArtefact(dek);
+    await expect(
+      createExportArtefactReader({ get: async () => legacy, keys })(ref),
+    ).rejects.toThrow(ExportLegacyFormatError);
   });
 
   it("refuses a missing object, a flipped byte and a wrong digest", async () => {
