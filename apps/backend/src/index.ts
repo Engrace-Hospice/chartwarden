@@ -341,8 +341,12 @@ function criticalLabDepsFor(db: DbClient, app: { log: { warn: (o: object, m: str
   );
 }
 
-function m18CoordsCipher(): EvvCoordsCipher {
-  return createEvvCoordsCipher(m18CoordsKeys());
+/**
+ * The seal scheme (`M18_EVV_COORDS_SEAL_SCHEME`, read ONCE at boot by `main`) only matters to the capture, the one caller that seals a
+ * new coordinate; the readers pass nothing, because a read opens both formats whatever the scheme says.
+ */
+function m18CoordsCipher(scheme?: EvvCoordsCipherOptions["scheme"]): EvvCoordsCipher {
+  return createEvvCoordsCipher(m18CoordsKeys(), scheme === undefined ? {} : { scheme });
 }
 /** The same lazily-resolved M34 key ring, for the §4.8 `m18.dek-rotation` re-seal (consumer + daily sweep). */
 function m18CoordsKeys(): EvvCoordsKeyProvider {
@@ -1020,6 +1024,7 @@ import {
 import { onTimeVisitCountsForOrg } from "./modules/17-scheduling/seams/drizzle-store";
 import {
   type EvvCoordsCipher,
+  type EvvCoordsCipherOptions,
   type EvvCoordsKeyProvider,
   M18_OUTBOX_EVENTS,
   buildEvvAggregatorDeps,
@@ -1033,6 +1038,7 @@ import {
   createDrizzleCoordsResealStore,
   createDrizzleEvvSeamStore,
   createEvvCoordsCipher,
+  evvCoordsSealSchemeFromEnv,
   isEvvDeviceAttestationEnforced,
   lazyEvvCoordsKeys,
   mountEvvRoutes,
@@ -4069,9 +4075,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // violation (§4.6.7) before the server serves a single request.
   assertAuditActionCatalog();
   // ADR-0117 (WP4) — one seal scheme per module that is moving off its own dotted cipher (`legacy` by default; `ring` writes the shared
-  // ring value; reads open both). Read ONCE here: a typo in any of the six stops the boot, and every cipher the module builds below
+  // ring value; reads open both). Read ONCE here: a typo in any of the seven stops the boot, and every cipher the module builds below
   // gets the same value.
   const m16SealScheme = bereavementSealSchemeFromEnv(process.env);
+  // M18_EVV_COORDS_SEAL_SCHEME (migration 1619 widened the one re-seal path to the ring value): the capture's coordinate, one string
+  // written into both `_cipher` columns. A typo stops the boot here.
+  const m18CoordsSealScheme = evvCoordsSealSchemeFromEnv(process.env);
   const m22CandidateSealScheme = candidateValueSealSchemeFromEnv(process.env);
   const m29InboundSealScheme = inboundSealSchemeFromEnv(process.env);
   const m29OutboundSealScheme = outboundSealSchemeFromEnv(process.env);
@@ -7337,7 +7346,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               return noteClosureGate.assertNotBlocked(actor);
             },
             // GAP-133 — capture seals coords under the tenant DEK; no key bound ⇒ the capture is refused.
-            coordsCipher: m18CoordsCipher(),
+            // M18_EVV_COORDS_SEAL_SCHEME picks the format (legacy by default); the same string goes into both `_cipher` columns.
+            coordsCipher: m18CoordsCipher(m18CoordsSealScheme),
             // A coordinate the location list cannot open reads as null and is logged as an integrity fault.
             onCoordsFault: ({ organizationId, eventId, error }) =>
               app.log.error(
@@ -16730,8 +16740,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             coordsCipher: m18CoordsCipher(), // GAP-133 — opens the §D10 coordinate envelope
           }),
           // §4.8 `m18.dek-rotation` — on `m34.tenant.dek_rotation_completed`, re-seal that tenant's EVV
-          // coordinates under the new DEK version through migration 0494's definer (the daily M18 cron sweep
-          // is the backstop).
+          // coordinates under the new DEK version through `evv_reseal_coords` (migration 0494, widened to the ring value by 1619;
+          // the daily M18 cron sweep is the backstop). It reads both formats and keeps each row's own.
           buildM18DekRotationConsumer({
             store: createDrizzleCoordsResealStore(dbHandle.db),
             keys: m18CoordsKeys(),
