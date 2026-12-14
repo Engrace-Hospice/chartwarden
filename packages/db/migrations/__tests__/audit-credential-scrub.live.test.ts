@@ -7,6 +7,9 @@
  * update, delete) and reads the resulting audit_event rows back as the superuser: no synthetic canary value may appear in
  * any image, each credential key must hold the marker, and the non-credential columns must survive.
  *
+ * Migration 1619 does the same for provider_entity's sealed identifier column; that case writes the rows as the
+ * NOBYPASSRLS chartwarden_app role.
+ *
  * It also pins the wiring a unit test cannot see: each listed column exists on the real table, the table is bound to the
  * trigger function that scrubs it, and both functions keep their hardened SECURITY DEFINER form.
  *
@@ -28,6 +31,9 @@ const PATIENT = "44444444-4444-4444-8444-444444444444";
 const MEMBERSHIP = "55555555-5555-4555-8555-555555555555";
 const GENERIC = "chartwarden_audit_trigger";
 const INVITATION_FN = "audit_phi_write_organization_invitation";
+const PROVIDER_ENTITY_FN = "audit_phi_write_provider_entity";
+const SEALED_COLUMN = "tax_id_encrypted";
+const SEALED_CANARY = "synthetic-sealed-identifier-canary";
 
 interface CredentialCase {
   readonly table: string;
@@ -331,19 +337,87 @@ describe.skipIf(!DB_URL)(
       },
     );
 
-    it("keeps both audit functions SECURITY DEFINER with pg_temp last, and the invitation function owned by the audit writer", async () => {
+    it("provider_entity: images written as chartwarden_app hold the marker, never the sealed value", async () => {
+      const appDb = new Client({ connectionString: DB_URL });
+      await appDb.connect();
+      try {
+        // The production role: NOBYPASSRLS, so the tenant policy and the audit trigger run exactly as they do in service.
+        await appDb.query("SET ROLE chartwarden_app");
+        await appDb.query("SELECT set_config('app.org_id', $1, false)", [ORG]);
+        await appDb.query("SELECT set_config('app.user_id', $1, false)", [USER]);
+        const role = await appDb.query(
+          "SELECT r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user",
+        );
+        expect(role.rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
+
+        const inserted = await appDb.query(
+          `INSERT INTO provider_entity (organization_id, ccn, legal_name, npi, ${SEALED_COLUMN}, fiscal_year_end)
+           VALUES ($1,'654321','Provider B','1234567891',$2,'06-30') RETURNING id`,
+          [ORG, SEALED_CANARY],
+        );
+        const id = inserted.rows[0].id as string;
+        await appDb.query(
+          `UPDATE provider_entity SET ${SEALED_COLUMN} = $2, legal_name = 'Provider B2' WHERE id = $1`,
+          [id, `${SEALED_CANARY}-2`],
+        );
+        await appDb.query("DELETE FROM provider_entity WHERE id = $1", [id]);
+
+        const events = await auditImages("provider_entity", id);
+
+        expect(events.map((e) => e.event_type)).toEqual([
+          "provider_entity.insert",
+          "provider_entity.update",
+          "provider_entity.delete",
+        ]);
+        const [insert, update, remove] = events as [
+          (typeof events)[number],
+          (typeof events)[number],
+          (typeof events)[number],
+        ];
+        expect(insert.before).toBeNull();
+        expect(update.before).not.toBeNull();
+        expect(update.after).not.toBeNull();
+        expect(remove.after).toBeNull();
+        for (const event of events) {
+          expect(JSON.stringify([event.before, event.after])).not.toContain("canary");
+          for (const image of [event.before, event.after]) {
+            if (image === null) continue;
+            expect(image[SEALED_COLUMN], `${event.event_type} ${SEALED_COLUMN}`).toBe(MARKER);
+            expect(image.ccn).toBe("654321");
+            expect(image.npi).toBe("1234567891");
+            expect(image.organization_id).toBe(ORG);
+          }
+        }
+        expect(insert.after?.legal_name).toBe("Provider B");
+        expect(update.before?.legal_name).toBe("Provider B");
+        expect(update.after?.legal_name).toBe("Provider B2");
+      } finally {
+        await appDb.end();
+      }
+    });
+
+    it("keeps the audit functions SECURITY DEFINER, pg_temp last, the per-table ones audit-writer owned", async () => {
       const { rows } = await admin.query(
         `SELECT p.proname, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proconfig
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
         WHERE p.proname = ANY ($1)`,
-        [[GENERIC, INVITATION_FN]],
+        [[GENERIC, INVITATION_FN, PROVIDER_ENTITY_FN]],
       );
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(3);
       for (const row of rows) {
         expect(row.prosecdef).toBe(true);
         expect(row.proconfig).toEqual(["search_path=pg_catalog, public, pg_temp"]);
       }
-      expect(rows.find((r) => r.proname === INVITATION_FN)?.owner).toBe("chartwarden_audit_writer");
+      for (const fn of [INVITATION_FN, PROVIDER_ENTITY_FN])
+        expect(rows.find((r) => r.proname === fn)?.owner).toBe("chartwarden_audit_writer");
+    });
+
+    it("provider_entity is bound to the trigger function that scrubs its sealed column", async () => {
+      const bound = await admin.query(
+        `SELECT p.proname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+        WHERE t.tgrelid = to_regclass('public.provider_entity') AND NOT t.tgisinternal AND p.proname ~ 'audit'`,
+      );
+      expect(bound.rows.map((r) => r.proname)).toEqual([PROVIDER_ENTITY_FN]);
     });
   },
 );
