@@ -36,6 +36,10 @@ export const AUDIT_FIELD_DENYLIST: ReadonlySet<string> = new Set(
     "tokenHash",
     "verification_token_hash",
     "verificationTokenHash",
+    // The sealed identifier column of the provider-entity write-audit images (migration 1620 scrubs it in new images; the read
+    // path applies this list to every image it returns).
+    "tax_id_encrypted",
+    "taxIdEncrypted",
     // direct identifiers
     "ssn",
     // GAP-010 — patient_identifier's envelope ciphertext and its SSN blind-index token (the SQL trigger's

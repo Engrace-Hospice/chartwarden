@@ -64,6 +64,11 @@ const IMAGES: ReadonlyArray<{
     credentials: { verification_token_hash: "synthetic-verification-hash-canary" },
     metadata: { id: "de-1", user_id: USER, channel: "push", verification_status: "pending" },
   },
+  {
+    table: "provider_entity",
+    credentials: { tax_id_encrypted: "synthetic-sealed-identifier-canary" },
+    metadata: { id: "pe-1", organization_id: ORG, ccn: "123456", legal_name: "Provider A", status: "active" },
+  },
 ];
 
 describe("redact() — credential columns of write-audit images", () => {
@@ -101,10 +106,11 @@ describe("redact() — credential columns of write-audit images", () => {
       backupCodesEncrypted: "x",
       tokenHash: "x",
       verificationTokenHash: "x",
+      taxIdEncrypted: "x",
       TOKEN_HASH: "x",
     });
 
-    expect(Object.values(out)).toEqual(Array(8).fill(CENSOR));
+    expect(Object.values(out)).toEqual(Array(9).fill(CENSOR));
   });
 
   it("leaves a column that merely contains the word token untouched", () => {
@@ -124,6 +130,7 @@ describe("redact() — credential columns of write-audit images", () => {
       "backup_codes_encrypted",
       "token_hash",
       "verification_token_hash",
+      "tax_id_encrypted",
     ]) {
       expect(AUDIT_FIELD_DENYLIST.has(column), column).toBe(true);
     }
