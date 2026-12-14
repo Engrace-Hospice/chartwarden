@@ -472,8 +472,9 @@ controls:
         repo. Each column has its own label: for M8, draft free text, layer 1, final text and signed-section text. A ring value is bound to
         organisation, purpose, label and key version but not to the row, so it can be replayed between rows of the same organisation and
         column; a value moved to another column does not open. Reads open both formats. A release older than the dual-read release cannot
-        read a ring value. Stored AI payloads and signed note text are immutable, so their ring values are never converted. The ciphers
-        that have not moved are listed in scripts/cipher-primitive-baseline.ts. One of them, body-crypto.ts, will not move: it stays outside the shared seal module
+        read a ring value. Stored AI payloads and signed note text are immutable, so their ring values are never converted. The M20 SOS
+        location stream (safety_sos_location_stream) has no writer today and stays legacy. The ciphers that have not moved are listed in
+        scripts/cipher-primitive-baseline.ts. One of them, body-crypto.ts, will not move: it stays outside the shared seal module
         permanently (ADR-0117, amendment 2026-12-14 (second)) and leaves that list only when the gate records it as an allowlisted kind.
       owner: platform
       review_by: 2027-01-31
