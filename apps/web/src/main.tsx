@@ -27,7 +27,9 @@ import { patientScreens } from "./modules/05-patient";
 import { admissionScreens } from "./modules/06-admission";
 import { carePlanScreens } from "./modules/07-care-plan";
 import { encounterScreens } from "./modules/08-encounters";
-import { assessmentScreens } from "./modules/09-assessments";
+// Deep import: the 09-assessments barrel also re-exports VisitWoundsPanel, which would pull the wound
+// forms into the entry chunk (the barrel exists for 08-encounters' composer, a lazy route).
+import { assessmentScreens } from "./modules/09-assessments/screens";
 import { hopeScreens } from "./modules/10-hope";
 import { orderScreens } from "./modules/11-orders";
 import { dosespotScreens } from "./modules/12-dosespot";
