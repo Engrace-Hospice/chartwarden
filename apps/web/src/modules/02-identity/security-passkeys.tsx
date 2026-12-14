@@ -144,7 +144,7 @@ export function SecurityPasskeys(): JSX.Element {
       filters={
         <div style={filterShellStyle}>
           {sentByRefusal && !registered ? (
-            <div role="status" style={noticeBannerStyle}>
+            <div role="alert" style={noticeBannerStyle}>
               <Glyph name="alert" size={16} />
               <span>A passkey is required for your role. Register one now.</span>
             </div>

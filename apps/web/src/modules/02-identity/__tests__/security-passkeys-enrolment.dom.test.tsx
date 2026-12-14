@@ -2,9 +2,9 @@
 // A person sent here by organization select's MFA_ENROLMENT_REQUIRED refusal sees why; a normal visit does not.
 // After registering, the screen returns them to `returnTo` carrying the loop-guard state. The WebAuthn ceremony itself
 // (authClient.passkey.addPasskey) is mocked: a real authenticator is not available in jsdom.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PASSKEY_REGISTERED_STATE } from "../auth-continuation";
 import { SecurityPasskeys } from "../security-passkeys";
 
@@ -16,9 +16,6 @@ const { listUserPasskeys, addPasskey } = vi.hoisted(() => ({
 vi.mock("../auth-client", () => ({
   authClient: { passkey: { listUserPasskeys, addPasskey, deletePasskey: vi.fn() } },
 }));
-
-// The suite runs without vitest globals, so Testing Library does not unmount between tests on its own.
-afterEach(cleanup);
 
 const BANNER = /A passkey is required for your role\. Register one now\./;
 const SENT_BY_REFUSAL = "/login/passkey?returnTo=%2Flogin%2Forganization&enrolment=required";

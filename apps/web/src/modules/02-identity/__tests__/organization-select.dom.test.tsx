@@ -6,15 +6,12 @@ import { ApiClientProvider } from "@chartwarden/ui";
 // only passkey screen sat behind the pre-org guard, so the admin could neither bind an org nor register a passkey.
 // The refusal now sends the person straight to the pre-org passkey registration page (a second refusal after they come
 // back is shown, never redirected again, and keeps the "Register a passkey" link).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rememberPendingNotificationLink } from "../../../shell/pending-deep-link";
 import { PASSKEY_REGISTERED_STATE } from "../auth-continuation";
 import { OrganizationSelect } from "../organization-select";
-
-// The suite runs without vitest globals, so Testing Library does not unmount between tests on its own.
-afterEach(cleanup);
 
 const MEMBERSHIP = {
   membershipId: "m-1",
@@ -133,6 +130,41 @@ describe("OrganizationSelect MFA refusal", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Cedar Ridge Hospice/ }));
 
     expect(await screen.findByText(/contact your administrator/i)).toBeTruthy();
+    expect(screen.getByTestId("at").textContent).toMatch(/^\/login\/organization /);
+  });
+});
+
+// On a live tenant host a single membership is bound without a click, so the refusal arrives from the load effect.
+describe("OrganizationSelect MFA refusal on a tenant host with one membership", () => {
+  function renderTenantHostRefused(afterRegistration: boolean): void {
+    const client = {
+      GET: vi.fn(async (path: string) => {
+        if (path.endsWith("/credential-status")) return { data: { passwordChangeRequired: false } };
+        if (path === "/api/v1/public/tenant") return { data: { status: "active" } };
+        return { data: { memberships: [MEMBERSHIP] } };
+      }),
+      // The wire envelope is `{ error: { code, message } }`; the client hands back that whole body as `error`.
+      POST: vi.fn(async () => ({ data: undefined, error: refusal(NO_PASSKEY) })),
+    } as unknown as ApiClient;
+    renderInRouter(client, {
+      pathname: "/login/organization",
+      state: afterRegistration ? PASSKEY_REGISTERED_STATE : null,
+    });
+  }
+
+  it("redirects to registration without a click on the first refusal", async () => {
+    renderTenantHostRefused(false);
+
+    expect(await screen.findByText("Passkey registration screen")).toBeTruthy();
+    expect(screen.getByTestId("at").textContent).toContain(REGISTRATION_URL);
+  });
+
+  it("shows the error page with the register link, not a bare picker or a redirect, after coming back", async () => {
+    renderTenantHostRefused(true);
+
+    expect(await screen.findByText(/register a passkey before continuing/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /register a passkey/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Cedar Ridge Hospice/ })).toBeNull();
     expect(screen.getByTestId("at").textContent).toMatch(/^\/login\/organization /);
   });
 });

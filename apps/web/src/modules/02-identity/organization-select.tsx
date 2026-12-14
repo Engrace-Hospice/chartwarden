@@ -54,8 +54,14 @@ function shouldSendToPasskeyRegistration(
   return (
     envelope?.code === "MFA_ENROLMENT_REQUIRED" &&
     typeof envelope.message === "string" &&
-    !/sign in again/i.test(envelope.message)
+    !isSignInAgain(envelope.message)
   );
+}
+
+// The server words the "has a passkey, did not prove it this session" refusal as "sign in again with your passkey".
+// One matcher, so the redirect decision and the error page's link cannot disagree.
+function isSignInAgain(message: string): boolean {
+  return /sign in again/i.test(message);
 }
 
 /**
@@ -79,11 +85,10 @@ function selectionFailure(
     };
   }
   if (envelope?.code === "MFA_ENROLMENT_REQUIRED" && typeof envelope.message === "string") {
-    const mustSignInAgain = /sign in again/i.test(envelope.message);
     return {
       kind: "error",
       message: envelope.message,
-      action: mustSignInAgain
+      action: isSignInAgain(envelope.message)
         ? { href: "/login", label: "Sign in again" }
         : {
             href: `/login/passkey?returnTo=${encodeURIComponent("/login/organization")}`,
@@ -103,6 +108,14 @@ export function OrganizationSelect(): JSX.Element {
   const location = useLocation();
   // Read once per mount: the loop guard must not change under an in-flight load.
   const returnedFromRegistration = useRef(returnedFromPasskeyRegistration(location.state));
+  // A click's POST can resolve after the person has left; a late refusal must not pull them back to a passkey page.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [selecting, setSelecting] = useState<string | null>(null);
 
@@ -111,7 +124,7 @@ export function OrganizationSelect(): JSX.Element {
   // and a reload there sent the person to /expired.
   const [attempt, setAttempt] = useState(0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load on "Try again".
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load on "Try again"; `navigate` (new identity on every location change) and `bind` are deliberately not deps, or the load would re-run.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -154,11 +167,10 @@ export function OrganizationSelect(): JSX.Element {
           navigate(PASSKEY_REGISTRATION_URL, { replace: true });
           return;
         }
-        // Could not bind: a wrong-organization refusal gets its own explanation, anything else falls back to the
-        // picker so the person can retry with a click.
-        if (
-          (failure as { error?: { code?: unknown } } | null)?.error?.code === "TENANT_HOST_MISMATCH"
-        ) {
+        // Could not bind: a wrong-organization or a (not redirected) MFA refusal gets its own explanation, anything
+        // else falls back to the picker so the person can retry with a click.
+        const refusalCode = (failure as { error?: { code?: unknown } } | null)?.error?.code;
+        if (refusalCode === "TENANT_HOST_MISMATCH" || refusalCode === "MFA_ENROLMENT_REQUIRED") {
           setState(selectionFailure(failure, hostTenant));
           return;
         }
@@ -206,7 +218,7 @@ export function OrganizationSelect(): JSX.Element {
 
   async function select(organizationId: string): Promise<void> {
     const failure = await bind(organizationId);
-    if (failure === null) return;
+    if (failure === null || !mounted.current) return;
     if (shouldSendToPasskeyRegistration(failure, returnedFromRegistration.current)) {
       navigate(PASSKEY_REGISTRATION_URL, { replace: true });
       return;
