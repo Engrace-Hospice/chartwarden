@@ -12,14 +12,16 @@ name: PR gate
 # report but block nothing.
 #
 # Cost: three jobs, no matrix. Only the lint job runs `bun install` (the scanners use Bun built-ins; an empty
-# node_modules also keeps gitleaks off third-party test keys, and every job's checkout cleans the workspace,
-# so the lint job's install does not reach the scan jobs). No `paths:` filter on purpose: a required check that
-# does not report on a docs-only PR blocks that PR. `pull_request`, never `pull_request_target`: the PR's own code
-# runs here with a read-only token and no secrets. A PR that edits THIS file runs its edited copy, so
+# node_modules also keeps gitleaks off third-party test keys). No `paths:` filter on purpose: a required check
+# that does not report on a docs-only PR blocks that PR. `pull_request`, never `pull_request_target`: the PR's own
+# code runs here with a read-only token and no secrets. A PR that edits THIS file runs its edited copy, so
 # CODEOWNERS owns `.github/workflows/`, `package.json` and every tsconfig, the scanner config and the gates, and the
-# ruleset requires code-owner review. The runner is shared with other CI jobs, so the
-# checkout does not leave its token in `.git/config` for the PR's scripts (persist-credentials: false); a separate
-# ephemeral runner label for PR jobs is the owner's decision (docs/runbooks/main-branch-protection.md).
+# ruleset requires code-owner review. The scan and compliance jobs run on the self-hosted runner, which is shared
+# with other CI jobs, so their checkout does not leave its token in `.git/config` for the PR's scripts
+# (persist-credentials: false); a separate ephemeral runner label for those is the owner's decision
+# (docs/runbooks/main-branch-protection.md). The lint job runs on a GitHub-hosted runner (`ubuntu-latest`) because it
+# installs packages and runs the PR's own scripts; that keeps it off the runner that deploys production and off the
+# deploy queue.
 
 on:
   pull_request:
@@ -111,10 +113,13 @@ jobs:
   # formatter, import-order or lint error fails on the PR instead of on the push to main. Unconditional like the
   # other jobs: no `paths:`, no `if`, no `needs`, so a required check on it would always report. Plain `bun install`
   # and `bun run lint`, as in those jobs and without the config-off flags the scan jobs use: bunfig.toml selects the
-  # hoisted linker the install depends on, and package.json trusts `@biomejs/biome`'s install script.
+  # hoisted linker the install depends on, and package.json trusts `@biomejs/biome`'s install script. GitHub-hosted
+  # runner, unlike the two jobs above: this one installs packages and runs the PR's own scripts, and that keeps it off
+  # the self-hosted runner that deploys production and off the deploy queue. It uses no secrets and no cache step
+  # (Actions minutes are metered).
   repo-wide-lint:
     name: Repo-wide lint
-    runs-on: [self-hosted, Linux, X64, ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

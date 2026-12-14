@@ -325,6 +325,18 @@ describe("pr-gate.yml", () => {
     expect(code).not.toMatch(/^\s*(?:- )?(?:if|needs):|continue-on-error:/m);
   });
 
+  it("runs the lint job on a GitHub-hosted runner and the scan and compliance jobs on the self-hosted ci label", () => {
+    // The lint job installs packages and runs the PR's own scripts, so it stays off the runner that deploys production
+    // and off the deploy queue; the two original jobs keep the label the rest of CI uses.
+    const runnersOf = (text: string): string[] =>
+      [...text.matchAll(/^\s*runs-on:\s*(.+?)\s*$/gm)].map((m) => m[1] as string);
+    expect(runnersOf(lintJob)).toEqual(["ubuntu-latest"]);
+    expect(runnersOf(scanAndComplianceJobs)).toEqual([
+      "[self-hosted, Linux, X64, ci]",
+      "[self-hosted, Linux, X64, ci]",
+    ]);
+  });
+
   it("runs on pull_request, never pull_request_target, with a read-only token", () => {
     const code = prGate
       .split("\n")
