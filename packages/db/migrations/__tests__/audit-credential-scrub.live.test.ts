@@ -7,7 +7,7 @@
  * update, delete) and reads the resulting audit_event rows back as the superuser: no synthetic canary value may appear in
  * any image, each credential key must hold the marker, and the non-credential columns must survive.
  *
- * Migration 1619 does the same for provider_entity's sealed identifier column; that case writes the rows as the
+ * Migration 1620 does the same for provider_entity's sealed identifier column; that case writes the rows as the
  * NOBYPASSRLS chartwarden_app role.
  *
  * It also pins the wiring a unit test cannot see: each listed column exists on the real table, the table is bound to the

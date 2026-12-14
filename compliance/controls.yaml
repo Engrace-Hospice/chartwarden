@@ -2167,10 +2167,10 @@ controls:
     status: implemented
     evidence:
       # The write-audit trigger functions withhold token-hash, provenance-metadata and the provider-entity sealed identifier columns
-      # from new images (migrations 1610, 1611 and 1619), and the audit read field list covers the same columns.
+      # from new images (migrations 1610, 1611 and 1620), and the audit read field list covers the same columns.
       - file: packages/db/migrations/1610_m2_audit_scrub_token_hash_columns.sql
       - file: packages/db/migrations/1611_m22_document_provenance_audit_scrub.sql
-      - file: packages/db/migrations/1619_m1_provider_entity_audit_scrub.sql
+      - file: packages/db/migrations/1620_m1_provider_entity_audit_scrub.sql
       - script: test:audit:credential-scrub:live
       - file: packages/audit/__tests__/denylist-credentials.test.ts
       # CW-MON-01 reviews this trail (scheduled detections and alerts). Its org lane reads under RLS as chartwarden_app; its org-less lane
