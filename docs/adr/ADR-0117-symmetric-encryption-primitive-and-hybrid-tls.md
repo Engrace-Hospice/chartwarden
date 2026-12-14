@@ -152,6 +152,8 @@ the legacy rows stay as stored. This amendment adds a third kind of allowlisted 
    - *AI invocation payloads* (`32-ai-platform/invocation/payload-cipher.ts`). In `ai_invocation`, the prompt, response and chart-context
      ciphers accept no edit other than replacement by the shred sentinel, and DELETE is refused (trigger `m32_ai_invocation_immutable_columns`,
      migration 0116; the column set is described in `packages/db/src/schema/ai-platform/ai-invocations.ts`).
+
+   **Does not qualify yet.**
    - *EVV coordinates* (`18-evv/coords.ts`), for `evv_event.coords_cipher` only. The table is append-only; the one sanctioned re-seal path,
      `evv_reseal_coords` (migration 0494, widened by 1619), accepts a v1 envelope or a ring value as source and target, keeps the format of
      the row it re-seals, and moves the event row and its `evv_geofence_evaluation.device_coords_cipher` copy together in one call; it cannot
