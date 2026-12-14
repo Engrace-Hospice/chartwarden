@@ -1039,7 +1039,7 @@ describe.skipIf(!DB_URL)("M18 EVV write lifecycle — LIVE Postgres (M18L)", () 
              WHERE organization_id=$1 AND replaces_event_id=$2) AS replacements,
            (SELECT count(*)::int FROM outbox_event
              WHERE organization_id=$1 AND event_type='m18.evv.event_corrected'
-               AND payload->>'supersededEventId'=$2) AS envelopes,
+               AND payload->>'supersededEventId'=$2::text) AS envelopes,
            (SELECT count(*)::int FROM evv_missing_resolution
              WHERE organization_id=$1 AND visit_id=$3
                AND detected_by_source='correction_of_record') AS resolutions,

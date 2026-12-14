@@ -35,11 +35,10 @@ import { buildM2ConsentRevokedConsumer } from "../src/modules/02-identity/index"
 import { buildM16ConsentRevokedConsumer } from "../src/modules/16-bereavement/index";
 import { buildM31ConsentRevokedGrantCascadeConsumer } from "../src/modules/31-portal/outbox-consumers/m39-consent-revoked";
 import { M39_OUTBOX_EVENTS, createDbConsentRouteService } from "../src/modules/39-consent";
-import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
+import { LIVE_APP_ROLE_PASSWORD, appRoleUrl, dropLiveRoles } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
-const ROLES = LIVE_DROP_ROLES;
 
 const ORG = "11111111-1111-1111-1111-111111111111";
 const USER = "33333333-3333-3333-3333-333333333333";
@@ -57,12 +56,9 @@ describe.skipIf(!DB_URL)(
     async function resetSchema(): Promise<void> {
       await admin.query("DROP SCHEMA IF EXISTS public CASCADE");
       await admin.query("CREATE SCHEMA public");
-      for (const role of ROLES) {
-        await admin.query(
-          `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${role}') THEN ` +
-            `EXECUTE 'DROP OWNED BY ${role} CASCADE'; END IF; END $$;`,
-        );
-      }
+      // DROP ROLE as well as DROP OWNED: a role an earlier suite left on the cluster makes migration 1139 keep the
+      // old alias, and 1142 then refuses.
+      await dropLiveRoles(admin);
     }
 
     async function applyMigrations(): Promise<void> {
