@@ -443,7 +443,18 @@ controls:
         cipher construction, and the value is not echoed. A build older than WP 2.13 cannot read a 0x02 value. The row stays partial for
         message bodies until body_envelope_version = 1 is zero for every tenant, and so must label_envelope_version = 1 (poll option
         labels, migration 1094, which the first count excludes); rows under a legal hold stay legacy, so the count cannot reach zero for
-        those tenants until the hold is released. The ciphers that have not moved are listed in
+        those tenants until the hold is released. EVV event coordinates (M18: evv_event.coords_cipher and its copy
+        evv_geofence_evaluation.device_coords_cipher) gain the same dual-read option: M18_EVV_COORDS_SEAL_SCHEME, legacy or ring, default
+        legacy and enabled by nothing in the repo. Ring writes the row-less ring value (sealRowlessRingValue, purpose m18.evv, column
+        evv.coords), bound to the organisation, column, purpose and DEK version but not to a row, so a value can be replayed between rows of
+        the same organisation. One string is sealed once at capture and written into both columns. Reads open both formats; nothing is
+        rewritten and no backfill exists. Migration 1619 widens the SECURITY DEFINER function evv_reseal_coords (owner: the NOLOGIN role
+        evv_coords_rekeyer) so a DEK rotation re-seals a ring value as a ring value and a v1 value as a v1 value, moves both copies in one
+        call and refuses a change of format; it checks the shape of the new value and that it names the current DEK version, not that it
+        decrypts to the same coordinate, and the write audit records each re-seal with the cipher scrubbed. A mistyped flag stops the boot
+        and the value is not echoed. An older build reads a ring coordinate as unavailable and never re-seals it, so the release must not be
+        rolled back past this one once the flag is flipped, and setting legacy again does not undo ring values already written; set it only
+        after every API and worker host runs this release. The row stays partial. The ciphers that have not moved are listed in
         scripts/cipher-primitive-baseline.ts. One of them, body-crypto.ts, will not move: it stays outside the shared seal module
         permanently (ADR-0117, amendment 2026-12-14 (second)) and leaves that list only when the gate records it as an allowlisted kind.
       owner: platform

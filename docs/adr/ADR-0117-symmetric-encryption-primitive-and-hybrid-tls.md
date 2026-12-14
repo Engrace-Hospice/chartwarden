@@ -153,9 +153,11 @@ the legacy rows stay as stored. This amendment adds a third kind of allowlisted 
      ciphers accept no edit other than replacement by the shred sentinel, and DELETE is refused (trigger `m32_ai_invocation_immutable_columns`,
      migration 0116; the column set is described in `packages/db/src/schema/ai-platform/ai-invocations.ts`).
    - *EVV coordinates* (`18-evv/coords.ts`), for `evv_event.coords_cipher` only. The table is append-only; the one sanctioned re-seal path,
-     `evv_reseal_coords` (migration 0494), accepts only a `v1.` envelope as both source and target, so it cannot write the shared format. The
-     copy in `evv_geofence_evaluation.device_coords_cipher` is updatable by the application role and is not covered. How the two copies stay
-     identical once one of them can hold the new format is not decided here.
+     `evv_reseal_coords` (migration 0494, widened by 1619), accepts a v1 envelope or a ring value as source and target, keeps the format of
+     the row it re-seals, and moves the event row and its `evv_geofence_evaluation.device_coords_cipher` copy together in one call; it cannot
+     move a v1 row onto the shared format. `coords.ts` keeps the v1 reader and writer (legacy scheme, v1-row rotation), so it stays on the
+     baseline and does not qualify for the reader-only list until no v1 row exists. The geofence copy stays updatable by the application role
+     and is not covered.
 3. **Considered and not listed.**
    - *Field safety* (`20-field-safety/safety-crypto.ts`): the application role holds UPDATE on most of the tables with a cipher column
      (migration 0111), so those follow the ordinary re-seal path. `safety_sos_location_stream` is insert-only for the application role;
