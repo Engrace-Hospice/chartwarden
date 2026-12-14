@@ -540,6 +540,14 @@ a weekly version check, and a rebuild for each OpenSSL 3.5.x release (the 3.5 li
 distribution nginx security update. Build, swap, rollback and the patching duties are in
 [`docs/runbooks/host-nginx-openssl-35.md`](../runbooks/host-nginx-openssl-35.md). A host on a release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS) uses the packaged nginx and needs none of this.
 
+**Session resumption (`ssl_session_tickets off`).** The setting makes nginx set OpenSSL's `SSL_OP_NO_TICKET`: no *stateless* ticket (one encrypted under
+a server-held ticket key) is issued. It does not turn resumption off and does not stop tickets in TLS 1.3. In TLS 1.2 no ticket is sent and a client resumes by session id; in TLS 1.3
+OpenSSL sends a *stateful* ticket, an opaque handle to a session kept in the server-side cache (`ssl_session_cache shared:cw_tls:10m`) for up to
+`ssl_session_timeout 1d`. A scanner therefore still reports "session tickets: yes" with a lifetime hint of 86400 on a TLS 1.3 host running this snippet; that is the stateful ticket (measured on a private nginx
+with the committed snippet, not probed on the production host), not a ticket key. The consequence is that no long-lived ticket encryption key exists to expose the resumption secrets of earlier sessions, and resumption state lives in server memory for up to one
+day instead (a dump of nginx's memory in that window would expose them). The key exchange of a full handshake, and its forward secrecy, is unchanged; a resumed connection depends on the resumption secret held in that cache. Sources: OpenSSL `SSL_CTX_set_options(3)` (`SSL_OP_NO_TICKET`), the nginx
+source, and a handshake against a private nginx loaded with the committed snippet (`docs/history/edge-tls-1-3-rollout-2026-12.md`).
+
 **Enforcement (CW-TX-01).** The Internet → Edge row above is defined for the host nginx by one committed file,
 `deploy/production/nginx/chartwarden-tls.conf` (TLS 1.3 only, no `ssl_ciphers`, the three key-exchange groups listed above,
 TLS 1.2 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that
