@@ -128,14 +128,14 @@ reader and the legacy-scheme writer. A receipt is stored only for a tenant with 
 Operations: OPS_RUNBOOK §8.3.3, "Stored DoseSpot webhook bodies".
 
 **Amendment 2026-12-14 — reader-only entries for stores the application cannot re-seal (decision 2).** Decision 2 names two allowlisted
-uses and says every migration deletes its baseline entry. Moving a file onto the shared primitive changes the stored bytes (the module
+uses and says the baseline only shrinks as files migrate (Consequences: each migration deletes its entry). Moving a file onto the shared primitive changes the stored bytes (the module
 writes only `0x80 ‖ nonce ‖ ciphertext ‖ tag` under a required context), so rows written earlier need a reader for the legacy format
 until they are gone. For most stores that reader is temporary: rows are re-sealed on write or by a backfill, and the file leaves the
 baseline. For a few, the database does not let the application role rewrite the column at all, so no backfill can run under that role and
 the legacy rows stay as stored. This amendment adds a third kind of allowlisted use for those files and nothing else:
 1. **A reader-only entry.** A file that calls `createDecipheriv` and never `createCipheriv` (and no other primitive), to open legacy-format
    values. It sits in a separate, named list beside the allowlist, each entry with a reason and an exit condition: every legacy row is
-   gone, destroyed, or past its retention. The stale check of decision 2 applies unchanged: an entry whose file no longer calls a primitive
+   gone, destroyed, or past its retention. The gate's stale-entry check applies unchanged: an entry whose file no longer calls a primitive
    fails the gate, and so does one whose file gains a cipher call. New writes always go through the shared module; a writer in a
    reader-only file is not allowed. A file moves to this list only after its writer has moved onto the module, and the move is made in a code
    change that names the evidence below.
@@ -158,10 +158,11 @@ the legacy rows stay as stored. This amendment adds a third kind of allowlisted 
      identical once one of them can hold the new format is not decided here.
 3. **Considered and not listed.**
    - *Field safety* (`20-field-safety/safety-crypto.ts`): the application role holds UPDATE on most of the tables with a cipher column
-     (migration 0111), and no trigger on those columns was found, so they fall under the ordinary re-seal path; the one insert-only table
-     (`safety_sos_location_stream`) still has an administrative role with full rights. Whether that is enough to qualify needs its own decision.
-   - *Messaging bodies* (`packages/messaging/src/crypto/body-crypto.ts`): migrations 1089, 1090, 1094 and 1150 define the stored format by its
-     first byte (1 legacy, 2 key ring) and their re-seal functions accept only that pair. Decision 5 retires the v1 body format through the
+     (migration 0111), so those follow the ordinary re-seal path. `safety_sos_location_stream` is insert-only for the application role;
+     whether that qualifies it is decided separately.
+   - *Messaging bodies* (`packages/messaging/src/crypto/body-crypto.ts`): migrations 1089, 1090 and 1094 define the stored format by its
+     first byte (1 legacy, 2 key ring) and re-seal only a legacy value into a key-ring value; migration 1150 swaps labels within the same
+     scheme. Decision 5 retires the v1 body format through the
      key ring and does not adopt the shared module's `0x80` for it. That path stays as decision 4 describes it and needs its own decision if it
      is ever to change.
    - Every other file in `scripts/cipher-primitive-baseline.ts` is outside this amendment and stays on the baseline.
