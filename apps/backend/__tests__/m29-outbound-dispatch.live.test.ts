@@ -448,9 +448,7 @@ describe.skipIf(!DB_URL)("M29 outbound MLLP dispatch worker — LIVE Postgres (F
         alerts: alerts.port,
       });
       const orderId = randomUUID();
-      await consumer.handle(
-        dispatchEvent(ormRequestedPayload({ orderId, organizationId: ORG_A })),
-      );
+      await consumer.handle(dispatchEvent(ormRequestedPayload({ orderId, organizationId: ORG_A })));
       const queued = await outboundRowFor(ORG_A, orderId);
       expect(queued).toHaveLength(1);
       expect(queued[0]?.status).toBe("queued");

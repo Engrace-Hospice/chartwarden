@@ -950,6 +950,7 @@ import {
   M16_OUTBOX_EVENTS,
   M16_PLATFORM_JOB_ID,
   MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
+  bereavementSealSchemeFromEnv,
   buildDrizzleBereavementAbacResolver,
   buildDrizzleM16DraftService,
   buildDrizzleM16GroupService,
@@ -969,7 +970,6 @@ import {
   buildM16IdgDecisionConsumer,
   buildM16MailingEnqueuePort,
   buildM16PatientOptOutChangedConsumer,
-  bereavementSealSchemeFromEnv,
   buildM16WorkerDeps,
   createBereavementCipher,
   createDrizzleBereavementEraseStore,
@@ -1677,12 +1677,12 @@ import {
   createFeedRateLimiter as createM29OutboundRateLimiter,
   denyStubM29AbacResolver,
   inboundSealSchemeFromEnv,
-  outboundSealSchemeFromEnv,
   lastCompletedNppesSyncAt,
   mountM29Routes,
   ormOutboundEvidenceForOrder,
   ormOutboundFeedsForOrders,
   outboundBaaCleared,
+  outboundSealSchemeFromEnv,
   primaryTaxonomyCode,
   probeTcpPort,
   registerM29AbacPredicates,
@@ -7355,7 +7355,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             featureFlagReader,
             {
               outbox: m22OutboxPublisher,
-              cipher: createCandidateValueCipher(getTenantKeyProvider(), { scheme: m22CandidateSealScheme }),
+              cipher: createCandidateValueCipher(getTenantKeyProvider(), {
+                scheme: m22CandidateSealScheme,
+              }),
             },
             // F-236 — `POST /intake/uploads/:id/extraction/run` enqueues; the worker process runs it.
             queueConnection ? createDocLensIntakeEnqueue(queueConnection) : undefined,
@@ -10119,7 +10121,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             // and the failed-bind throttle. Without these two routes would answer 503, never fake a sign-in.
             signIn: createPortalSignInStore(dbHandle.db, createOrgScopedAuditExecutor(dbHandle.db)),
             signInThrottle: portalSignInThrottle,
-            reasonCipher: createPortalReasonCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
+            reasonCipher: createPortalReasonCipher(getTenantKeyProvider(), {
+              scheme: m31PortalSealScheme,
+            }),
             // F-220 (#248) — the lazy telehealth room mint: M17's org-explicit published visit read + the
             // per-tenant DEK envelope for the two vendor-room columns. The vendor adapter stays UNBOUND above,
             // so a lazy mint fails closed (503) until a per-tenant vendor key vault exists.
@@ -10127,7 +10131,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               visitForOrg: (organizationId, visitId) =>
                 getSeam("VisitReader").visitForEncounter(organizationId, visitId),
             },
-            roomCipher: createPortalRoomCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
+            roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+              scheme: m31PortalSealScheme,
+            }),
             // GAP-006 — the portal §164.526 submit lands as a real M5 `patient_amendment_request` row.
             amendmentIntake: createDbPortalAmendmentIntake(dbHandle.db),
             // GAP-092 — the caregiver-attested dose lands as a real M13 `administration_record`.
@@ -10299,7 +10305,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m29OutboxPublisher,
               patients: () => getPatientReader(),
               // GAP-086 — an `mllp_client_cert` credential is validated + SEALED under the tenant DEK so the listener can bind it.
-              credentialCipher: () => createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
+              credentialCipher: () =>
+                createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
             }),
             ...(m29NppesSync ? { nppesSyncTrigger: m29NppesSync.trigger } : {}),
           });
@@ -15915,7 +15922,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           return url;
         },
-        cipher: createCandidateValueCipher(getTenantKeyProvider(), { scheme: m22CandidateSealScheme }),
+        cipher: createCandidateValueCipher(getTenantKeyProvider(), {
+          scheme: m22CandidateSealScheme,
+        }),
         classifier: () => getSeam("DocLensClassifier") as DocLensClassifierPort,
         extractor: () => getSeam("DocLensExtractor") as DocLensExtractorPort,
         // F-237 — stage 5 and the model pass of SUD detection go through the same governed M32 seams
