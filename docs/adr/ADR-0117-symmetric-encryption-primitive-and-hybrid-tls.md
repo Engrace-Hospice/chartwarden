@@ -127,6 +127,49 @@ rewrite what `bound` wrote. There is no backfill: `v1.` rows stay `v1.`, so the 
 reader and the legacy-scheme writer. A receipt is stored only for a tenant with a secret in `DOSESPOT_WEBHOOK_SECRETS`.
 Operations: OPS_RUNBOOK §8.3.3, "Stored DoseSpot webhook bodies".
 
+**Amendment 2026-12-14 — reader-only entries for stores the application cannot re-seal (decision 2).** Decision 2 names two allowlisted
+uses and says every migration deletes its baseline entry. Moving a file onto the shared primitive changes the stored bytes (the module
+writes only `0x80 ‖ nonce ‖ ciphertext ‖ tag` under a required context), so rows written earlier need a reader for the legacy format
+until they are gone. For most stores that reader is temporary: rows are re-sealed on write or by a backfill, and the file leaves the
+baseline. For a few, the database does not let the application role rewrite the column at all, so no backfill can run under that role and
+the legacy rows stay as stored. This amendment adds a third kind of allowlisted use for those files and nothing else:
+1. **A reader-only entry.** A file that calls `createDecipheriv` and never `createCipheriv` (and no other primitive), to open legacy-format
+   values. It sits in a separate, named list beside the allowlist, each entry with a reason and an exit condition: every legacy row is
+   gone, destroyed, or past its retention. The stale check of decision 2 applies unchanged: an entry whose file no longer calls a primitive
+   fails the gate, and so does one whose file gains a cipher call. New writes always go through the shared module; a writer in a
+   reader-only file is not allowed. A file moves to this list only after its writer has moved onto the module, and the move is made in a code
+   change that names the evidence below.
+2. **Stores that qualify.** Only a store whose legacy rows cannot be rewritten by the application role, shown from the code and migrations
+   on `main`:
+   - *Signed visit-note text* (`08-encounters/hearthnote-crypto.ts`). `hearthnote_signed_section.text_cipher` is insert-only for the
+     application role; only the tenant-destruction role may update it, as a column grant (migration 1518). The three ciphers of
+     `hearthnote_assembled_output` refuse any change once the encounter is signed, other than the destruction role writing the shred
+     sentinel (migration 1521). The file also seals the draft free-text column (`hearthnote_selection.free_text_cipher`), which this amendment
+     does not claim: those rows follow the ordinary re-seal and backfill path.
+   - *Claim.MD submission evidence* (`23-billing-medicare/claimmd-evidence/cipher.ts`). `billing_tin_ciphertext` in
+     `claimmd_submission_evidence` (migration 1352) and `claimmd_notice_submission_evidence` (migration 1361) sits behind a trigger that
+     refuses every UPDATE and DELETE.
+   - *AI invocation payloads* (`32-ai-platform/invocation/payload-cipher.ts`). In `ai_invocation`, the prompt, response and chart-context
+     ciphers accept no edit other than replacement by the shred sentinel, and DELETE is refused (trigger `m32_ai_invocation_immutable_columns`,
+     migration 0116; the column set is described in `packages/db/src/schema/ai-platform/ai-invocations.ts`).
+   - *EVV coordinates* (`18-evv/coords.ts`), for `evv_event.coords_cipher` only. The table is append-only; the one sanctioned re-seal path,
+     `evv_reseal_coords` (migration 0494), accepts only a `v1.` envelope as both source and target, so it cannot write the shared format. The
+     copy in `evv_geofence_evaluation.device_coords_cipher` is updatable by the application role and is not covered. How the two copies stay
+     identical once one of them can hold the new format is not decided here.
+3. **Considered and not listed.**
+   - *Field safety* (`20-field-safety/safety-crypto.ts`): the application role holds UPDATE on most of the tables with a cipher column
+     (migration 0111), and no trigger on those columns was found, so they fall under the ordinary re-seal path; the one insert-only table
+     (`safety_sos_location_stream`) still has an administrative role with full rights. Whether that is enough to qualify needs its own decision.
+   - *Messaging bodies* (`packages/messaging/src/crypto/body-crypto.ts`): migrations 1089, 1090, 1094 and 1150 define the stored format by its
+     first byte (1 legacy, 2 key ring) and their re-seal functions accept only that pair. Decision 5 retires the v1 body format through the
+     key ring and does not adopt the shared module's `0x80` for it. That path stays as decision 4 describes it and needs its own decision if it
+     is ever to change.
+   - Every other file in `scripts/cipher-primitive-baseline.ts` is outside this amendment and stays on the baseline.
+4. **What this amendment does not do.** No data is re-encrypted, no setting changes, no migration is added, and nothing is done in production.
+   The gate and its lists are unchanged by this text. The follow-up is a code change that adds the reader-only list to
+   `scripts/check-cipher-primitive.ts` with the stale-entry check above, and moves a qualifying file into it once its writer uses the shared
+   module. Any store whose move needs a migration (for example the EVV re-seal function) is decided in that change, not here.
+
 ## Out of scope
 
 - Re-encrypting data at rest for quantum reasons: it is AES-256-GCM already.
