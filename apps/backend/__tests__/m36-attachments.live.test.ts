@@ -1020,7 +1020,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(done?.json().scanState).toBe("quarantined");
     });
 
-    it("WP 5.3: a JPEG that still carries GPS EXIF is quarantined; the same image stripped is clean", async () => {
+    it("WP 5.3: a JPEG that still carries GPS EXIF is not quarantined for it (metadata is informational since the 2026-12-13 policy); the same image stripped is clean", async () => {
       const seg = (code: number, payload: number[]) => [
         0xff,
         code,
@@ -1040,11 +1040,11 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
         mime: "image/jpeg",
       });
       expect(dirty.done?.statusCode, dirty.done?.body).toBe(200);
-      expect(dirty.done?.json().scanState).toBe("quarantined");
+      expect(dirty.done?.json().scanState).toBe("clean");
       const sig = await admin.query(`SELECT scan_signature FROM message_attachment WHERE id=$1`, [
         dirty.attachmentId,
       ]);
-      expect(sig.rows[0].scan_signature).toBe("image-metadata-present");
+      expect(sig.rows[0].scan_signature).toBeNull();
 
       const clean = await uploaded(u1, dm, stripped, {
         over: { contentType: "image/jpeg" },
@@ -1053,7 +1053,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(clean.done?.json().scanState).toBe("clean");
     });
 
-    it("WP 5.3 (review H1-H3, M1): trailing Exif, a mislabelled JPEG, GPS TIFF and unparseable input all quarantine", async () => {
+    it("WP 5.3 (review H1-H3, M1; 2026-12-13 policy): trailing Exif and a GPS TIFF are not quarantined for their metadata; a mislabelled JPEG and unparseable input still are", async () => {
       const seg = (code: number, payload: number[]) => [
         0xff,
         code,
@@ -1078,8 +1078,8 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
           mime: "image/jpeg",
         },
       );
-      expect(afterEoi.done?.json().scanState).toBe("quarantined");
-      expect(await signatureOf(afterEoi.attachmentId)).toBe("image-metadata-present");
+      expect(afterEoi.done?.json().scanState).toBe("clean");
+      expect(await signatureOf(afterEoi.attachmentId)).toBeNull();
 
       // A JPEG with Exif declared as image/png is walked by its magic bytes, not its label.
       const mislabelled = await uploaded(
@@ -1091,8 +1091,9 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
           mime: "image/png",
         },
       );
+      // Its metadata no longer blocks it, but a JPEG declared as a PNG is still refused by the scanner's type check.
       expect(mislabelled.done?.json().scanState).toBe("quarantined");
-      expect(await signatureOf(mislabelled.attachmentId)).toBe("image-metadata-present");
+      expect(await signatureOf(mislabelled.attachmentId)).toBe("content-type-mismatch");
 
       // TIFF with a GPS IFD pointer (tag 0x8825), little-endian, one entry.
       const gpsTiff = new Uint8Array([
@@ -1102,8 +1103,8 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
         over: { contentType: "image/tiff" },
         mime: "image/tiff",
       });
-      expect(tiff.done?.json().scanState).toBe("quarantined");
-      expect(await signatureOf(tiff.attachmentId)).toBe("image-metadata-present");
+      expect(tiff.done?.json().scanState).toBe("clean");
+      expect(await signatureOf(tiff.attachmentId)).toBeNull();
 
       // A JPEG cut off before EOI cannot be proven metadata-free: fail closed.
       const truncated = await uploaded(
