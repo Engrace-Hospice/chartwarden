@@ -1020,9 +1020,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(done?.json().scanState).toBe("quarantined");
     });
 
-    // CW-IMG-01 residual: M36 attachments are not stripped server-side yet, so these expectations describe the
-    // current policy and must change when the strip is wired.
-    it("WP 5.3 (2026-12-13 policy): image metadata alone does not quarantine, with or without GPS EXIF", async () => {
+    it("WP 5.3: image metadata alone does not quarantine", async () => {
       const seg = (code: number, payload: number[]) => [
         0xff,
         code,
@@ -1055,7 +1053,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(clean.done?.json().scanState).toBe("clean");
     });
 
-    it("WP 5.3 (review H1-H3, M1; 2026-12-13 policy): trailing Exif and a GPS TIFF are not quarantined for their metadata; a mislabelled JPEG and unparseable input still are", async () => {
+    it("WP 5.3 (review H1-H3, M1): image metadata alone does not quarantine; a mislabelled image and unparseable input still do", async () => {
       const seg = (code: number, payload: number[]) => [
         0xff,
         code,
@@ -1093,7 +1091,6 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
           mime: "image/png",
         },
       );
-      // Its metadata does not block it; the builtin (dev/CI) scanner's type check still refuses it. The production clamd scanner has no type check.
       expect(mislabelled.done?.json().scanState).toBe("quarantined");
       expect(await signatureOf(mislabelled.attachmentId)).toBe("content-type-mismatch");
 
