@@ -1049,15 +1049,13 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
       const meetingUrl = (suffix: string, patientId: string = glassPatient()) =>
         `/api/v1/idg/meetings/${rows().rowA}${suffix}?patientId=${patientId}`;
       /** Every meeting read a glass opens, narrowed. Minutes, roster and chart promotions are deliberately absent. */
-      const OPEN_SUFFIXES = [
-        "",
-        "/packets",
-        "/agenda",
-        "/decisions",
-        "/discipline-notes",
+      const OPEN_SUFFIXES = ["", "/packets", "/agenda", "/decisions", "/discipline-notes"] as const;
+      const SHUT_SUFFIXES = [
+        "/minutes",
+        "/attendance",
+        "/chart-promotions",
         "/recert-windows",
       ] as const;
-      const SHUT_SUFFIXES = ["/minutes", "/attendance", "/chart-promotions"] as const;
 
       it("BREAK-GLASS IDG: refused without a glass, whichever meeting read and whichever patient it names", async () => {
         const other = await seedMeeting();
@@ -1109,7 +1107,7 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
         expect(byPatient.json()).toMatchObject({ patientId: glassPatient() });
 
         const opened = [meeting, agenda, packets, byPatient];
-        for (const suffix of ["/decisions", "/discipline-notes", "/recert-windows"] as const) {
+        for (const suffix of ["/decisions", "/discipline-notes"] as const) {
           const res = await call(clinician, "GET", meetingUrl(suffix));
           expect(res.statusCode, `${suffix} ${res.body}`).toBe(200);
           opened.push(res);

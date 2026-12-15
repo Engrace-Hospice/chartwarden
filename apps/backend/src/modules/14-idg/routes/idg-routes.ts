@@ -150,7 +150,8 @@ const SCOPE = (action: string): PreHandler =>
  * The meeting reads a break-glass grant opens, narrowed to the ONE patient it names (CW-AC-03, ./glass-scope.ts): the
  * patient is `?patientId=` on a meeting read, and the path's `:patientId` on the by-patient packet read. A reader whose
  * own location scope covers the meeting is unaffected. Minutes (meeting-wide counts), the attendance roster, chart
- * promotions and every write keep the plain `SCOPE` and stay shut under a glass.
+ * promotions, recert windows (benefit-period and face-to-face dates, not needed for an emergency chart read) and every
+ * write keep the plain `SCOPE` and stay shut under a glass.
  */
 const GLASS_QUERY_SCOPE = glassMeetingScope("idg.read", "query");
 const GLASS_PATH_SCOPE = glassMeetingScope("idg.read", "params");
@@ -1210,7 +1211,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/recert-windows",
     {
-      preHandler: [READ, GLASS_QUERY_SCOPE],
+      preHandler: [READ, SCOPE("idg.read")],
       config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id", list: true } },
     },
     async (request) => {
