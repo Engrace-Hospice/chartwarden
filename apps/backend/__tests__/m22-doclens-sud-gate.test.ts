@@ -17,6 +17,7 @@ import {
   resetRbacEngine,
   stripPlatformAuthority,
 } from "@chartwarden/auth";
+import type { DbClient } from "@chartwarden/db";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
@@ -370,9 +371,13 @@ function makeServer(
     workspaceFails?: boolean;
     renderFails?: boolean;
     supportScope?: "organization_scoped" | "patient_scoped";
+    /** A db the read-audit hook writes through; omitted = no emission (the default for these route tests). */
+    auditDb?: DbClient;
   } = {},
 ) {
+  const routeAuditConfigs: Record<string, { failClosed?: boolean } | undefined> = {};
   const calls = {
+    routeAuditConfigs,
     contentScopes: [] as Array<
       | { readonly patientContentOnly: boolean; readonly expectedPatientId: string | null }
       | undefined
@@ -463,7 +468,19 @@ function makeServer(
     },
   };
 
-  const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
+  const app = buildServer({
+    authenticate: headerAuth,
+    security: { rateLimitEnabled: false },
+    ...(opts.auditDb ? { db: opts.auditDb, readAuditPrefixes: ["/api/v1/intake"] } : {}),
+  });
+  app.addHook("onRoute", (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    for (const method of methods) {
+      routeAuditConfigs[`${method} ${route.url}`] = (
+        route.config as { auditRead?: { failClosed?: boolean } } | undefined
+      )?.auditRead;
+    }
+  });
   app.addHook("onSend", async (request) => {
     calls.auditedPatients.push(request.context.attributes.readAuditPatientId);
   });
@@ -505,6 +522,38 @@ describe("GAP-067 — DocLens review routes compose the Part 2 need-to-know chec
     const res = await app.inject({ method: "GET", url: imageUrl, headers: as("rn_ok") });
     expect(res.statusCode).toBe(200);
     expect(calls.auditedPatients).toEqual([PATIENT]);
+  });
+
+  it("every Part 2 content read route, tenant and platform, declares a fail-closed read audit", () => {
+    const { calls } = makeServer("confirmed");
+    const configs = calls.routeAuditConfigs;
+    for (const route of [
+      "GET /api/v1/intake/uploads/:id/workspace",
+      "GET /api/v1/intake/uploads/:id/pages/:page/image",
+      "GET /api/v1/platform/organizations/:organizationId/intake/uploads/:id/workspace",
+      "GET /api/v1/platform/organizations/:organizationId/intake/uploads/:id/pages/:page/image",
+    ]) {
+      expect(configs[route]?.failClosed, route).toBe(true);
+    }
+  });
+
+  it("refuses both tenant reads, returning no record, when the read-audit write fails", async () => {
+    let auditWrites = 0;
+    const failingDb = {
+      transaction: async () => {
+        auditWrites += 1;
+        throw new Error("synthetic audit outage");
+      },
+    } as unknown as DbClient;
+    const { app } = makeServer("confirmed", { auditDb: failingDb });
+    for (const url of [workspaceUrl, imageUrl]) {
+      const before = auditWrites;
+      const res = await app.inject({ method: "GET", url, headers: as("rn_ok") });
+      expect(auditWrites, `${url} reached the audit write`).toBe(before + 1);
+      expect(res.statusCode, url).toBe(500);
+      expect(res.body, url).not.toContain("Methadone");
+      expect(res.headers["content-type"], url).not.toContain("image/png");
+    }
   });
 
   it("a licensed reviewer with NO consent sees a PENDING detection (adjudicating it is internal use)", async () => {
