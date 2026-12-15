@@ -33,6 +33,7 @@ import {
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import {
   activeLiveHolds,
+  anyActiveHoldNow,
   isMessageHeldNow,
   messageHeldByAnyPredicate,
 } from "../jobs/retention-hold-sql";
@@ -192,6 +193,14 @@ export interface AttachmentServiceDeps {
   readonly onScanError?: (context: { attachmentId: string }, error: unknown) => void;
   /** Called (alert-worthy) when a sweep failure leaves a row at/over SCAN_UNAVAILABLE_ATTEMPTS failed attempts. */
   readonly onScanUnavailable?: (context: { attachmentId: string; attempts: number }) => void;
+  /**
+   * Called (ids only) when the strip is skipped for a file because a legal hold covers its message (`held`) or one is active and the
+   * file has no message yet, so it cannot be ruled out (`unknown`). The file is scanned and delivered as uploaded; never quarantined.
+   */
+  readonly onStripSkippedForHold?: (context: {
+    attachmentId: string;
+    basis: StripHoldBasis;
+  }) => void;
   /** Total stored-bytes quotas enforced at authorize. Default: `attachmentQuotaFromEnv(process.env)`. */
   readonly quota?: AttachmentQuota;
   /** Test override of the storage-call deadlines (complete's inspect, the reaper's destroy). Default per-call constants. */
@@ -325,6 +334,29 @@ function availabilityOf(
 }
 
 type AttachmentRow = typeof ATT.$inferSelect;
+
+/** Why a strip is skipped: a hold covers the file's message, or a hold is active and the file has no message to judge by yet. */
+export type StripHoldBasis = "held" | "unknown";
+
+/**
+ * Whether the legal-hold exemption applies to this file RIGHT NOW (the live row and the live holds, in the caller's tenant
+ * transaction, under the shared hold lock a hold placement waits on). The message predicate is the one retention uses
+ * (`isMessageHeldNow`). A file with no message cannot be judged, so any active hold reads as held (the conservative side).
+ */
+async function stripHoldBasis(
+  tx: Tx,
+  orgId: string,
+  attachmentId: string,
+): Promise<StripHoldBasis | null> {
+  const current = await tx
+    .select({ messageId: ATT.messageId })
+    .from(ATT)
+    .where(and(eq(ATT.organizationId, orgId), eq(ATT.id, attachmentId)))
+    .limit(1);
+  const messageId = current[0]?.messageId ?? null;
+  if (messageId) return (await isMessageHeldNow(tx, orgId, messageId)) ? "held" : null;
+  return (await anyActiveHoldNow(tx, orgId)) ? "unknown" : null;
+}
 
 function toStatus(row: AttachmentRow, nowMs: number): AttachmentStatus {
   return {
@@ -649,6 +681,19 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
     );
   }
 
+  /** Best effort: remove the stripped copy a skipped strip wrote (a failure leaves it for the destroy paths, which remove both keys). */
+  async function destroyStrippedCopyQuietly(
+    orgId: string,
+    strippedKey: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      await storage.destroyObject({ organizationId: orgId, objectKey: strippedKey, signal });
+    } catch {
+      // nothing is logged with the key; the row keeps the uploaded key and every destroy path removes both
+    }
+  }
+
   /**
    * The swap matched nothing: another attempt moved the row, a verdict landed, or the row was erased while this attempt wrote.
    * Only the last leaves the stripped copy with no row to find it by, so destroy it then (best effort; a row that still exists
@@ -708,10 +753,15 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
         throw new ScanFailure("store", new Error("attachment stripped-object write failed"));
       }
       throwIfAborted(signal);
-      let swapped: { id: string }[];
+      let swapped: { id: string }[] | StripHoldBasis;
       try {
-        swapped = await withOrgContext(db, systemOrgContext(orgId), (tx) =>
-          (tx as unknown as Tx)
+        // The hold is judged again in the transaction that moves the row: a hold placed since the first look waits on the shared
+        // lock and is seen here, and one placed after this commits finds the row already rewritten.
+        swapped = await withOrgContext(db, systemOrgContext(orgId), async (rawTx) => {
+          const tx = rawTx as unknown as Tx;
+          const basis = await stripHoldBasis(tx, orgId, row.id);
+          if (basis) return basis;
+          return tx
             .update(ATT)
             .set({ objectKey: strippedKey, sha256Hex: plan.sha256Hex, byteSize: plan.bytes.length })
             .where(
@@ -723,10 +773,15 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
                 eq(ATT.sha256Hex, row.sha256Hex as string), // a completed row always has one (CHECK completed_has_object)
               ),
             )
-            .returning({ id: ATT.id }),
-        );
+            .returning({ id: ATT.id });
+        });
       } catch {
         throw new ScanFailure("store", new Error("attachment stripped-object record failed"));
+      }
+      if (typeof swapped === "string") {
+        deps.onStripSkippedForHold?.({ attachmentId: row.id, basis: swapped });
+        await destroyStrippedCopyQuietly(orgId, strippedKey, signal);
+        return "ready"; // the row still points at the uploaded object, which is left exactly as uploaded
       }
       if (swapped.length === 0) {
         await removeStrippedCopyIfRowGone(orgId, row.id, strippedKey, signal);
@@ -830,7 +885,24 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
       }
       if (stripPlan.kind === "unparseable") return quarantine("image-metadata-unparseable");
       phase = "store";
-      if ((await applyStrip(orgId, row, stripPlan, signal)) === "moved") return "settled" as const;
+      // A file under a legal hold keeps the bytes it was uploaded with: skip the rewrite before writing anything (applyStrip
+      // judges it again in the transaction that moves the row). Scanned and delivered as uploaded; never quarantined for this.
+      let plan: AttachmentStripPlan = stripPlan;
+      if (stripPlan.kind === "rewrite") {
+        let basis: StripHoldBasis | null;
+        try {
+          basis = await withOrgContext(db, systemOrgContext(orgId), (tx) =>
+            stripHoldBasis(tx as unknown as Tx, orgId, row.id),
+          );
+        } catch {
+          throw new ScanFailure("store", new Error("attachment legal-hold check failed"));
+        }
+        if (basis) {
+          deps.onStripSkippedForHold?.({ attachmentId: row.id, basis });
+          plan = { kind: "keep" };
+        }
+      }
+      if ((await applyStrip(orgId, row, plan, signal)) === "moved") return "settled" as const;
       throwIfAborted(signal);
       return (await settle(orgId, row, { state: "clean" }, scanner.name))
         ? ("clean" as const)

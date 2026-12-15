@@ -236,6 +236,18 @@ export async function isMessageHeldNow(
 }
 
 /**
+ * Does the org have ANY active hold right now? For a file not yet bound to a message: which message it will join, and so whether a
+ * hold covers it, is not known, so "a hold is active" is the answer that cannot be ruled out. Takes the same shared hold lock as
+ * `isMessageHeldNow`, in the caller's tenant transaction.
+ */
+export async function anyActiveHoldNow(tx: DbClient, organizationId: string): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${messagingHoldLockName(organizationId)}, 0))`,
+  );
+  return (await activeLiveHolds(tx, organizationId)).length > 0;
+}
+
+/**
  * Which of `messageIds` an ACTIVE hold covers right now (live criteria, so messages the overlay has not reached are included). One query;
  * no lock (a display read: enforcement never relies on it). Org-filtered in addition to RLS.
  */

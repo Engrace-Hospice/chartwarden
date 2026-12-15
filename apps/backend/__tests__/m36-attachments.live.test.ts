@@ -1306,6 +1306,156 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
         const stored = await expectRecordedBytes(id);
         expect(contains(stored, "Exif")).toBe(false);
       });
+
+      describe("a legal hold exempts the file from the strip", () => {
+        const skipped: Array<{ attachmentId: string; basis: string }> = [];
+        const svc = () =>
+          createAttachmentService({
+            db: handle.db,
+            storage: storage.port,
+            scanner: flakyScanner,
+            canViewChannel: routeService.canViewChannel,
+            now: () => new Date(clock.now),
+            userRequestsPerMinute: 1_000_000,
+            onStripSkippedForHold: (context) => skipped.push(context),
+          });
+        /** An ACTIVE hold on one channel, inserted directly (the live-criteria path retention uses). */
+        const placeHold = async (channel: string, user: string) =>
+          (
+            await admin.query(
+              `INSERT INTO legal_hold (organization_id, name, criteria, reason, applied_by)
+               VALUES ($1, 'strip-hold', $2::jsonb, 'litigation hold for the strip suite', $3) RETURNING id`,
+              [ORG_A, JSON.stringify({ channelIds: [channel] }), user],
+            )
+          ).rows[0].id as string;
+        const releaseHold = (id: string) =>
+          admin.query(`UPDATE legal_hold SET status='released', released_at=now() WHERE id=$1`, [
+            id,
+          ]);
+        const original = () => jpegOf([...CLEAN_SEGMENTS, exifSegment(1, false), XMP, COMMENT]);
+        const authorizeImage = async (
+          service: ReturnType<typeof createAttachmentService>,
+          who: { user: string; channel: string },
+          bytes: Uint8Array,
+        ) => {
+          const auth = await service.authorize(ORG_A, {
+            userId: who.user,
+            channelId: who.channel,
+            fileName: "x.jpg",
+            contentType: "image/jpeg",
+            byteSize: bytes.length,
+            sha256Hex: sha256(bytes),
+          });
+          storage.put(
+            ORG_A,
+            attachmentObjectKey(who.channel, auth.attachmentId),
+            bytes,
+            "image/jpeg",
+          );
+          return auth.attachmentId;
+        };
+        /** Authorized and uploaded, bound to a message of the channel, NOT yet completed: the scan will judge a bound file. */
+        const boundBeforeScan = async (
+          service: ReturnType<typeof createAttachmentService>,
+          who: { user: string; channel: string },
+          bytes: Uint8Array,
+        ) => {
+          const id = await authorizeImage(service, who, bytes);
+          const sent = await routeService.sendMessage(ORG_A, {
+            channelId: who.channel,
+            authorUserId: who.user,
+            body: "bound",
+          });
+          await admin.query(`UPDATE message_attachment SET message_id=$1 WHERE id=$2`, [
+            sent.messageId,
+            id,
+          ]);
+          return id;
+        };
+        const expectUntouched = async (
+          who: { channel: string },
+          id: string,
+          bytes: Uint8Array,
+          putsBefore: number,
+        ) => {
+          const row = await rowOf(id);
+          expect(row.scan_state).toBe("clean");
+          expect(row.scan_signature).toBeNull(); // never quarantined for this
+          expect(row.object_key).toBe(attachmentObjectKey(who.channel, id));
+          expect(row.sha256_hex).toBe(sha256(bytes));
+          expect(Number(row.byte_size)).toBe(bytes.length);
+          expect(Array.from(await storedBytes(id))).toEqual(Array.from(bytes));
+          expect(hasObject(strippedAttachmentObjectKey(who.channel, id))).toBe(false);
+          expect(storage.calls.filter((c) => c === "putObject").length).toBe(putsBefore);
+        };
+
+        it("a file on a held message keeps its original bytes, key, checksum and size and is delivered as scanned; the same file on an unheld message is stripped", async () => {
+          const held = await freshUploader("strip-hold-a");
+          const free = await freshUploader("strip-hold-b");
+          const bytes = original();
+          const service = svc();
+          const holdId = await placeHold(held.channel, held.user);
+          try {
+            skipped.length = 0;
+            const heldId = await boundBeforeScan(service, held, bytes);
+            const putsBefore = storage.calls.filter((c) => c === "putObject").length;
+            const status = await service.complete(ORG_A, {
+              userId: held.user,
+              attachmentId: heldId,
+            });
+            expect(status.scanState).toBe("clean");
+            await expectUntouched(held, heldId, bytes, putsBefore);
+            expect(contains(await storedBytes(heldId), PLANTED.make)).toBe(true);
+            // observable by id only: the attachment id and the reason, never a key or a name
+            expect(skipped).toEqual([{ attachmentId: heldId, basis: "held" }]);
+            expect(JSON.stringify(skipped)).not.toMatch(/messaging\/|\.jpg/);
+
+            // the same file on a message no hold covers is stripped (the hold on another channel changes nothing for it)
+            const freeId = await boundBeforeScan(service, free, bytes);
+            const freeStatus = await service.complete(ORG_A, {
+              userId: free.user,
+              attachmentId: freeId,
+            });
+            expect(freeStatus.scanState).toBe("clean");
+            const freeRow = await rowOf(freeId);
+            expect(freeRow.object_key).toBe(strippedAttachmentObjectKey(free.channel, freeId));
+            expect(contains(await storedBytes(freeId), PLANTED.make)).toBe(false);
+            expect(skipped).toHaveLength(1);
+
+            // lifting the hold re-strips nothing: the row stays as scanned
+            await releaseHold(holdId);
+            await service.scanPendingForOrg(ORG_A);
+            await expectUntouched(held, heldId, bytes, putsBefore + 1);
+          } finally {
+            await releaseHold(holdId);
+          }
+        });
+
+        it("a file with no message yet cannot be judged: while a hold is active it is left as uploaded (never quarantined), without one it is stripped", async () => {
+          const who = await freshUploader("strip-hold-c");
+          const bytes = original();
+          const service = svc();
+          const holdId = await placeHold(who.channel, who.user);
+          try {
+            skipped.length = 0;
+            const id = await authorizeImage(service, who, bytes);
+            const putsBefore = storage.calls.filter((c) => c === "putObject").length;
+            const status = await service.complete(ORG_A, { userId: who.user, attachmentId: id });
+            expect(status.scanState).toBe("clean");
+            await expectUntouched(who, id, bytes, putsBefore);
+            expect(skipped).toEqual([{ attachmentId: id, basis: "unknown" }]);
+          } finally {
+            await releaseHold(holdId);
+          }
+          skipped.length = 0;
+          const later = await authorizeImage(service, who, bytes);
+          await service.complete(ORG_A, { userId: who.user, attachmentId: later });
+          expect((await rowOf(later)).object_key).toBe(
+            strippedAttachmentObjectKey(who.channel, later),
+          );
+          expect(skipped).toEqual([]);
+        });
+      });
     });
   });
 
