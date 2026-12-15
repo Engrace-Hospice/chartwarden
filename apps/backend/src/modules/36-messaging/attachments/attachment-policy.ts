@@ -227,3 +227,12 @@ export const eraseLockName = (organizationId: string): string =>
 export function attachmentObjectKey(channelId: string, attachmentId: string): string {
   return `messaging/${channelId}/${attachmentId}`;
 }
+
+/**
+ * Where the server-rewritten (metadata-stripped) bytes of an attachment live. A NEW key, never an overwrite of the uploaded
+ * one: a versioned bucket would keep the uploaded bytes as a noncurrent version of an overwritten key, whereas destroying the
+ * uploaded key removes every version of it. Deterministic, so a retry rewrites the same object.
+ */
+export function strippedAttachmentObjectKey(channelId: string, attachmentId: string): string {
+  return `${attachmentObjectKey(channelId, attachmentId)}-stripped`;
+}
