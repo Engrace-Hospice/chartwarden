@@ -27960,7 +27960,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201) */
+        /** Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event */
         post: operations["postApiV1ReportingDrilldownEmit"];
         delete?: never;
         options?: never;

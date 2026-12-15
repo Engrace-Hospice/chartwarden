@@ -27,3 +27,14 @@ export function continuationPath(continuation: AuthenticationContinuation): stri
   if (continuation.kind === "organization") return "/login/organization";
   return null;
 }
+
+/**
+ * Navigation state the passkey screen attaches when it sends the person back after a registration. Organization
+ * select reads it as the loop guard: a second MFA_ENROLMENT_REQUIRED in that visit is shown, never redirected again.
+ * History state lives and dies with the tab; nothing is written to storage.
+ */
+export const PASSKEY_REGISTERED_STATE = { passkeyRegistered: true } as const;
+
+export function returnedFromPasskeyRegistration(state: unknown): boolean {
+  return (state as { passkeyRegistered?: unknown } | null)?.passkeyRegistered === true;
+}

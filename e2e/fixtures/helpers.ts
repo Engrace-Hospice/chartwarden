@@ -1,9 +1,12 @@
 // e2e/fixtures/helpers.ts — shared sign-in + accessibility helpers for the WX-PR-018 critical-
 // workflow suite. Plain functions (not custom Playwright fixtures) so each spec stays explicit
 // about which account it signs in as, matching the "deterministic users" implementation step.
+
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page, Response } from "@playwright/test";
-import { expect } from "@playwright/test";
+import type { BrowserContext, CDPSession, Page, Response } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { DEMO_ORG_NAME, type DemoAccount } from "./credentials";
 
 // The shell asks a signed-in user with no passkey to set one up (passkey-onboarding-prompt.tsx) once
@@ -51,11 +54,15 @@ async function declinePasskeyPrompt(
   await expect(prompt).toBeHidden();
 }
 
+/** Who each browser context signed in as, so `enrolPasskey` can find that account's saved virtual passkey. */
+const signedInEmail = new WeakMap<BrowserContext, string>();
+
 /**
  * Signs in as `account`, binds the shared demo org, and waits for the shell to land on Home with the
  * optional passkey prompt declined, so the first screen a spec drives is not behind a modal.
  */
 export async function signInAs(page: Page, account: DemoAccount): Promise<void> {
+  signedInEmail.set(page.context(), account.email);
   await page.goto("/login");
   await page.getByLabel("Username or Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
@@ -209,6 +216,15 @@ export async function axeViolationSummaries(
  * empty" is true before this call does anything, and the step-up that followed then asked a fresh
  * authenticator to assert a credential it had never held. That failure surfaces as "Passkey
  * verification was cancelled or failed", which reads like a flaky ceremony rather than a stale fixture.
+ *
+ * ONE PASSKEY PER ACCOUNT PER RUN. Once an account holds a factor, registering another is itself a
+ * step-up-gated change (factor-mutation-guard.ts, M2 §7.4), and the first passkey's private key died with
+ * the browser context that enrolled it. So a second spec signing in as the same account (encounters.spec
+ * and hope.spec both use the RN) could never register again. The first enrolment therefore saves the
+ * virtual credential to the run's output directory, and a later call for the same account loads it into
+ * its new authenticator and registers nothing, as one device carried from one visit to the next. The
+ * credential's signature counter is saved again after each step-up, because the server rejects an
+ * assertion whose counter does not exceed the one it stored. The product's guard is left as it is.
  */
 export async function enrolPasskey(page: Page): Promise<string> {
   const cdp = await page.context().newCDPSession(page);
@@ -226,6 +242,14 @@ export async function enrolPasskey(page: Page): Promise<string> {
       automaticPresenceSimulation: true,
     },
   });
+  const email = signedInEmail.get(page.context());
+  const savedFile = email ? savedPasskeyPath(email) : undefined;
+  const saved = savedFile ? readSavedPasskey(savedFile) : undefined;
+  if (saved) {
+    await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: saved });
+    if (savedFile) heldPasskeys.set(page.context(), { cdp, authenticatorId, savedFile });
+    return authenticatorId;
+  }
   await page.goto("/security/passkeys");
   await expect(page.getByRole("heading", { name: "Passkeys" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Register passkey" }).click();
@@ -239,7 +263,43 @@ export async function enrolPasskey(page: Page): Promise<string> {
   // …and the server stored it: the screen's list is what a second, independent read looks like. It
   // renders `name ?? "Passkey"`, and nothing here types a name — `passkey.name` is nullable (0234).
   await expect(page.getByText("No passkeys")).toBeHidden({ timeout: 15_000 });
+  if (savedFile) {
+    heldPasskeys.set(page.context(), { cdp, authenticatorId, savedFile });
+    await saveHeldPasskey(page.context());
+  }
   return authenticatorId;
+}
+
+const readCredentials = (cdp: CDPSession, authenticatorId: string) =>
+  cdp.send("WebAuthn.getCredentials", { authenticatorId });
+type VirtualCredential = Awaited<ReturnType<typeof readCredentials>>["credentials"][number];
+
+/** The virtual authenticator a context enrolled or loaded, and where its credential is kept. */
+const heldPasskeys = new Map<
+  BrowserContext,
+  { cdp: CDPSession; authenticatorId: string; savedFile: string }
+>();
+
+const savedPasskeyPath = (email: string): string =>
+  join(test.info().project.outputDir, `virtual-passkey-${encodeURIComponent(email)}.json`);
+
+function readSavedPasskey(file: string): VirtualCredential | undefined {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as VirtualCredential;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+async function saveHeldPasskey(context: BrowserContext): Promise<void> {
+  const held = heldPasskeys.get(context);
+  if (!held) return;
+  const { credentials } = await readCredentials(held.cdp, held.authenticatorId);
+  const [credential] = credentials;
+  if (!credential) return;
+  mkdirSync(join(held.savedFile, ".."), { recursive: true });
+  writeFileSync(held.savedFile, JSON.stringify(credential));
 }
 
 /**
@@ -252,4 +312,5 @@ export async function stepUpWithPasskey(page: Page, returnTo: string): Promise<v
   await page.getByRole("button", { name: "Verify with a passkey" }).click();
   // Success navigates to `returnTo`; a failure keeps the screen up carrying the server's message.
   await page.waitForURL((url) => url.pathname + url.search === returnTo, { timeout: 20_000 });
+  await saveHeldPasskey(page.context());
 }

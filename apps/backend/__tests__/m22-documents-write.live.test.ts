@@ -94,15 +94,27 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
     stateAddendum: { stateCode: "OR", addendumText: "Oregon addendum" },
   } as const;
 
-  async function seedBatch(org: string): Promise<string> {
+  /** `openReview` needs `extraction_complete` (f61b1bcc6), the extraction worker's output; a seeded batch starts `uploaded` unless the case says so. */
+  async function seedBatch(org: string, status = "uploaded"): Promise<string> {
     return (
       await admin.query(
         `INSERT INTO intake_upload_batch (organization_id, patient_id, initial_document_id, source_channel,
-           uploaded_by_membership_id, correlation_id)
-         VALUES ($1,$2,gen_random_uuid(),'fax',$3,gen_random_uuid()) RETURNING id`,
-        [org, PATIENT, MEMBER],
+           uploaded_by_membership_id, correlation_id, status)
+         VALUES ($1,$2,gen_random_uuid(),'fax',$3,gen_random_uuid(),$4::intake_batch_status) RETURNING id`,
+        [org, PATIENT, MEMBER, status],
       )
     ).rows[0].id as string;
+  }
+
+  /**
+   * What the intake workers do once a batch's extraction jobs finish and its identity check has run (a batch with a patient
+   * target cannot complete a review while `identity_status` is unchecked, 32d7112f4): the production service has no route for it.
+   */
+  async function completeExtraction(batchId: string): Promise<void> {
+    await admin.query(
+      "UPDATE intake_upload_batch SET status='extraction_complete', identity_status='match' WHERE id=$1 AND status='classifier_complete'",
+      [batchId],
+    );
   }
 
   beforeAll(async () => {
@@ -870,6 +882,12 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
     const confirmed = await svc.confirmClassification(ORG_A, ACTOR, batch.id);
     expect(confirmed.status).toBe("classifier_complete");
 
+    // The guard stays: a classified batch whose extraction has not finished is not reviewable.
+    await expect(svc.openReview(ORG_A, ACTOR, batch.id)).rejects.toMatchObject({
+      statusCode: 409,
+      code: "EXTRACTION_NOT_READY",
+    });
+    await completeExtraction(batch.id);
     const review = await svc.openReview(ORG_A, ACTOR, batch.id);
     expect(review.status).toBe("in_progress");
     expect(
@@ -946,6 +964,7 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
       { s: 3, t: "unknown", h: false },
     ]);
     // Once a review is open, a classification confirm is a 409; a discarded batch cannot open a review.
+    await completeExtraction(batch);
     await svc.openReview(ORG_A, ACTOR, batch);
     await expect(svc.confirmClassification(ORG_A, ACTOR, batch)).rejects.toMatchObject({
       statusCode: 409,
@@ -956,7 +975,7 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
   });
 
   it("resolveDiscrepancy closes an open discrepancy; abandonReview + discardBatch terminate", async () => {
-    const batch = await seedBatch(ORG_A);
+    const batch = await seedBatch(ORG_A, "extraction_complete");
     const review = await svc.openReview(ORG_A, ACTOR, batch);
     const disc = (
       await admin.query(
@@ -1153,7 +1172,7 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
     // Everything the ADMIN (superuser) seeds happens first: its inserts fire the same triggers with no
     // `app.user_id` set, and a seed row's unattributed event would mask the very thing under test.
     const docId = await seedDocument(ORG_A);
-    const seededBatch = await seedBatch(ORG_A);
+    const seededBatch = await seedBatch(ORG_A, "extraction_complete");
     const disc = (
       await admin.query(
         `INSERT INTO extraction_discrepancy (organization_id, intake_upload_batch_id, discrepancy_kind,

@@ -10,22 +10,27 @@ import {
   MFA_RELAXATION_REASON_ENV as AUTH_MFA_RELAXATION_REASON_ENV,
   MFA_RELAXATION_REASON_MIN_LENGTH as AUTH_MFA_RELAXATION_REASON_MIN_LENGTH,
 } from "@chartwarden/auth";
+import { IMAGE_METADATA_STRIP_ENABLED_ENV as SHARED_IMAGE_METADATA_STRIP_ENABLED_ENV } from "@chartwarden/shared/image-metadata";
 import { describe, expect, it } from "vitest";
 import {
   type EnvLike,
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
+  IMAGE_METADATA_STRIP_ENABLED_ENV,
   M23_LAUNCH_GATEWAY_ENABLED_ENV,
   M24_LAUNCH_GATEWAY_ENABLED_ENV,
+  M34_LOCAL_PROVISIONING_ENABLED_ENV,
   M34_PROVISION_GATEWAY_ENABLED_ENV,
   MFA_ENFORCEMENT_ENV,
   MFA_RELAXATION_REASON_ENV,
   MFA_RELAXATION_REASON_MIN_LENGTH,
+  RING_SEAL_SCHEME_KEYS,
   assertProductionEnv,
   collectEnvProblems,
   cursorSigningKeyFrom,
   hostnamesIn,
   integrationEnabled,
   isReservedPlaceholderHost,
+  localProvisioningEnabled,
   platformClaimMdAccountReference,
   reservedPlaceholderProblem,
   withM24LaunchGatewayDefault,
@@ -394,6 +399,49 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe.each(RING_SEAL_SCHEME_KEYS)("the %s seal scheme", (key) => {
+    it("accepts legacy, ring and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: scheme })).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, [key]: "rign" });
+
+      expect(problems).toEqual([{ key, problem: "must be 'legacy' or 'ring'" }]);
+    });
+
+    it("is not switched on by GOOD, so the default stays legacy", () => {
+      expect(GOOD).not.toHaveProperty(key);
+    });
+  });
+
+  it("validates the M18 EVV coordinate seal scheme at boot, naming the variable and never the value", () => {
+    expect(RING_SEAL_SCHEME_KEYS).toContain("M18_EVV_COORDS_SEAL_SCHEME");
+    expect(collectEnvProblems({ ...GOOD, M18_EVV_COORDS_SEAL_SCHEME: "rign-secret" })).toEqual([
+      { key: "M18_EVV_COORDS_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+    ]);
+  });
+
+  describe("the M23 secret seal scheme", () => {
+    it("accepts legacy, ring and an unset value, in any case", () => {
+      for (const scheme of [undefined, "", "legacy", "ring", " Ring "]) {
+        const problems = collectEnvProblems({ ...GOOD, M23_SECRET_SEAL_SCHEME: scheme });
+
+        expect(problems).toEqual([]);
+      }
+    });
+
+    it("flags a scheme that is neither legacy nor ring, without repeating it", () => {
+      const problems = collectEnvProblems({ ...GOOD, M23_SECRET_SEAL_SCHEME: "rign" });
+
+      expect(problems).toEqual([
+        { key: "M23_SECRET_SEAL_SCHEME", problem: "must be 'legacy' or 'ring'" },
+      ]);
+    });
+  });
+
   describe("the webhook payload seal scheme", () => {
     it("accepts legacy, bound and an unset value, in any case", () => {
       for (const scheme of [undefined, "", "legacy", "bound", " Bound "]) {
@@ -450,6 +498,24 @@ describe("collectEnvProblems", () => {
     });
   });
 
+  describe.each([
+    ["M2_TAX_ID_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M5_IDENTIFIER_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M23_CLAIMMD_EVIDENCE_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M23_CLAIMMD_INBOX_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["CLAIMMD_PAYLOAD_SEAL_SCHEME", "bound", "bund", "must be 'legacy' or 'bound'"],
+  ] as const)("the %s seal scheme", (key, other, typo, message) => {
+    it(`accepts legacy, ${other} and an unset value, in any case`, () => {
+      for (const scheme of [undefined, "", "legacy", other, ` ${other.toUpperCase()} `]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: scheme })).toEqual([]);
+      }
+    });
+
+    it("flags any other value, without repeating it", () => {
+      expect(collectEnvProblems({ ...GOOD, [key]: typo })).toEqual([{ key, problem: message }]);
+    });
+  });
+
   describe("the Stripe webhook payload retention setting", () => {
     it("accepts an unset value and a whole number of days", () => {
       for (const days of [undefined, "", "1", " 90 ", "3650"]) {
@@ -492,6 +558,23 @@ describe("collectEnvProblems", () => {
       expect(problems).toEqual([
         { key: "DOSESPOT_WEBHOOK_SEAL_SCHEME", problem: "must be 'legacy' or 'bound'" },
       ]);
+    });
+  });
+
+  describe.each([
+    ["DOSESPOT_CLINIC_SECRET_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M26_PSR_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+    ["M35_PSEUDONYM_SEAL_SCHEME", "bound", "bund", "must be 'legacy' or 'bound'"],
+    ["M36_BODY_SEAL_SCHEME", "ring", "rign", "must be 'legacy' or 'ring'"],
+  ] as const)("the %s seal scheme", (key, other, typo, message) => {
+    it(`accepts legacy, ${other} and an unset value, in any case`, () => {
+      for (const scheme of [undefined, "", "legacy", other, ` ${other.toUpperCase()} `]) {
+        expect(collectEnvProblems({ ...GOOD, [key]: scheme })).toEqual([]);
+      }
+    });
+
+    it("flags any other value, without repeating it", () => {
+      expect(collectEnvProblems({ ...GOOD, [key]: typo })).toEqual([{ key, problem: message }]);
     });
   });
 
@@ -1128,5 +1211,131 @@ describe("CHARTWARDEN_INMEM_ASSERT in production", () => {
     expect(
       collectEnvProblems({ NODE_ENV: "development", CHARTWARDEN_INMEM_ASSERT: "warn" }),
     ).toEqual([]);
+  });
+});
+
+describe("IMAGE_METADATA_STRIP_ENABLED in production", () => {
+  const keysFor = (extra: EnvLike) => collectEnvProblems({ ...GOOD, ...extra }).map((p) => p.key);
+
+  it("mirrors the @chartwarden/shared literal", () => {
+    expect(IMAGE_METADATA_STRIP_ENABLED_ENV).toBe(SHARED_IMAGE_METADATA_STRIP_ENABLED_ENV);
+  });
+
+  it("is on when unset, blank, `true` or a typo, so none of them needs an explanation", () => {
+    expect(keysFor({})).toEqual([]);
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "" })).toEqual([]);
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "true" })).toEqual([]);
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "False" })).toEqual([]);
+  });
+
+  it("refuses the exact value `false`, naming the key and why", () => {
+    expect(keysFor({ IMAGE_METADATA_STRIP_ENABLED: "false" })).toEqual([
+      "IMAGE_METADATA_STRIP_ENABLED",
+    ]);
+    expect(() => assertProductionEnv({ ...GOOD, IMAGE_METADATA_STRIP_ENABLED: "false" })).toThrow(
+      /IMAGE_METADATA_STRIP_ENABLED.*location/,
+    );
+  });
+
+  it("is not checked outside production", () => {
+    expect(
+      collectEnvProblems({ NODE_ENV: "development", IMAGE_METADATA_STRIP_ENABLED: "false" }),
+    ).toEqual([]);
+  });
+});
+
+describe("M34 local provisioning (single-VPS tenant.provision without the external gateway)", () => {
+  const LOCAL: EnvLike = {
+    ...GOOD,
+    M34_LOCAL_PROVISIONING_ENABLED: "true",
+    M34_PROVISION_GATEWAY_ENABLED: "false",
+    OBJECT_STORE_ENDPOINT: "http://seaweedfs:8333",
+    OBJECT_STORE_ACCESS_KEY: "access-key-0123456789",
+    OBJECT_STORE_SECRET_KEY: "secret-key-0123456789abcdef",
+    POSTMARK_SERVER_TOKEN: "pm-token-0123456789abcdef",
+    POSTMARK_FROM_ADDRESS: "no-reply@mail.chartwarden.health",
+    POSTMARK_SENDER_VERIFIED: "true",
+  };
+  const without = (...keys: string[]): EnvLike => {
+    const copy: Record<string, string | undefined> = { ...LOCAL };
+    for (const key of keys) delete copy[key];
+    return copy;
+  };
+  const keysFor = (env: EnvLike) => collectEnvProblems(env).map((p) => p.key);
+
+  it("is off unless the value is exactly 'true': an unset switch changes nothing", () => {
+    expect(collectEnvProblems(GOOD)).toEqual([]);
+    expect(collectEnvProblems({ ...GOOD, M34_LOCAL_PROVISIONING_ENABLED: "false" })).toEqual([]);
+    expect(localProvisioningEnabled(GOOD)).toBe(false);
+    expect(localProvisioningEnabled({ M34_LOCAL_PROVISIONING_ENABLED: "TRUE" })).toBe(false);
+    expect(localProvisioningEnabled({ M34_LOCAL_PROVISIONING_ENABLED: "true" })).toBe(true);
+  });
+
+  it("names the switch with the neighbouring M34_* spelling", () => {
+    expect(M34_LOCAL_PROVISIONING_ENABLED_ENV).toBe("M34_LOCAL_PROVISIONING_ENABLED");
+  });
+
+  it("accepts a complete configuration with the gateway explicitly disabled", () => {
+    expect(collectEnvProblems(LOCAL)).toEqual([]);
+  });
+
+  it("refuses an ambiguous value instead of reading it as off", () => {
+    expect(
+      collectEnvProblems({ ...GOOD, M34_LOCAL_PROVISIONING_ENABLED: "yes" }).map((p) => p.key),
+    ).toContain("M34_LOCAL_PROVISIONING_ENABLED");
+  });
+
+  it("refuses to run beside the external gateway: one source of truth", () => {
+    const problems = collectEnvProblems({ ...LOCAL, M34_PROVISION_GATEWAY_ENABLED: "true" });
+    const conflict = problems.find((p) => p.key === "M34_LOCAL_PROVISIONING_ENABLED");
+    expect(conflict?.problem).toMatch(/M34_PROVISION_GATEWAY_ENABLED=false/);
+    // An unset gateway switch means "enabled" (opt-out), so it conflicts too.
+    expect(keysFor(without("M34_PROVISION_GATEWAY_ENABLED"))).toContain(
+      "M34_LOCAL_PROVISIONING_ENABLED",
+    );
+  });
+
+  it.each(["OBJECT_STORE_ENDPOINT", "OBJECT_STORE_ACCESS_KEY", "OBJECT_STORE_SECRET_KEY"])(
+    "requires %s",
+    (key) => {
+      expect(keysFor(without(key))).toEqual([key]);
+    },
+  );
+
+  it("requires the whole email provider, not only a partial set", () => {
+    expect(
+      keysFor(
+        without("POSTMARK_SERVER_TOKEN", "POSTMARK_FROM_ADDRESS", "POSTMARK_SENDER_VERIFIED"),
+      ).sort(),
+    ).toEqual(["POSTMARK_FROM_ADDRESS", "POSTMARK_SENDER_VERIFIED", "POSTMARK_SERVER_TOKEN"]);
+    expect(keysFor({ ...LOCAL, POSTMARK_SENDER_VERIFIED: "false" })).toEqual([
+      "POSTMARK_SENDER_VERIFIED",
+    ]);
+  });
+
+  it("requires an https accept URL that is not a reserved placeholder host", () => {
+    expect(keysFor(without("M34_INVITATION_ACCEPT_URL"))).toEqual(["M34_INVITATION_ACCEPT_URL"]);
+    expect(
+      keysFor({
+        ...LOCAL,
+        M34_INVITATION_ACCEPT_URL: "http://app.chartwarden.cloud/tenant-invite",
+      }),
+    ).toEqual(["M34_INVITATION_ACCEPT_URL"]);
+    expect(
+      keysFor({ ...LOCAL, M34_INVITATION_ACCEPT_URL: "https://app.example.invalid/tenant-invite" }),
+    ).toEqual(["M34_INVITATION_ACCEPT_URL"]);
+  });
+
+  it.each(["REDIS_URL", "DATABASE_PLATFORM_URL", "M34_TENANT_KEK"])(
+    "still requires %s (production requirement, restated by the switch)",
+    (key) => {
+      expect(keysFor(without(key))).toEqual([key]);
+    },
+  );
+
+  it("does not require the gateway URL or token while the gateway is disabled", () => {
+    expect(keysFor(without("M34_PROVISION_GATEWAY_URL", "M34_PROVISION_GATEWAY_TOKEN"))).toEqual(
+      [],
+    );
   });
 });

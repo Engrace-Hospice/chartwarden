@@ -431,6 +431,60 @@ describe.skipIf(!DB_URL)("M29 outbound MLLP dispatch worker — LIVE Postgres (F
     }
   });
 
+  it("ring scheme (M29_OUTBOUND_SEAL_SCHEME=ring): the first attempt stores a ring payload, and a retry sweep on the default scheme re-sends it and seals the ack in the legacy format", async () => {
+    registerActiveBaa();
+    const server = await startMockMllpServer(() => ({ kind: "ack", ackCode: "AA" }));
+    try {
+      // Nothing listens on port 1, so the first attempt fails and leaves the sealed payload queued for a retry.
+      const feedId = await seedFeed({ organizationId: ORG_A, port: 1 });
+      const outbox = fakeOutbox();
+      const alerts = fakeAlerts();
+      const consumer = buildM29OutboundDispatchConsumer({
+        db: handle.db,
+        outbox: outbox.port,
+        keys: fakeKeyProvider(),
+        sealScheme: "ring",
+        destinationPolicy: TEST_POLICY,
+        alerts: alerts.port,
+      });
+      const orderId = randomUUID();
+      await consumer.handle(dispatchEvent(ormRequestedPayload({ orderId, organizationId: ORG_A })));
+      const queued = await outboundRowFor(ORG_A, orderId);
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.status).toBe("queued");
+      // `<dekVersion>:<base64>`: the ring value, not the dotted `v1.` format, and no plaintext.
+      expect(queued[0]!.payloadCipher.startsWith("v1:")).toBe(true);
+      expect(queued[0]!.payloadCipher).not.toContain("ORM^O01");
+
+      // The receiver comes up on the feed's new port; the sweep runs on the DEFAULT (legacy) scheme and still opens the ring payload.
+      await admin.query("UPDATE external_feed SET port = $1 WHERE id = $2", [server.port, feedId]);
+      await admin.query(
+        "UPDATE hl7_message_outbound SET next_retry_at = now() - interval '1 second' WHERE organization_id=$1 AND source_aggregate_id=$2",
+        [ORG_A, orderId],
+      );
+      await runOutboundRetrySweepOnce({
+        db: handle.db,
+        outbox: outbox.port,
+        keys: fakeKeyProvider(),
+        destinationPolicy: TEST_POLICY,
+        alerts: alerts.port,
+        activeOrgs: fakeActiveOrgs(ORG_A),
+      });
+
+      const rows = await outboundRowFor(ORG_A, orderId);
+      expect(rows[0]?.status).toBe("acked");
+      expect(server.receivedWires).toHaveLength(1);
+      const cipher = createOutboundPayloadCipher(fakeKeyProvider());
+      expect(await cipher.decrypt(ORG_A, "payload", rows[0]!.payloadCipher)).toBe(
+        server.receivedWires[0],
+      );
+      // The two formats coexist on one row: the payload is a ring value, the ack was sealed by the legacy-scheme sweep.
+      expect(rows[0]!.ackPayloadCipher?.startsWith("v1.")).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("BAA-inactive: no row written, no transmission_failed emitted — but a terminal `dispatch_refused` (F-187: never a silently `pending` order)", async () => {
     registerSeam("BaaStatusProvider", {
       baaStatusByMdmEntity: async () => ({ isActive: false, status: "missing", expiresOn: null }),

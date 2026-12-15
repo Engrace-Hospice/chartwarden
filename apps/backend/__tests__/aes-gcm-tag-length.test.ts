@@ -82,6 +82,19 @@ const psrStore = createPsrFileStore({
   },
 });
 
+const psrRingStore = createPsrFileStore({
+  keys,
+  scheme: "ring",
+  objects: {
+    async putObject({ objectKey, bytes }) {
+      psrObjects.set(objectKey, bytes);
+    },
+    async getObject({ objectKey }) {
+      return psrObjects.get(objectKey) as Uint8Array;
+    },
+  },
+});
+
 const hearthnote = createHearthnoteCiphers(keys);
 const bereavement = createBereavementCipher(keys);
 const aiPayload = createAiPayloadCipher(keys);
@@ -141,6 +154,26 @@ const SITES: Record<string, Site> = {
       return Buffer.from(await psrStore.get(ORG, "psr/synthetic.bin")).toString("utf8");
     },
   },
+  "26-cap psr file store (ring v2)": {
+    // `v2.<b64url version>.<b64url envelope>`: an empty file leaves the tag as the last 16 bytes of the shared seal envelope.
+    seal: async () => {
+      await psrRingStore.put(ORG, "psr/synthetic-ring.bin", Buffer.alloc(0));
+      return Buffer.from(psrObjects.get("psr/synthetic-ring.bin") as Uint8Array).toString("utf8");
+    },
+    open: async (envelope) => {
+      psrObjects.set("psr/synthetic-ring.bin", Buffer.from(envelope, "utf8"));
+      return Buffer.from(await psrRingStore.get(ORG, "psr/synthetic-ring.bin")).toString("utf8");
+    },
+    truncate: (e, tagBytes) => {
+      const [prefix, version, body] = e.split(".");
+      const envelope = Buffer.from(body as string, "base64url");
+      return [
+        prefix,
+        version,
+        envelope.subarray(0, envelope.byteLength - 16 + tagBytes).toString("base64url"),
+      ].join(".");
+    },
+  },
   "29-external-interfaces inbound": {
     seal: () => createInboundCipher(keys).encrypt(ORG, "hl7_message_inbound.payload", PLAINTEXT),
     open: (e) => createInboundCipher(keys).decrypt(ORG, "hl7_message_inbound.payload", e),
@@ -168,8 +201,12 @@ const SITES: Record<string, Site> = {
   "32-ai-platform invocation payload": {
     // The tag is a fixed 16-byte slice after the nonce, so a short tag only reaches the decipher when the envelope ends
     // early. An empty plaintext (no ciphertext after the tag) is the one shape that does.
-    seal: async () => (await aiPayload.encrypt(ORG, "")).toString("base64url"),
-    open: (e) => aiPayload.decrypt(ORG, Buffer.from(e, "base64url")),
+    seal: async () =>
+      (await aiPayload.encrypt(ORG, "", "ai_invocation.prompt_payload_cipher")).toString(
+        "base64url",
+      ),
+    open: (e) =>
+      aiPayload.decrypt(ORG, Buffer.from(e, "base64url"), "ai_invocation.prompt_payload_cipher"),
     truncate: (e, tagBytes) => {
       const envelope = Buffer.from(e, "base64url");
       expect(envelope.byteLength).toBe(aiHeaderBytes(envelope) + 16);
@@ -209,7 +246,8 @@ describe("AES-GCM decrypt sites enforce a 16-byte auth tag (CW-VM-01)", () => {
 
   it("covers the 13 flagged sites", () => {
     // 12 files; the portal file holds two sites (the room cipher and the PHI-column cipher).
-    expect(Object.keys(SITES)).toHaveLength(14);
+    // Includes the shared-envelope variants of the webhook payload (bound v2) and the PS&R store (ring v2).
+    expect(Object.keys(SITES)).toHaveLength(15);
   });
 
   describe.each(Object.entries(SITES))("%s", (_name, site) => {

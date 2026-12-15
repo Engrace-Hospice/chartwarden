@@ -113,7 +113,7 @@ export function createCredentialLoader(
       { organizationId: feed.organizationId, userId: CONSUMER_USER_ID },
       (tx) =>
         (tx as DbClient)
-          .select({ secretCipher: CRED.secretCipher })
+          .select({ id: CRED.id, secretCipher: CRED.secretCipher })
           .from(CRED)
           .where(
             and(
@@ -144,6 +144,7 @@ export function createCredentialLoader(
         feed.organizationId,
         "external_feed_credential.secret",
         row.secretCipher,
+        row.id,
       );
     } catch {
       throw new CredentialLoadError(

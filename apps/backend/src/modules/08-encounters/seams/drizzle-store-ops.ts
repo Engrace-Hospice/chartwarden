@@ -19,7 +19,7 @@ import {
   loadAmendmentRows,
 } from "../drafting/note-versions";
 import { readPinnedNote } from "../drafting/pinned-note";
-import type { HearthnoteEnvelopeCipher } from "../hearthnote-crypto";
+import type { HearthnoteNarrativeCipher } from "../hearthnote-crypto";
 import { checkEncounterDisciplinePair } from "../lifecycle/index";
 import type { EncounterReaderStore } from "./store";
 
@@ -53,7 +53,7 @@ export interface EncounterStoreOpsDeps {
   /** Emits `m8.encounter.created` on the insert's tx; absent on slice/test boots. */
   readonly outbox?: EncounterCreatedOutboxPort;
   /** Opens the pinned (finalize-time) narrative; absent ⇒ a pinned render is refused, never emptied. */
-  readonly narrativeCipher?: HearthnoteEnvelopeCipher;
+  readonly narrativeCipher?: HearthnoteNarrativeCipher;
 }
 
 const UNBOUND_CIPHER = "renderPayload: the encounter narrative is pinned but no cipher is bound";
@@ -86,9 +86,9 @@ export function createEncounterStoreOps(db: DbClient, deps: EncounterStoreOpsDep
         // entitled: a Part 2 derived section is withheld from `final`, the same view route 31 serves.
         const cipher = deps.narrativeCipher;
         const pinned = await readPinnedNote(tx as unknown as DbClient, encounterId, {
-          open: async (envelope) => {
+          open: async (envelope, column) => {
             if (!cipher) throw new Error(UNBOUND_CIPHER);
-            return cipher.open(enc.organizationId, envelope);
+            return cipher.open(enc.organizationId, envelope, column);
           },
           entitled: async () => false,
         });
@@ -113,13 +113,19 @@ export function createEncounterStoreOps(db: DbClient, deps: EncounterStoreOpsDep
         const amended = await amendmentTextsByAddendum(
           await loadAmendmentRows(tx as unknown as DbClient, encounterId),
           {
-            open: (envelope) => cipher.open(enc.organizationId, envelope),
+            open: (envelope, column) => cipher.open(enc.organizationId, envelope, column),
             entitled: async () => false,
           },
         );
         const addenda = [];
         for (const a of addendumRows) {
-          const own = a.finalCipher ? await cipher.open(enc.organizationId, a.finalCipher) : "";
+          const own = a.finalCipher
+            ? await cipher.open(
+                enc.organizationId,
+                a.finalCipher,
+                "hearthnote_assembled_output.final_cipher",
+              )
+            : "";
           addenda.push({
             addendumId: a.addendumId,
             reason: a.reason,

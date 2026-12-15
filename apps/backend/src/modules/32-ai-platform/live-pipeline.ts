@@ -15,7 +15,11 @@ import type { PlatformBypassAuditor } from "@chartwarden/tenancy";
 import type { M32EventEmitter } from "./events";
 import { createDrizzleAiTenantConsentStore } from "./governance/store-drizzle";
 import { createRuleBasedAiChartContextValidator } from "./invocation/chart-context-rules";
-import { type AiPayloadKeyProvider, createAiPayloadCipher } from "./invocation/payload-cipher";
+import {
+  type AiPayloadCipherOptions,
+  type AiPayloadKeyProvider,
+  createAiPayloadCipher,
+} from "./invocation/payload-cipher";
 import { type AiInvocationPipeline, createAiInvocationPipeline } from "./invocation/service";
 import {
   createDrizzleAiBackendRegistryStore,
@@ -36,6 +40,8 @@ export function buildLiveAiInvocationPipeline(deps: {
   readonly platformDb: DbClient;
   readonly auditBypass: PlatformBypassAuditor<DbClient>;
   readonly keys: AiPayloadKeyProvider;
+  /** ADR-0117: the format NEW payloads are sealed in (`M32_AI_PAYLOAD_SEAL_SCHEME`). Default `legacy`. */
+  readonly sealScheme?: AiPayloadCipherOptions["scheme"];
   readonly flags: { forOrg(orgId: string): Promise<Readonly<Record<string, boolean>>> };
   readonly backends: readonly ModelBackend[];
   /** GAP-161 - the m32 outbox emitter; the pipeline's ledger, consent and override writes publish through it. */
@@ -60,7 +66,7 @@ export function buildLiveAiInvocationPipeline(deps: {
       events: deps.events,
     }),
     flags: { readFlags: (orgId) => deps.flags.forOrg(orgId) },
-    cipher: createAiPayloadCipher(deps.keys),
+    cipher: createAiPayloadCipher(deps.keys, { scheme: deps.sealScheme }),
     killSwitch: createAiKillSwitchGate(
       createDrizzleAiKillSwitchStore({
         db: deps.db,

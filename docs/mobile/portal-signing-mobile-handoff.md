@@ -56,7 +56,7 @@ words; do not offer a retry.
 
 ### Paper copy
 
-Upload with purpose `signed_admission_document` (PDF, JPEG, PNG, HEIC or TIFF, up to 50 MB, same limits as
+Upload with purpose `signed_admission_document` (PDF, JPEG, PNG or TIFF, up to 50 MB, same limits as
 any portal upload), then call `signed-copy`. Show "Waiting for your care team to review". Do not show the
 document as signed. If staff reject it the request returns to `pending` and the person may sign in the app
 or upload again. Do not offer this purpose in the generic documents picker.

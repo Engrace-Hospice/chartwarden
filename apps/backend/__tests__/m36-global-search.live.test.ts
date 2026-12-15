@@ -41,6 +41,7 @@ import { type DbClient, createDbClient } from "@chartwarden/db";
 import {
   CANDIDATE_CAP,
   DECRYPT_BUDGET,
+  HEAD_BUCKET_ROWS,
   MAX_PAGES_PER_QUERY,
   MAX_QUERY_CHANNELS,
   buildMessageTags,
@@ -2452,9 +2453,20 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
 
       const user = await newUser(ORG_P);
       const deniedUser = await newUser(ORG_P);
+      // Member of the open channels (and, below, of the one head channel); `user` is never in the head channel.
+      const headUser = await newUser(ORG_P);
       const channels: string[] = [];
       for (let i = 0; i < CHANNELS_OPEN; i += 1) {
-        channels.push((await newChannel(ORG_P, { members: [[user, "manual"]] })).id);
+        channels.push(
+          (
+            await newChannel(ORG_P, {
+              members: [
+                [user, "manual"],
+                [headUser, "manual"],
+              ],
+            })
+          ).id,
+        );
       }
       const teams: Array<{ id: string; subject: string }> = [];
       for (let i = 0; i < CHANNELS_TEAM; i += 1) {
@@ -2514,6 +2526,17 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
          VALUES ($1,$2,$3,'user',$4,$5, now())`,
         [ORG_P, channels[0], user, rareSealed.cipher, rareSealed.sha256],
       );
+      // The ONE head channel. The 50k corpus above gives every (channel, tag) bucket ~139 rows, far under HEAD_BUCKET_ROWS, so it
+      // can never produce a head pair; this channel (created after the bulk insert so it does not change the corpus) holds more
+      // than HEAD_BUCKET_ROWS messages that all contain the dominant word, so exactly its (channel, tag) bucket is a head pair.
+      const headChannel = (await newChannel(ORG_P, { members: [[headUser, "manual"]] })).id;
+      const headSealed = await cipher.seal(ORG_P, `${words[0]} ${words[1]}`);
+      await q(
+        `INSERT INTO message (organization_id, channel_id, author_user_id, author_kind, body_cipher, body_sha256, created_at)
+         SELECT $1, $2, $3, 'user', $4, $5, timestamptz '2024-01-01' + g * interval '3 seconds'
+           FROM generate_series(1,$6::int) g`,
+        [ORG_P, headChannel, user, headSealed.cipher, headSealed.sha256, HEAD_BUCKET_ROWS + 200],
+      );
       process.stderr.write(
         `[search-perf] seeded messages in ${((performance.now() - started) / 1000).toFixed(1)}s\n`,
       );
@@ -2541,12 +2564,29 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
         `[search-perf] head (channel, tag) pairs: ${stats.headBuckets.length}, distinct tags: ${stats.distinctTags}, rows: ${stats.totalRows}\n`,
       );
 
+      // Intent of the two dominant-word classes, asserted so a seed change cannot silently turn one into the other: the only head
+      // pair is the dedicated head channel's; `user` (dominant-word class) searches no head channel, `headUser` searches it.
+      expect(stats.headBuckets.length, "head-bucket class needs a real head pair").toBeGreaterThan(
+        0,
+      );
+      expect(
+        stats.headBuckets.every((pair) => pair.startsWith(`${headChannel}:`)),
+        `only the head channel may hold a head pair: ${stats.headBuckets.join(",")}`,
+      ).toBe(true);
+      expect(
+        stats.headBuckets.filter((pair) => channels.includes(pair.split(":")[0] as string)),
+        "dominant-word class must search channels with NO head pair",
+      ).toHaveLength(0);
+
       const classes: Array<[string, string, string]> = [
         ["rare", rareWord, user],
         ["common", words[40] as string, user],
         ["two-word", `${words[3]} ${words[40]}`, user],
         ["prefix", (words[150] as string).slice(0, 6), user],
-        ["head-bucket", words[0] as string, user],
+        // the dominant word across many channels with NO head bucket (what this class was called "head-bucket" before)
+        ["dominant-word-many-channels-no-head-bucket", words[0] as string, user],
+        // the dominant word where one searched channel IS a head bucket: that channel is skipped, the rest are searched
+        ["head-bucket-channel-skipped", words[0] as string, headUser],
         ["many-denied-channels", words[40] as string, deniedUser],
       ];
       for (const [label, query, who] of classes) {

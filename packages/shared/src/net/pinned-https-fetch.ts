@@ -26,7 +26,7 @@ import {
 } from "./destination-policy";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
-/** A status line and headers are a few hundred bytes; the cap bounds the memory a response head can use. */
+/** A status line and headers are a few hundred bytes; the cap bounds the memory a response head can use (the head only: body bytes after it are never kept). */
 const DEFAULT_MAX_HEAD_BYTES = 16 * 1024;
 const HEAD_END = "\r\n\r\n";
 /** Header names this sender owns: a caller-supplied value would desynchronise the framing it writes itself. */
@@ -56,6 +56,7 @@ export interface PinnedHttpsFetchOptions {
   readonly onRefused?: (refusal: DestinationRefusal, host: string) => void;
   /** Deadline for the whole call. Default 15 s. */
   readonly timeoutMs?: number;
+  /** Largest response head accepted, status line through the blank line that ends the headers. Default 16 KiB. */
   readonly maxHeadBytes?: number;
 }
 
@@ -135,8 +136,7 @@ function requestVia(
 ): Promise<Attempt> {
   const host = hostOfUrl(url);
   return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
+    let received = Buffer.alloc(0);
     let secure = false;
     let settled = false;
     const socket = tlsConnect({
@@ -162,12 +162,14 @@ function requestVia(
       socket.write(request);
     });
     socket.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > maxHeadBytes) return settle({ connected: true, head: null });
-      chunks.push(chunk);
-      const received = Buffer.concat(chunks);
-      const end = received.indexOf(HEAD_END);
-      if (end !== -1) settle({ connected: true, head: parseHead(received.subarray(0, end)) });
+      received = Buffer.concat([received, chunk]);
+      // The cap is on the HEAD (status line, headers and the blank line that ends them): only the first `maxHeadBytes`
+      // are searched, so body bytes that share a read with a small head do not count against it. Nothing past the head is
+      // kept: the socket is closed as soon as the head is found or the cap is passed.
+      const head = received.subarray(0, maxHeadBytes);
+      const end = head.indexOf(HEAD_END);
+      if (end !== -1) return settle({ connected: true, head: parseHead(head.subarray(0, end)) });
+      if (received.length > maxHeadBytes) settle({ connected: true, head: null });
     });
     const closed = (): void =>
       settle(secure ? { connected: true, head: null } : { connected: false });

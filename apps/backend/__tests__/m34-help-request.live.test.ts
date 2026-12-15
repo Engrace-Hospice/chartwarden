@@ -161,10 +161,14 @@ describe.skipIf(!DB_URL)("M34 help requests, LIVE Postgres on the real roles", (
       return { grantId: row.id, expiresAt: new Date(row.expires_at) };
     },
     async revokeGrantAndCloseSessions(deps, input) {
-      await admin.query(
-        "UPDATE support_consent_grant SET revoked_at = now(), revoked_by_membership_id = $2, revocation_reason = $3 WHERE id = $1 AND revoked_at IS NULL",
-        [input.grantId, input.revokedByMembershipId, input.reason],
-      );
+      // On the caller's own transaction: a separate connection would wait on the row lock that
+      // transaction holds (and the revoke belongs to it anyway).
+      const { tx } = deps as unknown as { tx: DbClient };
+      await tx.execute(sql`
+        UPDATE support_consent_grant
+           SET revoked_at = now(), revoked_by_membership_id = ${input.revokedByMembershipId},
+               revocation_reason = ${input.reason}
+         WHERE id = ${input.grantId} AND revoked_at IS NULL`);
       await deps.linkedHelpRequests?.resolveForRevokedGrant({
         grantId: input.grantId,
         organizationId: input.organizationId,
@@ -911,12 +915,19 @@ describe.skipIf(!DB_URL)("M34 help requests, LIVE Postgres on the real roles", (
             : column === "step_key"
               ? "'mac_configured'"
               : "NULL";
+        // `message` is column-granted to the carrier since the retention purge (1483), so a rewrite is refused by
+        // the guard trigger (check_violation), not by the privilege. The statement is an otherwise LEGAL close
+        // (open -> resolved) so only the text rule can refuse it, not the transition rule.
         const code = await refused(() =>
           asCarrier((tx) =>
-            tx.execute(sql.raw(`UPDATE tenant_help_request SET ${column} = ${value}`)),
+            tx.execute(
+              column === "message"
+                ? sql`UPDATE tenant_help_request SET message = 'rewritten message', status = 'resolved', closed_by_actor_kind = 'platform_ops', closed_by_user_id = ${U_OPS}, closed_at = now(), close_note = ${NOTE}`
+                : sql.raw(`UPDATE tenant_help_request SET ${column} = ${value}`),
+            ),
           ),
         );
-        expect(code, column).toBe("42501");
+        expect(code, column).toBe(column === "message" ? "23514" : "42501");
       }
       const close = await refused(() =>
         asCarrier((tx) =>

@@ -203,7 +203,8 @@ describe("createDrizzleEncounterReaderStore ops (GAP-069)", () => {
         },
       ],
     });
-    expect(open).toHaveBeenCalledWith(ORG, "ENV-FINAL");
+    expect(open).toHaveBeenCalledWith(ORG, "ENV-FINAL", "hearthnote_assembled_output.final_cipher");
+    expect(open).toHaveBeenCalledWith(ORG, "ENV-ADD", "hearthnote_assembled_output.final_cipher");
   });
 
   it("renderPayload refuses a pinned narrative when no cipher is bound (never an empty note)", async () => {
@@ -234,7 +235,8 @@ describe("createDrizzleEncounterReaderStore ops (GAP-069)", () => {
     });
     const out = await runWithRequestContext(CTX, () => store.renderPayload("e-1"));
     expect(out?.final).toBe(`plain:ENV-A\n\n${PART2_WITHHELD_MARKER}`);
-    expect(open).not.toHaveBeenCalledWith(ORG, "ENV-SECRET");
-    expect(open).not.toHaveBeenCalledWith(ORG, "ENV-FINAL");
+    const openedEnvelopes = open.mock.calls.map((call) => call[1]);
+    expect(openedEnvelopes).toEqual(["ENV-A"]);
+    expect(open).toHaveBeenCalledWith(ORG, "ENV-A", "hearthnote_signed_section.text_cipher");
   });
 });

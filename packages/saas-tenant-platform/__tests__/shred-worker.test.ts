@@ -684,4 +684,31 @@ describe("M34 §3.5 — DEK rotation (handleDekRotate)", () => {
       /not newer than current/,
     );
   });
+
+  // The stored-value readers of several modules tell a ring value (`<dekVersion>:<base64>`) from a legacy dotted one
+  // (`v1.<dekVersion>.…`) by a legal key id before the first colon. That is only sound while no DEK version label can contain a
+  // colon (or a dot), so the only labels this worker will write are `vN`, and it refuses anything else before it writes.
+  it.each(["v2:x", "v2.x", "2", "v", "vv2", "v2 ", "V2", ":v2", "v2:"])(
+    "refuses the target version label %j before it mints or writes",
+    async (targetVersion) => {
+      const { ports, calls } = makeRotatePorts();
+      await expect(handleDekRotate({ ...ROTATE_JOB, targetVersion }, ports)).rejects.toThrow(
+        /malformed DEK version label/,
+      );
+      expect(calls).not.toContain("keyMaterial.mintAndWrapDek");
+      expect(calls).not.toContain("keyRing.recordRotation");
+    },
+  );
+
+  it("refuses a ring whose current label is not vN, and writes only vN labels otherwise", async () => {
+    const odd = makeRotatePorts({ ring: makeRing({ currentDekVersion: "v1:x" }) });
+    await expect(handleDekRotate(ROTATE_JOB, odd.ports)).rejects.toThrow(
+      /malformed DEK version label/,
+    );
+    expect(odd.calls).not.toContain("keyRing.recordRotation");
+
+    const { ports, getRecorded } = makeRotatePorts();
+    await handleDekRotate(ROTATE_JOB, ports);
+    expect(getRecorded()?.patch.currentDekVersion).toMatch(/^v\d+$/);
+  });
 });

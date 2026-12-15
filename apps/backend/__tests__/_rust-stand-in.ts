@@ -9,8 +9,9 @@
 //      GET /api/v1/me/permissions, exactly one header);
 //   2. the permission read (`cw-server` `resolve` + `cw-tenancy` `OrgTx` + `cw-authz` `load_grants`): its own pool connected
 //      as the NOBYPASSRLS `chartwarden_app`, one READ ONLY transaction with `app.org_id` / `app.user_id` set, the same two
-//      SQL statements. It does NOT reuse Bun's store, so a difference in what the two sides answer (the platform-owned
-//      `superadmin` role, which Bun answers from its code catalog) shows up here as it would in production.
+//      SQL statements and the same reserved-role and `superadmin` rules as chartwarden-rust's superadmin-parity change. It does
+//      NOT reuse Bun's store or Bun's reserved-role rule, so a difference in what the two sides answer shows up here; the one
+//      thing it takes from Bun is the superadmin catalog (see `answersFromCatalog`).
 //
 // WHAT IT IS NOT. It does not prove the Rust code: that is enforced in `chartwarden-rust` (cw-actor, cw-tenancy,
 // cw-server suites). It proves the Bun half and the wire contract. Set CW_RUST_SERVER_BIN to run the SAME suite against a
@@ -25,6 +26,7 @@ import { type KeyObject, createPublicKey, generateKeyPairSync, verify } from "no
 import { type IncomingMessage, type ServerResponse, createServer, request } from "node:http";
 import type { Server, Socket } from "node:net";
 import { Readable } from "node:stream";
+import { effectivePermissionKeys } from "@chartwarden/auth";
 import { Pool } from "pg";
 
 export const ASSERTION_HEADER_NAME = "x-cw-actor-assertion";
@@ -101,13 +103,14 @@ function decodeStrict(s: string): Buffer | null {
 }
 
 /**
- * `cw-authz` `role_confers_key` with the data `chartwarden-rust` embeds (`reserved_platform_roles.json`, generated from upstream
- * 9e0899a). That file predates the platform-owned `superadmin` role, so its reserved keys are `ai_safety_owner` alone: a
- * tenant-owned role keyed `superadmin` confers its stored keys here, and nothing on Bun (RESERVED_PLATFORM_ROLE_KEYS).
+ * `cw-authz` `role_confers_key`, as chartwarden-rust PR #17 (superadmin parity; merged as 868b0de, same tree as the head 94c3943 that was hand-run) has it: the reserved data
+ * `reserved_platform_roles.json` (`ai_safety_owner`, generated from upstream 9e0899a) plus `superadmin` reserved in code
+ * (`SUPERADMIN_ROLE_KEY`), so a tenant-owned role keyed `superadmin` confers nothing, as on Bun. Before that change the keys
+ * were `ai_safety_owner` alone and such a row conferred its stored keys on Rust (the divergence #1243 pinned).
  */
 const RUST_RESERVED = {
   prefix: "platform_",
-  keys: ["ai_safety_owner"],
+  keys: ["ai_safety_owner", "superadmin"],
   category: "platform_staff",
 };
 function rustRoleConfersKey(organizationId: string | null, key: string, category: string): boolean {
@@ -118,6 +121,16 @@ function rustRoleConfersKey(organizationId: string | null, key: string, category
     category === RUST_RESERVED.category;
   return !reserved;
 }
+
+/**
+ * `cw-authz` `answers_from_catalog`: the one platform-owned `superadmin` row takes the code catalog and its stored rows are not
+ * read. Rust holds that catalog as a snapshot (`superadmin_catalog.json`, generated from upstream and checked by
+ * `verify:m02-superadmin`). The stand-in has no copy of it, so it takes Bun's own catalog: in stand-in mode the superadmin case
+ * proves the bridge serves what Rust answers, NOT that Rust's snapshot equals Bun's catalog. Only a real cw-server shows that
+ * (CW_RUST_SERVER_BIN), which is why that run is a recorded prerequisite and a snapshot that goes stale fails it.
+ */
+const answersFromCatalog = (key: string, organizationId: string | null): boolean =>
+  key === "superadmin" && organizationId === null;
 
 /** `cw-actor` `Verifier`, check for check. Holds the single-use `jti` cache. */
 export function createStrictVerifier(keys: ReadonlyMap<string, KeyObject>) {
@@ -266,11 +279,18 @@ async function resolveAsRust(pool: Pool, org: string, user: string): Promise<str
       rustRoleConfersKey(g.role_organization_id, g.role_key, g.role_category),
     );
     const byRole = new Map<string, string[]>();
-    if (grants.length > 0) {
-      const ids = [...new Set(grants.map((g) => g.role_id))];
+    // the catalog-answered role's stored rows are not read at all (cw-authz `load_grants`)
+    const storedIds = [
+      ...new Set(
+        grants
+          .filter((g) => !answersFromCatalog(g.role_key, g.role_organization_id))
+          .map((g) => g.role_id),
+      ),
+    ];
+    if (storedIds.length > 0) {
       const perms = await client.query<{ role_id: string; permission_key: string }>(
         "SELECT role_id, permission_key FROM role_permission WHERE role_id = ANY($1)",
-        [ids],
+        [storedIds],
       );
       for (const p of perms.rows)
         byRole.set(p.role_id, [...(byRole.get(p.role_id) ?? []), p.permission_key]);
@@ -281,7 +301,10 @@ async function resolveAsRust(pool: Pool, org: string, user: string): Promise<str
     for (const g of grants) {
       if (!g.enabled) continue;
       if (g.expires_at !== null && g.expires_at.getTime() <= nowMs) continue;
-      for (const k of byRole.get(g.role_id) ?? []) out.add(k);
+      const keys = answersFromCatalog(g.role_key, g.role_organization_id)
+        ? effectivePermissionKeys(g.role_key, [], g.role_organization_id)
+        : (byRole.get(g.role_id) ?? []);
+      for (const k of keys) out.add(k);
     }
     return [...out].sort();
   } catch (e) {

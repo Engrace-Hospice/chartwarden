@@ -9,10 +9,67 @@
 //         another clinic fails authentication.
 // Fail-closed: an envelope that does not open throws ONE generic error (never the key ring's message, never a node crypto
 // message: neither is an oracle) and never yields an empty secret; plaintext is never put in an error, a log line or an audit row.
+//
+// TWO STORED FORMATS, told apart by the stored text (a reader never tries one and falls back to the other):
+//   v1.<nonce>.<tag>.<ciphertext>   (base64url) the envelope above. What every row written before the `ring` scheme is, and what the `legacy`
+//                                   scheme still writes, so the previous release can read it. Never contains `:`.
+//   <dekVersion>:<base64>           the shared "ring value" (ADR-0117, packages/shared ring-value-seal.ts): the shared seal envelope under a
+//                                   per-column subkey of the tenant DEK (HKDF-SHA256), bound to the organisation, the registration row, the column,
+//                                   the environment, the clinic id and the DEK version. The row id is the organisation id: the table holds exactly
+//                                   one registration per organisation (`dosespot_clinic_registration_org_uq`) and the cipher is called with no
+//                                   row id of its own. The DEK version is also in `secret_dek_ref`; the two must agree, and a relabelled value
+//                                   fails authentication.
+// WHICH ONE IS WRITTEN is `DOSESPOT_CLINIC_SECRET_SEAL_SCHEME` (`legacy`, the default, or `ring`), applied to `encrypt` only; a release that
+// predates the ring format cannot read a ring value, so `ring` is switched on only after every process that reads these rows runs this release,
+// and setting it back does not rewrite what `ring` wrote (a credential is rewritten when the tenant re-enters or rotates it). READS understand
+// both. No backfill: a `v1.` row stays `v1.`. The `v1` code below is the hand-rolled cipher left in this file (arch:cipher-primitive baseline).
 import { Buffer } from "node:buffer";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { DoseSpotEnvironment } from "@chartwarden/dosespot";
+import {
+  type RingValueErrors,
+  type RingValueSpec,
+  openRingValue,
+  sealRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
 import type { DoseSpotWebhookKeyProvider } from "../webhooks/body-crypto";
+
+/** The variable that chooses the format NEW sealed clinic credentials use. Reads understand both whatever it says. */
+export const CLINIC_SECRET_SEAL_SCHEME_ENV = "DOSESPOT_CLINIC_SECRET_SEAL_SCHEME";
+export type ClinicSecretSealScheme = "legacy" | "ring";
+
+/** `DOSESPOT_CLINIC_SECRET_SEAL_SCHEME`: `legacy` (the default) or `ring`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function clinicSecretSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): ClinicSecretSealScheme {
+  const raw = env[CLINIC_SECRET_SEAL_SCHEME_ENV]?.trim().toLowerCase();
+  if (!raw || raw === "legacy") return "legacy";
+  if (raw === "ring") return "ring";
+  throw new Error(`${CLINIC_SECRET_SEAL_SCHEME_ENV} must be 'legacy' or 'ring'`);
+}
+
+export interface ClinicSecretCipherOptions {
+  /** The format NEW values are written in. Default `legacy`. */
+  readonly scheme?: ClinicSecretSealScheme;
+}
+
+const SEAL_PURPOSE = "m12.dosespot-clinic-secret";
+const SEAL_COLUMN = "secret_cipher";
+
+const ringErrors: RingValueErrors = {
+  keyUnavailable: (action) =>
+    new Error(action === "seal" ? "tenant DEK must be 32 bytes" : UNREADABLE),
+  unreadable: () => new Error(UNREADABLE),
+};
+
+const ringSpec = (organizationId: string, context: ClinicSecretContext): RingValueSpec => ({
+  purpose: SEAL_PURPOSE,
+  column: SEAL_COLUMN,
+  organizationId: organizationId.toLowerCase(),
+  rowId: organizationId.toLowerCase(), // one registration per organisation (unique organization_id)
+  bindings: { environment: context.environment, clinicId: context.clinicId },
+});
 
 const VERSION = "v1";
 const NONCE_LEN = 12;
@@ -71,11 +128,27 @@ function bundleOf(plaintext: string): ClinicSecretBundle {
   };
 }
 
-export function buildClinicSecretCipher(keys: DoseSpotWebhookKeyProvider): ClinicSecretCipher {
+export function buildClinicSecretCipher(
+  keys: DoseSpotWebhookKeyProvider,
+  options: ClinicSecretCipherOptions = {},
+): ClinicSecretCipher {
+  const scheme = options.scheme ?? "legacy";
   return {
     async encrypt(organizationId, bundle, context) {
-      const { version, key } = await keys.dekForOrg(organizationId);
+      const dek = await keys.dekForOrg(organizationId);
+      const { version, key } = dek;
       if (key.byteLength !== KEY_LEN) throw new Error(`tenant DEK must be ${KEY_LEN} bytes`);
+      if (scheme === "ring") {
+        return {
+          cipher: sealRingValue(
+            JSON.stringify(bundle),
+            dek,
+            ringSpec(organizationId, context),
+            ringErrors,
+          ),
+          dekRef: version,
+        };
+      }
       const nonce = randomBytes(NONCE_LEN);
       const c = createCipheriv("aes-256-gcm", key, nonce);
       c.setAAD(aadFor(organizationId, context));
@@ -92,6 +165,17 @@ export function buildClinicSecretCipher(keys: DoseSpotWebhookKeyProvider): Clini
     },
     async decrypt(organizationId, context, sealed, dekRef) {
       try {
+        const ringValue = splitRingValue(sealed); // a legacy value never contains `:`, so a `<legal version>:` prefix says "ring"
+        if (ringValue) {
+          // the cell's DEK version is authenticated; the column must name the same one
+          if (ringValue.keyId !== dekRef) throw new Error("dek ref");
+          const { key } = keys.dekForOrgVersion
+            ? await keys.dekForOrgVersion(organizationId, ringValue.keyId)
+            : await keys.dekForOrg(organizationId);
+          return bundleOf(
+            openRingValue(ringValue, key, ringSpec(organizationId, context), ringErrors),
+          );
+        }
         const [v, nonce, tag, ct] = sealed.split(".");
         if (v !== VERSION || !nonce || !tag || !ct) throw new Error("envelope");
         const { key } = keys.dekForOrgVersion

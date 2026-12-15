@@ -134,8 +134,22 @@ export function createDenyingAiChartContextValidator(): AiChartContextValidator 
 
 /** §3.6 — M1's per-tenant-DEK envelope encryption, as this pipeline needs it. */
 export interface AiPayloadCipher {
-  encrypt(organizationId: string, plaintext: string): Promise<Buffer>;
+  /** `column` names the `ai_invocation` column the payload is destined for; a ring value is bound to it. */
+  encrypt(organizationId: string, plaintext: string, column: AiPayloadColumn): Promise<Buffer>;
 }
+
+/**
+ * The sealed payload columns of `ai_invocation`, each named once: the name is the COLUMN LABEL a ring value is bound to (ADR-0117,
+ * row-less variant), so a value copied from one column into another of the same organisation does not open. The legacy `0x01`
+ * envelope has one AAD for the module and ignores it. Renaming one strands every ring value written under it: they are pinned by
+ * stored vectors in `ring-seal-batch5-labels.test.ts`.
+ */
+export const AI_PAYLOAD_COLUMNS = [
+  "ai_invocation.chart_context_cipher",
+  "ai_invocation.prompt_payload_cipher",
+  "ai_invocation.response_payload_cipher",
+] as const;
+export type AiPayloadColumn = (typeof AI_PAYLOAD_COLUMNS)[number];
 
 /** The `ai.full` read. A flag store that cannot answer must read as OFF. */
 export interface AiFeatureFlagReader {
@@ -448,10 +462,12 @@ export function createAiInvocationPipeline(deps: AiInvocationPipelineDeps): AiIn
               }
             : {}),
         }),
+        "ai_invocation.prompt_payload_cipher",
       );
       const chartCipher = await deps.cipher.encrypt(
         request.organizationId,
         JSON.stringify(request.chartContext),
+        "ai_invocation.chart_context_cipher",
       );
       const responseCipher =
         output === null
@@ -459,6 +475,7 @@ export function createAiInvocationPipeline(deps: AiInvocationPipelineDeps): AiIn
           : await deps.cipher.encrypt(
               request.organizationId,
               JSON.stringify({ text: output.text }),
+              "ai_invocation.response_payload_cipher",
             );
 
       const recorded = await deps.ledger.recordInvocation(

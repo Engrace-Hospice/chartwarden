@@ -75,6 +75,7 @@ x-app-env: &app-env
   CLAIMMD_ERA_OWNERSHIP_RESOLUTION_ENABLED:
   CLAIMMD_IDENTITY_RESOLUTION_ENABLED:
   CLAIMMD_M23_PAYER_ROUTES:
+  CLAIMMD_PAYLOAD_SEAL_SCHEME:
   CLAIMMD_RESPONSE_CAPTURE_ENABLED:
   CLAIMMD_RESPONSE_INBOX_KEYRING:
   CLAIMMD_WEBHOOK_ENABLED:
@@ -97,6 +98,7 @@ x-app-env: &app-env
   DOCUMENT_UPLOAD_SCAN_REQUIRED:
   DOSESPOT_BASE_URL_PRODUCTION:
   DOSESPOT_BASE_URL_SANDBOX:
+  DOSESPOT_CLINIC_SECRET_SEAL_SCHEME:
   DOSESPOT_PRODUCTION_ENABLED:
   DOSESPOT_SANDBOX_ENABLED:
   DOSESPOT_SUBSCRIPTION_KEY_PRODUCTION:
@@ -122,6 +124,7 @@ x-app-env: &app-env
   GEOCODER_API_KEY:
   GEOCODER_BAA_ATTESTED:
   GEOCODER_VENDOR:
+  IMAGE_METADATA_STRIP_ENABLED:
   INTERNAL_SERVICE_TOKEN:
   LOG_LEVEL:
   M11_HELD_CRITICAL_AFTER_HOURS:
@@ -129,9 +132,15 @@ x-app-env: &app-env
   M11_RECOVERY_ESCALATION_THRESHOLD:
   M11_RECOVERY_ORG_RATE_THRESHOLD:
   M13_WITNESS_SIGNING_KEY:
+  M16_BEREAVEMENT_SEAL_SCHEME:
   M16_MAILING_FILE_PURGE_EXECUTE:
   M16_MAILING_FILE_PURGE_MAX_PER_RUN:
   M16_MAILING_FILE_RETENTION_DAYS:
+  M18_EVV_COORDS_SEAL_SCHEME:
+  M20_FIELD_SAFETY_SEAL_SCHEME:
+  M22_CANDIDATE_VALUE_SEAL_SCHEME:
+  M23_CLAIMMD_EVIDENCE_SEAL_SCHEME:
+  M23_CLAIMMD_INBOX_SEAL_SCHEME:
   M23_CLAIMMD_NOTICE_UPLOAD_ENABLED:
   M23_CLEARINGHOUSE_RETIRED_FINGERPRINT_KEYS:
   M23_GATEWAY_TIMEOUT_MS:
@@ -147,6 +156,7 @@ x-app-env: &app-env
   M23_LAUNCH_GATEWAY_ENABLED:
   M23_MAC_GATEWAY_TOKEN:
   M23_MAC_GATEWAY_URL:
+  M23_SECRET_SEAL_SCHEME:
   M23_X12_GATEWAY_TOKEN:
   M23_X12_GATEWAY_URL:
   M24_CREDENTIAL_ENCRYPTION_KEY:
@@ -158,12 +168,20 @@ x-app-env: &app-env
   M25_EVALUATOR_SIGNING_KEY_FILE:
   M25_EVALUATOR_SIGNING_KEY_ID:
   M25_EVALUATOR_URL:
+  M26_PSR_SEAL_SCHEME:
   M29_ALERT_STORM_THRESHOLD:
   M29_ALLOW_MLLP_PLAIN:
+  M29_INBOUND_SEAL_SCHEME:
   M29_LISTENER_PROBE_HOST:
   M29_LISTENER_WATCH_ENABLED:
   M29_MLLP_LISTENER_ENABLED:
+  M29_OUTBOUND_SEAL_SCHEME:
+  M2_TAX_ID_SEAL_SCHEME:
+  M30_CAHPS_SEAL_SCHEME:
+  M31_PORTAL_SEAL_SCHEME:
+  M32_AI_PAYLOAD_SEAL_SCHEME:
   M34_INVITATION_ACCEPT_URL:
+  M34_LOCAL_PROVISIONING_ENABLED:
   M34_PROVISION_GATEWAY_ENABLED:
   M34_PROVISION_GATEWAY_TIMEOUT_MS:
   M34_PROVISION_GATEWAY_TOKEN:
@@ -172,9 +190,12 @@ x-app-env: &app-env
   M34_TENANT_KEK_RETIRED:
   M35_PSEUDONYM_KEY_KEK:
   M35_PSEUDONYM_KEY_KEK_RETIRED:
+  M35_PSEUDONYM_SEAL_SCHEME:
   M35_WEBHOOK_PAYLOAD_KEY:
   M36_BODY_SEAL_SCHEME:
   M36_RETENTION_DESTRUCTION_EXECUTE:
+  M5_IDENTIFIER_SEAL_SCHEME:
+  M8_HEARTHNOTE_SEAL_SCHEME:
   MESSAGING_ATTACHMENT_ORG_QUOTA_BYTES:
   MESSAGING_ATTACHMENT_RETENTION_DAYS:
   MESSAGING_ATTACHMENT_SCANNER:
@@ -734,7 +755,8 @@ services:
   # (`docker compose --profile hl7-listener up -d hl7-listener`) and `M29_MLLP_LISTENER_ENABLED=true`. It runs no workers and
   # serves only /health + /ready on LISTENER_HEALTH_PORT. Feed ports come from `external_feed.port` (the reserved 11000-11999
   # range, D3); publish only the ports your partners use, on a PRIVATE address (never the public ingress) — widen the mapping
-  # below in a compose override. deploy.sh does not roll this service: recreate it explicitly after a release.
+  # below in a compose override. deploy.sh does not roll this service: recreate it explicitly after a release, and only when one
+  # is already running (`up` with no listener running starts a new service; the profile stays off until someone turns it on).
   hl7-listener:
     profiles: ["hl7-listener"]
     image: ${CHARTWARDEN_IMAGE:?set immutable GHCR image in .env.production}
@@ -748,6 +770,10 @@ services:
       <<: *app-env
       NODE_ENV: production
       PROCESS_ROLE: listener
+      # The boot contract (assertProductionEnv) demands the scanner endpoint of every process that boots the backend, this one included.
+      # The listener is not on the `scan` network, so `clamav` does not resolve from here: any scan it attempts fails closed.
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
       LISTENER_HEALTH_PORT: "3002"
       M29_MLLP_LISTENER_ENABLED: ${M29_MLLP_LISTENER_ENABLED:-false}
       # GAP-043 — when on, the worker-role watcher pages listener_down; this process then only leaves its heartbeat.
