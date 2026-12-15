@@ -12,6 +12,7 @@
     "./phone": "./src/phone/e164.ts",
     "./geo": "./src/geo/point-in-rings.ts",
     "./image-metadata": "./src/image/index.ts",
+    "./image-fixtures": "./src/image/image-fixtures.ts",
     "./like": "./src/text/escape-like.ts",
     "./net": "./src/net/destination-policy.ts",
     "./net/pinned-fetch": "./src/net/pinned-https-fetch.ts",
