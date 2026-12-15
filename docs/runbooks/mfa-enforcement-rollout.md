@@ -25,7 +25,7 @@ this runbook was run by an agent; every production step is the operator's.
 A held session still reaches `/api/auth/*` and `/api/v1/auth/*`, so the person can register a passkey or an authenticator:
 
 1. Sign in with the password. `select-organization` answers `403 MFA_ENROLMENT_REQUIRED` with the requirement in the message.
-2. The web app links that refusal to the chromeless `/login/passkey` (apps/web `organization-select.tsx`), which registers a
+2. The web app sends the person from that refusal to the chromeless `/login/passkey` and back to organization selection after registration (apps/web `organization-select.tsx`), which registers a
    passkey without needing an organization. An already-bound session reaches `/security/passkeys` the same way.
 3. Sign out and sign in again **with the passkey**. Enrolment alone is not enough: the session must have proven the factor
    (`session.last_step_up_factor`), so a passkey-only user on a password session is still held (`reason: not_verified`,

@@ -95,7 +95,7 @@ type MfaEnforcementEnv = {
  *
  * The enrolment path that the previous opt-in default waited for now exists: a held session reaches `/api/auth/*`
  * (passkey registration, TOTP enrolment), `select-organization` answers 403 `MFA_ENROLMENT_REQUIRED` with the
- * requirement in the message, and apps/web links that refusal to the chromeless `/login/passkey`.
+ * requirement in the message, and apps/web sends the person from that refusal to the chromeless `/login/passkey` and back to organization selection after registration.
  */
 export function resolveMfaEnforcement(env: MfaEnforcementEnv): boolean {
   return env.CHARTWARDEN_MFA_ENFORCEMENT !== MFA_ENFORCEMENT_RELAXED_VALUE;
