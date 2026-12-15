@@ -49,10 +49,14 @@ describe.skipIf(!hasOpenssl())("the TLS listener refuses and logs an untrusted p
   async function startListener() {
     const logs: Array<{ event: string; fields: Record<string, unknown> }> = [];
     const port = await freePort();
+    const ingested: string[] = [];
     const connectionDeps: MllpConnectionDeps = {
       sink: {
         isDuplicate: async () => false,
-        ingest: async () => "aa",
+        ingest: async () => {
+          ingested.push("ingest");
+          return "aa";
+        },
         recordRejected: async () => undefined,
       },
       mintAckControlId: () => "ACK-1",
@@ -74,12 +78,12 @@ describe.skipIf(!hasOpenssl())("the TLS listener refuses and logs an untrusted p
     });
     await registry.start({ ...feed, port });
     stops.push(() => registry.stop(feed.id, "shutdown"));
-    return { port, logs };
+    return { port, logs, ingested };
   }
 
   it("refuses a peer with no certificate and one from an unrelated CA, and logs the refusal", async () => {
     process.on("uncaughtException", onLateError);
-    const { port, logs } = await startListener();
+    const { port, logs, ingested } = await startListener();
 
     await expect(sendMllp({ port, trust: fixtures.serverCaPem }, MSH)).rejects.toThrow();
     await expect(
@@ -100,7 +104,9 @@ describe.skipIf(!hasOpenssl())("the TLS listener refuses and logs an untrusted p
     // let any late socket event settle before the final assertions
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(lateErrors).toEqual([]);
-    const refusal = logs.find((l) => l.event === "hl7.listener.tls_peer_error");
-    expect(refusal?.fields).toEqual({ feedId: feed.id });
+    const refusals = logs.filter((l) => l.event === "hl7.listener.tls_peer_error");
+    expect(refusals).toHaveLength(1); // two refusals inside one throttle window
+    expect(refusals[0]?.fields).toEqual({ feedId: feed.id });
+    expect(ingested).toEqual([]);
   });
 });
