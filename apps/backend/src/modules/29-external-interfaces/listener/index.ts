@@ -97,9 +97,8 @@ function admittingHandler(
 
 /**
  * A TLS peer that fails the handshake (no client certificate, one from an unrelated CA) never reaches
- * {@link handleMllpConnection}, so nothing else listens to its socket. Node reports it as `tlsClientError`; Bun emits
- * the verification error on the socket itself, and an 'error' event nobody listens for ends the whole process. Both are
- * logged, throttled so a flood of bad peers cannot also flood the log.
+ * {@link handleMllpConnection}, so it has no per-connection handler. The refusal is reported both on the server
+ * (`tlsClientError`) and on the peer's socket; each is logged, throttled so a burst of refused peers cannot also fill the log.
  */
 function logUnadmittedTlsPeers(
   server: net.Server,
