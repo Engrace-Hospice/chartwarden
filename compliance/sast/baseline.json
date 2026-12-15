@@ -201,7 +201,7 @@
       "path": "scripts/check-tls-policy.ts",
       "fingerprint": "9bf4ce96f626e318",
       "count": 1,
-      "reason": "Dev/CI tooling: the pattern is built from a version captured as digits and dots out of a repo document (dots escaped), never from request or user input, and none of it runs in a served path."
+      "reason": "Repo constant or escaped value in a pattern; no request data."
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
@@ -502,7 +502,7 @@
       "path": "apps/backend/src/modules/24-billing-medicaid/jobs/credential-backfill.ts",
       "fingerprint": "41e56a34e3764516",
       "count": 1,
-      "reason": "The lookup key comes only from a fixed tuple of three column-name literals iterated inside this module (the helpers are not exported), so no other name can reach the table; the value passed in is the re-sealed ciphertext, written through a parameterised update."
+      "reason": "Lookup by a key from a closed union after validation."
     },
     {
       "rule": "rules.javascript.lang.security.audit.unsafe-dynamic-method",
@@ -586,7 +586,7 @@
       "path": "packages/shared/src/image/strip-image-metadata.ts",
       "fingerprint": "8e575648cc79b16c",
       "count": 1,
-      "reason": "The lookup key is one of three literals: the format must come from an own key of the MIME table (an `image/` prefix is required) and equal what the magic bytes say before the call, so no other name can reach the table; each entry is a pure function over the upload bytes."
+      "reason": "Lookup by a key from a closed union after validation."
     },
     {
       "rule": "rules.javascript.lang.security.audit.unsafe-dynamic-method",
@@ -691,7 +691,7 @@
       "path": "packages/auth/src/identity/two-factor-key-set.ts",
       "fingerprint": "e7f4a62155760d5f",
       "count": 1,
-      "reason": "False positive: the template is a fixed error message whose `<keyId>` is placeholder text and whose only interpolation is a module-constant variable name; it is thrown as an error, never rendered into a page."
+      "reason": "Placeholder words in message text; not markup, not rendered."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
@@ -712,7 +712,7 @@
       "path": "packages/shared/src/image/image-fixtures.ts",
       "fingerprint": "92bfce54426a53ed",
       "count": 1,
-      "reason": "False positive: test-fixture bytes built from a constant string (`PLANTED.xmp`); the module is imported only by tests and nothing renders it."
+      "reason": "Test fixture bytes; not rendered."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
@@ -754,7 +754,7 @@
       "path": "scripts/check-tls-policy.ts",
       "fingerprint": "94d28eb3625edff5",
       "count": 1,
-      "reason": "False positive: the template is a CLI gate message with `<x.y.z>` placeholder text and a constant path; it is printed to the console, never rendered into a page."
+      "reason": "Placeholder words in message text; not markup, not rendered."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
@@ -768,7 +768,7 @@
       "path": "scripts/cipher-primitive-baseline.ts",
       "fingerprint": "f3c8231194d775d0",
       "count": 1,
-      "reason": "False positive: the template is prose in a baseline note with `<keyId>` placeholder text; it is read and printed by a CLI gate, never rendered into a page."
+      "reason": "Placeholder words in message text; not markup, not rendered."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
