@@ -52,6 +52,7 @@ import {
   resolveIdgPatientIdsInScope,
   seamIdgCaseloadResolver,
 } from "./caseload-scope";
+import { glassMeetingScope } from "./glass-scope";
 import {
   type IdgRecertWindowFact,
   type IdgRouteEnrichmentPorts,
@@ -145,6 +146,14 @@ const ACT_OR_COORDINATE: PreHandler = async (request) => {
 // §4.7 ABAC guards. `idg_meeting_scope` defaults its target to the route params (`:id` / `:meetingId`).
 const SCOPE = (action: string): PreHandler =>
   requireAbac(action, "idg_meeting_scope") as PreHandler;
+/**
+ * The meeting reads a break-glass grant opens, narrowed to the ONE patient it names (CW-AC-03, ./glass-scope.ts): the
+ * patient is `?patientId=` on a meeting read, and the path's `:patientId` on the by-patient packet read. A reader whose
+ * own location scope covers the meeting is unaffected. Minutes (meeting-wide counts), the attendance roster, chart
+ * promotions and every write keep the plain `SCOPE` and stay shut under a glass.
+ */
+const GLASS_QUERY_SCOPE = glassMeetingScope("idg.read", "query");
+const GLASS_PATH_SCOPE = glassMeetingScope("idg.read", "params");
 /** A malformed patient id is a 422 BEFORE the scope predicate casts it to a uuid (that would be a 500). */
 const PATIENT_ID_PARAMS = (async (request: FastifyRequest) => {
   parse(PatientIdParamsSchema, request.params);
@@ -420,7 +429,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id" } },
     },
     async (request) => {
@@ -706,7 +715,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/packets",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: { auditRead: { resourceKind: "idg_packet", resourceIdParam: "id", list: true } },
     },
     async (request) => {
@@ -730,7 +739,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:meetingId/packets/:patientId",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_PATH_SCOPE],
       config: { auditRead: { resourceKind: "idg_packet", patientIdParam: "patientId" } },
     },
     async (request) => {
@@ -777,8 +786,8 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // packet/decision narrative — so there is no SUD payload to redact. A patient never on an agenda → empty.
   // CW-AC-03: the patient's caseload scope is the shared `caseload_or_scope` gate (the same org-wide / pinned-session /
   // caseload rule `assertIdgPatientInScope` applied), so an emergency break-glass grant over this patient opens the
-  // IDG History tab like it opens the rest of the chart. A meeting's own routes stay refused under glass: a meeting
-  // spans patients and is scoped by location (`idg_meeting_scope`), so no single patient's grant covers one.
+  // IDG History tab like it opens the rest of the chart. A meeting's own reads open under a glass only as a view narrowed
+  // to that one patient (`glassMeetingScope`, ./glass-scope.ts): a meeting spans patients and is scoped by location.
   app.get(
     "/api/v1/patients/:patientId/idg-history",
     {
@@ -849,7 +858,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/agenda",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id", list: true } },
     },
     async (request) => {
@@ -1043,7 +1052,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/decisions",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: { auditRead: { resourceKind: "idg_decision", resourceIdParam: "id", list: true } },
     },
     async (request) => {
@@ -1201,7 +1210,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/recert-windows",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id", list: true } },
     },
     async (request) => {
@@ -1269,7 +1278,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/discipline-notes",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: {
         auditRead: { resourceKind: "idg_discipline_note", resourceIdParam: "id", list: true },
       },

@@ -24,10 +24,27 @@ export interface IdgPatientScopeFacts {
   readonly userId: string | null;
   readonly roles: readonly string[];
   readonly sessionPatientId: string | null;
+  /**
+   * Set only for a break-glass-opened meeting read (CW-AC-03): the read is about that one patient, so a meeting-level
+   * row (no patient) is dropped too, not kept as it is for an ordinary caseload reader.
+   */
+  readonly patientOnly?: boolean;
 }
+
+/**
+ * Flagged on `request.context.attributes` by `glassMeetingScope` (./glass-scope.ts) when an emergency grant, not the
+ * caller's own location scope, let a meeting read through: the ONE patient that grant names. Server-set only; the
+ * per-patient filters below then see that patient and nothing else. Read through this constant, not the literal.
+ */
+export const IDG_GLASS_PATIENT_ATTRIBUTE = "idg.glassPatientId";
 
 export function patientScopeFactsOf(request: FastifyRequest): IdgPatientScopeFacts {
   const ctx = request.context;
+  const glassed = ctx?.attributes[IDG_GLASS_PATIENT_ATTRIBUTE];
+  if (typeof glassed === "string" && glassed.length > 0) {
+    // A glass names ONE patient: no user caseload and no org-wide role may widen it, whatever the actor holds.
+    return { userId: null, roles: [], sessionPatientId: glassed, patientOnly: true };
+  }
   const pinned = ctx?.attributes.sessionPatientId;
   return {
     userId: typeof ctx?.userId === "string" && ctx.userId.length > 0 ? ctx.userId : null,
@@ -90,7 +107,9 @@ export async function filterNullableIdgPatientsInScope<
 ): Promise<T[]> {
   const patientIds = await resolveIdgPatientIdsInScope(facts, organizationId, resolveCaseload);
   if (patientIds === null) return [...rows];
-  return rows.filter((row) => row.patientId === null || patientIds.includes(row.patientId));
+  return rows.filter((row) =>
+    row.patientId === null ? facts.patientOnly !== true : patientIds.includes(row.patientId),
+  );
 }
 
 /**
