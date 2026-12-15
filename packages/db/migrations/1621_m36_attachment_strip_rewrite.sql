@@ -6,7 +6,8 @@
 -- checksum and size always describe the object the row points at.
 --
 -- Scope of the relaxation: only those three columns, only while the row is still `pending` and completed (a verdict is
--- final, and nothing is delivered before one), and only to a value that satisfies the existing shape CHECKs. Tenant, channel,
+-- final, and nothing is delivered before one), and the key may only stay or gain the `-stripped` suffix, so a row can never
+-- be pointed at another object. The new values still satisfy the existing shape CHECKs. Tenant, channel,
 -- uploader and message binding stay immutable; every other rule of the guard is unchanged.
 
 GRANT UPDATE ("object_key", "sha256_hex", "byte_size") ON "message_attachment" TO chartwarden_app;--> statement-breakpoint
@@ -37,7 +38,8 @@ BEGIN
       OR NEW.object_key IS DISTINCT FROM OLD.object_key
       OR NEW.byte_size IS DISTINCT FROM OLD.byte_size)
      AND NOT (OLD.scan_state = 'pending' AND NEW.scan_state = 'pending' AND OLD.completed_at IS NOT NULL
-              AND NEW.object_key IS NOT NULL AND NEW.sha256_hex IS NOT NULL) THEN
+              AND NEW.object_key IS NOT NULL AND NEW.sha256_hex IS NOT NULL
+              AND NEW.object_key IN (OLD.object_key, OLD.object_key || '-stripped')) THEN
     RAISE EXCEPTION 'message_attachment object identity is immutable once scanned'
       USING ERRCODE = '23514';
   END IF;

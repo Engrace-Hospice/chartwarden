@@ -236,3 +236,17 @@ export function attachmentObjectKey(channelId: string, attachmentId: string): st
 export function strippedAttachmentObjectKey(channelId: string, attachmentId: string): string {
   return `${attachmentObjectKey(channelId, attachmentId)}-stripped`;
 }
+
+const STRIPPED_KEY_SUFFIX = "-stripped";
+
+/**
+ * Every object an attachment's recorded key can stand for: the key itself and its uploaded/stripped sibling. A destroy of the
+ * recorded key alone would leave the sibling behind after an interrupted rewrite, so every destroy path removes both (the
+ * destroy of a missing object resolves).
+ */
+export function attachmentObjectKeysToDestroy(objectKey: string): readonly string[] {
+  const sibling = objectKey.endsWith(STRIPPED_KEY_SUFFIX)
+    ? objectKey.slice(0, -STRIPPED_KEY_SUFFIX.length)
+    : `${objectKey}${STRIPPED_KEY_SUFFIX}`;
+  return [objectKey, sibling];
+}

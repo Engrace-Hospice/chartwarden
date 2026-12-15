@@ -17,7 +17,11 @@ import {
   pngOf,
 } from "@chartwarden/shared/image-fixtures";
 import { describe, expect, it } from "vitest";
-import { attachmentObjectKey, strippedAttachmentObjectKey } from "./attachment-policy";
+import {
+  attachmentObjectKey,
+  attachmentObjectKeysToDestroy,
+  strippedAttachmentObjectKey,
+} from "./attachment-policy";
 import { planAttachmentStrip } from "./attachment-strip";
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -111,5 +115,14 @@ describe("strippedAttachmentObjectKey", () => {
     expect(stripped).toBe(strippedAttachmentObjectKey("channel-1", "attachment-1"));
     expect(stripped).not.toBe(attachmentObjectKey("channel-1", "attachment-1"));
     expect(stripped).toBe("messaging/channel-1/attachment-1-stripped");
+  });
+});
+
+describe("attachmentObjectKeysToDestroy", () => {
+  it("names the recorded key and its sibling from either side", () => {
+    const uploaded = attachmentObjectKey("channel-1", "attachment-1");
+    const stripped = strippedAttachmentObjectKey("channel-1", "attachment-1");
+    expect(attachmentObjectKeysToDestroy(uploaded)).toEqual([uploaded, stripped]);
+    expect(attachmentObjectKeysToDestroy(stripped)).toEqual([stripped, uploaded]);
   });
 });

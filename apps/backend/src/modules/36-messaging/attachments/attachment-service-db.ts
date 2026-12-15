@@ -66,6 +66,7 @@ import {
   UNBOUND_UPLOAD_BIND_MAX_AGE_MS,
   UNBOUND_UPLOAD_REAP_AGE_MS,
   attachmentObjectKey,
+  attachmentObjectKeysToDestroy,
   attachmentQuotaFromEnv,
   attachmentRetentionMsFromEnv,
   eraseLockName,
@@ -649,6 +650,33 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
   }
 
   /**
+   * The swap matched nothing: another attempt moved the row, a verdict landed, or the row was erased while this attempt wrote.
+   * Only the last leaves the stripped copy with no row to find it by, so destroy it then (best effort; a row that still exists
+   * has every destroy path remove both of its keys).
+   */
+  async function removeStrippedCopyIfRowGone(
+    orgId: string,
+    attachmentId: string,
+    strippedKey: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      const still = await withOrgContext(db, systemOrgContext(orgId), (tx) =>
+        (tx as unknown as Tx)
+          .select({ id: ATT.id })
+          .from(ATT)
+          .where(and(eq(ATT.organizationId, orgId), eq(ATT.id, attachmentId)))
+          .limit(1),
+      );
+      if (still.length === 0) {
+        await storage.destroyObject({ organizationId: orgId, objectKey: strippedKey, signal });
+      }
+    } catch {
+      // best effort: the scan outcome is `settled` either way and nothing is logged with the key
+    }
+  }
+
+  /**
    * Make the stored object the metadata-stripped one, after the scanner passed the uploaded bytes. Runs in the scan, outside
    * any transaction (the strip itself was computed before the scan; only I/O is left). Order is what keeps it safe to repeat
    * and to crash in:
@@ -700,7 +728,10 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
       } catch {
         throw new ScanFailure("store", new Error("attachment stripped-object record failed"));
       }
-      if (swapped.length === 0) return "moved";
+      if (swapped.length === 0) {
+        await removeStrippedCopyIfRowGone(orgId, row.id, strippedKey, signal);
+        return "moved";
+      }
     } else if (row.objectKey !== strippedKey) {
       return "ready"; // nothing to remove, and the uploaded object is the stored one
     }
@@ -808,13 +839,24 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
     return runWithDeadline(run, scanDeadlineMs, deadlineError, abortGraceMs);
   }
 
+  /** Destroy a recorded key and its uploaded/stripped sibling (an interrupted rewrite can leave either). */
+  async function destroyObjectAndSibling(
+    orgId: string,
+    objectKey: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    for (const key of attachmentObjectKeysToDestroy(objectKey)) {
+      await storage.destroyObject({ organizationId: orgId, objectKey: key, signal });
+    }
+  }
+
   /** Destroy a row's object under the reaper deadline; never throws (callers have already decided to refuse). */
   async function destroyQuietly(orgId: string, row: AttachmentRow): Promise<void> {
     const objectKey = row.objectKey;
     if (!objectKey) return;
     try {
       await runWithDeadline(
-        (signal) => storage.destroyObject({ organizationId: orgId, objectKey, signal }),
+        (signal) => destroyObjectAndSibling(orgId, objectKey, signal),
         deps.storageDeadlineMs ?? REAP_DESTROY_DEADLINE_MS,
         () => new Error("attachment destroy exceeded its deadline"),
         abortGraceMs,
@@ -1332,7 +1374,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
           const objectKey = row.objectKey;
           if (objectKey) {
             await runWithDeadline(
-              (signal) => storage.destroyObject({ organizationId: orgId, objectKey, signal }),
+              (signal) => destroyObjectAndSibling(orgId, objectKey, signal),
               deps.storageDeadlineMs ?? REAP_DESTROY_DEADLINE_MS,
               () => new Error("attachment destroy exceeded its deadline"),
               abortGraceMs,
@@ -1462,7 +1504,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
           return "held" as const;
         }
         await runWithDeadline(
-          (signal) => storage.destroyObject({ organizationId: orgId, objectKey, signal }),
+          (signal) => destroyObjectAndSibling(orgId, objectKey, signal),
           deps.storageDeadlineMs ?? REAP_DESTROY_DEADLINE_MS,
           () => new Error("attachment destroy exceeded its deadline"),
           abortGraceMs,

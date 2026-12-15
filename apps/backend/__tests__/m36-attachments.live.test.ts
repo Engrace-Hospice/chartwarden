@@ -1729,12 +1729,19 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
     it("destroys every object and then deletes the rows", async () => {
       const { org, keys, rows, createDrizzleMessagingEraseStore } = await orgWithObjects(3);
       const before = storage.destroyed.length;
+      // an interrupted rewrite can leave the stripped copy beside the recorded key: erase removes it too
+      storage.put(org, `${keys[0]}-stripped`, pdfBytes("erase-sibling"));
       const store = createDrizzleMessagingEraseStore(destroyer.db, {
         attachmentStorage: storage.port,
       });
       await store.deleteStructuralRows(org);
-      expect(storage.destroyed.slice(before).sort()).toEqual([...keys].sort());
-      for (const k of keys) expect(storage.objects.has(`${org}/${k}`)).toBe(false);
+      expect(storage.destroyed.slice(before).sort()).toEqual(
+        keys.flatMap((k) => [k, `${k}-stripped`]).sort(),
+      );
+      for (const k of keys) {
+        expect(storage.objects.has(`${org}/${k}`)).toBe(false);
+        expect(storage.objects.has(`${org}/${k}-stripped`)).toBe(false);
+      }
       expect(await rows()).toBe(0);
     });
 
@@ -1910,12 +1917,43 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
         `sha256_hex='${"b".repeat(64)}'`,
         `byte_size=1`,
       ];
-      await uploaded(u1, dm, pdfBytes("no-move-open"), { complete: false });
+      const open = await uploaded(u1, dm, pdfBytes("no-move-open"), { complete: false });
       for (const set of moves) {
         await expect(
-          asApp(ORG_A, (c) => c.query(`UPDATE message_attachment SET ${set}`)),
+          asApp(ORG_A, (c) =>
+            c.query(`UPDATE message_attachment SET ${set} WHERE id=$1`, [open.attachmentId]),
+          ),
         ).rejects.toThrow(/object identity is immutable/i);
       }
+      // A completed, still-pending row may gain the stripped suffix and nothing else: no other key, however well formed.
+      const base = (
+        await admin.query(
+          `SELECT organization_id, channel_id, uploaded_by FROM message_attachment WHERE id=$1`,
+          [open.attachmentId],
+        )
+      ).rows[0];
+      const pendingId = randomUUID();
+      const pendingKey = `messaging/${base.channel_id}/${pendingId}`;
+      await admin.query(
+        `INSERT INTO message_attachment (id, organization_id, channel_id, uploaded_by, mime_type, byte_size, filename,
+           object_key, sha256_hex, completed_at)
+         VALUES ($1,$2,$3,$4,'application/pdf',10,'p.pdf',$5,repeat('a',64), now())`,
+        [pendingId, base.organization_id, base.channel_id, base.uploaded_by, pendingKey],
+      );
+      await expect(
+        asApp(ORG_A, (c) =>
+          c.query(`UPDATE message_attachment SET object_key=$2 WHERE id=$1`, [
+            pendingId,
+            `messaging/${base.channel_id}/${randomUUID()}`,
+          ]),
+        ),
+      ).rejects.toThrow(/object identity is immutable/i);
+      await asApp(ORG_A, (c) =>
+        c.query(
+          `UPDATE message_attachment SET object_key=$2, sha256_hex=repeat('b',64), byte_size=9 WHERE id=$1`,
+          [pendingId, `${pendingKey}-stripped`],
+        ),
+      );
       const settled = await uploaded(u1, dm, pdfBytes("no-move-settled"));
       expect(settled.done?.json().scanState).toBe("clean");
       for (const set of moves) {
