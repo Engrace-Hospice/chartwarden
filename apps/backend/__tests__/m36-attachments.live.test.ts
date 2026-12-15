@@ -139,6 +139,8 @@ function createFakeStorage(clock: { now: number }) {
   const readFailure = { forOrg: null as string | null };
   /** Called with the object key just before the object is destroyed (to observe what still exists at that moment). */
   const destroyHook: { before: ((objectKey: string) => Promise<void>) | null } = { before: null };
+  /** Called with the object key just after a putObject stored its bytes (to act between the write and the row update). */
+  const putHook: { after: ((objectKey: string) => Promise<void>) | null } = { after: null };
   const key = (org: string, objectKey: string) => `${org}/${objectKey}`;
   const port: AttachmentStoragePort = {
     async ensureBucket() {
@@ -167,6 +169,7 @@ function createFakeStorage(clock: { now: number }) {
     async putObject({ organizationId, objectKey, mimeType, bytes }) {
       calls.push("putObject");
       objects.set(key(organizationId, objectKey), { bytes, mime: mimeType });
+      await putHook.after?.(objectKey);
       return { sha256Hex: sha256(bytes) };
     },
     async destroyObject({ organizationId, objectKey }) {
@@ -200,6 +203,7 @@ function createFakeStorage(clock: { now: number }) {
     destroyFailure,
     readFailure,
     destroyHook,
+    putHook,
     /** The client's PUT to the presigned target. */
     put(org: string, objectKey: string, bytes: Uint8Array, mime = "application/pdf") {
       objects.set(key(org, objectKey), { bytes, mime });
@@ -1454,6 +1458,60 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
             strippedAttachmentObjectKey(who.channel, later),
           );
           expect(skipped).toEqual([]);
+        });
+
+        it("a hold placed after the first look but before the row is moved is seen by the second look: the stripped copy is removed and the original stays", async () => {
+          const who = await freshUploader("strip-hold-d");
+          const bytes = original();
+          const service = svc();
+          const id = await boundBeforeScan(service, who, bytes);
+          const putsBefore = storage.calls.filter((c) => c === "putObject").length;
+          let holdId = "";
+          storage.putHook.after = async () => {
+            storage.putHook.after = null;
+            holdId = await placeHold(who.channel, who.user);
+          };
+          try {
+            skipped.length = 0;
+            const status = await service.complete(ORG_A, { userId: who.user, attachmentId: id });
+            expect(status.scanState).toBe("clean");
+            await expectUntouched(who, id, bytes, putsBefore + 1); // one write happened: the copy that was then removed
+            expect(skipped).toEqual([{ attachmentId: id, basis: "held" }]);
+          } finally {
+            storage.putHook.after = null;
+            if (holdId) await releaseHold(holdId);
+          }
+        });
+
+        it("a losing attempt never destroys the object a concurrent attempt already moved the row to", async () => {
+          const who = await freshUploader("strip-hold-e");
+          const bytes = original();
+          const service = svc();
+          const id = await boundBeforeScan(service, who, bytes);
+          const strippedKey = strippedAttachmentObjectKey(who.channel, id);
+          let holdId = "";
+          storage.putHook.after = async () => {
+            storage.putHook.after = null;
+            // the other attempt wins: same stripped bytes, row moved; then a hold lands
+            const copy = storage.objects.get(`${ORG_A}/${strippedKey}`)?.bytes as Uint8Array;
+            await admin.query(
+              `UPDATE message_attachment SET object_key=$2, sha256_hex=$3, byte_size=$4 WHERE id=$1`,
+              [id, strippedKey, sha256(copy), copy.length],
+            );
+            holdId = await placeHold(who.channel, who.user);
+          };
+          try {
+            skipped.length = 0;
+            await service.complete(ORG_A, { userId: who.user, attachmentId: id });
+            const row = await rowOf(id);
+            expect(row.object_key).toBe(strippedKey);
+            expect(hasObject(strippedKey)).toBe(true); // the row's only object is still there
+            await expectRecordedBytes(id);
+            expect(skipped).toEqual([]);
+          } finally {
+            storage.putHook.after = null;
+            if (holdId) await releaseHold(holdId);
+          }
         });
       });
     });

@@ -760,7 +760,23 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
         swapped = await withOrgContext(db, systemOrgContext(orgId), async (rawTx) => {
           const tx = rawTx as unknown as Tx;
           const basis = await stripHoldBasis(tx, orgId, row.id);
-          if (basis) return basis;
+          if (basis) {
+            // Exempt only a row still on the uploaded object. One a concurrent attempt already moved to the stripped key is that
+            // attempt's: its object must not be touched, so report it as moved.
+            const stillUploaded = await tx
+              .select({ id: ATT.id })
+              .from(ATT)
+              .where(
+                and(
+                  eq(ATT.organizationId, orgId),
+                  eq(ATT.id, row.id),
+                  eq(ATT.scanState, "pending"),
+                  eq(ATT.objectKey, row.objectKey as string),
+                ),
+              )
+              .limit(1);
+            return stillUploaded.length > 0 ? basis : [];
+          }
           return tx
             .update(ATT)
             .set({ objectKey: strippedKey, sha256Hex: plan.sha256Hex, byteSize: plan.bytes.length })
