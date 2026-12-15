@@ -33,9 +33,9 @@ import {
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import {
   activeLiveHolds,
-  anyActiveHoldNow,
   isMessageHeldNow,
   messageHeldByAnyPredicate,
+  unboundFileCouldBeHeldNow,
 } from "../jobs/retention-hold-sql";
 import { type HintOutboxPort, publishMessageHint } from "../message-hint-events";
 import { isMessageRedacted } from "../message-redaction-mask";
@@ -335,27 +335,37 @@ function availabilityOf(
 
 type AttachmentRow = typeof ATT.$inferSelect;
 
-/** Why a strip is skipped: a hold covers the file's message, or a hold is active and the file has no message to judge by yet. */
+/** Why a strip is skipped: a hold covers the file's message (`held`), or the file has no message yet and a hold could cover it (`unknown`). */
 export type StripHoldBasis = "held" | "unknown";
 
 /**
  * Whether the legal-hold exemption applies to this file RIGHT NOW (the live row and the live holds, in the caller's tenant
- * transaction, under the shared hold lock a hold placement waits on). The message predicate is the one retention uses
- * (`isMessageHeldNow`). A file with no message cannot be judged, so any active hold reads as held (the conservative side).
+ * transaction, under the shared hold lock a hold placement waits on). A file on a message is judged by the predicate retention
+ * uses (`isMessageHeldNow`). A file with no message yet is judged by the same criteria reader over what is known of it (its
+ * channel and uploader), assuming the holding direction for what is not (`unboundFileCouldBeHeldNow`).
  */
 async function stripHoldBasis(
   tx: Tx,
   orgId: string,
   attachmentId: string,
+  now: Date,
 ): Promise<StripHoldBasis | null> {
   const current = await tx
-    .select({ messageId: ATT.messageId })
+    .select({ messageId: ATT.messageId, channelId: ATT.channelId, uploadedBy: ATT.uploadedBy })
     .from(ATT)
     .where(and(eq(ATT.organizationId, orgId), eq(ATT.id, attachmentId)))
     .limit(1);
-  const messageId = current[0]?.messageId ?? null;
-  if (messageId) return (await isMessageHeldNow(tx, orgId, messageId)) ? "held" : null;
-  return (await anyActiveHoldNow(tx, orgId)) ? "unknown" : null;
+  const file = current[0];
+  if (!file) return null;
+  if (file.messageId) return (await isMessageHeldNow(tx, orgId, file.messageId)) ? "held" : null;
+  return (await unboundFileCouldBeHeldNow(
+    tx,
+    orgId,
+    { channelId: file.channelId, uploaderUserId: file.uploadedBy },
+    now,
+  ))
+    ? "unknown"
+    : null;
 }
 
 function toStatus(row: AttachmentRow, nowMs: number): AttachmentStatus {
@@ -759,7 +769,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
         // lock and is seen here, and one placed after this commits finds the row already rewritten.
         swapped = await withOrgContext(db, systemOrgContext(orgId), async (rawTx) => {
           const tx = rawTx as unknown as Tx;
-          const basis = await stripHoldBasis(tx, orgId, row.id);
+          const basis = await stripHoldBasis(tx, orgId, row.id, now());
           if (basis) {
             // Exempt only a row still on the uploaded object. One a concurrent attempt already moved to the stripped key is that
             // attempt's: its object must not be touched, so report it as moved.
@@ -908,7 +918,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
         let basis: StripHoldBasis | null;
         try {
           basis = await withOrgContext(db, systemOrgContext(orgId), (tx) =>
-            stripHoldBasis(tx as unknown as Tx, orgId, row.id),
+            stripHoldBasis(tx as unknown as Tx, orgId, row.id, now()),
           );
         } catch {
           throw new ScanFailure("store", new Error("attachment legal-hold check failed"));

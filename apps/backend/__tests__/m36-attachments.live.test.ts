@@ -1324,14 +1324,16 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
             onStripSkippedForHold: (context) => skipped.push(context),
           });
         /** An ACTIVE hold on one channel, inserted directly (the live-criteria path retention uses). */
-        const placeHold = async (channel: string, user: string) =>
+        const placeHoldWith = async (criteria: Record<string, unknown>, user: string) =>
           (
             await admin.query(
               `INSERT INTO legal_hold (organization_id, name, criteria, reason, applied_by)
                VALUES ($1, 'strip-hold', $2::jsonb, 'litigation hold for the strip suite', $3) RETURNING id`,
-              [ORG_A, JSON.stringify({ channelIds: [channel] }), user],
+              [ORG_A, JSON.stringify(criteria), user],
             )
           ).rows[0].id as string;
+        const placeHold = (channel: string, user: string) =>
+          placeHoldWith({ channelIds: [channel] }, user);
         const releaseHold = (id: string) =>
           admin.query(`UPDATE legal_hold SET status='released', released_at=now() WHERE id=$1`, [
             id,
@@ -1511,6 +1513,75 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
           } finally {
             storage.putHook.after = null;
             if (holdId) await releaseHold(holdId);
+          }
+        });
+
+        /** An unbound GPS image uploaded while `criteria` is the org's only active hold: was it left as uploaded? */
+        async function unboundUploadUnder(
+          who: { user: string; channel: string },
+          criteria: Record<string, unknown>,
+        ) {
+          const bytes = original();
+          const service = svc();
+          const holdId = await placeHoldWith(criteria, who.user);
+          try {
+            skipped.length = 0;
+            const id = await authorizeImage(service, who, bytes);
+            const putsBefore = storage.calls.filter((c) => c === "putObject").length;
+            const status = await service.complete(ORG_A, { userId: who.user, attachmentId: id });
+            expect(status.scanState).toBe("clean");
+            return { id, bytes, putsBefore, skipped: [...skipped] };
+          } finally {
+            await releaseHold(holdId);
+          }
+        }
+        const expectStripped = async (who: { channel: string }, id: string) => {
+          expect((await rowOf(id)).object_key).toBe(strippedAttachmentObjectKey(who.channel, id));
+          expect(contains(await storedBytes(id), PLANTED.make)).toBe(false);
+        };
+
+        it("a file with no message yet is stripped when no active hold could cover its channel or uploader (another channel, another user, a range already over)", async () => {
+          const who = await freshUploader("strip-hold-f");
+          const other = await freshUploader("strip-hold-g");
+          const cases: Array<Record<string, unknown>> = [
+            { channelIds: [other.channel] },
+            { userIds: [other.user] },
+            {
+              channelIds: [who.channel],
+              dateRange: { from: "2020-01-01T00:00:00Z", to: "2020-12-31T00:00:00Z" },
+            },
+          ];
+          for (const criteria of cases) {
+            const ran = await unboundUploadUnder(who, criteria);
+            await expectStripped(who, ran.id);
+            expect(ran.skipped).toEqual([]);
+          }
+        });
+
+        it("a file with no message yet keeps its original bytes when an active hold could cover its channel or uploader", async () => {
+          const who = await freshUploader("strip-hold-h");
+          const cases: Array<Record<string, unknown>> = [
+            { channelIds: [who.channel] },
+            { userIds: [who.user] }, // the uploader
+            { userIds: [who.other] }, // a member of the channel
+            {
+              channelIds: [who.channel],
+              dateRange: { from: "2020-01-01T00:00:00Z", to: "2999-12-31T00:00:00Z" },
+            },
+          ];
+          for (const criteria of cases) {
+            const ran = await unboundUploadUnder(who, criteria);
+            await expectUntouched(who, ran.id, ran.bytes, ran.putsBefore);
+            expect(ran.skipped).toEqual([{ attachmentId: ran.id, basis: "unknown" }]);
+          }
+        });
+
+        it("a criteria kind that cannot be judged without the message (a patient, or no selector at all) counts as could-cover", async () => {
+          const who = await freshUploader("strip-hold-i");
+          for (const criteria of [{ patientIds: [randomUUID()] }, {}]) {
+            const ran = await unboundUploadUnder(who, criteria);
+            await expectUntouched(who, ran.id, ran.bytes, ran.putsBefore);
+            expect(ran.skipped).toEqual([{ attachmentId: ran.id, basis: "unknown" }]);
           }
         });
       });
