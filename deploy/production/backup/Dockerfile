@@ -71,11 +71,14 @@ FROM ${POSTGRES_IMAGE}
 ARG GLIBC_VERSION=2.44
 # bash, coreutils, jq and curl are what cw-backup.sh and restore.sh call; the libraries are pgBackRest's own links.
 # coreutils' applets shadow busybox's, so `date -u +%-H`, `stat -c`, `timeout`, `base64 -d` are the GNU ones.
-# Pinned: bash, libzstd1, libxml2 and openssl-4.0-libssl are already in the Postgres image (the pin is that image's
-# own version, a no-op); a different POSTGRES_IMAGE needs these re-resolved with it.
+# Pinned: bash, libzstd1 and libxml2 are already in the Postgres image (the pin is that image's own version, a no-op);
+# a different POSTGRES_IMAGE needs these re-resolved with it. libxslt (postgres/Dockerfile's pin) and the OpenSSL pair
+# (the build stage's openssl-4.0-dev revision) are deliberately newer than the published digest's, so this layer
+# carries the current revisions until postgres-image.yml publishes a new digest. libcrypto and libssl move together.
 RUN glibc_is_pinned() { /lib/libc.so.6 | grep -q "release version ${GLIBC_VERSION}\." \
       || { echo "$(/lib/libc.so.6 | head -1), expected ${GLIBC_VERSION}: a glibc move needs a planned REINDEX" >&2; return 1; }; } \
- && apk add --no-cache bash=5.3-r14 coreutils=9.12-r7 jq=1.8.2-r3 curl=8.23.0-r3 openssl-4.0-libssl=4.0.4-r0 \
+ && apk add --no-cache bash=5.3-r14 coreutils=9.12-r7 jq=1.8.2-r3 curl=8.23.0-r3 \
+      openssl-4.0-libcrypto=4.0.4-r0 openssl-4.0-libssl=4.0.4-r0 libxslt=1.1.45-r7 \
       lz4=1.11.0-r0 libzstd1=1.5.7-r13 libbz2-1=1.0.8-r30 libxml2=2.15.0-r0 \
  && glibc_is_pinned \
  && install -d -o postgres -g postgres -m 0700 /etc/pgbackrest /var/spool/pgbackrest /var/lib/pgbackrest /var/lib/cw-backup \
