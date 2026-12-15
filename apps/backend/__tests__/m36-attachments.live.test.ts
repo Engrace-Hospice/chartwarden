@@ -1020,7 +1020,9 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(done?.json().scanState).toBe("quarantined");
     });
 
-    it("WP 5.3: a JPEG that still carries GPS EXIF is not quarantined for it (metadata is informational since the 2026-12-13 policy); the same image stripped is clean", async () => {
+    // CW-IMG-01 residual: M36 attachments are not stripped server-side yet, so these expectations describe the
+    // current policy and must change when the strip is wired.
+    it("WP 5.3 (2026-12-13 policy): image metadata alone does not quarantine, with or without GPS EXIF", async () => {
       const seg = (code: number, payload: number[]) => [
         0xff,
         code,
@@ -1081,7 +1083,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(afterEoi.done?.json().scanState).toBe("clean");
       expect(await signatureOf(afterEoi.attachmentId)).toBeNull();
 
-      // A JPEG with Exif declared as image/png is walked by its magic bytes, not its label.
+      // A JPEG declared as image/png: the declared type does not match the bytes.
       const mislabelled = await uploaded(
         u1,
         dm,
@@ -1091,7 +1093,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
           mime: "image/png",
         },
       );
-      // Its metadata no longer blocks it, but a JPEG declared as a PNG is still refused by the scanner's type check.
+      // Its metadata does not block it; the builtin (dev/CI) scanner's type check still refuses it. The production clamd scanner has no type check.
       expect(mislabelled.done?.json().scanState).toBe("quarantined");
       expect(await signatureOf(mislabelled.attachmentId)).toBe("content-type-mismatch");
 
@@ -1106,7 +1108,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(tiff.done?.json().scanState).toBe("clean");
       expect(await signatureOf(tiff.attachmentId)).toBeNull();
 
-      // A JPEG cut off before EOI cannot be proven metadata-free: fail closed.
+      // A JPEG cut off before EOI cannot be parsed: quarantined.
       const truncated = await uploaded(
         u1,
         dm,
