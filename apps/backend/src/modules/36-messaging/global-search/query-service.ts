@@ -39,9 +39,17 @@
 // AES-GCM open, or one key-vault call after WP 2.13). Fill rounds have their own bounds (rounds, statement timeout) and never
 // consume it, so hidden-driven slowness cannot turn a visible result into refine / no cursor.
 //
+// CANDIDATE REUSE: a statement returns up to 500 candidates but a round only decides <= 50 channels, so the rows after the cut are
+// kept for the request and start the next round when ITS cut falls inside them (same rows, same order: only a statement is
+// saved). They are candidates only: no verdict is copied, the authority is asked again at the later round, and the re-select
+// must still find the same channel, kind, subject and membership source. A message that becomes a match between two rounds of one
+// request can be missed by the later round (it only ever removes a result, never adds one); the next request finds it. A message
+// deleted between two rounds can still bring its channel to the authority and count against the channel budget; the re-select
+// drops the row.
+//
 // WORST-CASE COST PER REQUEST (L1): at most MAX_PAGES_PER_QUERY (5) rounds; each round is one prefilter statement (<= 501 rows,
-// keyset applied before the aggregate on continuation pages), at most ONE authority call over <= 50 channels, and one re-select
-// of <= 500 ids; the authority is asked about at most MAX_TOTAL_CHANNELS_PER_REQUEST (100) distinct channels in total (each
+// keyset applied before the aggregate on continuation pages; skipped when the carried candidates cover the round), at most ONE
+// authority call over <= 50 channels, and one re-select of <= 500 ids; the authority is asked about at most MAX_TOTAL_CHANNELS_PER_REQUEST (100) distinct channels in total (each
 // care-team channel costs one Part 2 call and, for an auto member, one roster call), after which scanning stops and the cursor
 // from the last visible row reaches the rest. Plus at most 200 body opens (3 s) and one final transaction. A full page costs at
 // most ONE extra round, only to decide whether a cursor exists (visible-derived, never hidden-shaped).
@@ -141,6 +149,11 @@ export interface GlobalSearchDeps {
   /** Ids only: never a query, a term, a tag or a body. */
   readonly warn?: (message: string, context: Record<string, string>) => void;
   readonly limits?: Partial<GlobalSearchLimits>;
+  /**
+   * Reuse the candidates a round fetched beyond its channel cut as the start of the next round, instead of running the candidate
+   * statement again (default true). Same rows, same order; false is the pre-reuse behaviour, kept so a test can compare the two.
+   */
+  readonly carryUnusedCandidates?: boolean;
   /** Monotonic milliseconds; injectable for the timeout test. */
   readonly clock?: () => number;
 }
@@ -221,8 +234,23 @@ interface Scan {
   rounds: number;
   /** The 100-channel budget ended the scan with candidates left (not exhausted, cannot continue). */
   stopped: boolean;
+  /**
+   * The candidates of the last statement that fell after the channel cut, in statement order (at most CANDIDATE_CAP). Only a
+   * stand-in for the rows the next statement would return from `position`: it is used as a PREFIX of the next round when that
+   * round's cut falls inside it, and is never read for a decision (verdicts come from the authority, rows from the re-select).
+   */
+  tail: readonly Candidate[];
   readonly decided: Map<string, boolean>;
   readonly queue: VisibleRow[];
+}
+
+/** One round's bounded candidates, plus what is left of the window after the cut. */
+interface Window {
+  readonly list: readonly Candidate[];
+  readonly fresh: readonly Candidate[];
+  readonly cut: boolean;
+  readonly exhausted: boolean;
+  readonly tail: readonly Candidate[];
 }
 
 export function createGlobalSearchService(deps: GlobalSearchDeps): GlobalSearchService {
@@ -235,6 +263,7 @@ export function createGlobalSearchService(deps: GlobalSearchDeps): GlobalSearchS
     maxTotalChannels: deps.limits?.maxTotalChannels ?? MAX_TOTAL_CHANNELS_PER_REQUEST,
   };
   const clock = deps.clock ?? (() => performance.now());
+  const carryUnused = deps.carryUnusedCandidates !== false;
   const inTenantTx = <T>(input: GlobalSearchInput, fn: (tx: Tx) => Promise<T>) =>
     withOrgContext(
       deps.db,
@@ -285,24 +314,50 @@ export function createGlobalSearchService(deps: GlobalSearchDeps): GlobalSearchS
     for (const c of fresh) scan.decided.set(c.channelId, ok.has(c.channelId));
   }
 
+  /**
+   * The candidates of this round, bounded by the channel allowance. When the previous round left a tail and this round's cut falls
+   * INSIDE it, the tail is exactly the start of what the statement would return from `scan.position` (same order, and the cut is
+   * decided by the first rows alone), so the statement is skipped. Otherwise (the tail runs out before the cut, or there is none)
+   * the statement runs as it always did. Either way the rows are only CANDIDATES: every one still goes through the authority, the
+   * survivor filter and the re-select below.
+   */
+  async function nextWindow(
+    input: GlobalSearchInput,
+    queries: readonly VersionQuery[],
+    scan: Scan,
+    allowance: number,
+  ): Promise<Window> {
+    const carried = scan.tail.length > 0 ? boundChannels(scan.tail, scan.decided, allowance) : null;
+    if (carried?.cut) {
+      return { ...carried, exhausted: false, tail: scan.tail.slice(carried.list.length) };
+    }
+    const raw = await inTenantTx(input, (tx) =>
+      selectCandidates(tx, input.organizationId, input.userId, queries, scan.position),
+    );
+    const covered = raw.slice(0, CANDIDATE_CAP);
+    const bounded = boundChannels(covered, scan.decided, allowance);
+    return {
+      ...bounded,
+      exhausted: raw.length <= CANDIDATE_CAP && !bounded.cut,
+      tail: bounded.cut && carryUnused ? covered.slice(bounded.list.length) : [],
+    };
+  }
+
   /** One round: prefilter -> authority -> re-select; appends the visible rows to the queue. The raw position stays internal. */
   async function fillRound(
     input: GlobalSearchInput,
     queries: readonly VersionQuery[],
     scan: Scan,
   ): Promise<void> {
-    const raw = await inTenantTx(input, (tx) =>
-      selectCandidates(tx, input.organizationId, input.userId, queries, scan.position),
-    );
-    const covered = raw.slice(0, CANDIDATE_CAP);
     const remaining = limits.maxTotalChannels - scan.decided.size;
     const allowance = Math.min(limits.maxChannels, remaining);
-    const { list, fresh, cut } = boundChannels(covered, scan.decided, allowance);
+    const { list, fresh, cut, exhausted, tail } = await nextWindow(input, queries, scan, allowance);
     await decide(input, scan, fresh);
     scan.rounds += 1;
     // Out of the per-request channel budget: stop scanning (LOW-1: no further rounds); the response flags the truncation.
     scan.stopped = cut && scan.decided.size >= limits.maxTotalChannels;
-    scan.exhausted = raw.length <= CANDIDATE_CAP && !cut;
+    scan.exhausted = exhausted;
+    scan.tail = tail;
     const last = list[list.length - 1];
     if (last) scan.position = { createdAtIso: last.createdAtIso, id: last.id };
     const survivors = list.filter((c) => scan.decided.get(c.channelId) === true && !isRedacted(c));
@@ -316,7 +371,16 @@ export function createGlobalSearchService(deps: GlobalSearchDeps): GlobalSearchS
     );
     for (const candidate of survivors) {
       const row = current.get(candidate.id);
-      if (row && row.channelId === candidate.channelId && !isRedacted(row)) {
+      // The row must be the same channel, of the same kind, subject and membership source the authority was asked about (a
+      // carried candidate may be a round older than the re-select): anything else is dropped, never re-decided here.
+      if (
+        row &&
+        row.channelId === candidate.channelId &&
+        row.kind === candidate.kind &&
+        row.subjectId === candidate.subjectId &&
+        row.memberSource === candidate.memberSource &&
+        !isRedacted(row)
+      ) {
         scan.queue.push({ candidate, row });
       }
     }
@@ -531,6 +595,7 @@ export function createGlobalSearchService(deps: GlobalSearchDeps): GlobalSearchS
         exhausted: false,
         rounds: 0,
         stopped: false,
+        tail: [],
         decided: new Map(),
         queue: [],
       };
