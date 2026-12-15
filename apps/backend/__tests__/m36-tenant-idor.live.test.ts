@@ -1045,6 +1045,10 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
           : null;
       },
       readBytes: async ({ objectKey }) => blobs.get(objectKey) ?? null,
+      putObject: async ({ objectKey, bytes }) => {
+        blobs.set(objectKey, bytes);
+        return { sha256Hex: sha256Of(bytes) };
+      },
       destroyObject: async ({ objectKey }) => {
         blobs.delete(objectKey);
       },

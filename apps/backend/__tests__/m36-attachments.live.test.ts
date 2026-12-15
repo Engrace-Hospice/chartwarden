@@ -27,6 +27,24 @@ import {
 } from "@chartwarden/auth";
 import { type DbClient, createDbClient } from "@chartwarden/db";
 import type { IdempotencyStore } from "@chartwarden/shared";
+import {
+  CLEAN_SEGMENTS,
+  COMMENT,
+  IDAT,
+  IEND,
+  IHDR,
+  PLANTED,
+  XMP,
+  contains,
+  enc,
+  exifSegment,
+  jpegOf,
+  jpegSegment,
+  leakyTiff,
+  pngChunk,
+  pngChunkTypes,
+  pngOf,
+} from "@chartwarden/shared/image-fixtures";
 import { DegradedError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Client } from "pg";
@@ -51,7 +69,9 @@ import {
   SCAN_RETRY_MAX_MS,
   SCAN_UNAVAILABLE_ATTEMPTS,
   UNBOUND_UPLOAD_REAP_AGE_MS,
+  attachmentObjectKey,
   eraseLockName,
+  strippedAttachmentObjectKey,
 } from "../src/modules/36-messaging/attachments/attachment-policy";
 import type {
   AttachmentStoragePort,
@@ -143,6 +163,11 @@ function createFakeStorage(clock: { now: number }) {
     async readBytes({ organizationId, objectKey }) {
       if (readFailure.forOrg === organizationId) throw new Error("bucket answered 503");
       return objects.get(key(organizationId, objectKey))?.bytes ?? null;
+    },
+    async putObject({ organizationId, objectKey, mimeType, bytes }) {
+      calls.push("putObject");
+      objects.set(key(organizationId, objectKey), { bytes, mime: mimeType });
+      return { sha256Hex: sha256(bytes) };
     },
     async destroyObject({ organizationId, objectKey }) {
       await destroyHook.before?.(objectKey);
@@ -1020,103 +1045,267 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       expect(done?.json().scanState).toBe("quarantined");
     });
 
-    it("WP 5.3: image metadata alone does not quarantine", async () => {
-      const seg = (code: number, payload: number[]) => [
-        0xff,
-        code,
-        (payload.length + 2) >> 8,
-        (payload.length + 2) & 0xff,
-        ...payload,
-      ];
-      const ascii = (s: string) => Array.from(new TextEncoder().encode(s));
-      const jfif = seg(0xe0, [...ascii("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
-      const exif = seg(0xe1, [...ascii("Exif\0\0"), ...ascii("MM\0*GPS 48.85N 2.35E")]);
-      const tail = [...seg(0xda, [0, 0]), 1, 2, 3, 0xff, 0xd9];
-      const withGps = new Uint8Array([0xff, 0xd8, ...jfif, ...exif, ...tail]);
-      const stripped = new Uint8Array([0xff, 0xd8, ...jfif, ...tail]);
+    describe("WP 5.3: the scan step strips image metadata on the server", () => {
+      const asImage = (mime: string) => ({ over: { contentType: mime }, mime });
+      const rowOf = async (id: string) =>
+        (
+          await admin.query(
+            `SELECT object_key, sha256_hex, byte_size, scan_state, scan_signature FROM message_attachment WHERE id=$1`,
+            [id],
+          )
+        ).rows[0] as {
+          object_key: string;
+          sha256_hex: string;
+          byte_size: string | number;
+          scan_state: string;
+          scan_signature: string | null;
+        };
+      /** The bytes the object store holds for the row's recorded key: what a download is served. */
+      const storedBytes = async (id: string) => {
+        const found = storage.objects.get(`${ORG_A}/${(await rowOf(id)).object_key}`);
+        if (!found) throw new Error("the recorded object is not in the store");
+        return found.bytes;
+      };
+      const hasObject = (objectKey: string) => storage.objects.has(`${ORG_A}/${objectKey}`);
+      /** Tags of IFD0 of a classic TIFF whose IFD0 follows the 8-byte header. */
+      const ifd0Tags = (bytes: Uint8Array): number[] => {
+        const little = bytes[0] === 0x49;
+        const u16 = (at: number) =>
+          little
+            ? (bytes[at] as number) | ((bytes[at + 1] as number) << 8)
+            : ((bytes[at] as number) << 8) | (bytes[at + 1] as number);
+        return Array.from({ length: u16(8) }, (_, i) => u16(10 + 12 * i));
+      };
+      const GPS_AND_DESCRIPTIVE_TIFF_TAGS = [0x8825, 0x8769, 0x10e, 0x10f, 0x131, 0x132, 0x2bc];
+      const expectRecordedBytes = async (id: string) => {
+        const stored = await storedBytes(id);
+        const row = await rowOf(id);
+        expect(row.sha256_hex).toBe(sha256(stored));
+        expect(Number(row.byte_size)).toBe(stored.length);
+        return stored;
+      };
+      const expectRewritten = async (id: string) => {
+        const row = await rowOf(id);
+        expect(row.scan_state).toBe("clean");
+        expect(row.scan_signature).toBeNull();
+        expect(row.object_key).toBe(strippedAttachmentObjectKey(dm, id));
+        expect(hasObject(attachmentObjectKey(dm, id))).toBe(false); // the uploaded object, every version, is gone
+        return expectRecordedBytes(id);
+      };
 
-      const dirty = await uploaded(u1, dm, withGps, {
-        over: { contentType: "image/jpeg" },
-        mime: "image/jpeg",
+      it("a JPEG with GPS Exif, XMP and a comment is delivered stripped: the stored bytes hold none of it and the record matches them", async () => {
+        const original = jpegOf([...CLEAN_SEGMENTS, exifSegment(1, false), XMP, COMMENT]);
+        const up = await uploaded(u1, dm, original, asImage("image/jpeg"));
+        expect(up.done?.statusCode, up.done?.body).toBe(200);
+        expect(up.done?.json().scanState).toBe("clean");
+        const stored = await expectRewritten(up.attachmentId);
+        for (const planted of [PLANTED.make, PLANTED.xmp, PLANTED.comment, "Exif"]) {
+          expect(contains(stored, planted)).toBe(false);
+        }
+        expect(stored.length).toBeLessThan(original.length);
+        // delivered: a recipient opens the stripped object
+        expect((await send(u1, dm, [up.attachmentId])).statusCode).toBe(201);
+        const opened = await access(u2, up.attachmentId);
+        expect(opened.statusCode, opened.body).toBe(200);
+        expect((opened.json() as { url: string }).url).toContain(
+          strippedAttachmentObjectKey(dm, up.attachmentId),
+        );
+        expect((opened.json() as { byteSize: number }).byteSize).toBe(stored.length);
       });
-      expect(dirty.done?.statusCode, dirty.done?.body).toBe(200);
-      expect(dirty.done?.json().scanState).toBe("clean");
-      const sig = await admin.query(`SELECT scan_signature FROM message_attachment WHERE id=$1`, [
-        dirty.attachmentId,
-      ]);
-      expect(sig.rows[0].scan_signature).toBeNull();
 
-      const clean = await uploaded(u1, dm, stripped, {
-        over: { contentType: "image/jpeg" },
-        mime: "image/jpeg",
+      it("a PNG with eXIf, text and XMP chunks keeps only its picture chunks", async () => {
+        const up = await uploaded(
+          u1,
+          dm,
+          pngOf(
+            IHDR,
+            pngChunk("eXIf", enc(`MM\0*${PLANTED.gps}`)),
+            pngChunk("tEXt", enc(`k\0${PLANTED.text}`)),
+            pngChunk("iTXt", enc(`XML:com.adobe.xmp\0\0\0\0\0${PLANTED.xmp}`)),
+            IDAT,
+            IEND,
+          ),
+          asImage("image/png"),
+        );
+        expect(up.done?.json().scanState).toBe("clean");
+        const stored = await expectRewritten(up.attachmentId);
+        expect(pngChunkTypes(stored)).toEqual(["IHDR", "IDAT", "IEND"]);
+        for (const planted of [PLANTED.gps, PLANTED.text, PLANTED.xmp]) {
+          expect(contains(stored, planted)).toBe(false);
+        }
       });
-      expect(clean.done?.json().scanState).toBe("clean");
-    });
 
-    it("WP 5.3 (review H1-H3, M1): image metadata alone does not quarantine; a mislabelled image and unparseable input still do", async () => {
-      const seg = (code: number, payload: number[]) => [
-        0xff,
-        code,
-        (payload.length + 2) >> 8,
-        (payload.length + 2) & 0xff,
-        ...payload,
-      ];
-      const ascii = (s: string) => Array.from(new TextEncoder().encode(s));
-      const jfif = seg(0xe0, [...ascii("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
-      const exif = seg(0xe1, [...ascii("Exif\0\0"), ...ascii("MM\0*GPS 48.85N 2.35E")]);
-      const tail = [...seg(0xda, [0, 0]), 1, 2, 3, 0xff, 0xd9];
-      const signatureOf = async (id: string) =>
-        (await admin.query(`SELECT scan_signature FROM message_attachment WHERE id=$1`, [id]))
-          .rows[0].scan_signature;
+      it("Exif trailing the end-of-image marker is removed", async () => {
+        const up = await uploaded(
+          u1,
+          dm,
+          jpegOf(CLEAN_SEGMENTS, jpegSegment(0xe1, [...enc("Exif\0\0"), ...enc(PLANTED.gps)])),
+          asImage("image/jpeg"),
+        );
+        expect(up.done?.json().scanState).toBe("clean");
+        const stored = await expectRewritten(up.attachmentId);
+        expect(contains(stored, "Exif")).toBe(false);
+        expect(contains(stored, PLANTED.gps)).toBe(false);
+        expect(Array.from(stored.subarray(stored.length - 2))).toEqual([0xff, 0xd9]);
+      });
 
-      const afterEoi = await uploaded(
-        u1,
-        dm,
-        new Uint8Array([0xff, 0xd8, ...jfif, ...tail, ...exif]),
-        {
-          over: { contentType: "image/jpeg" },
-          mime: "image/jpeg",
+      it.each([
+        ["little-endian", false],
+        ["big-endian", true],
+      ])(
+        "a %s TIFF with a GPS pointer loses its location and descriptive tags",
+        async (_name, be) => {
+          const original = leakyTiff(be);
+          expect(ifd0Tags(original)).toContain(0x8825);
+          const up = await uploaded(u1, dm, original, asImage("image/tiff"));
+          expect(up.done?.json().scanState).toBe("clean");
+          const stored = await expectRewritten(up.attachmentId);
+          const tags = ifd0Tags(stored);
+          for (const tag of GPS_AND_DESCRIPTIVE_TIFF_TAGS) expect(tags).not.toContain(tag);
+          for (const planted of [
+            PLANTED.make,
+            PLANTED.description,
+            PLANTED.software,
+            PLANTED.xmp,
+          ]) {
+            expect(contains(stored, planted)).toBe(false);
+          }
+          expect(stored.length).toBe(original.length); // a TIFF keeps its size and offsets
         },
       );
-      expect(afterEoi.done?.json().scanState).toBe("clean");
-      expect(await signatureOf(afterEoi.attachmentId)).toBeNull();
 
-      // A JPEG declared as image/png: the declared type does not match the bytes.
-      const mislabelled = await uploaded(
-        u1,
-        dm,
-        new Uint8Array([0xff, 0xd8, ...jfif, ...exif, ...tail]),
-        {
-          over: { contentType: "image/png" },
-          mime: "image/png",
-        },
-      );
-      expect(mislabelled.done?.json().scanState).toBe("quarantined");
-      expect(await signatureOf(mislabelled.attachmentId)).toBe("content-type-mismatch");
-
-      // TIFF with a GPS IFD pointer (tag 0x8825), little-endian, one entry.
-      const gpsTiff = new Uint8Array([
-        0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x25, 0x88, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      ]);
-      const tiff = await uploaded(u1, dm, gpsTiff, {
-        over: { contentType: "image/tiff" },
-        mime: "image/tiff",
+      it("a clean image stays as uploaded: same object, same bytes, no rewrite", async () => {
+        const writesBefore = storage.calls.filter((c) => c === "putObject").length;
+        for (const [bytes, mime] of [
+          [jpegOf(CLEAN_SEGMENTS), "image/jpeg"],
+          [pngOf(IHDR, IDAT, IEND), "image/png"],
+        ] as const) {
+          const up = await uploaded(u1, dm, bytes, asImage(mime));
+          expect(up.done?.json().scanState).toBe("clean");
+          const row = await rowOf(up.attachmentId);
+          expect(row.object_key).toBe(attachmentObjectKey(dm, up.attachmentId));
+          expect(Array.from(await expectRecordedBytes(up.attachmentId))).toEqual(Array.from(bytes));
+          expect(row.sha256_hex).toBe(sha256(bytes));
+        }
+        expect(storage.calls.filter((c) => c === "putObject").length).toBe(writesBefore);
       });
-      expect(tiff.done?.json().scanState).toBe("clean");
-      expect(await signatureOf(tiff.attachmentId)).toBeNull();
 
-      // A JPEG cut off before EOI cannot be parsed: quarantined.
-      const truncated = await uploaded(
-        u1,
-        dm,
-        new Uint8Array([0xff, 0xd8, ...jfif, ...tail.slice(0, 6)]),
-        {
-          over: { contentType: "image/jpeg" },
-          mime: "image/jpeg",
-        },
-      );
-      expect(truncated.done?.json().scanState).toBe("quarantined");
-      expect(await signatureOf(truncated.attachmentId)).toBe("image-metadata-unparseable");
+      it("a mislabelled image and a truncated image stay quarantined, and nothing is written for them", async () => {
+        const writesBefore = storage.calls.filter((c) => c === "putObject").length;
+        // The built-in scanner has its own type check: its verdict keeps its own signature.
+        const mislabelled = await uploaded(
+          u1,
+          dm,
+          jpegOf([...CLEAN_SEGMENTS, exifSegment(1, false)]),
+          asImage("image/png"),
+        );
+        expect(mislabelled.done?.json().scanState).toBe("quarantined");
+        expect((await rowOf(mislabelled.attachmentId)).scan_signature).toBe(
+          "content-type-mismatch",
+        );
+
+        const whole = jpegOf(CLEAN_SEGMENTS);
+        const truncated = await uploaded(
+          u1,
+          dm,
+          whole.subarray(0, whole.length - 6),
+          asImage("image/jpeg"),
+        );
+        expect(truncated.done?.json().scanState).toBe("quarantined");
+        expect((await rowOf(truncated.attachmentId)).scan_signature).toBe(
+          "image-metadata-unparseable",
+        );
+
+        // A scanner with no type check (the production ClamAV one) says clean: the stripper's refusal still quarantines it.
+        const clamLike = createAttachmentService({
+          db: handle.db,
+          storage: storage.port,
+          scanner: { name: "no-type-check", scan: async () => ({ verdict: "clean" }) },
+          canViewChannel: routeService.canViewChannel,
+          now: () => new Date(clock.now),
+          userRequestsPerMinute: 1_000_000,
+        });
+        const bytes = jpegOf([...CLEAN_SEGMENTS, exifSegment(1, false)]);
+        const auth = await clamLike.authorize(ORG_A, {
+          userId: u1,
+          channelId: dm,
+          fileName: "x.png",
+          contentType: "image/png",
+          byteSize: bytes.length,
+          sha256Hex: sha256(bytes),
+        });
+        storage.put(ORG_A, attachmentObjectKey(dm, auth.attachmentId), bytes, "image/png");
+        const status = await clamLike.complete(ORG_A, {
+          userId: u1,
+          attachmentId: auth.attachmentId,
+        });
+        expect(status.scanState).toBe("quarantined");
+        expect((await rowOf(auth.attachmentId)).scan_signature).toBe("image-metadata-unparseable");
+
+        expect(storage.calls.filter((c) => c === "putObject").length).toBe(writesBefore);
+        for (const id of [mislabelled.attachmentId, truncated.attachmentId, auth.attachmentId]) {
+          expect(hasObject(strippedAttachmentObjectKey(dm, id))).toBe(false);
+        }
+      });
+
+      it("with the setting off the uploaded bytes are delivered as they are", async () => {
+        const off = createAttachmentService({
+          db: handle.db,
+          storage: storage.port,
+          scanner: flakyScanner,
+          canViewChannel: routeService.canViewChannel,
+          now: () => new Date(clock.now),
+          userRequestsPerMinute: 1_000_000,
+          stripImageMetadata: false,
+        });
+        const bytes = jpegOf([...CLEAN_SEGMENTS, exifSegment(1, false)]);
+        const who = { user: u1, channel: dm };
+        const auth = await off.authorize(ORG_A, {
+          userId: who.user,
+          channelId: who.channel,
+          fileName: "x.jpg",
+          contentType: "image/jpeg",
+          byteSize: bytes.length,
+          sha256Hex: sha256(bytes),
+        });
+        storage.put(ORG_A, attachmentObjectKey(dm, auth.attachmentId), bytes, "image/jpeg");
+        const status = await off.complete(ORG_A, { userId: u1, attachmentId: auth.attachmentId });
+        expect(status.scanState).toBe("clean");
+        const row = await rowOf(auth.attachmentId);
+        expect(row.object_key).toBe(attachmentObjectKey(dm, auth.attachmentId));
+        expect(Array.from(await storedBytes(auth.attachmentId))).toEqual(Array.from(bytes));
+      });
+
+      it("a failure after the rewrite is recorded leaves the row pending and consistent; the retry finishes it without a second rewrite", async () => {
+        const original = jpegOf([...CLEAN_SEGMENTS, exifSegment(1, false)]);
+        const up = await authorize(u1, dm, original, { contentType: "image/jpeg" });
+        const id = (up.json() as { attachmentId: string }).attachmentId;
+        const uploadedKey = attachmentObjectKey(dm, id);
+        storage.put(ORG_A, uploadedKey, original, "image/jpeg");
+        storage.destroyFailure.keys.add(uploadedKey); // the uploaded object cannot be destroyed yet
+        try {
+          const first = await complete(u1, id);
+          expect(first.json().scanState).toBe("pending"); // never delivered while the uploaded bytes exist
+        } finally {
+          storage.destroyFailure.keys.delete(uploadedKey);
+        }
+        // The record already describes the stripped object (key, checksum and size move together) ...
+        const mid = await rowOf(id);
+        expect(mid.scan_state).toBe("pending");
+        expect(mid.object_key).toBe(strippedAttachmentObjectKey(dm, id));
+        await expectRecordedBytes(id);
+        expect(hasObject(uploadedKey)).toBe(true);
+
+        // ... and the retry only removes the uploaded object, then settles clean.
+        const writes = storage.calls.filter((c) => c === "putObject").length;
+        pastBackoff();
+        await attachments.scanPendingForOrg(ORG_A);
+        expect(storage.calls.filter((c) => c === "putObject").length).toBe(writes);
+        expect((await rowOf(id)).scan_state).toBe("clean");
+        expect(hasObject(uploadedKey)).toBe(false);
+        const stored = await expectRecordedBytes(id);
+        expect(contains(stored, "Exif")).toBe(false);
+      });
     });
   });
 
@@ -1706,19 +1895,35 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
       ).rejects.toMatchObject({ code: "DEGRADED" });
     });
 
-    it("UPDATE is a column grant: identity columns (file name, object key, checksum, channel) cannot be rewritten", async () => {
+    it("UPDATE is a column grant: file name, type and uploader (and the channel) cannot be rewritten at all", async () => {
       await uploaded(u1, dm, pdfBytes("no-rewrite"), { complete: false });
-      for (const set of [
-        `filename='x.pdf'`,
-        `object_key='messaging/other/key'`,
-        `sha256_hex='${"b".repeat(64)}'`,
-        `mime_type='text/plain'`,
-        `byte_size=1`,
-        `uploaded_by='${u2}'`,
-      ]) {
+      for (const set of [`filename='x.pdf'`, `mime_type='text/plain'`, `uploaded_by='${u2}'`]) {
         await expect(
           asApp(ORG_A, (c) => c.query(`UPDATE message_attachment SET ${set}`)),
         ).rejects.toThrow(/permission denied/i);
+      }
+    });
+
+    it("the stored object (key, checksum, size) moves only for a completed, still-pending row: never before the upload completes, never after a verdict", async () => {
+      const moves = [
+        `object_key='messaging/other/key'`,
+        `sha256_hex='${"b".repeat(64)}'`,
+        `byte_size=1`,
+      ];
+      await uploaded(u1, dm, pdfBytes("no-move-open"), { complete: false });
+      for (const set of moves) {
+        await expect(
+          asApp(ORG_A, (c) => c.query(`UPDATE message_attachment SET ${set}`)),
+        ).rejects.toThrow(/object identity is immutable/i);
+      }
+      const settled = await uploaded(u1, dm, pdfBytes("no-move-settled"));
+      expect(settled.done?.json().scanState).toBe("clean");
+      for (const set of moves) {
+        await expect(
+          asApp(ORG_A, (c) =>
+            c.query(`UPDATE message_attachment SET ${set} WHERE id=$1`, [settled.attachmentId]),
+          ),
+        ).rejects.toThrow(/object identity is immutable/i);
       }
     });
 
