@@ -538,14 +538,18 @@ describe("GAP-067 — DocLens review routes compose the Part 2 need-to-know chec
   });
 
   it("refuses both tenant reads, returning no record, when the read-audit write fails", async () => {
+    let auditWrites = 0;
     const failingDb = {
       transaction: async () => {
+        auditWrites += 1;
         throw new Error("synthetic audit outage");
       },
     } as unknown as DbClient;
     const { app } = makeServer("confirmed", { auditDb: failingDb });
     for (const url of [workspaceUrl, imageUrl]) {
+      const before = auditWrites;
       const res = await app.inject({ method: "GET", url, headers: as("rn_ok") });
+      expect(auditWrites, `${url} reached the audit write`).toBe(before + 1);
       expect(res.statusCode, url).toBe(500);
       expect(res.body, url).not.toContain("Methadone");
       expect(res.headers["content-type"], url).not.toContain("image/png");

@@ -613,13 +613,13 @@ describe.skipIf(!DB_URL)(
       await enrol(u.userId, "passkey");
       const { cookie } = await session(u, "webauthn");
       // A trigger makes the read-event insert fail, as an audit outage would, for this suite's private database only.
-      await admin.query(
-        `CREATE FUNCTION p2f_refuse_read_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic read-audit outage'; END $$`,
-      );
-      await admin.query(
-        `CREATE TRIGGER p2f_refuse_read_audit BEFORE INSERT ON audit_event FOR EACH ROW WHEN (NEW.event_type IN ('intake_review_workspace.viewed','intake_page_image.viewed')) EXECUTE FUNCTION p2f_refuse_read_audit()`,
-      );
       try {
+        await admin.query(
+          `CREATE FUNCTION p2f_refuse_read_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic read-audit outage'; END $$`,
+        );
+        await admin.query(
+          `CREATE TRIGGER p2f_refuse_read_audit BEFORE INSERT ON audit_event FOR EACH ROW WHEN (NEW.event_type IN ('intake_review_workspace.viewed','intake_page_image.viewed')) EXECUTE FUNCTION p2f_refuse_read_audit()`,
+        );
         for (const res of [await workspaceOf(cookie), await imageOf(cookie)]) {
           expect(res.statusCode).toBe(500);
           expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938/);
@@ -628,8 +628,8 @@ describe.skipIf(!DB_URL)(
         await noAuditRows("intake_review_workspace.viewed", u.userId);
         await noAuditRows("intake_page_image.viewed", u.userId);
       } finally {
-        await admin.query("DROP TRIGGER p2f_refuse_read_audit ON audit_event");
-        await admin.query("DROP FUNCTION p2f_refuse_read_audit()");
+        await admin.query("DROP TRIGGER IF EXISTS p2f_refuse_read_audit ON audit_event");
+        await admin.query("DROP FUNCTION IF EXISTS p2f_refuse_read_audit()");
       }
     });
 
