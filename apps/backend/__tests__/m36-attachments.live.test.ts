@@ -1519,11 +1519,14 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
         /** An unbound GPS image uploaded while `criteria` is the org's only active hold: was it left as uploaded? */
         async function unboundUploadUnder(
           who: { user: string; channel: string },
-          criteria: Record<string, unknown>,
+          criteria: Record<string, unknown> | Array<Record<string, unknown>>,
         ) {
           const bytes = original();
           const service = svc();
-          const holdId = await placeHoldWith(criteria, who.user);
+          const holdIds: string[] = [];
+          for (const one of Array.isArray(criteria) ? criteria : [criteria]) {
+            holdIds.push(await placeHoldWith(one, who.user));
+          }
           try {
             skipped.length = 0;
             const id = await authorizeImage(service, who, bytes);
@@ -1532,7 +1535,7 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
             expect(status.scanState).toBe("clean");
             return { id, bytes, putsBefore, skipped: [...skipped] };
           } finally {
-            await releaseHold(holdId);
+            for (const holdId of holdIds) await releaseHold(holdId);
           }
         }
         const expectStripped = async (who: { channel: string }, id: string) => {
@@ -1560,18 +1563,40 @@ describe.skipIf(!DB_URL)("M36 WP 1.5 attachments — LIVE Postgres", () => {
 
         it("a file with no message yet keeps its original bytes when an active hold could cover its channel or uploader", async () => {
           const who = await freshUploader("strip-hold-h");
-          const cases: Array<Record<string, unknown>> = [
-            { channelIds: [who.channel] },
-            { userIds: [who.user] }, // the uploader
-            { userIds: [who.other] }, // a member of the channel
+          const gone = await freshUploader("strip-hold-j");
+          // an ended membership still counts (retention keeps soft-deleted member rows in the user scope)
+          await admin.query(
+            `UPDATE channel_member SET removed_at=now() WHERE channel_id=$1 AND user_id=$2`,
+            [gone.channel, gone.other],
+          );
+          const cases: Array<{ as: { user: string; channel: string }; criteria: unknown }> = [
+            { as: who, criteria: { channelIds: [who.channel] } },
+            { as: who, criteria: { userIds: [who.user] } }, // the uploader
+            { as: who, criteria: { userIds: [who.other] } }, // a member of the channel
+            { as: gone, criteria: { userIds: [gone.other] } }, // a member whose membership ended
             {
-              channelIds: [who.channel],
-              dateRange: { from: "2020-01-01T00:00:00Z", to: "2999-12-31T00:00:00Z" },
+              as: who,
+              criteria: {
+                channelIds: [who.channel],
+                dateRange: { from: "2020-01-01T00:00:00Z", to: "2999-12-31T00:00:00Z" },
+              },
             },
+            {
+              as: who, // a range not yet started is read as could-cover, never as proof it cannot
+              criteria: {
+                channelIds: [who.channel],
+                dateRange: { from: "2998-01-01T00:00:00Z", to: "2999-12-31T00:00:00Z" },
+              },
+            },
+            // a hold that cannot cover it beside one that can: the one that can decides
+            { as: who, criteria: [{ channelIds: [randomUUID()] }, { channelIds: [who.channel] }] },
           ];
-          for (const criteria of cases) {
-            const ran = await unboundUploadUnder(who, criteria);
-            await expectUntouched(who, ran.id, ran.bytes, ran.putsBefore);
+          for (const { as, criteria } of cases) {
+            const ran = await unboundUploadUnder(
+              as,
+              criteria as Record<string, unknown> | Array<Record<string, unknown>>,
+            );
+            await expectUntouched(as, ran.id, ran.bytes, ran.putsBefore);
             expect(ran.skipped).toEqual([{ attachmentId: ran.id, basis: "unknown" }]);
           }
         });
