@@ -44,6 +44,7 @@ import {
   planAttendanceRecord,
 } from "./attendance-authority";
 import {
+  IDG_GLASS_PATIENT_ATTRIBUTE,
   type IdgCaseloadResolver,
   assertIdgPatientInScope,
   filterIdgPatientsInScope,
@@ -431,7 +432,13 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
     "/api/v1/idg/meetings/:id",
     {
       preHandler: [READ, GLASS_QUERY_SCOPE],
-      config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id" } },
+      config: {
+        auditRead: {
+          resourceKind: "idg_meeting",
+          resourceIdParam: "id",
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -717,7 +724,14 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
     "/api/v1/idg/meetings/:id/packets",
     {
       preHandler: [READ, GLASS_QUERY_SCOPE],
-      config: { auditRead: { resourceKind: "idg_packet", resourceIdParam: "id", list: true } },
+      config: {
+        auditRead: {
+          resourceKind: "idg_packet",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -860,7 +874,14 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
     "/api/v1/idg/meetings/:id/agenda",
     {
       preHandler: [READ, GLASS_QUERY_SCOPE],
-      config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id", list: true } },
+      config: {
+        auditRead: {
+          resourceKind: "idg_meeting",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -1054,7 +1075,14 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
     "/api/v1/idg/meetings/:id/decisions",
     {
       preHandler: [READ, GLASS_QUERY_SCOPE],
-      config: { auditRead: { resourceKind: "idg_decision", resourceIdParam: "id", list: true } },
+      config: {
+        auditRead: {
+          resourceKind: "idg_decision",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -1281,7 +1309,12 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
     {
       preHandler: [READ, GLASS_QUERY_SCOPE],
       config: {
-        auditRead: { resourceKind: "idg_discipline_note", resourceIdParam: "id", list: true },
+        auditRead: {
+          resourceKind: "idg_discipline_note",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
       },
     },
     async (request) => {

@@ -1023,7 +1023,14 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
       // stay shut. The meeting carries an agenda item and a packet for the glassed patient, one of each for ANOTHER patient
       // of the organization and a meeting-level agenda item: none of the three may appear in a glass-opened response.
       let seededMeeting:
-        | { other: string; glassedItem: string; otherItem: string; meetingItem: string }
+        | {
+            other: string;
+            glassedItem: string;
+            otherItem: string;
+            meetingItem: string;
+            hidden: { decisions: string[]; notes: string[] };
+            shown: { decision: string; note: string };
+          }
         | undefined;
       const seedMeetingRows = async () => {
         if (seededMeeting !== undefined) return seededMeeting;
@@ -1042,7 +1049,37 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
             location_id: LOC_A,
           });
         }
-        seededMeeting = { other, glassedItem, otherItem, meetingItem };
+        // A decision and a discipline note for each of the glassed patient, another patient and the meeting itself.
+        const decision = (patient: string | null) =>
+          fillRow("idg_decision", {
+            ...base,
+            patient_id: patient,
+            decision_kind: "referral",
+            payload: JSON.stringify({
+              kind: "referral",
+              referralKind: "social_services",
+              referralTargetMdmId: null,
+              rationaleText: "IDG requested a social-services referral.",
+            }),
+            was_quorate: false,
+            quorum_snapshot: JSON.stringify({}),
+          });
+        const note = (patient: string | null) =>
+          fillRow("idg_discipline_note", {
+            ...base,
+            patient_id: patient,
+            discipline: "rn",
+            body_text: "Synthetic discipline note text.",
+          });
+        const hidden = {
+          decisions: [await decision(other), await decision(null)],
+          notes: [await note(other), await note(null)],
+        };
+        const shown = {
+          decision: await decision(glassPatient()),
+          note: await note(glassPatient()),
+        };
+        seededMeeting = { other, glassedItem, otherItem, meetingItem, hidden, shown };
         return seededMeeting;
       };
       const seedMeeting = async (): Promise<string> => (await seedMeetingRows()).other;
@@ -1076,7 +1113,8 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
       });
 
       it("BREAK-GLASS IDG: an invoked glass opens the meeting reads narrowed to its one patient, and both audit rows land", async () => {
-        const { other, glassedItem, otherItem, meetingItem } = await seedMeetingRows();
+        const { other, glassedItem, otherItem, meetingItem, hidden, shown } =
+          await seedMeetingRows();
         const clinician = await outsideClinician();
         const glassId = await invoke(clinician, glassPatient());
         const before = await accessRows(clinician.userId);
@@ -1107,16 +1145,24 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
         expect(byPatient.json()).toMatchObject({ patientId: glassPatient() });
 
         const opened = [meeting, agenda, packets, byPatient];
+        const shownByRoute = {
+          "/decisions": shown.decision,
+          "/discipline-notes": shown.note,
+        } as const;
         for (const suffix of ["/decisions", "/discipline-notes"] as const) {
           const res = await call(clinician, "GET", meetingUrl(suffix));
           expect(res.statusCode, `${suffix} ${res.body}`).toBe(200);
+          // Only the glassed patient's row: the other patient's and the meeting-level one are not in it.
+          expect((res.json() as { id: string }[]).map((r) => r.id)).toEqual([shownByRoute[suffix]]);
           opened.push(res);
         }
-        // No other patient's id, item or meeting-level item anywhere in what a glass opened.
+        // No other patient's id, item, decision or note, nor a meeting-level one, anywhere in what a glass opened.
         for (const res of opened) {
           expect(res.body).not.toContain(other);
           expect(res.body).not.toContain(otherItem);
           expect(res.body).not.toContain(meetingItem);
+          for (const id of [...hidden.decisions, ...hidden.notes])
+            expect(res.body).not.toContain(id);
         }
 
         // Each read it opened is its own critical access row (actor, the glassed patient, the glass), and the by-id
@@ -1132,6 +1178,15 @@ describe.skipIf(!DB_URL)("S11 adversarial cases across clinical stages — LIVE 
         expect(access.every((r) => r.rid === glassPatient())).toBe(true);
         expect(access.every((r) => r.context?.breakGlassEventId === glassId)).toBe(true);
         expect(await readAuditLanded(clinician.userId, rows().rowA)).toBe(true);
+        // The route's own read rows name the glassed patient, so the patient's access history lists the glass reads.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const patientRows = await admin.query(
+          `SELECT event_type FROM audit_event
+            WHERE organization_id=$1 AND actor_user_id=$2 AND event_type LIKE 'idg_%viewed'
+              AND context->>'patientId' = $3`,
+          [ORG_A, clinician.userId, glassPatient()],
+        );
+        expect(patientRows.rowCount ?? 0).toBeGreaterThanOrEqual(5);
       });
 
       it("BREAK-GLASS IDG: a live glass opens no other patient, no meeting-wide read and no write", async () => {
