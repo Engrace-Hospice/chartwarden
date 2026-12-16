@@ -1,9 +1,11 @@
 # Production deployment automation
 
-Merging a change to `main` deploys automatically only after the `CI` workflow succeeds. The release
-workflow builds and pushes immutable backend and web images tagged `sha-<full-commit-sha>`, then runs
-`deploy.sh` over SSH on the VPS. The server updates its local `.env.production` itself; no operator
-edits `CHARTWARDEN_IMAGE` or `CHARTWARDEN_WEB_IMAGE` for a normal release.
+A push to `main` runs the shared release path and then deploys the same immutable images to the existing
+VPS and, when configured, the secondary VPS. The two deploy jobs have separate SSH credentials,
+environments, concurrency groups, and host data. The secondary job stays skipped until the repository
+variable `SECONDARY_DEPLOY_ENABLED=true` is set after its host is ready. The secondary setup guide is
+[`SECONDARY_DEPLOYMENT.md`](./SECONDARY_DEPLOYMENT.md). The server updates its local `.env.production`;
+no operator edits `CHARTWARDEN_IMAGE` or `CHARTWARDEN_WEB_IMAGE` for a normal release.
 
 Before enabling the workflow, configure the GitHub `production` Environment with required reviewers
 and these secrets:
@@ -20,9 +22,11 @@ The matching public key belongs in the deploy account's `~/.ssh/authorized_keys`
 access to the deploy directory (`/opt/chartwarden`; a legacy `/opt/wardenx` symlink may remain until the late cleanup, see `INFRA_RENAME_RUNBOOK.md`) and permission to run the narrowly required Docker Compose commands; do not
 use a root SSH account or disable host-key checking.
 
-The server must already contain a mode-`0600` `.env.production` copied from the production template.
-To automate that first-time setup (storage vhost and object-store config before the first release), copy this repository
-(or just `deploy/production`) to the VPS and run:
+The server must already have Docker Engine with the Compose plugin and Nginx (OpenSSL 3.5 or newer).
+On a fresh host, bootstrap generates a mode-`0600` `.env.production` with independent secrets. It keeps
+an existing env file unchanged. To automate the first-time app configuration (six HTTP vhosts, env
+file and object-store config before the first release), copy this repository (or just
+`deploy/production`) to the VPS and run:
 
 ```sh
 sudo DEPLOY_DIR=/opt/chartwarden ./deploy/production/bootstrap-vps.sh
@@ -32,19 +36,22 @@ An install lives in `/opt/chartwarden`, which is the fallback of `deploy.yml` an
 `DEPLOY_DIR`). `preflight.sh` (piped by the workflows before any upload, and run by `deploy.sh`) is read-only and refuses (exit 67) when the configured volumes, database or layout do not match the host (it accepts every intermediate state of the infra-rename windows); see
 `INFRA_RENAME_RUNBOOK.md`, "Merge order". The env template already carries `CHARTWARDEN_SMOKE_APP_URL` / `_API_URL`, which bootstrap rewrites with the domains.
 
-Override domains when needed:
+Set all six public hostnames when bootstrapping a new install:
 
 ```sh
-sudo FRONTEND_DOMAIN=app.example.com BACKEND_DOMAIN=api.example.com STORAGE_DOMAIN=storage.example.com \
+sudo FRONTEND_DOMAIN=app2.example.com BACKEND_DOMAIN=api2.example.com STORAGE_DOMAIN=storage2.example.com \
+  PORTAL_DOMAIN=portal2.example.com PLATFORM_DOMAIN=platform2.example.com \
+  BILLING_PLATFORM_DOMAIN=billing2.example.com \
   DEPLOY_DIR=/opt/chartwarden ./deploy/production/bootstrap-vps.sh
 ```
 
-The bootstrap keeps an existing `.env.production`, installs the storage Nginx vhost when Nginx is
-present and installs `object-store/` (the first `deploy.sh` starts SeaweedFS on `127.0.0.1:9000`, the storage vhost's
-upstream). After DNS points `STORAGE_DOMAIN` to the VPS, issue TLS for that host with Certbot or the server's normal
-reverse-proxy TLS automation. The application reaches SeaweedFS over the Compose network (`http://seaweedfs:8333`) and
-uses `STORAGE_PUBLIC_ORIGIN` only for browser-facing presigned URLs. The public origin must resolve
-for clients, but `/ready` does not depend on a host-network hairpin through Nginx/TLS.
+The bootstrap keeps an existing `.env.production`, writes the six HTTP vhosts when Nginx is present,
+and installs `object-store/` (the first `deploy.sh` starts SeaweedFS on `127.0.0.1:9000`, the storage
+vhost's upstream). After DNS points all six hosts to the VPS, issue TLS with Certbot or the server's
+normal reverse-proxy automation. Apply the edge TLS policy below after certificate issuance. The
+application reaches SeaweedFS over the Compose network (`http://seaweedfs:8333`) and uses
+`STORAGE_PUBLIC_ORIGIN` only for browser-facing presigned URLs. The public origin must resolve for
+clients, but `/ready` does not depend on a host-network hairpin through Nginx/TLS.
 
 The real, per-tenant-subdomain environment (`*.chartwarden.com`) has its own edge, env overlay and smoke probes:
 see [`TENANT_EDGE.md`](./TENANT_EDGE.md).
@@ -171,8 +178,17 @@ the previous image references and recreates those services. Database migrations 
 are not rolled back.
 
 The web image contains three static SPAs: the staff app at `/`, the patient/family portal at `/portal/`,
-and Platform Ops in a separate document root selected only for `platform112026.chartwarden.cloud`.
-After the image release is live, point `platform112026.chartwarden.cloud` to the VPS, install the
+and Platform Ops in a separate document root selected by the exact hostnames in the repository variable
+`PLATFORM_CONSOLE_HOSTS` (comma-separated; defaults to the existing `platform112026.chartwarden.cloud`).
+The portal may also have its own host; `chartwarden-portal.conf` redirects `/` to `/portal/` and proxies
+same-origin API calls. Billing administration (M23 and M35) is a set of Platform Ops screens in the
+same SPA, not a separate frontend. A billing hostname is an alias to that console and must also be in
+`PLATFORM_CONSOLE_HOSTS`. For the two-server setup, include `platform112026.chartwarden.cloud`,
+`platform122026.chartwarden.cloud`, `billing122026.chartwarden.cloud`, and
+`billing-platform.chartwarden.cloud` in that variable before a release. The new host's bootstrap writes
+the matching Nginx vhost. `SECONDARY_STORAGE_ORIGIN` adds the old server's public object-store origin to
+the shared image CSP; leave it unset only when both installs use the same public storage hostname. On an older host
+that did not run bootstrap, point `platform112026.chartwarden.cloud` to the VPS, install the
 shared proxy snippet the vhost includes (`sudo install -m 0644 deploy/production/nginx/chartwarden-platform-proxy.conf
 /etc/nginx/snippets/`) and the limit zones the BAA location names (`sudo install -m 0644
 deploy/production/nginx/chartwarden-platform-limits.conf /etc/nginx/conf.d/`); a new host gets both from `bootstrap-vps.sh`.
