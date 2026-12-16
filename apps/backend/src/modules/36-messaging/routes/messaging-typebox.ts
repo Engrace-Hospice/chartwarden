@@ -1,6 +1,8 @@
 import type {
   AlertInboxItem as ServiceAlertInboxItem,
   AlertRuleView as ServiceAlertRuleView,
+  AttentionCounters as ServiceAttentionCounters,
+  AttentionInboxItem as ServiceAttentionInboxItem,
   CareTeamConversation as ServiceCareTeamConversation,
   ChannelDetail as ServiceChannelDetail,
   ChannelMemberView as ServiceChannelMemberView,
@@ -551,6 +553,98 @@ const AlertInboxItemSchema = Type.Object({
 export const AlertInboxResponseSchema = Type.Object({
   alerts: Type.Array(AlertInboxItemSchema),
 });
+const AttentionSemanticsSchema = Type.Union([
+  Type.Literal("informational"),
+  Type.Literal("persistent_condition"),
+  Type.Literal("action_required"),
+  Type.Literal("communication_activity"),
+  Type.Literal("acknowledgment_required"),
+  Type.Literal("emergency"),
+  Type.Literal("operational_summary"),
+  Type.Literal("security_audit_event"),
+]);
+const AttentionPrioritySchema = Type.Union([
+  Type.Object({ kind: Type.Literal("unassigned") }),
+  Type.Object({
+    kind: Type.Literal("fixed"),
+    value: Type.Union([
+      Type.Literal("low"),
+      Type.Literal("normal"),
+      Type.Literal("high"),
+      Type.Literal("critical"),
+    ]),
+  }),
+]);
+const AttentionCounterSchema = Type.Union([
+  Type.Object({ status: Type.Literal("available"), value: Type.Integer({ minimum: 0 }) }),
+  Type.Object({
+    status: Type.Union([Type.Literal("unsupported"), Type.Literal("unavailable")]),
+    value: Type.Null(),
+    reason: Type.Union([Type.Literal("no_qualified_source"), Type.Literal("source_unavailable")]),
+  }),
+]);
+export const AttentionInboxQuerySchema = Type.Object({
+  ...pageQuery({ max: 100, defaultSize: 25 }),
+});
+export const AttentionInboxResponseSchema = Type.Object({
+  items: Type.Array(
+    Type.Object({
+      id: Type.String(),
+      kind: Type.Literal("alert"),
+      presentationKind: Type.Union([Type.Literal("individual"), Type.Literal("group")]),
+      eventType: Type.String(),
+      qualification: Type.Union([Type.Literal("qualified"), Type.Literal("conservative_default")]),
+      semantics: Type.Union([Type.Array(AttentionSemanticsSchema), Type.Null()]),
+      summary: Type.String(),
+      deepLink: NullableString(),
+      severity: SeveritySchema,
+      priority: AttentionPrioritySchema,
+      firstOccurredAt: Type.String(),
+      lastOccurredAt: Type.String(),
+      occurrenceCount: Type.Integer({ minimum: 1 }),
+      unreadOccurrenceCount: Type.Integer({ minimum: 0 }),
+      isUnread: Type.Boolean(),
+      lifecycle: Type.Object({
+        state: Type.Union([
+          Type.Literal("not_applicable"),
+          Type.Literal("unknown"),
+          Type.Literal("active"),
+          Type.Literal("resolved"),
+          Type.Literal("completed"),
+          Type.Literal("cancelled"),
+          Type.Literal("expired"),
+          Type.Literal("missed"),
+          Type.Literal("unavailable"),
+        ]),
+        owner: NullableString(),
+      }),
+      acknowledgment: Type.Union([
+        Type.Literal("unknown"),
+        Type.Literal("not_required"),
+        Type.Literal("required"),
+      ]),
+      actionOwnership: Type.Union([
+        Type.Object({ kind: Type.Literal("none") }),
+        Type.Object({ kind: Type.Literal("domain"), owner: Type.String() }),
+      ]),
+      safety: Type.Object({ protectedWorkflow: Type.Boolean(), groupingAllowed: Type.Boolean() }),
+      technicalEventId: NullableString(),
+      category: AlertCategorySchema,
+      deliveryStatus: DeliveryStatusSchema,
+      createdAt: Type.String(),
+    }),
+  ),
+  next_cursor: NullableString(),
+  has_more: Type.Boolean(),
+});
+export const AttentionCountersResponseSchema = Type.Object({
+  unreadPresentationItems: AttentionCounterSchema,
+  unreadOccurrences: AttentionCounterSchema,
+  activePersistentConditions: AttentionCounterSchema,
+  activeCriticalConditions: AttentionCounterSchema,
+  outstandingAcknowledgments: AttentionCounterSchema,
+  actionableWork: AttentionCounterSchema,
+});
 export const AlertRuleResponseSchema = Type.Object({
   ruleId: Type.String(),
   organizationId: NullableString(),
@@ -592,6 +686,14 @@ type _Endpoint = Conforms<
   ServiceDeliveryEndpointView
 >;
 type _AlertInbox = Conforms<Static<typeof AlertInboxItemSchema>, ServiceAlertInboxItem>;
+type _AttentionInboxItem = Conforms<
+  Static<typeof AttentionInboxResponseSchema>["items"][number],
+  ServiceAttentionInboxItem
+>;
+type _AttentionCounters = Conforms<
+  Static<typeof AttentionCountersResponseSchema>,
+  ServiceAttentionCounters
+>;
 type _AlertRule = Conforms<Static<typeof AlertRuleResponseSchema>, ServiceAlertRuleView>;
 
 export type SendMessageBody = Static<typeof SendMessageBodySchema>;

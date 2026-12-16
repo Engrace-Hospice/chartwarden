@@ -2549,6 +2549,9 @@ import {
   AnnounceBodySchema as M36AnnounceBodySchema,
   AttachmentAccessResponseSchema as M36AttachmentAccessResponseSchema,
   AttachmentStatusResponseSchema as M36AttachmentStatusResponseSchema,
+  AttentionCountersResponseSchema as M36AttentionCountersResponseSchema,
+  AttentionInboxQuerySchema as M36AttentionInboxQuerySchema,
+  AttentionInboxResponseSchema as M36AttentionInboxResponseSchema,
   AuthorizeAttachmentBodySchema as M36AuthorizeAttachmentBodySchema,
   AuthorizeAttachmentResponseSchema as M36AuthorizeAttachmentResponseSchema,
   ChannelDetailResponseSchema as M36ChannelDetailResponseSchema,
@@ -12999,6 +13002,17 @@ Object.assign(ROUTE_ENRICHMENTS, {
   "GET /api/v1/alerts/inbox": {
     summary: "The actor's recent alerts with delivery status",
     response: M36AlertInboxResponseSchema,
+  },
+  "GET /api/v1/attention": {
+    summary:
+      "A bounded, actor-scoped attention projection with conservative individual fallback and signed keyset pagination",
+    query: M36AttentionInboxQuerySchema,
+    response: M36AttentionInboxResponseSchema,
+  },
+  "GET /api/v1/attention/counters": {
+    summary:
+      "Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked",
+    response: M36AttentionCountersResponseSchema,
   },
   "GET /api/v1/alert-rules": {
     summary: "Tenant + inherited platform alert rules",

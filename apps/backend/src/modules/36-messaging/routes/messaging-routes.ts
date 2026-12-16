@@ -35,7 +35,14 @@ import { isValidNativePushToken, parseNativeDestination } from "@chartwarden/mes
 // whose mutations run inside `withOrgContext` so RLS on `app.org_id` is the backstop and whose
 // `sendMessage` envelope-encrypts the body under the tenant DEK (§3.4). Org/actor binding is always
 // server-side: the org/user come from `request.context`, never the body.
-import { type PreHandler, actorOf } from "@chartwarden/shared/route-kit";
+import {
+  type PreHandler,
+  actorOf,
+  clampLimit,
+  decodeKeysetCursor,
+  encodeCursor,
+  rejectOffsetPagination,
+} from "@chartwarden/shared/route-kit";
 import type { ExternalShareIndicatorDto } from "@chartwarden/types";
 import {
   ChartWardenError,
@@ -87,6 +94,9 @@ import {
   AlertRuleParamsSchema,
   AlertRulePatchSchema,
   AnnounceBodySchema,
+  AttentionCountersResponseSchema,
+  AttentionInboxQuerySchema,
+  AttentionInboxResponseSchema,
   ChannelParamsSchema,
   CreateGroupBodySchema,
   DmStaffSearchQuerySchema,
@@ -1077,6 +1087,45 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
     async (request) => {
       const { organizationId, userId } = actorOf(request);
       return { alerts: await service.alertInbox(organizationId, userId) };
+    },
+  );
+
+  // --- additive attention projection: bounded, actor-scoped, and legacy-compatible ------------
+  app.get(
+    "/api/v1/attention",
+    {
+      preHandler: [OWN_ALERTS, rejectOffsetPagination()],
+      schema: { response: { 200: AttentionInboxResponseSchema } },
+      config: { auditRead: { resourceKind: "alert", list: true } },
+    },
+    async (request) => {
+      const { organizationId, userId } = actorOf(request);
+      const query = parse(AttentionInboxQuerySchema, request.query);
+      const cursor = decodeKeysetCursor(organizationId, query.cursor, "instant", { id: "text" });
+      const page = await service.attentionInbox(organizationId, userId, {
+        after: cursor ? { createdAt: cursor.a, id: cursor.id } : null,
+        limit: clampLimit(query.limit, { defaultSize: 25, maxSize: 100 }),
+      });
+      return {
+        items: page.items,
+        next_cursor: page.nextAnchor
+          ? encodeCursor(organizationId, { a: page.nextAnchor.createdAt, id: page.nextAnchor.id })
+          : null,
+        has_more: page.hasMore,
+      };
+    },
+  );
+
+  app.get(
+    "/api/v1/attention/counters",
+    {
+      preHandler: [OWN_ALERTS],
+      schema: { response: { 200: AttentionCountersResponseSchema } },
+      config: { auditRead: { resourceKind: "alert", list: true } },
+    },
+    async (request) => {
+      const { organizationId, userId } = actorOf(request);
+      return service.attentionCounters(organizationId, userId);
     },
   );
 

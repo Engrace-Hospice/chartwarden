@@ -711,8 +711,8 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 215,
-        "enriched": 215
+        "routes": 217,
+        "enriched": 217
       },
       "screens": true,
       "tests": true,

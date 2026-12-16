@@ -35,6 +35,9 @@ import type {
   AlertRecipientResolver,
   AlertRuleView,
   AlertSeverity,
+  AttentionCounters,
+  AttentionInboxPage,
+  AttentionOccurrence,
   ChannelDetail,
   ChannelKind,
   ChannelMemberRole,
@@ -64,10 +67,15 @@ import {
   assertUrgentSend,
   isSystemLockedEventType,
   mayManageChannelMembersResolved,
+  projectAttentionOccurrences,
   rollUpAlertOutcome,
 } from "@chartwarden/messaging";
 import { escapeLike } from "@chartwarden/shared/like";
-import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
+import {
+  InvalidCursorError,
+  decodeKeysetCursor,
+  encodeCursor,
+} from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import {
   ChartWardenError,
@@ -2945,6 +2953,179 @@ export function createDbMessagingRouteService(
             readAt: iso(e.readAt),
           };
         });
+      });
+    },
+
+    async attentionInbox(orgId, userId, input): Promise<AttentionInboxPage> {
+      const limit = Math.max(1, Math.min(100, Math.floor(input.limit)));
+      if (
+        input.after &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(input.after.id)
+      ) {
+        throw new InvalidCursorError();
+      }
+      return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
+        // Preserve M36's existing in-app delivery rule: a confirmed actor inbox fetch settles only
+        // that actor's pending in-app deliveries. Out-of-band delivery rows are untouched.
+        const settledAt = new Date();
+        const settled = await tx
+          .update(ND)
+          .set({ status: "delivered", sentAt: settledAt, settledAt })
+          .where(
+            and(
+              eq(ND.recipientUserId, userId),
+              eq(ND.channel, "in_app"),
+              eq(ND.status, "pending"),
+              inArray(
+                ND.alertId,
+                tx.select({ id: AL.id }).from(AL).where(eq(AL.organizationId, orgId)),
+              ),
+            ),
+          )
+          .returning({ alertId: ND.alertId });
+        const touched = [...new Set(settled.map((row) => row.alertId))];
+        if (touched.length > 0) {
+          const siblings = await tx
+            .select({
+              alertId: ND.alertId,
+              recipientUserId: ND.recipientUserId,
+              channel: ND.channel,
+              status: ND.status,
+            })
+            .from(ND)
+            .where(inArray(ND.alertId, touched));
+          for (const alertId of touched) {
+            const outcome = rollUpAlertOutcome(
+              siblings
+                .filter((row) => row.alertId === alertId)
+                .map(({ alertId: _drop, ...row }) => row),
+            );
+            await tx
+              .update(AL)
+              .set({ outcome })
+              .where(
+                and(
+                  eq(AL.organizationId, orgId),
+                  eq(AL.id, alertId),
+                  sql`${AL.outcome} <> ${outcome}`,
+                ),
+              );
+          }
+        }
+
+        // Keep Postgres' microsecond timestamp text in the cursor. A JS Date rounds it to
+        // milliseconds and could skip rows that share that millisecond boundary.
+        const cursorCondition = input.after
+          ? sql`(${AL.createdAt} < ${input.after.createdAt}::timestamptz OR (${AL.createdAt} = ${input.after.createdAt}::timestamptz AND ${AL.id} < ${input.after.id}::uuid))`
+          : undefined;
+        const rows = await tx
+          .selectDistinct({
+            alertId: AL.id,
+            eventType: AL.eventType,
+            severity: AL.severity,
+            payload: AL.payload,
+            createdAt: AL.createdAt,
+            createdAtCursor: sql<string>`${AL.createdAt}::text`,
+            readAt: ARCP.readAt,
+          })
+          .from(AL)
+          .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
+          .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
+          .where(and(eq(AL.organizationId, orgId), cursorCondition))
+          .orderBy(desc(AL.createdAt), desc(AL.id))
+          .limit(limit + 1);
+        const hasMore = rows.length > limit;
+        const selectedRows = hasMore ? rows.slice(0, limit) : rows;
+        const ids = selectedRows.map((row) => row.alertId);
+        const deliveryRows = ids.length
+          ? await tx
+              .select({ alertId: ND.alertId, category: ND.alertCategory, status: ND.status })
+              .from(ND)
+              .where(and(eq(ND.recipientUserId, userId), inArray(ND.alertId, ids)))
+          : [];
+        const deliveriesByAlert = new Map<
+          string,
+          { readonly category: AlertCategory; readonly statuses: string[] }
+        >();
+        for (const delivery of deliveryRows) {
+          const prior = deliveriesByAlert.get(delivery.alertId);
+          if (prior) prior.statuses.push(delivery.status);
+          else
+            deliveriesByAlert.set(delivery.alertId, {
+              category: delivery.category,
+              statuses: [delivery.status],
+            });
+        }
+
+        const occurrenceById = new Map<string, AttentionOccurrence>();
+        const occurrences: AttentionOccurrence[] = [];
+        for (const row of selectedRows) {
+          const detail = deliveriesByAlert.get(row.alertId);
+          if (!detail) continue;
+          const presentation = projectAlertInboxPresentation(row.payload, detail.category);
+          const occurrence: AttentionOccurrence = {
+            organizationId: orgId,
+            recipientUserId: userId,
+            technicalEventId: row.alertId,
+            eventType: row.eventType,
+            severity: row.severity,
+            summary: presentation.summary,
+            deepLink: presentation.deepLink,
+            createdAt: row.createdAtCursor,
+            readAt: iso(row.readAt),
+            businessIdentity: null,
+          };
+          occurrences.push(occurrence);
+          occurrenceById.set(row.alertId, occurrence);
+        }
+        // There are no qualified production grouping policies in NTF-R1. This path therefore
+        // pages authorized alert identities directly; the reusable projector's grouped path is
+        // exercised by synthetic fixtures until a bounded source query is supplied with a policy.
+        const projection = projectAttentionOccurrences(occurrences, {
+          isProtectedWorkflow: isSystemLockedEventType,
+        });
+        const items = projection.items.map((projected) => {
+          const source = occurrenceById.get(projected.technicalEventId ?? projected.id)!;
+          const delivery = deliveriesByAlert.get(source.technicalEventId)!;
+          return {
+            ...projected,
+            category: delivery.category,
+            deliveryStatus: aggregateDeliveryStatus(delivery.statuses),
+            createdAt: new Date(source.createdAt).toISOString(),
+          };
+        });
+        const last = selectedRows.at(-1);
+        return {
+          items,
+          nextAnchor:
+            hasMore && last ? { createdAt: last.createdAtCursor, id: last.alertId } : null,
+          hasMore,
+        };
+      });
+    },
+
+    async attentionCounters(orgId, userId): Promise<AttentionCounters> {
+      return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
+        const [row] = await tx
+          .select({ unread: sql<number>`count(distinct ${AL.id})::int` })
+          .from(AL)
+          .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
+          .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
+          .where(and(eq(AL.organizationId, orgId), isNull(ARCP.alertId)));
+        const unread = row?.unread ?? 0;
+        const unsupported = {
+          status: "unsupported" as const,
+          value: null,
+          reason: "no_qualified_source" as const,
+        };
+        return {
+          unreadPresentationItems: { status: "available", value: unread },
+          unreadOccurrences: { status: "available", value: unread },
+          activePersistentConditions: unsupported,
+          activeCriticalConditions: unsupported,
+          outstandingAcknowledgments: unsupported,
+          actionableWork: unsupported,
+        };
       });
     },
 

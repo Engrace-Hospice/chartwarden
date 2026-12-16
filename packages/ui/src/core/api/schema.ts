@@ -4205,6 +4205,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bounded, actor-scoped attention projection with conservative individual fallback and signed keyset pagination */
+        get: operations["getApiV1Attention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention/counters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked */
+        get: operations["getApiV1AttentionCounters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-requests": {
         parameters: {
             query?: never;
@@ -44775,6 +44809,157 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1Attention: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            /** @constant */
+                            kind: "alert";
+                            presentationKind: "individual" | "group";
+                            eventType: string;
+                            qualification: "qualified" | "conservative_default";
+                            semantics: ("informational" | "persistent_condition" | "action_required" | "communication_activity" | "acknowledgment_required" | "emergency" | "operational_summary" | "security_audit_event")[] | null;
+                            summary: string;
+                            deepLink: string | null;
+                            severity: "info" | "warn" | "critical";
+                            priority: {
+                                /** @constant */
+                                kind: "unassigned";
+                            } | {
+                                /** @constant */
+                                kind: "fixed";
+                                value: "low" | "normal" | "high" | "critical";
+                            };
+                            firstOccurredAt: string;
+                            lastOccurredAt: string;
+                            occurrenceCount: number;
+                            unreadOccurrenceCount: number;
+                            isUnread: boolean;
+                            lifecycle: {
+                                state: "not_applicable" | "unknown" | "active" | "resolved" | "completed" | "cancelled" | "expired" | "missed" | "unavailable";
+                                owner: string | null;
+                            };
+                            acknowledgment: "unknown" | "not_required" | "required";
+                            actionOwnership: {
+                                /** @constant */
+                                kind: "none";
+                            } | {
+                                /** @constant */
+                                kind: "domain";
+                                owner: string;
+                            };
+                            safety: {
+                                protectedWorkflow: boolean;
+                                groupingAllowed: boolean;
+                            };
+                            technicalEventId: string | null;
+                            category: "clinical_urgent" | "clinical_routine" | "operational" | "field_safety" | "administrative" | "system";
+                            deliveryStatus: "delivered" | "partial" | "failed" | "pending";
+                            createdAt: string;
+                        }[];
+                        next_cursor: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1AttentionCounters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        unreadPresentationItems: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        unreadOccurrences: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        activePersistentConditions: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        activeCriticalConditions: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        outstandingAcknowledgments: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        actionableWork: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                    };
+                };
             };
             "4XX": components["responses"]["Error"];
             "5XX": components["responses"]["Error"];

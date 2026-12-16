@@ -19,6 +19,7 @@ import {
   isMessageReactionKey,
   sanitizeRichBody,
 } from "@chartwarden/types";
+import { projectAttentionOccurrences } from "../attention/attention-projection";
 import {
   type AnnouncementReader,
   type AnnouncementReceiptPerson,
@@ -26,6 +27,11 @@ import {
   type DepartmentChannelKind,
   RECEIPT_LIST_LIMIT,
 } from "../interfaces/announcement-service";
+import type {
+  AttentionCounters,
+  AttentionInboxPage,
+  AttentionPageAnchor,
+} from "../interfaces/attention";
 import type {
   AlertCategory,
   AlertRecipientResolver,
@@ -1372,6 +1378,69 @@ export function createInMemoryMessagingService(
 
     async alertInbox(orgId, userId) {
       return [...(inbox.get(`${orgId}:${userId}`) ?? [])];
+    },
+
+    async attentionInbox(orgId, userId, input): Promise<AttentionInboxPage> {
+      const source = inbox.get(`${orgId}:${userId}`) ?? [];
+      const projection = projectAttentionOccurrences(
+        source.map((item) => ({
+          organizationId: orgId,
+          recipientUserId: userId,
+          technicalEventId: item.alertId,
+          eventType: item.eventType,
+          severity: item.severity,
+          summary: item.summary,
+          deepLink: item.deepLink,
+          createdAt: item.createdAt,
+          readAt: item.readAt,
+          businessIdentity: null,
+        })),
+        { isProtectedWorkflow: isSystemLockedEventType },
+      );
+      const sourceByAlertId = new Map(source.map((item) => [item.alertId, item]));
+      const after = input.after;
+      const afterTime = after ? Date.parse(after.createdAt) : null;
+      const candidates = projection.items.filter((item) => {
+        if (afterTime === null) return true;
+        const createdAt = Date.parse(item.lastOccurredAt);
+        return createdAt < afterTime || (createdAt === afterTime && item.id < after!.id);
+      });
+      const limit = Math.max(1, Math.min(200, Math.floor(input.limit)));
+      const rows = candidates.slice(0, limit + 1);
+      const hasMore = rows.length > limit;
+      const page = hasMore ? rows.slice(0, limit) : rows;
+      const items = page.map((projected) => {
+        const sourceItem = sourceByAlertId.get(projected.technicalEventId ?? projected.id);
+        if (!sourceItem) throw new Error("attention projection lost its individual alert source");
+        return {
+          ...projected,
+          category: sourceItem.category,
+          deliveryStatus: sourceItem.deliveryStatus,
+          createdAt: sourceItem.createdAt,
+        };
+      });
+      const last = page.at(-1);
+      const nextAnchor: AttentionPageAnchor | null =
+        hasMore && last ? { createdAt: last.lastOccurredAt, id: last.id } : null;
+      return { items, nextAnchor, hasMore };
+    },
+
+    async attentionCounters(orgId, userId): Promise<AttentionCounters> {
+      const source = inbox.get(`${orgId}:${userId}`) ?? [];
+      const unread = source.reduce((count, item) => count + (item.readAt === null ? 1 : 0), 0);
+      const unsupported = {
+        status: "unsupported" as const,
+        value: null,
+        reason: "no_qualified_source" as const,
+      };
+      return {
+        unreadPresentationItems: { status: "available", value: unread },
+        unreadOccurrences: { status: "available", value: unread },
+        activePersistentConditions: unsupported,
+        activeCriticalConditions: unsupported,
+        outstandingAcknowledgments: unsupported,
+        actionableWork: unsupported,
+      };
     },
 
     async markAlertRead(orgId, userId, alertId) {
