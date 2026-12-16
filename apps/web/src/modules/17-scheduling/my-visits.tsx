@@ -23,8 +23,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { NameLabel, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";
-import { useSearchParamState } from "../../shell/use-search-param-state";
 import { stashStepUpDraft, stepUpRedirectFor, takeStepUpDraft } from "../../shell/step-up-redirect";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { mapSchedulingApiError } from "./scheduling-errors";
 import { VISIT_TONE, purposeLabel, stateLabel } from "./scheduling-status";
 import {
