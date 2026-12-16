@@ -1479,6 +1479,8 @@ export const MODULES: ModuleDef[] = [
       "ipu_restraint_event",
       "ipu_restraint_reassessment",
       "ipu_rn_break_glass",
+      "ipu_rn_coverage_episode",
+      "ipu_rn_coverage_watchdog_state",
       "ipu_rn_coverage_window",
       "ipu_room",
       "ipu_shift",

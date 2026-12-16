@@ -227,6 +227,8 @@ export { RECEIPT_LIST_LIMIT } from "./interfaces/announcement-service";
 export type {
   AttentionCounter,
   AttentionCounters,
+  AttentionHistoryOccurrence,
+  AttentionHistoryPage,
   AttentionInboxItem,
   AttentionInboxPage,
   AttentionPageAnchor,

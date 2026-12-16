@@ -1,4 +1,5 @@
 import {
+  ATTENTION_BEHAVIOR_POLICIES,
   type AttentionBehaviorPolicy,
   type AttentionBusinessIdentity,
   type AttentionLifecycleState,
@@ -53,7 +54,7 @@ export interface AttentionProjection {
 
 export interface AttentionProjectionOptions {
   readonly policies?: ReadonlyMap<string, AttentionBehaviorPolicy>;
-  /** Production callers must supply a keyed opaque identifier factory before enabling grouping. */
+  /** Production callers must supply an opaque ID factory before enabling grouping. Source-issued random UUIDs are valid opaque IDs. */
   readonly groupPresentationId?: (identity: AttentionGroupIdentity) => string;
   readonly isProtectedWorkflow?: (eventType: string) => boolean;
 }
@@ -197,7 +198,7 @@ export function projectAttentionOccurrences(
   occurrences: readonly AttentionOccurrence[],
   options: AttentionProjectionOptions = {},
 ): AttentionProjection {
-  const policies = options.policies ?? new Map<string, AttentionBehaviorPolicy>();
+  const policies = options.policies ?? ATTENTION_BEHAVIOR_POLICIES;
   const buckets = new Map<
     string,
     {

@@ -2,6 +2,7 @@ import type {
   AlertInboxItem as ServiceAlertInboxItem,
   AlertRuleView as ServiceAlertRuleView,
   AttentionCounters as ServiceAttentionCounters,
+  AttentionHistoryOccurrence as ServiceAttentionHistoryOccurrence,
   AttentionInboxItem as ServiceAttentionInboxItem,
   CareTeamConversation as ServiceCareTeamConversation,
   ChannelDetail as ServiceChannelDetail,
@@ -586,52 +587,71 @@ const AttentionCounterSchema = Type.Union([
 export const AttentionInboxQuerySchema = Type.Object({
   ...pageQuery({ max: 100, defaultSize: 25 }),
 });
+export const AttentionInboxItemSchema = Type.Object({
+  id: Type.String(),
+  kind: Type.Literal("alert"),
+  presentationKind: Type.Union([Type.Literal("individual"), Type.Literal("group")]),
+  eventType: Type.String(),
+  qualification: Type.Union([Type.Literal("qualified"), Type.Literal("conservative_default")]),
+  semantics: Type.Union([Type.Array(AttentionSemanticsSchema), Type.Null()]),
+  summary: Type.String(),
+  deepLink: NullableString(),
+  severity: SeveritySchema,
+  priority: AttentionPrioritySchema,
+  firstOccurredAt: Type.String(),
+  lastOccurredAt: Type.String(),
+  occurrenceCount: Type.Integer({ minimum: 1 }),
+  unreadOccurrenceCount: Type.Integer({ minimum: 0 }),
+  isUnread: Type.Boolean(),
+  lifecycle: Type.Object({
+    state: Type.Union([
+      Type.Literal("not_applicable"),
+      Type.Literal("unknown"),
+      Type.Literal("active"),
+      Type.Literal("resolved"),
+      Type.Literal("completed"),
+      Type.Literal("cancelled"),
+      Type.Literal("expired"),
+      Type.Literal("missed"),
+      Type.Literal("unavailable"),
+    ]),
+    owner: NullableString(),
+  }),
+  acknowledgment: Type.Union([
+    Type.Literal("unknown"),
+    Type.Literal("not_required"),
+    Type.Literal("required"),
+  ]),
+  actionOwnership: Type.Union([
+    Type.Object({ kind: Type.Literal("none") }),
+    Type.Object({ kind: Type.Literal("domain"), owner: Type.String() }),
+  ]),
+  safety: Type.Object({ protectedWorkflow: Type.Boolean(), groupingAllowed: Type.Boolean() }),
+  technicalEventId: NullableString(),
+  category: AlertCategorySchema,
+  deliveryStatus: DeliveryStatusSchema,
+  createdAt: Type.String(),
+});
 export const AttentionInboxResponseSchema = Type.Object({
-  items: Type.Array(
+  items: Type.Array(AttentionInboxItemSchema),
+  next_cursor: NullableString(),
+  has_more: Type.Boolean(),
+});
+export const AttentionDetailResponseSchema = Type.Object({ item: AttentionInboxItemSchema });
+export const AttentionHistoryQuerySchema = Type.Object({
+  ...pageQuery({ max: 100, defaultSize: 25 }),
+});
+export const AttentionHistoryResponseSchema = Type.Object({
+  occurrences: Type.Array(
     Type.Object({
-      id: Type.String(),
-      kind: Type.Literal("alert"),
-      presentationKind: Type.Union([Type.Literal("individual"), Type.Literal("group")]),
+      alertId: Type.String(),
       eventType: Type.String(),
-      qualification: Type.Union([Type.Literal("qualified"), Type.Literal("conservative_default")]),
-      semantics: Type.Union([Type.Array(AttentionSemanticsSchema), Type.Null()]),
+      severity: SeveritySchema,
+      occurredAt: Type.String(),
+      readAt: NullableString(),
       summary: Type.String(),
       deepLink: NullableString(),
-      severity: SeveritySchema,
-      priority: AttentionPrioritySchema,
-      firstOccurredAt: Type.String(),
-      lastOccurredAt: Type.String(),
-      occurrenceCount: Type.Integer({ minimum: 1 }),
-      unreadOccurrenceCount: Type.Integer({ minimum: 0 }),
-      isUnread: Type.Boolean(),
-      lifecycle: Type.Object({
-        state: Type.Union([
-          Type.Literal("not_applicable"),
-          Type.Literal("unknown"),
-          Type.Literal("active"),
-          Type.Literal("resolved"),
-          Type.Literal("completed"),
-          Type.Literal("cancelled"),
-          Type.Literal("expired"),
-          Type.Literal("missed"),
-          Type.Literal("unavailable"),
-        ]),
-        owner: NullableString(),
-      }),
-      acknowledgment: Type.Union([
-        Type.Literal("unknown"),
-        Type.Literal("not_required"),
-        Type.Literal("required"),
-      ]),
-      actionOwnership: Type.Union([
-        Type.Object({ kind: Type.Literal("none") }),
-        Type.Object({ kind: Type.Literal("domain"), owner: Type.String() }),
-      ]),
-      safety: Type.Object({ protectedWorkflow: Type.Boolean(), groupingAllowed: Type.Boolean() }),
-      technicalEventId: NullableString(),
-      category: AlertCategorySchema,
-      deliveryStatus: DeliveryStatusSchema,
-      createdAt: Type.String(),
+      occurrenceKind: Type.Literal("notification"),
     }),
   ),
   next_cursor: NullableString(),
@@ -661,6 +681,13 @@ export const AlertRuleListResponseSchema = Type.Object({
 export const AlertParamsSchema = Type.Object({
   id: Id,
 });
+export const AttentionParamsSchema = Type.Object({
+  id: Type.String({
+    minLength: 36,
+    maxLength: 36,
+    pattern: "^[0-9a-fA-F-]{36}$",
+  }),
+});
 
 // Compile-time pins: `T` (what the schema publishes) must be assignable to `V` (what the service
 // returns). A drifted view field fails `bun run build` here rather than silently in the client.
@@ -687,12 +714,16 @@ type _Endpoint = Conforms<
 >;
 type _AlertInbox = Conforms<Static<typeof AlertInboxItemSchema>, ServiceAlertInboxItem>;
 type _AttentionInboxItem = Conforms<
-  Static<typeof AttentionInboxResponseSchema>["items"][number],
+  Static<typeof AttentionInboxItemSchema>,
   ServiceAttentionInboxItem
 >;
 type _AttentionCounters = Conforms<
   Static<typeof AttentionCountersResponseSchema>,
   ServiceAttentionCounters
+>;
+type _AttentionHistory = Conforms<
+  Static<typeof AttentionHistoryResponseSchema>["occurrences"][number],
+  ServiceAttentionHistoryOccurrence
 >;
 type _AlertRule = Conforms<Static<typeof AlertRuleResponseSchema>, ServiceAlertRuleView>;
 

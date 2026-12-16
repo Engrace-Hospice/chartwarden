@@ -291,7 +291,6 @@ import {
   PatientAdmissionsResponseSchema as M6PatientAdmissionsResponseSchema,
   ReferralListResponseSchema as M6ReferralListResponseSchema,
   SummaryItemsResponseSchema as M6SummaryItemsResponseSchema,
-  SummaryPageResponseSchema as M6SummaryPageResponseSchema,
   SummaryRowResponseSchema as M6SummaryRowResponseSchema,
   NorAcknowledgeSchema,
   NorDetailResponseSchema,
@@ -2550,8 +2549,12 @@ import {
   AttachmentAccessResponseSchema as M36AttachmentAccessResponseSchema,
   AttachmentStatusResponseSchema as M36AttachmentStatusResponseSchema,
   AttentionCountersResponseSchema as M36AttentionCountersResponseSchema,
+  AttentionDetailResponseSchema as M36AttentionDetailResponseSchema,
+  AttentionHistoryQuerySchema as M36AttentionHistoryQuerySchema,
+  AttentionHistoryResponseSchema as M36AttentionHistoryResponseSchema,
   AttentionInboxQuerySchema as M36AttentionInboxQuerySchema,
   AttentionInboxResponseSchema as M36AttentionInboxResponseSchema,
+  AttentionParamsSchema as M36AttentionParamsSchema,
   AuthorizeAttachmentBodySchema as M36AuthorizeAttachmentBodySchema,
   AuthorizeAttachmentResponseSchema as M36AuthorizeAttachmentResponseSchema,
   ChannelDetailResponseSchema as M36ChannelDetailResponseSchema,
@@ -13013,6 +13016,26 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary:
       "Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked",
     response: M36AttentionCountersResponseSchema,
+  },
+  "GET /api/v1/attention/:id": {
+    summary: "Return one recipient-authorized attention item or persistent episode summary",
+    params: M36AttentionParamsSchema,
+    response: M36AttentionDetailResponseSchema,
+  },
+  "GET /api/v1/attention/:id/history": {
+    summary: "Return a recipient-authorized, keyset-paginated history of notification occurrences",
+    params: M36AttentionParamsSchema,
+    query: M36AttentionHistoryQuerySchema,
+    response: M36AttentionHistoryResponseSchema,
+  },
+  "POST /api/v1/attention/:id/read": {
+    summary: "Mark the caller's delivered occurrence receipts for one attention item as read",
+    params: M36AttentionParamsSchema,
+    status: 204,
+  },
+  "POST /api/v1/attention/read-all": {
+    summary: "Mark the caller's delivered alert occurrences read in one database snapshot",
+    status: 204,
   },
   "GET /api/v1/alert-rules": {
     summary: "Tenant + inherited platform alert rules",

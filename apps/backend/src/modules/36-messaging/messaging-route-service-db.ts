@@ -36,6 +36,8 @@ import type {
   AlertRuleView,
   AlertSeverity,
   AttentionCounters,
+  AttentionHistoryPage,
+  AttentionInboxItem,
   AttentionInboxPage,
   AttentionOccurrence,
   ChannelDetail,
@@ -54,7 +56,6 @@ import type {
   NotificationChannel,
   NotificationPreferencesView,
   QuietHoursConfig,
-  ResolvedMessage,
   RoutingMap,
 } from "@chartwarden/messaging";
 import {
@@ -71,11 +72,7 @@ import {
   rollUpAlertOutcome,
 } from "@chartwarden/messaging";
 import { escapeLike } from "@chartwarden/shared/like";
-import {
-  InvalidCursorError,
-  decodeKeysetCursor,
-  encodeCursor,
-} from "@chartwarden/shared/route-kit";
+import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import {
   ChartWardenError,
@@ -142,7 +139,6 @@ const MR = schema.messageReceipts;
 const MER = schema.messageEntityReferences;
 const GTR = schema.messageGroupTagRecipients;
 const MREV = schema.messageRevisions;
-const MATT = schema.messageAttachments;
 const MPIN = schema.messagePins;
 
 // ADR-0055 item 3: the author may edit for this long after the message was created (server clock). Tenant shortening
@@ -584,6 +580,59 @@ function aggregateDeliveryStatus(statuses: readonly string[]): AlertInboxItem["d
   if (failed === statuses.length) return "failed";
   if (delivered > 0) return "partial";
   return "pending";
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+interface RnCoverageGroupRow {
+  readonly episodeId: string;
+  readonly firstAt: string | Date;
+  readonly lastAt: string | Date;
+  readonly sortMicros?: string;
+  readonly occurrenceCount: number;
+  readonly unreadOccurrenceCount: number;
+  readonly severity: AlertSeverity;
+  readonly latestPayload: Record<string, unknown>;
+  readonly category: AlertCategory;
+  readonly deliveryStatus: AttentionInboxItem["deliveryStatus"];
+}
+
+function rnEpisodeIdFromAttentionId(attentionId: string): string | null {
+  return UUID_PATTERN.test(attentionId) ? attentionId : null;
+}
+
+function rnCoverageGroupItem(row: RnCoverageGroupRow): AttentionInboxItem {
+  const firstAt = String(row.firstAt);
+  const lastAt = String(row.lastAt);
+  const presentation = projectAlertInboxPresentation(row.latestPayload, row.category);
+  return {
+    // The episode UUID is M37-generated, random, PHI-free, and is itself a stable opaque item id.
+    // Keeping it a UUID also lets the normal audit-read path record the resource id safely.
+    id: row.episodeId,
+    kind: "alert",
+    presentationKind: "group",
+    eventType: "m37.shift.rn_uncovered",
+    qualification: "qualified",
+    semantics: ["persistent_condition"],
+    summary: presentation.summary,
+    deepLink: presentation.deepLink,
+    severity: row.severity,
+    priority: { kind: "fixed", value: "critical" },
+    firstOccurredAt: firstAt,
+    lastOccurredAt: lastAt,
+    occurrenceCount: Number(row.occurrenceCount),
+    unreadOccurrenceCount: Number(row.unreadOccurrenceCount),
+    isUnread: Number(row.unreadOccurrenceCount) > 0,
+    // The watchdog interval is not an approved current-state freshness threshold.
+    lifecycle: { state: "unavailable", owner: "m37" },
+    acknowledgment: "unknown",
+    actionOwnership: { kind: "none" },
+    safety: { protectedWorkflow: false, groupingAllowed: true },
+    technicalEventId: null,
+    category: row.category,
+    deliveryStatus: row.deliveryStatus,
+    createdAt: lastAt,
+  };
 }
 
 /** Keep inbox previews compact and text-only. The plaintext exists only in the authorized response
@@ -2958,12 +3007,6 @@ export function createDbMessagingRouteService(
 
     async attentionInbox(orgId, userId, input): Promise<AttentionInboxPage> {
       const limit = Math.max(1, Math.min(100, Math.floor(input.limit)));
-      if (
-        input.after &&
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(input.after.id)
-      ) {
-        throw new InvalidCursorError();
-      }
       return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
         // Preserve M36's existing in-app delivery rule: a confirmed actor inbox fetch settles only
         // that actor's pending in-app deliveries. Out-of-band delivery rows are untouched.
@@ -3016,8 +3059,67 @@ export function createDbMessagingRouteService(
         // Keep Postgres' microsecond timestamp text in the cursor. A JS Date rounds it to
         // milliseconds and could skip rows that share that millisecond boundary.
         const cursorCondition = input.after
-          ? sql`(${AL.createdAt} < ${input.after.createdAt}::timestamptz OR (${AL.createdAt} = ${input.after.createdAt}::timestamptz AND ${AL.id} < ${input.after.id}::uuid))`
+          ? sql`(${AL.createdAt} < ${input.after.createdAt}::timestamptz OR (${AL.createdAt} = ${input.after.createdAt}::timestamptz AND ${AL.id}::text < ${input.after.id}))`
           : undefined;
+
+        // The database aggregates qualified RN notification occurrences by the source-issued
+        // episode UUID before applying the presentation page boundary. Only alert rows delivered
+        // to this actor participate. Old rows without an episode UUID deliberately stay individual.
+        const groupResult = await tx.execute(sql`
+          WITH delivery_rollup AS (
+            SELECT nd.alert_id,
+                   min(nd.alert_category::text) AS category,
+                   CASE
+                     WHEN bool_and(nd.status::text IN ('delivered', 'sent', 'forwarded')) THEN 'delivered'
+                     WHEN bool_and(nd.status::text = 'failed') THEN 'failed'
+                     WHEN bool_or(nd.status::text IN ('delivered', 'sent', 'forwarded')) THEN 'partial'
+                     ELSE 'pending'
+                   END AS delivery_status
+              FROM notification_delivery nd
+             WHERE nd.recipient_user_id = ${userId}::uuid
+             GROUP BY nd.alert_id
+          ), visible AS (
+            SELECT a.id, a.event_type, a.severity::text AS severity, a.payload, a.created_at,
+                   ar.read_at, dr.category, dr.delivery_status,
+                   a.payload->>'episodeId' AS episode_id
+              FROM alert a
+              JOIN delivery_rollup dr ON dr.alert_id = a.id
+              LEFT JOIN alert_receipt ar
+                ON ar.alert_id = a.id AND ar.recipient_user_id = ${userId}::uuid
+             WHERE a.organization_id = ${orgId}::uuid
+               AND a.event_type = 'm37.shift.rn_uncovered'
+               AND a.payload->>'episodeId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          )
+          SELECT episode_id AS "episodeId",
+                 to_char(min(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "firstAt",
+                 to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "lastAt",
+                 floor(extract(epoch FROM max(created_at)) * 1000000)::text AS "sortMicros",
+                 count(*)::int AS "occurrenceCount",
+                 count(*) FILTER (WHERE read_at IS NULL)::int AS "unreadOccurrenceCount",
+                 CASE max(CASE severity WHEN 'critical' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END)
+                   WHEN 2 THEN 'critical' WHEN 1 THEN 'warn' ELSE 'info' END AS severity,
+                 (array_agg(payload ORDER BY created_at DESC, id DESC))[1] AS "latestPayload",
+                 (array_agg(category ORDER BY created_at DESC, id DESC))[1] AS category,
+                 CASE
+                   WHEN bool_and(delivery_status = 'delivered') THEN 'delivered'
+                   WHEN bool_and(delivery_status = 'failed') THEN 'failed'
+                   WHEN bool_or(delivery_status IN ('delivered', 'partial')) THEN 'partial'
+                   ELSE 'pending'
+                 END AS "deliveryStatus"
+            FROM visible
+           GROUP BY episode_id
+          ${
+            input.after
+              ? sql`HAVING (max(created_at) < ${input.after.createdAt}::timestamptz
+                       OR (max(created_at) = ${input.after.createdAt}::timestamptz
+                           AND episode_id < ${input.after.id}))`
+              : sql.empty()
+          }
+           ORDER BY max(created_at) DESC, episode_id DESC
+           LIMIT ${limit + 1}
+        `);
+        const groupRows = (groupResult as unknown as { rows?: RnCoverageGroupRow[] }).rows ?? [];
+
         const rows = await tx
           .selectDistinct({
             alertId: AL.id,
@@ -3025,17 +3127,23 @@ export function createDbMessagingRouteService(
             severity: AL.severity,
             payload: AL.payload,
             createdAt: AL.createdAt,
-            createdAtCursor: sql<string>`${AL.createdAt}::text`,
+            createdAtCursor: sql<string>`to_char(${AL.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+            sortMicros: sql<string>`floor(extract(epoch FROM ${AL.createdAt}) * 1000000)::text`,
             readAt: ARCP.readAt,
           })
           .from(AL)
           .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
           .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
-          .where(and(eq(AL.organizationId, orgId), cursorCondition))
+          .where(
+            and(
+              eq(AL.organizationId, orgId),
+              cursorCondition,
+              sql`NOT (${AL.eventType} = 'm37.shift.rn_uncovered' AND ${AL.payload}->>'episodeId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`,
+            ),
+          )
           .orderBy(desc(AL.createdAt), desc(AL.id))
           .limit(limit + 1);
-        const hasMore = rows.length > limit;
-        const selectedRows = hasMore ? rows.slice(0, limit) : rows;
+        const selectedRows = rows.slice(0, limit + 1);
         const ids = selectedRows.map((row) => row.alertId);
         const deliveryRows = ids.length
           ? await tx
@@ -3078,13 +3186,15 @@ export function createDbMessagingRouteService(
           occurrences.push(occurrence);
           occurrenceById.set(row.alertId, occurrence);
         }
-        // There are no qualified production grouping policies in NTF-R1. This path therefore
-        // pages authorized alert identities directly; the reusable projector's grouped path is
-        // exercised by synthetic fixtures until a bounded source query is supplied with a policy.
+        // Unqualified events and historical RN rows without an M37 episode UUID retain individual
+        // presentation. Qualified RN episodes were aggregated in SQL above, before either page slice.
         const projection = projectAttentionOccurrences(occurrences, {
-          isProtectedWorkflow: isSystemLockedEventType,
+          // `system_locked` here means tenants cannot weaken M36's delivery rule. It is not a
+          // prohibition on this read-only attention grouping; M37 still owns all clinical gates.
+          isProtectedWorkflow: (eventType) =>
+            eventType !== "m37.shift.rn_uncovered" && isSystemLockedEventType(eventType),
         });
-        const items = projection.items.map((projected) => {
+        const individualItems = projection.items.map((projected) => {
           const source = occurrenceById.get(projected.technicalEventId ?? projected.id)!;
           const delivery = deliveriesByAlert.get(source.technicalEventId)!;
           return {
@@ -3092,35 +3202,333 @@ export function createDbMessagingRouteService(
             category: delivery.category,
             deliveryStatus: aggregateDeliveryStatus(delivery.statuses),
             createdAt: new Date(source.createdAt).toISOString(),
+            cursorCreatedAt: source.createdAt,
+            sortMicros: BigInt(
+              selectedRows.find((row) => row.alertId === source.technicalEventId)?.sortMicros ??
+                "0",
+            ),
           };
         });
-        const last = selectedRows.at(-1);
+        const groupedItems = groupRows.map((row) => ({
+          ...rnCoverageGroupItem(row),
+          cursorCreatedAt: String(row.lastAt),
+          sortMicros: BigInt(row.sortMicros ?? "0"),
+        }));
+        const candidates = [...individualItems, ...groupedItems].sort((left, right) => {
+          if (left.sortMicros !== right.sortMicros)
+            return left.sortMicros > right.sortMicros ? -1 : 1;
+          return right.id.localeCompare(left.id);
+        });
+        const hasMore = candidates.length > limit;
+        const items = (hasMore ? candidates.slice(0, limit) : candidates).map(
+          ({ sortMicros: _sortMicros, cursorCreatedAt: _cursorCreatedAt, ...item }) => item,
+        );
+        const last = candidates[limit - 1];
         return {
           items,
-          nextAnchor:
-            hasMore && last ? { createdAt: last.createdAtCursor, id: last.alertId } : null,
+          nextAnchor: hasMore && last ? { createdAt: last.cursorCreatedAt, id: last.id } : null,
           hasMore,
         };
+      });
+    },
+
+    async attentionItem(orgId, userId, attentionId): Promise<AttentionInboxItem> {
+      const episodeId = rnEpisodeIdFromAttentionId(attentionId);
+      return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
+        if (episodeId) {
+          const result = await tx.execute(sql`
+            WITH delivery_rollup AS (
+              SELECT nd.alert_id,
+                     min(nd.alert_category::text) AS category,
+                     CASE
+                       WHEN bool_and(nd.status::text IN ('delivered', 'sent', 'forwarded')) THEN 'delivered'
+                       WHEN bool_and(nd.status::text = 'failed') THEN 'failed'
+                       WHEN bool_or(nd.status::text IN ('delivered', 'sent', 'forwarded')) THEN 'partial'
+                       ELSE 'pending'
+                     END AS delivery_status
+                FROM notification_delivery nd
+               WHERE nd.recipient_user_id = ${userId}::uuid
+               GROUP BY nd.alert_id
+            )
+            SELECT to_char(min(a.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "firstAt",
+                   to_char(max(a.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "lastAt",
+                   count(*)::int AS "occurrenceCount",
+                   count(*) FILTER (WHERE ar.alert_id IS NULL)::int AS "unreadOccurrenceCount",
+                   CASE max(CASE a.severity::text WHEN 'critical' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END)
+                     WHEN 2 THEN 'critical' WHEN 1 THEN 'warn' ELSE 'info' END AS severity,
+                   (array_agg(a.payload ORDER BY a.created_at DESC, a.id DESC))[1] AS "latestPayload",
+                   (array_agg(dr.category ORDER BY a.created_at DESC, a.id DESC))[1] AS category,
+                   CASE
+                     WHEN bool_and(dr.delivery_status = 'delivered') THEN 'delivered'
+                     WHEN bool_and(dr.delivery_status = 'failed') THEN 'failed'
+                     WHEN bool_or(dr.delivery_status IN ('delivered', 'partial')) THEN 'partial'
+                     ELSE 'pending'
+                   END AS "deliveryStatus"
+              FROM alert a
+              JOIN delivery_rollup dr ON dr.alert_id = a.id
+              LEFT JOIN alert_receipt ar
+                ON ar.alert_id = a.id AND ar.recipient_user_id = ${userId}::uuid
+             WHERE a.organization_id = ${orgId}::uuid
+               AND a.event_type = 'm37.shift.rn_uncovered'
+               AND a.payload->>'episodeId' = ${episodeId}
+          `);
+          const rows = (result as unknown as { rows?: RnCoverageGroupRow[] }).rows ?? [];
+          const row = rows[0];
+          if (row && Number(row.occurrenceCount) > 0) return rnCoverageGroupItem(row);
+        }
+
+        if (!UUID_PATTERN.test(attentionId)) throw new NotFoundError("attention", attentionId);
+        const rows = await tx
+          .selectDistinct({
+            alertId: AL.id,
+            eventType: AL.eventType,
+            severity: AL.severity,
+            payload: AL.payload,
+            createdAt: sql<string>`${AL.createdAt}::text`,
+            readAt: ARCP.readAt,
+            category: ND.alertCategory,
+            deliveryStatus: ND.status,
+          })
+          .from(AL)
+          .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
+          .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
+          .where(and(eq(AL.organizationId, orgId), eq(AL.id, attentionId)))
+          .limit(20);
+        if (rows.length === 0) throw new NotFoundError("attention", attentionId);
+        const first = rows[0]!;
+        const presentation = projectAlertInboxPresentation(first.payload, first.category);
+        const projected = projectAttentionOccurrences(
+          [
+            {
+              organizationId: orgId,
+              recipientUserId: userId,
+              technicalEventId: first.alertId,
+              eventType: first.eventType,
+              severity: first.severity,
+              summary: presentation.summary,
+              deepLink: presentation.deepLink,
+              createdAt: first.createdAt,
+              readAt: iso(first.readAt),
+              businessIdentity: null,
+            },
+          ],
+          { isProtectedWorkflow: isSystemLockedEventType },
+        ).items[0]!;
+        return {
+          ...projected,
+          category: first.category,
+          deliveryStatus: aggregateDeliveryStatus(rows.map((row) => row.deliveryStatus)),
+          createdAt: new Date(first.createdAt).toISOString(),
+        };
+      });
+    },
+
+    async attentionHistory(orgId, userId, attentionId, input): Promise<AttentionHistoryPage> {
+      const episodeId = rnEpisodeIdFromAttentionId(attentionId);
+      if (!episodeId) throw new NotFoundError("attention", attentionId);
+      const limit = Math.max(1, Math.min(100, Math.floor(input.limit)));
+      return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
+        const groupVisibility = await tx.execute(sql`
+          SELECT 1 FROM alert a
+           WHERE a.organization_id = ${orgId}::uuid
+             AND a.event_type = 'm37.shift.rn_uncovered'
+             AND a.payload->>'episodeId' = ${episodeId}
+             AND EXISTS (
+               SELECT 1 FROM notification_delivery nd
+                WHERE nd.alert_id = a.id AND nd.recipient_user_id = ${userId}::uuid
+             )
+           LIMIT 1
+        `);
+        const isGroup =
+          ((groupVisibility as unknown as { rows?: unknown[] }).rows ?? []).length > 0;
+        if (!isGroup) {
+          const [row] = await tx
+            .selectDistinct({
+              alertId: AL.id,
+              eventType: AL.eventType,
+              severity: AL.severity,
+              payload: AL.payload,
+              createdAt: sql<string>`to_char(${AL.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+              readAt: ARCP.readAt,
+              category: ND.alertCategory,
+            })
+            .from(AL)
+            .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
+            .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
+            .where(and(eq(AL.organizationId, orgId), eq(AL.id, episodeId)))
+            .limit(1);
+          if (!row) throw new NotFoundError("attention", attentionId);
+          const presentation = projectAlertInboxPresentation(row.payload, row.category);
+          return {
+            occurrences: input.after
+              ? []
+              : [
+                  {
+                    alertId: row.alertId,
+                    eventType: row.eventType,
+                    severity: row.severity,
+                    occurredAt: row.createdAt,
+                    readAt: iso(row.readAt),
+                    summary: presentation.summary,
+                    deepLink: presentation.deepLink,
+                    occurrenceKind: "notification" as const,
+                  },
+                ],
+            nextAnchor: null,
+            hasMore: false,
+          };
+        }
+        const cursorCondition = input.after
+          ? sql`(a.created_at < ${input.after.createdAt}::timestamptz OR (a.created_at = ${input.after.createdAt}::timestamptz AND a.id::text < ${input.after.id}))`
+          : sql`true`;
+        const result = await tx.execute(sql`
+          WITH delivery_rollup AS (
+            SELECT nd.alert_id,
+                   min(nd.alert_category::text) AS category,
+                   CASE
+                     WHEN bool_and(nd.status::text IN ('delivered', 'sent', 'forwarded')) THEN 'delivered'
+                     WHEN bool_and(nd.status::text = 'failed') THEN 'failed'
+                     WHEN bool_or(nd.status::text IN ('delivered', 'sent', 'forwarded')) THEN 'partial'
+                     ELSE 'pending'
+                   END AS delivery_status
+              FROM notification_delivery nd
+             WHERE nd.recipient_user_id = ${userId}::uuid
+             GROUP BY nd.alert_id
+          )
+          SELECT a.id AS "alertId", a.event_type AS "eventType", a.severity::text AS severity,
+                 a.payload, to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
+                 floor(extract(epoch FROM a.created_at) * 1000000)::text AS "sortMicros",
+                 ar.read_at AS "readAt", dr.category, dr.delivery_status AS "deliveryStatus"
+            FROM alert a
+            JOIN delivery_rollup dr ON dr.alert_id = a.id
+            LEFT JOIN alert_receipt ar
+              ON ar.alert_id = a.id AND ar.recipient_user_id = ${userId}::uuid
+           WHERE a.organization_id = ${orgId}::uuid
+             AND a.event_type = 'm37.shift.rn_uncovered'
+             AND a.payload->>'episodeId' = ${episodeId}
+             AND ${cursorCondition}
+           ORDER BY a.created_at DESC, a.id DESC
+           LIMIT ${limit + 1}
+        `);
+        type HistoryDbRow = {
+          alertId: string;
+          eventType: string;
+          severity: AlertSeverity;
+          payload: Record<string, unknown>;
+          createdAt: string | Date;
+          sortMicros: string;
+          readAt: Date | null;
+        };
+        const rows = (result as unknown as { rows?: HistoryDbRow[] }).rows ?? [];
+        if (rows.length === 0 && !input.after) throw new NotFoundError("attention", attentionId);
+        const hasMore = rows.length > limit;
+        const selected = hasMore ? rows.slice(0, limit) : rows;
+        const occurrences = selected.map((row) => {
+          const delivery = projectAlertInboxPresentation(row.payload, "clinical_urgent");
+          return {
+            alertId: row.alertId,
+            eventType: row.eventType,
+            severity: row.severity,
+            occurredAt: new Date(row.createdAt).toISOString(),
+            readAt: iso(row.readAt),
+            summary: delivery.summary,
+            deepLink: delivery.deepLink,
+            occurrenceKind: "notification" as const,
+            sortMicros: BigInt(row.sortMicros),
+          };
+        });
+        const last = selected.at(-1);
+        return {
+          occurrences: occurrences.map(({ sortMicros: _sortMicros, ...occurrence }) => occurrence),
+          nextAnchor:
+            hasMore && last ? { createdAt: String(last.createdAt), id: last.alertId } : null,
+          hasMore,
+        };
+      });
+    },
+
+    async markAttentionRead(orgId, userId, attentionId): Promise<void> {
+      const episodeId = rnEpisodeIdFromAttentionId(attentionId);
+      if (!episodeId) throw new NotFoundError("attention", attentionId);
+      return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
+        const groupVisibility = await tx.execute(sql`
+          SELECT 1 FROM alert a
+           WHERE a.organization_id = ${orgId}::uuid
+             AND a.event_type = 'm37.shift.rn_uncovered'
+             AND a.payload->>'episodeId' = ${episodeId}
+             AND EXISTS (
+               SELECT 1 FROM notification_delivery nd
+                WHERE nd.alert_id = a.id AND nd.recipient_user_id = ${userId}::uuid
+             )
+           LIMIT 1
+        `);
+        const isGroup =
+          ((groupVisibility as unknown as { rows?: unknown[] }).rows ?? []).length > 0;
+        const target = isGroup
+          ? sql`a.event_type = 'm37.shift.rn_uncovered' AND a.payload->>'episodeId' = ${episodeId}`
+          : sql`a.id = ${episodeId}::uuid`;
+        // A single INSERT…SELECT is the snapshot boundary. Rows committed after this statement's
+        // snapshot remain unread; only this recipient's routed alert occurrences are captured.
+        const result = await tx.execute(sql`
+          INSERT INTO alert_receipt (id, alert_id, recipient_user_id, read_at, created_at)
+          SELECT gen_random_uuid(), a.id, ${userId}::uuid, statement_timestamp(), statement_timestamp()
+            FROM alert a
+           WHERE a.organization_id = ${orgId}::uuid
+             AND ${target}
+             AND a.created_at <= statement_timestamp()
+             AND EXISTS (
+               SELECT 1 FROM notification_delivery nd
+                WHERE nd.alert_id = a.id AND nd.recipient_user_id = ${userId}::uuid
+             )
+          ON CONFLICT (alert_id, recipient_user_id) DO NOTHING
+          RETURNING alert_id
+        `);
+        const rows = (result as unknown as { rows?: { alert_id: string }[] }).rows ?? [];
+        if (rows.length === 0) {
+          const visible = await tx.execute(sql`
+            SELECT 1 FROM alert a
+             WHERE a.organization_id = ${orgId}::uuid
+               AND ${target}
+               AND EXISTS (
+                 SELECT 1 FROM notification_delivery nd
+                  WHERE nd.alert_id = a.id AND nd.recipient_user_id = ${userId}::uuid
+               )
+             LIMIT 1
+          `);
+          if (((visible as unknown as { rows?: unknown[] }).rows ?? []).length === 0)
+            throw new NotFoundError("attention", attentionId);
+        }
       });
     },
 
     async attentionCounters(orgId, userId): Promise<AttentionCounters> {
       return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
         const [row] = await tx
-          .select({ unread: sql<number>`count(distinct ${AL.id})::int` })
+          .select({
+            unreadPresentationItems: sql<number>`count(distinct CASE
+              WHEN ${AL.eventType} = 'm37.shift.rn_uncovered'
+               AND ${AL.payload}->>'episodeId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              THEN 'episode:' || (${AL.payload}->>'episodeId')
+              ELSE ${AL.id}::text END)::int`,
+            unreadOccurrences: sql<number>`count(distinct ${AL.id})::int`,
+          })
           .from(AL)
           .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
           .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
           .where(and(eq(AL.organizationId, orgId), isNull(ARCP.alertId)));
-        const unread = row?.unread ?? 0;
         const unsupported = {
           status: "unsupported" as const,
           value: null,
           reason: "no_qualified_source" as const,
         };
         return {
-          unreadPresentationItems: { status: "available", value: unread },
-          unreadOccurrences: { status: "available", value: unread },
+          unreadPresentationItems: {
+            status: "available",
+            value: row?.unreadPresentationItems ?? 0,
+          },
+          unreadOccurrences: { status: "available", value: row?.unreadOccurrences ?? 0 },
+          // M37 exposes lastVerifiedAt but no bounded freshness contract exists yet. Do not label
+          // an old open episode as confirmed active until that source-level contract is qualified.
           activePersistentConditions: unsupported,
           activeCriticalConditions: unsupported,
           outstandingAcknowledgments: unsupported,
@@ -3147,8 +3555,6 @@ export function createDbMessagingRouteService(
           throw new NotFoundError("alert", alertId);
         }
 
-        const now = new Date();
-
         await tx
           .insert(ARCP)
           .values({
@@ -3164,26 +3570,24 @@ export function createDbMessagingRouteService(
 
     async markAllAlertsRead(orgId, userId): Promise<void> {
       return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
-        const unread = await tx
-          .select({ alertId: AL.id })
-          .from(ND)
-          .innerJoin(AL, eq(AL.id, ND.alertId))
-          .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
-          .where(
-            and(eq(AL.organizationId, orgId), eq(ND.recipientUserId, userId), isNull(ARCP.alertId)),
-          );
-
-        if (unread.length === 0) return;
-        await tx
-          .insert(ARCP)
-          .values(
-            unread.map(({ alertId }) => ({
-              alertId,
-              recipientUserId: userId,
-              readAt: new Date(),
-            })),
-          )
-          .onConflictDoNothing({ target: [ARCP.alertId, ARCP.recipientUserId] });
+        // The INSERT…SELECT is one bounded database snapshot: future arrivals stay unread and no
+        // unbounded recipient history is materialized in the application process.
+        await tx.execute(sql`
+          INSERT INTO alert_receipt (id, alert_id, recipient_user_id, read_at, created_at)
+          SELECT gen_random_uuid(), a.id, ${userId}::uuid, statement_timestamp(), statement_timestamp()
+            FROM alert a
+           WHERE a.organization_id = ${orgId}::uuid
+             AND a.created_at <= statement_timestamp()
+             AND EXISTS (
+               SELECT 1 FROM notification_delivery nd
+                WHERE nd.alert_id = a.id AND nd.recipient_user_id = ${userId}::uuid
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM alert_receipt ar
+                WHERE ar.alert_id = a.id AND ar.recipient_user_id = ${userId}::uuid
+             )
+          ON CONFLICT (alert_id, recipient_user_id) DO NOTHING
+        `);
       });
     },
 

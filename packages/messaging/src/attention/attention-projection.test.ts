@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ATTENTION_BEHAVIOR_POLICIES,
   type AttentionBehaviorPolicy,
   type AttentionOccurrence,
   createAttentionPolicyRegistry,
@@ -74,6 +75,42 @@ function opaqueSyntheticId(identity: AttentionGroupIdentity) {
 }
 
 describe("attention behavior registry", () => {
+  it("qualifies only episode-identified RN coverage reminders", () => {
+    const rnEvent = (id: string, episodeId: string | null) =>
+      occurrence(1, {
+        eventType: "m37.shift.rn_uncovered",
+        technicalEventId: id,
+        severity: "critical",
+        businessIdentity: {
+          sourceId: "m37",
+          subjectId: "unit-1",
+          episodeId,
+          authorizationScope: "recipient-delivery",
+        },
+      });
+    const grouped = projectAttentionOccurrences(
+      [rnEvent("rn-alert-1", "650e8400-e29b-41d4-a716-446655440000")],
+      {
+        policies: ATTENTION_BEHAVIOR_POLICIES,
+        groupPresentationId: (identity) => `rn:${identity.businessIdentity.episodeId}`,
+        // The system-locked M36 delivery rule is preserved but does not prohibit read-only grouping.
+        isProtectedWorkflow: (eventType) => eventType !== "m37.shift.rn_uncovered",
+      },
+    );
+    const fallback = projectAttentionOccurrences([rnEvent("rn-alert-old", null)], {
+      policies: ATTENTION_BEHAVIOR_POLICIES,
+      groupPresentationId: (identity) => `rn:${identity.businessIdentity.episodeId}`,
+    });
+
+    expect(grouped.items[0]).toMatchObject({
+      presentationKind: "group",
+      qualification: "qualified",
+      severity: "critical",
+      lifecycle: { state: "unavailable", owner: "m37" },
+    });
+    expect(fallback.items[0]?.presentationKind).toBe("individual");
+  });
+
   it("keeps unknown events individual without inferring semantics, lifecycle, priority, or acknowledgment", () => {
     const policy = resolveAttentionPolicy("future.unknown.event", registry);
     expect(policy).toMatchObject({

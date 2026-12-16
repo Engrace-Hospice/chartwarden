@@ -124,6 +124,7 @@ The design language, 113 screen specs, layout glossary, and Pencil prompts live 
 | [`design/FRAME_FIDELITY_PLAYBOOK.md`](./design/FRAME_FIDELITY_PLAYBOOK.md) | Built-screen ↔ Pencil-frame fidelity process (`frame:fidelity` tracker). |
 | [`design/DEFERRED_SCREENS.md`](./design/DEFERRED_SCREENS.md) | Frontend implementation tracking (Track B / ADR-0030). |
 | [`design/SCREEN_SPEC_STATUS.md`](./design/SCREEN_SPEC_STATUS.md) | Per-spec implementation status (built / partial / deferred) joined to the registered screen sets; enforced by `docs:ui`. |
+| [`design/notification-overhaul/NTF-R1_ATTENTION_FOUNDATION.md`](./design/notification-overhaul/NTF-R1_ATTENTION_FOUNDATION.md) · [`design/notification-overhaul/NTF-R2_PERSISTENT_ALERTS_AND_REMINDERS.md`](./design/notification-overhaul/NTF-R2_PERSISTENT_ALERTS_AND_REMINDERS.md) | Attention-management foundation and persistent-alert implementation reports. |
 | [`design/UI_README.md`](./design/UI_README.md) · [`design/DESIGN_REVIEW.md`](./design/DESIGN_REVIEW.md) · [`design/FRONTEND_RECONCILIATION_SCOPE.md`](./design/FRONTEND_RECONCILIATION_SCOPE.md) | Supporting design-corpus notes. |
 
 ---

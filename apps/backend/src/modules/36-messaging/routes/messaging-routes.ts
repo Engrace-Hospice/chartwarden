@@ -95,8 +95,12 @@ import {
   AlertRulePatchSchema,
   AnnounceBodySchema,
   AttentionCountersResponseSchema,
+  AttentionDetailResponseSchema,
+  AttentionHistoryQuerySchema,
+  AttentionHistoryResponseSchema,
   AttentionInboxQuerySchema,
   AttentionInboxResponseSchema,
+  AttentionParamsSchema,
   ChannelParamsSchema,
   CreateGroupBodySchema,
   DmStaffSearchQuerySchema,
@@ -1128,6 +1132,66 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
       return service.attentionCounters(organizationId, userId);
     },
   );
+
+  app.get(
+    "/api/v1/attention/:id",
+    {
+      preHandler: [OWN_ALERTS],
+      schema: { params: AttentionParamsSchema, response: { 200: AttentionDetailResponseSchema } },
+      config: { auditRead: { resourceKind: "alert", resourceIdParam: "id" } },
+    },
+    async (request) => {
+      const { organizationId, userId } = actorOf(request);
+      const { id } = parse(AttentionParamsSchema, request.params);
+      return { item: await service.attentionItem(organizationId, userId, id) };
+    },
+  );
+
+  app.get(
+    "/api/v1/attention/:id/history",
+    {
+      preHandler: [OWN_ALERTS, rejectOffsetPagination()],
+      schema: {
+        params: AttentionParamsSchema,
+        response: { 200: AttentionHistoryResponseSchema },
+      },
+      config: { auditRead: { resourceKind: "alert", resourceIdParam: "id" } },
+    },
+    async (request) => {
+      const { organizationId, userId } = actorOf(request);
+      const { id } = parse(AttentionParamsSchema, request.params);
+      const query = parse(AttentionHistoryQuerySchema, request.query);
+      const cursor = decodeKeysetCursor(organizationId, query.cursor, "instant", { id: "text" });
+      const page = await service.attentionHistory(organizationId, userId, id, {
+        after: cursor ? { createdAt: cursor.a, id: cursor.id } : null,
+        limit: clampLimit(query.limit, { defaultSize: 25, maxSize: 100 }),
+      });
+      return {
+        occurrences: page.occurrences,
+        next_cursor: page.nextAnchor
+          ? encodeCursor(organizationId, { a: page.nextAnchor.createdAt, id: page.nextAnchor.id })
+          : null,
+        has_more: page.hasMore,
+      };
+    },
+  );
+
+  app.post(
+    "/api/v1/attention/:id/read",
+    { preHandler: [OWN_ALERTS], schema: { params: AttentionParamsSchema } },
+    async (request, reply) => {
+      const { organizationId, userId } = actorOf(request);
+      const { id } = parse(AttentionParamsSchema, request.params);
+      await service.markAttentionRead(organizationId, userId, id);
+      return reply.code(204).send();
+    },
+  );
+
+  app.post("/api/v1/attention/read-all", { preHandler: [OWN_ALERTS] }, async (request, reply) => {
+    const { organizationId, userId } = actorOf(request);
+    await service.markAllAlertsRead(organizationId, userId);
+    return reply.code(204).send();
+  });
 
   // --- mark one alert read for the current actor -----------------------------------------------
   app.post("/api/v1/alerts/:id/read", { preHandler: [OWN_ALERTS] }, async (request, reply) => {

@@ -21,6 +21,7 @@ module specs (`docs/modules/`), but it is grounded in them.
 | **Frontend status** | [`DEFERRED_SCREENS.md`](./DEFERRED_SCREENS.md) | *Is it built in the app?* Implementation tracking (Track B / ADR-0030). |
 | **Per-spec status** | [`SCREEN_SPEC_STATUS.md`](./SCREEN_SPEC_STATUS.md) | *Which specs have no screen?* One row per indexed spec, built / partial / deferred, with the reason (enforced by `docs:ui`). |
 | **Frame fidelity** | [`FRAME_FIDELITY_PLAYBOOK.md`](./FRAME_FIDELITY_PLAYBOOK.md) | *Does a built screen's layout match its Pencil frame?* The repeatable process + the `bun run frame:fidelity` tracker (`audit/frame-fidelity/`). |
+| **Notification overhaul reports** | [`notification-overhaul/NTF-R1_ATTENTION_FOUNDATION.md`](./notification-overhaul/NTF-R1_ATTENTION_FOUNDATION.md) · [`notification-overhaul/NTF-R2_PERSISTENT_ALERTS_AND_REMINDERS.md`](./notification-overhaul/NTF-R2_PERSISTENT_ALERTS_AND_REMINDERS.md) | Attention-management foundation and persistent-alert implementation reports. |
 
 ## The four-layer model
 

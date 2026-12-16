@@ -19,6 +19,24 @@ export interface AttentionInboxPage {
   readonly hasMore: boolean;
 }
 
+export interface AttentionHistoryOccurrence {
+  readonly alertId: string;
+  readonly eventType: string;
+  readonly severity: "info" | "warn" | "critical";
+  readonly occurredAt: string;
+  readonly readAt: string | null;
+  readonly summary: string;
+  readonly deepLink: string | null;
+  /** M36 does not currently distinguish initial notifications from reminder emissions. */
+  readonly occurrenceKind: "notification";
+}
+
+export interface AttentionHistoryPage {
+  readonly occurrences: readonly AttentionHistoryOccurrence[];
+  readonly nextAnchor: AttentionPageAnchor | null;
+  readonly hasMore: boolean;
+}
+
 export type AttentionCounter =
   | { readonly status: "available"; readonly value: number }
   | {

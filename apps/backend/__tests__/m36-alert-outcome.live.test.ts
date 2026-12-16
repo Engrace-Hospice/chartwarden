@@ -358,4 +358,99 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
       ),
     ).toEqual([]);
   });
+
+  it("groups only routed RN episodes, pages occurrence history, and keeps reads recipient-scoped", async () => {
+    const episodeId = randomUUID();
+    const unitId = randomUUID();
+    const firstAt = new Date(Date.now() - 5 * 60_000);
+    const countersBefore = await service.attentionCounters(ORG_A, USER_A1);
+    const insertOccurrence = async (at: Date) => {
+      const alertId = randomUUID();
+      await admin.query(
+        `INSERT INTO alert (id, organization_id, event_type, severity, payload, correlation_id, created_at)
+         VALUES ($1,$2,'m37.shift.rn_uncovered','critical',$3::jsonb,$4,$5)`,
+        [
+          alertId,
+          ORG_A,
+          JSON.stringify({
+            episodeId,
+            unitId,
+            message: "RN coverage is unavailable",
+            deepLink: "/patients",
+          }),
+          randomUUID(),
+          at,
+        ],
+      );
+      await admin.query(
+        `INSERT INTO notification_delivery (alert_id, recipient_user_id, alert_category, alert_severity, channel, status)
+         VALUES ($1,$2,'clinical_urgent','critical','in_app','pending')`,
+        [alertId, USER_A1],
+      );
+      return alertId;
+    };
+
+    const ids: string[] = [
+      await insertOccurrence(firstAt),
+      await insertOccurrence(new Date(firstAt.getTime() + 60_000)),
+      await insertOccurrence(new Date(firstAt.getTime() + 120_000)),
+    ];
+    const countersWithThree = await service.attentionCounters(ORG_A, USER_A1);
+    expect(countersWithThree.unreadOccurrences.value).toBe(
+      (countersBefore.unreadOccurrences.value ?? 0) + 3,
+    );
+    const page = await service.attentionInbox(ORG_A, USER_A1, { after: null, limit: 100 });
+    const group = page.items.find((item) => item.id === episodeId);
+    expect(group).toMatchObject({
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      occurrenceCount: 3,
+      unreadOccurrenceCount: 3,
+      severity: "critical",
+      lifecycle: { state: "unavailable", owner: "m37" },
+    });
+    expect(page.items.some((item) => ids.includes(item.id))).toBe(false);
+
+    const firstHistory = await service.attentionHistory(ORG_A, USER_A1, episodeId, {
+      after: null,
+      limit: 2,
+    });
+    expect(firstHistory.occurrences).toHaveLength(2);
+    expect(firstHistory.hasMore).toBe(true);
+    expect(firstHistory.nextAnchor).not.toBeNull();
+    const secondHistory = await service.attentionHistory(ORG_A, USER_A1, episodeId, {
+      after: firstHistory.nextAnchor,
+      limit: 2,
+    });
+    expect(secondHistory.occurrences).toHaveLength(1);
+    expect(secondHistory.hasMore).toBe(false);
+
+    await expect(service.attentionItem(ORG_A, USER_A2, episodeId)).rejects.toThrow();
+    await expect(
+      service.attentionHistory(ORG_B, USER_B1, episodeId, { after: null, limit: 2 }),
+    ).rejects.toThrow();
+    await service.markAttentionRead(ORG_A, USER_A1, episodeId);
+    const receiptCount = await admin.query(
+      "SELECT count(*)::int AS n FROM alert_receipt WHERE recipient_user_id=$1 AND alert_id=ANY($2::uuid[])",
+      [USER_A1, ids],
+    );
+    expect(receiptCount.rows[0].n).toBe(3);
+    const nextOccurrence = await insertOccurrence(new Date(firstAt.getTime() + 180_000));
+    const afterRead = await service.attentionItem(ORG_A, USER_A1, episodeId);
+    expect(afterRead).toMatchObject({
+      occurrenceCount: 4,
+      unreadOccurrenceCount: 1,
+      isUnread: true,
+    });
+
+    await service.markAllAlertsRead(ORG_A, USER_A1);
+    const receiptsAfterBulk = await admin.query(
+      "SELECT count(*)::int AS n FROM alert_receipt WHERE recipient_user_id=$1 AND alert_id=ANY($2::uuid[])",
+      [USER_A1, [...ids, nextOccurrence]],
+    );
+    expect(receiptsAfterBulk.rows[0].n).toBe(4);
+    const countersAfter = await service.attentionCounters(ORG_A, USER_A1);
+    expect(countersAfter.unreadOccurrences.value).toBe(0);
+    expect((await service.attentionItem(ORG_A, USER_A1, episodeId)).unreadOccurrenceCount).toBe(0);
+  });
 });

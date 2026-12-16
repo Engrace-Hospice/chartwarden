@@ -29,6 +29,7 @@ import {
 } from "../interfaces/announcement-service";
 import type {
   AttentionCounters,
+  AttentionHistoryPage,
   AttentionInboxPage,
   AttentionPageAnchor,
 } from "../interfaces/attention";
@@ -44,22 +45,15 @@ import type {
   MessageBodyKind,
   NotificationChannel,
 } from "../interfaces/kinds";
-import type {
-  AttachmentInput,
-  MessageReferenceInput,
-  ResolvedMessage,
-} from "../interfaces/provider";
+import type { MessageReferenceInput, ResolvedMessage } from "../interfaces/provider";
 import type {
   AlertInboxItem,
-  AlertRulePatch,
   AlertRuleView,
   ChannelDetail,
   ChannelSummary,
   DeliveryEndpointInput,
-  DeliveryEndpointView,
   DmEligibleStaffMember,
   MessagingRouteService,
-  NotificationPreferencesInput,
   NotificationPreferencesView,
 } from "../interfaces/route-service";
 import {
@@ -1423,6 +1417,42 @@ export function createInMemoryMessagingService(
       const nextAnchor: AttentionPageAnchor | null =
         hasMore && last ? { createdAt: last.lastOccurredAt, id: last.id } : null;
       return { items, nextAnchor, hasMore };
+    },
+
+    async attentionItem(orgId, userId, attentionId) {
+      const page = await this.attentionInbox(orgId, userId, { after: null, limit: 200 });
+      const item = page.items.find((candidate) => candidate.id === attentionId);
+      if (!item) throw new NotFoundError("attention", attentionId);
+      return item;
+    },
+
+    async attentionHistory(orgId, userId, attentionId, input): Promise<AttentionHistoryPage> {
+      const item = await this.attentionItem(orgId, userId, attentionId);
+      if (item.presentationKind === "group")
+        return { occurrences: [], nextAnchor: null, hasMore: false };
+      const source = inbox.get(`${orgId}:${userId}`) ?? [];
+      const occurrence = source.find((candidate) => candidate.alertId === item.id);
+      if (!occurrence) throw new NotFoundError("attention", attentionId);
+      const afterMatches = input.after?.id === occurrence.alertId;
+      const occurrences = afterMatches
+        ? []
+        : [
+            {
+              alertId: occurrence.alertId,
+              eventType: occurrence.eventType,
+              severity: occurrence.severity,
+              occurredAt: occurrence.createdAt,
+              readAt: occurrence.readAt,
+              summary: occurrence.summary,
+              deepLink: occurrence.deepLink,
+              occurrenceKind: "notification" as const,
+            },
+          ];
+      return { occurrences, nextAnchor: null, hasMore: false };
+    },
+
+    async markAttentionRead(orgId, userId, attentionId) {
+      return this.markAlertRead(orgId, userId, attentionId);
     },
 
     async attentionCounters(orgId, userId): Promise<AttentionCounters> {

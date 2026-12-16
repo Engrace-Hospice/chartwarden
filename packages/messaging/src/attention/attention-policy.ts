@@ -125,8 +125,31 @@ export function createAttentionPolicyRegistry(
   return registry;
 }
 
-/** No production event family is qualified in NTF-R1. New event types stay visible individually. */
-export const ATTENTION_BEHAVIOR_POLICIES = createAttentionPolicyRegistry([]);
+/**
+ * NTF-R2 qualifies only new RN uncovered observations carrying an M37-issued random episode UUID.
+ * Historical observations without that identity and all other event types remain individual.
+ * The platform's system-locked delivery rule is preserved; grouping is presentation-only and
+ * cannot change the clinical coverage grid or its restrictions.
+ */
+export const ATTENTION_BEHAVIOR_POLICIES = createAttentionPolicyRegistry([
+  {
+    eventType: "m37.shift.rn_uncovered",
+    qualification: "qualified",
+    semantics: ["persistent_condition"],
+    grouping: {
+      kind: "grouped",
+      sourceOwner: "m37",
+      requiresEpisodeIdentity: true,
+      scope: "recipient",
+    },
+    readState: "group_snapshot",
+    lifecycle: { kind: "source_owned", owner: "m37" },
+    acknowledgment: "unknown",
+    priority: { kind: "fixed", value: "critical" },
+    actionOwnership: { kind: "none" },
+    safety: { protectedWorkflow: false, groupingAllowed: true },
+  },
+]);
 
 export function resolveAttentionPolicy(
   eventType: string,
