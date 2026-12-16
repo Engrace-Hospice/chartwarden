@@ -21,19 +21,20 @@ RUN bun run --cwd apps/portal build:app
 RUN bun run --cwd apps/admin build:app
 # The host-specific console names are baked into the same web image deployed on both production hosts.
 # Keep this an exact hostname allowlist: a wildcard would route arbitrary Host values to the admin SPA.
-RUN PLATFORM_CONSOLE_HOSTS="$PLATFORM_CONSOLE_HOSTS" bun -e '
-  const raw = Bun.env.PLATFORM_CONSOLE_HOSTS ?? "";
-  const hosts = raw.split(",").map((host) => host.trim());
-  const valid = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-  if (hosts.length === 0 || hosts.some((host) => !valid.test(host)) || new Set(hosts).size !== hosts.length) {
-    throw new Error("PLATFORM_CONSOLE_HOSTS must be a comma-separated list of unique lowercase DNS hostnames");
-  }
-  const path = "deploy/production/web-nginx.conf";
-  const source = await Bun.file(path).text();
-  const marker = "    # PLATFORM_CONSOLE_HOST_MAP";
-  if (source.split(marker).length !== 2) throw new Error("web nginx console host map marker must occur once");
-  const entries = hosts.map((host) => "    " + host + " /usr/share/nginx/html/admin;").join("\n");
-  await Bun.write(path, source.replace(marker, entries));
+# Every line of the script ends in a backslash so the Dockerfile parser reads this as ONE instruction (a bare newline starts a new one).
+RUN PLATFORM_CONSOLE_HOSTS="$PLATFORM_CONSOLE_HOSTS" bun -e ' \
+  const raw = Bun.env.PLATFORM_CONSOLE_HOSTS ?? ""; \
+  const hosts = raw.split(",").map((host) => host.trim()); \
+  const valid = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/; \
+  if (hosts.length === 0 || hosts.some((host) => !valid.test(host)) || new Set(hosts).size !== hosts.length) { \
+    throw new Error("PLATFORM_CONSOLE_HOSTS must be a comma-separated list of unique lowercase DNS hostnames"); \
+  } \
+  const path = "deploy/production/web-nginx.conf"; \
+  const source = await Bun.file(path).text(); \
+  const marker = "    # PLATFORM_CONSOLE_HOST_MAP"; \
+  if (source.split(marker).length !== 2) throw new Error("web nginx console host map marker must occur once"); \
+  const entries = hosts.map((host) => "    " + host + " /usr/share/nginx/html/admin;").join("\n"); \
+  await Bun.write(path, source.replace(marker, entries)); \
 '
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
@@ -50,15 +51,27 @@ COPY deploy/production/web-security-headers.conf /etc/nginx/snippets/security-he
 # ADR-0049: pin the CSP's `img-src`/`frame-src`/`connect-src` to the installed object-storage origins instead of
 # any `https:` host (presigned previews load, and verified uploads PUT, there). Keep the singular argument for the
 # tenant-web workflow; the shared two-host release passes a space-separated allowlist.
+# CSP_FRAME_ORIGINS is the one extra: vendor-hosted telehealth rooms the SPAs frame (`https://*.daily.co`, see
+# portal-status.ts and telehealth-embed.ts). It is added to `frame-src` only (never img-src or connect-src), and only where the
+# storage pin applies (without the pin ` https:` already covers it). A single leading `*.` is the only wildcard accepted.
 ARG CSP_STORAGE_ORIGINS=""
 ARG CSP_STORAGE_ORIGIN=""
-RUN storage_origins="${CSP_STORAGE_ORIGINS:-$CSP_STORAGE_ORIGIN}"; \
+ARG CSP_FRAME_ORIGINS=""
+RUN set -f; \
+    check_origin() { \
+      case "$2" in https://*) host=${2#https://} ;; *) echo "CSP $1 origins must use https" >&2; exit 1 ;; esac; \
+      if [ "$1" = frame ]; then host=${host#'*.'}; fi; \
+      case "$host" in *.*) ;; *) echo "CSP $1 origin must include a DNS hostname" >&2; exit 1 ;; esac; \
+      case "$host" in *[!a-z0-9.-]* | .* | *. | *..* | *.-* | *-.* | -* | *-) echo "CSP $1 origin contains an invalid hostname" >&2; exit 1 ;; esac; \
+    }; \
+    storage_origins="${CSP_STORAGE_ORIGINS:-$CSP_STORAGE_ORIGIN}"; \
     if [ -n "$storage_origins" ]; then \
-      for origin in $storage_origins; do \
-        case "$origin" in https://*) host=${origin#https://} ;; *) echo "CSP storage origins must use https" >&2; exit 1 ;; esac; \
-        case "$host" in *.*) ;; *) echo "CSP storage origin must include a DNS hostname" >&2; exit 1 ;; esac; \
-        case "$host" in *[!a-z0-9.-]* | .* | *. | *..* | *.-* | *-.* | -* | *-) echo "CSP storage origin contains an invalid hostname" >&2; exit 1 ;; esac; \
-      done; \
+      for origin in $storage_origins; do check_origin storage "$origin"; done; \
+      for origin in $CSP_FRAME_ORIGINS; do check_origin frame "$origin"; done; \
+      if [ -n "$CSP_FRAME_ORIGINS" ]; then \
+        sed -i "s#frame-src 'self' blob: https:;#frame-src 'self' blob: ${CSP_FRAME_ORIGINS} https:;#" /etc/nginx/snippets/security-headers.conf; \
+        grep -qF "blob: ${CSP_FRAME_ORIGINS} https:;" /etc/nginx/snippets/security-headers.conf || { echo "CSP frame-src was not found in the headers snippet" >&2; exit 1; }; \
+      fi; \
       if [ -n "$CSP_STORAGE_ORIGINS" ]; then \
         sed -i "s# https:;# ${storage_origins};#g" /etc/nginx/snippets/security-headers.conf; \
       else \

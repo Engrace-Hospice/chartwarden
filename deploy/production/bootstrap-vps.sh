@@ -5,7 +5,7 @@
 #   sudo DEPLOY_DIR=/opt/chartwarden ./deploy/production/bootstrap-vps.sh
 #
 # The script is idempotent: it creates missing files, refreshes compose/nginx/object-store config,
-# and leaves an existing .env.production untouched.
+# and leaves an existing .env.production and any existing app, API, portal or platform vhost untouched.
 set -eu
 
 DEPLOY_DIR=${DEPLOY_DIR:-/opt/chartwarden}
@@ -140,25 +140,34 @@ if command -v nginx >/dev/null 2>&1; then
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-log-format.conf" /etc/nginx/conf.d/chartwarden-log-format.conf
   # The Platform Ops vhost's request / connection limit zones (http context): the signed-BAA upload location names them.
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-platform-limits.conf" /etc/nginx/conf.d/chartwarden-platform-limits.conf
-  install -m 0644 "$SOURCE_DIR/nginx/chartwarden-portal.conf" /etc/nginx/sites-available/chartwarden-portal.conf
   # Maintenance switch (#865): the app vhosts include this snippet (the 503 page is inline in it).
   install -d -m 0755 /etc/nginx/snippets
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-maintenance.conf" /etc/nginx/snippets/chartwarden-maintenance.conf
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-platform-proxy.conf" /etc/nginx/snippets/chartwarden-platform-proxy.conf
-  sed -e "s#app.chartwarden.cloud#$FRONTEND_DOMAIN#g" \
-    "$SOURCE_DIR/nginx/chartwarden-frontend.conf" > /etc/nginx/sites-available/chartwarden-frontend.conf
-  sed -e "s#api.chartwarden.cloud#$BACKEND_DOMAIN#g" \
-    "$SOURCE_DIR/nginx/chartwarden-backend.conf" > /etc/nginx/sites-available/chartwarden-backend.conf
+  # install_vhost NAME SED_SCRIPT: render nginx/chartwarden-NAME.conf with the host names and enable it, unless a vhost of
+  # that name is already on the host (certbot adds its TLS server blocks to these files, so a re-run must not replace them).
+  install_vhost() {
+    vhost_name=$1
+    vhost_sed=$2
+    vhost_available=/etc/nginx/sites-available/chartwarden-$vhost_name.conf
+    vhost_enabled=/etc/nginx/sites-enabled/chartwarden-$vhost_name.conf
+    if [ -e "$vhost_available" ] || [ -L "$vhost_available" ] || [ -e "$vhost_enabled" ] || [ -L "$vhost_enabled" ]; then
+      echo "kept existing nginx vhost chartwarden-$vhost_name.conf"
+      return 0
+    fi
+    # Render beside the target and move it into place, so a failed render never leaves an empty vhost that the next run would keep.
+    sed -e "$vhost_sed" "$SOURCE_DIR/nginx/chartwarden-$vhost_name.conf" > "$vhost_available.new"
+    chmod 0644 "$vhost_available.new"
+    mv "$vhost_available.new" "$vhost_available"
+    ln -sfn "$vhost_available" "$vhost_enabled"
+  }
+  install_vhost frontend "s#app.chartwarden.cloud#$FRONTEND_DOMAIN#g"
+  install_vhost backend "s#api.chartwarden.cloud#$BACKEND_DOMAIN#g"
+  install_vhost portal "s#portal.chartwarden.cloud#$PORTAL_DOMAIN#g"
+  install_vhost platform "s#platform112026.chartwarden.cloud#$PLATFORM_DOMAIN $BILLING_PLATFORM_DOMAIN#g"
   sed -e "s#storage.chartwarden.cloud#$STORAGE_DOMAIN#g" \
     "$SOURCE_DIR/nginx/chartwarden-storage.conf" > /etc/nginx/sites-available/chartwarden-storage.conf
-  sed -e "s#platform112026.chartwarden.cloud#$PLATFORM_DOMAIN $BILLING_PLATFORM_DOMAIN#g" \
-    "$SOURCE_DIR/nginx/chartwarden-platform.conf" > /etc/nginx/sites-available/chartwarden-platform.conf
-  ln -sfn /etc/nginx/sites-available/chartwarden-frontend.conf /etc/nginx/sites-enabled/chartwarden-frontend.conf
-  ln -sfn /etc/nginx/sites-available/chartwarden-backend.conf /etc/nginx/sites-enabled/chartwarden-backend.conf
   ln -sfn /etc/nginx/sites-available/chartwarden-storage.conf /etc/nginx/sites-enabled/chartwarden-storage.conf
-  ln -sfn /etc/nginx/sites-available/chartwarden-portal.conf /etc/nginx/sites-enabled/chartwarden-portal.conf
-  ln -sfn /etc/nginx/sites-available/chartwarden-platform.conf /etc/nginx/sites-enabled/chartwarden-platform.conf
-  sed -i "s#portal.chartwarden.cloud#$PORTAL_DOMAIN#g" /etc/nginx/sites-available/chartwarden-portal.conf
   if [ -n "$TENANT_BASE_DOMAIN" ]; then
     sed "s#chartwarden\\.com#$TENANT_BASE_DOMAIN#g" "$SOURCE_DIR/nginx/chartwarden-tenant.conf" >/etc/nginx/sites-available/chartwarden-tenant.conf
     chmod 0644 /etc/nginx/sites-available/chartwarden-tenant.conf

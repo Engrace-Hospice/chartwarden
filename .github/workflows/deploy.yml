@@ -1,9 +1,8 @@
 name: Release and deploy
 
-# Passing the active release gates is the only release source — enforced by the `verify` job below,
-# which CALLS ci.yml in full after the dated waiver is lifted. The current path is
-# debounce -> quality -> release -> deploy jobs, on a push to `main` and on a manual dispatch alike
-# (dispatch skips only the debounce wait). This sentence described an intention rather
+# A successful CI run is the only release source — enforced by the `verify` job below, which CALLS
+# ci.yml in full: debounce -> verify -> release -> deploy, on a push to `main` and on a manual
+# dispatch alike (dispatch skips only the debounce wait). This sentence described an intention rather
 # than the configuration twice: until #16 (ci.yml had no `push: main` trigger, and a red SHA reached the
 # VPS on 2026-08-25), and again from 2026-10-01 to #846 (`verify` commented out). `arch:release-gate`
 # now pins the topology. The release SHA is baked into immutable GHCR tags, then separate SSH deploy
@@ -277,9 +276,11 @@ jobs:
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           # VITE_TENANT_BASE_DOMAIN shows the "find my organization" landing at app.<base>. The shared web image permits the
           # current and secondary storage origins in CSP so each independent deployment can use its own object store.
+          # CSP_FRAME_ORIGINS keeps the Daily.co telehealth room frames (frame-src only) that the earlier ` https:` allowed.
           build-args: |
             VITE_TENANT_BASE_DOMAIN=${{ steps.demo_tenant.outputs.base_domain }}
             CSP_STORAGE_ORIGINS=${{ steps.demo_tenant.outputs.storage_origins }}
+            CSP_FRAME_ORIGINS=https://*.daily.co
             PLATFORM_CONSOLE_HOSTS=${{ steps.demo_tenant.outputs.platform_console_hosts }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
