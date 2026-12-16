@@ -3164,7 +3164,6 @@
     font-size: 0.7rem;
     font-weight: 700;
     letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
   .wx-attention-group-title.is-urgent {
     color: var(--color-error);
