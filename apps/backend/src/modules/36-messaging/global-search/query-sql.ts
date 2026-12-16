@@ -176,6 +176,8 @@ export interface SurvivorRow extends MessageRow {
   readonly kind: string;
   readonly subjectId: string | null;
   readonly isArchived: boolean;
+  /** The caller's active membership source NOW (null for an announcement channel read without a membership row). */
+  readonly memberSource: string | null;
 }
 
 /** The current rows of the authorised survivors, re-checked against live membership (or an announcement channel). */
@@ -194,6 +196,7 @@ export async function reselectSurvivors(
       kind: CH.channelKind,
       subjectId: CH.subjectId,
       isArchived: CH.isArchived,
+      memberSource: CM.source,
     })
     .from(MSG)
     .innerJoin(CH, and(eq(CH.organizationId, MSG.organizationId), eq(CH.id, MSG.channelId)))
