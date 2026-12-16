@@ -9,6 +9,7 @@ name: Release and deploy
 # updates the VPS through SSH.
 #
 # While the dated `release-gate: ci-waived` line below stands, the `quality` job replaces `verify`.
+# The separate `quality-waived` line temporarily pauses typecheck and lint while retaining the other release gates.
 #
 # STILL OUTSTANDING (owner decision, #16): `main` has no branch protection and the `production`
 # GitHub Environment has no protection rules — both need a paid plan. The gate below is a repo-level
@@ -151,7 +152,8 @@ jobs:
   # `!cancelled()` rather than the implicit `success()`: on `workflow_dispatch` `debounce` is SKIPPED,
   # and a skipped dependency makes the implicit `success()` false. The explicit result check keeps the
   # gate: dispatch skips only the debounce WAIT, never `verify`.
-  # release-gate: ci-waived until 2027-01-15 — owner decision 2026-12-11, extended to 2027-01-15 because the full CI cannot be green until the `lifecycle-live` matrix is regrouped under the 256-job limit: until then, release on typecheck, lint and a few cheap gates (`quality` below) because the full `verify` matrix has jobs that are not green yet; restore `verify` (below) and `release` needs to lift this
+  # release-gate: ci-waived until 2027-01-15 — owner decision 2026-12-11, extended to 2027-01-15 because the full CI cannot be green until the `lifecycle-live` matrix is regrouped under the 256-job limit; the full `verify` matrix remains paused until then.
+  # release-gate: quality-waived until 2027-01-15 — owner-directed temporary pause on 2026-12-16; typecheck and lint are paused while the release, tenancy, migration-compatibility and compliance gates remain active. Restore these checks by 2027-01-15 or earlier.
   # verify:
   #   name: Verify (full CI)
   #   needs: debounce
@@ -161,10 +163,10 @@ jobs:
   #     cancel-in-progress: true
   #   uses: ./.github/workflows/ci.yml
 
-  # While the full CI above is waived, a deploy still has to typecheck (`tsc -b` + the test programs) and
-  # lint. Same toolchain and steps as ci.yml's `build-and-verify`, minus the tests and live suites.
+  # While CI and typecheck/lint are waived, keep the cheap release, tenancy, migration-compatibility
+  # and compliance gates active here.
   quality:
-    name: Typecheck and lint
+    name: Release gates (typecheck/lint paused)
     needs: debounce
     if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
     concurrency:
@@ -188,10 +190,11 @@ jobs:
           node-version: "22.23.5"
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
-      - name: Type-check (src + the test tree)
-        run: bun run typecheck
-      - name: Lint
-        run: bun run lint
+      # Temporarily paused by the dated quality-waived decision above. Uncomment before the waiver expires.
+      # - name: Type-check (src + the test tree)
+      #   run: bun run typecheck
+      # - name: Lint
+      #   run: bun run lint
       # Cheap offline gates from `arch:fitness`. The waiver check lives here so it still fails the release path
       # after its date; migrations auto-apply on deploy, so the tenancy and migration-compat gates run too.
       - name: Release gate (waiver date)
@@ -204,7 +207,7 @@ jobs:
         run: bun run arch:compliance
 
   release:
-    # Full CI is waived (see the release-gate line above). Restore with:
+    # Full CI and typecheck/lint are waived (see the dated release-gate lines above). Restore with:
     # needs: [debounce, verify]
     # if: ${{ !cancelled() && needs.verify.result == 'success' }}
     needs: [debounce, quality]

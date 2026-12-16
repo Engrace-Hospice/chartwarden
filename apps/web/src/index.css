@@ -1600,6 +1600,161 @@
     }
   }
 
+  /* Patient encounters: keep the table full-width until a row is selected, then show its details
+     beside the list on desktop and in a dismissible drawer on narrower screens. */
+  .wx-patient-encounters {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    min-height: 100%;
+  }
+  .wx-encounters-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    flex: 1;
+    min-width: 0;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem;
+  }
+  .wx-encounters-layout.has-selection {
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
+  }
+  .wx-encounters-content {
+    min-width: 0;
+  }
+  .wx-encounters-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+  .wx-encounters-intro {
+    margin: 0.4rem 0 0;
+    color: var(--color-on-surface-variant);
+    font-size: 0.875rem;
+  }
+  .wx-encounters-toolbar {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-card-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+  .wx-encounters-toolbar .wx-select {
+    min-width: 11rem;
+  }
+  .wx-encounters-count {
+    margin-left: auto;
+    padding-bottom: 0.45rem;
+    color: var(--color-on-surface-variant);
+    font-size: 0.8125rem;
+  }
+  .wx-encounters-results,
+  .wx-encounters-table {
+    min-width: 0;
+  }
+  .wx-encounters-table {
+    overflow-x: auto;
+  }
+  .wx-encounters-loading {
+    display: grid;
+    min-height: 12rem;
+    place-items: center;
+    border: 1px solid var(--color-card-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+  .wx-encounters-detail-overlay {
+    display: contents;
+  }
+  .wx-encounters-detail-backdrop {
+    display: none;
+  }
+  .wx-encounters-detail-overlay > .wx-right-panel {
+    width: 100% !important;
+    max-height: calc(100dvh - var(--wx-app-header-height, 0px) - 2rem);
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+    border: 1px solid var(--color-card-border);
+    border-radius: var(--radius-lg);
+  }
+  .wx-encounters-detail-body {
+    display: grid;
+    gap: 1rem;
+  }
+  .wx-encounters-detail-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: 0.875rem;
+    border-bottom: 1px solid var(--color-card-border);
+  }
+  .wx-encounters-detail-label {
+    color: var(--color-on-surface-variant);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  @media (max-width: 1050px) {
+    .wx-encounters-layout.has-selection {
+      grid-template-columns: minmax(0, 1fr) minmax(17rem, 20rem);
+    }
+  }
+  @media (max-width: 900px) {
+    .wx-encounters-layout,
+    .wx-encounters-layout.has-selection {
+      display: block;
+    }
+    .wx-encounters-heading {
+      align-items: flex-start;
+    }
+    .wx-encounters-detail-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: flex;
+      justify-content: flex-end;
+      background: transparent;
+    }
+    .wx-encounters-detail-backdrop {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      border: 0;
+      background: var(--color-scrim);
+    }
+    .wx-encounters-detail-overlay > .wx-right-panel {
+      position: relative;
+      z-index: 1;
+      width: min(100%, 32rem) !important;
+      height: 100%;
+      max-height: none;
+      border: 0;
+      border-left: 1px solid var(--color-card-border) !important;
+      border-radius: 0;
+      box-shadow: var(--shadow-float);
+    }
+  }
+  @media (max-width: 600px) {
+    .wx-encounters-layout {
+      padding: 1rem;
+    }
+    .wx-encounters-heading {
+      flex-direction: column;
+    }
+    .wx-encounters-count {
+      margin-left: 0;
+    }
+  }
+
   /* ---- HOPE assessment workspace (hope-assessment-detail.tsx + hope-workspace-ui.tsx) ----
      2026-09-25 redesign: section navigator | flat clinical sections | context rail (layout rail). */
   .wx-hope-workspace {
@@ -2999,6 +3154,23 @@
     padding: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+  }
+  .wx-attention-groups {
+    display: grid;
+    gap: 0.65rem;
+  }
+  .wx-attention-group-title {
+    margin: 0;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .wx-attention-group-title.is-urgent {
+    color: var(--color-error);
+  }
+  .wx-attention-group-title.is-upcoming {
+    color: var(--color-warning);
   }
   .wx-alert-list li + li {
     border-top: 1px solid var(--color-card-border);

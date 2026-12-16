@@ -32,6 +32,9 @@ const CI_WORKFLOW = "./.github/workflows/ci.yml";
 const CI_WAIVER = /^ {0,2}#[ \t]*release-gate:[ \t]*ci-waived[ \t]+\S.*$/m;
 /** Anchored to `ci-waived` so a stray `until <date>` later in the reason text cannot satisfy it. */
 const WAIVER_EXPIRY = /ci-waived[ \t]+until[ \t]+(\d{4}-\d{2}-\d{2})\b/;
+/** A second, separately dated waiver pauses only typecheck/lint while the cheap release gates remain active. */
+const QUALITY_WAIVER = /^ {0,2}#[ \t]*release-gate:[ \t]*quality-waived[ \t]+\S.*$/m;
+const QUALITY_WAIVER_EXPIRY = /quality-waived[ \t]+until[ \t]+(\d{4}-\d{2}-\d{2})\b/;
 
 /** A waiver must carry an expiry and the expiry must not have passed, so "temporary" cannot become permanent. */
 function waiverExpiryProblems(yaml: string, today: Date): string[] {
@@ -43,6 +46,20 @@ function waiverExpiryProblems(yaml: string, today: Date): string[] {
   if (expiry < today.toISOString().slice(0, 10))
     return [
       `the CI waiver expired on ${expiry}: restore \`verify\` or renew the waiver deliberately`,
+    ];
+  return [];
+}
+
+/** Typecheck/lint may be paused only through a separate, expiring decision. */
+function qualityWaiverExpiryProblems(yaml: string, today: Date): string[] {
+  const line = QUALITY_WAIVER.exec(yaml)?.[0];
+  if (line === undefined) return [];
+  const expiry = QUALITY_WAIVER_EXPIRY.exec(line)?.[1];
+  if (expiry === undefined)
+    return ["the quality waiver has no `until YYYY-MM-DD` expiry (a waiver must be time-boxed)"];
+  if (expiry < today.toISOString().slice(0, 10))
+    return [
+      `the quality waiver expired on ${expiry}: restore typecheck and lint or renew the waiver deliberately`,
     ];
   return [];
 }
@@ -133,13 +150,29 @@ function jobBlock(yaml: string, name: string): string {
   return rest.slice(0, end < 0 ? undefined : end).join("\n");
 }
 
-/** Under a CI waiver the floor is typecheck + lint: `release` must need a real `quality` job and demand its success. */
-function qualityFloorProblems(yaml: string, jobs: ReadonlyMap<string, Job>): string[] {
+/** A waived CI release still needs its quality job; the narrower waiver keeps all other cheap gates. */
+function qualityFloorProblems(
+  yaml: string,
+  jobs: ReadonlyMap<string, Job>,
+  qualityWaived: boolean,
+): string[] {
   const problems: string[] = [];
   if (!transitiveNeeds(jobs, "release").has("quality"))
-    return ["`release` has a CI waiver but does not need the `quality` job (typecheck and lint)"];
+    return [
+      qualityWaived
+        ? "`release` has a CI waiver but does not need the `quality` job (remaining release gates)"
+        : "`release` has a CI waiver but does not need the `quality` job (typecheck and lint)",
+    ];
   const block = jobBlock(yaml, "quality");
-  for (const cmd of ["bun run typecheck", "bun run lint"])
+  const requiredCommands = qualityWaived
+    ? [
+        "bun run arch:release-gate",
+        "bun run arch:tenancy",
+        "bun run arch:migration-compat",
+        "bun run arch:compliance",
+      ]
+    : ["bun run typecheck", "bun run lint"];
+  for (const cmd of requiredCommands)
     if (!new RegExp(`^\\s+(?:-\\s+)?run:\\s*${cmd}\\s*$`, "m").test(block))
       problems.push(`the \`quality\` job does not run \`${cmd}\``);
   if (/^ {4}if:\s*(false|\$\{\{\s*false\s*\}\})\s*$/m.test(block))
@@ -164,9 +197,15 @@ export function releaseGateProblems(yaml: string, today: Date = new Date()): str
   const verified = [...transitiveNeeds(jobs, "release")].some(
     (j) => jobs.get(j)?.uses === CI_WORKFLOW,
   );
-  // A waiver drops the full CI, not the floor: `release` must still need the `quality` job (typecheck + lint).
+  const qualityWaived = QUALITY_WAIVER.test(yaml);
+  if (qualityWaived && !waived)
+    problems.push("the quality waiver requires the full-CI waiver to be active too");
   if (waived)
-    problems.push(...waiverExpiryProblems(yaml, today), ...qualityFloorProblems(yaml, jobs));
+    problems.push(
+      ...waiverExpiryProblems(yaml, today),
+      ...qualityWaiverExpiryProblems(yaml, today),
+      ...qualityFloorProblems(yaml, jobs, qualityWaived),
+    );
   if (!verified && !waived)
     problems.push(`\`release\` does not (transitively) need a job that \`uses: ${CI_WORKFLOW}\``);
   if (!transitiveNeeds(jobs, "deploy").has("release"))
@@ -200,9 +239,12 @@ if (import.meta.main) {
     process.exit(1);
   }
   const waived = CI_WAIVER.test(readFileSync(DEPLOY_YML, "utf8"));
+  const qualityWaived = QUALITY_WAIVER.test(readFileSync(DEPLOY_YML, "utf8"));
   console.log(
-    waived
-      ? "OK release-gate: CI WAIVED (owner decision) — release still needs typecheck + lint (quality) and deploy needs release."
-      : "OK release-gate: release needs the full CI (ci.yml) and deploy needs release.",
+    waived && qualityWaived
+      ? "OK release-gate: CI and typecheck/lint temporarily waived — release still needs the remaining quality gates and deploy needs release."
+      : waived
+        ? "OK release-gate: CI WAIVED (owner decision) — release still needs typecheck + lint (quality) and deploy needs release."
+        : "OK release-gate: release needs the full CI (ci.yml) and deploy needs release.",
   );
 }

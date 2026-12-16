@@ -23,6 +23,7 @@ import {
 import { AdmissionsTabs, Avatar, Filter, Stat } from "./admissions-chrome";
 import { INTAKE_WORKLIST_LABEL, deriveIntakeWorkspace } from "./intake-workspace-stage";
 import { type ReferralListQuery, type ReferralView, listReferrals } from "./referrals-api";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 
 const FILTERS = [
   ["", "All"],
@@ -44,7 +45,7 @@ export function ReferralInbox(): JSX.Element {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useSearchParamState("filter");
   const [search, setSearch] = useState("");
   const [priority, setPriority] = useState("");
   const [resolution, setResolution] = useState("");
@@ -102,7 +103,12 @@ export function ReferralInbox(): JSX.Element {
     [items],
   );
   const visibleItems = useMemo(
-    () => (filter === "closed" ? items.filter((item) => isClosed(item.status)) : items),
+    () => {
+      const visible = filter === "closed" ? items.filter((item) => isClosed(item.status)) : items;
+      return filter === "needs_review"
+        ? [...visible].sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt))
+        : visible;
+    },
     [filter, items],
   );
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / pageSize));
