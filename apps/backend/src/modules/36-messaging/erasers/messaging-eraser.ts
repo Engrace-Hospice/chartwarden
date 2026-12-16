@@ -30,6 +30,7 @@ import { registerEraser } from "../../../bootstrap/index";
 import {
   ERASE_DESTROY_DEADLINE_MS,
   ERASE_UPLOAD_URL_GRACE_MS,
+  attachmentObjectKeysToDestroy,
   eraseLockName,
 } from "../attachments/attachment-policy";
 import type { AttachmentStoragePort } from "../attachments/attachment-ports";
@@ -242,7 +243,12 @@ export function createDrizzleMessagingEraseStore(
       for (const { key } of batch) {
         if (key) {
           await runWithDeadline(
-            (signal) => storage.destroyObject({ organizationId: orgId, objectKey: key, signal }),
+            async (signal) => {
+              // the recorded key and its uploaded/stripped sibling (an interrupted rewrite can leave either)
+              for (const objectKey of attachmentObjectKeysToDestroy(key)) {
+                await storage.destroyObject({ organizationId: orgId, objectKey, signal });
+              }
+            },
             ERASE_DESTROY_DEADLINE_MS,
             () =>
               new DegradedError(

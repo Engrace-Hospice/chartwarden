@@ -72,6 +72,7 @@
         "apps/backend/__tests__/gap-007-grant-scope-route.live.test.ts",
         "apps/backend/__tests__/hope-routes.test.ts",
         "apps/backend/__tests__/identity-routes.test.ts",
+        "apps/backend/__tests__/idg-glass-routes.test.ts",
         "apps/backend/__tests__/m02-rust-bridge-on.live.test.ts",
         "apps/backend/__tests__/m02-rust-bridge-route.test.ts",
         "apps/backend/__tests__/m15-aide-supervision-roster.live.test.ts",
@@ -355,6 +356,7 @@
       "suiteFiles": [
         "apps/backend/__tests__/idg-discipline-notes.test.ts",
         "apps/backend/__tests__/idg-enrichment.test.ts",
+        "apps/backend/__tests__/idg-glass-routes.test.ts",
         "apps/backend/__tests__/idg-inject.test.ts",
         "apps/backend/__tests__/idg-packet-content.test.ts",
         "apps/backend/__tests__/idg-routes.test.ts",
