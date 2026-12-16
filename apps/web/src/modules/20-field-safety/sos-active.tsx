@@ -359,7 +359,7 @@ export function ActiveSosScreen(): JSX.Element {
                     aria-label="Acknowledgment status"
                     value={ackFilter}
                     onChange={(e) => {
-                      setAckFilter(e.target.value as AckFilter);
+                      setAckFilter(e.target.value);
                       setPage(1);
                     }}
                     style={selectStyle}

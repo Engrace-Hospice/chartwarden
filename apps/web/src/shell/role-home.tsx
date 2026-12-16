@@ -657,9 +657,7 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
         certWindowRows = [...certWindowRows, ...(nextPage.data?.items ?? [])];
         certWindowCursor = nextPage.data?.nextCursor ?? null;
       }
-      const certSoonItems = certWindowRows.filter((w) =>
-        CERT_WINDOW_KINDS.has(w.windowKind ?? ""),
-      );
+      const certSoonItems = certWindowRows.filter((w) => CERT_WINDOW_KINDS.has(w.windowKind ?? ""));
       const certSoon = certSoonItems.length;
       const certSoonHasMore = Boolean(certWindowCursor);
       const attention: AttentionItem[] = [];
@@ -711,13 +709,11 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
       };
       const clinicians = board.clinicians ?? [];
       const activeSosRows = clinicians.filter((x) => x.activeSosAlert !== null);
-      const activeSos =
-        board.activeSosCount ?? activeSosRows.length;
+      const activeSos = board.activeSosCount ?? activeSosRows.length;
       const overdueCheckInRows = clinicians.filter(
         (x) => x.overdueState === "overdue" || x.overdueState === "escalated",
       );
-      const overdue =
-        board.overdueCheckInCount ?? overdueCheckInRows.length;
+      const overdue = board.overdueCheckInCount ?? overdueCheckInRows.length;
       const attention: AttentionItem[] = [];
       const canReadSos = session?.permissions?.includes("safety.sos.read") ?? false;
       if (activeSos > 0) {
@@ -772,11 +768,16 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
     id: "quality-incidents",
     permission: "incident.read",
     async load(client) {
-      const openStates = ["submitted", "triaged", "under_investigation", "reopened"];
+      const openStates: ("submitted" | "triaged" | "under_investigation" | "reopened")[] = [
+        "submitted",
+        "triaged",
+        "under_investigation",
+        "reopened",
+      ];
       const [openRes, criticalRes] = await Promise.all([
         client.GET("/api/v1/quality/incidents", {
           params: { query: { state: openStates, limit: 50 } },
-        } as never),
+        }),
         client.GET("/api/v1/quality/incidents", {
           params: {
             query: {
@@ -785,7 +786,7 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
               limit: 50,
             },
           },
-        } as never),
+        }),
       ]);
       if (openRes.error) throw openRes.error;
       if (criticalRes.error) throw criticalRes.error;
@@ -882,18 +883,17 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                 rank: 5,
               },
             ],
-        attention:
-          session?.permissions?.includes("billing.claim.read")
-            ? reviewBuckets.map((bucket) => ({
-                id: `billing-review-${bucket.key}`,
-                type: "DUE",
-                title: `${bucket.count} ${stateLabel(bucket.key).toLowerCase()} claim${bucket.count === 1 ? "" : "s"} ${bucket.count === 1 ? "needs" : "need"} billing review`,
-                description: "Claim workbench",
-                severity: "warning" as const,
-                href: `/billing/claims?state=${encodeURIComponent(bucket.key)}${bucket.count === 1 ? "&focus=single" : ""}`,
-                module: "Billing",
-              }))
-            : [],
+        attention: session?.permissions?.includes("billing.claim.read")
+          ? reviewBuckets.map((bucket) => ({
+              id: `billing-review-${bucket.key}`,
+              type: "DUE",
+              title: `${bucket.count} ${stateLabel(bucket.key).toLowerCase()} claim${bucket.count === 1 ? "" : "s"} ${bucket.count === 1 ? "needs" : "need"} billing review`,
+              description: "Claim workbench",
+              severity: "warning" as const,
+              href: `/billing/claims?state=${encodeURIComponent(bucket.key)}${bucket.count === 1 ? "&focus=single" : ""}`,
+              module: "Billing",
+            }))
+          : [],
         census: aging
           ? {
               aging: [
@@ -917,8 +917,9 @@ function mergeContributions(
     results.flatMap((x) => [...((x[k] as readonly unknown[] | undefined) ?? [])]);
   return {
     kpis: (all("kpis") as DashboardKpi[]).sort((a, b) => a.rank - b.rank).slice(0, 5),
-    attention: (all("attention") as AttentionItem[])
-      .sort((a, b) => severityRank(b.severity) - severityRank(a.severity)),
+    attention: (all("attention") as AttentionItem[]).sort(
+      (a, b) => severityRank(b.severity) - severityRank(a.severity),
+    ),
     tasks: (all("tasks") as TaskItem[]).sort(
       (a, b) =>
         (a.dueAt ? Date.parse(a.dueAt) : Number.MAX_SAFE_INTEGER) -
