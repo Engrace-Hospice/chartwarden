@@ -86,6 +86,37 @@ describe("deploy/production SPA security headers (SECURITY_HARDENING §9.6)", ()
     expect(pinned).not.toContain(" https:;");
   });
 
+  // The shared release passes the plural storage list, which pins img-src/frame-src/connect-src. The telehealth room frames
+  // (https://<account>.daily.co, portal-status.ts / telehealth-embed.ts) were allowed by ` https:` before the pin, so the
+  // release adds that one origin back to frame-src only.
+  it("the shared release pins the plural storage origins and keeps the Daily.co room frames in frame-src only", () => {
+    const dockerfile = read("Dockerfile.web");
+    const csp = snippet.match(/Content-Security-Policy "([^"]*)"/)?.[1] ?? "";
+    expect(dockerfile).toContain('sed -i "s# https:;# ${storage_origins};#g"');
+    // The frame-src step is read from the Dockerfile itself, so a drift in its pattern fails here.
+    const [, target = "", replacement = ""] =
+      dockerfile.match(/sed -i "s#(frame-src[^#]*)#([^#]*)#"/) ?? [];
+    expect(target).not.toBe("");
+    expect(csp).toContain(target);
+    const frameOrigin = "https://*.daily.co";
+    const storage = ["https://storage.example.test", "https://storage-two.example.test"];
+    const framed = csp.replace(target, replacement.replace("${CSP_FRAME_ORIGINS}", frameOrigin));
+    const pinned = framed.replaceAll(" https:;", ` ${storage.join(" ")};`);
+    const sources = (directive: string): string[] =>
+      (pinned.match(new RegExp(`${directive} ([^;]*);`))?.[1] ?? "").split(/\s+/);
+    expect(sources("frame-src")).toEqual(["'self'", "blob:", frameOrigin, ...storage]);
+    expect(sources("img-src")).toEqual(["'self'", "data:", "blob:", ...storage]);
+    expect(sources("connect-src")).toEqual(["'self'", "wss:", ...storage]);
+    expect(pinned).not.toContain(" https:;");
+    // The origin is the one the SPAs accept for a room, and only the shared release asks for it.
+    expect(read("apps/web/src/modules/31-portal/portal-status.ts")).toContain('endsWith(".daily.co")');
+    expect(read("apps/portal/src/screens/telehealth-embed.ts")).toContain('DAILY_HOST_SUFFIX = ".daily.co"');
+    const release = read(".github/workflows/deploy.yml");
+    expect(release).toContain("CSP_STORAGE_ORIGINS=${{ steps.demo_tenant.outputs.storage_origins }}");
+    expect(release).toContain(`CSP_FRAME_ORIGINS=${frameOrigin}`);
+    expect(read(".github/workflows/release-tenant-web.yml")).not.toContain("CSP_FRAME_ORIGINS");
+  });
+
   it("smoke.sh asserts the headers on the live SPA response", () => {
     const smoke = read("deploy/production/smoke.sh");
     expect(smoke).toContain("content-security-policy:");
