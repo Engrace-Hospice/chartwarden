@@ -13,6 +13,7 @@ import {
 import type { CSSProperties, JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import {
   PATIENT_RESOLUTION_LABEL,
   PATIENT_RESOLUTION_TONE,
@@ -23,7 +24,6 @@ import {
 import { AdmissionsTabs, Avatar, Filter, Stat } from "./admissions-chrome";
 import { INTAKE_WORKLIST_LABEL, deriveIntakeWorkspace } from "./intake-workspace-stage";
 import { type ReferralListQuery, type ReferralView, listReferrals } from "./referrals-api";
-import { useSearchParamState } from "../../shell/use-search-param-state";
 
 const FILTERS = [
   ["", "All"],
@@ -102,15 +102,12 @@ export function ReferralInbox(): JSX.Element {
     }),
     [items],
   );
-  const visibleItems = useMemo(
-    () => {
-      const visible = filter === "closed" ? items.filter((item) => isClosed(item.status)) : items;
-      return filter === "needs_review"
-        ? [...visible].sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt))
-        : visible;
-    },
-    [filter, items],
-  );
+  const visibleItems = useMemo(() => {
+    const visible = filter === "closed" ? items.filter((item) => isClosed(item.status)) : items;
+    return filter === "needs_review"
+      ? [...visible].sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt))
+      : visible;
+  }, [filter, items]);
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / pageSize));
   const activePage = Math.min(page, pageCount);
   const paged = visibleItems.slice((activePage - 1) * pageSize, activePage * pageSize);

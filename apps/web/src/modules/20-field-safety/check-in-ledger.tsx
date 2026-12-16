@@ -109,9 +109,12 @@ export function CheckInLedgerScreen(): JSX.Element {
 
   const activePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
   const pagedRows = rows.slice((activePage - 1) * pageSize, activePage * pageSize);
-  const activeFilters = [name.trim() !== "", status !== ANY, rung !== ANY, membership !== ""].filter(
-    Boolean,
-  ).length;
+  const activeFilters = [
+    name.trim() !== "",
+    status !== ANY,
+    rung !== ANY,
+    membership !== "",
+  ].filter(Boolean).length;
 
   const clearFilters = (): void => {
     setName("");
