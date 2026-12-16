@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,12 +110,63 @@ describe("deploy/production SPA security headers (SECURITY_HARDENING §9.6)", ()
     expect(sources("connect-src")).toEqual(["'self'", "wss:", ...storage]);
     expect(pinned).not.toContain(" https:;");
     // The origin is the one the SPAs accept for a room, and only the shared release asks for it.
-    expect(read("apps/web/src/modules/31-portal/portal-status.ts")).toContain('endsWith(".daily.co")');
-    expect(read("apps/portal/src/screens/telehealth-embed.ts")).toContain('DAILY_HOST_SUFFIX = ".daily.co"');
+    expect(read("apps/web/src/modules/31-portal/portal-status.ts")).toContain(
+      'endsWith(".daily.co")',
+    );
+    expect(read("apps/portal/src/screens/telehealth-embed.ts")).toContain(
+      'DAILY_HOST_SUFFIX = ".daily.co"',
+    );
     const release = read(".github/workflows/deploy.yml");
-    expect(release).toContain("CSP_STORAGE_ORIGINS=${{ steps.demo_tenant.outputs.storage_origins }}");
+    expect(release).toContain(
+      "CSP_STORAGE_ORIGINS=${{ steps.demo_tenant.outputs.storage_origins }}",
+    );
     expect(release).toContain(`CSP_FRAME_ORIGINS=${frameOrigin}`);
     expect(read(".github/workflows/release-tenant-web.yml")).not.toContain("CSP_FRAME_ORIGINS");
+  });
+
+  // The Dockerfile's own `check_origin` shell function is run here, so the validation (not only the sed) is covered:
+  // storage origins are bare https hosts, the frame list may start with one `*.` label, and nothing else gets through.
+  it("check_origin accepts only https hosts, with a single leading wildcard label for frame origins", () => {
+    const dockerfile = read("Dockerfile.web");
+    const body = dockerfile.match(/check_origin\(\) \{ \\\n([\s\S]*?)\n\s*\}; \\\n/)?.[1] ?? "";
+    expect(body).not.toBe("");
+    const script = `check_origin() {\n${body.replaceAll(/\s*\\$/gm, "")}\n}\ncheck_origin "$@"`;
+    const accepted = (kind: string, origin: string): boolean =>
+      spawnSync("sh", ["-c", script, "sh", kind, origin], { encoding: "utf8" }).status === 0;
+    for (const origin of [
+      "https://storage.chartwarden.cloud",
+      "https://storage.wardenx.chartwarden.cloud",
+    ]) {
+      expect(accepted("storage", origin), origin).toBe(true);
+    }
+    for (const origin of ["https://*.daily.co", "https://hospice.daily.co"]) {
+      expect(accepted("frame", origin), origin).toBe(true);
+    }
+    const storageRejects = [
+      "https://*.daily.co",
+      "http://a.example.test",
+      "https://example",
+      "https://a.example.test/p",
+    ];
+    for (const origin of storageRejects) expect(accepted("storage", origin), origin).toBe(false);
+    const frameRejects = [
+      "https://*.co",
+      "https://*",
+      "https://*.*.daily.co",
+      "https://**.daily.co",
+      "https://a*.daily.co",
+      "https://X.daily.co",
+      "https://x.daily.co;x",
+      "https://x.daily.co&x",
+      "https://x.daily.co#x",
+    ];
+    for (const origin of frameRejects) expect(accepted("frame", origin), origin).toBe(false);
+    // The frame list reaches frame-src through exactly one sed, and that sed targets frame-src.
+    const frameSeds = dockerfile
+      .split("\n")
+      .filter((line) => line.includes("sed -i") && line.includes("${CSP_FRAME_ORIGINS}"));
+    expect(frameSeds).toHaveLength(1);
+    expect(frameSeds[0]).toContain('sed -i "s#frame-src ');
   });
 
   // A bare newline inside a quoted RUN script starts a new Dockerfile instruction ("unknown instruction: const") and the web

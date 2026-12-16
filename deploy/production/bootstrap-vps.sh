@@ -151,12 +151,14 @@ if command -v nginx >/dev/null 2>&1; then
     vhost_sed=$2
     vhost_available=/etc/nginx/sites-available/chartwarden-$vhost_name.conf
     vhost_enabled=/etc/nginx/sites-enabled/chartwarden-$vhost_name.conf
-    if [ -e "$vhost_available" ] || [ -e "$vhost_enabled" ] || [ -L "$vhost_enabled" ]; then
+    if [ -e "$vhost_available" ] || [ -L "$vhost_available" ] || [ -e "$vhost_enabled" ] || [ -L "$vhost_enabled" ]; then
       echo "kept existing nginx vhost chartwarden-$vhost_name.conf"
       return 0
     fi
-    sed -e "$vhost_sed" "$SOURCE_DIR/nginx/chartwarden-$vhost_name.conf" > "$vhost_available"
-    chmod 0644 "$vhost_available"
+    # Render beside the target and move it into place, so a failed render never leaves an empty vhost that the next run would keep.
+    sed -e "$vhost_sed" "$SOURCE_DIR/nginx/chartwarden-$vhost_name.conf" > "$vhost_available.new"
+    chmod 0644 "$vhost_available.new"
+    mv "$vhost_available.new" "$vhost_available"
     ln -sfn "$vhost_available" "$vhost_enabled"
   }
   install_vhost frontend "s#app.chartwarden.cloud#$FRONTEND_DOMAIN#g"
