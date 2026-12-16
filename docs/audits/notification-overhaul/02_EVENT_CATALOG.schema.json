@@ -14,7 +14,10 @@
     "alertRuleCount",
     "payloadSchemaIdentifierCount",
     "attentionMechanismRecordCount",
-    "entries"
+    "entries",
+    "initialCatalogRecordCount",
+    "newlyCataloguedModuleLocalAlertRules",
+    "m36PlatformSeedAlertRuleCount"
   ],
   "properties": {
     "auditId": {
@@ -60,6 +63,18 @@
         "$ref": "#/$defs/entry"
       },
       "minItems": 1
+    },
+    "initialCatalogRecordCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "newlyCataloguedModuleLocalAlertRules": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "m36PlatformSeedAlertRuleCount": {
+      "type": "integer",
+      "minimum": 0
     }
   },
   "$defs": {
@@ -101,7 +116,10 @@
         "relatedCatalogIds",
         "knownGaps",
         "unknowns",
-        "evidenceLevel"
+        "evidenceLevel",
+        "qualificationStatus",
+        "fieldEvidence",
+        "protectionScopes"
       ],
       "properties": {
         "catalogId": {
@@ -197,6 +215,64 @@
         },
         "evidenceLevel": {
           "type": "string"
+        },
+        "qualificationStatus": {
+          "enum": [
+            "FULLY_QUALIFIED",
+            "PARTIALLY_QUALIFIED",
+            "UNQUALIFIED",
+            "BLOCKED"
+          ]
+        },
+        "protectionScopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fieldEvidence": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/fieldEvidenceValue"
+          }
+        }
+      }
+    },
+    "fieldEvidenceValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "CONSUMER_VERIFIED",
+            "CORRELATION_VERIFIED",
+            "INFERRED_FROM_CODE",
+            "LIFECYCLE_VERIFIED",
+            "NOT_APPLICABLE",
+            "PAYLOAD_SCHEMA_VERIFIED",
+            "PRESENTATION_VERIFIED",
+            "PRODUCER_VERIFIED",
+            "REGISTRATION_VERIFIED",
+            "RESOLUTION_VERIFIED",
+            "ROUTING_VERIFIED",
+            "RULE_DEFINITION_VERIFIED",
+            "RUNTIME_VERIFIED",
+            "TEST_PRESENT_NOT_EXECUTED",
+            "TEST_VERIFIED",
+            "UNKNOWN"
+          ]
+        },
+        "notes": {
+          "type": "string"
+        },
+        "sourceReferences": {
+          "$ref": "#/$defs/strs"
+        },
+        "testReferences": {
+          "$ref": "#/$defs/strs"
         }
       }
     }
