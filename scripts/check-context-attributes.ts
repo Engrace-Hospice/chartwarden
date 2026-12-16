@@ -132,6 +132,10 @@ export const CONTEXT_ATTRIBUTES: Readonly<Record<string, AttributeEntry>> = {
     producer:
       "M14's `per_patient_review_floor_clear` predicate (GAP-091) — set when the audited escape valve allows, so the handler knows to pass `overrideAuthorized` into the service. Read through the exported `REVIEW_FLOOR_OVERRIDE_ATTRIBUTE` constant, not the literal.",
   },
+  "idg.glassPatientId": {
+    producer:
+      "M14's `glassMeetingScope` guard (apps/backend/src/modules/14-idg/routes/glass-scope.ts, CW-AC-03 stage 8) — set only after `requireAbac`'s break-glass branch opened an `idg_meeting_scope` read, to the ONE patient that grant names (a uuid the request named and the resolver confirmed is on the meeting). Read through the exported `IDG_GLASS_PATIENT_ATTRIBUTE` constant by `patientScopeFactsOf`, which narrows every per-patient filter of the meeting read to that patient. Written by server code only, never copied from a header or body.",
+  },
 
   deviceAttestation: {
     producer:
