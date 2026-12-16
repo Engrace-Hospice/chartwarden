@@ -16,8 +16,10 @@ import {
 import type { JSX } from "react";
 // QAPI queue: the list stays identity-free; the authorized detail panel intentionally omits patient IDs
 // and kind-specific payload because they are unnecessary for this triage surface.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { keyedByText } from "../../shell/keyed-items";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { IncidentActions } from "./incident-actions";
 import {
   INCIDENT_SEVERITY_TONE,
@@ -37,10 +39,25 @@ type ProjectRow =
 
 const SETTLED_STATES: readonly IncidentRow["state"][] = ["resolved", "closed_followup_complete"];
 const ESCALATED_SEVERITIES: readonly IncidentRow["severity"][] = ["severe", "critical"];
+const OPEN_STATES: readonly IncidentRow["state"][] = [
+  "submitted",
+  "triaged",
+  "under_investigation",
+  "reopened",
+];
 const MAX_PAGE = 100;
+
+function attentionQuery(attention: string): Record<string, readonly string[]> {
+  if (attention === "severe") return { state: OPEN_STATES, severity: ESCALATED_SEVERITIES };
+  if (attention === "open") return { state: OPEN_STATES };
+  return {};
+}
 
 export function QapiIncidents(): JSX.Element {
   const client = useApiClient();
+  const [searchParams] = useSearchParams();
+  const focusIncidentId = searchParams.get("incidentId");
+  const [attention, setAttention] = useSearchParamState("attention");
   const [incidents, setIncidents] = useState<IncidentRow[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -57,20 +74,21 @@ export function QapiIncidents(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const appliedFocus = useRef<string | null>(null);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor) return;
     setLoadingMore(true);
     const result = await client.GET("/api/v1/quality/incidents", {
-      params: { query: { limit: MAX_PAGE, cursor: nextCursor } },
-    });
+      params: { query: { limit: MAX_PAGE, cursor: nextCursor, ...attentionQuery(attention) } },
+    } as never);
     if (result.error) setError(readErrorMessage(result.response?.status, "incident.read"));
     else {
       setIncidents((current) => [...current, ...(result.data?.items ?? [])]);
       setNextCursor(result.data?.nextCursor ?? null);
     }
     setLoadingMore(false);
-  }, [client, nextCursor]);
+  }, [attention, client, nextCursor]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `refreshKey` is a re-run trigger bumped after a lifecycle write
   useEffect(() => {
@@ -78,7 +96,10 @@ export function QapiIncidents(): JSX.Element {
     void (async () => {
       setLoading(true);
       const [incidentResult, projectResult] = await Promise.all([
-        client.GET("/api/v1/quality/incidents", { params: { query: { limit: MAX_PAGE } } }),
+        client.GET(
+          "/api/v1/quality/incidents",
+          { params: { query: { limit: MAX_PAGE, ...attentionQuery(attention) } } } as never,
+        ),
         client.GET("/api/v1/quality/qapi/projects", { params: { query: { limit: MAX_PAGE } } }),
       ]);
       if (!active) return;
@@ -95,7 +116,16 @@ export function QapiIncidents(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [client, refreshKey]);
+  }, [attention, client, refreshKey]);
+
+  useEffect(() => {
+    if (!focusIncidentId || appliedFocus.current === focusIncidentId) return;
+    const target = incidents.find((incident) => incident.incidentId === focusIncidentId);
+    if (target) {
+      appliedFocus.current = focusIncidentId;
+      setSelected(target);
+    }
+  }, [focusIncidentId, incidents]);
 
   const counts = useMemo(
     () => ({
@@ -112,6 +142,12 @@ export function QapiIncidents(): JSX.Element {
     return incidents.filter((x) => {
       const matchesState = stateFilter === "all" || x.state === stateFilter;
       const matchesSeverity = severityFilter === "all" || x.severity === severityFilter;
+      const matchesAttention =
+        attention === "severe"
+          ? ESCALATED_SEVERITIES.includes(x.severity) && !SETTLED_STATES.includes(x.state)
+          : attention === "open"
+            ? !SETTLED_STATES.includes(x.state)
+            : true;
       const matchesSearch =
         !q ||
         x.incidentId.toLowerCase().includes(q) ||
@@ -119,9 +155,9 @@ export function QapiIncidents(): JSX.Element {
         x.state.toLowerCase().includes(q) ||
         x.severity.toLowerCase().includes(q) ||
         (x.assignedToMembershipId?.toLowerCase().includes(q) ?? false);
-      return matchesState && matchesSeverity && matchesSearch;
+      return matchesState && matchesSeverity && matchesAttention && matchesSearch;
     });
-  }, [incidents, searchQuery, severityFilter, stateFilter]);
+  }, [attention, incidents, searchQuery, severityFilter, stateFilter]);
 
   const sortedIncidents = useMemo(
     () =>
@@ -152,12 +188,14 @@ export function QapiIncidents(): JSX.Element {
     searchQuery.trim() !== "",
     stateFilter !== "all",
     severityFilter !== "all",
+    attention !== "",
   ].filter(Boolean).length;
 
   const clearFilters = (): void => {
     setSearchQuery("");
     setStateFilter("all");
     setSeverityFilter("all");
+    setAttention("");
     setIncidentPage(1);
   };
 

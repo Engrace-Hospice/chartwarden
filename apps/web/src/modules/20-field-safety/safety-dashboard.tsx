@@ -16,6 +16,7 @@ import {
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import {
   type SafetyClinicianStatusView,
   type SafetyDashboardView,
@@ -37,7 +38,6 @@ const POLL_MS = 30_000;
 const PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 
 type BoardState = "ready" | "unknown";
-type FlagFilter = "all" | "active_sos" | "high_risk" | "gps_spoof" | "stale" | "no_position";
 
 export function SafetyDashboardScreen(): JSX.Element {
   const client = useApiClient();
@@ -48,7 +48,7 @@ export function SafetyDashboardScreen(): JSX.Element {
   const [locationId, setLocationId] = useState("");
   const [supervisorMembershipId, setSupervisorMembershipId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [flagFilter, setFlagFilter] = useState<FlagFilter>("all");
+  const [flagFilter, setFlagFilter] = useSearchParamState("flag", "all");
   const [overdueFilter, setOverdueFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -228,7 +228,7 @@ export function SafetyDashboardScreen(): JSX.Element {
                   aria-label="Safety flag"
                   value={flagFilter}
                   onChange={(e) => {
-                    setFlagFilter(e.target.value as FlagFilter);
+                    setFlagFilter(e.target.value);
                     setPage(1);
                   }}
                   style={selectStyle}
