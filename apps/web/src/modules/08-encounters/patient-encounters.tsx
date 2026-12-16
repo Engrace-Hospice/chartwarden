@@ -381,7 +381,8 @@ export function PatientEncounters(): JSX.Element {
                   {/* #91 — a draft has somewhere to be finished: the HearthNote composer (template menu +
                       per-section free text). Offered only on `draft`, because the composer's writes are
                       refused on any other status by `checkMutableForEdit`. */}
-                  {selected.status === "draft" && session?.permissions?.includes("encounter.author") ? (
+                  {selected.status === "draft" &&
+                  session?.permissions?.includes("encounter.author") ? (
                     <Button
                       type="button"
                       tone="secondary"

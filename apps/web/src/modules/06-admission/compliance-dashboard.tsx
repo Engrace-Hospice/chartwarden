@@ -109,11 +109,7 @@ export function ComplianceDashboard(): JSX.Element {
         queueItems = [...queueItems, ...(nextPage.data?.items ?? [])];
         queueCursor = nextPage.data?.nextCursor ?? null;
       }
-      setItems((current) =>
-        cursor
-          ? [...current, ...queueItems]
-          : queueItems,
-      );
+      setItems((current) => (cursor ? [...current, ...queueItems] : queueItems));
       setNextCursor(queueCursor);
       if (!cursor) {
         setSummaryItems(summaryResult?.data?.items ?? queueResult.data?.items ?? []);

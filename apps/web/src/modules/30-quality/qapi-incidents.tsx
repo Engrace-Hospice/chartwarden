@@ -38,8 +38,8 @@ type ProjectRow =
   paths["/api/v1/quality/qapi/projects"]["get"]["responses"][200]["content"]["application/json"]["items"][number];
 
 const SETTLED_STATES: readonly IncidentRow["state"][] = ["resolved", "closed_followup_complete"];
-const ESCALATED_SEVERITIES: readonly IncidentRow["severity"][] = ["severe", "critical"];
-const OPEN_STATES: readonly IncidentRow["state"][] = [
+const ESCALATED_SEVERITIES: IncidentRow["severity"][] = ["severe", "critical"];
+const OPEN_STATES: IncidentRow["state"][] = [
   "submitted",
   "triaged",
   "under_investigation",
@@ -47,7 +47,10 @@ const OPEN_STATES: readonly IncidentRow["state"][] = [
 ];
 const MAX_PAGE = 100;
 
-function attentionQuery(attention: string): Record<string, readonly string[]> {
+function attentionQuery(attention: string): {
+  state?: IncidentRow["state"][];
+  severity?: IncidentRow["severity"][];
+} {
   if (attention === "severe") return { state: OPEN_STATES, severity: ESCALATED_SEVERITIES };
   if (attention === "open") return { state: OPEN_STATES };
   return {};
@@ -81,7 +84,7 @@ export function QapiIncidents(): JSX.Element {
     setLoadingMore(true);
     const result = await client.GET("/api/v1/quality/incidents", {
       params: { query: { limit: MAX_PAGE, cursor: nextCursor, ...attentionQuery(attention) } },
-    } as never);
+    });
     if (result.error) setError(readErrorMessage(result.response?.status, "incident.read"));
     else {
       setIncidents((current) => [...current, ...(result.data?.items ?? [])]);
@@ -96,10 +99,9 @@ export function QapiIncidents(): JSX.Element {
     void (async () => {
       setLoading(true);
       const [incidentResult, projectResult] = await Promise.all([
-        client.GET(
-          "/api/v1/quality/incidents",
-          { params: { query: { limit: MAX_PAGE, ...attentionQuery(attention) } } } as never,
-        ),
+        client.GET("/api/v1/quality/incidents", {
+          params: { query: { limit: MAX_PAGE, ...attentionQuery(attention) } },
+        }),
         client.GET("/api/v1/quality/qapi/projects", { params: { query: { limit: MAX_PAGE } } }),
       ]);
       if (!active) return;
