@@ -816,7 +816,8 @@
     "baseline-browser-mapping": "^2.11.37",
     "@simplewebauthn/server": "^13.3.3",
     "engine.io": "^6.6.13",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "semver": "^7.8.6"
   },
   "patchedDependencies": {
     "openapi-typescript@7.13.0": "patches/openapi-typescript@7.13.0.patch",
