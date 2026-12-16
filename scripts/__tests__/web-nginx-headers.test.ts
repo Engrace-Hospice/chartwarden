@@ -117,6 +117,27 @@ describe("deploy/production SPA security headers (SECURITY_HARDENING §9.6)", ()
     expect(read(".github/workflows/release-tenant-web.yml")).not.toContain("CSP_FRAME_ORIGINS");
   });
 
+  // A bare newline inside a quoted RUN script starts a new Dockerfile instruction ("unknown instruction: const") and the web
+  // image then fails to build. Every line must be blank, a comment, a continuation, or begin with an instruction.
+  it("Dockerfile.web has no line that the Dockerfile parser would read as an unknown instruction", () => {
+    const INSTRUCTION =
+      /^(FROM|ARG|RUN|COPY|ADD|ENV|WORKDIR|USER|EXPOSE|CMD|ENTRYPOINT|LABEL|HEALTHCHECK|VOLUME|SHELL|STOPSIGNAL|ONBUILD)\b/i;
+    const unparsableLines = (text: string): number[] => {
+      const bad: number[] = [];
+      let continued = false;
+      text.split("\n").forEach((line, index) => {
+        const trimmed = line.trim();
+        if (trimmed === "" || trimmed.startsWith("#")) return;
+        if (!continued && !INSTRUCTION.test(trimmed)) bad.push(index + 1);
+        continued = trimmed.endsWith("\\");
+      });
+      return bad;
+    };
+    expect(unparsableLines("RUN bun -e '\n  const raw = 1;\n'\n")).toEqual([2, 3]);
+    expect(unparsableLines("RUN bun -e ' \\\n  const raw = 1; \\\n'\n")).toEqual([]);
+    expect(unparsableLines(read("Dockerfile.web"))).toEqual([]);
+  });
+
   it("smoke.sh asserts the headers on the live SPA response", () => {
     const smoke = read("deploy/production/smoke.sh");
     expect(smoke).toContain("content-security-policy:");
