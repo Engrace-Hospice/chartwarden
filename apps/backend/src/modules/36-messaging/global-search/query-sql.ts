@@ -121,21 +121,31 @@ export async function selectCandidates(
     -- ONE row per message BEFORE the LIMIT: a message indexed under two live key versions must not take two of the 501 slots.
     -- MATERIALIZED is a plan-shape hint only (same rows, same order). The planner estimates ONE row for the grouped hits (VALUES +
     -- HAVING). Inlined, that estimate made it nest-loop the joins below with a sequential scan of channel per hit (a dominant word
-    -- has ~34k hits: ~6M rows filtered, about two thirds of the query). As a CTE scan the joins walk the channel and membership
-    -- indexes instead. The estimate is still wrong; only the chosen plan differs, so re-check the plan if the planner changes.
-    hit_messages AS MATERIALIZED (SELECT DISTINCT message_id FROM hits)
+    -- has ~34k hits: ~6M rows filtered, about two thirds of the query). The CTE scan estimate is still one row; only the chosen
+    -- plan differs, so re-check the plan if the planner changes.
+    hit_messages AS MATERIALIZED (SELECT DISTINCT message_id FROM hits),
+    -- The caller's visible channels (active membership or an announcement channel), computed ONCE and joined to the hits, instead of
+    -- one channel lookup and one membership lookup per hit (a dominant word has ~34k hits). Its size is the caller's own channels
+    -- plus the org's announcement channels, not the query's channel list. Same predicate and columns as the per-hit joins it
+    -- replaces (a channel_member row at most once per user and channel). MATERIALIZED keeps the planner from folding it back into
+    -- the per-hit loop; the hash join against it was checked with EXPLAIN on the dominant-word case.
+    visible AS MATERIALIZED (
+      SELECT c.id, c.channel_kind, c.subject_id, c.is_archived, cm.source
+        FROM channel c
+        LEFT JOIN channel_member cm
+               ON cm.organization_id = c.organization_id AND cm.channel_id = c.id
+              AND cm.user_id = ${userId} AND cm.removed_at IS NULL
+       WHERE c.organization_id = ${organizationId}
+         AND (cm.user_id IS NOT NULL OR c.channel_kind = 'announcement')
+    )
     SELECT m.id::text AS id, m.channel_id::text AS channel_id, m.status::text AS status,
            to_char(date_trunc('milliseconds', m.created_at) AT TIME ZONE 'UTC', ${ISO_MS}) AS created_at_iso,
-           c.channel_kind::text AS kind, c.subject_id::text AS subject_id, c.is_archived AS is_archived,
-           cm.source::text AS member_source
+           v.channel_kind::text AS kind, v.subject_id::text AS subject_id, v.is_archived AS is_archived,
+           v.source::text AS member_source
       FROM hit_messages h
       JOIN message m ON m.organization_id = ${organizationId} AND m.id = h.message_id AND m.status <> 'deleted'
-      JOIN channel c ON c.organization_id = m.organization_id AND c.id = m.channel_id
-      LEFT JOIN channel_member cm
-             ON cm.organization_id = m.organization_id AND cm.channel_id = m.channel_id
-            AND cm.user_id = ${userId} AND cm.removed_at IS NULL
-     WHERE (cm.user_id IS NOT NULL OR c.channel_kind = 'announcement')
-       AND (${after?.createdAtIso ?? null}::timestamptz IS NULL
+      JOIN visible v ON v.id = m.channel_id
+     WHERE (${after?.createdAtIso ?? null}::timestamptz IS NULL
             OR (date_trunc('milliseconds', m.created_at), m.id)
                < (${after?.createdAtIso ?? null}::timestamptz, ${after?.id ?? null}::uuid))
      ORDER BY date_trunc('milliseconds', m.created_at) DESC, m.id DESC
@@ -166,6 +176,8 @@ export interface SurvivorRow extends MessageRow {
   readonly kind: string;
   readonly subjectId: string | null;
   readonly isArchived: boolean;
+  /** The caller's active membership source NOW (null for an announcement channel read without a membership row). */
+  readonly memberSource: string | null;
 }
 
 /** The current rows of the authorised survivors, re-checked against live membership (or an announcement channel). */
@@ -184,6 +196,7 @@ export async function reselectSurvivors(
       kind: CH.channelKind,
       subjectId: CH.subjectId,
       isArchived: CH.isArchived,
+      memberSource: CM.source,
     })
     .from(MSG)
     .innerJoin(CH, and(eq(CH.organizationId, MSG.organizationId), eq(CH.id, MSG.channelId)))

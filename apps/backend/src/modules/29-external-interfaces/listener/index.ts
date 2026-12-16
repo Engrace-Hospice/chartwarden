@@ -96,6 +96,27 @@ function admittingHandler(
 }
 
 /**
+ * A TLS peer that fails the handshake (no client certificate, one from an unrelated CA) never reaches
+ * {@link handleMllpConnection}, so it has no per-connection handler. The refusal is reported both on the server
+ * (`tlsClientError`) and on the peer's socket; each is logged, throttled so a burst of refused peers cannot also fill the log.
+ */
+function logUnadmittedTlsPeers(
+  server: net.Server,
+  feed: SupervisorFeedDescriptor,
+  deps: TlsListenerRegistryDeps,
+): void {
+  let lastLoggedAt = 0;
+  const onPeerError = (): void => {
+    const now = Date.now();
+    if (now - lastLoggedAt < REFUSAL_LOG_INTERVAL_MS) return;
+    lastLoggedAt = now;
+    deps.log("warn", "hl7.listener.tls_peer_error", { feedId: feed.id });
+  };
+  server.on("tlsClientError", onPeerError);
+  server.on("connection", (socket: net.Socket) => socket.on("error", onPeerError));
+}
+
+/**
  * The real §4.11.2 listener registry: one TLS (or, for a `mllp_plain` test feed, plain-TCP) MLLP server per
  * feed. mTLS is required for `mllp_tls` (`requestCert` + `rejectUnauthorized`, TLSv1.3-min, per-feed pinned
  * CA); a rejected client cert never reaches `handleMllpConnection`. `stop` closes the server and is
@@ -137,6 +158,7 @@ export function createTlsListenerRegistry(deps: TlsListenerRegistryDeps): Listen
           },
           handleAdmitted,
         );
+        logUnadmittedTlsPeers(server, feed, deps);
       }
 
       await new Promise<void>((resolve, reject) => {

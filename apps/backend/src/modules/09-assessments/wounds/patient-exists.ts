@@ -6,7 +6,7 @@
 // `PatientReader` seam answers (an org-scoped read behind RLS, so another tenant's patient answers the same as an absent one). It opens its own
 // tenant context, so the check runs OUTSIDE any open transaction. The seam fails closed: an unbound registry entry is a deny stub that throws,
 // which surfaces as a 500, never as "exists".
-import { NotFoundError, type PatientReader } from "@chartwarden/types";
+import { NotFoundError, type PatientReader, isLivePatient } from "@chartwarden/types";
 import { getSeam } from "../../../bootstrap/index";
 
 /** What the wound services ask of M5: whether the patient exists in the organisation. */
@@ -16,22 +16,21 @@ export interface WoundPatientReader {
 
 /** The production reader: M5's seam through the M1 registry, resolved per call so a late-wired seam is picked up; the deny-stub fails closed. */
 export const seamWoundPatientReader: WoundPatientReader = woundPatientReaderOver({
-  findById: (input) => getSeam("PatientReader").findById(input),
+  existenceById: (input) => getSeam("PatientReader").existenceById(input),
 });
 
 /**
- * A reader over an M5 `PatientReader`. The patient must come back under the very id asked for: M5 follows a merge redirect and answers with the
- * SURVIVOR, and a wound filed under a retired id would be invisible to every read keyed on the survivor. The two ids are compared in lowercase:
- * the route's `uuid` format is case-insensitive and does not normalize, while Postgres answers a uuid in lowercase, so an uppercase or mixed-case
- * id of an existing patient must not read as a different patient.
+ * A reader over M5's id-only `PatientReader.existenceById` (#1205): two flags, no identity read, no merge redirect. An absent id, another tenant's
+ * patient (RLS) and an erased patient (`destroyed`) all answer the same refusal. A merged-away id is refused too: a wound filed under a retired id
+ * would be invisible to every read keyed on the survivor. Postgres compares the uuid case-insensitively, so the id is passed as asked.
  */
 export function woundPatientReaderOver(
-  reader: Pick<PatientReader, "findById">,
+  reader: Pick<PatientReader, "existenceById">,
 ): WoundPatientReader {
   return {
     exists: async ({ organizationId, patientId }) => {
-      const found = await reader.findById({ organizationId, id: patientId });
-      return found !== null && found.id.toLowerCase() === patientId.toLowerCase();
+      const found = await reader.existenceById({ organizationId, id: patientId });
+      return isLivePatient(found) && !found?.merged;
     },
   };
 }

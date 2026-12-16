@@ -33,7 +33,13 @@ export const TELEHEALTH_TOKEN_TTL_CEILING_SECONDS = 7_200;
 /** A `fetch`-shaped transport (the global `fetch` by default; injected in unit tests — no real network). */
 export type FetchLike = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+    keepalive?: boolean;
+  },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** Construction deps for {@link DailyCoTelehealthProvider} (clock + transport injected → deterministic tests). */
@@ -276,6 +282,9 @@ export class DailyCoTelehealthProvider implements TelehealthProvider {
         },
         body,
         signal: AbortSignal.timeout(this.config.timeoutMs),
+        // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+        // closed before any answer, which would start a recording (or mint a token) twice from this one attempt.
+        keepalive: false,
       });
       if (res.status === 404 && opts?.treat404AsSuccess) {
         this.breaker = applyTelehealthOutcome(this.breaker, "success", this.now(), this.config);

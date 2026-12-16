@@ -30,6 +30,8 @@ import { registerEncounterAbacPredicates } from "../src/modules/08-encounters/ab
 import { registerHopeAbacPredicates } from "../src/modules/10-hope/abac-predicates";
 import { registerEmarAbacPredicates } from "../src/modules/13-emar/abac-predicates";
 import { registerIdgAbacPredicates } from "../src/modules/14-idg/abac-predicates";
+import { IDG_GLASS_PATIENT_ATTRIBUTE } from "../src/modules/14-idg/routes/caseload-scope";
+import { glassMeetingScope } from "../src/modules/14-idg/routes/glass-scope";
 
 const ORG = "org-a";
 const OTHER_ORG = "org-b";
@@ -157,6 +159,15 @@ const HOPE_RESOLVER = {
       ? { patientId, originalSignedBy: null, rfaKind: "01", authorDiscipline: null }
       : null;
   },
+} as never;
+
+// A meeting row: `ROW` is a meeting that includes PATIENT only, `OTHER_ROW` one that includes OTHER_PATIENT only, both at
+// a location the actor's session does not cover, so the meeting's own location scope always denies and the glass decides.
+const IDG_RESOLVER = {
+  loadMeetingScope: async (org: string, id: string) =>
+    patientOfRow(id, org) ? { organizationId: org, locationId: "loc-elsewhere" } : null,
+  meetingNamesPatient: async (org: string, id: string, patientId: string) =>
+    patientOfRow(id, org) === patientId,
 } as never;
 
 const registerAdmission = () =>
@@ -380,18 +391,170 @@ describe("targets no single patient's glass may open (CW-AC-03)", () => {
     expect(audit.rows).toHaveLength(0);
   });
 
-  it("IDG: a meeting-scoped guard stays shut under a glass even when the route's params also name the glassed patient", async () => {
-    registerIdgAbacPredicates({
-      resolver: {
-        loadMeetingScope: async () => ({ organizationId: ORG, locationId: "loc-elsewhere" }),
-      } as never,
-    });
+  it("IDG: a plain meeting-scoped guard (no opt-in) stays shut under a glass even when the route's params also name the glassed patient", async () => {
+    registerIdgAbacPredicates({ resolver: IDG_RESOLVER });
     openGlass(live);
     await expect(
       requireAbac(
         "idg.read",
         "idg_meeting_scope",
       )(makeRequest({ meetingId: ROW, patientId: PATIENT }, "GET")),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(audit.rows).toHaveLength(0);
+  });
+});
+
+// Stage 8: a meeting spans patients and a glass names exactly one, so a meeting read opens under a glass only on a route
+// that opted in (`glassMeetingScope`), only for a patient the meeting includes, and the request is flagged so the handler
+// narrows to that patient. `ROW` is a meeting that includes PATIENT only; `OTHER_ROW` one that includes OTHER_PATIENT only.
+describe("IDG meeting reads under a glass (CW-AC-03 stage 8)", () => {
+  const live = { expiresAtMs: NOW + 60 * 60_000 };
+  const meetingRead = glassMeetingScope("idg.read", "query");
+  const packetRead = glassMeetingScope("idg.read", "params");
+
+  const queryRequest = (
+    params: unknown,
+    query: unknown,
+    method = "GET",
+    organizationId = ORG,
+    userId = ACTOR,
+  ) => ({ ...makeRequest(params, method, organizationId, userId), query });
+  const run = (handler: typeof meetingRead, request: object) =>
+    handler(request as never, undefined as never);
+
+  beforeEach(() => registerIdgAbacPredicates({ resolver: IDG_RESOLVER }));
+
+  it("opens a meeting read that names a patient the meeting includes, flags the narrowing and writes ONE critical access row", async () => {
+    openGlass(live);
+    const request = queryRequest({ id: ROW }, { patientId: PATIENT });
+
+    await expect(run(meetingRead, request)).resolves.toBeUndefined();
+
+    expect(request.context.attributes[BREAK_GLASS_ATTRIBUTE]).toBe(GLASS_ID);
+    expect(request.context.attributes[IDG_GLASS_PATIENT_ATTRIBUTE]).toBe(PATIENT);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]).toMatchObject({
+      eventType: "m3.breakglass.access",
+      organizationId: ORG,
+      severity: "critical",
+      resourceId: PATIENT,
+    });
+  });
+
+  it("opens the by-patient packet read when the path names the glassed patient", async () => {
+    openGlass(live);
+    const request = queryRequest({ meetingId: ROW, patientId: PATIENT }, {});
+
+    await expect(run(packetRead, request)).resolves.toBeUndefined();
+
+    expect(request.context.attributes[IDG_GLASS_PATIENT_ATTRIBUTE]).toBe(PATIENT);
+    expect(audit.rows).toHaveLength(1);
+  });
+
+  it("refuses the by-patient packet read of a patient the glass does not name", async () => {
+    openGlass(live);
+    const request = queryRequest({ meetingId: OTHER_ROW, patientId: OTHER_PATIENT }, {});
+    await expect(run(packetRead, request)).rejects.toMatchObject({ statusCode: 403 });
+    expect(request.context.attributes[IDG_GLASS_PATIENT_ATTRIBUTE]).toBeUndefined();
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("leaves a reader whose own location scope covers the meeting alone: no glass, no narrowing, no access row", async () => {
+    openGlass(live);
+    const request = queryRequest({ id: ROW }, { patientId: PATIENT });
+    const scoped = {
+      ...request,
+      context: { ...request.context, locationIds: ["loc-elsewhere"] },
+    };
+    await expect(run(meetingRead, scoped)).resolves.toBeUndefined();
+    expect(scoped.context.attributes[BREAK_GLASS_ATTRIBUTE]).toBeUndefined();
+    expect(scoped.context.attributes[IDG_GLASS_PATIENT_ATTRIBUTE]).toBeUndefined();
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("refuses without a glass, and flags and audits nothing", async () => {
+    openGlass(null);
+    const request = queryRequest({ id: ROW }, { patientId: PATIENT });
+    await expect(run(meetingRead, request)).rejects.toMatchObject({ statusCode: 403 });
+    expect(request.context.attributes[IDG_GLASS_PATIENT_ATTRIBUTE]).toBeUndefined();
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("refuses once the glass has expired", async () => {
+    openGlass({ expiresAtMs: NOW - 1 });
+    await expect(
+      run(meetingRead, queryRequest({ id: ROW }, { patientId: PATIENT })),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("refuses a read that names no patient (a meeting alone is covered by no glass)", async () => {
+    openGlass(live);
+    await expect(run(meetingRead, queryRequest({ id: ROW }, {}))).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it.each([
+    ["another patient", { patientId: OTHER_PATIENT }],
+    ["a malformed id", { patientId: "not-a-uuid" }],
+    ["two patients", { patientId: [PATIENT, OTHER_PATIENT] }],
+    ["an empty id", { patientId: "" }],
+  ])("refuses a read that names %s instead of the glassed patient", async (_name, query) => {
+    openGlass(live);
+    await expect(run(meetingRead, queryRequest({ id: ROW }, query))).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("refuses a meeting that does not include the glassed patient, without saying why", async () => {
+    openGlass(live);
+    await expect(
+      run(meetingRead, queryRequest({ id: OTHER_ROW }, { patientId: PATIENT })),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("refuses a meeting that does not exist or belongs to another tenant", async () => {
+    openGlass(live);
+    const unknown = "00000000-0000-4000-8000-0000000000ff";
+    await expect(
+      run(meetingRead, queryRequest({ id: unknown }, { patientId: PATIENT })),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it("refuses a colleague under the invoker's glass and another tenant's actor", async () => {
+    openGlass(live);
+    await expect(
+      run(meetingRead, queryRequest({ id: ROW }, { patientId: PATIENT }, "GET", ORG, "user-2")),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(
+      run(meetingRead, queryRequest({ id: ROW }, { patientId: PATIENT }, "GET", OTHER_ORG)),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(audit.rows).toHaveLength(0);
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE"])(
+    "never opens a %s: an emergency grant is read-only",
+    async (method) => {
+      openGlass(live);
+      await expect(
+        run(meetingRead, queryRequest({ id: ROW }, { patientId: PATIENT }, method)),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(audit.rows).toHaveLength(0);
+    },
+  );
+
+  it("keeps the plain meeting guard (minutes, roster, chart promotions, every write) shut though the query names the glassed patient", async () => {
+    openGlass(live);
+    await expect(
+      requireAbac(
+        "idg.read",
+        "idg_meeting_scope",
+      )(queryRequest({ id: ROW }, { patientId: PATIENT }) as never),
     ).rejects.toMatchObject({ statusCode: 403 });
     expect(audit.rows).toHaveLength(0);
   });

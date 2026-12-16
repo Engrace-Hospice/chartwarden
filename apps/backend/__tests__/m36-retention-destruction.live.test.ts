@@ -612,7 +612,7 @@ describe.skipIf(!DB_URL)(
         certificateExecuted: true,
         attachmentObjects: { destroyed: 1, failed: 0, skippedLegalHold: 0 },
       });
-      expect(destroyedKeys).toEqual(["k/live.txt"]);
+      expect(destroyedKeys).toEqual(["k/live.txt", "k/live.txt-stripped"]);
       expect(await exists(msg)).toBe(false);
       expect(await certStatus(cert)).toBe("executed");
       const rows = await auditRows("m36.retention_destruction.attachments_destroyed", result.runId);
@@ -637,7 +637,7 @@ describe.skipIf(!DB_URL)(
       await setHold(holdId, "released");
       const second = await run();
       expect(second.destroyed).toBe(1);
-      expect(destroyedKeys).toEqual(["k/held.txt"]);
+      expect(destroyedKeys).toEqual(["k/held.txt", "k/held.txt-stripped"]);
       expect(await exists(msg)).toBe(false);
     });
 
@@ -774,7 +774,7 @@ describe.skipIf(!DB_URL)(
       );
       await certificate(ORG_A, "approved");
       await run();
-      expect(destroyedKeys).toEqual(["k/mine.txt"]);
+      expect(destroyedKeys).toEqual(["k/mine.txt", "k/mine.txt-stripped"]);
       expect(await exists(theirs)).toBe(true);
     });
 
