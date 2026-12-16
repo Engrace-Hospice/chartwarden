@@ -14654,6 +14654,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               { ...context, reason: err instanceof Error ? err.message : "unknown" },
               "M36 attachment reap deferred (row and object kept)",
             ),
+          // ids only: a legal hold exempts the file from the metadata strip (it is scanned and delivered as uploaded)
+          onStripSkippedForHold: (context) =>
+            app.log.info(context, "M36 attachment metadata strip skipped (legal hold)"),
         }),
         activeOrgs: m36AttachmentScanOrgs,
         // Message only (not the error object): DB/driver errors can carry statement parameters.
