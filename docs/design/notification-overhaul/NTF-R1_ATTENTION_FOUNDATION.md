@@ -108,7 +108,7 @@ availability remains NTF-R4 work.
 
 - `bunx vitest run apps/backend/__tests__/messaging-routes.test.ts packages/messaging/src/attention/attention-projection.test.ts` — passed, 86 tests across both files.
 - `bun run typecheck` — passed, including all 13 project build batches, nine test typecheck shards, and the DOM test typecheck.
-- `bun run arch:fitness` — 56 of 57 gates passed. The only failure was `arch:docling-lock`: its required `uv` executable is absent from `PATH`. Tenancy, audit exceptions, OpenAPI coverage, injection coverage, release gate, and all other architecture gates passed.
+- `bun run arch:fitness` — all 57 gates passed with `uv 0.9.10` available on `PATH`. The host Python rejected `pip --user` under PEP 668, so `uv` was installed in a temporary isolated venv; no repository configuration changed.
 - `bunx biome check <changed TypeScript files>` — passed with no errors; it reports six existing unused-import/variable warnings in the M36 service, in-memory store, and OpenAPI enrichment file.
 - `bun run openapi:check`, `bun run client:check`, `git diff --check` — passed. The OpenAPI, implementation-status, and inject-coverage reports were regenerated for the two new M36 routes.
 - `bun run harness:phi-scan --staged` — passed; all 21 staged text files scanned clean.
