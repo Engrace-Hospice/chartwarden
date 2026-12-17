@@ -38,13 +38,15 @@ that ChartWarden has retrieved the original 837I bytes or the raw 277CA bytes.
 | Service date | `2026-12-10` | Claim service date |
 | Billed amount | `$213.21` | Synthetic billed amount |
 | Payer | `06014` / Stedi payer `GXSZD` | Payer fields recorded with the synthetic submission |
-| Inbound acknowledgment transaction | `ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9` | Core transaction ID for the inbound 277 candidate |
+| Inbound acknowledgment Core transaction | `ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9` | Core transaction ID for the inbound 277 candidate |
 | Acknowledgment file execution | `1613f670-8414-4db3-aec9-e30c2984cba6` | File execution ID associated with that candidate |
+| Healthcare report transaction | `ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9` | Transaction ID used in the Healthcare 277CA Report request and returned in report metadata |
 
 The portal claim ID, Core transaction ID, file execution ID, and Healthcare report transaction ID
-are distinct identifiers. The structured 277CA Report was requested by the inbound transaction ID;
-its successful retrieval does not establish retrieval of the raw 277CA X12 or the original outbound
-837I.
+are distinct identifier fields. Here the Healthcare report transaction ID has the same string as
+the inbound Core transaction ID; the file execution ID and portal claim ID remain different
+identifiers. The report's successful retrieval does not establish retrieval of the raw 277CA X12 or
+the original outbound 837I.
 
 ## Credential designation
 
