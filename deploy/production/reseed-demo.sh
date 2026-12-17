@@ -24,6 +24,16 @@ case "$patient_profile" in
   *) echo "CHARTWARDEN_DEMO_PATIENT_PROFILE must be ci or secondary" >&2; exit 64 ;;
 esac
 
+# The production seed API runs without a published port and is removed by cleanup. MFA is relaxed only on
+# that throwaway API because synthetic seed accounts have no enrolled factors; the live api remains unchanged.
+seed_mfa_reason=${CHARTWARDEN_SEED_MFA_RELAXATION_REASON:-}
+if [ "$mode" = reseed ]; then
+  if ! printf '%s\n' "$seed_mfa_reason" | grep -Eq '^(#[1-9][0-9]*|CHG-[A-Za-z0-9-]+): .{12,200}$'; then
+    echo "reseed requires CHARTWARDEN_SEED_MFA_RELAXATION_REASON with a ticket and purpose" >&2
+    exit 64
+  fi
+fi
+
 # Defaults to the directory this script was uploaded to (the workflow's DEPLOY_DIR, /opt/chartwarden unless overridden).
 # Override with CHARTWARDEN_DEPLOY_DIR.
 deploy_dir=${CHARTWARDEN_DEPLOY_DIR:-$(cd "$(dirname "$0")" && pwd)}
@@ -101,7 +111,9 @@ test -s "$backup"
 echo "== starting throwaway sign-up-open api (no published port) =="
 docker rm -f "$run_name" > /dev/null 2>&1 || true # stale container from a killed earlier run
 # --no-recreate: the uploaded compose.yml must never recreate the live api/valkey/seaweedfs.
-dc --profile seed up -d --wait --no-recreate seed-api
+CHARTWARDEN_MFA_ENFORCEMENT=false \
+  CHARTWARDEN_MFA_RELAXATION_REASON="$seed_mfa_reason" \
+  dc --profile seed up -d --wait --no-recreate seed-api
 
 echo "== seeding (db:seed:all) =="
 # Passwords are `Wx-<base64url>-Zq9!`; redact them should any step ever echo one.

@@ -131,11 +131,15 @@ To populate this host, dispatch `Release and deploy` from
 `ops/secondary-production-deployment` with `secondary_seed_mode=inventory` first. Review the output
 and proceed only when the secondary database contains no unexpected tenants or identities. Then
 dispatch it again with `secondary_seed_mode=reseed` and
-`secondary_seed_confirm=reseed-secondary-demo`. That path takes a mode-`0600` PostgreSQL dump on the
-secondary host, rebuilds the `chartwarden-demo` tenant with the full `db:seed:all` chain, and writes
-generated seed credentials to `/opt/chartwarden/CREDENTIALS.production.md` with mode `0600`; the
-passwords are redacted from the Actions log. The reseed job shares the secondary deploy concurrency
-group, so it cannot run alongside a deployment. It never targets the primary host.
+`secondary_seed_confirm=reseed-secondary-demo`, plus `secondary_seed_mfa_reason` with a ticket and
+purpose (for example `#1234: isolated synthetic demo reseed`). The production seed API is a throwaway
+container with no published port; only that container relaxes MFA, records the ticketed reason in the
+platform audit log, and is removed when the seed script exits. The live API's MFA policy is unchanged.
+The reseed path takes a mode-`0600` PostgreSQL dump on the secondary host, rebuilds the `chartwarden-demo`
+tenant with the full `db:seed:all` chain, and writes generated seed credentials to
+`/opt/chartwarden/CREDENTIALS.production.md` with mode `0600`; the passwords are redacted from the
+Actions log. The reseed job shares the secondary deploy concurrency group, so it cannot run alongside
+a deployment. It never targets the primary host.
 
 This is a demo/E2E dataset, not a production patient roster. Do not run Playwright E2E specs against
 the VPS: several specs mutate their fixture records. Run E2E against a disposable CI database.
