@@ -796,8 +796,9 @@ application discovery path remains generic-host-only until an account-bound appl
 configuration contract is established. No production allowlist or default changed, and the
 long-term stability of the hostname remains open.
 
-The known-inbound-277 raw retrieval mode is prepared but not run. It allows at most one File
-Execution Input GET and one validated storage GET, with no search, report request, or retry. The
-documented `--known-ack-input-only` invocation requires separate explicit operator authorization.
-No raw 277CA or original 837I bytes were retrieved in F2A, and no external healthcare request was
-made. The F2C direct-identifier and bounded Test inventory discovery alternatives remain unexecuted.
+At F2A close, the known-inbound-277 raw retrieval mode was prepared but not run. A later authorized
+F2B preflight stopped because the one-use journal already contained a reserved `input_277` GET
+(sequence 4, `2026-12-17T15:32:25.835Z`, no HTTP status). This invocation made zero external GETs;
+the prior attempt's wire outcome is unknown, so the one-use state was preserved and not resumed.
+No raw 277CA bytes were qualified. See the [STEDI-F2B retrieval record](./STEDI_F2B_RAW_277CA_RETRIEVAL.md).
+The F2C direct-identifier and bounded Test inventory discovery alternatives remain unexecuted.
