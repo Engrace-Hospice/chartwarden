@@ -119,6 +119,10 @@ Decoded parameters match Search 1 except `transactionSetId=277` and `direction=I
 transactionSetId=837&direction=OUTBOUND&mode=test&businessIdentifier=CW261212001&elementId=102&from=2026-12-11T23%3A34%3A39.759Z&to=2026-12-12T01%3A39%3A39.759Z&pageSize=25
 ```
 
+Decoded parameters: `transactionSetId=837`, `direction=OUTBOUND`, `mode=test`,
+`businessIdentifier=CW261212001`, `elementId=102`, `from=2026-12-11T23:34:39.759Z`,
+`to=2026-12-12T01:39:39.759Z`, and `pageSize=25`. No `pageToken` is present.
+
 ### Search 4 — repeated outbound 837 without an element filter
 
 - **Journal sequence and timestamp:** reconcile-R1 request 7,
@@ -135,8 +139,11 @@ transactionSetId=837&direction=OUTBOUND&mode=test&businessIdentifier=CW261212001
 transactionSetId=837&direction=OUTBOUND&mode=test&businessIdentifier=CW261212001&from=2026-12-11T23%3A34%3A39.759Z&to=2026-12-12T01%3A39%3A39.759Z&pageSize=25
 ```
 
-Decoded parameters match Search 3 except `elementId` is omitted. No `pageToken` is present in this
-reconstruction.
+Decoded parameters: `transactionSetId=837`, `direction=OUTBOUND`, `mode=test`,
+`businessIdentifier=CW261212001`, `from=2026-12-11T23:34:39.759Z`,
+`to=2026-12-12T01:39:39.759Z`, and `pageSize=25`. Both `elementId` and `pageToken` are omitted.
+
+These decoded parameters match Search 3 except `elementId` is omitted.
 
 The source-derived requests include no payer, amount, provider, or service-date filter beyond the
 PCN business identifier and the bounded `from`/`to` window. There are no other query parameters in
