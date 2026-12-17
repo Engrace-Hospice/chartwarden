@@ -91,7 +91,8 @@ claim, submission, remittance, ledger, or financial event.
 
 ## Recovery boundary
 
-Do not resume or reset the existing one-use journal as part of this authorization. Any future
-retrieval requires review of the interrupted request record and a fresh, explicit operator
-authorization before any additional external request. STEDI-F2C and application-worker qualification
+Do not resume or reset the existing one-use journal. A separately bounded continuation, with its
+own journal, authorization, and request budget, is documented in
+[`STEDI_F2B_R1_RAW_277CA_RECOVERY.md`](./STEDI_F2B_R1_RAW_277CA_RECOVERY.md). Its fresh approval is
+still pending; it has made no external request. STEDI-F2C and application-worker qualification
 remain out of scope.

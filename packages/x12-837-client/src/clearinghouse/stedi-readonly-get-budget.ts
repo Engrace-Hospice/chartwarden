@@ -6,6 +6,7 @@ import {
 const GENERIC_ARTIFACT_HOST = "stedi-default-core-artifacts.s3.us-east-1.amazonaws.com";
 const ENGRACE_TEST_ARTIFACT_HOST =
   "stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com";
+export const STEDI_KNOWN_ACK_RECOVERY_STORAGE_HOST = ENGRACE_TEST_ARTIFACT_HOST;
 
 /** Reserve request attempts before sending so a network error never restores the budget. */
 export class StediReadOnlyGetBudget {
@@ -41,6 +42,32 @@ export type StediReconciliationGetKind =
 /** F2B is limited to the known acknowledgment input request and its validated storage GET. */
 export function isStediKnownAckRecoveryGetAllowed(kind: StediReconciliationGetKind): boolean {
   return kind === "input_277" || kind === "download_277";
+}
+
+/** Exact GET boundary for the independently authorized known-ack recovery campaign. */
+export function isStediKnownAckRecoveryRequestAllowed(input: {
+  readonly method: string;
+  readonly kind: StediReconciliationGetKind;
+  readonly url: URL;
+  readonly artifactAccountBinding?: StediArtifactAccountBinding;
+}): boolean {
+  if (input.method !== "GET" || !isStediKnownAckRecoveryGetAllowed(input.kind)) return false;
+  if (input.kind === "download_277" && input.url.hostname !== STEDI_KNOWN_ACK_RECOVERY_STORAGE_HOST)
+    return false;
+  return isStediReconciliationGetAllowed({
+    kind: input.kind,
+    url: input.url,
+    pcn: "CW261212001",
+    acknowledgmentTransactionId: "ee15eb0a-1ca6-429c-9d4c-fbb0b17744a9",
+    acknowledgmentExecutionId: "1613f670-8414-4db3-aec9-e30c2984cba6",
+    originalExecutionId: null,
+    from: "",
+    to: "",
+    authorizedPageToken: null,
+    ...(input.artifactAccountBinding
+      ? { artifactAccountBinding: input.artifactAccountBinding }
+      : {}),
+  });
 }
 
 /** Exact, read-only destination allowlist for the standalone T1-R1 reconciliation. */

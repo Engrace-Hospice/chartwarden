@@ -180,8 +180,10 @@ export type { StediEditFinding, StediEditRule } from "./clearinghouse/stedi-edit
 export { checkStediEdits } from "./clearinghouse/stedi-edit-rules";
 export type { StediReconciliationGetKind } from "./clearinghouse/stedi-readonly-get-budget";
 export {
+  STEDI_KNOWN_ACK_RECOVERY_STORAGE_HOST,
   StediReadOnlyGetBudget,
   isStediKnownAckRecoveryGetAllowed,
+  isStediKnownAckRecoveryRequestAllowed,
   isStediReconciliationGetAllowed,
 } from "./clearinghouse/stedi-readonly-get-budget";
 export type {

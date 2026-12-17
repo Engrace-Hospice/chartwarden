@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   StediReadOnlyGetBudget,
   isStediKnownAckRecoveryGetAllowed,
+  isStediKnownAckRecoveryRequestAllowed,
   isStediReconciliationGetAllowed,
 } from "./stedi-readonly-get-budget";
 import { buildStediOriginal837SearchUrl } from "./stedi-test-original-837-discovery";
+import type { StediArtifactAccountBinding } from "./stedi-test-temporary-document";
 
 const scope = {
   pcn: "CW261212001",
@@ -23,6 +25,30 @@ describe("bounded read-only Stedi GET attempts", () => {
     expect(budget.attempts).toBe(7);
     expect(() => budget.reserve()).toThrow("read-only GET request budget exhausted");
     expect(budget.attempts).toBe(7);
+  });
+
+  it("consumes a reserved GET when its intercepted transport fails", async () => {
+    const budget = new StediReadOnlyGetBudget(2);
+    const failedGet = async () => {
+      budget.reserve();
+      throw new Error("synthetic transport failure");
+    };
+
+    await expect(failedGet()).rejects.toThrow("synthetic transport failure");
+    expect(budget.attempts).toBe(1);
+    budget.reserve();
+    expect(budget.attempts).toBe(2);
+    expect(() => budget.reserve()).toThrow("read-only GET request budget exhausted");
+  });
+
+  it("does not let concurrent reservations exceed the two-GET campaign cap", async () => {
+    const budget = new StediReadOnlyGetBudget(2);
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, async () => budget.reserve()),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(2);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(6);
+    expect(budget.attempts).toBe(2);
   });
 
   it("rejects invalid limits", () => {
@@ -200,5 +226,111 @@ describe("bounded read-only Stedi GET attempts", () => {
         url: anyElement,
       }),
     ).toBe(false);
+  });
+
+  it("permits only the exact F2B-R1 GET and account-bound download", () => {
+    const accountBinding = {
+      mode: "test",
+      credentialReference: "chartwarden-stedi-api-key",
+      fileExecutionId: scope.acknowledgmentExecutionId,
+    } as const;
+    const input = new URL(
+      `https://core.us.stedi.com/2023-08-01/executions/${scope.acknowledgmentExecutionId}/input`,
+    );
+    const download = new URL(
+      "https://stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com/write/input/opaque-key?X-Amz-Signature=synthetic",
+    );
+
+    expect(
+      isStediKnownAckRecoveryRequestAllowed({ method: "GET", kind: "input_277", url: input }),
+    ).toBe(true);
+    expect(
+      isStediKnownAckRecoveryRequestAllowed({
+        method: "GET",
+        kind: "download_277",
+        url: download,
+        artifactAccountBinding: accountBinding,
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses POST, report, discovery, and outbound-input operations in F2B-R1", () => {
+    const input = new URL(
+      `https://core.us.stedi.com/2023-08-01/executions/${scope.acknowledgmentExecutionId}/input`,
+    );
+    for (const request of [
+      { method: "POST", kind: "input_277" as const, url: input },
+      { method: "GET", kind: "report_277" as const, url: input },
+      { method: "GET", kind: "list_837_clm01" as const, url: input },
+      { method: "GET", kind: "input_837" as const, url: input },
+    ])
+      expect(isStediKnownAckRecoveryRequestAllowed(request)).toBe(false);
+  });
+
+  it("refuses an unauthorized acknowledgment execution ID", () => {
+    const wrongExecution = new URL(
+      "https://core.us.stedi.com/2023-08-01/executions/33333333-3333-4333-8333-333333333333/input",
+    );
+    expect(
+      isStediKnownAckRecoveryRequestAllowed({
+        method: "GET",
+        kind: "input_277",
+        url: wrongExecution,
+      }),
+    ).toBe(false);
+  });
+
+  it("refuses mismatched account or credential binding", () => {
+    const download = new URL(
+      "https://stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com/write/input/opaque-key?X-Amz-Signature=synthetic",
+    );
+    for (const artifactAccountBinding of [
+      {
+        mode: "production",
+        credentialReference: "chartwarden-stedi-api-key",
+        fileExecutionId: scope.acknowledgmentExecutionId,
+      },
+      {
+        mode: "test",
+        credentialReference: "wardenx-stedi-api",
+        fileExecutionId: scope.acknowledgmentExecutionId,
+      },
+      {
+        mode: "test",
+        credentialReference: "chartwarden-stedi-api-key",
+        fileExecutionId: "33333333-3333-4333-8333-333333333333",
+      },
+    ] as const)
+      expect(
+        isStediKnownAckRecoveryRequestAllowed({
+          method: "GET",
+          kind: "download_277",
+          url: download,
+          artifactAccountBinding: artifactAccountBinding as unknown as StediArtifactAccountBinding,
+        }),
+      ).toBe(false);
+  });
+
+  it("refuses generic or unapproved storage hosts before the download request", () => {
+    const binding = {
+      mode: "test",
+      credentialReference: "chartwarden-stedi-api-key",
+      fileExecutionId: scope.acknowledgmentExecutionId,
+    } as const;
+    for (const hostname of [
+      "stedi-default-core-artifacts.s3.us-east-1.amazonaws.com",
+      "stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com.attacker.test",
+      "stedi-default-core-artifacts-999999999999.s3.us-east-1.amazonaws.com",
+    ]) {
+      const url = new URL(`https://${hostname}/write/input/opaque-key?X-Amz-Signature=synthetic`);
+      expect(
+        isStediKnownAckRecoveryRequestAllowed({
+          method: "GET",
+          kind: "download_277",
+          url,
+          artifactAccountBinding: binding,
+        }),
+      ).toBe(false);
+    }
   });
 });
