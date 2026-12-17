@@ -118,6 +118,28 @@ users or organizations. Create the initial tenant and accounts through the appro
 The authenticated smoke tier is currently commented out in `smoke.sh`; if it is restored, provision its
 least-privilege, non-2FA monitor account before enabling it on this host.
 
+## Seed the secondary demo tenant
+
+The repository's existing `db:seed:all` chain has a `ci` patient profile by default. A separately
+named `secondary` profile keeps the same seven E2E scenario roles (active RHC, GIP/HOPE, transfer-in,
+discharged, revoked, deceased, and Medicaid-primary) while using a different set of clearly synthetic
+identities, reserved test addresses, ZIP `00000`, and reserved `555-01xx` phone numbers. This leaves
+the CI fixtures and the current VPS profile unchanged. `CHARTWARDEN_DEMO_PATIENT_PROFILE` defaults to
+`ci`; the secondary reseed workflow sets it to `secondary` for the seed runner.
+
+To populate this host, dispatch `Release and deploy` from
+`ops/secondary-production-deployment` with `secondary_seed_mode=inventory` first. Review the output
+and proceed only when the secondary database contains no unexpected tenants or identities. Then
+dispatch it again with `secondary_seed_mode=reseed` and
+`secondary_seed_confirm=reseed-secondary-demo`. That path takes a mode-`0600` PostgreSQL dump on the
+secondary host, rebuilds the `chartwarden-demo` tenant with the full `db:seed:all` chain, and writes
+generated seed credentials to `/opt/chartwarden/CREDENTIALS.production.md` with mode `0600`; the
+passwords are redacted from the Actions log. The reseed job shares the secondary deploy concurrency
+group, so it cannot run alongside a deployment. It never targets the primary host.
+
+This is a demo/E2E dataset, not a production patient roster. Do not run Playwright E2E specs against
+the VPS: several specs mutate their fixture records. Run E2E against a disposable CI database.
+
 ## What runs
 
 The default production stack includes PostgreSQL, Valkey, SeaweedFS, Fluent Bit, ClamAV,

@@ -80,7 +80,8 @@ import { Client } from "pg";
  * Run:     bun run db:seed:scenario-remaining
  */
 import { runRnCoverageWatchdogCron } from "../../apps/backend/src/modules/37-ipu/jobs/cron-workers";
-import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, findPatientIdByScenario, signIn } from "./lib/api-session";
+import { demoPatientForScenario } from "./lib/demo-patient-profile";
 import { firstRow } from "./lib/query-rows";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
@@ -484,8 +485,8 @@ async function main(): Promise<void> {
 
   // The census is caseload-scoped (F-096): `org_admin` is not an org-wide patient reader, the medical
   // director is — so patients are looked up as drharris.
-  const whitfieldId = await findPatientIdByLastName(drharris, "Whitfield");
-  const fairbanksId = await findPatientIdByLastName(drharris, "Fairbanks");
+  const whitfieldId = await findPatientIdByScenario(drharris, "flagship");
+  const fairbanksId = await findPatientIdByScenario(drharris, "deceased");
 
   // The election/certification read is patient-scoped (`election.read`) too, so it is read as drharris as well.
   const whitfieldCert = await drharris.client.GET(
@@ -561,7 +562,7 @@ async function main(): Promise<void> {
           seedFromCaregivers: false,
           additionalContacts: [
             {
-              displayName: "Grace Fairbanks",
+              displayName: `Grace ${demoPatientForScenario("deceased").lastName}`,
               relationshipCode: "spouse",
               email: "grace.fairbanks@example.com",
             },
@@ -574,7 +575,11 @@ async function main(): Promise<void> {
 
     const contact = await supervisor.client.POST("/api/v1/bereavement/plans/{planId}/contacts", {
       params: { path: { planId } },
-      body: { displayName: "Ben Fairbanks", relationshipCode: "child", phone: "555-0142" },
+      body: {
+        displayName: `Ben ${demoPatientForScenario("deceased").lastName}`,
+        relationshipCode: "child",
+        phone: "555-0142",
+      },
     });
     const contactData = contact.data as unknown as { contactId: string } | undefined;
     if (contact.error || !contactData)
@@ -844,7 +849,7 @@ async function main(): Promise<void> {
   // with the real store — the same thing `m37-rn-coverage.live.test.ts` does — not a hand-written INSERT
   // of what it would have produced.
   try {
-    const okonkwoId = await findPatientIdByLastName(drharris, "Okonkwo");
+    const okonkwoId = await findPatientIdByScenario(drharris, "hope_open");
     const okonkwoAdmissionId = await activeAdmissionIdFor(okonkwoId);
     const ritaMembershipId = await membershipIdFor("rita@chartwarden.local");
 
@@ -1031,7 +1036,7 @@ async function main(): Promise<void> {
       body: {
         captureEvidence: {
           signedAtIso: nowIso(),
-          typedSignatureName: "Arthur Whitfield",
+          typedSignatureName: `Arthur ${demoPatientForScenario("flagship").lastName}`,
           typedSignatureRole: "patient_self",
         },
       },

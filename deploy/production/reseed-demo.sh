@@ -18,6 +18,12 @@ case "$mode" in
   *) echo "usage: $0 inventory|reseed" >&2; exit 64 ;;
 esac
 
+patient_profile=${CHARTWARDEN_DEMO_PATIENT_PROFILE:-ci}
+case "$patient_profile" in
+  ci | secondary) ;;
+  *) echo "CHARTWARDEN_DEMO_PATIENT_PROFILE must be ci or secondary" >&2; exit 64 ;;
+esac
+
 # Defaults to the directory this script was uploaded to (the workflow's DEPLOY_DIR, /opt/chartwarden unless overridden).
 # Override with CHARTWARDEN_DEPLOY_DIR.
 deploy_dir=${CHARTWARDEN_DEPLOY_DIR:-$(cd "$(dirname "$0")" && pwd)}
@@ -99,7 +105,8 @@ dc --profile seed up -d --wait --no-recreate seed-api
 
 echo "== seeding (db:seed:all) =="
 # Passwords are `Wx-<base64url>-Zq9!`; redact them should any step ever echo one.
-dc --profile seed run -T --no-deps --name "$run_name" seed-runner \
+dc --profile seed run -T --no-deps --name "$run_name" \
+  -e "CHARTWARDEN_DEMO_PATIENT_PROFILE=$patient_profile" seed-runner \
   | sed -E 's/Wx-[A-Za-z0-9_-]+-Zq9!/[REDACTED]/g'
 
 echo "== seeded. Result =="

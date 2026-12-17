@@ -20,6 +20,7 @@ import { type ApiClient, createApiClient } from "@chartwarden/ui";
 import { group } from "../../lib/strict";
 import { fetchAuthWithRateLimitRetry } from "./auth-rate-limit";
 import { SEED_CREDENTIALS_PATH } from "./credentials";
+import { type DemoPatientScenario, demoPatientForScenario } from "./demo-patient-profile";
 
 export const API = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 export const ORG_SLUG = "chartwarden-demo";
@@ -169,6 +170,26 @@ export async function findPatientIdByLastName(
   const hit = data?.items.find((p) => p.lastName === lastName);
   if (!hit)
     throw new Error(`no patient found with last name "${lastName}" — run db:seed:patients first`);
+  return hit.id;
+}
+
+/** Look up a seeded demo patient by stable scenario identity, independent of the selected profile's name. */
+export async function findPatientIdByScenario(
+  session: WxSession,
+  scenario: DemoPatientScenario,
+): Promise<string> {
+  const { lastName } = demoPatientForScenario(scenario);
+  const { data, error } = await session.client.GET("/api/v1/patients", {
+    params: { query: { q: lastName, limit: 20 } },
+  });
+  if (error)
+    throw new Error(`patient search for scenario "${scenario}" failed: ${JSON.stringify(error)}`);
+  const hit = data?.items.find((p) => p.lastName === lastName);
+  if (!hit) {
+    throw new Error(
+      `no patient found for scenario "${scenario}" (${lastName}) — run db:seed:patients first`,
+    );
+  }
   return hit.id;
 }
 

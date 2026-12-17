@@ -28,10 +28,12 @@ import { discoverContext } from "./cop27/context";
 import { SkipStep, asAnyone, readAsAnyone, signIn } from "./cop27/http";
 import { RunReport } from "./cop27/report";
 import { type ScenarioRun, runScenario } from "./cop27/run";
+import { demoPatientForScenario } from "./lib/demo-patient-profile";
 
 const SCENARIO = "delgado-care-plan";
-const FIRST_NAME = "Rosa";
-const LAST_NAME = "Delgado";
+const TRANSFER_IN_PATIENT = demoPatientForScenario("transfer_in");
+const FIRST_NAME = TRANSFER_IN_PATIENT.firstName;
+const LAST_NAME = TRANSFER_IN_PATIENT.lastName;
 
 const TERMINAL_PROBLEM = {
   icd10Code: "I50.9",

@@ -22,6 +22,7 @@ import {
   signInAs,
   signOut,
 } from "../fixtures/helpers";
+import { patientLastNameForScenario } from "../fixtures/patients";
 
 const RESPONSIVE_VIEWPORTS = [
   { name: "mobile", width: 375, height: 812 },
@@ -75,7 +76,10 @@ async function continueBlockedWith(page: Page, message: string): Promise<void> {
  * Those three gate "Continue" (`intakeReady` in admission-create), alongside the benefit-period number,
  * which the screen prefills. The HETS confirmation is only a warning and is left alone.
  */
-async function completeIntakeContext(page: Page, patientQuery = "Whitfield"): Promise<void> {
+async function completeIntakeContext(
+  page: Page,
+  patientQuery = patientLastNameForScenario("flagship"),
+): Promise<void> {
   await pickFromLookup(page, "Patient", patientQuery);
   // By option value (the UB-04 code), not label: the labels are "<code> — <text>" and would break on relabel.
   await page.getByRole("combobox", { name: /Type of admission/ }).selectOption("3"); // Elective
@@ -403,7 +407,7 @@ test.describe("Admission", () => {
     await page.goto("/admissions/new");
     const clinical = page.getByRole("heading", { name: "Clinical responsibility" });
     const advance = page.getByRole("button", { name: "Continue" });
-    await pickFromLookup(page, "Patient", "Whitfield");
+    await pickFromLookup(page, "Patient", patientLastNameForScenario("flagship"));
 
     // A patient alone is not enough: each remaining intake gate holds the step on its own.
     await continueBlockedWith(page, "Choose the type of admission.");

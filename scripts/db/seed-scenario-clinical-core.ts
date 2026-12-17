@@ -36,7 +36,7 @@
 import { resolveTemplate } from "@chartwarden/hearthnote";
 import { Client } from "pg";
 import type { WxSession } from "./lib/api-session";
-import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, findPatientIdByScenario, signIn } from "./lib/api-session";
 import { stepUpSession } from "./lib/step-up";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
@@ -209,7 +209,7 @@ async function main(): Promise<void> {
   const md = await signIn("drharris@chartwarden.local");
   const log = new ScenarioLog("clinical-core (Whitfield)");
 
-  const patientId = await findPatientIdByLastName(rn, "Whitfield");
+  const patientId = await findPatientIdByScenario(rn, "flagship");
   const cert = await rn.client.GET("/api/v1/patients/{patientId}/election-certification", {
     params: { path: { patientId } },
   });

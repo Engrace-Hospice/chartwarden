@@ -14,16 +14,16 @@
 import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
 /** The flagship seeded patient — the only one `db:seed:scenario-orders-meds-idg` gives a medication
  *  order, and therefore the only chart with anything to administer. */
-const PATIENT_LAST_NAME = "Whitfield";
+const PATIENT_SCENARIO = "flagship" as const;
 
 test.describe("eMAR", () => {
   test("main path: an RN records an administration and it lands on the chart", async ({ page }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/emar`);
     await expect(
       page.getByRole("heading", { name: "Medication Administration Record" }),
@@ -90,7 +90,7 @@ test.describe("eMAR", () => {
     // #134 — `administration_record.iv_session_id` was written nowhere, so no session could exist and the
     // §2.11 D11 ordering graph was enforced at runtime by nothing. This drives the producer end to end.
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/emar`);
     await page.getByRole("button", { name: "Start IV infusion" }).click();
 
@@ -134,7 +134,7 @@ test.describe("eMAR", () => {
     page,
   }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/emar`);
     await expect(
       page.getByRole("heading", { name: "Medication Administration Record" }),

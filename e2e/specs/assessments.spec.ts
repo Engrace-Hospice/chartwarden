@@ -34,9 +34,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
-const PATIENT_LAST_NAME = "Whitfield";
+const PATIENT_SCENARIO = "flagship" as const;
 const PPS_LABEL = "PPS — Palliative Performance Scale";
 
 /** PPS 100% — the five axes at their least impaired. */
@@ -77,7 +77,7 @@ test.describe("Assessments", () => {
     page,
   }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/assessments`);
     await expect(page.getByRole("button", { name: "Record assessment" })).toBeVisible({
       timeout: 15_000,
@@ -128,7 +128,7 @@ test.describe("Assessments", () => {
     // server — this is that guard, exercised in a real browser rather than asserted from the
     // component's source.
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/assessments`);
     await expect(page.getByRole("button", { name: "Record assessment" })).toBeVisible({
       timeout: 15_000,
@@ -165,7 +165,7 @@ test.describe("Assessments", () => {
 
   test("the significant-change queue is accessible (WCAG 2.1 A/AA)", async ({ page }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/assessments/changes`);
     await expect(page.getByRole("heading", { name: "Significant changes" })).toBeVisible();
     await expectNoAxeViolations(page);

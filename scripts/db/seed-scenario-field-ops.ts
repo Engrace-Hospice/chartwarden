@@ -20,7 +20,8 @@ import { createHash } from "node:crypto";
  * Run:     bun run db:seed:scenario-field-ops
  */
 import { Client } from "pg";
-import { ScenarioLog, type WxSession, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, type WxSession, findPatientIdByScenario, signIn } from "./lib/api-session";
+import { demoPatientForScenario, demoPatientFullName } from "./lib/demo-patient-profile";
 import { firstRow } from "./lib/query-rows";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
@@ -338,7 +339,7 @@ async function main(): Promise<void> {
   const supervisor = await signIn("supervisor@chartwarden.local");
   const log = new ScenarioLog("field-ops (Whitfield)");
 
-  const patientId = await findPatientIdByLastName(rn, "Whitfield");
+  const patientId = await findPatientIdByScenario(rn, "flagship");
   const cert = await rn.client.GET("/api/v1/patients/{patientId}/election-certification", {
     params: { path: { patientId } },
   });
@@ -547,7 +548,7 @@ async function main(): Promise<void> {
         providerEntityId,
         inboundChannel: "phone",
         callerKind: "caregiver",
-        callerDisplayName: "Thomas Brandt-style caregiver — Arthur Whitfield",
+        callerDisplayName: `Arthur ${demoPatientForScenario("flagship").lastName}`,
         chiefComplaintText: "Caregiver reports increased shortness of breath overnight.",
       },
     });
@@ -634,7 +635,7 @@ async function main(): Promise<void> {
       throw new Error(`disposition failed: ${JSON.stringify(disposition.error)}`);
 
     log.ok(
-      "On-call: shift opened, 1 triage call identified to Whitfield, dispositioned (education only)",
+      `On-call: shift opened, 1 triage call identified to ${demoPatientFullName("flagship")}, dispositioned (education only)`,
     );
   } catch (err) {
     log.fail(`M19 on-call: ${String(err)}`);

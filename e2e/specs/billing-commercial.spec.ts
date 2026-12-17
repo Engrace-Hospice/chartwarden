@@ -8,6 +8,7 @@
 import { type Page, expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
+import { patientLastNameForScenario } from "../fixtures/patients";
 
 const CLAIMS = "**/api/v1/billing/commercial/claims*";
 const PLANS = "**/api/v1/billing/commercial/payer-plans*";
@@ -455,7 +456,7 @@ test.describe("Billing — Commercial claim assembly (M41)", () => {
     ).toBeVisible();
     const patient = page.getByRole("combobox", { name: /Patient/ });
     await patient.click();
-    await patient.fill("Whitfield");
+    await patient.fill(patientLastNameForScenario("flagship"));
     await page
       .getByRole("listbox", { name: /Patient/ })
       .getByRole("option")

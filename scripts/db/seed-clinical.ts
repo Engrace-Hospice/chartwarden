@@ -13,6 +13,11 @@
  */
 import { Client } from "pg";
 import { anchorCareTeamSeats } from "./lib/care-team-seats";
+import {
+  type DemoPatientScenario,
+  demoPatientForScenario,
+  demoPatientProfileName,
+} from "./lib/demo-patient-profile";
 import { firstRow } from "./lib/query-rows";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
@@ -22,9 +27,24 @@ const ORG_SLUG = "chartwarden-demo";
 const PAYER_MEDICARE = "00000000-0000-0000-0000-0000000000a1";
 const PAYER_MEDICAID_NC = "00000000-0000-0000-0000-0000000000a2";
 
-// Per-patient demographic + relationship detail, applied in last-name order (deterministic).
-const DETAIL = [
+// Per-scenario clinical + relationship detail. The profile supplies the displayed identity/address.
+interface ClinicalDetail {
+  scenario: DemoPatientScenario;
+  gi: string;
+  pr: string;
+  ms: string;
+  race: string[];
+  eth: string[];
+  mbi: string | null;
+  cg: { first: string; last: string; rel: string; lr: string; phone: string };
+  ec: Array<{ name: string; rel: string; phone: string; pri: number }>;
+  payers: string[];
+  flags: string[];
+}
+
+const DETAIL: ClinicalDetail[] = [
   {
+    scenario: "revoked",
     gi: "female",
     pr: "she_her",
     ms: "widowed",
@@ -46,6 +66,7 @@ const DETAIL = [
     flags: [] as string[],
   },
   {
+    scenario: "transfer_in",
     gi: "female",
     pr: "she_her",
     ms: "married",
@@ -64,6 +85,7 @@ const DETAIL = [
     flags: [],
   },
   {
+    scenario: "deceased",
     gi: "male",
     pr: "he_him",
     ms: "widowed",
@@ -76,6 +98,7 @@ const DETAIL = [
     flags: [],
   },
   {
+    scenario: "discharged",
     gi: "male",
     pr: "he_him",
     ms: "married",
@@ -94,6 +117,7 @@ const DETAIL = [
     flags: [],
   },
   {
+    scenario: "hope_open",
     gi: "male",
     pr: "he_him",
     ms: "divorced",
@@ -106,6 +130,7 @@ const DETAIL = [
     flags: ["sud_part2"],
   },
   {
+    scenario: "flagship",
     gi: "female",
     pr: "she_her",
     ms: "widowed",
@@ -130,6 +155,7 @@ const DETAIL = [
   // her Oregon Medicaid coverage at rank 1, once the provider entity it is scoped to exists (db:seed:org-structure
   // runs after this script).
   {
+    scenario: "medicaid",
     gi: "female",
     pr: "she_her",
     ms: "married",
@@ -147,17 +173,6 @@ const DETAIL = [
     payers: [] as string[],
     flags: [],
   },
-];
-
-// Primary home address per patient (last-name order). Admit doesn't persist primaryAddress, so seed here.
-const ADDR = [
-  { line1: "76 Riverside Dr", city: "Asheville", state: "NC", postal: "28804" }, // Brandt
-  { line1: "9 Mountain View Ct", city: "Hendersonville", state: "NC", postal: "28792" }, // Delgado
-  { line1: "215 Oak Knoll Dr", city: "Black Mountain", state: "NC", postal: "28711" }, // Fairbanks
-  { line1: "330 Sweeten Creek Rd", city: "Asheville", state: "NC", postal: "28803" }, // Nakamura
-  { line1: "1187 Birch St", city: "Asheville", state: "NC", postal: "28805" }, // Okonkwo
-  { line1: "42 Camellia Ln", city: "Asheville", state: "NC", postal: "28801" }, // Whitfield
-  { line1: "58 Alder Way", city: "Pendleton", state: "OR", postal: "97801" }, // Yarbrough
 ];
 
 async function main(): Promise<void> {
@@ -199,16 +214,27 @@ async function main(): Promise<void> {
   if (!rn || !md) throw new Error("demo users not found — run db:seed first");
   const rnEmail = personaRn ? "rita@chartwarden.local" : "casey@chartwarden.local";
 
-  const pats = await db.query<{ id: string }>(
-    "SELECT id FROM patient WHERE organization_id = $1 ORDER BY legal_last_name",
-    [org],
+  const profile = demoPatientProfileName();
+  const patientRows = await Promise.all(
+    DETAIL.map(async (detail) => {
+      const patient = demoPatientForScenario(detail.scenario, profile);
+      const result = await db.query<{ id: string }>(
+        "SELECT id FROM patient WHERE organization_id = $1 AND legal_last_name = $2",
+        [org, patient.lastName],
+      );
+      if (result.rowCount !== 1) {
+        throw new Error(
+          `seed-clinical: expected one ${detail.scenario} patient (${patient.lastName}), found ${result.rowCount}`,
+        );
+      }
+      return {
+        id: firstRow(result, `seed-clinical: ${detail.scenario} patient lookup`).id,
+        detail,
+        patient,
+      };
+    }),
   );
-  if (pats.rowCount !== DETAIL.length) {
-    console.log(
-      `note: ${pats.rowCount} patients found, ${DETAIL.length} detail rows — seeding min of both.`,
-    );
-  }
-  const ids = pats.rows.map((r) => r.id);
+  const ids = patientRows.map((row) => row.id);
 
   // Payer canonical (M40) — fixed ids, upsert.
   await db.query(
@@ -245,20 +271,19 @@ async function main(): Promise<void> {
 
   const today = "2026-02-01";
   let n = 0;
-  for (let i = 0; i < Math.min(ids.length, DETAIL.length); i++) {
-    const pid = ids[i];
-    const d = DETAIL[i];
-    // The loop bound guarantees `pid` and `d`. `a` is guaranteed only because ADDR and DETAIL happen
-    // to be the same length — an implicit coupling between two hand-maintained arrays that nothing
-    // stated until this guard. Adding a seventh patient to one and not the other now stops here with
-    // a named reason instead of writing a row of `undefined`s.
-    const a = ADDR[i];
-    if (!pid || !d || !a) {
-      throw new Error(
-        `seed-clinical: row ${i} is incomplete — patient=${!!pid} detail=${!!d} address=${!!a}. ` +
-          `DETAIL (${DETAIL.length}) and ADDR (${ADDR.length}) must stay the same length.`,
-      );
-    }
+  for (const row of patientRows) {
+    const pid = row.id;
+    const d = row.detail;
+    const patient = row.patient;
+    const a = patient.primaryAddress;
+    const originalLastName = demoPatientForScenario(d.scenario, "ci").lastName;
+    const caregiver = { ...d.cg, last: patient.lastName };
+    const emergencyContacts = d.ec.map((contact) => ({
+      ...contact,
+      name: contact.name.endsWith(originalLastName)
+        ? `${contact.name.slice(0, -originalLastName.length)}${patient.lastName}`
+        : contact.name,
+    }));
 
     // Demographics (UPDATE the patient spine)
     await db.query(
@@ -272,7 +297,7 @@ async function main(): Promise<void> {
       `INSERT INTO patient_address (patient_id, organization_id, kind, line1, city, state, postal_code,
          country, is_primary, effective_from)
        VALUES ($1,$2,'home',$3,$4,$5,$6,'US',true,$7)`,
-      [pid, org, a.line1, a.city, a.state, a.postal, today],
+      [pid, org, a.line1, a.city, a.state, a.postalCode, today],
     );
 
     // MBI identifier (a Medicaid-only patient has none)
@@ -293,7 +318,7 @@ async function main(): Promise<void> {
     const cg = await db.query<{ id: string }>(
       `INSERT INTO caregiver (organization_id, first_name, last_name, phone)
        VALUES ($1,$2,$3,$4) RETURNING id`,
-      [org, d.cg.first, d.cg.last, d.cg.phone],
+      [org, caregiver.first, caregiver.last, caregiver.phone],
     );
     await db.query(
       `INSERT INTO patient_caregiver (patient_id, caregiver_id, organization_id, relationship, is_primary,
@@ -303,13 +328,13 @@ async function main(): Promise<void> {
         pid,
         firstRow(cg, "seed-clinical: caregiver insert").id,
         org,
-        d.cg.rel,
-        d.cg.lr !== "none",
-        d.cg.lr,
+        caregiver.rel,
+        caregiver.lr !== "none",
+        caregiver.lr,
         today,
       ],
     );
-    for (const e of d.ec) {
+    for (const e of emergencyContacts) {
       await db.query(
         `INSERT INTO emergency_contact (patient_id, organization_id, name, relationship, phone, priority)
          VALUES ($1,$2,$3,$4,$5,$6)`,

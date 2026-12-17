@@ -42,7 +42,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { Client } from "pg";
-import { ScenarioLog, type WxSession, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, type WxSession, findPatientIdByScenario, signIn } from "./lib/api-session";
+import { demoPatientFullName } from "./lib/demo-patient-profile";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
 const LOC_MAIN = "55555555-0000-4000-8000-000000000001";
@@ -545,8 +546,11 @@ async function main(): Promise<void> {
   const mem = await membershipIds();
 
   const patients: Array<{ name: string; id: string }> = [];
-  for (const name of ["Whitfield", "Nakamura", "Delgado"]) {
-    patients.push({ name, id: await findPatientIdByLastName(admin, name) });
+  for (const scenario of ["flagship", "discharged", "transfer_in"] as const) {
+    patients.push({
+      name: demoPatientFullName(scenario),
+      id: await findPatientIdByScenario(admin, scenario),
+    });
   }
 
   // Ada (admin) coordinates and records everything at both locations — she is the persona operating the UI,

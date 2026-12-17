@@ -6,14 +6,14 @@
 import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
 test.describe("Discipline-specific care plans", () => {
   test("the four journeys are reachable, responsive, keyboard-operable, and accessible", async ({
     page,
   }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, "Whitfield");
+    const patientId = await openPatientChartByScenario(page, "flagship");
     await page.goto(`/patients/${patientId}/discipline-plans`);
 
     await expect(page.getByRole("heading", { name: "Discipline plans", level: 1 })).toBeVisible();

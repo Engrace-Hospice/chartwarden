@@ -33,10 +33,10 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { PRESCRIBER_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
 /** The flagship seeded patient — the one every clinical scenario is anchored to. */
-const PATIENT_LAST_NAME = "Whitfield";
+const PATIENT_SCENARIO = "flagship" as const;
 
 /**
  * The canonical MDM physician `db:seed:mdm` creates, with a fixed id. Hardcoded here for the one reason
@@ -60,7 +60,7 @@ test.describe("Prescribing", () => {
     page,
   }) => {
     await signInAs(page, PRESCRIBER_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/medications`);
     await expect(medicationList(page)).toBeVisible();
 
@@ -169,7 +169,7 @@ test.describe("Prescribing", () => {
 
   test("the patient medication list is accessible (WCAG 2.1 A/AA)", async ({ page }) => {
     await signInAs(page, PRESCRIBER_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/medications`);
     await expect(medicationList(page)).toBeVisible();
     await expectNoAxeViolations(page);

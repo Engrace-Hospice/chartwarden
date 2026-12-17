@@ -6,6 +6,14 @@
 
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
+import {
+  type DemoPatientScenario,
+  demoPatientForScenario,
+} from "../../scripts/db/lib/demo-patient-profile";
+
+export function patientLastNameForScenario(scenario: DemoPatientScenario): string {
+  return demoPatientForScenario(scenario).lastName;
+}
 
 /** Opens the first row in the Patients · Census list and returns its chart's patient id. */
 export async function openFirstPatientChart(page: Page): Promise<string> {
@@ -41,12 +49,16 @@ export async function openFirstPatientChart(page: Page): Promise<string> {
  * the-app rule as {@link openFirstPatientChart} — no hardcoded UUID — but for a spec that needs a
  * SPECIFIC patient's data rather than any in-scope one.
  *
- * F-031: the eMAR spec needs Eleanor Whitfield, the flagship patient
+ * F-031: the eMAR spec needs the flagship scenario patient
  * `db:seed:scenario-orders-meds-idg` anchors the whole orders/meds/IDG scenario to. She is the only
  * seeded patient with a medication order, so "the first census row" would land on a chart with nothing
  * to administer and the spec would fail on an empty picker rather than on the thing it is testing.
  */
-export async function openPatientChartByLastName(page: Page, lastName: string): Promise<string> {
+export async function openPatientChartByScenario(
+  page: Page,
+  scenario: DemoPatientScenario,
+): Promise<string> {
+  const lastName = demoPatientForScenario(scenario).lastName;
   await page.goto("/patients");
   const rows = page.getByRole("table").getByRole("row");
   await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(1);

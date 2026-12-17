@@ -54,8 +54,10 @@ import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
+import { patientLastNameForScenario } from "../fixtures/patients";
 
-const PATIENT_LAST_NAME = "Whitfield";
+const PATIENT_SCENARIO = "flagship" as const;
+const PATIENT_LAST_NAME = patientLastNameForScenario(PATIENT_SCENARIO);
 
 /** Types into an entity-lookup combobox and picks the first option matching `option`. */
 async function pickLookupOption(

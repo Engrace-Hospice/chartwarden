@@ -49,7 +49,7 @@
 // days of election for every newly admitted patient, was recordable from nowhere by an RN. Same missing
 // fact as F-065 (M12) and F-083 (M8): the patient's `admissionId`.
 //
-// Samuel Okonkwo rather than Eleanor Whitfield, then: his admission is ACTIVE (the capture route refuses
+// the `hope_open` scenario rather than `flagship`, then: its admission is ACTIVE (the capture route refuses
 // a closed one, `409 M10_ADMISSION_NOT_ACTIVE`), his admission window is open, and he has NO HOPE
 // timepoint — which is exactly the state that could not be authored.
 //
@@ -81,15 +81,15 @@ import {
   signInAs,
   stepUpWithPasskey,
 } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
 /**
  * An admitted patient with an OPEN admission window and no HOPE timepoint yet — the state the CMS
- * admission assessment exists for, and the one F-085 made authorable. Deliberately NOT Whitfield: the
- * seed already records and signs her admission timepoint, so her window is `completed` and the only
- * thing left to record on her is a HUV1 whose window has not opened.
+ * admission assessment exists for, and the one F-085 made authorable. Deliberately NOT the flagship
+ * scenario: the seed already records and signs its admission timepoint, so its window is `completed`
+ * and the only thing left to record on it is a HUV1 whose window has not opened.
  */
-const PATIENT_LAST_NAME = "Okonkwo";
+const PATIENT_SCENARIO = "hope_open" as const;
 
 test.describe("HOPE", () => {
   test("main path: an RN records a HOPE timepoint and signs it", async ({ page }) => {
@@ -99,7 +99,7 @@ test.describe("HOPE", () => {
     test.setTimeout(180_000);
     await signInAs(page, RN_ACCOUNT());
 
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/hope`);
     await expect(page.getByRole("heading", { name: "HOPE Timeline" })).toBeVisible();
 
@@ -268,7 +268,7 @@ test.describe("HOPE", () => {
 
   test("the HOPE timeline is accessible (WCAG 2.1 A/AA)", async ({ page }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/hope`);
     await expect(page.getByRole("heading", { name: "HOPE Timeline" })).toBeVisible();
     await expectNoAxeViolations(page);

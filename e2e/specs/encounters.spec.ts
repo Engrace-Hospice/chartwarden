@@ -52,10 +52,11 @@ import {
   signOut,
   stepUpWithPasskey,
 } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario, patientLastNameForScenario } from "../fixtures/patients";
 
 /** The flagship seeded patient — active RHC, so she has an admission to open an encounter against. */
-const PATIENT_LAST_NAME = "Whitfield";
+const PATIENT_SCENARIO = "flagship" as const;
+const PATIENT_LAST_NAME = patientLastNameForScenario(PATIENT_SCENARIO);
 const EVV_ATTESTATION =
   "The assigned mobile device did not produce an EVV bracket, so this visit is being attested manually.";
 
@@ -367,7 +368,7 @@ test.describe("Encounters", () => {
 
   test("the patient encounters list is accessible (WCAG 2.1 A/AA)", async ({ page }) => {
     await signInAs(page, RN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+    const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
     await page.goto(`/patients/${patientId}/encounters`);
     await expect(page.getByRole("heading", { name: "Encounters / Visits" })).toBeVisible();
     await expectNoAxeViolations(page);

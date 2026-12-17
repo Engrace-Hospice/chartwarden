@@ -1,25 +1,30 @@
-// db:seed:clinical pairs its DETAIL and ADDR rows with the demo patients by last-name order, so a patient
-// added out of that order silently mis-pairs every row after it (and the seed cannot import: it runs on load).
+// db:seed:clinical binds clinical details by stable scenario key and resolves the selected profile's patient.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PATIENTS } from "../db/seed-patients";
 
 const source = readFileSync(new URL("../db/seed-clinical.ts", import.meta.url), "utf8");
-const block = (start: string): string => {
-  const from = source.indexOf(start);
-  return source.slice(from, source.indexOf("\n];", from));
-};
-const byLastName = [...PATIENTS].sort((a, b) => a.lastName.localeCompare(b.lastName));
 
 describe("db:seed:clinical row pairing", () => {
-  it("has one DETAIL row per demo patient", () => {
-    expect([...block("const DETAIL = [").matchAll(/\n {4}gi: /g)]).toHaveLength(PATIENTS.length);
+  it("binds every clinical detail row to a stable scenario", () => {
+    const detail = source.slice(
+      source.indexOf("const DETAIL: ClinicalDetail[] = ["),
+      source.indexOf("\n];"),
+    );
+    const scenarios = [...detail.matchAll(/scenario: "([a-z_]+)"/g)].map((m) => m[1]);
+    expect(scenarios).toEqual([
+      "revoked",
+      "transfer_in",
+      "deceased",
+      "discharged",
+      "hope_open",
+      "flagship",
+      "medicaid",
+    ]);
   });
 
-  it("lists ADDR in the patients' last-name order, with the address db:seed:patients admits", () => {
-    const addressLines = [...block("const ADDR = [").matchAll(/line1: "([^"]+)"/g)].map(
-      (m) => m[1],
-    );
-    expect(addressLines).toEqual(byLastName.map((p) => p.primaryAddress.line1));
+  it("resolves patients and addresses by the same selected scenario profile", () => {
+    expect(source).toContain("demoPatientForScenario(detail.scenario, profile)");
+    expect(source).toContain("const a = patient.primaryAddress;");
+    expect(source).not.toContain("const ADDR = [");
   });
 });

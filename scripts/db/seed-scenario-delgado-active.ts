@@ -33,13 +33,14 @@
  * Run: DATABASE_ADMIN_URL=... BETTER_AUTH_URL=http://localhost:3000 bun run db:seed:scenario-delgado-active
  */
 import { Client } from "pg";
-import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, findPatientIdByScenario, signIn } from "./lib/api-session";
+import { demoPatientFullName } from "./lib/demo-patient-profile";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
 const PROVIDER_ENTITY_ID = "44444444-0000-4000-8000-000000000001"; // db:seed:org-structure
 const ATTENDING = "11111111-0000-4000-8000-000000000002"; // Marcus Tillman DO (db:seed:mdm)
 const NOR_FORM_VERSION_ID = "00000000-0000-4000-8000-000000000001";
-const PATIENT_NAME = "Rosa Delgado";
+const PATIENT_NAME = demoPatientFullName("transfer_in");
 
 const daysFromToday = (days: number): string =>
   new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
   const log = new ScenarioLog("Delgado transfer-in → active");
   const session = await signIn("admin@chartwarden.local");
   const physician = await signIn("drharris@chartwarden.local");
-  const patientId = await findPatientIdByLastName(session, "Delgado");
+  const patientId = await findPatientIdByScenario(session, "transfer_in");
 
   const readCert = async (): Promise<CertView> => {
     const r = await session.client.GET("/api/v1/patients/{patientId}/election-certification", {

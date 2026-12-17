@@ -32,7 +32,8 @@
 import { resolveTemplate } from "@chartwarden/hearthnote";
 import { VOCABULARY } from "@chartwarden/narrative-vocab";
 import { Client } from "pg";
-import { ScenarioLog, type WxSession, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, type WxSession, findPatientIdByScenario, signIn } from "./lib/api-session";
+import { type DemoPatientScenario, demoPatientForScenario } from "./lib/demo-patient-profile";
 import { stepUpSession } from "./lib/step-up";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
@@ -644,7 +645,7 @@ const ESAS_BASE = {
 };
 
 interface PatientPlan {
-  name: string;
+  scenario: DemoPatientScenario;
   encounters: EncounterPlan[];
   assessments: AssessmentPlan[];
   orders: OrderPlan[];
@@ -653,7 +654,7 @@ interface PatientPlan {
 
 const PLANS: PatientPlan[] = [
   {
-    name: "Whitfield",
+    scenario: "flagship",
     encounters: [
       {
         discipline: "rn",
@@ -793,7 +794,7 @@ const PLANS: PatientPlan[] = [
     ],
   },
   {
-    name: "Nakamura",
+    scenario: "discharged",
     encounters: [
       {
         discipline: "rn",
@@ -913,7 +914,7 @@ const PLANS: PatientPlan[] = [
     ],
   },
   {
-    name: "Delgado",
+    scenario: "transfer_in",
     encounters: [
       {
         discipline: "rn",
@@ -1067,27 +1068,29 @@ async function main(): Promise<void> {
   }
 
   for (const plan of PLANS) {
-    console.log(`\n${plan.name}`);
+    const patient = demoPatientForScenario(plan.scenario);
+    const patientName = `${patient.firstName} ${patient.lastName}`;
+    console.log(`\n${patientName}`);
     let patientId: string;
     try {
-      patientId = await findPatientIdByLastName(p.admin, plan.name);
+      patientId = await findPatientIdByScenario(p.admin, plan.scenario);
     } catch (err) {
-      log.blocked(`${plan.name}: not found (${String(err)})`);
+      log.blocked(`${patientName}: not found (${String(err)})`);
       continue;
     }
     const admissionId = await activeAdmissionId(patientId);
     if (!admissionId) {
-      log.blocked(`${plan.name}: no active admission — packets never include them; skipped`);
+      log.blocked(`${patientName}: no active admission — packets never include them; skipped`);
       continue;
     }
-    await ensureCaseload(plan.name, patientId);
+    await ensureCaseload(patientName, patientId);
     // Baseline assessments first (the detector needs the prior reading to compute the PPS delta).
-    await seedAssessments(p.rn, plan.name, patientId, admissionId, plan.assessments);
+    await seedAssessments(p.rn, patientName, patientId, admissionId, plan.assessments);
     for (const e of plan.encounters) {
-      await seedEncounter(byDiscipline[e.discipline], p.rn, plan.name, patientId, admissionId, e);
+      await seedEncounter(byDiscipline[e.discipline], p.rn, patientName, patientId, admissionId, e);
     }
-    await seedOrders(p.md, plan.name, patientId, admissionId, plan.orders);
-    await seedMeds(p.md, plan.name, patientId, admissionId, plan.meds);
+    await seedOrders(p.md, patientName, patientId, admissionId, plan.orders);
+    await seedMeds(p.md, patientName, patientId, admissionId, plan.meds);
   }
   log.summary();
 }

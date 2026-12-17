@@ -64,7 +64,7 @@
  * Run:     bun run db:seed:scenario-billing
  */
 import { Client } from "pg";
-import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, findPatientIdByScenario, signIn } from "./lib/api-session";
 import { grantPlatformRole } from "./lib/platform-role";
 import {
   ClearinghouseChoiceNotConfigured,
@@ -311,8 +311,8 @@ async function main(): Promise<void> {
   const chartReader = await signIn("admin@chartwarden.local");
   // Whitfield keeps Medicare primary with Medicaid secondary (a dual-eligible chart), and M24 refuses every claim kind
   // for her. Yarbrough is Medicaid-primary with no Medicare, so she is the patient M24 assembles a claim for.
-  const dualEligiblePatientId = await findPatientIdByLastName(chartReader, "Whitfield");
-  const patientId = await findPatientIdByLastName(chartReader, "Yarbrough");
+  const dualEligiblePatientId = await findPatientIdByScenario(chartReader, "flagship");
+  const patientId = await findPatientIdByScenario(chartReader, "medicaid");
   const cert = await chartReader.client.GET("/api/v1/patients/{patientId}/election-certification", {
     params: { path: { patientId } },
   });

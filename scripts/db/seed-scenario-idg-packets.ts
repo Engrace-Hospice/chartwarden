@@ -37,7 +37,12 @@
  */
 import { spawnSync } from "node:child_process";
 import { Client } from "pg";
-import { ScenarioLog, type WxSession, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, type WxSession, findPatientIdByScenario, signIn } from "./lib/api-session";
+import {
+  type DemoPatientScenario,
+  demoPatientForScenario,
+  demoPatientFullName,
+} from "./lib/demo-patient-profile";
 import { stepUpSession } from "./lib/step-up";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
@@ -72,26 +77,27 @@ async function sql<T extends Record<string, unknown>>(
   }
 }
 
-const TERMINAL_ICD10: Record<string, string> = {
-  Whitfield: "C34.90",
-  Nakamura: "C25.9",
-  Delgado: "I50.9",
+const TERMINAL_ICD10: Partial<Record<DemoPatientScenario, string>> = {
+  flagship: "C34.90",
+  discharged: "C25.9",
+  transfer_in: "I50.9",
 };
 
 /** M14's packet builder also requires a terminal diagnosis (ICD-10 + label) on the plan: the `terminal` problem's
  * `icd10_code`. Set it through the real PATCH problem route (If-Match = the problem's own row version); a no-op
  * once present. Works on an already-signed/active plan (no new version is drafted). */
-async function ensureTerminalIcd10(rn: WxSession, name: string): Promise<void> {
+async function ensureTerminalIcd10(rn: WxSession, scenario: DemoPatientScenario): Promise<void> {
+  const patientName = demoPatientFullName(scenario);
   const rows = await sql<{ id: string; plan: string; v: number; code: string | null }>(
     `SELECT pr.id, pr.care_plan_id plan, pr.version v, pr.icd10_code code
        FROM problem pr JOIN care_plan cp ON cp.id = pr.care_plan_id JOIN patient pa ON pa.id = cp.patient_id
       WHERE pa.legal_last_name = $1 AND pr.kind = 'terminal' AND pr.status = 'active' LIMIT 1`,
-    [name],
+    [demoPatientForScenario(scenario).lastName],
   );
   const r = rows[0];
   if (!r) return;
   if (r.code) {
-    log.dup(`${name}: terminal problem already has ICD-10 ${r.code}`);
+    log.dup(`${patientName}: terminal problem already has ICD-10 ${r.code}`);
     return;
   }
   const res = (await rn.client.PATCH(
@@ -101,35 +107,38 @@ async function ensureTerminalIcd10(rn: WxSession, name: string): Promise<void> {
         path: { planId: r.plan, elementId: r.id },
         header: { "If-Match": `"${r.v}"`, "Idempotency-Key": crypto.randomUUID() },
       },
-      body: { icd10Code: TERMINAL_ICD10[name] ?? "C80.1" },
+      body: { icd10Code: TERMINAL_ICD10[scenario] ?? "C80.1" },
     } as never,
   )) as { response: Response; error?: unknown };
   if (res.error !== undefined || !res.response.ok)
     throw new Error(
-      `${name} icd10 patch: HTTP ${res.response.status} ${JSON.stringify(res.error)}`,
+      `${patientName} icd10 patch: HTTP ${res.response.status} ${JSON.stringify(res.error)}`,
     );
-  log.ok(`${name}: terminal problem ICD-10 ${TERMINAL_ICD10[name] ?? "C80.1"} set (PATCH problem)`);
+  log.ok(
+    `${patientName}: terminal problem ICD-10 ${TERMINAL_ICD10[scenario] ?? "C80.1"} set (PATCH problem)`,
+  );
 }
 
 /** The packet's level-of-care cover field comes from M6's `level_of_care_period`; activation alone writes none
  * (`seed-scenario-admission-outcomes.ts` posts the initial period but never checks the result, and it was missing
  * for the active demo admissions -> `no_level_of_care`). Post the initial routine-home-care period through the
  * real M6 route, only for an active admission that has no period yet. */
-async function ensureLevelOfCare(admin: WxSession, name: string): Promise<void> {
+async function ensureLevelOfCare(admin: WxSession, scenario: DemoPatientScenario): Promise<void> {
+  const patientName = demoPatientFullName(scenario);
   const rows = await sql<{ id: string; n: string }>(
     `SELECT a.id, (SELECT count(*)::text FROM level_of_care_period l WHERE l.admission_id = a.id) n
        FROM admission a JOIN patient p ON p.id = a.patient_id
       WHERE p.legal_last_name = $1 AND a.status = 'active' LIMIT 1`,
-    [name],
+    [demoPatientForScenario(scenario).lastName],
   );
   const a = rows[0];
   if (!a) return;
   if (a.n !== "0") {
-    log.dup(`${name}: level-of-care period already present`);
+    log.dup(`${patientName}: level-of-care period already present`);
     return;
   }
   await must(
-    `${name} level of care`,
+    `${patientName} level of care`,
     admin.client.POST("/api/v1/admissions/{id}/level-of-care", {
       params: { path: { id: a.id } },
       body: {
@@ -139,7 +148,7 @@ async function ensureLevelOfCare(admin: WxSession, name: string): Promise<void> 
       },
     }),
   );
-  log.ok(`${name}: routine_home_care level-of-care period recorded (M6 route)`);
+  log.ok(`${patientName}: routine_home_care level-of-care period recorded (M6 route)`);
 }
 
 // ── 1. signed care plans ───────────────────────────────────────────────────────────────────────────────────
@@ -147,9 +156,10 @@ async function ensureSignedCarePlan(
   admin0: WxSession,
   rn: WxSession,
   md: WxSession,
-  name: string,
+  scenario: DemoPatientScenario,
 ): Promise<void> {
-  const patientId = await findPatientIdByLastName(admin0, name);
+  const name = demoPatientFullName(scenario);
+  const patientId = await findPatientIdByScenario(admin0, scenario);
   const adm = await sql<{ id: string; status: string }>(
     "SELECT id, status FROM admission WHERE patient_id = $1 AND status = 'active' LIMIT 1",
     [patientId],
@@ -179,7 +189,7 @@ async function ensureSignedCarePlan(
   let plan = await read();
   if (plan?.versions?.some((v) => v.status === "signed")) {
     log.dup(`${name}: care plan already has a signed version`);
-    await ensureTerminalIcd10(rn, name);
+    await ensureTerminalIcd10(rn, scenario);
     return;
   }
   if (!plan?.id) {
@@ -268,7 +278,7 @@ async function ensureSignedCarePlan(
   await signAs(rn, "rn_case_manager");
   await signAs(md, "hospice_physician");
   log.ok(`${name}: care plan finalized + signed (RN + MD; step-up via lib/step-up.ts)`);
-  await ensureTerminalIcd10(rn, name);
+  await ensureTerminalIcd10(rn, scenario);
 }
 
 // ── meetings ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -548,15 +558,16 @@ async function ensureClinicianIpuScope(admin: WxSession): Promise<void> {
  * the calling user. The demo patients currently have none, so rita/drharris get a 404 on the care plan. Same
  * SQL anchor `seed-staff-personas.ts#anchorDemoCaseload` / `seed-clinical.ts` write (primary_rn = rita,
  * attending_clinician = the MD); ADDITIVE: only inserted where the patient has no open row for that role. */
-async function ensureCaseload(names: string[]): Promise<void> {
+async function ensureCaseload(scenarios: readonly DemoPatientScenario[]): Promise<void> {
   const users = await sql<{ email: string; id: string }>(
     `SELECT email, id FROM "user" WHERE email IN ('rita@chartwarden.local','drharris@chartwarden.local')`,
   );
   const uid = (e: string): string | undefined => users.find((u) => u.email === e)?.id;
-  for (const name of names) {
+  for (const scenario of scenarios) {
+    const name = demoPatientFullName(scenario);
     const pat = await sql<{ id: string; organization_id: string }>(
       "SELECT id, organization_id FROM patient WHERE legal_last_name = $1 LIMIT 1",
-      [name],
+      [demoPatientForScenario(scenario).lastName],
     );
     const p = pat[0];
     if (!p) continue;
@@ -595,22 +606,26 @@ async function ensureCaseload(names: string[]): Promise<void> {
 async function main(): Promise<void> {
   const admin = await signIn("admin@chartwarden.local");
   await ensureClinicianIpuScope(admin);
-  await ensureCaseload(["Whitfield", "Nakamura", "Delgado"]);
+  const patientScenarios = ["flagship", "discharged", "transfer_in"] as const;
+  await ensureCaseload(patientScenarios);
   const rn = await signIn("rita@chartwarden.local");
   const md = await signIn("drharris@chartwarden.local");
   const pts: Array<{ name: string; id: string }> = [];
-  for (const name of ["Whitfield", "Nakamura", "Delgado"])
-    pts.push({ name, id: await findPatientIdByLastName(admin, name) });
+  for (const scenario of patientScenarios)
+    pts.push({
+      name: demoPatientFullName(scenario),
+      id: await findPatientIdByScenario(admin, scenario),
+    });
 
   // 1
   let plansOk = true;
-  for (const n of ["Whitfield", "Nakamura", "Delgado"]) {
+  for (const scenario of patientScenarios) {
     try {
-      await ensureLevelOfCare(admin, n);
-      await ensureSignedCarePlan(admin, rn, md, n);
+      await ensureLevelOfCare(admin, scenario);
+      await ensureSignedCarePlan(admin, rn, md, scenario);
     } catch (e) {
       plansOk = false;
-      log.fail(`${n} care plan: ${String(e)}`);
+      log.fail(`${demoPatientFullName(scenario)} care plan: ${String(e)}`);
     }
   }
   // `--plans-only`: stop after the care-plan/level-of-care/ICD-10 prerequisites (no meeting create/start/adjourn) —

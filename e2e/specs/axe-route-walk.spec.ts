@@ -26,7 +26,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectRouteReached, signInAs } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 import { discoverSeededResourceIds } from "../fixtures/resources";
 
 // #852: this spec also walks the dynamic screens whose only param is the patient id (second test
@@ -55,7 +55,7 @@ function staticWebScreens(): RegisteredScreen[] {
 /**
  * #852: dynamic `web` screens whose ONLY param is the patient id (`/patients/:id`,
  * `/patients/:patientId/...`). The id is resolved at run time through the app itself
- * (`openPatientChartByLastName`, the same discovery rule as every other spec — no hardcoded UUID).
+ * (`openPatientChartByScenario`, the same discovery rule as every other spec — no hardcoded UUID).
  * Every other dynamic screen needs a different resource id (admission, claim, order, ...) with no
  * runtime discovery path yet; `scripts/report-e2e-axe-coverage.ts` lists those WITH a reason and
  * carries this same pattern (it checks this literal appears here — keep the two in sync).
@@ -153,7 +153,7 @@ test.describe("Accessibility — route walk (#106, F-046)", () => {
     test.setTimeout(Math.max(120_000, screens.length * 8_000));
 
     await signInAs(page, ADMIN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, "Whitfield");
+    const patientId = await openPatientChartByScenario(page, "flagship");
 
     const failures = await walk(page, screens, (screen) =>
       screen.path.replace(/:(id|patientId)\b/, patientId),
@@ -173,7 +173,7 @@ test.describe("Accessibility — route walk (#106, F-046)", () => {
     test.setTimeout(Math.max(120_000, screens.length * 8_000));
 
     await signInAs(page, ADMIN_ACCOUNT());
-    const patientId = await openPatientChartByLastName(page, "Whitfield");
+    const patientId = await openPatientChartByScenario(page, "flagship");
     const ids = await discoverSeededResourceIds(page, patientId);
     const failures = await walk(page, screens, (screen) => {
       const id = screen.path.startsWith("/medication-orders/")

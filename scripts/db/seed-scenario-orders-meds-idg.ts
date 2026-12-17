@@ -39,7 +39,8 @@
  * Run:     bun run db:seed:scenario-orders-idg
  */
 import { Client } from "pg";
-import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, findPatientIdByScenario, signIn } from "./lib/api-session";
+import { demoPatientFullName } from "./lib/demo-patient-profile";
 import { buildSeedPacketSnapshot } from "./lib/idg-seed-snapshot";
 import { firstRow } from "./lib/query-rows";
 
@@ -210,9 +211,10 @@ async function main(): Promise<void> {
   const md = await signIn("drharris@chartwarden.local");
   const msw = await signIn("mira@chartwarden.local");
   const chaplain = await signIn("cole@chartwarden.local");
-  const log = new ScenarioLog("orders/meds/IDG (Whitfield)");
+  const patientName = demoPatientFullName("flagship");
+  const log = new ScenarioLog(`orders/meds/IDG (${patientName})`);
 
-  const patientId = await findPatientIdByLastName(rn, "Whitfield");
+  const patientId = await findPatientIdByScenario(rn, "flagship");
   const cert = await rn.client.GET("/api/v1/patients/{patientId}/election-certification", {
     params: { path: { patientId } },
   });
@@ -480,7 +482,7 @@ async function main(): Promise<void> {
         payload: {
           kind: "team_note",
           noteText:
-            "IDG reviewed Ms. Whitfield's plan of care: pain well-controlled on current regimen, " +
+            `IDG reviewed ${patientName}'s plan of care: pain well-controlled on current regimen, ` +
             "no changes to level of care indicated at this time. Continue routine home care.",
         },
       },

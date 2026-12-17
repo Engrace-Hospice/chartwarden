@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { group } from "../lib/strict";
 import { SEED_CREDENTIALS_PATH } from "./lib/credentials";
+import { demoPatientProfileName, demoPatientsForProfile } from "./lib/demo-patient-profile";
 import { stepUpSession } from "./lib/step-up";
 
 const API = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
@@ -21,90 +22,7 @@ const ADMIN_EMAIL = "admin@chartwarden.local";
 const BYPASS_JUSTIFICATION =
   "Local demo seed: synthetic patients on an empty database, no real duplicates to review.";
 
-export const PATIENTS = [
-  {
-    lastName: "Whitfield",
-    firstName: "Eleanor",
-    dob: "1939-03-12",
-    administrativeSex: "female",
-    primaryAddress: {
-      line1: "42 Camellia Ln",
-      city: "Asheville",
-      state: "NC",
-      postalCode: "28801",
-    },
-    phone: "+18285551042",
-  },
-  {
-    lastName: "Okonkwo",
-    firstName: "Samuel",
-    dob: "1945-11-02",
-    administrativeSex: "male",
-    primaryAddress: { line1: "1187 Birch St", city: "Asheville", state: "NC", postalCode: "28805" },
-    phone: "+18285552187",
-  },
-  {
-    lastName: "Delgado",
-    firstName: "Rosa",
-    dob: "1951-06-28",
-    administrativeSex: "female",
-    primaryAddress: {
-      line1: "9 Mountain View Ct",
-      city: "Hendersonville",
-      state: "NC",
-      postalCode: "28792",
-    },
-  },
-  {
-    lastName: "Nakamura",
-    firstName: "Henry",
-    dob: "1936-01-19",
-    administrativeSex: "male",
-    primaryAddress: {
-      line1: "330 Sweeten Creek Rd",
-      city: "Asheville",
-      state: "NC",
-      postalCode: "28803",
-    },
-    phone: "+18285553301",
-  },
-  {
-    lastName: "Brandt",
-    firstName: "Margaret",
-    dob: "1948-09-05",
-    administrativeSex: "female",
-    primaryAddress: {
-      line1: "76 Riverside Dr",
-      city: "Asheville",
-      state: "NC",
-      postalCode: "28804",
-    },
-  },
-  {
-    lastName: "Fairbanks",
-    firstName: "Walter",
-    dob: "1942-12-30",
-    administrativeSex: "male",
-    primaryAddress: {
-      line1: "215 Oak Knoll Dr",
-      city: "Black Mountain",
-      state: "NC",
-      postalCode: "28711",
-    },
-    phone: "+18285554215",
-  },
-  // The Medicaid-primary demo patient (no Medicare): the only demo patient M24 will assemble a Medicaid claim for,
-  // because every other one carries Medicare at rank 1. Oregon, to match the Oregon-only Medicaid adapter. Keep this
-  // last name sorting after "Whitfield": db:seed:clinical pairs its per-patient detail rows by last-name order.
-  {
-    lastName: "Yarbrough",
-    firstName: "Dolores",
-    dob: "1968-04-17",
-    administrativeSex: "female",
-    primaryAddress: { line1: "58 Alder Way", city: "Pendleton", state: "OR", postalCode: "97801" },
-    phone: "+15415550123",
-  },
-];
+export const PATIENTS = demoPatientsForProfile("ci");
 
 function adminPassword(): string {
   const md = readFileSync(SEED_CREDENTIALS_PATH, "utf8");
@@ -184,7 +102,10 @@ async function main(): Promise<void> {
   let created = 0;
   let dup = 0;
   let failed = 0;
-  for (const p of PATIENTS) {
+  const patients = demoPatientsForProfile();
+  const profile = demoPatientProfileName();
+  console.log(`seeding ${profile} synthetic patient profile (${patients.length} scenarios)`);
+  for (const p of patients) {
     // Admitting a patient is step-up gated (STEP_UP_REQUIRED without a fresh step-up). A seed cannot
     // answer a TOTP/WebAuthn challenge, so use the shared stand-in (lib/step-up.ts) immediately
     // before each gated request — a step-up lasts 300 s, but one call per admit keeps it airtight.
@@ -214,7 +135,7 @@ async function main(): Promise<void> {
     }
   }
   console.log(
-    `\n${failed === 0 ? "✓" : "✗"} patient seed: ${created} admitted, ${dup} already present, ${failed} failed (of ${PATIENTS.length}).`,
+    `\n${failed === 0 ? "✓" : "✗"} patient seed: ${created} admitted, ${dup} already present, ${failed} failed (of ${patients.length}).`,
   );
   // A seed that logs a failure and still exits 0 lets `db:seed:all` carry on into steps that need these patients.
   if (failed > 0) process.exit(1);

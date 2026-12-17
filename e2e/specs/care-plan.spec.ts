@@ -10,7 +10,7 @@ import {
   signInAs,
   stepUpWithPasskey,
 } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
 const patientId = process.env.E2E_CARE_PLAN_PATIENT_ID;
 const idgPatientId = process.env.E2E_CARE_PLAN_IDG_PATIENT_ID;
@@ -154,7 +154,7 @@ test.describe("Care Plan workspace", () => {
 test.describe("Care Plan accessibility", () => {
   test("the care plan view is accessible (WCAG 2.1 A/AA)", async ({ page }) => {
     await signInAs(page, RN_ACCOUNT());
-    const seededPatientId = await openPatientChartByLastName(page, "Whitfield");
+    const seededPatientId = await openPatientChartByScenario(page, "flagship");
     await page.goto(`/patients/${seededPatientId}/care-plan`);
     await expect(page.getByRole("tablist", { name: "Care Plan workspace views" })).toBeVisible({
       timeout: 15_000,

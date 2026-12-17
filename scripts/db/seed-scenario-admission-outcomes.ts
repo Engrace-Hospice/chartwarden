@@ -63,19 +63,19 @@
  */
 import { Client } from "pg";
 import type { WxSession } from "./lib/api-session";
-import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
+import { ScenarioLog, findPatientIdByScenario, signIn } from "./lib/api-session";
+import {
+  DEMO_PATIENT_SCENARIOS,
+  type DemoPatientScenario,
+  demoPatientForScenario,
+  demoPatientFullName,
+} from "./lib/demo-patient-profile";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
 const ORG_SLUG = "chartwarden-demo";
-const SCENARIO_LAST_NAMES = [
-  "Whitfield",
-  "Okonkwo",
-  "Delgado",
-  "Nakamura",
-  "Brandt",
-  "Fairbanks",
-  "Yarbrough",
-];
+const SCENARIO_LAST_NAMES = DEMO_PATIENT_SCENARIOS.map(
+  (scenario) => demoPatientForScenario(scenario).lastName,
+);
 
 async function wipePriorAdmissions(): Promise<void> {
   if (!ADMIN_URL) throw new Error("DATABASE_ADMIN_URL (or DATABASE_URL) is required");
@@ -186,7 +186,9 @@ async function syncPatientStatus(
  * asks for an "authorized review" no route performs yet (`overrideAllowed` is returned but unused), so a
  * flag recorded first would leave him un-admittable. A restriction recorded mid-stay is also realistic.
  */
-const PRIVACY_FLAGS: Readonly<Record<string, readonly string[]>> = { Okonkwo: ["sud_part2"] };
+const PRIVACY_FLAGS: Readonly<Partial<Record<DemoPatientScenario, readonly string[]>>> = {
+  hope_open: ["sud_part2"],
+};
 
 async function recordPrivacyFlags(patientId: string, flags: readonly string[]): Promise<void> {
   if (!ADMIN_URL) throw new Error("DATABASE_ADMIN_URL (or DATABASE_URL) is required");
@@ -390,8 +392,12 @@ async function main(): Promise<void> {
 
   // ── 1. Whitfield — active, routine home care (flagship patient) ──────────────────────────────
   try {
-    const patientId = await findPatientIdByLastName(session, "Whitfield");
-    const { admissionId } = await admitAndActivate(session, patientId, "Eleanor Whitfield");
+    const patientId = await findPatientIdByScenario(session, "flagship");
+    const { admissionId } = await admitAndActivate(
+      session,
+      patientId,
+      demoPatientFullName("flagship"),
+    );
     await session.client.POST("/api/v1/admissions/{id}/level-of-care", {
       params: { path: { id: admissionId } },
       body: {
@@ -408,8 +414,12 @@ async function main(): Promise<void> {
 
   // ── 2. Okonkwo — active, general inpatient care (IPU/GIP scenario) ───────────────────────────
   try {
-    const patientId = await findPatientIdByLastName(session, "Okonkwo");
-    const { admissionId } = await admitAndActivate(session, patientId, "Samuel Okonkwo");
+    const patientId = await findPatientIdByScenario(session, "hope_open");
+    const { admissionId } = await admitAndActivate(
+      session,
+      patientId,
+      demoPatientFullName("hope_open"),
+    );
     const loc = await session.client.POST("/api/v1/admissions/{id}/level-of-care", {
       params: { path: { id: admissionId } },
       body: {
@@ -430,7 +440,7 @@ async function main(): Promise<void> {
     });
     if (loc.error) throw new Error(`GIP level-of-care change failed: ${JSON.stringify(loc.error)}`);
     await syncPatientStatus(patientId, "active");
-    await recordPrivacyFlags(patientId, PRIVACY_FLAGS.Okonkwo ?? []);
+    await recordPrivacyFlags(patientId, PRIVACY_FLAGS.hope_open ?? []);
     log.ok(
       "Okonkwo: admitted + activated, GIP level of care (assigning → confirm-bed still needed for M37)",
     );
@@ -442,7 +452,7 @@ async function main(): Promise<void> {
   // Stops at the transfer-in (inherited period active, next period pending). Activation is the ordinary
   // election-statement + NOR ceremony, driven by `db:seed:scenario-delgado-active` (see file header, D9).
   try {
-    const patientId = await findPatientIdByLastName(session, "Delgado");
+    const patientId = await findPatientIdByScenario(session, "transfer_in");
     const adm = await session.client.POST("/api/v1/admissions", {
       body: {
         patientId,
@@ -512,8 +522,12 @@ async function main(): Promise<void> {
 
   // ── 4. Nakamura — discharged (moved out of service area) ─────────────────────────────────────
   try {
-    const patientId = await findPatientIdByLastName(session, "Nakamura");
-    const { admissionId } = await admitAndActivate(session, patientId, "Henry Nakamura");
+    const patientId = await findPatientIdByScenario(session, "discharged");
+    const { admissionId } = await admitAndActivate(
+      session,
+      patientId,
+      demoPatientFullName("discharged"),
+    );
     const dc = await session.client.POST("/api/v1/admissions/{id}/discharge", {
       params: { path: { id: admissionId } },
       body: {
@@ -536,8 +550,9 @@ async function main(): Promise<void> {
 
   // ── 5. Brandt — revoked ───────────────────────────────────────────────────────────────────────
   try {
-    const patientId = await findPatientIdByLastName(session, "Brandt");
-    const { admissionId } = await admitAndActivate(session, patientId, "Margaret Brandt");
+    const patientId = await findPatientIdByScenario(session, "revoked");
+    const patientName = demoPatientFullName("revoked");
+    const { admissionId } = await admitAndActivate(session, patientId, patientName);
     const rev = await session.client.POST("/api/v1/admissions/{id}/revocation", {
       params: { path: { id: admissionId } },
       body: {
@@ -545,7 +560,7 @@ async function main(): Promise<void> {
         narrative:
           "Patient elected to revoke the hospice benefit to pursue curative chemotherapy after a " +
           "family consultation with oncology; revocation counseling completed and documented.",
-        signingPatientName: "Margaret Brandt",
+        signingPatientName: patientName,
         signingRole: "patient",
         revocationReason: "seek_curative_treatment",
       },
@@ -559,8 +574,12 @@ async function main(): Promise<void> {
 
   // ── 6. Fairbanks — death discharge (feeds M16 bereavement) ───────────────────────────────────
   try {
-    const patientId = await findPatientIdByLastName(session, "Fairbanks");
-    const { admissionId } = await admitAndActivate(session, patientId, "Walter Fairbanks");
+    const patientId = await findPatientIdByScenario(session, "deceased");
+    const { admissionId } = await admitAndActivate(
+      session,
+      patientId,
+      demoPatientFullName("deceased"),
+    );
     const dc = await session.client.POST("/api/v1/admissions/{id}/discharge", {
       params: { path: { id: admissionId } },
       body: {
@@ -583,8 +602,12 @@ async function main(): Promise<void> {
 
   // ── 7. Yarbrough — active, routine home care, Medicaid-primary (the patient M24 bills) ───────
   try {
-    const patientId = await findPatientIdByLastName(session, "Yarbrough");
-    const { admissionId } = await admitAndActivate(session, patientId, "Dolores Yarbrough");
+    const patientId = await findPatientIdByScenario(session, "medicaid");
+    const { admissionId } = await admitAndActivate(
+      session,
+      patientId,
+      demoPatientFullName("medicaid"),
+    );
     await session.client.POST("/api/v1/admissions/{id}/level-of-care", {
       params: { path: { id: admissionId } },
       body: {

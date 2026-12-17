@@ -17,7 +17,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { signInAs } from "../fixtures/helpers";
-import { openPatientChartByLastName } from "../fixtures/patients";
+import { openPatientChartByScenario } from "../fixtures/patients";
 
 const VIEWPORTS = [
   { width: 1280, height: 720 },
@@ -25,7 +25,7 @@ const VIEWPORTS = [
 ] as const;
 
 /** Whitfield: the seed records and signs her admission timepoint (`db:seed:scenario-clinical`). */
-const PATIENT_LAST_NAME = "Whitfield";
+const PATIENT_SCENARIO = "flagship" as const;
 
 /** The height the workspace's scroll helpers reserve for the sticky jump bar (use-hope-workspace-scrolling.ts). */
 const JUMP_BAR_CLEARANCE_PX = 72;
@@ -42,7 +42,7 @@ interface TileLayout {
 
 async function openSignedAdmissionWorkspace(page: Page): Promise<void> {
   await signInAs(page, RN_ACCOUNT());
-  const patientId = await openPatientChartByLastName(page, PATIENT_LAST_NAME);
+  const patientId = await openPatientChartByScenario(page, PATIENT_SCENARIO);
   await page.goto(`/patients/${patientId}/hope`);
   await expect(page.getByRole("heading", { name: "HOPE Timeline" })).toBeVisible();
   // `button`, not `row`: each `<tr>` carries `role="button"` (see hope.spec.ts).
