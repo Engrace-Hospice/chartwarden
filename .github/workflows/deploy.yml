@@ -303,6 +303,7 @@ jobs:
             CSP_STORAGE_ORIGINS=${{ steps.demo_tenant.outputs.storage_origins }}
             CSP_FRAME_ORIGINS=https://*.daily.co
             PLATFORM_CONSOLE_HOSTS=${{ steps.demo_tenant.outputs.platform_console_hosts }}
+            APK_UPGRADE_CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # GAP-138 — the DocLens docling-worker image. Production compose had no such service, so DOCLING_WORKER_URL

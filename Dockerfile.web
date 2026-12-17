@@ -36,12 +36,14 @@ RUN PLATFORM_CONSOLE_HOSTS="$PLATFORM_CONSOLE_HOSTS" bun -e '\
   await Bun.write(path, source.replace(marker, entries)); \
 '
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginx/nginx-unprivileged:1.30-alpine3.24@sha256:4d4a6da0f8f556d28219a23cf9560936a6c340575989adb5446e56847bf74829
 
 # The pinned Nginx image is rebuilt independently of Alpine security releases. Refresh its runtime
-# packages at build time so published web images include available fixes such as PCRE2 10.49.
+# packages at build time so published web images include available fixes such as PCRE2 10.49. The
+# per-run cache key matters: apk's --no-cache skips its index cache, not BuildKit's cached RUN layer.
 USER root
-RUN apk upgrade --no-cache
+ARG APK_UPGRADE_CACHE_BUST=local
+RUN test -n "$APK_UPGRADE_CACHE_BUST" && apk upgrade --no-cache
 
 # The access log format `web-nginx.conf` names: the same file the host vhosts use. `00-` sorts it before default.conf.
 COPY deploy/production/nginx/chartwarden-log-format.conf /etc/nginx/conf.d/00-chartwarden-log-format.conf

@@ -74,6 +74,7 @@ jobs:
           build-args: |
             VITE_TENANT_BASE_DOMAIN=${{ inputs.base_domain }}
             CSP_STORAGE_ORIGIN=https://storage.${{ inputs.base_domain }}
+            APK_UPGRADE_CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Scan tenant web image (HIGH/CRITICAL fail the release)
