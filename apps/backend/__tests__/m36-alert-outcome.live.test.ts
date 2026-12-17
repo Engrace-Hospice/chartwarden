@@ -410,6 +410,27 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
       lifecycle: { state: "unavailable", owner: "m37" },
     });
     expect(page.items.some((item) => ids.includes(item.id))).toBe(false);
+    const unreadPage = await service.attentionInbox(ORG_A, USER_A1, {
+      after: null,
+      limit: 100,
+      filter: "unread",
+    });
+    expect(unreadPage.items.find((item) => item.id === episodeId)).toMatchObject({
+      occurrenceCount: 3,
+      unreadOccurrenceCount: 3,
+    });
+    const importantPage = await service.attentionInbox(ORG_A, USER_A1, {
+      after: null,
+      limit: 100,
+      filter: "important",
+    });
+    expect(importantPage.items.find((item) => item.id === episodeId)?.id).toBe(episodeId);
+    const mentionsPage = await service.attentionInbox(ORG_A, USER_A1, {
+      after: null,
+      limit: 100,
+      filter: "mentions",
+    });
+    expect(mentionsPage.items.some((item) => item.id === episodeId)).toBe(false);
 
     const firstHistory = await service.attentionHistory(ORG_A, USER_A1, episodeId, {
       after: null,
@@ -452,5 +473,11 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
     const countersAfter = await service.attentionCounters(ORG_A, USER_A1);
     expect(countersAfter.unreadOccurrences.value).toBe(0);
     expect((await service.attentionItem(ORG_A, USER_A1, episodeId)).unreadOccurrenceCount).toBe(0);
+    const unreadAfterBulk = await service.attentionInbox(ORG_A, USER_A1, {
+      after: null,
+      limit: 100,
+      filter: "unread",
+    });
+    expect(unreadAfterBulk.items.some((item) => item.id === episodeId)).toBe(false);
   });
 });

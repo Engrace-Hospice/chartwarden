@@ -586,6 +586,14 @@ const AttentionCounterSchema = Type.Union([
 ]);
 export const AttentionInboxQuerySchema = Type.Object({
   ...pageQuery({ max: 100, defaultSize: 25 }),
+  filter: Type.Optional(
+    Type.Union([
+      Type.Literal("all"),
+      Type.Literal("unread"),
+      Type.Literal("important"),
+      Type.Literal("mentions"),
+    ]),
+  ),
 });
 export const AttentionInboxItemSchema = Type.Object({
   id: Type.String(),

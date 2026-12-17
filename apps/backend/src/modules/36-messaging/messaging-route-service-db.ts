@@ -3061,6 +3061,28 @@ export function createDbMessagingRouteService(
         const cursorCondition = input.after
           ? sql`(${AL.createdAt} < ${input.after.createdAt}::timestamptz OR (${AL.createdAt} = ${input.after.createdAt}::timestamptz AND ${AL.id}::text < ${input.after.id}))`
           : undefined;
+        const filter = input.filter ?? "all";
+        const groupCursorCondition = input.after
+          ? sql`(max(created_at) < ${input.after.createdAt}::timestamptz
+                 OR (max(created_at) = ${input.after.createdAt}::timestamptz
+                     AND episode_id < ${input.after.id}))`
+          : sql`true`;
+        const groupFilterCondition =
+          filter === "unread"
+            ? sql`count(*) FILTER (WHERE read_at IS NULL) > 0`
+            : filter === "important"
+              ? sql`bool_or(severity IN ('warn', 'critical'))`
+              : filter === "mentions"
+                ? sql`false`
+                : sql`true`;
+        const individualFilterCondition =
+          filter === "unread"
+            ? sql`${ARCP.readAt} IS NULL`
+            : filter === "important"
+              ? sql`${AL.severity}::text IN ('warn', 'critical')`
+              : filter === "mentions"
+                ? sql`${AL.eventType} = 'm36.message.mentioned'`
+                : undefined;
 
         // The database aggregates qualified RN notification occurrences by the source-issued
         // episode UUID before applying the presentation page boundary. Only alert rows delivered
@@ -3108,13 +3130,7 @@ export function createDbMessagingRouteService(
                  END AS "deliveryStatus"
             FROM visible
            GROUP BY episode_id
-          ${
-            input.after
-              ? sql`HAVING (max(created_at) < ${input.after.createdAt}::timestamptz
-                       OR (max(created_at) = ${input.after.createdAt}::timestamptz
-                           AND episode_id < ${input.after.id}))`
-              : sql.empty()
-          }
+          HAVING ${groupCursorCondition} AND ${groupFilterCondition}
            ORDER BY max(created_at) DESC, episode_id DESC
            LIMIT ${limit + 1}
         `);
@@ -3138,6 +3154,7 @@ export function createDbMessagingRouteService(
             and(
               eq(AL.organizationId, orgId),
               cursorCondition,
+              individualFilterCondition,
               sql`NOT (${AL.eventType} = 'm37.shift.rn_uncovered' AND ${AL.payload}->>'episodeId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`,
             ),
           )

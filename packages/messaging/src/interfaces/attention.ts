@@ -8,6 +8,9 @@ export type AttentionInboxItem = AttentionProjectedItem & {
   readonly createdAt: string;
 };
 
+/** Server-side inbox filters; each filter is applied before the cursor page boundary. */
+export type AttentionInboxFilter = "all" | "unread" | "important" | "mentions";
+
 export interface AttentionPageAnchor {
   readonly createdAt: string;
   readonly id: string;

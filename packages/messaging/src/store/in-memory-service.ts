@@ -1395,6 +1395,17 @@ export function createInMemoryMessagingService(
       const after = input.after;
       const afterTime = after ? Date.parse(after.createdAt) : null;
       const candidates = projection.items.filter((item) => {
+        const filter = input.filter ?? "all";
+        if (filter === "unread" && !item.isUnread) return false;
+        if (filter === "important" && item.severity !== "critical" && item.severity !== "warn")
+          return false;
+        if (
+          filter === "mentions" &&
+          (item.presentationKind !== "individual" ||
+            item.technicalEventId === null ||
+            sourceByAlertId.get(item.technicalEventId)?.eventType !== "m36.message.mentioned")
+        )
+          return false;
         if (afterTime === null) return true;
         const createdAt = Date.parse(item.lastOccurredAt);
         return createdAt < afterTime || (createdAt === afterTime && item.id < after!.id);

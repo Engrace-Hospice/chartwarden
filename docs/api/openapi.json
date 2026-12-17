@@ -49904,6 +49904,31 @@
               "default": 25,
               "type": "integer"
             }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "all",
+                  "type": "string"
+                },
+                {
+                  "const": "unread",
+                  "type": "string"
+                },
+                {
+                  "const": "important",
+                  "type": "string"
+                },
+                {
+                  "const": "mentions",
+                  "type": "string"
+                }
+              ]
+            }
           }
         ],
         "responses": {

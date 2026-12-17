@@ -39,6 +39,7 @@ import {
   type PreHandler,
   actorOf,
   clampLimit,
+  decodeCursor,
   decodeKeysetCursor,
   encodeCursor,
   rejectOffsetPagination,
@@ -1099,21 +1100,45 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
     "/api/v1/attention",
     {
       preHandler: [OWN_ALERTS, rejectOffsetPagination()],
-      schema: { response: { 200: AttentionInboxResponseSchema } },
+      schema: {
+        querystring: AttentionInboxQuerySchema,
+        response: { 200: AttentionInboxResponseSchema },
+      },
       config: { auditRead: { resourceKind: "alert", list: true } },
     },
     async (request) => {
       const { organizationId, userId } = actorOf(request);
       const query = parse(AttentionInboxQuerySchema, request.query);
-      const cursor = decodeKeysetCursor(organizationId, query.cursor, "instant", { id: "text" });
+      const filter = query.filter ?? "all";
+      const scopedCursor = decodeCursor(
+        organizationId,
+        query.cursor,
+        (value): value is { a: string; id: string; filter: typeof filter } => {
+          if (typeof value !== "object" || value === null) return false;
+          const candidate = value as Record<string, unknown>;
+          return (
+            typeof candidate.a === "string" &&
+            typeof candidate.id === "string" &&
+            candidate.filter === filter
+          );
+        },
+      );
+      const cursor = scopedCursor
+        ? decodeKeysetCursor(organizationId, query.cursor, "instant", { id: "text" })
+        : null;
       const page = await service.attentionInbox(organizationId, userId, {
         after: cursor ? { createdAt: cursor.a, id: cursor.id } : null,
         limit: clampLimit(query.limit, { defaultSize: 25, maxSize: 100 }),
+        filter,
       });
       return {
         items: page.items,
         next_cursor: page.nextAnchor
-          ? encodeCursor(organizationId, { a: page.nextAnchor.createdAt, id: page.nextAnchor.id })
+          ? encodeCursor(organizationId, {
+              a: page.nextAnchor.createdAt,
+              id: page.nextAnchor.id,
+              filter,
+            })
           : null,
         has_more: page.hasMore,
       };

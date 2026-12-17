@@ -44887,6 +44887,7 @@ export interface operations {
             query?: {
                 cursor?: string;
                 limit?: number;
+                filter?: "all" | "unread" | "important" | "mentions";
             };
             header?: never;
             path?: never;

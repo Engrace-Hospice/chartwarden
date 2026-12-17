@@ -22,6 +22,7 @@ import type { MessageSearchService } from "../search/message-search";
 import type {
   AttentionCounters,
   AttentionHistoryPage,
+  AttentionInboxFilter,
   AttentionInboxItem,
   AttentionInboxPage,
   AttentionPageAnchor,
@@ -464,7 +465,11 @@ export interface MessagingRouteService extends MessageReactionPinService, Messag
   attentionInbox(
     orgId: string,
     userId: string,
-    input: { readonly after: AttentionPageAnchor | null; readonly limit: number },
+    input: {
+      readonly after: AttentionPageAnchor | null;
+      readonly limit: number;
+      readonly filter?: AttentionInboxFilter;
+    },
   ): Promise<AttentionInboxPage>;
   /** Authoritative actor-scoped alert counts; unsupported domain sources remain explicitly marked. */
   attentionCounters(orgId: string, userId: string): Promise<AttentionCounters>;
