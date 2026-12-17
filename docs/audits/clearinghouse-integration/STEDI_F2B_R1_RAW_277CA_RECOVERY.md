@@ -1,8 +1,8 @@
 # STEDI-F2B-R1 separately authorized raw 277CA recovery — 2026-12-17
 
-**Disposition:** `STEDI_F2B_R1_AWAITING_APPROVAL`. Offline diagnosis and a separately bounded
-campaign are prepared. No R1 external request has been made, and the Test credential has not been
-loaded. A fresh explicit operator approval naming this campaign is still required before egress.
+**Disposition:** `STEDI_F2B_R1_RECOVERY_BLOCKED`. The operator approved the prepared campaign, but
+its single runner invocation stopped during preflight before a durable R1 journal or any external
+request was made. No retry or second recovery campaign is authorized.
 
 ## Scope and target
 
@@ -80,7 +80,7 @@ No genuine credential is to be loaded before the fresh R1 approval.
 |---|---:|---:|---|
 | Earlier reconciliation journal | 3 | 0 | Historical reads retained |
 | Consumed F2B reservation | 1 reserved; wire outcome unknown | 0 | Preserved as `attempting` |
-| New F2B-R1 campaign so far | 0 | 0 | Awaiting fresh approval |
+| New F2B-R1 campaign | 0 | 0 | One invocation stopped before durable reservation; no retry |
 
 No raw X12 bytes were retrieved by R1 at this checkpoint. Raw digest/byte count, interchange
 completeness, parser result, claim correlation, status consistency, and any material differences
@@ -88,13 +88,36 @@ remain pending. The existing structured status evidence is not evidence of Medic
 adjudication, payment, ERA receipt, or application-worker dispatch. The original outbound 837I
 retrieval remains outstanding, and the ambiguous POST marker is unchanged.
 
+## Authorized invocation outcome
+
+On 2026-12-17, the operator explicitly approved one execution of this campaign at prepared commit
+`234c568fb585de6187d1e9f5da9bf564e00d1a89`, identifying Engrace Hospice, Test mode, the dedicated
+credential reference, exact claim, execution ID, approved storage hostname, and two-GET maximum.
+The existing runner was invoked once from that commit with Bun env-file loading disabled, a minimal
+environment, no proxy variables, and no ambient Stedi keys. Its process exited 1 and printed:
+
+```text
+Stedi read-only reconciliation stopped safely (Error); consult its private journal.
+```
+
+No R1 journal, lock, append-only log, or protected output directory was created. The runner masks
+the underlying error message for this invocation mode, so the precise internal preflight guard
+cannot be identified from retained evidence. This remains an unresolved runner-preflight refusal;
+it is not evidence that either GET reached Stedi. The exact new R1 GET count is **0** and POST count
+is **0**. Because credential loading follows campaign reservation in the runner, the dedicated Test
+credential was not loaded. No raw payload was downloaded or parsed. No second invocation was made.
+
+The consumed F2B journal, append-only log, and lock still match their recorded digests above. The
+three earlier reconciliation GETs and one consumed F2B reservation remain separate historical
+records; the latter's wire outcome remains unknown. Since the authorized R1 invocation did not get
+past preflight and the runner does not reveal its internal refusal, stop this recovery lot here and
+defer raw acknowledgment retrieval. Do not retry this campaign or start another recovery round.
+
 Starting repository HEAD: `2f2e54a044118d7801f05c679db0442c51edce3a` on
 `feat/billing-stedi-test-qualification`. Code/test/documentation commit and focused verification are
 recorded with the final offline preparation. No push, merge, PR change, issue closure, database
 access, or deployment is part of this lot.
 
-After offline checks, the only remaining human action for R1 is a fresh explicit approval naming the
-campaign ID, intended account, dedicated Test credential reference, exact execution ID, exact
-storage host, two-GET maximum, and raw acknowledgment retrieval purpose. Approval of the earlier
-F2B campaign does not authorize R1. If R1 is later approved, run the existing mode once and stop on
-any preflight or request refusal; do not open another recovery campaign automatically.
+R1 approval was granted for the single invocation recorded above. A further request is outside this
+lot. Defer the raw acknowledgment retrieval rather than automatically opening another recovery
+campaign. STEDI-F2C remains unstarted.

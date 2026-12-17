@@ -802,7 +802,8 @@ F2B preflight stopped because the one-use journal already contained a reserved `
 the prior attempt's wire outcome is unknown, so the one-use state was preserved and not resumed.
 No raw 277CA bytes were qualified. See the [STEDI-F2B retrieval record](./STEDI_F2B_RAW_277CA_RETRIEVAL.md).
 The previous F2B attempt remains consumed with an unknown wire outcome. A separate recovery lot is
-prepared under [STEDI-F2B-R1](./STEDI_F2B_R1_RAW_277CA_RECOVERY.md); it requires fresh explicit
-approval naming its campaign and remains unexecuted until then. It reuses the existing structured
-report locally and allows only the exact known acknowledgment input plus its validated storage GET.
+recorded under [STEDI-F2B-R1](./STEDI_F2B_R1_RAW_277CA_RECOVERY.md). Its one approved runner
+invocation stopped before durable request reservation or external egress. Do not retry it or open
+another recovery campaign automatically. It reuses the existing structured report locally and allows
+only the exact known acknowledgment input plus its validated storage GET.
 The F2C direct-identifier and bounded Test inventory discovery alternatives remain unexecuted.

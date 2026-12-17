@@ -94,5 +94,6 @@ claim, submission, remittance, ledger, or financial event.
 Do not resume or reset the existing one-use journal. A separately bounded continuation, with its
 own journal, authorization, and request budget, is documented in
 [`STEDI_F2B_R1_RAW_277CA_RECOVERY.md`](./STEDI_F2B_R1_RAW_277CA_RECOVERY.md). Its fresh approval is
-still pending; it has made no external request. STEDI-F2C and application-worker qualification
-remain out of scope.
+recorded there; its one runner invocation stopped before external egress, with no R1 GET. Do not
+retry it or open another recovery campaign. STEDI-F2C and application-worker qualification remain
+out of scope.
