@@ -1,11 +1,15 @@
 # Production deployment automation
 
-A push to `main` runs the shared release path and then deploys the same immutable images to the existing
-VPS and, when configured, the secondary VPS. The two deploy jobs have separate SSH credentials,
-environments, concurrency groups, and host data. The secondary job stays skipped until the repository
-variable `SECONDARY_DEPLOY_ENABLED=true` is set after its host is ready. The secondary setup guide is
-[`SECONDARY_DEPLOYMENT.md`](./SECONDARY_DEPLOYMENT.md). The server updates its local `.env.production`;
-no operator edits `CHARTWARDEN_IMAGE` or `CHARTWARDEN_WEB_IMAGE` for a normal release.
+A push to `main` runs the shared full-CI release path and deploys the immutable images to the existing
+VPS. Its secondary deploy requires both `SECONDARY_DEPLOY_ENABLED=true` and
+`SECONDARY_MAIN_DEPLOY_ENABLED=true`. A push to `ops/secondary-production-deployment` requires
+`SECONDARY_BRANCH_DEPLOY_ENABLED=true`, runs only
+`bun run typecheck` and `bun run lint`, then builds, scans and deploys to the secondary VPS. A later `main`
+release can replace those branch images once both main deployment switches are turned back on.
+The branch should be writable only by people authorized to deploy because its workflow uses the secondary
+environment's SSH credentials. The secondary setup guide is [`SECONDARY_DEPLOYMENT.md`](./SECONDARY_DEPLOYMENT.md).
+The server updates its local `.env.production`; no operator edits `CHARTWARDEN_IMAGE` or
+`CHARTWARDEN_WEB_IMAGE` for a normal release.
 
 Before enabling the workflow, configure the GitHub `production` Environment with required reviewers
 and these secrets:

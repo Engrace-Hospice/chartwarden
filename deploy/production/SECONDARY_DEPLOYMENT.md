@@ -104,10 +104,14 @@ Before enabling the GitHub job, a person needs to:
    `/opt/chartwarden`. `DEPLOY_KNOWN_HOSTS` must contain the verified SSH host key, not output from an
    unchecked `ssh-keyscan`. Add required reviewers if the account supports environment protection.
 6. Set the repository Actions variables `PLATFORM_CONSOLE_HOSTS` and `SECONDARY_STORAGE_ORIGIN` to
-   the values listed above, then set `SECONDARY_DEPLOY_ENABLED=true`. Set these only after the
-   secondary environment, host, DNS and `.env.production` are ready. Until then, the current VPS job
-   continues and the secondary job is skipped. Once enabled, each push to `main` deploys both hosts.
-   `workflow_dispatch` on `deploy.yml` can deploy the current main SHA without waiting for the debounce.
+   the values listed above. Set `SECONDARY_BRANCH_DEPLOY_ENABLED=true` only after the secondary
+   environment, host, DNS and `.env.production` are ready; pushes to
+   `ops/secondary-production-deployment` then run typecheck/lint and deploy only this host. A push to
+   `main` continues to deploy the current VPS. To also deploy `main` to the secondary host, set both
+   `SECONDARY_DEPLOY_ENABLED=true` and `SECONDARY_MAIN_DEPLOY_ENABLED=true`; those two switches stay
+   off while the branch lane is active because both sources share one deployment queue.
+   `workflow_dispatch` on `deploy.yml` can deploy the current main SHA to the primary host without
+   waiting for the debounce.
 
 The first deploy runs migrations and provisions an empty database; it does not populate production
 users or organizations. Create the initial tenant and accounts through the approved onboarding flow.

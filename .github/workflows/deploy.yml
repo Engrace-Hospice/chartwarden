@@ -1,12 +1,10 @@
 name: Release and deploy
 
-# A successful CI run is the only release source — enforced by the `verify` job below, which CALLS
-# ci.yml in full: debounce -> verify -> release -> deploy, on a push to `main` and on a manual
-# dispatch alike (dispatch skips only the debounce wait). This sentence described an intention rather
-# than the configuration twice: until #16 (ci.yml had no `push: main` trigger, and a red SHA reached the
-# VPS on 2026-08-25), and again from 2026-10-01 to #846 (`verify` commented out). `arch:release-gate`
-# now pins the topology. The release SHA is baked into immutable GHCR tags, then separate SSH deploy
-# jobs update the existing VPS and, once enabled, the secondary VPS.
+# The `main` path runs debounce -> full CI -> release and deploys to the existing VPS. Its secondary
+# deploy is controlled separately because this workflow's concurrency group keeps only one waiting
+# secondary deploy. The dedicated secondary-deployment branch runs typecheck + lint before publishing
+# and deploying to the secondary VPS; it never deploys to the existing VPS. `arch:release-gate` pins
+# the main release topology.
 #
 # STILL OUTSTANDING (owner decision, #16): `main` has no branch protection and the `production`
 # GitHub Environment has no protection rules — both need a paid plan. The gate below is a repo-level
@@ -16,6 +14,7 @@ on:
   push:
     branches:
       - main
+      - ops/secondary-production-deployment
     # A push that touches ONLY these paths skips the whole pipeline (no ~150-job matrix, no deploy).
     # Every entry is a docs directory no arch gate or test reads (checked by grepping scripts/,
     # architecture/, apps/ and packages/ for executable reads) and `docs/` is in .dockerignore, so no
@@ -67,15 +66,14 @@ jobs:
   # (a human asking for a deploy right now) skips the wait entirely — there is nothing to batch when
   # someone explicitly asked for this SHA.
   #
-  # RULE (mirrored in CLAUDE.md "Standing verification habits" and AGENTS.md): do not add a second
-  # way to trigger `verify`/`release`/`deploy` directly (e.g. a raw `push` job, a cron that always
-  # runs) without routing it through this gate — the whole point is that nothing expensive runs on
-  # `main` without first checking whether a fresher commit has already superseded it.
+  # RULE (mirrored in CLAUDE.md "Standing verification habits" and AGENTS.md): on `main`, do not add
+  # a second way to trigger `verify`/`release`/`deploy` directly without routing it through this gate.
+  # The separately scoped secondary branch has its own typecheck/lint gate and never deploys to `main`'s VPS.
   debounce:
     name: Debounce rapid pushes
     runs-on: [self-hosted, Linux, X64, hostinger]
     timeout-minutes: 15
-    if: github.event_name != 'workflow_dispatch'
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     # The newest push wins the quiet window; an older run's wait is cancelled and its later jobs are skipped.
     concurrency:
       group: production-debounce
@@ -121,7 +119,33 @@ jobs:
                  "If no newer run appears, dispatch deploy.yml."
           fi
 
+  # The dedicated secondary path runs only typecheck and lint before image publication; full CI remains
+  # required for main releases. Build and signing below are required to produce deployable artifacts.
+  secondary_quality:
+    name: Secondary deployment typecheck and lint
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ops/secondary-production-deployment' }}
+    runs-on: [self-hosted, Linux, X64, ci]
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Type-check
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+
   # ── The gate (#16) ──────────────────────────────────────────────────────────────────────────────
+  # On `main`, this calls the WHOLE CI workflow rather than re-listing its steps, so the release gate
+  # and PR gate cannot drift apart, and the live-DB suites gate that release too. The explicitly
+  # scoped secondary branch has a separate, narrower typecheck/lint gate below.
+  #
   # This workflow's own header has always said "a successful CI run on main is the only automatic
   # release source" — and that was not true of the configuration. `ci.yml` had no `push: main`
   # trigger, `main` carries no branch protection (the REST API answers 404), and the `production`
@@ -130,10 +154,7 @@ jobs:
   # 2026-08-25 run 32874887216 deployed a SHA whose CI run on develop (32874842505) was RED on both
   # `build-and-verify` and `Better Auth live` — the latter on a cross-org RLS read (#15).
   #
-  # This calls the WHOLE CI workflow rather than re-listing its steps, so the release gate and the
-  # PR gate cannot drift apart, and the live-DB suites (which are what caught #15) gate the deploy
-  # too. `release` and `deploy` both sit behind it, so a red gate publishes no image and touches no
-  # host.
+  # A red main gate publishes no image and touches no host.
   #
   # This is a repo-level control and is therefore bypassable by someone with the rights to edit
   # workflows or re-run a job. It is not a substitute for branch protection on `main` plus required
@@ -148,19 +169,19 @@ jobs:
   #
   # `!cancelled()` rather than the implicit `success()`: on `workflow_dispatch` `debounce` is SKIPPED,
   # and a skipped dependency makes the implicit `success()` false. The explicit result check keeps the
-  # gate: dispatch skips only the debounce WAIT, never `verify`.
+  # gate: a main dispatch skips only the debounce WAIT, never `verify`.
   verify:
     name: Verify (full CI)
     needs: debounce
-    if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
     concurrency:
       group: production-verify
       cancel-in-progress: true
     uses: ./.github/workflows/ci.yml
 
   release:
-    needs: [debounce, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    needs: [debounce, verify, secondary_quality]
+    if: ${{ !cancelled() && ((github.ref == 'refs/heads/main' && (needs.debounce.result == 'success' || needs.debounce.result == 'skipped') && needs.verify.result == 'success') || (github.event_name == 'push' && github.ref == 'refs/heads/ops/secondary-production-deployment' && needs.secondary_quality.result == 'success')) }}
 
     name: Build and publish immutable images
     runs-on: [self-hosted, Linux, X64, hostinger]
@@ -459,7 +480,7 @@ jobs:
     name: Deploy to production VPS
     needs: release
     # Explicit for the same reason as `release`: a skipped `debounce` (dispatch) is an ancestor.
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.release.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, hostinger]
     timeout-minutes: 90
     environment: production
@@ -572,13 +593,13 @@ jobs:
             "$RUNNER_TEMP"/deploy-ssh.??????) rm -rf -- "$DEPLOY_SSH_DIR" ;;
           esac
 
-  # The second production installation is deliberately independent: same signed images and release gate,
-  # separate SSH credentials, environment, host and database. It runs alongside the existing VPS deploy;
-  # a failure on either server does not suppress the other job.
+  # Main deploys here only when SECONDARY_DEPLOY_ENABLED and SECONDARY_MAIN_DEPLOY_ENABLED are true.
+  # Pushes to the dedicated branch use their own SECONDARY_BRANCH_DEPLOY_ENABLED switch after
+  # typecheck/lint. Both release paths serialize on the host; main stays off while the branch lane is active.
   deploy-secondary:
     name: Deploy to secondary VPS
     needs: release
-    if: ${{ !cancelled() && needs.release.result == 'success' && vars.SECONDARY_DEPLOY_ENABLED == 'true' }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && ((github.ref == 'refs/heads/main' && vars.SECONDARY_DEPLOY_ENABLED == 'true' && vars.SECONDARY_MAIN_DEPLOY_ENABLED == 'true') || (github.event_name == 'push' && github.ref == 'refs/heads/ops/secondary-production-deployment' && vars.SECONDARY_BRANCH_DEPLOY_ENABLED == 'true')) }}
     runs-on: [self-hosted, Linux, X64, hostinger]
     timeout-minutes: 90
     environment: production-secondary
@@ -623,6 +644,9 @@ jobs:
           WEB_IMAGE: ${{ needs.release.outputs.web_image }}
           DOCLING_IMAGE: ${{ needs.release.outputs.docling_image }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/chartwarden' }}
+          # This branch has a distinct OIDC certificate identity. Main leaves this empty and uses the
+          # deploy.sh default. Only the exact secondary branch identity is accepted below.
+          COSIGN_IDENTITY: ${{ github.ref == 'refs/heads/ops/secondary-production-deployment' && 'https://github.com/Engrace-Hospice/chartwarden/.github/workflows/deploy.yml@refs/heads/ops/secondary-production-deployment' || '' }}
         run: |
           test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$DEPLOY_DIR"
           port="${DEPLOY_PORT:-22}"
@@ -656,8 +680,14 @@ jobs:
           scp -P "$port" deploy/production/db-replication/provision-primary.sh \
             deploy/production/db-replication/replication-monitor.sh \
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/db-replication/"
+          remote_identity_env=""
+          if [ -n "$COSIGN_IDENTITY" ]; then
+            expected_identity='https://github.com/Engrace-Hospice/chartwarden/.github/workflows/deploy.yml@refs/heads/ops/secondary-production-deployment'
+            [ "$COSIGN_IDENTITY" = "$expected_identity" ] || { echo "refusing unexpected secondary cosign identity" >&2; exit 64; }
+            remote_identity_env="CHARTWARDEN_COSIGN_IDENTITY='$COSIGN_IDENTITY'"
+          fi
           ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "chmod 700 $DEPLOY_DIR/deploy.sh $DEPLOY_DIR/smoke.sh $DEPLOY_DIR/preflight.sh && $DEPLOY_DIR/deploy.sh '$BACKEND_IMAGE' '$WEB_IMAGE' '$DOCLING_IMAGE'"
+            "chmod 700 $DEPLOY_DIR/deploy.sh $DEPLOY_DIR/smoke.sh $DEPLOY_DIR/preflight.sh && $remote_identity_env $DEPLOY_DIR/deploy.sh '$BACKEND_IMAGE' '$WEB_IMAGE' '$DOCLING_IMAGE'"
       - name: Remove the SSH key and known_hosts
         if: ${{ always() }}
         run: |
