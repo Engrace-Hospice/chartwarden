@@ -9,6 +9,7 @@ import { schema } from "@chartwarden/db";
 import { registerPlatformJob, systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, inArray, lte } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../bootstrap/queue-scheduler";
 import type { M3OutboxPublisher } from "./authz-ports";
 
 export const M3_PLATFORM_JOB_ID = "m3-breakglass-reaper";
@@ -100,7 +101,8 @@ export function registerM3CronWorkers(
 
 export async function scheduleM3Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M3_BREAKGLASS_REAP_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {

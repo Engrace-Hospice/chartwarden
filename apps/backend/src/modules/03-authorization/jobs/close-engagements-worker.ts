@@ -3,6 +3,7 @@
 // platform context, then `closeEngagementsForOrg` per org. One org's failure never skips the others; all
 // failures are re-raised together so BullMQ retries (every step is idempotent).
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type CloseEngagementsDeps,
   M3_CLOSE_ENGAGEMENTS_CRON,
@@ -49,7 +50,8 @@ export async function registerCloseEngagementsWorker(
     concurrency: 1,
   });
   const queue = new Queue(M3_CLOSE_ENGAGEMENTS_QUEUE, { connection: deps.connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M3_CLOSE_ENGAGEMENTS_CRON }, removeOnComplete: true },
