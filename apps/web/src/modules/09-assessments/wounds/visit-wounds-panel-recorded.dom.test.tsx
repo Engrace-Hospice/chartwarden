@@ -54,7 +54,8 @@ describe("the wound panel's recorded status", () => {
   it("is recorded once a wound has an observation at this visit", async () => {
     const { statuses } = panel(woundRoutes({ wounds: [listItem({}, atThisVisit)] }));
     await screen.findByText("Recorded at this visit");
-    expect(lastRecorded(statuses)).toBe(true);
+    // The status is reported from an effect, which can run just after the badge is in the DOM.
+    await waitFor(() => expect(lastRecorded(statuses)).toBe(true));
   });
 
   it("is not recorded while the wounds are still loading", () => {
