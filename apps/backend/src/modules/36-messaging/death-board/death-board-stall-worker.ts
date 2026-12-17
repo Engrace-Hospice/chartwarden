@@ -4,6 +4,7 @@
 // same fan-out the integrity jobs use, so it is visible in the failed set and the DLQ alert. Flag-independent: a board that exists must not stall.
 import { MESSAGING_JOB_SCHEDULES, MESSAGING_QUEUES } from "@chartwarden/messaging";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type M36IntegrityWorkerDeps, fanOutOrgs } from "../jobs/integrity-workers";
 import type { StallSummary } from "./death-board-service";
 
@@ -40,7 +41,8 @@ export async function scheduleM36DeathBoardStallJobs(
   connection: ConnectionOptions,
 ): Promise<Queue[]> {
   const queue = new Queue(MESSAGING_QUEUES.deathBoardStallSweep, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "sweep",
     {},
     { repeat: { pattern: MESSAGING_JOB_SCHEDULES.deathBoardStallSweep }, removeOnComplete: true },
