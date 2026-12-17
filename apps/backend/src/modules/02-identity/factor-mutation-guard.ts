@@ -7,12 +7,13 @@
 // THE RULE (one decision, three outcomes):
 //   - the account has no usable factor yet  -> allowed: this is the very first enrolment;
 //   - the session carries a fresh qualifying step-up -> allowed;
+//   - before org binding, a fresh TOTP-grade login proof may add a required passkey (only);
 //   - otherwise -> 403 STEP_UP_REQUIRED, the same refusal `requireStepUp` raises, so the web client already
 //     knows to route to /step-up.
 //
 // Pure over injected ports (the composition root passes the enrolment reader and `stepUpFreshFor`), so it is
-// tested without a database. Step-up freshness is org-scoped: a session that has no organisation bound yet cannot
-// prove one, so on an account that already has a factor it is refused until the org is selected (fail closed).
+// tested without a database. The pre-org exception lets a just-authenticated TOTP-grade user add the passkey their
+// selected role requires; it cannot remove factors, read a TOTP secret, or issue new backup codes.
 import { type AuthAuditActor, FACTOR_MUTATION_PATHS } from "@chartwarden/auth";
 import { StepUpRequiredError, UnauthorizedError } from "@chartwarden/types";
 
@@ -29,7 +30,17 @@ export interface FactorMutationGuardDeps {
     readonly organizationId: string | undefined;
     readonly sessionId: string;
   }) => Promise<boolean>;
+  /** A fresh TOTP proof for this session; consulted only for passkey enrollment before org binding. */
+  readonly preOrgPasskeyStepUpFresh?: (input: {
+    readonly userId: string;
+    readonly sessionId: string;
+  }) => Promise<boolean>;
 }
+
+const PASSKEY_ENROLLMENT_PATHS = new Set([
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+]);
 
 export type FactorMutationGuard = (input: {
   relativePath: string;
@@ -45,6 +56,16 @@ export function createFactorMutationGuard(deps: FactorMutationGuardDeps): Factor
     if (!(await deps.hasAnyFactor(actor.userId))) return; // the very first enrolment
     if (
       await deps.stepUpFresh({ organizationId: actor.organizationId, sessionId: actor.sessionId })
+    )
+      return;
+    if (
+      !actor.organizationId &&
+      PASSKEY_ENROLLMENT_PATHS.has(relativePath) &&
+      deps.preOrgPasskeyStepUpFresh &&
+      (await deps.preOrgPasskeyStepUpFresh({
+        userId: actor.userId,
+        sessionId: actor.sessionId,
+      }))
     )
       return;
     throw new StepUpRequiredError(

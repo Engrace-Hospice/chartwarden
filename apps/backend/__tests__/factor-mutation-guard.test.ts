@@ -45,6 +45,8 @@ interface Harness {
 function build(opts: {
   hasFactor: boolean;
   stepUpFresh: boolean;
+  preOrgPasskeyStepUpFresh?: boolean;
+  organizationId?: string | null;
   handlerStatus?: number;
   noticeThrows?: boolean;
   noticeHangs?: boolean;
@@ -71,7 +73,14 @@ function build(opts: {
             ? null
             : {
                 user: { id: USER, email: EMAIL },
-                session: { id: SESSION, activeOrganizationId: ORG },
+                session: {
+                  id: SESSION,
+                  ...("organizationId" in opts
+                    ? opts.organizationId
+                      ? { activeOrganizationId: opts.organizationId }
+                      : {}
+                    : { activeOrganizationId: ORG }),
+                },
               },
       },
     },
@@ -79,6 +88,7 @@ function build(opts: {
       guard: createFactorMutationGuard({
         hasAnyFactor: async () => opts.hasFactor,
         stepUpFresh: async () => opts.stepUpFresh,
+        preOrgPasskeyStepUpFresh: async () => opts.preOrgPasskeyStepUpFresh ?? false,
       }),
       noticeTimeoutMs: 25,
       onPasskeyRegistered: async (input) => {
@@ -146,6 +156,41 @@ describe("factor changes need first enrolment or a fresh step-up", () => {
     expect(res.statusCode).toBe(403);
     expect(stepUpFresh).toHaveBeenCalledWith({ organizationId: undefined, sessionId: SESSION });
     await app.close();
+  });
+
+  it("allows only pre-org passkey enrollment after a fresh TOTP proof in that session", async () => {
+    for (const path of ["/passkey/generate-register-options", "/passkey/verify-registration"]) {
+      const { app, handler } = build({
+        hasFactor: true,
+        stepUpFresh: false,
+        preOrgPasskeyStepUpFresh: true,
+        organizationId: null,
+      });
+      const res = await app.inject({
+        method: path.includes("generate") ? "GET" : "POST",
+        url: `/api/auth${path}`,
+        payload: {},
+      });
+      expect(res.statusCode).toBe(200);
+      expect(handler).toHaveBeenCalledTimes(1);
+      await app.close();
+    }
+
+    for (const { method, path } of MUTATIONS.filter(
+      ({ path }) =>
+        !path.includes("generate-register-options") && !path.includes("verify-registration"),
+    )) {
+      const { app, handler } = build({
+        hasFactor: true,
+        stepUpFresh: false,
+        preOrgPasskeyStepUpFresh: true,
+        organizationId: null,
+      });
+      const res = await app.inject({ method, url: `/api/auth${path}`, payload: {} });
+      expect(res.statusCode).toBe(403);
+      expect(handler).not.toHaveBeenCalled();
+      await app.close();
+    }
   });
 
   it("an unresolvable session on a factor mutation is refused 401 before the handler", async () => {

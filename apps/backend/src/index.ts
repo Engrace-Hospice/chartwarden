@@ -304,6 +304,7 @@ import {
 import { recordMfaRelaxation } from "./modules/02-identity/mfa-relaxation";
 import {
   createDbMfaEnrollmentReader,
+  createDbRecentTotpProofReader,
   createDbSessionProofReader,
   createDbSessionStepUpWriter,
 } from "./modules/02-identity/step-up-adapters-db";
@@ -10999,6 +11000,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         (await factorEnrolment.hasFactor({ userId, factor: "webauthn" })),
       stepUpFresh: ({ organizationId, sessionId }) =>
         stepUpFreshFor({ organizationId, sessionId, operationKey: FACTOR_CHANGE_STEP_UP_KEY }),
+      preOrgPasskeyStepUpFresh: createDbRecentTotpProofReader(dbHandle.db),
     });
     // AC-05 — SECURITY_HARDENING §5.3.1's per-username + per-IP FAILED-attempt budgets. The global
     // SD-055 tier does cover /api/auth/* (it exempts no path, unlike the CSRF plugin), but it counts

@@ -2455,10 +2455,15 @@ controls:
       - file: packages/auth/src/identity/credential-throttle.ts
       - file: packages/auth/src/identity/auth.ts
       - file: packages/auth/__tests__/identity-auth-config.test.ts
-      # Factor changes need a first enrolment or a fresh step-up, a passkey add is announced, the e-mailed sign-in link is
-      # limited to accounts with nothing stronger, and the auth handler decides only on canonical request paths.
+      # Factor changes need a first enrolment or a fresh step-up; before org binding, only passkey addition is allowed after
+      # a five-minute fresh TOTP-grade login proof. The authenticator app is enrolled by QR + first-code proof, and the new
+      # passkey is asserted before the required-role session continues. A passkey add is announced, and the auth handler
+      # decides only on canonical request paths.
       - file: apps/backend/src/modules/02-identity/factor-mutation-guard.ts
       - file: apps/backend/__tests__/factor-mutation-guard.test.ts
+      - file: apps/web/src/modules/02-identity/authenticator-app.tsx
+      - file: apps/web/src/modules/02-identity/security-passkeys.tsx
+      - file: apps/web/src/modules/02-identity/organization-select.tsx
       - file: packages/auth/src/identity/magic-link-policy.ts
       - file: packages/auth/__tests__/magic-link-gate.test.ts
       - file: apps/backend/__tests__/identity-auth-mount.test.ts

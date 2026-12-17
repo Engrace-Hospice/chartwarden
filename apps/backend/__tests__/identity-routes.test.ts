@@ -484,6 +484,11 @@ describe("M2-T06 identity route inventory", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(res.json().error.details).toContainEqual({
+        field: "requirement",
+        code: "MFA_REQUIREMENT",
+        message: "second_factor",
+      });
       await denied.app.close();
       const met = makeServer({
         seed,
@@ -524,6 +529,10 @@ describe("M2-T06 identity route inventory", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(res.json().error.details).toEqual([
+        { field: "requirement", code: "MFA_REQUIREMENT", message: "passkey" },
+        { field: "reason", code: "MFA_DENIAL_REASON", message: "not_enrolled" },
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({

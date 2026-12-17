@@ -1,11 +1,8 @@
 import type { ApiClient } from "@chartwarden/ui";
 import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
-// A freshly invited org_admin has no passkey, and the server refuses `select-organization` (403
-// MFA_ENROLMENT_REQUIRED) until one is registered. The screen used to answer "Contact your administrator" and the
-// only passkey screen sat behind the pre-org guard, so the admin could neither bind an org nor register a passkey.
-// The refusal now sends the person straight to the pre-org passkey registration page (a second refusal after they come
-// back is shown, never redirected again, and keeps the "Register a passkey" link).
+// The server refuses `select-organization` until the membership's MFA requirement is enrolled and proved. First-time
+// users go to passkey enrollment for passkey-required roles, or to authenticator/passkey setup for other staff roles.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +34,7 @@ function renderInRouter(
         <Routes>
           <Route path="/login/organization" element={<OrganizationSelect />} />
           <Route path="/login/passkey" element={<p>Passkey registration screen</p>} />
+          <Route path="/login/security" element={<p>Authenticator setup screen</p>} />
         </Routes>
         <LocationProbe />
       </ApiClientProvider>
@@ -59,15 +57,27 @@ function renderWithSelectError(error: unknown, afterRegistration = false): void 
   });
 }
 
-const refusal = (message: string) => ({
-  error: { code: "MFA_ENROLMENT_REQUIRED", message, correlationId: "c" },
+const refusal = (
+  message: string,
+  requirement: "passkey" | "second_factor" = "passkey",
+  reason: "not_enrolled" | "not_verified" = "not_enrolled",
+) => ({
+  error: {
+    code: "MFA_ENROLMENT_REQUIRED",
+    message,
+    details: [
+      { field: "requirement", code: "MFA_REQUIREMENT", message: requirement },
+      { field: "reason", code: "MFA_DENIAL_REASON", message: reason },
+    ],
+    correlationId: "c",
+  },
 });
 
 const NO_PASSKEY = "register a passkey before continuing (required for your role)";
-const REGISTRATION_URL = `/login/passkey?returnTo=${encodeURIComponent("/login/organization")}&enrolment=required`;
+const REGISTRATION_URL = `/login/passkey?returnTo=${encodeURIComponent("/login/organization")}&enrolment=required&requirement=passkey`;
 
 describe("OrganizationSelect MFA refusal", () => {
-  it("sends an org_admin with no passkey to registration, returning to organization selection", async () => {
+  it("sends a passkey-required role to passkey registration, returning to organization selection", async () => {
     renderWithSelectError(refusal(NO_PASSKEY));
 
     fireEvent.click(await screen.findByRole("button", { name: /Cedar Ridge Hospice/ }));
@@ -79,29 +89,48 @@ describe("OrganizationSelect MFA refusal", () => {
     expect(screen.queryByText(/Unavailable/)).toBeNull();
   });
 
-  it("shows the error page with the register link, and no second redirect, after coming back from registering", async () => {
+  it("shows a sign-in-again action, and no redirect loop, after an enrollment return could not prove the factor", async () => {
     renderWithSelectError(refusal(NO_PASSKEY), true);
 
     fireEvent.click(await screen.findByRole("button", { name: /Cedar Ridge Hospice/ }));
 
-    expect(await screen.findByText(/register a passkey before continuing/i)).toBeTruthy();
-    const link = screen.getByRole("link", { name: /register a passkey/i });
-    expect(link.getAttribute("href")).toBe(
-      `/login/passkey?returnTo=${encodeURIComponent("/login/organization")}`,
-    );
+    expect(await screen.findByText(/sign-in factor is ready/i)).toBeTruthy();
+    const link = screen.getByRole("link", { name: /sign in again/i });
+    expect(link.getAttribute("href")).toBe("/login?factor=passkey");
     expect(screen.getByTestId("at").textContent).toMatch(/^\/login\/organization /);
   });
 
   it("sends a user who has a passkey but did not prove it this session back to sign in, without redirecting", async () => {
     renderWithSelectError(
-      refusal("sign in again with your passkey before continuing (required for your role)"),
+      refusal(
+        "sign in again with your passkey before continuing (required for your role)",
+        "passkey",
+        "not_verified",
+      ),
     );
 
     fireEvent.click(await screen.findByRole("button", { name: /Cedar Ridge Hospice/ }));
 
     const link = await screen.findByRole("link", { name: /sign in again/i });
-    expect(link.getAttribute("href")).toBe("/login");
+    expect(link.getAttribute("href")).toBe("/login?factor=passkey");
     expect(screen.getByTestId("at").textContent).toMatch(/^\/login\/organization /);
+  });
+
+  it("sends a normal staff role with no factor to authenticator or passkey setup", async () => {
+    renderWithSelectError(
+      refusal(
+        "enrol an authenticator app or passkey before continuing (required for your role)",
+        "second_factor",
+        "not_enrolled",
+      ),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Cedar Ridge Hospice/ }));
+
+    expect(await screen.findByText("Authenticator setup screen")).toBeTruthy();
+    expect(screen.getByTestId("at").textContent).toContain(
+      `/login/security?returnTo=${encodeURIComponent("/login/organization")}&enrolment=required&requirement=second_factor`,
+    );
   });
 
   it("keeps the generic message and does not redirect for any other 403 code", async () => {
@@ -162,8 +191,8 @@ describe("OrganizationSelect MFA refusal on a tenant host with one membership", 
   it("shows the error page with the register link, not a bare picker or a redirect, after coming back", async () => {
     renderTenantHostRefused(true);
 
-    expect(await screen.findByText(/register a passkey before continuing/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /register a passkey/i })).toBeTruthy();
+    expect(await screen.findByText(/sign-in factor is ready/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /sign in again/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Cedar Ridge Hospice/ })).toBeNull();
     expect(screen.getByTestId("at").textContent).toMatch(/^\/login\/organization /);
   });
