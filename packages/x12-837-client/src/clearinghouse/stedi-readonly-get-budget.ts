@@ -1,4 +1,11 @@
-import { inspectStediTemporaryDocumentUrl } from "./stedi-test-temporary-document.js";
+import {
+  type StediArtifactAccountBinding,
+  inspectStediTemporaryDocumentUrl,
+} from "./stedi-test-temporary-document.js";
+
+const GENERIC_ARTIFACT_HOST = "stedi-default-core-artifacts.s3.us-east-1.amazonaws.com";
+const ENGRACE_TEST_ARTIFACT_HOST =
+  "stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com";
 
 /** Reserve request attempts before sending so a network error never restores the budget. */
 export class StediReadOnlyGetBudget {
@@ -31,6 +38,11 @@ export type StediReconciliationGetKind =
   | "input_837"
   | "download_837";
 
+/** F2B is limited to the known acknowledgment input request and its validated storage GET. */
+export function isStediKnownAckRecoveryGetAllowed(kind: StediReconciliationGetKind): boolean {
+  return kind === "input_277" || kind === "download_277";
+}
+
 /** Exact, read-only destination allowlist for the standalone T1-R1 reconciliation. */
 export function isStediReconciliationGetAllowed(input: {
   readonly kind: StediReconciliationGetKind;
@@ -42,6 +54,7 @@ export function isStediReconciliationGetAllowed(input: {
   readonly from: string;
   readonly to: string;
   readonly authorizedPageToken: string | null;
+  readonly artifactAccountBinding?: StediArtifactAccountBinding;
 }): boolean {
   const { kind, url } = input;
   if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash)
@@ -70,11 +83,22 @@ export function isStediReconciliationGetAllowed(input: {
       url.pathname === `${corePath}/executions/${input.originalExecutionId}/input` &&
       !url.search
     );
-  if (kind === "download_277" || kind === "download_837")
+  if (kind === "download_277" || kind === "download_837") {
+    const expectedExecutionId =
+      kind === "download_277" ? input.acknowledgmentExecutionId : input.originalExecutionId;
+    if (expectedExecutionId === null) return false;
+    if (url.hostname === ENGRACE_TEST_ARTIFACT_HOST) {
+      const binding = input.artifactAccountBinding;
+      return (
+        binding?.fileExecutionId === expectedExecutionId &&
+        inspectStediTemporaryDocumentUrl(url.href, binding).kind === "allowed"
+      );
+    }
     return (
-      url.hostname === "stedi-default-core-artifacts.s3.us-east-1.amazonaws.com" &&
+      url.hostname === GENERIC_ARTIFACT_HOST &&
       inspectStediTemporaryDocumentUrl(url.href).kind === "allowed"
     );
+  }
 
   if (url.origin !== coreOrigin || url.pathname !== `${corePath}/transactions`) return false;
   const allowedQueryKeys = new Set([

@@ -25,18 +25,25 @@ const base = {
 
 describe("Stedi Test original transaction discovery", () => {
   it("compares Stedi's full original file with the reserved 837I and sends the key only to Stedi", async () => {
-    const calls: Array<{ url: string; authorization: string | null }> = [];
+    const calls: Array<{
+      url: string;
+      authorization: string | null;
+      credentials: string | undefined;
+      redirect: string | undefined;
+    }> = [];
+    const signedUrl =
+      "https://stedi-default-core-artifacts.s3.us-east-1.amazonaws.com/write/input/original?X-Amz-Signature=synthetic";
     const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = String(input);
       const authorization = new Headers(init?.headers).get("authorization");
-      calls.push({ url, authorization });
+      calls.push({ url, authorization, credentials: init?.credentials, redirect: init?.redirect });
       if (url.includes("/transactions?")) return Response.json({ items: [item] });
       if (url.includes(`/executions/${EXECUTION}/input`))
         return new Response(null, {
           status: 302,
-          headers: { location: "https://fixture.s3.us-east-1.amazonaws.com/original" },
+          headers: { location: signedUrl },
         });
-      if (url === "https://fixture.s3.us-east-1.amazonaws.com/original") return new Response(X12);
+      if (url === signedUrl) return new Response(X12);
       throw new Error("unexpected URL");
     }) as typeof fetch;
     expect(await discoverStediTestRawClaim({ ...base, fetch: fetchImpl })).toEqual({
@@ -52,6 +59,10 @@ describe("Stedi Test original transaction discovery", () => {
       "synthetic-key",
       null,
     ]);
+    expect(calls[1]?.redirect).toBe("manual");
+    expect(calls[2]?.redirect).toBe("error");
+    expect(calls[2]?.credentials).toBe("omit");
+    expect(calls[2]?.url).toBe(signedUrl);
   });
 
   it("keeps no visible transaction and a different artifact unresolved", async () => {
@@ -92,6 +103,26 @@ describe("Stedi Test original transaction discovery", () => {
       kind: "unresolved",
       reason: "vendor_unavailable",
     });
+  });
+
+  it("keeps the Engrace account bucket unavailable to shared application discovery", async () => {
+    const accountUrl =
+      "https://stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com/write/input/id?X-Amz-Signature=sentinel";
+    const calls: string[] = [];
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/transactions?")) return Response.json({ items: [item] });
+      if (url.includes(`/executions/${EXECUTION}/input`))
+        return Response.json({ documentDownloadUrl: accountUrl }, { status: 302 });
+      throw new Error("unexpected storage request");
+    }) as typeof fetch;
+    expect(await discoverStediTestRawClaim({ ...base, fetch: fetchImpl })).toEqual({
+      kind: "unresolved",
+      reason: "vendor_unavailable",
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls.some((url) => url.includes("X-Amz-Signature"))).toBe(false);
   });
 
   it("polls and retrieves only a Test 277CA whose CLM01 correlation matches", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   StediReadOnlyGetBudget,
+  isStediKnownAckRecoveryGetAllowed,
   isStediReconciliationGetAllowed,
 } from "./stedi-readonly-get-budget";
 import { buildStediOriginal837SearchUrl } from "./stedi-test-original-837-discovery";
@@ -27,6 +28,39 @@ describe("bounded read-only Stedi GET attempts", () => {
   it("rejects invalid limits", () => {
     expect(() => new StediReadOnlyGetBudget(0)).toThrow(RangeError);
     expect(() => new StediReadOnlyGetBudget(1.5)).toThrow(RangeError);
+  });
+
+  it("caps the prepared known-277 recovery at its exact input and storage requests", () => {
+    const budget = new StediReadOnlyGetBudget(2);
+    const input = new URL(
+      `https://core.us.stedi.com/2023-08-01/executions/${scope.acknowledgmentExecutionId}/input`,
+    );
+    const download = new URL(
+      "https://stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com/write/input/ack?X-Amz-Signature=synthetic",
+    );
+    const binding = {
+      mode: "test",
+      credentialReference: "chartwarden-stedi-api-key",
+      fileExecutionId: scope.acknowledgmentExecutionId,
+    } as const;
+    expect(isStediReconciliationGetAllowed({ ...scope, kind: "input_277", url: input })).toBe(true);
+    expect(
+      isStediReconciliationGetAllowed({
+        ...scope,
+        kind: "download_277",
+        url: download,
+        artifactAccountBinding: binding,
+      }),
+    ).toBe(true);
+    expect(isStediKnownAckRecoveryGetAllowed("input_277")).toBe(true);
+    expect(isStediKnownAckRecoveryGetAllowed("download_277")).toBe(true);
+    expect(isStediKnownAckRecoveryGetAllowed("report_277")).toBe(false);
+    expect(isStediKnownAckRecoveryGetAllowed("list_837_clm01")).toBe(false);
+    expect(isStediKnownAckRecoveryGetAllowed("input_837")).toBe(false);
+    budget.reserve();
+    budget.reserve();
+    expect(() => budget.reserve()).toThrow("read-only GET request budget exhausted");
+    expect(budget.attempts).toBe(2);
   });
 
   it("allows only the exact structured 277CA report route", () => {
@@ -80,6 +114,49 @@ describe("bounded read-only Stedi GET attempts", () => {
         ...scope,
         kind: "download_277",
         url: new URL(document.replace("stedi-default-core-artifacts", "other-bucket")),
+      }),
+    ).toBe(false);
+
+    const accountDocument =
+      "https://stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com/write/input/abc123?X-Amz-Signature=synthetic";
+    const accountBinding = {
+      mode: "test",
+      credentialReference: "chartwarden-stedi-api-key",
+      fileExecutionId: scope.acknowledgmentExecutionId,
+    } as const;
+    expect(
+      isStediReconciliationGetAllowed({
+        ...scope,
+        kind: "download_277",
+        url: new URL(accountDocument),
+      }),
+    ).toBe(false);
+    expect(
+      isStediReconciliationGetAllowed({
+        ...scope,
+        kind: "download_277",
+        url: new URL(accountDocument),
+        artifactAccountBinding: accountBinding,
+      }),
+    ).toBe(true);
+    expect(
+      isStediReconciliationGetAllowed({
+        ...scope,
+        kind: "download_277",
+        url: new URL(accountDocument),
+        artifactAccountBinding: {
+          ...accountBinding,
+          fileExecutionId: "33333333-3333-4333-8333-333333333333",
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isStediReconciliationGetAllowed({
+        ...scope,
+        kind: "download_837",
+        url: new URL(accountDocument),
+        originalExecutionId: "33333333-3333-4333-8333-333333333333",
+        artifactAccountBinding: accountBinding,
       }),
     ).toBe(false);
   });

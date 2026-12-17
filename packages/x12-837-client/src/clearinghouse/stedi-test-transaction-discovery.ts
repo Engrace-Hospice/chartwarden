@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  downloadStediInputDocument,
+  readBoundedStediInputBody,
+} from "./stedi-test-temporary-document";
 
 /** A read-only, operator-triggered lookup. An empty or uncertain result never authorizes a resend. */
 export type StediTestTransactionDiscovery =
@@ -299,33 +303,45 @@ async function fetchExecutionInput(
   const response = await fetchImpl(`${CORE}/executions/${executionId}/input`, {
     method: "GET",
     headers: { Authorization: apiKey },
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   });
-  if (response.ok) {
-    const body = await response.text();
-    return Buffer.byteLength(body, "utf8") <= MAX_INPUT_BYTES && body.startsWith("ISA*")
-      ? body
-      : null;
+  if (response.status === 200) {
+    const read = await readBoundedStediInputBody(response, MAX_INPUT_BYTES);
+    if (read.kind !== "read") return null;
+    try {
+      const body = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
+      return body.startsWith("ISA*") ? body : null;
+    } catch {
+      return null;
+    }
   }
   if (response.status !== 302) return null;
-  let signed = response.headers.get("location");
-  if (!signed) {
-    const body = (await response.json()) as { documentDownloadUrl?: unknown };
-    signed = typeof body.documentDownloadUrl === "string" ? body.documentDownloadUrl : null;
-  }
-  if (!signed) return null;
-  const url = new URL(signed);
-  if (url.protocol !== "https:" || !url.hostname.endsWith(".amazonaws.com")) return null;
-  // Signed artifact URLs need no API key. Never forward the account credential to the object store.
-  const document = await fetchImpl(url, {
-    method: "GET",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
+  const redirectRead = await readBoundedStediInputBody(response, 16_384);
+  const redirectBody =
+    redirectRead.kind === "read"
+      ? redirectRead.bytes
+      : redirectRead.kind === "missing_body" && response.headers.has("location")
+        ? new Uint8Array()
+        : null;
+  if (redirectBody === null) return null;
+  const downloaded = await downloadStediInputDocument({
+    redirectResponse: {
+      status: response.status,
+      body: redirectBody,
+      locationHeader: response.headers.get("location"),
+    },
+    fetch: fetchImpl,
+    maxBytes: MAX_INPUT_BYTES,
+    timeoutMs: 10_000,
   });
-  if (!document.ok) return null;
-  const body = await document.text();
-  return Buffer.byteLength(body, "utf8") <= MAX_INPUT_BYTES && body.startsWith("ISA*")
-    ? body
-    : null;
+  if (downloaded.kind !== "downloaded") return null;
+  try {
+    const body = new TextDecoder("utf-8", { fatal: true }).decode(downloaded.bytes);
+    return body.startsWith("ISA*") ? body : null;
+  } catch {
+    return null;
+  }
 }

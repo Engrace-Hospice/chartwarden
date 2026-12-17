@@ -15,11 +15,13 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type StediArtifactAccountBinding,
   StediReadOnlyGetBudget,
   type StediReconciliationGetKind,
   buildStediOriginal837SearchUrl,
   downloadStediInputDocument,
   inspectStediInputRedirect,
+  isStediKnownAckRecoveryGetAllowed,
   isStediReconciliationGetAllowed,
   parseStandalone277ca,
   parseStediOriginal837ListPage,
@@ -37,6 +39,7 @@ const ARTIFACT = join(PRIVATE_DIR, "stedi-oregon-hospice-raw-837i-20261212-r1.x1
 const ARTIFACT_SHA = "96da06f8c58a7a278472495d4598da3406ae30829731dc738824d41490b58f7e";
 const PCN = "CW261212001";
 const PAYER = "06014";
+const HISTORICAL_REPORT_SHA = "a811a4f8456fe272baaf7933d237a3f390b83e86858afd2b6ac7e13ffcb6ef52";
 const EXPECTED_CHARGE = "213.21";
 const EXPECTED_SERVICE_DATE = "2026-12-10";
 const EXPECTED_PROVIDER_NPI = "1234567893";
@@ -51,13 +54,22 @@ const NEW_JOURNAL = join(PRIVATE_DIR, `.stedi-r1-reconcile-r1-${ARTIFACT_SHA}.js
 const NEW_LOCK = join(PRIVATE_DIR, `.stedi-r1-reconcile-r1-${ARTIFACT_SHA}.lock`);
 const APPEND_ONLY_LOG = join(PRIVATE_DIR, `.stedi-r1-reconcile-r1-${ARTIFACT_SHA}.ndjson`);
 const EVIDENCE_DIR = join(PRIVATE_DIR, "stedi-r1-reconcile-r1");
+const F2B_JOURNAL = join(PRIVATE_DIR, `.stedi-f2b-known-277-${ARTIFACT_SHA}.json`);
+const F2B_LOCK = join(PRIVATE_DIR, `.stedi-f2b-known-277-${ARTIFACT_SHA}.lock`);
+const F2B_APPEND_ONLY_LOG = join(PRIVATE_DIR, `.stedi-f2b-known-277-${ARTIFACT_SHA}.ndjson`);
+const F2B_EVIDENCE_DIR = join(PRIVATE_DIR, "stedi-f2b-known-277");
 const CORE = "https://core.us.stedi.com/2023-08-01";
 const REPORTS = "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/reports/v2";
 const REPORT_HOST = "healthcare.us.stedi.com";
 const CORE_HOST = "core.us.stedi.com";
 const MAX_NEW_GETS = 7;
+const MAX_F2B_GETS = 2;
 const MAX_BYTES = 1_048_576;
 const MAX_REDIRECT_BODY = 16_384;
+const ENGRACE_TEST_CREDENTIAL_CONTEXT = {
+  mode: "test",
+  credentialReference: "chartwarden-stedi-api-key",
+} as const;
 
 type RequestKind = StediReconciliationGetKind;
 
@@ -174,10 +186,22 @@ function getArtifactIdentity(bytes: Uint8Array) {
   };
 }
 
-async function readBounded(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+async function readBounded(
+  response: Response,
+  maxBytes: number,
+  allowEmpty = false,
+): Promise<Uint8Array | null> {
+  const encoding = response.headers.get("content-encoding");
+  if (encoding !== null && encoding.trim().toLowerCase() !== "identity") return null;
+  if (response.headers.has("content-range")) return null;
   const length = response.headers.get("content-length");
-  if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return null;
-  if (!response.body) return new Uint8Array();
+  let declaredLength: number | null = null;
+  if (length !== null) {
+    if (!/^\d+$/.test(length)) return null;
+    declaredLength = Number(length);
+    if (!Number.isSafeInteger(declaredLength) || declaredLength > maxBytes) return null;
+  }
+  if (!response.body) return allowEmpty ? new Uint8Array() : null;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -191,6 +215,8 @@ async function readBounded(response: Response, maxBytes: number): Promise<Uint8A
     }
     chunks.push(item.value);
   }
+  if (total === 0 && !allowEmpty) return null;
+  if (declaredLength !== null && declaredLength !== total) return null;
   const result = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -204,8 +230,17 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const preflightOnly = args.length === 1 && args[0] === "--preflight-only";
   const resumeBeforeFirstGet = args.length === 1 && args[0] === "--resume-before-first-get";
-  if (args.length > 0 && !preflightOnly && !resumeBeforeFirstGet)
+  const knownAckInputOnly = args.length === 1 && args[0] === "--known-ack-input-only";
+  if (args.length > 0 && !preflightOnly && !resumeBeforeFirstGet && !knownAckInputOnly)
     throw new Error("unsupported invocation");
+  const campaignName = knownAckInputOnly
+    ? "STEDI-F2B-KNOWN-277-RAW-RETRIEVAL"
+    : "BIL-CH2-T1-R1-RECONCILE-R1";
+  const maxNewGets = knownAckInputOnly ? MAX_F2B_GETS : MAX_NEW_GETS;
+  const journalPath = knownAckInputOnly ? F2B_JOURNAL : NEW_JOURNAL;
+  const lockPath = knownAckInputOnly ? F2B_LOCK : NEW_LOCK;
+  const appendOnlyLogPath = knownAckInputOnly ? F2B_APPEND_ONLY_LOG : APPEND_ONLY_LOG;
+  const evidenceDir = knownAckInputOnly ? F2B_EVIDENCE_DIR : EVIDENCE_DIR;
   if (process.cwd() !== ROOT) throw new Error("run from the primary checkout root");
   if (
     git(["rev-parse", "--show-toplevel"]) !== ROOT ||
@@ -277,7 +312,7 @@ async function main(): Promise<void> {
     previousEvidence.requestCount !== 3
   )
     throw new Error("known 277 candidate does not match the preserved evidence");
-  const newStatePaths = [NEW_JOURNAL, NEW_LOCK, APPEND_ONLY_LOG];
+  const newStatePaths = [journalPath, lockPath, appendOnlyLogPath];
   const existingNewState = await Promise.all(
     newStatePaths.map((path) =>
       lstat(path).then(
@@ -292,31 +327,31 @@ async function main(): Promise<void> {
     if (!(resumeBeforeFirstGet || preflightOnly) || !existingNewState.every(Boolean))
       throw new Error("one-use reconciliation state is incomplete or already consumed");
     if (
-      !(await modeIs(NEW_JOURNAL, 0o600)) ||
-      !(await modeIs(NEW_LOCK, 0o600)) ||
-      !(await modeIs(APPEND_ONLY_LOG, 0o600)) ||
-      !(await modeIs(EVIDENCE_DIR, 0o700))
+      !(await modeIs(journalPath, 0o600)) ||
+      !(await modeIs(lockPath, 0o600)) ||
+      !(await modeIs(appendOnlyLogPath, 0o600)) ||
+      !(await modeIs(evidenceDir, 0o700))
     )
       throw new Error("pre-request resume evidence permissions changed");
-    const resumeCandidate = jsonObject(await readFile(NEW_JOURNAL, "utf8"));
-    const lockCandidate = jsonObject(await readFile(NEW_LOCK, "utf8"));
+    const resumeCandidate = jsonObject(await readFile(journalPath, "utf8"));
+    const lockCandidate = jsonObject(await readFile(lockPath, "utf8"));
     const lockStartedAt = Date.parse(String(lockCandidate.startedAt ?? ""));
     const journalStartedAt = Date.parse(String(resumeCandidate.startedAt ?? ""));
-    const logText = await readFile(APPEND_ONLY_LOG, "utf8");
+    const logText = await readFile(appendOnlyLogPath, "utf8");
     const logRows = logText
       .split("\n")
       .filter(Boolean)
       .map((line) => jsonObject(line));
     const recordedPrior = logRows.map((row) => row.request);
-    const evidenceNames = await readdir(EVIDENCE_DIR);
+    const evidenceNames = await readdir(evidenceDir);
     if (
-      resumeCandidate.campaign !== "BIL-CH2-T1-R1-RECONCILE-R1" ||
+      resumeCandidate.campaign !== campaignName ||
       resumeCandidate.artifactSha256 !== ARTIFACT_SHA ||
       resumeCandidate.claimControlNumber !== PCN ||
       resumeCandidate.previousJournalSha256 !== digest(priorLedgerBytes) ||
       resumeCandidate.state !== "IN_PROGRESS" ||
       !Number.isFinite(journalStartedAt) ||
-      lockCandidate.campaign !== "BIL-CH2-T1-R1-RECONCILE-R1" ||
+      lockCandidate.campaign !== campaignName ||
       !Number.isFinite(lockStartedAt) ||
       lockStartedAt > journalStartedAt ||
       journalStartedAt - lockStartedAt > 5_000 ||
@@ -333,7 +368,7 @@ async function main(): Promise<void> {
       ) ||
       JSON.stringify(resumeCandidate.previousAttempts) !== JSON.stringify(previousAttempts) ||
       resumeCandidate.previousRequestCount !== previousAttempts.length ||
-      resumeCandidate.maxNewGetAttempts !== MAX_NEW_GETS ||
+      resumeCandidate.maxNewGetAttempts !== maxNewGets ||
       evidenceNames.length !== 0
     )
       throw new Error("one-use journal shows an attempted request or inconsistent resume state");
@@ -376,48 +411,48 @@ async function main(): Promise<void> {
   }>;
   let journal: Record<string, unknown>;
   if (resumableJournal) {
-    appendOnlyLog = await open(APPEND_ONLY_LOG, "a");
+    appendOnlyLog = await open(appendOnlyLogPath, "a");
     requests = resumableJournal.requests as RequestRecord[];
     safeRefusals = resumableJournal.safeRefusals as typeof safeRefusals;
     journal = resumableJournal;
   } else {
-    await mkdir(EVIDENCE_DIR, { mode: 0o700 });
-    await chmod(EVIDENCE_DIR, 0o700);
-    const lock = await open(NEW_LOCK, "wx", 0o600);
+    await mkdir(evidenceDir, { mode: 0o700 });
+    await chmod(evidenceDir, 0o700);
+    const lock = await open(lockPath, "wx", 0o600);
     const startedAt = new Date().toISOString();
-    await lock.writeFile(JSON.stringify({ campaign: "BIL-CH2-T1-R1-RECONCILE-R1", startedAt }));
+    await lock.writeFile(JSON.stringify({ campaign: campaignName, startedAt }));
     await lock.close();
-    await chmod(NEW_LOCK, 0o600);
-    appendOnlyLog = await open(APPEND_ONLY_LOG, "wx", 0o600);
+    await chmod(lockPath, 0o600);
+    appendOnlyLog = await open(appendOnlyLogPath, "wx", 0o600);
     for (let index = 0; index < previousAttempts.length; index += 1) {
       await appendOnlyLog.writeFile(
         `${JSON.stringify({ event: "preserved_prior_request", sequence: index + 1, request: previousAttempts[index] })}\n`,
       );
     }
     await appendOnlyLog.sync();
-    await chmod(APPEND_ONLY_LOG, 0o600);
+    await chmod(appendOnlyLogPath, 0o600);
     requests = [];
     safeRefusals = [];
     journal = {
       schemaVersion: 1,
-      campaign: "BIL-CH2-T1-R1-RECONCILE-R1",
+      campaign: campaignName,
       artifactSha256: ARTIFACT_SHA,
       claimControlNumber: PCN,
       previousJournalSha256: digest(priorLedgerBytes),
       previousRequestCount: previousAttempts.length,
       previousAttempts,
-      maxNewGetAttempts: MAX_NEW_GETS,
+      maxNewGetAttempts: maxNewGets,
       startedAt,
       state: "IN_PROGRESS",
       requests,
       safeRefusals,
     };
   }
-  const requestBudget = new StediReadOnlyGetBudget(MAX_NEW_GETS);
+  const requestBudget = new StediReadOnlyGetBudget(maxNewGets);
   let authorizedPageToken: string | null = null;
   let approvedOriginalFileExecutionId: string | null = null;
   const persistJournal = async () =>
-    atomicPrivateWrite(NEW_JOURNAL, new TextEncoder().encode(JSON.stringify(journal, null, 2)));
+    atomicPrivateWrite(journalPath, new TextEncoder().encode(JSON.stringify(journal, null, 2)));
   await persistJournal();
 
   const requestKindPathClass = (kind: RequestKind, url: URL) =>
@@ -430,9 +465,20 @@ async function main(): Promise<void> {
     captureBody = true,
   ): Promise<{ readonly response: Response | null; readonly bytes: Uint8Array | null }> => {
     const isApi = url.hostname === CORE_HOST || url.hostname === REPORT_HOST;
+    if (knownAckInputOnly && !isStediKnownAckRecoveryGetAllowed(kind))
+      throw new Error("F2B request scope refused request");
     const attemptAt = Date.parse(attemptMarker.attemptedAt as string);
     const from = new Date(attemptAt - 5 * 60_000).toISOString();
     const to = new Date(attemptAt + 2 * 60 * 60_000).toISOString();
+    const artifactExecutionId =
+      kind === "download_277"
+        ? ACK_EXECUTION_ID
+        : kind === "download_837"
+          ? approvedOriginalFileExecutionId
+          : null;
+    const artifactAccountBinding: StediArtifactAccountBinding | undefined = artifactExecutionId
+      ? { ...ENGRACE_TEST_CREDENTIAL_CONTEXT, fileExecutionId: artifactExecutionId }
+      : undefined;
     const allowed = isStediReconciliationGetAllowed({
       kind,
       url,
@@ -443,6 +489,7 @@ async function main(): Promise<void> {
       from,
       to,
       authorizedPageToken,
+      ...(artifactAccountBinding ? { artifactAccountBinding } : {}),
     });
     const redirectValid =
       ((kind === "input_277" || kind === "input_837") && redirect === "manual") ||
@@ -488,7 +535,12 @@ async function main(): Promise<void> {
       await persistJournal();
       const max =
         kind.startsWith("input_") && response.status === 302 ? MAX_REDIRECT_BODY : MAX_BYTES;
-      return { response, bytes: captureBody ? await readBounded(response, max) : null };
+      return {
+        response,
+        bytes: captureBody
+          ? await readBounded(response, max, kind.startsWith("input_") && response.status === 302)
+          : null,
+      };
     } catch {
       record.completedAt = new Date().toISOString();
       record.outcome = "network_error";
@@ -500,7 +552,7 @@ async function main(): Promise<void> {
   };
 
   const saveEvidence = async (name: string, bytes: Uint8Array): Promise<string> => {
-    const path = join(EVIDENCE_DIR, name);
+    const path = join(evidenceDir, name);
     await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
     await chmod(path, 0o600);
     return digest(bytes);
@@ -509,24 +561,26 @@ async function main(): Promise<void> {
   let reportBytes: Uint8Array | null = null;
   let reportDigest: string | null = null;
   let reportParse: ReturnType<typeof parseStediTest277caReport> = { kind: "incomplete" };
-  const reportRequest = await sendGet(
-    "report_277",
-    new URL(`${REPORTS}/${ACK_TRANSACTION_ID}/277`),
-    true,
-    "error",
-  );
-  if (reportRequest.response?.ok && reportRequest.bytes) {
-    reportBytes = reportRequest.bytes;
-    reportDigest = await saveEvidence("retrieved-277ca-report.json", reportBytes);
-    reportParse = parseStediTest277caReport({
-      reportBytes,
-      transactionId: ACK_TRANSACTION_ID,
-      claimControlNumber: PCN,
-      expectedPayerId: PAYER,
-      expectedServiceDate: EXPECTED_SERVICE_DATE,
-      expectedCharge: EXPECTED_CHARGE,
-      expectedProviderNpi: EXPECTED_PROVIDER_NPI,
-    });
+  if (!knownAckInputOnly) {
+    const reportRequest = await sendGet(
+      "report_277",
+      new URL(`${REPORTS}/${ACK_TRANSACTION_ID}/277`),
+      true,
+      "error",
+    );
+    if (reportRequest.response?.ok && reportRequest.bytes) {
+      reportBytes = reportRequest.bytes;
+      reportDigest = await saveEvidence("retrieved-277ca-report.json", reportBytes);
+      reportParse = parseStediTest277caReport({
+        reportBytes,
+        transactionId: ACK_TRANSACTION_ID,
+        claimControlNumber: PCN,
+        expectedPayerId: PAYER,
+        expectedServiceDate: EXPECTED_SERVICE_DATE,
+        expectedCharge: EXPECTED_CHARGE,
+        expectedProviderNpi: EXPECTED_PROVIDER_NPI,
+      });
+    }
   }
 
   let raw277Bytes: Uint8Array | null = null;
@@ -542,11 +596,18 @@ async function main(): Promise<void> {
   if (input277.response?.status === 200 && input277.bytes) {
     raw277Bytes = input277.bytes;
   } else if (input277.response?.status === 302 && input277.bytes) {
-    const inspected = inspectStediInputRedirect({
-      status: input277.response.status,
-      body: input277.bytes,
-      locationHeader: input277.response.headers.get("location"),
-    });
+    const acknowledgmentBinding: StediArtifactAccountBinding = {
+      ...ENGRACE_TEST_CREDENTIAL_CONTEXT,
+      fileExecutionId: ACK_EXECUTION_ID,
+    };
+    const inspected = inspectStediInputRedirect(
+      {
+        status: input277.response.status,
+        body: input277.bytes,
+        locationHeader: input277.response.headers.get("location"),
+      },
+      acknowledgmentBinding,
+    );
     if (inspected.kind === "allowed") {
       const downloaded = await downloadStediInputDocument({
         redirectResponse: {
@@ -555,6 +616,7 @@ async function main(): Promise<void> {
           locationHeader: input277.response.headers.get("location"),
         },
         maxBytes: MAX_BYTES,
+        accountBinding: acknowledgmentBinding,
         fetch: (url) =>
           sendGet("download_277", new URL(String(url)), false, "error", false).then((x) => {
             if (!x.response) throw new Error("download transport failed");
@@ -581,7 +643,7 @@ async function main(): Promise<void> {
   }
   if (
     raw277Bytes &&
-    (await lstat(join(EVIDENCE_DIR, "retrieved-277ca.x12")).then(
+    (await lstat(join(evidenceDir, "retrieved-277ca.x12")).then(
       () => false,
       () => true,
     ))
@@ -615,8 +677,12 @@ async function main(): Promise<void> {
   const to = new Date(markerAt.getTime() + 2 * 60 * 60_000).toISOString();
   const discoveryProfiles: string[] = [];
   const foundCandidates = new Map<string, Candidate>();
-  let discoveryDisposition: "unique_candidate" | "not_found" | "ambiguous" | "incomplete" =
-    "not_found";
+  let discoveryDisposition:
+    | "unique_candidate"
+    | "not_found"
+    | "ambiguous"
+    | "incomplete"
+    | "not_run" = knownAckInputOnly ? "not_run" : "not_found";
   let nextPage: string | null = null;
 
   const discover = async (input: {
@@ -655,36 +721,38 @@ async function main(): Promise<void> {
       : { candidates: [] as Candidate[], nextPageToken: null, incomplete: true };
   };
 
-  const firstSearch = await discover({ kind: "list_837_clm01", elementId: "102" });
-  if (firstSearch.incomplete) discoveryDisposition = "incomplete";
-  for (const candidate of firstSearch.candidates)
-    foundCandidates.set(`${candidate.transactionId}/${candidate.fileExecutionId}`, candidate);
-  nextPage = firstSearch.nextPageToken;
-  if (!firstSearch.incomplete && nextPage) {
-    authorizedPageToken = nextPage;
-    const secondPage = await discover({
-      kind: "list_837_clm01",
-      elementId: "102",
-      pageToken: nextPage,
-    });
-    if (secondPage.incomplete) discoveryDisposition = "incomplete";
-    for (const candidate of secondPage.candidates)
+  if (!knownAckInputOnly) {
+    const firstSearch = await discover({ kind: "list_837_clm01", elementId: "102" });
+    if (firstSearch.incomplete) discoveryDisposition = "incomplete";
+    for (const candidate of firstSearch.candidates)
       foundCandidates.set(`${candidate.transactionId}/${candidate.fileExecutionId}`, candidate);
-    if (secondPage.nextPageToken) discoveryDisposition = "incomplete";
-  } else if (!firstSearch.incomplete && firstSearch.candidates.length === 0) {
-    const anyElementSearch = await discover({ kind: "list_837_any_pcn_element" });
-    if (anyElementSearch.incomplete) discoveryDisposition = "incomplete";
-    for (const candidate of anyElementSearch.candidates)
-      foundCandidates.set(`${candidate.transactionId}/${candidate.fileExecutionId}`, candidate);
-    if (anyElementSearch.nextPageToken) discoveryDisposition = "incomplete";
-  }
-  if (discoveryDisposition !== "incomplete") {
-    discoveryDisposition =
-      foundCandidates.size > 1
-        ? "ambiguous"
-        : foundCandidates.size === 1
-          ? "unique_candidate"
-          : "not_found";
+    nextPage = firstSearch.nextPageToken;
+    if (!firstSearch.incomplete && nextPage) {
+      authorizedPageToken = nextPage;
+      const secondPage = await discover({
+        kind: "list_837_clm01",
+        elementId: "102",
+        pageToken: nextPage,
+      });
+      if (secondPage.incomplete) discoveryDisposition = "incomplete";
+      for (const candidate of secondPage.candidates)
+        foundCandidates.set(`${candidate.transactionId}/${candidate.fileExecutionId}`, candidate);
+      if (secondPage.nextPageToken) discoveryDisposition = "incomplete";
+    } else if (!firstSearch.incomplete && firstSearch.candidates.length === 0) {
+      const anyElementSearch = await discover({ kind: "list_837_any_pcn_element" });
+      if (anyElementSearch.incomplete) discoveryDisposition = "incomplete";
+      for (const candidate of anyElementSearch.candidates)
+        foundCandidates.set(`${candidate.transactionId}/${candidate.fileExecutionId}`, candidate);
+      if (anyElementSearch.nextPageToken) discoveryDisposition = "incomplete";
+    }
+    if (discoveryDisposition !== "incomplete") {
+      discoveryDisposition =
+        foundCandidates.size > 1
+          ? "ambiguous"
+          : foundCandidates.size === 1
+            ? "unique_candidate"
+            : "not_found";
+    }
   }
 
   let originalInputStatus: number | null = null;
@@ -692,7 +760,7 @@ async function main(): Promise<void> {
   let originalDigest: string | null = null;
   let originalExactMatch: boolean | null = null;
   let originalCandidate: Candidate | null = null;
-  if (discoveryDisposition === "unique_candidate") {
+  if (!knownAckInputOnly && discoveryDisposition === "unique_candidate") {
     originalCandidate = [...foundCandidates.values()][0]!;
     approvedOriginalFileExecutionId = originalCandidate.fileExecutionId;
     const originalInput = await sendGet(
@@ -706,11 +774,17 @@ async function main(): Promise<void> {
     if (originalInput.response?.status === 200 && originalInput.bytes)
       originalBytes = originalInput.bytes;
     else if (originalInput.response?.status === 302 && originalInput.bytes) {
-      const inspected = inspectStediInputRedirect({
-        status: originalInput.response.status,
-        body: originalInput.bytes,
-        locationHeader: originalInput.response.headers.get("location"),
-      });
+      const inspected = inspectStediInputRedirect(
+        {
+          status: originalInput.response.status,
+          body: originalInput.bytes,
+          locationHeader: originalInput.response.headers.get("location"),
+        },
+        {
+          ...ENGRACE_TEST_CREDENTIAL_CONTEXT,
+          fileExecutionId: originalCandidate.fileExecutionId,
+        },
+      );
       if (inspected.kind === "allowed") {
         const downloaded = await downloadStediInputDocument({
           redirectResponse: {
@@ -719,6 +793,10 @@ async function main(): Promise<void> {
             locationHeader: originalInput.response.headers.get("location"),
           },
           maxBytes: MAX_BYTES,
+          accountBinding: {
+            ...ENGRACE_TEST_CREDENTIAL_CONTEXT,
+            fileExecutionId: originalCandidate.fileExecutionId,
+          },
           fetch: (url) =>
             sendGet("download_837", new URL(String(url)), false, "error", false).then((x) => {
               if (!x.response) throw new Error("download transport failed");
@@ -756,17 +834,26 @@ async function main(): Promise<void> {
     raw277StructuralParse?.kind === "contradictory" ||
     raw277Parse?.kind === "contradictory";
   const acknowledgmentVerified = !contradictoryEvidence && (reportValid || rawAckValid);
-  const finalDisposition = acknowledgmentVerified
-    ? originalExactMatch === true
-      ? "reconciled_accepted_exact_artifact"
-      : "ack_verified_original_pending"
-    : contradictoryEvidence
-      ? "contradictory_acknowledgment_evidence"
-      : "reconciliation_partial";
+  const finalDisposition = knownAckInputOnly
+    ? rawAckValid
+      ? "raw_277ca_retrieved_and_correlated"
+      : contradictoryEvidence
+        ? "raw_277ca_mismatched_or_contradictory"
+        : "raw_277ca_retrieval_unresolved"
+    : acknowledgmentVerified
+      ? originalExactMatch === true
+        ? "reconciled_accepted_exact_artifact"
+        : "ack_verified_original_pending"
+      : contradictoryEvidence
+        ? "contradictory_acknowledgment_evidence"
+        : "reconciliation_partial";
 
   const finalEvidence = {
     schemaVersion: 1,
-    campaign: "BIL-CH2-T1-R1-RECONCILE-R1",
+    campaign: campaignName,
+    operationScope: knownAckInputOnly
+      ? "known inbound 277CA raw artifact only; no report or outbound discovery"
+      : "read-only acknowledgment and original-input reconciliation",
     account: "Engrace Hospice",
     environment: "Test, established by prior list metadata and operator-confirmed key reference",
     credentialReference: "chartwarden-stedi-api-key",
@@ -781,19 +868,25 @@ async function main(): Promise<void> {
     previousGetAttempts: previousAttempts,
     newGetAttempts: requests,
     totalRecordedGetAttempts: previousAttempts.length + requests.length,
-    newGetBudget: MAX_NEW_GETS,
+    newGetBudget: maxNewGets,
     evidenceDigests: {
       structuredReportSha256: reportDigest,
+      priorStructuredReportSha256: HISTORICAL_REPORT_SHA,
       raw277caSha256: raw277Digest,
       retrievedOriginal837Sha256: originalDigest,
     },
-    structuredReport:
-      reportParse.kind === "valid" ? reportParse.summary : { kind: reportParse.kind },
+    structuredReport: knownAckInputOnly
+      ? { kind: "not_requested_by_f2b_scope" }
+      : reportParse.kind === "valid"
+        ? reportParse.summary
+        : { kind: reportParse.kind },
     rawAcknowledgment:
       raw277StructuralParse?.kind === "valid"
         ? raw277StructuralParse.summary
         : { kind: raw277StructuralParse?.kind ?? "unavailable" },
-    rawAcknowledgmentParser: raw277Parse?.kind ?? "report_or_raw_unavailable",
+    rawAcknowledgmentParser: knownAckInputOnly
+      ? "not_run_without_structured_report_f2b_scope"
+      : (raw277Parse?.kind ?? "report_or_raw_unavailable"),
     acknowledgmentTransactionId: ACK_TRANSACTION_ID,
     acknowledgmentFileExecutionId: ACK_EXECUTION_ID,
     originalSearch: {
@@ -811,6 +904,8 @@ async function main(): Promise<void> {
     finalDisposition,
     portalObservation: "operator-supplied only; kept separate from API evidence",
     noSubmissionOrWriteRequests: true,
+    noClaimStateChange: true,
+    noFinancialEffect: true,
     completedAt: new Date().toISOString(),
   };
   const evidenceBytes = new TextEncoder().encode(JSON.stringify(finalEvidence, null, 2));
@@ -825,6 +920,7 @@ async function main(): Promise<void> {
       {
         campaign: finalEvidence.campaign,
         requestCount: requests.length,
+        requestBudget: maxNewGets,
         previousRequestCount: previousAttempts.length,
         totalRecordedGetAttempts: previousAttempts.length + requests.length,
         requests: requests.map(({ sequence, kind, method, host, pathClass, status, outcome }) => ({
@@ -836,7 +932,7 @@ async function main(): Promise<void> {
           status,
           outcome,
         })),
-        reportParse: reportParse.kind,
+        reportParse: knownAckInputOnly ? "not_requested_by_f2b_scope" : reportParse.kind,
         reportDigest,
         reportStatusHierarchy:
           reportParse.kind === "valid"
@@ -855,13 +951,15 @@ async function main(): Promise<void> {
                 rejection: raw277StructuralParse.summary.rejectionStatuses,
               }
             : null,
-        rawAndReportCorrelationParser: raw277Parse?.kind ?? "report_or_raw_unavailable",
+        rawAndReportCorrelationParser: knownAckInputOnly
+          ? "not_run_without_structured_report_f2b_scope"
+          : (raw277Parse?.kind ?? "report_or_raw_unavailable"),
         raw277Digest,
         originalDiscovery: discoveryDisposition,
         originalDigest,
         originalExactMatch,
         finalDisposition,
-        evidenceDirectory: EVIDENCE_DIR,
+        evidenceDirectory: evidenceDir,
       },
       null,
       2,

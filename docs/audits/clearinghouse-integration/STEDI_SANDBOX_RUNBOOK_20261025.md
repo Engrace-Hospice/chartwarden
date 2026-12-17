@@ -785,3 +785,19 @@ repository test campaign was not repeated; prior shard skips and printed-total i
 remain limitations. The T2-PREP claim is still invalid for external dispatch because NOE and
 physician credential validation, synthetic account password rotation, and historic claim-pointer
 recovery remain unresolved. No live worker dispatch is authorized.
+
+## STEDI-F2A secure-download qualification (2026-12-17)
+
+The offline account-bound downloader correction is recorded in
+[`STEDI_F2A_SECURE_DOWNLOAD_QUALIFICATION.md`](./STEDI_F2A_SECURE_DOWNLOAD_QUALIFICATION.md). The
+vendor-confirmed account-specific hostname is available only to the standalone Engrace Test
+reconciliation when bound to the fixed account designation and exact file execution ID. The shared
+application discovery path remains generic-host-only until an account-bound application
+configuration contract is established. No production allowlist or default changed, and the
+long-term stability of the hostname remains open.
+
+The known-inbound-277 raw retrieval mode is prepared but not run. It allows at most one File
+Execution Input GET and one validated storage GET, with no search, report request, or retry. The
+documented `--known-ack-input-only` invocation requires separate explicit operator authorization.
+No raw 277CA or original 837I bytes were retrieved in F2A, and no external healthcare request was
+made. The F2C direct-identifier and bounded Test inventory discovery alternatives remain unexecuted.

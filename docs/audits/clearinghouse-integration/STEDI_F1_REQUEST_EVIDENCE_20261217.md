@@ -220,3 +220,19 @@ signatures, object paths, raw X12, real patient information, or local absolute f
 It has not been uploaded or sent to Stedi.
 
 No Stedi, Claim.MD, payer, or healthcare API request was made during STEDI-F1.
+
+## STEDI-F2A continuation update (2026-12-17)
+
+STEDI-F2A implemented and offline-qualified the account-bound presigned-download correction. The
+current Engrace hostname is accepted only in the standalone Test reconciliation with the fixed
+hostname mapping, the operator-confirmed `chartwarden-stedi-api-key` designation, and the exact
+authorized file execution ID. Shared application discovery remains generic-host-only pending an
+account-bound configuration contract. The long-term hostname stability question remains open.
+
+F2A retrieved neither the raw inbound 277CA nor the original outbound 837I. The former structured
+277CA report remains distinct from both raw artifacts. The F2B known-ack runner mode is prepared
+with a maximum of one File Execution Input GET plus one validated storage GET, but it was not
+executed and has no authorization in this record. F2C has direct-identifier and bounded Test
+inventory discovery alternatives prepared; no discovery request was made. See the
+[STEDI-F2A qualification record](./STEDI_F2A_SECURE_DOWNLOAD_QUALIFICATION.md) for implementation,
+offline checks, and the invocation template.

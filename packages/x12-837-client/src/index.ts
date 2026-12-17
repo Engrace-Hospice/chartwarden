@@ -181,6 +181,7 @@ export { checkStediEdits } from "./clearinghouse/stedi-edit-rules";
 export type { StediReconciliationGetKind } from "./clearinghouse/stedi-readonly-get-budget";
 export {
   StediReadOnlyGetBudget,
+  isStediKnownAckRecoveryGetAllowed,
   isStediReconciliationGetAllowed,
 } from "./clearinghouse/stedi-readonly-get-budget";
 export type {
@@ -214,6 +215,7 @@ export {
   reconcileStediTestStandaloneClaim,
 } from "./clearinghouse/stedi-test-standalone-reconciliation";
 export type {
+  StediArtifactAccountBinding,
   StediDocumentUrlInspection,
   StediDocumentUrlRefusal,
   StediInputRedirectInspection,
@@ -224,6 +226,7 @@ export {
   downloadStediInputDocument,
   inspectStediInputRedirect,
   inspectStediTemporaryDocumentUrl,
+  readBoundedStediInputBody,
 } from "./clearinghouse/stedi-test-temporary-document";
 export type { StediAnomaly, StediTransportOptions } from "./clearinghouse/stedi-transport";
 export {
