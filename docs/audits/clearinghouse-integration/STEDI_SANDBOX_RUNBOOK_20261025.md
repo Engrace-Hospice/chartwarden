@@ -1,6 +1,16 @@
 # Runbook: Stedi synthetic contract qualification (issue #727)
 
-**Reviewed:** 2026-12-09. The vendor suite is [`stedi-sandbox-contract.test.ts`](../../../packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts). The first-claim probe is `bun run test:stedi:single-institutional`; the broader `bun run test:stedi:contract` includes additional submissions. The ordinary `bun run test` suite and CI do not contact Stedi.
+**Reviewed:** 2026-12-17. The vendor suite is [`stedi-sandbox-contract.test.ts`](../../../packages/x12-837-client/src/clearinghouse/stedi-sandbox-contract.test.ts). The first-claim probe is `bun run test:stedi:single-institutional`; the broader `bun run test:stedi:contract` includes additional submissions. The ordinary `bun run test` suite and CI do not contact Stedi.
+
+## Latest written support update (2026-12-17)
+
+Stedi Support confirmed the original outbound Test 837I and its execution are present beside the
+277CA, and that Test and Production transaction results are separated. Stedi confirmed
+`stedi-default-core-artifacts-110880587326.s3.us-east-1.amazonaws.com` for downloads from the current
+Engrace account while checking long-term stability. The historical query strings were not retained
+in the request journals; see the [STEDI-F1 request evidence record](./STEDI_F1_REQUEST_EVIDENCE_20261217.md)
+for the recoverable metadata, labeled reconstructions, and remaining uncertainty. No raw original
+837I or raw 277CA bytes have been recovered.
 
 ## BIL-CH2-R1 checkpoint (2026-12-09)
 
