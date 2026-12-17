@@ -160,8 +160,24 @@
       "app": "web",
       "module": "02-identity",
       "moduleId": 2,
+      "id": "identity.authenticator-enrolment",
+      "path": "/login/security",
+      "permission": "(none)"
+    },
+    {
+      "app": "web",
+      "module": "02-identity",
+      "moduleId": 2,
       "id": "identity.security-passkeys",
       "path": "/security/passkeys",
+      "permission": "(none)"
+    },
+    {
+      "app": "web",
+      "module": "02-identity",
+      "moduleId": 2,
+      "id": "identity.authenticator-settings",
+      "path": "/security/authenticator",
       "permission": "(none)"
     },
     {

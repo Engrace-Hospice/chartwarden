@@ -12,8 +12,8 @@
 //                           credential and Claim.MD enrollment panels are not mounted in this mode
 //   /billing/rate-tables and /billing/sequestration-policy the same exact synthetic administrator can enter isolated reference
 //                           data through the existing M23 permission, provider-scope, audit and idempotency checks
-//   /security/passkeys      the vendor auth catch-all `/api/auth/*`: the step-up ceremony sends a person with no enrolled factor here
-//                           (StepUpCard `enrolPasskeyPath`), and without it a new compliance officer could never finish a step-up.
+//   /security/passkeys      and /security/authenticator the vendor auth catch-all `/api/auth/*`: a person with no enrolled factor
+//                           can finish the passkey or TOTP setup required before they can continue.
 // The server is the authority; this only decides what the shell offers.
 import type { Session } from "./session-types";
 
@@ -26,6 +26,7 @@ export const ONBOARDING_SCREENS: readonly string[] = [
   "/admin/account",
   "/admin/setup",
   "/security/passkeys",
+  "/security/authenticator",
 ];
 
 /** Exact local synthetic preparation screens exposed only when the server recognizes the configured test identity. */

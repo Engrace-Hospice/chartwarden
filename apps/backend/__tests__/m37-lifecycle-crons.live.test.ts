@@ -23,6 +23,10 @@ import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { M37_OUTBOX_EVENTS } from "../src/modules/37-ipu/events-by-m37";
+import {
+  lockUnitForCoverageObservation,
+  observeRnCoverageEpisode,
+} from "../src/modules/37-ipu/jobs/cron-store";
 import { runRnCoverageWatchdogCron } from "../src/modules/37-ipu/jobs/cron-workers";
 import {
   runEquipmentInspectionWatchdogCron,
@@ -43,7 +47,6 @@ const ORG_B = "22222222-2222-4222-8222-222222222222";
 const PE = "66666666-6666-4666-8666-666666666666";
 const MEMBER = "44444444-4444-4444-8444-444444444444";
 const ALICE = "aaaaaaaa-0000-4000-8000-0000000000a1";
-const BOB = "bbbbbbbb-0000-4000-8000-0000000000b1";
 /** 2026-10-05T12:00Z = 08:00 EDT on 2026-10-05: tenant-local today is 2026-10-05. */
 const NOW = new Date("2026-10-05T12:00:00Z");
 const MIN = 60_000;
@@ -601,6 +604,74 @@ describe.skipIf(!DB_URL)("M37 lifecycle crons — LIVE Postgres (batch 11)", () 
     expect(uncovered.length).toBeGreaterThan(0);
     expect(uncovered[0]?.payload.hourStartAt).toBe("2026-10-05T12:00:00.000Z");
     expect(eventsOf("m37.shift.coverage_gap_projected", ORG_A).length).toBeGreaterThan(0);
+  });
+
+  it("persists one idempotent episode, closes it only on covered evidence, and rejects stale recovery before recurrence", async () => {
+    const unitId = await seedUnit(ORG_A, uuid(9000));
+    const observedAt = new Date("2026-10-05T15:10:00.000Z");
+    const recordFor = (targetUnitId: string) => (at: Date, uncovered: boolean) =>
+      withOrgContext(handle.db, { organizationId: ORG_A, userId: "" }, async (tx) => {
+        const t = tx as never;
+        const accepted = await lockUnitForCoverageObservation(t, {
+          organizationId: ORG_A,
+          unitId: targetUnitId,
+          observedAt: at,
+        });
+        if (!accepted) return { accepted, episodeId: null };
+        return {
+          accepted,
+          episodeId: await observeRnCoverageEpisode(t, {
+            organizationId: ORG_A,
+            unitId: targetUnitId,
+            uncovered,
+            observedAt: at,
+          }),
+        };
+      });
+    const record = recordFor(unitId);
+
+    const first = await record(observedAt, true);
+    const reminder = await record(new Date(observedAt.getTime() + MIN), true);
+    expect(first.episodeId).toBeTruthy();
+    expect(reminder.episodeId).toBe(first.episodeId);
+
+    const recoveredAt = new Date(observedAt.getTime() + 2 * MIN);
+    await record(recoveredAt, false);
+    const stale = await record(new Date(observedAt.getTime() + MIN), false);
+    expect(stale.accepted).toBe(false);
+
+    const recurrenceAt = new Date(observedAt.getTime() + 3 * MIN);
+    const recurrence = await record(recurrenceAt, true);
+    expect(recurrence.episodeId).toBeTruthy();
+    expect(recurrence.episodeId).not.toBe(first.episodeId);
+
+    const episodes = await admin.query(
+      `SELECT id, resolved_at, resolution_evidence
+         FROM ipu_rn_coverage_episode
+        WHERE organization_id=$1 AND unit_id=$2
+        ORDER BY first_observed_at`,
+      [ORG_A, unitId],
+    );
+    expect(episodes.rows).toEqual([
+      {
+        id: first.episodeId,
+        resolved_at: recoveredAt,
+        resolution_evidence: "coverage_grid_observed_covered",
+      },
+      { id: recurrence.episodeId, resolved_at: null, resolution_evidence: null },
+    ]);
+
+    const coveredOnlyUnit = await seedUnit(ORG_A, uuid(9001));
+    const recordCoveredUnit = recordFor(coveredOnlyUnit);
+    const coveredAt = new Date("2026-10-05T15:20:00.000Z");
+    expect((await recordCoveredUnit(coveredAt, false)).episodeId).toBeNull();
+    const delayedGap = await recordCoveredUnit(new Date(coveredAt.getTime() - MIN), true);
+    expect(delayedGap.accepted).toBe(false);
+    const noEpisode = await admin.query(
+      "SELECT count(*)::int AS n FROM ipu_rn_coverage_episode WHERE organization_id=$1 AND unit_id=$2",
+      [ORG_A, coveredOnlyUnit],
+    );
+    expect(noEpisode.rows[0].n).toBe(0);
   });
 
   describe("IRC resumption carry-over (§2.5), as the app role", () => {

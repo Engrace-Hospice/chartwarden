@@ -82,12 +82,71 @@ export const ipuRnCoverageWindow = pgTable(
   }),
 );
 
+/**
+ * M37-owned observed RN coverage episodes. This records only transitions the five-minute
+ * watchdog actually observed; it is not a replacement for the coverage grid or clinical gates.
+ * A partial unique index permits at most one observed active gap per unit.
+ */
+export const ipuRnCoverageEpisode = pgTable(
+  "ipu_rn_coverage_episode",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    unitId: uuid("unit_id")
+      .notNull()
+      .references(() => inpatientUnit.id, { onDelete: "restrict" }),
+    firstObservedAt: timestamp("first_observed_at", { withTimezone: true }).notNull(),
+    lastObservedAt: timestamp("last_observed_at", { withTimezone: true }).notNull(),
+    lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolutionEvidence: text("resolution_evidence"),
+  },
+  (t) => ({
+    oneActivePerUnit: uniqueIndex("ipu_rn_coverage_episode_active_uq")
+      .on(t.organizationId, t.unitId)
+      .where(sql`${t.resolvedAt} IS NULL`),
+    byOrgState: index("ipu_rn_coverage_episode_org_state_idx").on(
+      t.organizationId,
+      t.resolvedAt,
+      t.lastVerifiedAt,
+    ),
+    byUnitObserved: index("ipu_rn_coverage_episode_unit_observed_idx").on(
+      t.unitId,
+      t.firstObservedAt,
+    ),
+  }),
+);
+
+/** Per-unit watchdog observation watermark, separate from business episodes so covered observations
+ * can prevent a delayed older tick from opening a false episode. It is not the clinical gate source. */
+export const ipuRnCoverageWatchdogState = pgTable(
+  "ipu_rn_coverage_watchdog_state",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    unitId: uuid("unit_id")
+      .notNull()
+      .references(() => inpatientUnit.id, { onDelete: "restrict" }),
+    lastObservedAt: timestamp("last_observed_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    onePerUnit: uniqueIndex("ipu_rn_coverage_watchdog_state_unit_uq").on(
+      t.organizationId,
+      t.unitId,
+    ),
+  }),
+);
+
 export type IpuShiftRow = typeof ipuShift.$inferSelect;
 export type NewIpuShiftRow = typeof ipuShift.$inferInsert;
 export type IpuStaffAssignmentRow = typeof ipuStaffAssignment.$inferSelect;
 export type NewIpuStaffAssignmentRow = typeof ipuStaffAssignment.$inferInsert;
 export type IpuRnCoverageWindowRow = typeof ipuRnCoverageWindow.$inferSelect;
 export type NewIpuRnCoverageWindowRow = typeof ipuRnCoverageWindow.$inferInsert;
+export type IpuRnCoverageEpisodeRow = typeof ipuRnCoverageEpisode.$inferSelect;
+export type IpuRnCoverageWatchdogStateRow = typeof ipuRnCoverageWatchdogState.$inferSelect;
 
 /**
  * F-071 (#174) — the §2.3 D3 RN-coverage break-glass override.

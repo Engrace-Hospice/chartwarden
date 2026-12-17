@@ -45,6 +45,12 @@ export const notificationDeliveries = pgTable(
   (t) => ({
     byAlert: index("notification_delivery_alert_idx").on(t.alertId),
     byRecipient: index("notification_delivery_recipient_idx").on(t.recipientUserId, t.queuedAt),
+    byRecipientAlert: index("notification_delivery_recipient_alert_idx").on(
+      t.recipientUserId,
+      t.alertId,
+      t.alertCategory,
+      t.status,
+    ),
     byVendorMessage: index("notification_delivery_vendor_idx")
       .on(t.vendorMessageId)
       .where(sql`vendor_message_id IS NOT NULL`),

@@ -37,25 +37,59 @@ type LoadState =
   | { kind: "ready"; memberships: MembershipView[] };
 
 const ENROLMENT_RETURN_PATH = "/login/organization";
-// `enrolment=required` makes the registration screen say why the person was sent there.
-const PASSKEY_REGISTRATION_URL = `/login/passkey?returnTo=${encodeURIComponent(ENROLMENT_RETURN_PATH)}&enrolment=required`;
+const MFA_ENROLMENT_URL = (requirement: "passkey" | "second_factor") => {
+  const path = requirement === "passkey" ? "/login/passkey" : "/login/security";
+  return `${path}?returnTo=${encodeURIComponent(ENROLMENT_RETURN_PATH)}&enrolment=required&requirement=${requirement}`;
+};
+
+type MfaFailure = {
+  readonly requirement: "passkey" | "second_factor";
+  readonly reason: "not_enrolled" | "not_verified";
+  readonly message: string;
+};
+
+function mfaFailure(error: unknown): MfaFailure | null {
+  const envelope = (
+    error as {
+      error?: {
+        code?: unknown;
+        message?: unknown;
+        details?: readonly { field?: unknown; message?: unknown }[];
+      };
+    } | null
+  )?.error;
+  if (envelope?.code !== "MFA_ENROLMENT_REQUIRED" || typeof envelope.message !== "string")
+    return null;
+  const detail = (field: string) => envelope.details?.find((item) => item.field === field)?.message;
+  const rawRequirement = detail("requirement");
+  const rawReason = detail("reason");
+  return {
+    requirement:
+      rawRequirement === "passkey" || rawRequirement === "second_factor"
+        ? rawRequirement
+        : requiredFactor(envelope.message),
+    reason:
+      rawReason === "not_enrolled" || rawReason === "not_verified"
+        ? rawReason
+        : isSignInAgain(envelope.message)
+          ? "not_verified"
+          : "not_enrolled",
+    message: envelope.message,
+  };
+}
 
 /**
  * True when the refusal means "this person has no passkey yet": send them to register one instead of an error page.
  * Not for the "sign in again" refusal (they already hold a passkey), and not on a second refusal in the same visit
  * after they came back from registering (`returnedFromRegistration`) — that one is shown, so it cannot loop.
  */
-function shouldSendToPasskeyRegistration(
-  error: unknown,
-  returnedFromRegistration: boolean,
-): boolean {
+function shouldSendToFactorEnrollment(error: unknown, returnedFromRegistration: boolean): boolean {
   if (returnedFromRegistration) return false;
-  const envelope = (error as { error?: { code?: unknown; message?: unknown } } | null)?.error;
-  return (
-    envelope?.code === "MFA_ENROLMENT_REQUIRED" &&
-    typeof envelope.message === "string" &&
-    !isSignInAgain(envelope.message)
-  );
+  return mfaFailure(error)?.reason === "not_enrolled";
+}
+
+function requiredFactor(message: string): "passkey" | "second_factor" {
+  return /register a passkey|with your passkey/i.test(message) ? "passkey" : "second_factor";
 }
 
 // The server words the "has a passkey, did not prove it this session" refusal as "sign in again with your passkey".
@@ -65,14 +99,14 @@ function isSignInAgain(message: string): boolean {
 }
 
 /**
- * The server refuses to bind an org while the role's MFA requirement is unmet (403 MFA_ENROLMENT_REQUIRED). A
- * first org_admin has no passkey yet, and the passkey screen inside the shell sits behind the pre-org guard, so
- * the first refusal redirects to the chromeless `/login/passkey` (see `shouldSendToPasskeyRegistration`). This is
- * the error page for what is not redirected: a repeat refusal after registering links back to it, "sign in again" to /login.
+ * The server refuses to bind an org while its MFA requirement is unmet (403 MFA_ENROLMENT_REQUIRED). The first
+ * refusal sends the user to the correct chromeless enrollment screen. This card handles sessions that already have a
+ * factor but have not proved it in this sign-in, or a failed enrollment return; both offer a plain next step.
  */
 function selectionFailure(
   error: unknown,
   tenant?: TenantInfo | null,
+  returnedFromRegistration = false,
 ): Extract<LoadState, { kind: "error" }> {
   const envelope = (error as { error?: { code?: unknown; message?: unknown } } | null)?.error;
   // ADR-0049: a tenant host binds only its own organization. Name it when the public lookup told us.
@@ -84,15 +118,29 @@ function selectionFailure(
         : "Only members of the organization at this address can work here. Sign out and sign in with an account that is a member, or open your other organization at its own address.",
     };
   }
-  if (envelope?.code === "MFA_ENROLMENT_REQUIRED" && typeof envelope.message === "string") {
+  const mfa = mfaFailure(error);
+  if (mfa) {
+    const { requirement } = mfa;
+    const signInAgain = mfa.reason === "not_verified" || returnedFromRegistration;
     return {
       kind: "error",
-      message: envelope.message,
-      action: isSignInAgain(envelope.message)
-        ? { href: "/login", label: "Sign in again" }
+      message: signInAgain
+        ? returnedFromRegistration
+          ? "Your sign-in factor is ready, but this session could not confirm it. Sign in again to finish securely."
+          : requirement === "passkey"
+            ? "Your role requires a passkey for this organization. Sign in with the passkey to continue. If it is on another device, choose that device in the passkey prompt."
+            : "This organization requires a second sign-in factor. Sign in again with your password and enter a code from your authenticator app, or use a passkey."
+        : requirement === "passkey"
+          ? "Your role requires a passkey before you can open this organization. Add one now; a passkey on another device can also be used at sign-in."
+          : "This organization requires a second sign-in factor. Set up an authenticator app or register a passkey to continue.",
+      action: signInAgain
+        ? {
+            href: `/login?factor=${requirement}`,
+            label: "Sign in again",
+          }
         : {
-            href: `/login/passkey?returnTo=${encodeURIComponent("/login/organization")}`,
-            label: "Register a passkey",
+            href: MFA_ENROLMENT_URL(requirement),
+            label: requirement === "passkey" ? "Set up a passkey" : "Set up sign-in security",
           },
     };
   }
@@ -163,15 +211,17 @@ export function OrganizationSelect(): JSX.Element {
       if (only && hostTenant?.status === "active") {
         const failure = await bind(only.organizationId); // on success the page reloads; the spinner stays up
         if (!active || failure === null) return;
-        if (shouldSendToPasskeyRegistration(failure, returnedFromRegistration.current)) {
-          navigate(PASSKEY_REGISTRATION_URL, { replace: true });
+        if (shouldSendToFactorEnrollment(failure, returnedFromRegistration.current)) {
+          const message =
+            (failure as { error?: { message?: string } } | null)?.error?.message ?? "";
+          navigate(MFA_ENROLMENT_URL(requiredFactor(message)), { replace: true });
           return;
         }
         // Could not bind: a wrong-organization or a (not redirected) MFA refusal gets its own explanation, anything
         // else falls back to the picker so the person can retry with a click.
         const refusalCode = (failure as { error?: { code?: unknown } } | null)?.error?.code;
         if (refusalCode === "TENANT_HOST_MISMATCH" || refusalCode === "MFA_ENROLMENT_REQUIRED") {
-          setState(selectionFailure(failure, hostTenant));
+          setState(selectionFailure(failure, hostTenant, returnedFromRegistration.current));
           return;
         }
       }
@@ -219,11 +269,12 @@ export function OrganizationSelect(): JSX.Element {
   async function select(organizationId: string): Promise<void> {
     const failure = await bind(organizationId);
     if (failure === null || !mounted.current) return;
-    if (shouldSendToPasskeyRegistration(failure, returnedFromRegistration.current)) {
-      navigate(PASSKEY_REGISTRATION_URL, { replace: true });
+    if (shouldSendToFactorEnrollment(failure, returnedFromRegistration.current)) {
+      const message = (failure as { error?: { message?: string } } | null)?.error?.message ?? "";
+      navigate(MFA_ENROLMENT_URL(requiredFactor(message)), { replace: true });
       return;
     }
-    setState(selectionFailure(failure, tenant));
+    setState(selectionFailure(failure, tenant, returnedFromRegistration.current));
   }
 
   async function signOutAndRestart(): Promise<void> {

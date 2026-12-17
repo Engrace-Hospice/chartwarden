@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { AlertInboxProvider } from "../../shell/alert-inbox";
+import { AlertInboxProvider, type AttentionInboxItem } from "../../shell/alert-inbox";
 import { type Session, SessionProvider } from "../../shell/session";
 import { NotificationsInbox } from "./notifications-inbox";
 import { REVIEW_FIXTURE } from "./review-test-fixture";
@@ -20,38 +20,137 @@ const session: Session = {
   permissions: [],
 };
 
+function attentionItem(
+  id: string,
+  options: {
+    summary?: string;
+    eventType?: string;
+    category?: AttentionInboxItem["category"];
+    severity?: AttentionInboxItem["severity"];
+    unread?: boolean;
+    deepLink?: string | null;
+  } = {},
+): AttentionInboxItem {
+  const unread = options.unread ?? true;
+  const occurredAt = "2026-10-10T08:00:00.000Z";
+  return {
+    id,
+    kind: "alert",
+    presentationKind: "individual",
+    eventType: options.eventType ?? "m20.safety.coverage_gap_detected",
+    qualification: "conservative_default",
+    semantics: null,
+    summary: options.summary ?? `Summary ${id}`,
+    deepLink: options.deepLink === undefined ? "/safety" : options.deepLink,
+    severity: options.severity ?? "info",
+    priority: { kind: "unassigned" },
+    firstOccurredAt: occurredAt,
+    lastOccurredAt: occurredAt,
+    occurrenceCount: 1,
+    unreadOccurrenceCount: unread ? 1 : 0,
+    isUnread: unread,
+    lifecycle: { state: "not_applicable", owner: null },
+    acknowledgment: "unknown",
+    actionOwnership: { kind: "none" },
+    safety: { protectedWorkflow: false, groupingAllowed: true },
+    technicalEventId: id,
+    category: options.category ?? "field_safety",
+    deliveryStatus: "delivered",
+    createdAt: occurredAt,
+  };
+}
+
+const attentionCounters = (unread = 0) => ({
+  unreadPresentationItems: { status: "available" as const, value: unread },
+  unreadOccurrences: { status: "available" as const, value: unread },
+  activePersistentConditions: {
+    status: "unsupported" as const,
+    value: null,
+    reason: "no_qualified_source" as const,
+  },
+  activeCriticalConditions: {
+    status: "unsupported" as const,
+    value: null,
+    reason: "no_qualified_source" as const,
+  },
+  outstandingAcknowledgments: {
+    status: "unsupported" as const,
+    value: null,
+    reason: "no_qualified_source" as const,
+  },
+  actionableWork: {
+    status: "unsupported" as const,
+    value: null,
+    reason: "no_qualified_source" as const,
+  },
+});
+
+function attentionGet(items: readonly AttentionInboxItem[]) {
+  return async (path: string, options?: { params?: { query?: { filter?: string } } }) => {
+    if (path === "/api/v1/attention/counters") {
+      return { data: attentionCounters(items.filter((item) => item.isUnread).length) };
+    }
+    if (path === "/api/v1/attention") {
+      const filter = options?.params?.query?.filter ?? "all";
+      const scoped =
+        filter === "mentions"
+          ? items.filter((item) => item.eventType === "m36.message.mentioned")
+          : filter === "unread"
+            ? items.filter((item) => item.isUnread)
+            : filter === "important"
+              ? items.filter((item) => item.severity !== "info")
+              : items;
+      return { data: { items: scoped, next_cursor: null, has_more: false }, error: undefined };
+    }
+    if (path === "/api/v1/attention/{id}") {
+      const id = (options as { params?: { path?: { id?: string } } } | undefined)?.params?.path?.id;
+      const item = items.find((candidate) => candidate.id === id);
+      return item ? { data: { item }, error: undefined } : { error: { code: "NOT_FOUND" } };
+    }
+    if (path === "/api/v1/attention/{id}/history") {
+      return { data: { occurrences: [], next_cursor: null, has_more: false }, error: undefined };
+    }
+    return { data: undefined, error: undefined };
+  };
+}
+
+function mountNotifications(items: readonly AttentionInboxItem[], url = "/notifications") {
+  const client = {
+    GET: vi.fn(attentionGet(items)),
+    POST: vi.fn(async () => ({ data: undefined, error: undefined })),
+  } as unknown as ApiClient;
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <ApiClientProvider client={client}>
+        <SessionProvider session={session}>
+          <AlertInboxProvider>
+            <NotificationsInbox />
+          </AlertInboxProvider>
+        </SessionProvider>
+      </ApiClientProvider>
+    </MemoryRouter>,
+  );
+  return client;
+}
+
 describe("Notifications inbox labels", () => {
   it("shows only structured message alerts in the Mentions tab", async () => {
+    const items = [
+      attentionItem("mention-1", {
+        eventType: "m36.message.mentioned",
+        category: "clinical_routine",
+        summary: "You were mentioned in a secure conversation.",
+        deepLink: "/messaging?channelId=channel-1&messageId=message-1",
+      }),
+      attentionItem("other-1", {
+        eventType: "m20.safety.coverage_gap_detected",
+        severity: "critical",
+        summary: "Other operational alert",
+        deepLink: "/safety",
+      }),
+    ];
     const client = {
-      GET: vi.fn(async () => ({
-        data: {
-          alerts: [
-            {
-              alertId: "mention-1",
-              eventType: "m36.message.mentioned",
-              category: "clinical_routine",
-              severity: "info",
-              summary: "You were mentioned in a secure conversation.",
-              deepLink: "/messaging?channelId=channel-1&messageId=message-1",
-              createdAt: "2026-10-10T08:00:00.000Z",
-              deliveryStatus: "delivered",
-              readAt: null,
-            },
-            {
-              alertId: "other-1",
-              eventType: "m20.safety.coverage_gap_detected",
-              category: "field_safety",
-              severity: "critical",
-              summary: "Other operational alert",
-              deepLink: "/safety",
-              createdAt: "2026-10-10T07:00:00.000Z",
-              deliveryStatus: "delivered",
-              readAt: null,
-            },
-          ],
-        },
-        error: undefined,
-      })),
+      GET: vi.fn(attentionGet(items)),
       POST: vi.fn(),
     } as unknown as ApiClient;
 
@@ -73,27 +172,17 @@ describe("Notifications inbox labels", () => {
     expect(screen.queryByText("Other operational alert")).toBeNull();
   });
 
-  it("shows a readable event label without exposing the internal event enum", async () => {
+  it("shows the safe server summary without exposing the internal event enum", async () => {
     const eventType = "m20.safety.coverage_gap_detected";
+    const items = [
+      attentionItem("alert-1", {
+        eventType,
+        summary: "Coverage needs attention.",
+        severity: "critical",
+      }),
+    ];
     const client = {
-      GET: vi.fn(async () => ({
-        data: {
-          alerts: [
-            {
-              alertId: "alert-1",
-              eventType,
-              category: "field_safety",
-              severity: "critical",
-              summary: "Coverage needs attention.",
-              deepLink: "/safety",
-              createdAt: "2026-10-09T00:00:00.000Z",
-              deliveryStatus: "delivered",
-              readAt: null,
-            },
-          ],
-        },
-        error: undefined,
-      })),
+      GET: vi.fn(attentionGet(items)),
       POST: vi.fn(),
     } as unknown as ApiClient;
 
@@ -109,35 +198,23 @@ describe("Notifications inbox labels", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText("Safety Coverage Gap Detected")).toBeTruthy();
+    expect(await screen.findByText("Coverage needs attention.")).toBeTruthy();
     await waitFor(() => expect(client.GET).toHaveBeenCalled());
     expect(screen.queryByText(eventType)).toBeNull();
   });
 
-  // WP 2.11: the screen's own markup (not the kit components inside it) carries no inline styles (they live in notifications-inbox.css), and the state
-  // that used to be computed inline (unread row, link row, info vs error icon) is a class.
+  // The redesigned feed uses shared classes and no inline styling on its own elements.
   it("styles through classes, not inline style attributes", async () => {
-    const alert = (alertId: string, severity: string, readAt: string | null, deepLink: string) => ({
-      alertId,
-      eventType: "m20.safety.coverage_gap_detected",
-      category: "field_safety",
-      severity,
-      summary: `Summary ${alertId}`,
-      deepLink,
-      createdAt: "2026-10-09T00:00:00.000Z",
-      deliveryStatus: "delivered",
-      readAt,
-    });
+    const items = [
+      attentionItem("unread-info", { severity: "info", unread: true }),
+      attentionItem("read-critical", {
+        severity: "critical",
+        unread: false,
+        deepLink: "https://example.com",
+      }),
+    ];
     const client = {
-      GET: vi.fn(async () => ({
-        data: {
-          alerts: [
-            alert("unread-info", "info", null, "/safety"),
-            alert("read-critical", "critical", "2026-10-09T01:00:00.000Z", "https://example.com"),
-          ],
-        },
-        error: undefined,
-      })),
+      GET: vi.fn(attentionGet(items)),
       POST: vi.fn(),
     } as unknown as ApiClient;
 
@@ -154,40 +231,113 @@ describe("Notifications inbox labels", () => {
     );
 
     await screen.findByText("Summary unread-info");
-    const own = container.querySelectorAll('[class*="wx-notif"][style]');
+    const own = container.querySelectorAll('[class*="wx-attention"][style]');
     expect(own.length).toBe(0);
-    const rows = container.querySelectorAll("tbody tr");
-    expect(rows[0]?.className).toContain("is-unread");
-    expect(rows[0]?.className).toContain("is-link");
-    expect(rows[1]?.className).not.toContain("is-unread");
-    expect(rows[1]?.className).not.toContain("is-link");
-    expect(rows[0]?.querySelector(".wx-notif-severity-icon")?.className).toContain("is-info");
-    expect(rows[1]?.querySelector(".wx-notif-severity-icon")?.className).not.toContain("is-info");
+    const unread = container.querySelector("article.wx-attention-card.is-unread");
+    const read = container.querySelector("article.wx-attention-card:not(.is-unread)");
+    expect(unread).toBeTruthy();
+    expect(read).toBeTruthy();
+    expect(unread?.querySelector(".wx-attention-icon")?.className).toContain("is-info");
+    expect(read?.querySelector(".wx-attention-icon")?.className).toContain("is-critical");
   });
-});
 
-describe("Notifications inbox accessibility", () => {
-  const css = readFileSync("apps/web/src/modules/36-messaging/notifications-inbox.css", "utf8");
-  const alert = (alertId: string, readAt: string | null) => ({
-    alertId,
-    eventType: "m20.safety.coverage_gap_detected",
-    category: "field_safety",
-    severity: "info",
-    summary: `Summary ${alertId}`,
-    deepLink: "/safety",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    deliveryStatus: "delivered",
-    readAt,
+  it("shows one grouped item with exact occurrence language and unavailable lifecycle", async () => {
+    const group: AttentionInboxItem = {
+      ...attentionItem("episode-1", { summary: "RN coverage unavailable", severity: "critical" }),
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      qualification: "qualified",
+      occurrenceCount: 48,
+      unreadOccurrenceCount: 48,
+      firstOccurredAt: "2026-10-08T08:00:00.000Z",
+      lastOccurredAt: "2026-10-10T08:00:00.000Z",
+      lifecycle: { state: "unavailable", owner: "m37" },
+      technicalEventId: null,
+    };
+    mountNotifications([group]);
+    await screen.findByText("RN coverage unavailable");
+    expect(await screen.findByText("48 recorded notifications")).toBeTruthy();
+    expect(screen.getByText("Current status unavailable")).toBeTruthy();
+    expect(screen.getAllByRole("article").length).toBe(1);
+    expect(screen.queryByText(/reminders sent/i)).toBeNull();
   });
-  async function renderInbox() {
+
+  it("loads group history only on request and leaves read state unchanged", async () => {
+    const group: AttentionInboxItem = {
+      ...attentionItem("episode-1", { summary: "RN coverage unavailable", severity: "critical" }),
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      qualification: "qualified",
+      occurrenceCount: 2,
+      unreadOccurrenceCount: 2,
+      lifecycle: { state: "unavailable", owner: "m37" },
+      technicalEventId: null,
+    };
+    const client = mountNotifications([group]);
+    fireEvent.click(await screen.findByRole("button", { name: "View history" }));
+    await screen.findByText("Occurrence history");
+    const historyReads = () =>
+      (client.GET as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([path]) => path === "/api/v1/attention/{id}/history",
+      ).length;
+    expect(historyReads()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Load history" }));
+    expect(await screen.findByText("No recorded history is available.")).toBeTruthy();
+    expect(historyReads()).toBe(1);
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
+  it("loads group history with the server cursor", async () => {
+    const group: AttentionInboxItem = {
+      ...attentionItem("episode-2", { summary: "RN coverage unavailable", severity: "critical" }),
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      qualification: "qualified",
+      occurrenceCount: 2,
+      unreadOccurrenceCount: 2,
+      lifecycle: { state: "unavailable", owner: "m37" },
+      technicalEventId: null,
+    };
+    const getBase = attentionGet([group]);
+    const first = {
+      alertId: "occurrence-1",
+      eventType: group.eventType,
+      severity: "critical" as const,
+      occurredAt: "2026-10-10T08:00:00.000Z",
+      readAt: null,
+      summary: "Coverage notification recorded.",
+      deepLink: "/ipu",
+      occurrenceKind: "notification" as const,
+    };
+    const second = {
+      ...first,
+      alertId: "occurrence-2",
+      occurredAt: "2026-10-10T09:00:00.000Z",
+      summary: "Second coverage notification.",
+    };
     const client = {
-      GET: vi.fn(async () => ({
-        data: {
-          alerts: [alert("unread-one", null), alert("read-one", "2026-10-09T01:00:00.000Z")],
+      GET: vi.fn(
+        async (
+          path: string,
+          options?: {
+            params?: { query?: { filter?: string; cursor?: string }; path?: { id?: string } };
+          },
+        ) => {
+          if (path === "/api/v1/attention/{id}/history") {
+            return options?.params?.query?.cursor
+              ? {
+                  data: { occurrences: [second], next_cursor: null, has_more: false },
+                  error: undefined,
+                }
+              : {
+                  data: { occurrences: [first], next_cursor: "history-next", has_more: true },
+                  error: undefined,
+                };
+          }
+          return getBase(path, options);
         },
-        error: undefined,
-      })),
-      POST: vi.fn(async () => ({ data: {}, error: undefined })),
+      ),
+      POST: vi.fn(),
     } as unknown as ApiClient;
     render(
       <MemoryRouter>
@@ -200,46 +350,128 @@ describe("Notifications inbox accessibility", () => {
         </ApiClientProvider>
       </MemoryRouter>,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "View history" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load history" }));
+    expect(await screen.findByText("Coverage notification recorded.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more history" }));
+    expect(await screen.findByText("Second coverage notification.")).toBeTruthy();
+    expect(client.GET).toHaveBeenCalledWith("/api/v1/attention/{id}/history", {
+      params: { path: { id: "episode-2" }, query: { limit: 20, cursor: "history-next" } },
+    });
+  });
+
+  it("marks a group read only after the explicit action", async () => {
+    const group: AttentionInboxItem = {
+      ...attentionItem("episode-read", {
+        summary: "RN coverage unavailable",
+        severity: "critical",
+      }),
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      qualification: "qualified",
+      occurrenceCount: 3,
+      unreadOccurrenceCount: 3,
+      lifecycle: { state: "unavailable", owner: "m37" },
+      technicalEventId: null,
+    };
+    const client = mountNotifications([group]);
+    await screen.findByText("RN coverage unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Mark read" }));
+    await waitFor(() =>
+      expect(client.POST).toHaveBeenCalledWith("/api/v1/attention/{id}/read", {
+        params: { path: { id: "episode-read" } },
+      }),
+    );
+  });
+
+  it("uses the server cursor to load more notification items", async () => {
+    const first = attentionItem("feed-first", { summary: "First notification" });
+    const second = attentionItem("feed-second", { summary: "Second notification" });
+    const getBase = attentionGet([first, second]);
+    const client = {
+      GET: vi.fn(
+        async (
+          path: string,
+          options?: { params?: { query?: { filter?: string; cursor?: string } } },
+        ) => {
+          if (path === "/api/v1/attention" && options?.params?.query?.cursor) {
+            return {
+              data: { items: [second], next_cursor: null, has_more: false },
+              error: undefined,
+            };
+          }
+          if (path === "/api/v1/attention") {
+            return {
+              data: { items: [first], next_cursor: "feed-next", has_more: true },
+              error: undefined,
+            };
+          }
+          return getBase(path, options);
+        },
+      ),
+      POST: vi.fn(),
+    } as unknown as ApiClient;
+    render(
+      <MemoryRouter>
+        <ApiClientProvider client={client}>
+          <SessionProvider session={session}>
+            <AlertInboxProvider>
+              <NotificationsInbox />
+            </AlertInboxProvider>
+          </SessionProvider>
+        </ApiClientProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("First notification")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more notifications" }));
+    expect(await screen.findByText("Second notification")).toBeTruthy();
+    expect(client.GET).toHaveBeenCalledWith("/api/v1/attention", {
+      params: { query: { filter: "all", limit: 20, cursor: "feed-next" } },
+    });
+  });
+});
+
+describe("Notifications inbox accessibility", () => {
+  const css = readFileSync("apps/web/src/modules/36-messaging/notifications-inbox.css", "utf8");
+  async function renderInbox(
+    items = [attentionItem("unread-one"), attentionItem("read-one", { unread: false })],
+  ) {
+    const client = mountNotifications(items);
     await screen.findByText("Summary unread-one");
     return client;
   }
-  const rowOf = (summary: string) => screen.getByText(summary).closest("tr") as HTMLElement;
+  const rowOf = (summary: string) => screen.getByText(summary).closest("article") as HTMLElement;
 
   it("exposes unread state as text, not colour alone, and hides the dot from AT", async () => {
     await renderInbox();
     const unreadRow = rowOf("Summary unread-one");
     expect(within(unreadRow).getByText("Unread")).toBeTruthy();
     expect(within(rowOf("Summary read-one")).queryByText("Unread")).toBeNull();
-    const dot = unreadRow.querySelector(".wx-notif-unread-dot");
+    const dot = unreadRow.querySelector(".wx-attention-unread-label > span");
     expect(dot?.getAttribute("aria-hidden")).toBe("true");
     expect(dot?.hasAttribute("aria-label")).toBe(false);
   });
 
-  it("makes link rows keyboard reachable and operable", async () => {
+  it("makes notification details keyboard reachable and operable", async () => {
     await renderInbox();
     const user = userEvent.setup();
     const row = rowOf("Summary unread-one");
-    expect(row.getAttribute("role")).toBe("link");
-    row.focus();
-    expect(document.activeElement).toBe(row);
+    const details = within(row).getByRole("button", { name: "Details" });
+    details.focus();
+    expect(document.activeElement).toBe(details);
     await user.keyboard("{Enter}");
-    // activateAlert marks the alert read -> the unread cue disappears.
-    await waitFor(() =>
-      expect(within(rowOf("Summary unread-one")).queryByText("Unread")).toBeNull(),
-    );
+    expect(await screen.findByRole("complementary", { name: "Notification details" })).toBeTruthy();
   });
 
-  it("gives link rows and Mark read a visible focus ring", () => {
-    expect(css).toMatch(/\.wx-notif-row\.is-link:focus-visible\s*\{[^}]*outline:\s*2px solid/);
-    expect(css).toMatch(/\.wx-notif-mark-read:focus-visible\s*\{[^}]*outline:\s*2px solid/);
+  it("gives notification actions a visible focus ring", () => {
+    expect(css).toMatch(/\.wx-attention-card button:focus-visible\s*\{[^}]*outline:\s*2px solid/);
   });
 
   it("sizes Mark read as a 44px touch target", async () => {
     await renderInbox();
     const button = screen.getByRole("button", { name: "Mark read" });
-    expect(button.className).toContain("wx-notif-mark-read");
-    expect(css).toMatch(/\.wx-notif-mark-read\s*\{[^}]*min-height:\s*2\.75rem/);
-    expect(css).toMatch(/\.wx-notif-mark-read\s*\{[^}]*min-width:\s*2\.75rem/);
+    expect(button).toBeTruthy();
+    expect(css).toMatch(/\.wx-attention-actions button\s*\{[^}]*min-height:\s*2\.75rem/);
   });
 });
 
@@ -267,10 +499,13 @@ describe("Notifications inbox Tasks tab", () => {
   };
 
   function mountTasks(enabled: boolean, url = "/notifications", post: unknown = vi.fn()) {
-    const GET = vi.fn(async (path: string) =>
-      path === "/api/v1/messaging/tasks"
-        ? { data: { enabled, tasks: enabled ? [TASK_ROW] : [] } }
-        : { data: { alerts: [] } },
+    const GET = vi.fn(
+      async (path: string, options?: { params?: { query?: { filter?: string } } }) =>
+        path === "/api/v1/messaging/tasks"
+          ? { data: { enabled, tasks: enabled ? [TASK_ROW] : [] } }
+          : path.startsWith("/api/v1/attention")
+            ? attentionGet([])(path, options)
+            : { data: { alerts: [] } },
     );
     const client = { GET, POST: post } as unknown as ApiClient;
     render(
@@ -352,13 +587,16 @@ describe("Notifications inbox Handoffs tab", () => {
   };
 
   function mountHandoffs(handoffsAnswer: unknown, url = "/notifications") {
-    const GET = vi.fn(async (path: string) => {
-      if (path === "/api/v1/messaging/handoffs") {
-        if (handoffsAnswer instanceof Error) throw handoffsAnswer;
-        return handoffsAnswer;
-      }
-      return { data: { alerts: [] } };
-    });
+    const GET = vi.fn(
+      async (path: string, options?: { params?: { query?: { filter?: string } } }) => {
+        if (path === "/api/v1/messaging/handoffs") {
+          if (handoffsAnswer instanceof Error) throw handoffsAnswer;
+          return handoffsAnswer;
+        }
+        if (path.startsWith("/api/v1/attention")) return attentionGet([])(path, options);
+        return { data: { alerts: [] } };
+      },
+    );
     render(
       <MemoryRouter initialEntries={[url]}>
         <ApiClientProvider client={{ GET, POST: vi.fn() } as unknown as ApiClient}>
@@ -416,16 +654,19 @@ describe("Notifications inbox Review tab", () => {
   /** `reviewAnswer` may be a SEQUENCE (an array of answers; the last one repeats) to model a re-read that differs. */
   function mountReview(reviewAnswer: unknown, url = "/notifications") {
     let reads = 0;
-    const GET = vi.fn(async (path: string) => {
-      if (path === "/api/v1/messaging/review-items") {
-        const answer = Array.isArray(reviewAnswer)
-          ? reviewAnswer[Math.min(reads++, reviewAnswer.length - 1)]
-          : reviewAnswer;
-        if (answer instanceof Error) throw answer;
-        return answer;
-      }
-      return { data: { alerts: [] } };
-    });
+    const GET = vi.fn(
+      async (path: string, options?: { params?: { query?: { filter?: string } } }) => {
+        if (path === "/api/v1/messaging/review-items") {
+          const answer = Array.isArray(reviewAnswer)
+            ? reviewAnswer[Math.min(reads++, reviewAnswer.length - 1)]
+            : reviewAnswer;
+          if (answer instanceof Error) throw answer;
+          return answer;
+        }
+        if (path.startsWith("/api/v1/attention")) return attentionGet([])(path, options);
+        return { data: { alerts: [] } };
+      },
+    );
     render(
       <MemoryRouter initialEntries={[url]}>
         <ApiClientProvider client={{ GET, POST: vi.fn() } as unknown as ApiClient}>

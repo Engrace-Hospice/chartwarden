@@ -1,16 +1,15 @@
-/* Notifications & Tasks screen. Moved out of inline styles unchanged (WP 2.11); values are identical to the old
-   CSSProperties objects. Unlayered, so these win over the @layer components table rules exactly as inline styles did. */
-
 .wx-notif-subtitle {
+  max-width: 52rem;
   color: var(--color-on-surface-variant);
   font-size: 0.875rem;
+  line-height: 1.55;
 }
 
 .wx-notif-filter-shell {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0 1.5rem 0.75rem;
+  gap: 0.9rem;
+  padding: 0 1.5rem 0.9rem;
 }
 
 .wx-notif-toolbar {
@@ -18,26 +17,67 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.85rem;
 }
 
 .wx-notif-controls {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
   flex-wrap: wrap;
+  gap: 0.55rem;
 }
 
-.wx-notif-error {
+.wx-notif-counter-unavailable {
+  color: var(--color-on-surface-variant);
+  font-size: 0.78rem;
+}
+
+.wx-notif-stale {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.625rem 1rem;
+  gap: 0.55rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-error) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-error) 30%, transparent);
-  color: var(--color-error);
-  font-size: 0.85rem;
+  background: var(--color-surface-low);
+  color: var(--color-on-surface-variant);
+  font-size: 0.82rem;
+}
+
+.wx-notif-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wx-attention-filter {
+  min-height: 2.65rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--color-card-border);
+  border-radius: 999px;
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface-variant);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wx-attention-filter.is-active {
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-card-border));
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-lowest));
+  color: var(--color-primary);
+}
+
+.wx-notif-filter-note {
+  margin-left: 0.35rem;
+  color: var(--color-on-surface-variant);
+  font-size: 0.75rem;
 }
 
 .wx-notif-state {
@@ -45,173 +85,453 @@
 }
 
 .wx-notif-state-loading {
-  padding: 3rem 1.5rem;
-  text-align: center;
+  min-height: 12rem;
+  display: grid;
+  place-items: center;
 }
 
-.wx-notif-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  padding: 0 1.5rem 1.5rem;
+.wx-notif-retry {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.8rem;
 }
 
-.wx-notif-table {
-  display: table;
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
+.wx-attention-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 0.35rem 1.5rem 1.5rem;
+  min-width: 0;
 }
 
-.wx-notif-head-row {
-  text-align: left;
+.wx-attention-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.wx-attention-section-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.15rem 0.1rem;
+}
+
+.wx-attention-section-heading h2 {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 1rem;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.wx-attention-section-heading p {
+  margin: 0.25rem 0 0;
   color: var(--color-on-surface-variant);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 40%, transparent);
+  font-size: 0.78rem;
+}
+
+.wx-attention-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+  border-radius: var(--radius-md);
   background: var(--color-surface-low);
 }
 
-.wx-notif-row {
-  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 30%, transparent);
+.wx-attention-summary-icon {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-lowest));
+  color: var(--color-primary);
 }
 
-.wx-notif-row.is-unread {
-  background: color-mix(in srgb, var(--color-primary) 4%, transparent);
-}
-
-.wx-notif-row.is-link {
-  cursor: pointer;
-}
-
-/* Inset: the table sits in an overflow box that would clip an outer ring. */
-.wx-notif-row.is-link:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-
-.wx-notif-th {
-  padding: 0.625rem 1rem;
-  font-weight: 600;
-  font-size: 0.75rem;
-}
-
-.wx-notif-th-notification {
-  width: 38%;
-}
-
-.wx-notif-th-source {
-  width: 16%;
-}
-
-.wx-notif-th-severity,
-.wx-notif-th-delivery {
-  width: 12%;
-}
-
-.wx-notif-th-age {
-  width: 10%;
-  text-align: right;
-}
-
-.wx-notif-th-action {
-  width: 12%;
-  text-align: right;
-}
-
-.wx-notif-td {
-  padding: 0.75rem 1rem;
-  vertical-align: middle;
-}
-
-.wx-notif-td-age {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.wx-notif-td-action {
-  text-align: right;
-}
-
-.wx-notif-with-state {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-}
-
-.wx-notif-unread-dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 9999px;
-  flex-shrink: 0;
-  background: var(--color-primary);
-}
-
-.wx-notif-cell {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.wx-notif-severity-icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--color-error);
-}
-
-.wx-notif-severity-icon.is-info {
-  color: var(--color-on-surface-variant);
-}
-
-.wx-notif-cell-text {
+.wx-attention-summary > div {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
 }
 
-.wx-notif-primary {
-  font-weight: 600;
+.wx-attention-summary strong {
   color: var(--color-on-surface);
+  font-size: 0.82rem;
 }
 
-.wx-notif-secondary {
-  font-size: 0.75rem;
+.wx-attention-summary > div > span {
   color: var(--color-on-surface-variant);
+  font-size: 0.72rem;
+  line-height: 1.4;
 }
 
-.wx-notif-source-chip {
+.wx-attention-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.wx-attention-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-lowest);
+  box-shadow: var(--shadow-card, none);
+}
+
+.wx-attention-card.is-unread {
+  border-inline-start: 3px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 3%, var(--color-surface-lowest));
+}
+
+.wx-attention-card.is-group {
+  padding: 1.15rem 1.2rem;
+  border-color: color-mix(in srgb, var(--color-error) 25%, var(--color-card-border));
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--color-error) 5%, var(--color-surface-lowest)),
+    var(--color-surface-lowest) 48%
+  );
+}
+
+.wx-attention-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.wx-attention-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-low);
+}
+
+.wx-attention-icon.is-critical,
+.wx-attention-icon.is-warn {
+  color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface-lowest));
+}
+
+.wx-attention-icon.is-info {
+  color: var(--color-primary);
+}
+
+.wx-attention-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.wx-attention-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.wx-attention-title-row h3 {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 0.94rem;
+  line-height: 1.4;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.wx-attention-history-heading h3 {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 0.9rem;
+}
+
+.wx-attention-card.is-group .wx-attention-title-row h3 {
+  font-size: 1.02rem;
+}
+
+.wx-attention-unread-label,
+.wx-attention-read-state {
   display: inline-flex;
   align-items: center;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--color-on-surface-variant);
-  background: var(--color-surface-container);
-  border-radius: 9999px;
-  padding: 0.1rem 0.55rem;
-}
-
-.wx-notif-mark-read {
-  border: 0;
-  background: transparent;
+  gap: 0.35rem;
+  flex-shrink: 0;
   color: var(--color-primary);
-  cursor: pointer;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 650;
   white-space: nowrap;
-  min-height: 2.75rem;
-  min-width: 2.75rem;
-  padding: 0 0.75rem;
 }
 
-.wx-notif-mark-read:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-  border-radius: var(--radius-sm, 0.25rem);
+.wx-attention-card .wx-attention-unread-label > span {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: var(--color-primary);
 }
 
-.wx-notif-read-label {
-  display: inline-flex;
+.wx-attention-read-state {
+  color: var(--color-on-surface-variant);
+}
+
+.wx-attention-read-error {
+  width: 100%;
+  color: var(--color-error);
+  font-size: 0.72rem;
+}
+
+.wx-attention-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  color: var(--color-on-surface-variant);
+  font-size: 0.75rem;
+}
+
+.wx-attention-group-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 1rem;
+  row-gap: 0.35rem;
+  padding-top: 0.2rem;
+  color: var(--color-on-surface-variant);
+  font-size: 0.78rem;
+}
+
+.wx-attention-group-context strong {
+  color: var(--color-on-surface);
+  font-size: 0.84rem;
+}
+
+.wx-attention-lifecycle {
+  color: var(--color-warning, var(--color-on-surface-variant));
+  font-weight: 600;
+}
+
+.wx-attention-actions {
+  display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.3rem;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.wx-attention-actions button {
+  min-height: 2.75rem;
+}
+
+.wx-attention-list.is-compact .wx-attention-card {
+  padding: 0.8rem 0.9rem;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.wx-attention-list.is-compact .wx-attention-icon {
+  flex-basis: 2rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.65rem;
+}
+
+.wx-attention-list.is-compact .wx-attention-copy {
+  gap: 0.35rem;
+}
+
+.wx-attention-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 0.4rem 0 0.75rem;
+}
+
+.wx-attention-detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.wx-attention-detail-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.wx-attention-detail-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.wx-attention-detail-list > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 35%, transparent);
+}
+
+.wx-attention-detail-list dt {
+  color: var(--color-on-surface-variant);
+  font-size: 0.78rem;
+}
+
+.wx-attention-detail-list dd {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 0.8rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.wx-attention-detail-error {
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-error) 10%, transparent);
+  color: var(--color-error);
+  font-size: 0.82rem;
+}
+
+.wx-attention-detail-loading {
+  min-height: 8rem;
+  display: grid;
+  place-items: center;
+}
+
+.wx-attention-history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+}
+
+.wx-attention-history-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.wx-attention-history-heading p {
+  margin: 0.2rem 0 0;
   color: var(--color-on-surface-variant);
   font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.wx-attention-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wx-attention-history-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.7rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 30%, transparent);
+}
+
+.wx-attention-history-list time {
+  color: var(--color-on-surface-variant);
+  font-size: 0.72rem;
+  grid-column: 1 / -1;
+}
+
+.wx-attention-history-list li > span:nth-child(2) {
+  color: var(--color-on-surface);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.wx-attention-history-read {
+  color: var(--color-on-surface-variant);
+  font-size: 0.7rem;
+}
+
+@media (max-width: 900px) {
+  .wx-attention-card {
+    flex-direction: column;
+  }
+
+  .wx-attention-actions {
+    justify-content: flex-start;
+    width: 100%;
+    padding-left: 3.05rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .wx-notif-filter-shell,
+  .wx-attention-feed {
+    padding-inline: 1rem;
+  }
+
+  .wx-notif-toolbar {
+    align-items: flex-start;
+  }
+
+  .wx-notif-toolbar .wx-subtabs {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .wx-attention-card,
+  .wx-attention-card.is-group {
+    padding: 0.85rem;
+  }
+
+  .wx-attention-actions {
+    padding-left: 0;
+    gap: 0.25rem;
+  }
+
+  .wx-attention-actions button {
+    min-height: 2.75rem;
+  }
+
+  .wx-attention-section-heading {
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-attention-card,
+  .wx-attention-filter {
+    scroll-behavior: auto;
+    transition: none;
+  }
+}
+
+.wx-attention-filter:focus-visible,
+.wx-attention-load-more button:focus-visible,
+.wx-attention-card button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }

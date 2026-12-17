@@ -34,7 +34,9 @@ export function continuationPath(continuation: AuthenticationContinuation): stri
  * History state lives and dies with the tab; nothing is written to storage.
  */
 export const PASSKEY_REGISTERED_STATE = { passkeyRegistered: true } as const;
+export const AUTHENTICATOR_REGISTERED_STATE = { authenticatorRegistered: true } as const;
 
 export function returnedFromPasskeyRegistration(state: unknown): boolean {
-  return (state as { passkeyRegistered?: unknown } | null)?.passkeyRegistered === true;
+  const value = state as { passkeyRegistered?: unknown; authenticatorRegistered?: unknown } | null;
+  return value?.passkeyRegistered === true || value?.authenticatorRegistered === true;
 }

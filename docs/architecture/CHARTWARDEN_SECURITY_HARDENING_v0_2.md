@@ -628,17 +628,17 @@ Module 2 (Identity & Organization) owns authentication implementation; this sect
 |Password          |Something you know         |All users (with restrictions per role)                 |
 |TOTP (RFC 6238)   |Something you have         |All clinical/admin users                               |
 |WebAuthn / Passkey|Something you have         |Required for platform_ops (and its duty roles), org_admin; available to all |
-|SMS code          |Something you have (weaker)|Fallback only; phasing out per NIST SP 800-63B guidance|
+|SMS code          |Something you have (weaker)|Not offered by the current staff sign-in flow                         |
 |Biometric (mobile)|Something you are          |Local to device; supplements server-side auth          |
 
 #### 5.1.2 Authentication Requirements by Role
 
 |Role                                      |Minimum factors                                    |Required factors                     |
 |------------------------------------------|---------------------------------------------------|-------------------------------------|
-|`platform_ops` (ChartWarden staff)            |Password + Passkey (preferred) or Password + TOTP  |Passkey strongly recommended         |
-|`org_admin`                               |Password + TOTP (Passkey preferred)                |TOTP minimum                         |
-|`clinical_*` (RN, MD, MSW, chaplain, etc.)|Password + TOTP                                    |TOTP required for first sign-in setup|
-|`field_staff` (aides, volunteers)         |Password + TOTP (TOTP can be SMS for accessibility)|Per agency policy                    |
+|`platform_ops` (ChartWarden staff)            |Passkey (WebAuthn)                                  |Passkey required; TOTP does not substitute|
+|`org_admin`                               |Passkey (WebAuthn)                                  |Passkey required; TOTP does not substitute|
+|`clinical_*` (RN, MD, MSW, chaplain, etc.)|Password + TOTP, or passkey                         |TOTP or passkey required             |
+|`field_staff` (aides, volunteers)         |Password + TOTP, or passkey                         |TOTP or passkey required             |
 |`patient_portal_user`                     |Password (optional 2FA)                            |2FA strongly recommended             |
 |`external_collaborator` (magic-link)      |Magic link + email verification                    |Single-use, time-bound               |
 
@@ -685,6 +685,12 @@ Per NIST SP 800-63B current guidance:
 |Login from new geography|Yes                    |Email + may require re-auth|Optional                     |
 |Suspended               |Yes                    |Email + admin              |n/a                          |
 |Reactivated             |Yes                    |Email                      |Re-auth required on first use|
+
+Factor changes require a fresh second-factor check. The first factor can be enrolled during setup after password
+confirmation. Before an organization is bound, a user who has just proved a TOTP-grade factor (authenticator code
+or one-time recovery code) at sign-in may add a required passkey for five minutes; this bootstrap permits passkey
+addition only, never factor removal, TOTP-secret access, or recovery-code regeneration. Once an organization is
+bound, factor changes use its configured step-up policy.
 
 #### 5.1.6 Account Recovery
 
