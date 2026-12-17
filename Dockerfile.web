@@ -21,8 +21,7 @@ RUN bun run --cwd apps/portal build:app
 RUN bun run --cwd apps/admin build:app
 # The host-specific console names are baked into the same web image deployed on both production hosts.
 # Keep this an exact hostname allowlist: a wildcard would route arbitrary Host values to the admin SPA.
-# Every line of the script ends in a backslash so the Dockerfile parser reads this as ONE instruction (a bare newline starts a new one).
-RUN PLATFORM_CONSOLE_HOSTS="$PLATFORM_CONSOLE_HOSTS" bun -e ' \
+RUN PLATFORM_CONSOLE_HOSTS="$PLATFORM_CONSOLE_HOSTS" bun -e '\
   const raw = Bun.env.PLATFORM_CONSOLE_HOSTS ?? ""; \
   const hosts = raw.split(",").map((host) => host.trim()); \
   const valid = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/; \
