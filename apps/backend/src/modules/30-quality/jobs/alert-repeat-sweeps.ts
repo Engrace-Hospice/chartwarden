@@ -33,6 +33,7 @@ import {
 } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 
 export const M30_ALERT_REPEAT_QUEUE = "m30.alert_repeat_sweep";
 /** Every 15 minutes: the finest cadence is 4h, so a repeat lands within 15 minutes of its due instant. */
@@ -332,7 +333,8 @@ export function registerM30AlertRepeatWorker(deps: AlertRepeatWorkerDeps): Worke
 /** Register the 15-minute repeatable tick; returns the schedule `Queue` for the composition root to close. */
 export async function scheduleM30AlertRepeatJob(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M30_ALERT_REPEAT_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M30_ALERT_REPEAT_SCHEDULE }, removeOnComplete: true },
