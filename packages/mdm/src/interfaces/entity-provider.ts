@@ -14,6 +14,10 @@
 // rows the store returns, so the §7.2 "redirect is invisible to consumers" guarantee has exactly
 // one home and every consumer sees the same resolution.
 
+import type {
+  PhysicianLicenseAssessment,
+  PhysicianLicenseAssessmentRequest,
+} from "../physician-license/evidence";
 import type { CanonicalIdentifier, MdmEntityKind, PayerKind } from "./kinds";
 
 // ── Per-kind canonical payloads (§2.3 — registry-sourced, one row shared by every tenant) ──────
@@ -169,6 +173,10 @@ export interface MdmBaaGateResult {
 export interface MdmEntityProvider {
   // resolve one (follows merged_into_id transparently; cached in production)
   resolvePhysician(orgId: string, id: string): Promise<MdmResolved<"physician"> | null>;
+  /** Genuine M40 verification covering every service date; synthetic fixture evidence is refused here. */
+  assessPhysicianLicense(
+    request: PhysicianLicenseAssessmentRequest,
+  ): Promise<PhysicianLicenseAssessment>;
   resolveFacility(orgId: string, id: string): Promise<MdmResolved<"facility"> | null>;
   resolvePharmacy(orgId: string, id: string): Promise<MdmResolved<"pharmacy"> | null>;
   resolveReferralSource(orgId: string, id: string): Promise<MdmResolved<"referral_source"> | null>;

@@ -25,7 +25,7 @@ import type {
   MdmResolved,
   MdmRouteService,
 } from "@chartwarden/mdm";
-import { type PreHandler, actorOf } from "@chartwarden/shared/route-kit";
+import { type PreHandler, actorOf, rejectAiActor } from "@chartwarden/shared/route-kit";
 import { ChartWardenError, UnauthorizedError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
@@ -37,6 +37,8 @@ import {
   LicenseBodySchema,
   NppesLookupBodySchema,
   OverlayBodySchema,
+  PhysicianLicenseRevocationBodySchema,
+  PhysicianLicenseVerificationBodySchema,
   RejectBodySchema,
   SearchQuerySchema,
   parse,
@@ -64,6 +66,8 @@ function perKind(action: "read" | "propose" | "overlay"): PreHandler {
 const BAA_READ = requirePermission("mdm.baa.read") as PreHandler;
 const BAA_MANAGE = requirePermission("mdm.baa.manage") as PreHandler;
 const LICENSE_MANAGE = requirePermission("mdm.license.manage") as PreHandler;
+const LICENSE_STEP_UP = requireStepUp("mdm.license.manage") as PreHandler;
+const HUMAN_LICENSE_VERIFIER = rejectAiActor("A human M40 license verifier is required");
 // The `/admin/mdm/*` surface is platform-only (GAP-172): RBAC key AND the `mdm_admin_platform_ops`
 // ABAC conjunct (see ../abac-predicates.ts) — a tenant role that acquired the key is still refused.
 const PLATFORM_PREDICATE = "mdm_admin_platform_ops";
@@ -354,6 +358,39 @@ export function registerMdmRoutes(app: FastifyInstance, deps: MdmRouteDeps): voi
       const b = parse(LicenseBodySchema, request.body);
       await service.recordLicense(organizationId, b, userId);
       return reply.code(201).send({ recorded: true });
+    },
+  );
+
+  // Dated evidence is a separate, human-reviewed workflow; the expiry-only route above stays compatible.
+  app.post(
+    "/api/v1/mdm/license/verification",
+    { preHandler: [LICENSE_MANAGE, HUMAN_LICENSE_VERIFIER, LICENSE_STEP_UP] },
+    async (request, reply) => {
+      const { organizationId, userId } = actorOf(request);
+      const body = parse(PhysicianLicenseVerificationBodySchema, request.body);
+      const { id } = await service.recordPhysicianLicenseVerification(
+        organizationId,
+        { ...body, jurisdiction: body.jurisdiction.toUpperCase() },
+        userId,
+      );
+      return reply.code(201).send({ id });
+    },
+  );
+
+  app.post(
+    "/api/v1/mdm/license/evidence/:id/revoke",
+    { preHandler: [LICENSE_MANAGE, HUMAN_LICENSE_VERIFIER, LICENSE_STEP_UP] },
+    async (request, reply) => {
+      const { organizationId, userId } = actorOf(request);
+      const { id: evidenceId } = parse(IdParamsSchema, request.params);
+      const { sourceReference } = parse(PhysicianLicenseRevocationBodySchema, request.body);
+      const { id } = await service.revokePhysicianLicenseEvidence(
+        organizationId,
+        evidenceId,
+        sourceReference,
+        userId,
+      );
+      return reply.code(201).send({ id });
     },
   );
 

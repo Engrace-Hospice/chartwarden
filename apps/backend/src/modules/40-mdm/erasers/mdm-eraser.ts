@@ -45,6 +45,7 @@ export function createDrizzleMdmEraseStore(db: DbClient): MdmEraseStore {
   const PROV = schema.mdmProvisional;
   const BAA = schema.mdmBaaRecords;
   const LIC = schema.mdmLicenseRecords;
+  const LICENSE_EVIDENCE = schema.mdmPhysicianLicenseEvidence;
 
   return {
     async eraseTenantOverlays(orgId) {
@@ -80,7 +81,11 @@ export function createDrizzleMdmEraseStore(db: DbClient): MdmEraseStore {
           .delete(LIC)
           .where(eq(LIC.organizationId, orgId))
           .returning({ id: LIC.id });
-        return { erased: deleted.length + deletedLicenses.length };
+        const deletedLicenseEvidence = await tx
+          .delete(LICENSE_EVIDENCE)
+          .where(eq(LICENSE_EVIDENCE.organizationId, orgId))
+          .returning({ id: LICENSE_EVIDENCE.id });
+        return { erased: deleted.length + deletedLicenses.length + deletedLicenseEvidence.length };
       });
     },
   };

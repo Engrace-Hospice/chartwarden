@@ -3977,6 +3977,15 @@ function buildM23AssemblyPorts(db: DbClient): {
       forRange: (orgId, patientId, range) =>
         claimAssemblyRangeContextForOrg(db, orgId, patientId, range),
     },
+    physicianLicenseJurisdiction: {
+      forServicePeriod: (orgId, patientId, range) =>
+        (getSeam("PatientAddressReader") as PatientAddressReader).serviceJurisdictionsBetween?.(
+          orgId,
+          patientId,
+          range.from,
+          range.to,
+        ) ?? Promise.resolve(null),
+    },
     // FY2027 — M6's election addendum facts for the `election_addendum_signed` rule (42 CFR 418.24(c)).
     m6ElectionAddendum: {
       forAdmission: (orgId, admissionId) =>
