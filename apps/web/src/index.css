@@ -626,6 +626,36 @@
     min-height: 13.375rem;
   }
 
+  /* The census scrolls with the page so its table headings and selected summary can stay in view.
+     Remove the nested horizontal scrollports around this responsive four-column table; they would
+     otherwise become the sticky header's scroll container instead of `.wx-main`. */
+  .wx-patient-census-queue .wx-work-split > .wx-work-table {
+    overflow: visible !important;
+  }
+  .wx-patient-census-queue .wx-patient-census-results .wx-data-table-scroll {
+    overflow: visible;
+  }
+  .wx-patient-census-queue .wx-patient-census-results .wx-data-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .wx-patient-census-queue .wx-patient-census-results .wx-data-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--color-surface-low);
+  }
+  @media (min-width: 769px) {
+    .wx-patient-census-queue .wx-work-split > .wx-context-rail {
+      position: sticky;
+      top: 0;
+      align-self: flex-start;
+      max-height: calc(100dvh - 2rem);
+      overflow: auto;
+    }
+  }
+
   /* Workflow 04 encounter authoring/record presentation. The route and server contracts stay
      unchanged; these hooks let the existing three-column desktop surfaces collapse without clipping. */
   .wx-encounter-compose-workspace {
@@ -3873,6 +3903,47 @@
   .wx-visit-wizard-wide {
     grid-column: 1 / -1;
   }
+  .wx-visit-time-range {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: 0;
+    padding: 0.5rem 0.75rem 0.75rem;
+    border: 1px solid var(--color-card-border);
+    border-radius: var(--radius-md);
+  }
+  .wx-visit-time-range legend {
+    padding: 0 0.25rem;
+    color: var(--color-on-surface);
+    font-size: 0.8125rem;
+    font-weight: 650;
+  }
+  .wx-visit-time-range-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: end;
+    gap: 0.75rem;
+  }
+  .wx-visit-time-range-endpoint {
+    display: grid;
+    min-width: 0;
+    gap: 0.4rem;
+    color: var(--color-on-surface);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .wx-visit-time-range-endpoint input {
+    width: 100%;
+    min-width: 0;
+  }
+  .wx-visit-time-range-arrow {
+    padding-bottom: 0.75rem;
+    color: var(--color-on-surface-variant);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .wx-visit-time-range .wx-visit-wizard-note {
+    margin-top: 0.65rem;
+  }
   .wx-visit-wizard-note,
   .wx-visit-wizard-review > p {
     grid-column: 1 / -1;
@@ -4605,6 +4676,13 @@
     }
     .wx-visit-wizard-steps {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .wx-visit-time-range-fields {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5rem;
+    }
+    .wx-visit-time-range-arrow {
+      display: none;
     }
     .wx-visit-wizard-review dl {
       grid-template-columns: minmax(0, 1fr);

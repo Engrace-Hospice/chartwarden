@@ -423,7 +423,7 @@
   /* The patient identity banner collapses as its workspace scrolls, leaving chart navigation at the top. */
   .wx-patient-banner-collapse {
     display: grid;
-    grid-template-rows: 1fr;
+    grid-template-rows: minmax(0, 1fr);
     flex: none;
     min-height: 0;
     opacity: 1;
@@ -438,7 +438,7 @@
     overflow: hidden;
   }
   .wx-patient-banner-collapse.is-hidden {
-    grid-template-rows: 0fr;
+    grid-template-rows: minmax(0, 0fr);
     opacity: 0;
     transform: translateY(-0.5rem);
     pointer-events: none;
