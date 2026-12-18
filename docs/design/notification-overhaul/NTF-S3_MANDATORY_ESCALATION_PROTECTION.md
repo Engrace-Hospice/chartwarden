@@ -85,6 +85,10 @@ rewritten.
 - `bun run arch:test-typecheck` — passed; all 3,879 Vitest files are covered by a typecheck program.
 - The private updated `m19-triage-crons.live.test.ts` suite passed: 1 file, 22 tests. It ran on a
   separate disposable PostgreSQL container, which was removed afterward.
+- Shared-emitter regressions: `m36-sos-alerts.test.ts`, `m20-m36-sos-alert-wiring.test.ts`,
+  `m37-rn-coverage-watchdog.test.ts`, `m36-rn-coverage-attention.test.ts` and
+  `m37-rn-coverage-evaluation.test.ts` — 5 files, 35 tests passed. Existing NTF-S1 RN and NTF-S2
+  SOS default behavior remains intact; the new recipient requirement is opt-in.
 
 ## Remaining decisions and limits
 
