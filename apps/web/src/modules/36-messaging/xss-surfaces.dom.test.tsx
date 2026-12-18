@@ -15,7 +15,8 @@ import { type ApiClient, ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AlertInboxProvider } from "../../shell/alert-inbox";
+import { AlertInboxProvider, type AttentionInboxItem } from "../../shell/alert-inbox";
+import { attentionGet, attentionItem } from "../../shell/attention-test-support";
 import { type Session, SessionProvider } from "../../shell/session";
 import { ChannelMembersDialog } from "./channel-members-dialog";
 import { NotificationsInbox } from "./notifications-inbox";
@@ -482,20 +483,20 @@ describe("M36 notifications under the XSS corpus", () => {
   it.each(XSS_CORPUS.map((entry) => [entry.id, entry.payload] as const))(
     "%s renders inert in the notifications inbox, and a hostile deepLink never becomes a link target",
     async (_id, payload) => {
-      const hostile = {
-        alertId: payload,
+      // The attacker-controlled strings are the id, category, summary and deep link of the hostile item.
+      const hostile = attentionItem(payload, {
         eventType: "m36.message.mentioned",
-        category: payload,
-        severity: "info",
+        category: payload as AttentionInboxItem["category"],
         summary: payload,
         deepLink: payload,
-        createdAt: "2026-10-10T08:00:00.000Z",
-        deliveryStatus: "delivered",
-        readAt: null,
-      };
-      const safe = { ...hostile, alertId: "a-safe", summary: SAFE_SUMMARY, deepLink: SAFE_LINK };
+      });
+      const safe = attentionItem("a-safe", {
+        eventType: "m36.message.mentioned",
+        summary: SAFE_SUMMARY,
+        deepLink: SAFE_LINK,
+      });
       const api = {
-        GET: vi.fn(() => Promise.resolve(ok({ alerts: [hostile, safe] }))),
+        GET: vi.fn(attentionGet([hostile, safe])),
         POST: vi.fn(() => Promise.resolve(ok({}))),
       };
       render(
@@ -510,21 +511,20 @@ describe("M36 notifications under the XSS corpus", () => {
           </ApiClientProvider>
         </MemoryRouter>,
       );
-      await screen.findByText(SAFE_SUMMARY); // the table rendered, so the hostile row is in the DOM too
-      expect(document.querySelectorAll("tbody tr")).toHaveLength(2);
+      await screen.findByText(SAFE_SUMMARY); // the cards rendered, so the hostile card is in the DOM too
+      expect(document.querySelectorAll("article.wx-attention-card")).toHaveLength(2);
       expectInert(document.body, { appControls: true });
       if (isPlainText(payload)) expect(document.body.textContent).toContain(payload);
 
       // Independent of production code: no corpus payload is a same-origin path, so a hostile deepLink must never
-      // yield a link row; the only one is the safe alert's.
-      const links = Array.from(document.querySelectorAll("tr[role=link]"));
-      expect(links).toHaveLength(1);
-      expect(links[0]?.textContent).toContain(SAFE_SUMMARY);
+      // yield a navigation control; the only one is the safe alert's.
+      const openControls = screen.getAllByRole("button", { name: /^Open( related workflow)?$/ });
+      expect(openControls).toHaveLength(1);
+      const safeCard = screen.getByText(SAFE_SUMMARY).closest("article") as HTMLElement;
+      expect(safeCard.contains(openControls[0] as HTMLElement)).toBe(true);
 
-      // The safe alert is a real link: clicking it navigates the router to its path.
-      const safeRow = screen.getByText(SAFE_SUMMARY).closest("tr") as HTMLElement;
-      expect(safeRow.getAttribute("role")).toBe("link");
-      fireEvent.click(safeRow);
+      // The safe alert opens its link: clicking the control navigates the router to its path.
+      fireEvent.click(openControls[0] as HTMLElement);
       await waitFor(() =>
         expect(screen.getByLabelText("router location").textContent).toBe(SAFE_LINK),
       );
