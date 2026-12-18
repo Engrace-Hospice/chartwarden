@@ -329,8 +329,14 @@ Markdown link check passed; the repository PHI scan passed for all three changed
 reported no findings in the new audit; and `git diff --check` passed. Biome is not applicable to
 these Markdown-only changes.
 
-Protected work was not switched to or modified. The Billing Access, E2E, Room & Board, and local
-`develop` references remain as recorded in the F4G preservation record; the three original stash
-identities remain present. No persistent qualification database or secondary VPS was accessed. No
-genuine credential was loaded. No healthcare/vendor API request, claim POST, deployment, merge, issue
-update, or production activation occurred.
+S1 did not switch to or write any unrelated branch. Billing Access remained at
+`1986b0cbfb85d849cb0e4d0ac79660f253e5c0ec`, E2E at
+`66fe8992afb86fcb525276bf9e5e4025d51b0475`, and Room & Board at
+`e19f08103a37b3924b5021565bcd48c0f3f87fa6`. During S1, `develop` advanced from the value observed
+at pre-commit (`bdbeff2c9c6da87ecb89d2ecb6b9e703f337c5a5`) to
+`e9234055e30bf12790f2acdbec3744be8aab099f`; `origin/develop` now points to the same commit. Its
+reflog records `Improve IPU coverage and encounter note UX` at 2026-12-18 18:11 +0100. This was a
+concurrent non-Stedi change; S1 did not create it, switch to `develop`, or include it in PR #1301.
+The three original stash identities remain present. No persistent qualification database or
+secondary VPS was accessed. No genuine credential was loaded. No healthcare/vendor API request,
+claim POST, deployment, merge, issue update, or production activation occurred.
