@@ -114,12 +114,8 @@ type NewVisitStep = 1 | 2 | 3 | 4;
 type EligibilityState = "idle" | "loading" | "ready" | "error";
 type VisitAddress = { id: string; label: string; isPrimary: boolean; current: boolean };
 
-function defaultVisitWindow(): { start: string; end: string } {
-  const now = Date.now();
-  return {
-    start: toLocalInput(new Date(now + 60 * 60 * 1000)),
-    end: toLocalInput(new Date(now + 2 * 60 * 60 * 1000)),
-  };
+function defaultVisitStart(): string {
+  return toLocalInput(new Date(Date.now() + 60 * 60 * 1000));
 }
 
 const NEW_VISIT_STEPS: ReadonlyArray<{ step: NewVisitStep; label: string }> = [
@@ -136,6 +132,12 @@ export function hasPermission(permissions: readonly string[] | undefined, key: s
 function isoFromLocal(value: string): string {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? value : d.toISOString();
+}
+
+function hasValidVisitWindow(start: string, end: string): boolean {
+  const startsAt = Date.parse(isoFromLocal(start));
+  const endsAt = Date.parse(isoFromLocal(end));
+  return Number.isFinite(startsAt) && Number.isFinite(endsAt) && endsAt > startsAt;
 }
 
 export function formatInstant(value: string | null | undefined): string {
@@ -190,14 +192,15 @@ export function NewVisitModal({
   const [addressId, setAddressId] = useState("");
   const [addresses, setAddresses] = useState<VisitAddress[]>([]);
   const [facilityId, setFacilityId] = useState("");
-  const [start, setStart] = useState(() => defaultVisitWindow().start);
-  const [end, setEnd] = useState(() => defaultVisitWindow().end);
+  const [start, setStart] = useState(() => defaultVisitStart());
+  const [end, setEnd] = useState("");
   const [notes, setNotes] = useState("");
   const [reminder, setReminder] = useState(false);
   const [step, setStep] = useState<NewVisitStep>(1);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const currentStepRef = useRef<HTMLLIElement>(null);
+  const endInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [supportReference, setSupportReference] = useState<string | null>(null);
   const [eligibleClinicians, setEligibleClinicians] = useState<EligibleClinician[]>([]);
@@ -252,7 +255,6 @@ export function NewVisitModal({
   }, [admissionId, client, open, patientId]);
 
   function reset(): void {
-    const window = defaultVisitWindow();
     setPatientId("");
     setPatientLabel("");
     setAdmissionId("");
@@ -264,8 +266,8 @@ export function NewVisitModal({
     setAddressId("");
     setAddresses([]);
     setFacilityId("");
-    setStart(window.start);
-    setEnd(window.end);
+    setStart(defaultVisitStart());
+    setEnd("");
     setNotes("");
     setReminder(false);
     setStep(1);
@@ -330,7 +332,7 @@ export function NewVisitModal({
   useEffect(() => {
     void eligibilityRefresh;
     let cancelled = false;
-    const validWindow = Date.parse(isoFromLocal(start)) < Date.parse(isoFromLocal(end));
+    const validWindow = hasValidVisitWindow(start, end);
     if (!patientId || !validWindow) {
       setEligibleClinicians([]);
       setEligibilityState("idle");
@@ -391,8 +393,8 @@ export function NewVisitModal({
       return;
     }
     if (step === 2) {
-      if (!start || !end || Date.parse(isoFromLocal(end)) <= Date.parse(isoFromLocal(start))) {
-        setError("Scheduled end must be after scheduled start.");
+      if (!hasValidVisitWindow(start, end)) {
+        setError("Enter an end time that is later than the start time.");
         return;
       }
       setStep(3);
@@ -422,8 +424,8 @@ export function NewVisitModal({
       setError("Select a patient, active admission, and clinician.");
       return;
     }
-    if (Date.parse(isoFromLocal(end)) <= Date.parse(isoFromLocal(start))) {
-      setError("Scheduled end must be after scheduled start.");
+    if (!hasValidVisitWindow(start, end)) {
+      setError("Enter an end time that is later than the start time.");
       return;
     }
     submittingRef.current = true;
@@ -524,11 +526,15 @@ export function NewVisitModal({
               visitSetting={visitSetting}
               start={start}
               end={end}
+              endInputRef={endInputRef}
               addressId={addressId}
               addresses={addresses}
               facilityId={facilityId}
               onSettingChange={setVisitSetting}
-              onStartChange={setStart}
+              onStartChange={(value) => {
+                setStart(value);
+                if (value) requestAnimationFrame(() => endInputRef.current?.focus());
+              }}
               onEndChange={setEnd}
               onAddressChange={setAddressId}
               onFacilityChange={setFacilityId}
@@ -722,6 +728,7 @@ interface WhenAndWhereStepProps {
   visitSetting: VisitSetting;
   start: string;
   end: string;
+  endInputRef: RefObject<HTMLInputElement>;
   addressId: string;
   addresses: readonly VisitAddress[];
   facilityId: string;
@@ -737,6 +744,7 @@ function WhenAndWhereStep({
   visitSetting,
   start,
   end,
+  endInputRef,
   addressId,
   addresses,
   facilityId,
@@ -748,6 +756,39 @@ function WhenAndWhereStep({
 }: WhenAndWhereStepProps): JSX.Element {
   return (
     <>
+      <fieldset className="wx-visit-time-range">
+        <legend>Visit time *</legend>
+        <div className="wx-visit-time-range-fields">
+          <label className="wx-visit-time-range-endpoint">
+            <span>Start *</span>
+            <input
+              type="datetime-local"
+              value={start}
+              onChange={(event) => onStartChange(event.target.value)}
+              style={input}
+              required
+            />
+          </label>
+          <span className="wx-visit-time-range-arrow" aria-hidden="true">
+            to
+          </span>
+          <label className="wx-visit-time-range-endpoint">
+            <span>End *</span>
+            <input
+              ref={endInputRef}
+              type="datetime-local"
+              value={end}
+              onChange={(event) => onEndChange(event.target.value)}
+              style={input}
+              required
+            />
+          </label>
+        </div>
+        <p className="wx-visit-wizard-note">
+          Choose the end time after the start. Focus moves to End after you choose a start; both
+          times remain editable.
+        </p>
+      </fieldset>
       <label style={field}>
         <span style={label}>Visit setting *</span>
         <select
@@ -761,26 +802,6 @@ function WhenAndWhereStep({
             </option>
           ))}
         </select>
-      </label>
-      <label style={field}>
-        <span style={label}>Scheduled start *</span>
-        <input
-          type="datetime-local"
-          value={start}
-          onChange={(event) => onStartChange(event.target.value)}
-          style={input}
-          required
-        />
-      </label>
-      <label style={field}>
-        <span style={label}>Scheduled end *</span>
-        <input
-          type="datetime-local"
-          value={end}
-          onChange={(event) => onEndChange(event.target.value)}
-          style={input}
-          required
-        />
       </label>
       {visitSetting === "facility" ? (
         <MdmEntityLookupField

@@ -926,8 +926,16 @@ function CarePlanWorkspace(): JSX.Element {
             <TabButton id="interventions" active={tab === "interventions"} onSelect={setTab}>
               Interventions
             </TabButton>
-            <TabButton id="problems" active={tab === "problems"} onSelect={setTab}>
+            <TabButton
+              id="problems"
+              active={tab === "problems"}
+              onSelect={setTab}
+              descriptionId="care-plan-problems-count"
+            >
               Problems
+              <span className="wx-seg-count wx-nums" aria-hidden="true">
+                {plan.problems.length}
+              </span>
             </TabButton>
             <TabButton id="visit-changes" active={tab === "visit-changes"} onSelect={setTab}>
               Visit changes
@@ -943,6 +951,9 @@ function CarePlanWorkspace(): JSX.Element {
               Revisions
             </TabButton>
           </div>
+          <span id="care-plan-problems-count" className="wx-visually-hidden">
+            {plan.problems.length} plan problems
+          </span>
 
           <div
             role="tabpanel"
@@ -3256,11 +3267,13 @@ function TabButton({
   id,
   active,
   onSelect,
+  descriptionId,
   children,
 }: {
   id: Tab;
   active: boolean;
   onSelect: (tab: Tab) => void;
+  descriptionId?: string;
   children: ReactNode;
 }): JSX.Element {
   return (
@@ -3270,6 +3283,7 @@ function TabButton({
       id={tabId(id)}
       aria-selected={active}
       aria-controls={active ? tabPanelId(id) : undefined}
+      aria-describedby={descriptionId}
       tabIndex={active ? 0 : -1}
       style={active ? activeTab : tabBtn}
       onClick={() => onSelect(id)}

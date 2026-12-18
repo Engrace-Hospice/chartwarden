@@ -168,6 +168,8 @@ export interface WorkQueueLayoutProps {
   filters?: ReactNode;
   table: ReactNode;
   detail?: ReactNode;
+  /** Optional screen hook for a queue with page-level sticky elements. */
+  className?: string;
   /** Let the application shell scroll the complete queue instead of only its table area. */
   fullPageScroll?: boolean;
 }
@@ -177,10 +179,11 @@ export function WorkQueueLayout({
   filters,
   table,
   detail,
+  className,
   fullPageScroll = false,
 }: WorkQueueLayoutProps): JSX.Element {
   return (
-    <div className="wx-work-queue" style={fillColumn}>
+    <div className={`wx-work-queue${className ? ` ${className}` : ""}`} style={fillColumn}>
       {header}
       {kpis}
       {/* `wx-work-filters` puts whatever a screen passes here (FilterBar or its own search/select row)
@@ -311,42 +314,64 @@ export function PatientWorkspaceLayout({
   rail,
   children,
 }: PatientWorkspaceLayoutProps): JSX.Element {
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [bannerVisible, setBannerVisible] = useState(true);
 
   useEffect(() => {
     const body = bodyRef.current;
-    if (!body) return;
+    const workspace = workspaceRef.current;
+    if (!body || !workspace) return;
 
     const scrollPositions = new WeakMap<HTMLElement, number>();
+    const scrollRanges = new WeakMap<HTMLElement, number>();
     let activeScroller: HTMLElement | null = null;
     let directionDistance = 0;
+    const minimumScrollRange = 128;
+    const hideAfter = 32;
+    const revealAfter = 24;
 
     const rememberScrollPositions = (node: Node): void => {
-      if (node instanceof HTMLElement) scrollPositions.set(node, node.scrollTop);
+      const elements = node instanceof HTMLElement ? [node] : [];
+      for (const element of elements) {
+        scrollPositions.set(element, element.scrollTop);
+        scrollRanges.set(element, Math.max(0, element.scrollHeight - element.clientHeight));
+      }
       if (node instanceof Element) {
         node.querySelectorAll<HTMLElement>("*").forEach((element) => {
           scrollPositions.set(element, element.scrollTop);
+          scrollRanges.set(element, Math.max(0, element.scrollHeight - element.clientHeight));
         });
       }
     };
-    rememberScrollPositions(body);
+    rememberScrollPositions(workspace);
 
     const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        record.addedNodes.forEach(rememberScrollPositions);
-      }
+      for (const record of records) record.addedNodes.forEach(rememberScrollPositions);
     });
-    observer.observe(body, { childList: true, subtree: true });
+    observer.observe(workspace, { childList: true, subtree: true });
 
     const updateBannerVisibility = (event: Event): void => {
       const scroller = event.target;
       if (!(scroller instanceof HTMLElement)) return;
 
       const scrollTop = scroller.scrollTop;
+      const scrollRange = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       const previousScrollTop = scrollPositions.get(scroller);
+      const previousScrollRange = scrollRanges.get(scroller) ?? scrollRange;
       scrollPositions.set(scroller, scrollTop);
+      scrollRanges.set(scroller, scrollRange);
       if (previousScrollTop === undefined) return;
+
+      // A short screen should not hide its identity banner after one tiny scroll. The outer
+      // workspace is the scrollport on narrow layouts, while the body is the scrollport on desktop.
+      if (scrollRange < minimumScrollRange) {
+        if (scroller === body || scroller === workspace) {
+          directionDistance = 0;
+          setBannerVisible(true);
+        }
+        return;
+      }
 
       if (activeScroller !== scroller) {
         activeScroller = scroller;
@@ -356,7 +381,16 @@ export function PatientWorkspaceLayout({
       const delta = scrollTop - previousScrollTop;
       if (Math.abs(delta) < 1) return;
 
-      if (scrollTop <= 8) {
+      // Collapsing the banner can shorten the outer workspace's scroll range. When the browser
+      // clamps a scroll position at the bottom, ignore that layout adjustment as user scroll-up.
+      const wasAtBottom = previousScrollTop >= previousScrollRange - 2;
+      const isAtBottom = scrollTop >= scrollRange - 2;
+      if (delta < 0 && wasAtBottom && isAtBottom && scrollRange < previousScrollRange) {
+        directionDistance = 0;
+        return;
+      }
+
+      if (scrollTop <= 16) {
         directionDistance = 0;
         setBannerVisible(true);
         return;
@@ -365,21 +399,25 @@ export function PatientWorkspaceLayout({
       directionDistance =
         Math.sign(delta) === Math.sign(directionDistance) ? directionDistance + delta : delta;
 
-      if (directionDistance >= 12 && scrollTop >= 32) setBannerVisible(false);
-      else if (directionDistance <= -8) setBannerVisible(true);
+      if (directionDistance >= hideAfter && scrollTop >= 48) setBannerVisible(false);
+      else if (directionDistance <= -revealAfter) setBannerVisible(true);
     };
 
-    body.addEventListener("scroll", updateBannerVisibility, { capture: true, passive: true });
+    workspace.addEventListener("scroll", updateBannerVisibility, { capture: true, passive: true });
     return () => {
       observer.disconnect();
-      body.removeEventListener("scroll", updateBannerVisibility, { capture: true });
+      workspace.removeEventListener("scroll", updateBannerVisibility, { capture: true });
     };
   }, []);
 
   // 2026-09-25 redesign: an optional right context rail (Alerts & Safety, Care Team, Quick Links …)
   // runs the full height beside the banner + workspace column, as in the mockups.
   return (
-    <div className="wx-patient-workspace" style={{ ...fillColumn, flexDirection: "row" }}>
+    <div
+      ref={workspaceRef}
+      className="wx-patient-workspace"
+      style={{ ...fillColumn, flexDirection: "row" }}
+    >
       <div className="wx-patient-workspace-main" style={{ ...fillColumn, flex: 1, minWidth: 0 }}>
         <div
           className={`wx-patient-banner-collapse${bannerVisible ? "" : " is-hidden"}`}
