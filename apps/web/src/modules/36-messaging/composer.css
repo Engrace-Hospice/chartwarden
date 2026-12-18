@@ -20,14 +20,115 @@
 .wx-message-composer {
   position: relative;
   display: grid;
-  /* The text column keeps a usable floor: the action columns (attach, poll, medication, urgent, schedule, send) shrink
-     and wrap instead, so at ~800 px the textarea and the hint no longer collapse to a sliver. */
-  grid-template-columns: minmax(0, auto) minmax(14rem, 1fr) minmax(0, auto);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 0.4rem 0.65rem;
+  gap: 0.5rem;
   padding: 0.75rem 1rem;
   border-top: 1px solid var(--color-card-border);
   background: var(--color-surface-lowest);
+}
+
+.wx-composer-main-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.wx-composer-actions {
+  position: relative;
+  align-self: end;
+}
+
+.wx-composer-actions > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 4.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-low);
+  color: var(--color-on-surface-variant);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.wx-composer-actions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wx-composer-actions > summary:hover,
+.wx-composer-actions[open] > summary {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.wx-composer-actions-panel {
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  bottom: calc(100% + 0.5rem);
+  display: grid;
+  gap: 0.85rem;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(65vh, 30rem);
+  padding: 0.85rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-lowest);
+  box-shadow: var(--shadow-ambient);
+}
+
+.wx-composer-action-group {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.wx-composer-action-group + .wx-composer-action-group {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-card-border);
+}
+
+.wx-composer-action-group h3 {
+  margin: 0;
+  color: var(--color-on-surface-variant);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.wx-composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.45rem;
+  min-width: 0;
+}
+
+.wx-composer-tools > .wx-schedule-send {
+  justify-items: start;
+}
+
+.wx-composer-tools > .wx-needs-response {
+  flex: 1 1 100%;
+}
+
+.wx-sbar-draft-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  color: var(--color-on-surface-variant);
+  font-size: 0.75rem;
 }
 
 .wx-message-reference {
@@ -103,7 +204,7 @@ a.wx-message-reference:hover {
 }
 
 .wx-message-composer textarea {
-  grid-column: 2;
+  grid-column: 3;
   width: 100%;
   min-height: 2.75rem;
   max-height: 6.5rem;
@@ -119,18 +220,17 @@ a.wx-message-reference:hover {
   overflow-y: hidden;
 }
 
-.wx-message-composer > .wx-button {
+.wx-composer-main-row > .wx-button {
+  grid-column: 4;
   align-self: end;
 }
 
 .wx-message-composer > small {
-  grid-column: 2;
   color: var(--color-muted);
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
 }
 
 .wx-composer-error {
-  grid-column: 1 / -1;
   color: var(--color-error-pill-fg);
   font-size: 0.75rem;
 }
@@ -158,8 +258,7 @@ a.wx-message-reference:hover {
   font-size: 0.8125rem;
 }
 
-.wx-message-composer > .wx-button,
-.wx-message-composer > div .wx-button {
+.wx-message-composer .wx-button {
   max-width: 100%;
   white-space: normal;
 }

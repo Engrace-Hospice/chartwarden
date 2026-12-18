@@ -42,16 +42,18 @@
     min-height: 32rem;
   }
 
-  .wx-messaging-page > .wx-page-header {
-    padding: 0.75rem 1rem 0.5rem !important;
-  }
-
-  .wx-messaging-page > .wx-page-header .wx-page-title {
-    font-size: 1.25rem !important;
+  .wx-messaging-page-header {
+    align-items: flex-start;
+    padding: 0.65rem 0.75rem;
   }
 
   .wx-messaging-page-subtitle {
     display: none;
+  }
+
+  .wx-messaging-page-tools {
+    flex: 1 1 auto;
+    justify-content: flex-end;
   }
 
   .wx-messaging-layout {
@@ -129,24 +131,9 @@
     padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
   }
 
-  .wx-message-composer .wx-button span {
-    display: none;
-  }
-
-  .wx-message-composer .wx-button {
-    width: 2.75rem;
-    padding: 0;
-  }
-
-  .wx-message-composer > small {
-    display: none;
-  }
-
-  /* D5: the Schedule button keeps its text label, so it must size to it instead of the 2.75rem icon width (height and padding come from the Button's size prop, inline). */
-  .wx-message-composer .wx-schedule-send .wx-button {
-    width: auto;
-    min-width: 2.75rem;
-    white-space: nowrap;
+  .wx-composer-actions-panel {
+    width: min(32rem, calc(100vw - 5rem));
+    max-height: min(60vh, 26rem);
   }
 }
 
@@ -164,7 +151,21 @@
     max-width: 92%;
   }
 
-  .wx-message-composer {
+  .wx-messaging-page-header {
     flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .wx-messaging-page-tools {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .wx-message-composer {
+    padding-inline: 0.5rem;
+  }
+
+  .wx-composer-main-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
   }
 }

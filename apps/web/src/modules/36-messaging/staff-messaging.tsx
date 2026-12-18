@@ -1,4 +1,4 @@
-import { BACKGROUND_REQUEST_HEADERS, EmptyState, PageHeader, useApiClient } from "@chartwarden/ui";
+import { BACKGROUND_REQUEST_HEADERS, EmptyState, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -429,11 +429,28 @@ function OrganizationStaffMessaging({
 
   return (
     <div className="wx-messaging-page">
-      <PageHeader title="Messaging">
-        <p className="wx-messaging-page-subtitle">
-          Secure conversations in <strong>{organizationName}</strong>
-        </p>
-      </PageHeader>
+      <header className="wx-messaging-page-header">
+        <div className="wx-messaging-page-heading">
+          <h1>Messaging</h1>
+          <p className="wx-messaging-page-subtitle">
+            Secure conversations in <strong>{organizationName}</strong>
+          </p>
+        </div>
+        <div className="wx-messaging-page-tools">
+          <GlobalSearch
+            channelName={(channelId) => {
+              const known = channels?.find((channel) => channel.channelId === channelId);
+              return known ? channelLabel(known) : null;
+            }}
+            onOpenHit={openSearchHit}
+          />
+          <RealtimeChip
+            connected={realtimeConnected}
+            degraded={realtimeDegraded}
+            catchingUp={catchingUp}
+          />
+        </div>
+      </header>
 
       <NewConversationDialog
         key={`${organizationId}:${newConversationOpen ? "open" : "closed"}`}
@@ -463,20 +480,7 @@ function OrganizationStaffMessaging({
         />
       ) : null}
 
-      <GlobalSearch
-        channelName={(channelId) => {
-          const known = channels?.find((channel) => channel.channelId === channelId);
-          return known ? channelLabel(known) : null;
-        }}
-        onOpenHit={openSearchHit}
-      />
-
       <RealtimeBanner degraded={realtimeDegraded} refreshSeconds={POLL_INTERVAL_MS / 1000} />
-      <RealtimeChip
-        connected={realtimeConnected}
-        degraded={realtimeDegraded}
-        catchingUp={catchingUp}
-      />
       {/* Counts only, never message text. One persistent region: cleared then set, so a repeat is announced again. */}
       {liveAnnouncement.region}
       <OfflineBanner />

@@ -77,13 +77,26 @@ export function handleComposerKeyDown(
       );
       return;
     }
-    if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+    if (
+      (event.key === "Enter" &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey) ||
+      event.key === "Tab"
+    ) {
       event.preventDefault();
       chooseMention(mentionMenu.candidates[mentionMenu.activeIndex]!);
       return;
     }
   }
-  if (event.key === "Enter" && !event.shiftKey) {
+  if (
+    event.key === "Enter" &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey
+  ) {
     event.preventDefault();
     void send();
     return;
