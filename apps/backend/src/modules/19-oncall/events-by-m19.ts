@@ -96,10 +96,36 @@ export const M19_OUTBOX_EVENTS: ModuleEventContribution = [
     payloadSchema: Type.Object({
       ...callEventBase,
       escalationId: id,
-      tier: id,
-      triggerKind: id,
+      tier: Type.Union([
+        Type.Literal("tier_1_rn_supervisor"),
+        Type.Literal("tier_2_clinical_manager"),
+        Type.Literal("tier_3_medical_director"),
+        Type.Literal("tier_4_compliance_officer"),
+        Type.Literal("tier_5_external"),
+      ]),
+      triggerKind: Type.Union([
+        Type.Literal("manual"),
+        Type.Literal("red_flag_question"),
+        Type.Literal("mandatory_protocol"),
+        Type.Literal("sla_breach"),
+      ]),
+      // Mandatory protocol rows carry their source classification and the source-owned tier fan-out.
+      // Older/manual escalation rows intentionally omit these fields; M36 must never infer a protocol
+      // family from a title, narrative, or severity.
+      protocolKey: Type.Optional(id),
+      notifyTiers: Type.Optional(
+        Type.Array(
+          Type.Union([
+            Type.Literal("tier_1_rn_supervisor"),
+            Type.Literal("tier_2_clinical_manager"),
+            Type.Literal("tier_3_medical_director"),
+            Type.Literal("tier_4_compliance_officer"),
+            Type.Literal("tier_5_external"),
+          ]),
+        ),
+      ),
     }),
-    declaredConsumers: [],
+    declaredConsumers: ["m36"],
     isOutboxOnly: true,
   },
   {

@@ -808,6 +808,19 @@ export const PLATFORM_DEFAULT_ALERT_RULES: readonly PlatformAlertRuleSeed[] = [
     systemLocked: true,
     enabled: true,
   },
+  // M19's D7 initial protocol page. The trusted M19 -> M36 consumer emits one alert per required
+  // recipient group using this resolver's roleKeysPath. Each group is independently required before
+  // the outbox event is acknowledged, so resolving one office cannot mask a missing second office.
+  {
+    eventType: "m19.triage.mandatory_escalation_triggered",
+    category: "clinical_urgent",
+    severityFloor: "critical",
+    recipientResolver: "role_set",
+    resolverArgs: { roleKeysPath: "recipientRoleKeys" },
+    channelsOverride: null,
+    systemLocked: true,
+    enabled: true,
+  },
   // GAP-057 follow-up — M19's §4.8 SLA crons (`36-messaging/outbox-consumers/oncall-alerts.ts`). The callback
   // breach is the §4.9 `m19.triage.callback_sla_breached` rule verbatim (warn, `on_call`, NOT locked). The
   // escalation-SLA page is not in §4.9: it reaches the supervisory role set (an unacknowledged escalation
@@ -1954,6 +1967,7 @@ export const SYSTEM_LOCKED_EVENT_TYPES = [
   "m36.export.requested",
   "m20.safety.coverage_gap_detected",
   "m19.oncall.coverage_gap_detected",
+  "m19.triage.mandatory_escalation_triggered",
   "m37.shift.rn_uncovered",
 ] as const;
 

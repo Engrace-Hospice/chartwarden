@@ -256,7 +256,6 @@ export function applyProtocol(context: ApplyProtocolContext): {
         notifyTiers: mandatoryEscalationNotifyTiers(mandatoryTier),
       },
       { kind: "outbox", event: "m19.triage_call.escalation_recorded" },
-      { kind: "alert", alert: "m19.triage.mandatory_escalation_triggered" },
     );
   }
 

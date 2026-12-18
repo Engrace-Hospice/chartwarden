@@ -94,8 +94,10 @@ describe("M36-T05 platform-default alert rule seed (§3.10)", () => {
       "m37.bed.reservation_expired",
       "m37.ipu_admission.transfer_unconfirmed",
       "m19.oncall.coverage_gap_detected",
+      "m19.triage.mandatory_escalation_triggered",
       "m19.triage.callback_sla_breached",
       "m19.triage.escalation_sla_breached",
+      "m19.triage.mandatory_escalation_sla_breached",
       "patient.hospitalization_risk_high",
       "patient.pps_drop_20",
       "admission.recert_window_opening",
@@ -325,6 +327,21 @@ describe("M36-T05 platform-default alert rule seed (§3.10)", () => {
     });
   });
 
+  it("seeds the M19 D7 initial page as a critical system-locked role-set route", () => {
+    expect(
+      PLATFORM_DEFAULT_ALERT_RULES.find(
+        (r) => r.eventType === "m19.triage.mandatory_escalation_triggered",
+      ),
+    ).toMatchObject({
+      severityFloor: "critical",
+      recipientResolver: "role_set",
+      resolverArgs: { roleKeysPath: "recipientRoleKeys" },
+      channelsOverride: null,
+      systemLocked: true,
+      enabled: true,
+    });
+  });
+
   it("seeds the M24 stale-eligibility alert PE-scoped to billers, org-wide billing_manager only as fallback", () => {
     const rule = PLATFORM_DEFAULT_ALERT_RULES.find(
       (r) => r.eventType === "medicaid.eligibility.stale_at_assembly",
@@ -394,6 +411,7 @@ describe("M36-T05 §7.4 system_locked floors", () => {
       [
         "field_safety.sos",
         "m19.oncall.coverage_gap_detected",
+        "m19.triage.mandatory_escalation_triggered",
         "m20.safety.coverage_gap_detected",
         "m3.breakglass.invoked",
         "m36.break_glass.granted",

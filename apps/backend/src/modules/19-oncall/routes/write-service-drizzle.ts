@@ -46,12 +46,7 @@ import {
   type TriageEscalationTier,
 } from "@chartwarden/types";
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
-import {
-  buildCaseOpenedAlert,
-  buildDocumentedAlert,
-  buildMandatoryEscalationAlert,
-  buildRedFlagHitAlert,
-} from "../alerts";
+import { buildCaseOpenedAlert, buildDocumentedAlert, buildRedFlagHitAlert } from "../alerts";
 import { linkTriageEncounter } from "../clinical/encounter-link";
 import {
   SUMMARIZABLE_DISPOSITIONS,
@@ -711,23 +706,12 @@ export function buildDrizzleM19WriteService(
                       escalationId,
                       tier: mandatoryEffect.tier,
                       triggerKind: mandatoryEffect.triggerKind,
+                      protocolKey: protocol.key,
+                      notifyTiers: mandatoryEffect.notifyTiers,
                     },
                   }
                 : {}),
             },
-            alertPayloads:
-              escalationId !== null && decision.mandatoryTier !== null
-                ? {
-                    "m19.triage.mandatory_escalation_triggered": buildMandatoryEscalationAlert({
-                      orgId: actor.organizationId,
-                      providerEntityId: call.providerEntityId,
-                      triageCallId: call.id,
-                      escalationId,
-                      tier: decision.mandatoryTier,
-                      protocolLabel: protocol.chiefComplaintLabel,
-                    }) as unknown as Record<string, unknown>,
-                  }
-                : {},
           });
 
           await applyCallPatch(inner, call.id, call.version, patch, {

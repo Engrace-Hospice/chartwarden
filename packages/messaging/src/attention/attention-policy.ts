@@ -154,6 +154,18 @@ export function createAttentionPolicyRegistry(
  */
 export const ATTENTION_BEHAVIOR_POLICIES = createAttentionPolicyRegistry([
   {
+    eventType: "m19.triage.mandatory_escalation_triggered",
+    qualification: "qualified",
+    semantics: ["action_required", "emergency"],
+    grouping: { kind: "individual" },
+    readState: "per_occurrence",
+    lifecycle: { kind: "unavailable" },
+    acknowledgment: "required",
+    priority: { kind: "fixed", value: "critical" },
+    actionOwnership: { kind: "domain", owner: "m19" },
+    safety: { protectedWorkflow: true, groupingAllowed: false },
+  },
+  {
     eventType: "m19.triage.mandatory_escalation_sla_breached",
     qualification: "qualified",
     semantics: ["action_required", "acknowledgment_required"],

@@ -75,6 +75,43 @@ function opaqueSyntheticId(identity: AttentionGroupIdentity) {
 }
 
 describe("attention behavior registry", () => {
+  it("keeps D7 initial pages critical, source-actionable, unavailable, and individual", () => {
+    const policy = resolveAttentionPolicy(
+      "m19.triage.mandatory_escalation_triggered",
+      ATTENTION_BEHAVIOR_POLICIES,
+    );
+    expect(policy).toMatchObject({
+      qualification: "qualified",
+      semantics: ["action_required", "emergency"],
+      grouping: { kind: "individual" },
+      readState: "per_occurrence",
+      lifecycle: { kind: "unavailable" },
+      acknowledgment: "required",
+      priority: { kind: "fixed", value: "critical" },
+      actionOwnership: { kind: "domain", owner: "m19" },
+      safety: { protectedWorkflow: true, groupingAllowed: false },
+    });
+
+    const sourceEvent = occurrence(1, {
+      eventType: "m19.triage.mandatory_escalation_triggered",
+      severity: "critical",
+      summary: "A mandatory triage protocol requires attention.",
+    });
+    const projection = projectAttentionOccurrences(
+      [
+        sourceEvent,
+        {
+          ...sourceEvent,
+          technicalEventId: "event-0002",
+          createdAt: "2026-01-01T00:02:00.000Z",
+        },
+      ],
+      { policies: ATTENTION_BEHAVIOR_POLICIES, isProtectedWorkflow: () => true },
+    );
+    expect(projection.items).toHaveLength(2);
+    expect(projection.items.every((item) => item.presentationKind === "individual")).toBe(true);
+    expect(projection.items.every((item) => item.lifecycle.state === "unavailable")).toBe(true);
+  });
   it("keeps mandatory M19 SLA alerts individual and leaves lifecycle and response in M19", () => {
     const policy = resolveAttentionPolicy(
       "m19.triage.mandatory_escalation_sla_breached",

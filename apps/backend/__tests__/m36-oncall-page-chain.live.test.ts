@@ -23,8 +23,16 @@ import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ActiveOrgEnumerator } from "../src/bootstrap/active-org-enumerator";
+import { createOutboxDispatcher } from "../src/bootstrap/outbox-dispatcher";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { registerSeam } from "../src/bootstrap/seams/registry";
+import {
+  M19_OUTBOX_EVENTS,
+  buildDrizzleM19ReadService,
+  buildDrizzleM19WriteService,
+} from "../src/modules/19-oncall/index";
+import type { M19WriteActor } from "../src/modules/19-oncall/routes/actor";
 import {
   type Tx,
   applyDeliveryTransition,
@@ -43,8 +51,11 @@ const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
 const ORG_A = "aaaaaaaa-0009-4000-8000-00000000000a";
 const ORG_B = "bbbbbbbb-0009-4000-8000-00000000000b";
 const ORG_C = "cccccccc-0009-4000-8000-00000000000c";
+const ORG_D = "dddddddd-0009-4000-8000-00000000000d";
 const PE_1 = "dddddddd-0009-4000-8000-0000000000d1";
 const PE_2 = "dddddddd-0009-4000-8000-0000000000d2";
+const M19_PE_A = "eeeeeeee-0009-4000-8000-0000000000e1";
+const M19_PE_D = "eeeeeeee-0009-4000-8000-0000000000e4";
 const COVERAGE_GAP = "m19.oncall_shift.coverage_gap";
 const COVERAGE_GAP_ALERT = "m19.oncall.coverage_gap_detected";
 const HOUR_10 = new Date("2026-10-28T10:05:00Z");
@@ -55,6 +66,11 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
   let admin: Client;
   let handle: ReturnType<typeof createDbClient>;
   let consumer: ReturnType<typeof buildM36OncallAlertConsumer>;
+  let dispatchOutbox: ReturnType<typeof createOutboxDispatcher>;
+  let m19WriteService: ReturnType<typeof buildDrizzleM19WriteService>;
+  let m19Actor: M19WriteActor;
+  let m19ShiftA = "";
+  let suicidalProtocolId = "";
   let settleOutbox: Parameters<typeof applyDeliveryTransition>[1];
   const user: Record<string, string> = {};
   const warnings: { message: string; context: Record<string, string> }[] = [];
@@ -130,6 +146,33 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
     ).rows
       .map((r) => r.recipient_user_id as string)
       .sort();
+  const initialPages = async (org: string, escalationId?: string) =>
+    (
+      await admin.query(
+        `SELECT id, correlation_id, severity, payload FROM alert
+          WHERE organization_id=$1 AND event_type='m19.triage.mandatory_escalation_triggered'
+            AND ($2::text IS NULL OR payload->>'escalationId'=$2)
+          ORDER BY correlation_id`,
+        [org, escalationId ?? null],
+      )
+    ).rows as {
+      id: string;
+      correlation_id: string;
+      severity: string;
+      payload: Record<string, unknown>;
+    }[];
+  const createOpenM19Call = async (
+    organizationId = ORG_A,
+    providerEntityId = M19_PE_A,
+    shiftId = m19ShiftA,
+  ) =>
+    (
+      await admin.query(
+        `INSERT INTO triage_call (organization_id,provider_entity_id,on_call_shift_id,caller_kind,inbound_channel,source,opened_at)
+         VALUES ($1,$2,$3,'caregiver','phone','manual','2026-12-18T09:00:00Z') RETURNING id`,
+        [organizationId, providerEntityId, shiftId],
+      )
+    ).rows[0].id as string;
 
   beforeAll(async () => {
     admin = new Client({ connectionString: DB_URL });
@@ -146,6 +189,7 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
       [ORG_A, "s09-a"],
       [ORG_B, "s09-b"],
       [ORG_C, "s09-c"],
+      [ORG_D, "s09-d"],
     ] as const)
       await admin.query(
         "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,$2,$2,$2)",
@@ -155,8 +199,15 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
     user.aAdmin = await addMember(ORG_A, "a-admin", "org_admin");
     user.aSupervisor = await addMember(ORG_A, "a-sup", "clinical_supervisor");
     user.aNurse = await addMember(ORG_A, "a-nurse", "nurse");
+    user.aMedicalDirector = await addMember(ORG_A, "a-md", "medical_director");
+    user.aMsw = await addMember(ORG_A, "a-msw", "msw");
+    user.aCompliance = await addMember(ORG_A, "a-compliance", "compliance_officer");
+    user.aM19Actor = await addMember(ORG_A, "a-m19-rn", "rn_case_manager");
     user.bAdmin = await addMember(ORG_B, "b-admin", "org_admin");
+    user.bMedicalDirector = await addMember(ORG_B, "b-md", "medical_director");
     user.cNurse = await addMember(ORG_C, "c-nurse", "nurse"); // ORG_C: nobody holds a role the rule names
+    user.dAdmin = await addMember(ORG_D, "d-admin", "org_admin");
+    user.dSupervisor = await addMember(ORG_D, "d-sup", "clinical_supervisor");
 
     handle = createDbClient({
       connectionString: await appRoleConnectionString(admin, DB_URL as string),
@@ -172,7 +223,79 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
     consumer = buildM36OncallAlertConsumer(emitter, (message, context) =>
       warnings.push({ message, context }),
     );
-    const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M36_OUTBOX_EVENTS]));
+    const catalog = buildBootOutboxCatalog([M19_OUTBOX_EVENTS, M36_OUTBOX_EVENTS]);
+    const publisher = buildTxOutboxPublisher(catalog);
+    const readService = buildDrizzleM19ReadService(handle.db);
+    const m19ActorMembershipId = (
+      await admin.query("SELECT id FROM membership WHERE user_id=$1 AND organization_id=$2", [
+        user.aM19Actor,
+        ORG_A,
+      ])
+    ).rows[0].id as string;
+    m19Actor = {
+      organizationId: ORG_A,
+      userId: user.aM19Actor as string,
+      membershipId: m19ActorMembershipId,
+      roles: ["rn_case_manager"],
+      providerEntityIds: [],
+      locationIds: [],
+      sessionClass: "staff",
+      externalActorId: null,
+      stepUpRecent: false,
+    };
+    m19WriteService = buildDrizzleM19WriteService(handle.db, readService, {
+      outbox: {
+        publish: (tx, e) => publisher.publish(tx as never, { ...e, callerModule: "m19" }),
+      },
+      now: () => new Date("2026-12-18T10:00:00.000Z"),
+    });
+    for (const [organizationId, providerEntityId, tag, memberUserId] of [
+      [ORG_A, M19_PE_A, "s09-m19-a", user.aM19Actor],
+      [ORG_D, M19_PE_D, "s09-m19-d", user.dSupervisor],
+    ] as const) {
+      await admin.query(
+        `INSERT INTO provider_entity (id,organization_id,ccn,legal_name,npi,tax_id_encrypted,fiscal_year_end,status)
+         VALUES ($1,$2,$3,$3,$4,'synthetic','12-31','active')`,
+        [providerEntityId, organizationId, tag, `${tag}-npi`],
+      );
+      await admin.query(
+        `INSERT INTO tenant_oncall_policy (organization_id,provider_entity_id,model,escalation_tiers,callback_sla_per_severity)
+         VALUES ($1,$2,'direct','{}'::jsonb,'{}'::jsonb)`,
+        [organizationId, providerEntityId],
+      );
+      const membershipId = (
+        await admin.query("SELECT id FROM membership WHERE user_id=$1 AND organization_id=$2", [
+          memberUserId,
+          organizationId,
+        ])
+      ).rows[0].id as string;
+      const shiftId = (
+        await admin.query(
+          `INSERT INTO on_call_shift (organization_id,provider_entity_id,shift_starts_at,shift_ends_at,discipline,
+             primary_on_call_membership_id,policy_snapshot,status,opened_at)
+           VALUES ($1,$2,'2026-01-01T00:00:00Z','2027-01-01T00:00:00Z','clinical_rn',$3,'{}'::jsonb,'active','2026-01-01T00:00:00Z')
+           RETURNING id`,
+          [organizationId, providerEntityId, membershipId],
+        )
+      ).rows[0].id as string;
+      if (organizationId === ORG_A) m19ShiftA = shiftId;
+    }
+    suicidalProtocolId = (
+      await admin.query(
+        "SELECT id FROM triage_protocol WHERE organization_id IS NULL AND key='suicidal_ideation' AND effective_to IS NULL",
+      )
+    ).rows[0].id as string;
+    const orgs: ActiveOrgEnumerator = {
+      listActiveOrgs: async () =>
+        [ORG_A, ORG_B, ORG_C, ORG_D].map((organizationId) => ({ organizationId })),
+    };
+    dispatchOutbox = createOutboxDispatcher({
+      db: handle.db,
+      orgs,
+      consumers: [consumer],
+      eventCatalog: catalog,
+      options: { log: () => {} },
+    });
     settleOutbox = {
       publish: (tx: unknown, e: Record<string, unknown>) =>
         publisher.publish(tx as never, { ...e, callerModule: "m36" } as never),
@@ -279,6 +402,243 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
     expect(rows.every((r) => r.severity === "critical")).toBe(true);
   });
 
+  it("M19 commits a typed D7 obligation and outbox intent before M36 creates the protected in-app pages", async () => {
+    const callId = await createOpenM19Call();
+    const before = await initialPages(ORG_A);
+
+    await m19WriteService.applyProtocol(m19Actor, callId, { triageProtocolId: suicidalProtocolId });
+
+    const [event] = (
+      await admin.query(
+        `SELECT id, status, payload, aggregate_id, created_at FROM outbox_event
+          WHERE organization_id=$1 AND event_type='m19.triage_call.escalation_recorded' AND aggregate_id=$2`,
+        [ORG_A, callId],
+      )
+    ).rows as Array<{
+      id: string;
+      status: string;
+      payload: Record<string, unknown>;
+      aggregate_id: string;
+      created_at: Date;
+    }>;
+    expect(event).toBeDefined();
+    expect(event.payload).toMatchObject({
+      orgId: ORG_A,
+      providerEntityId: M19_PE_A,
+      triageCallId: callId,
+      protocolKey: "suicidal_ideation",
+      tier: "tier_3_medical_director",
+      triggerKind: "mandatory_protocol",
+      notifyTiers: ["tier_1_rn_supervisor", "tier_3_medical_director"],
+    });
+    expect(JSON.stringify(event.payload)).not.toContain("chiefComplaint");
+    expect(JSON.stringify(event.payload)).not.toContain("patientId");
+    expect((await initialPages(ORG_A)).length).toBe(before.length);
+
+    await dispatchOutbox.tick();
+
+    const [savedEvent] = (
+      await admin.query("SELECT status FROM outbox_event WHERE id=$1", [event.id])
+    ).rows as Array<{ status: string }>;
+    expect(savedEvent.status).toBe("dispatched");
+    const [escalation] = (
+      await admin.query("SELECT id FROM triage_escalation WHERE triage_call_id=$1", [callId])
+    ).rows as Array<{ id: string }>;
+    const pages = await initialPages(ORG_A, escalation.id);
+    expect(pages).toHaveLength(3);
+    expect(pages.every((page) => page.severity === "critical")).toBe(true);
+
+    const recipientsByGroup = new Map<string, string[]>();
+    for (const page of pages) {
+      const roleKeys = (page.payload.recipientRoleKeys as string[]).join("+");
+      recipientsByGroup.set(roleKeys, await recipients(page.id));
+      expect(page.payload).toMatchObject({
+        protocolKey: "suicidal_ideation",
+        triageCallId: callId,
+        escalationId: escalation.id,
+        mandatory: true,
+        deepLink: "/triage/escalations",
+      });
+      expect(JSON.stringify(page.payload)).not.toContain("patientId");
+      expect(JSON.stringify(page.payload)).not.toContain("chiefComplaint");
+    }
+    expect(recipientsByGroup.get("clinical_supervisor")).toEqual([user.aSupervisor]);
+    expect(recipientsByGroup.get("medical_director")).toEqual([user.aMedicalDirector]);
+    expect(recipientsByGroup.get("msw")).toEqual([user.aMsw]);
+    expect([...recipientsByGroup.values()].flat()).not.toContain(user.aNurse);
+    expect([...recipientsByGroup.values()].flat()).not.toContain(user.bMedicalDirector);
+
+    // Replaying the same durable event reuses each source-escalation/group correlation and delivery row.
+    await handleEvent({
+      id: event.id,
+      eventType: "m19.triage_call.escalation_recorded",
+      organizationId: ORG_A,
+      aggregateKind: "triage_call",
+      aggregateId: callId,
+      payload: event.payload,
+      createdAt: event.created_at,
+      attemptCount: 2,
+    });
+    expect(await initialPages(ORG_A, escalation.id)).toHaveLength(3);
+    expect(
+      (
+        await admin.query(
+          `SELECT count(*)::int AS count FROM notification_delivery nd
+             JOIN alert a ON a.id=nd.alert_id WHERE a.event_type='m19.triage.mandatory_escalation_triggered'
+               AND a.payload->>'escalationId'=$1`,
+          [escalation.id],
+        )
+      ).rows[0].count,
+    ).toBe(3);
+  });
+
+  it.each([
+    ["unresponsive_patient", "medical_director"],
+    ["suspected_abuse_neglect", "compliance_officer"],
+    ["emergency_drug_request_unfulfillable", "medical_director"],
+  ])(
+    "resolves %s through its actual database role grants",
+    async (protocolKey, expectedRoleKey) => {
+      const callId = await createOpenM19Call();
+      const protocolId = (
+        await admin.query(
+          "SELECT id FROM triage_protocol WHERE organization_id IS NULL AND key=$1 AND effective_to IS NULL",
+          [protocolKey],
+        )
+      ).rows[0]?.id as string | undefined;
+      expect(protocolId).toBeDefined();
+
+      await m19WriteService.applyProtocol(m19Actor, callId, { triageProtocolId: protocolId! });
+      await dispatchOutbox.tick();
+
+      const [escalation] = (
+        await admin.query("SELECT id FROM triage_escalation WHERE triage_call_id=$1", [callId])
+      ).rows as Array<{ id: string }>;
+      const pages = await initialPages(ORG_A, escalation.id);
+      expect(pages.map((page) => page.payload.recipientRoleKeys).sort()).toEqual(
+        [["clinical_supervisor"], [expectedRoleKey]].sort(),
+      );
+      const routed = new Map(
+        await Promise.all(
+          pages.map(
+            async (page) =>
+              [(page.payload.recipientRoleKeys as string[])[0], await recipients(page.id)] as const,
+          ),
+        ),
+      );
+      expect(routed.get("clinical_supervisor")).toEqual([user.aSupervisor]);
+      expect(routed.get(expectedRoleKey)).toEqual([
+        expectedRoleKey === "medical_director" ? user.aMedicalDirector : user.aCompliance,
+      ]);
+    },
+  );
+
+  it("rolls back the mandatory escalation and its source state if the initial outbox publication fails", async () => {
+    const callId = await createOpenM19Call();
+    const readService = buildDrizzleM19ReadService(handle.db);
+    const failingWriter = buildDrizzleM19WriteService(handle.db, readService, {
+      outbox: {
+        publish: async (tx, emission) => {
+          if (emission.eventName === "m19.triage_call.escalation_recorded") {
+            throw new Error("synthetic initial page publication failure");
+          }
+          await Promise.resolve(tx);
+        },
+      },
+      now: () => new Date("2026-12-18T10:00:00.000Z"),
+    });
+
+    await expect(
+      failingWriter.applyProtocol(m19Actor, callId, { triageProtocolId: suicidalProtocolId }),
+    ).rejects.toThrow("synthetic initial page publication failure");
+    const [call] = (
+      await admin.query("SELECT selected_protocol_id FROM triage_call WHERE id=$1", [callId])
+    ).rows as Array<{ selected_protocol_id: string | null }>;
+    const escalationCount = (
+      await admin.query(
+        "SELECT count(*)::int AS count FROM triage_escalation WHERE triage_call_id=$1",
+        [callId],
+      )
+    ).rows[0].count as number;
+    expect(call.selected_protocol_id).toBeNull();
+    expect(escalationCount).toBe(0);
+    expect(
+      (
+        await admin.query(
+          "SELECT count(*)::int AS count FROM outbox_event WHERE aggregate_id=$1 AND event_type IN ('m19.triage_call.protocol_applied','m19.triage_call.escalation_recorded')",
+          [callId],
+        )
+      ).rows[0].count,
+    ).toBe(0);
+  });
+
+  it("keeps partial required routing explicit and retries missing groups without duplicating successful delivery", async () => {
+    const callId = randomUUID();
+    const event = {
+      id: randomUUID(),
+      eventType: "m19.triage_call.escalation_recorded",
+      organizationId: ORG_D,
+      aggregateKind: "triage_call",
+      aggregateId: callId,
+      createdAt: HOUR_10,
+      attemptCount: 1,
+      payload: {
+        orgId: ORG_D,
+        providerEntityId: M19_PE_D,
+        triageCallId: callId,
+        escalationId: randomUUID(),
+        protocolKey: "suicidal_ideation",
+        tier: "tier_3_medical_director",
+        triggerKind: "mandatory_protocol",
+        notifyTiers: ["tier_1_rn_supervisor", "tier_3_medical_director"],
+      },
+    };
+    const escalationId = (event.payload as Record<string, unknown>).escalationId as string;
+
+    await expect(handleEvent(event)).rejects.toThrow(/no eligible recipients/);
+    const partial = await initialPages(ORG_D, escalationId);
+    expect(partial).toHaveLength(1);
+    expect(partial[0].payload.recipientRoleKeys).toEqual(["clinical_supervisor"]);
+    expect(await recipients(partial[0].id)).toEqual([user.dSupervisor]);
+    expect(await recipients(partial[0].id)).not.toContain(user.dAdmin);
+
+    const userDMedicalDirector = await addMember(ORG_D, "d-md-repaired", "medical_director");
+    const userDMsw = await addMember(ORG_D, "d-msw-repaired", "msw");
+    await handleEvent({ ...event, attemptCount: 2 });
+
+    const recovered = await initialPages(ORG_D, escalationId);
+    expect(recovered).toHaveLength(3);
+    expect(
+      recovered.find(
+        (page) =>
+          (page.payload.recipientRoleKeys as string[] | undefined)?.[0] === "clinical_supervisor",
+      )?.id,
+    ).toBe(partial[0].id);
+    const finalRecipients = new Map(
+      await Promise.all(
+        recovered.map(
+          async (page) =>
+            [
+              (page.payload.recipientRoleKeys as string[]).join("+"),
+              await recipients(page.id),
+            ] as const,
+        ),
+      ),
+    );
+    expect(finalRecipients.get("clinical_supervisor")).toEqual([user.dSupervisor]);
+    expect(finalRecipients.get("medical_director")).toEqual([userDMedicalDirector]);
+    expect(finalRecipients.get("msw")).toEqual([userDMsw]);
+    expect([...finalRecipients.values()].flat()).not.toContain(user.dAdmin);
+    expect(
+      (
+        await admin.query(
+          "SELECT count(*)::int AS count FROM notification_delivery WHERE alert_id=$1",
+          [partial[0].id],
+        )
+      ).rows[0].count,
+    ).toBe(1);
+  });
+
   it("does not persist an empty mandatory page when neither the named audience nor the tenant fallback resolves", async () => {
     const id = randomUUID();
     const escalationId = randomUUID();
@@ -306,6 +666,52 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
       [ORG_C, escalationId],
     );
     expect(rows).toHaveLength(0);
+  });
+
+  it("reconciles the D7 platform rule idempotently and rejects a persisted tenant downgrade", async () => {
+    const readSeed = async () =>
+      (
+        await admin.query(
+          `SELECT id, severity_floor, recipient_resolver, resolver_args, channels_override, system_locked, enabled
+             FROM alert_rule WHERE organization_id IS NULL
+              AND event_type='m19.triage.mandatory_escalation_triggered'`,
+        )
+      ).rows[0] as {
+        id: string;
+        severity_floor: string;
+        recipient_resolver: string;
+        resolver_args: Record<string, unknown>;
+        channels_override: string[] | null;
+        system_locked: boolean;
+        enabled: boolean;
+      };
+    const before = await readSeed();
+    expect(before).toMatchObject({
+      severity_floor: "critical",
+      recipient_resolver: "role_set",
+      resolver_args: { roleKeysPath: "recipientRoleKeys" },
+      channels_override: null,
+      system_locked: true,
+      enabled: true,
+    });
+
+    await wireAlertRuleSeed(handle.db);
+
+    const after = await readSeed();
+    expect(after.id).toBe(before.id);
+    expect(after).toMatchObject({
+      severity_floor: "critical",
+      recipient_resolver: "role_set",
+      system_locked: true,
+      enabled: true,
+    });
+    await expect(
+      admin.query(
+        `INSERT INTO alert_rule (organization_id,event_type,category,severity_floor,recipient_resolver,resolver_args,system_locked,enabled)
+         VALUES ($1,'m19.triage.mandatory_escalation_triggered','clinical_urgent','warn','broadcast','{}'::jsonb,false,true)`,
+        [ORG_A],
+      ),
+    ).rejects.toThrow(/system_locked|recipient resolver/i);
   });
 
   it("a gap in an org where nobody holds the seeded roles falls back (own :fb id, logged) instead of vanishing silently", async () => {
@@ -377,7 +783,15 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
       /buildM36OncallAlertConsumer\( ?getSeam\("AlertEmitter"\) as AlertEmitter, \(message, context\) => app\.log\.warn\(context, message\),? ?\)/,
     );
     expect(consumerSrc).toContain("emitWithRecipientFallback(alerts, event.organizationId");
-    expect(consumerSrc).not.toContain("await alerts.emit(");
+    expect(consumerSrc).toContain("requireRecipients: true");
+    expect(consumerSrc).toContain('"m19.triage_call.escalation_recorded"');
+    expect(consumerSrc).toContain("emitMandatoryInitialPage(alerts, event, p)");
+    const m19Catalog = readFileSync(
+      join(__dirname, "../src/modules/19-oncall/events-by-m19.ts"),
+      "utf8",
+    );
+    expect(m19Catalog).toContain('eventName: "m19.triage_call.escalation_recorded"');
+    expect(m19Catalog).toContain('declaredConsumers: ["m36"]');
   });
 
   it("when the coverage-gap page fails to deliver, the published delivery_failed names the entity and the alert type", async () => {
