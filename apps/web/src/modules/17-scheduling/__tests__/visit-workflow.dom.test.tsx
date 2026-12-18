@@ -287,10 +287,10 @@ describe("MyVisits web workflow", () => {
     await waitFor(() => expect(screen.getByText(/Admitted Jan 2, 2026/i)).toBeTruthy());
     fireEvent.click(screen.getByText(/Admitted Jan 2, 2026/i));
     fireEvent.click(screen.getByRole("button", { name: /continue to time and location/i }));
-    fireEvent.change(screen.getByLabelText(/scheduled start/i), {
+    fireEvent.change(screen.getByLabelText(/^start \*/i), {
       target: { value: "2026-08-31T10:00" },
     });
-    fireEvent.change(screen.getByLabelText(/scheduled end/i), {
+    fireEvent.change(screen.getByLabelText(/^end \*/i), {
       target: { value: "2026-08-31T11:00" },
     });
     fireEvent.click(screen.getByRole("button", { name: /continue to clinician/i }));
