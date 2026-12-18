@@ -110,9 +110,9 @@ export interface CoverageSweepCheckpoint {
  * every active unit in every active org over the rolling 168h-back + 48h-forward range, and raise the two
  * §2.3 alerts.
  *
- * This is the producer that did not exist. The table it writes is read by `openAdmission`, `requestBed`,
- * `initiateTransfer` and `applyRestraint`, each of which treats an absent row as uncovered — so before
- * this worker, every GIP and inpatient-respite admission was refused at open on every deployment.
+ * This is the producer that did not exist. The table it writes supplies the hourly coverage evidence,
+ * alerts and fresh-coverage checks before new admissions/transfers. Missing or stale data fails open per
+ * ADR-0018 D4; the watchdog still raises the coverage gap for staffing follow-up.
  *
  * Two retry-safety properties, both load-bearing and both inherited from M14's sweep:
  *   (1) an org already swept by an earlier ATTEMPT is skipped;
