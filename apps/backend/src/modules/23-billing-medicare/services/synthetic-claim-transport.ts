@@ -21,6 +21,7 @@ import type { M23WriteActor } from "../routes/actor";
 import type { JobEnqueuePort } from "../routes/write-service";
 import { buildClaim837iPersistencePort, loadAndRender837i } from "./claim-837i-loader";
 import type { Claim837iSubmitDeps } from "./claim-837i-submit";
+import { readStediClaimReadiness } from "./stedi-claim-readiness";
 import type { createStediTestSubmissionArtifactStore } from "./stedi-test-submission-artifact";
 
 const ORG_SLUG = "claimmd-test-hospice";
@@ -393,6 +394,7 @@ export async function authorizeSyntheticClaimSimulation(input: {
         .where(
           and(eq(schema.claim.id, claimId), eq(schema.claim.organizationId, actor.organizationId)),
         )
+        .for("update")
         .limit(1);
       if (
         !identity ||
@@ -403,9 +405,18 @@ export async function authorizeSyntheticClaimSimulation(input: {
         !member ||
         !claim ||
         claim.providerEntityId !==
-          (stedi ? env.SYNTHETIC_BILCH2R1_PROVIDER_ID : env.SYNTHETIC_BILCH1T_PROVIDER_ID) ||
-        !["VALIDATING", "READY"].includes(claim.state)
+          (stedi ? env.SYNTHETIC_BILCH2R1_PROVIDER_ID : env.SYNTHETIC_BILCH1T_PROVIDER_ID)
       ) {
+        throw new ChartWardenError(
+          "SYNTHETIC_TRANSPORT_REFUSED",
+          "synthetic test claim is unavailable",
+          403,
+        );
+      }
+      const stediReadiness = stedi
+        ? await readStediClaimReadiness(tx, claim)
+        : { allowed: ["VALIDATING", "READY"].includes(claim.state) };
+      if (!stediReadiness.allowed) {
         throw new ChartWardenError(
           "SYNTHETIC_TRANSPORT_REFUSED",
           "synthetic test claim is unavailable",

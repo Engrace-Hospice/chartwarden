@@ -12,6 +12,11 @@ import {
 import { and, eq } from "drizzle-orm";
 import { readProviderIdentityOnTx } from "../../../bootstrap/provider-entity-resolver";
 import {
+  isNewStediOutboundAttempt,
+  readStediClaimReadiness,
+  shouldPostStediTestClaim,
+} from "../services/stedi-claim-readiness";
+import {
   STEDI_TEST_RAW_ENDPOINT,
   syntheticStediTestRuntimeAllowed,
 } from "../services/synthetic-claim-transport";
@@ -106,6 +111,17 @@ export async function runSyntheticStediClaimSubmit(
           )
           .limit(1)
       : [];
+    const newOutboundAttempt = submission
+      ? isNewStediOutboundAttempt({
+          submissionOutcome: submission.outcome,
+          dispatchState: submission.dispatchState,
+          reconcileOnly: options.reconcileOnly ?? false,
+        })
+      : false;
+    const readiness =
+      auth && claim && newOutboundAttempt
+        ? await readStediClaimReadiness(tx, claim, auth.claimVersion)
+        : { allowed: true as const };
     if (
       !auth ||
       !claim ||
@@ -124,7 +140,7 @@ export async function runSyntheticStediClaimSubmit(
       auth.revokedAt !== null ||
       (!laterReportReconciliation && auth.validUntil <= now) ||
       auth.claimId !== claim.id ||
-      auth.claimVersion !== claim.version ||
+      (newOutboundAttempt && auth.claimVersion !== claim.version) ||
       auth.providerEntityId !== claim.providerEntityId ||
       auth.providerEntityId !== env.SYNTHETIC_BILCH2R1_PROVIDER_ID ||
       auth.submissionId !== submission.id ||
@@ -148,7 +164,8 @@ export async function runSyntheticStediClaimSubmit(
       submission.clearinghouseAccountReference !== auth.accountReference ||
       submission.expectedRouteFingerprint !== auth.routeFingerprint ||
       submission.clearinghouseConfigId !== null ||
-      (!laterReportReconciliation && !["VALIDATING", "READY"].includes(claim.state)) ||
+      (newOutboundAttempt && claim.state !== "READY") ||
+      (newOutboundAttempt && !readiness.allowed) ||
       (laterReportReconciliation && !["VALIDATING", "READY", "SUBMITTED"].includes(claim.state))
     )
       throw new Error("Stedi Test grant does not match current claim, operator and account facts");
@@ -164,6 +181,7 @@ export async function runSyntheticStediClaimSubmit(
         auth,
         billingNpi: provider.npi,
         macJurisdiction: claim.macJurisdiction,
+        submissionOutcome: submission.outcome,
         dispatchState: submission.dispatchState,
         dispatchToken: submission.dispatchToken,
         dispatchStartedAt: submission.dispatchStartedAt,
@@ -185,6 +203,7 @@ export async function runSyntheticStediClaimSubmit(
       auth,
       billingNpi: provider.npi,
       macJurisdiction: claim.macJurisdiction,
+      submissionOutcome: submission.outcome,
       dispatchState: submission.dispatchState,
       dispatchToken: submission.dispatchToken,
       dispatchStartedAt: submission.dispatchStartedAt,
@@ -192,8 +211,20 @@ export async function runSyntheticStediClaimSubmit(
     };
   });
   if (!candidate) return;
-  const { auth, billingNpi, macJurisdiction, dispatchState, dispatchToken, dispatchStartedAt } =
-    candidate;
+  const {
+    auth,
+    billingNpi,
+    macJurisdiction,
+    submissionOutcome,
+    dispatchState,
+    dispatchToken,
+    dispatchStartedAt,
+  } = candidate;
+  const newOutboundAttempt = isNewStediOutboundAttempt({
+    submissionOutcome,
+    dispatchState,
+    reconcileOnly: options.reconcileOnly ?? false,
+  });
   const expectedDispatchState: "sending" | "in_doubt" =
     dispatchState === "in_doubt" ? "in_doubt" : "sending";
   const artifact = await deps.syntheticStediArtifactStore.read({
@@ -240,15 +271,24 @@ export async function runSyntheticStediClaimSubmit(
   const token = await withOrgContext(deps.db, ctx, async (tx) => {
     const [locked] = await tx.select().from(A).where(eq(A.id, auth.id)).for("update").limit(1);
     const [claim] = await tx
-      .select({ version: schema.claim.version })
+      .select()
       .from(schema.claim)
-      .where(eq(schema.claim.id, job.claimId))
+      .where(
+        and(eq(schema.claim.id, job.claimId), eq(schema.claim.organizationId, job.organizationId)),
+      )
+      .for("update")
       .limit(1);
+    const currentReadiness =
+      claim && newOutboundAttempt
+        ? await readStediClaimReadiness(tx, claim, auth.claimVersion)
+        : { allowed: true as const };
     if (
       !locked ||
       locked.revokedAt !== null ||
       locked.validUntil <= new Date() ||
-      locked.claimVersion !== claim?.version ||
+      (newOutboundAttempt && locked.claimVersion !== claim?.version) ||
+      (newOutboundAttempt && claim?.state !== "READY") ||
+      (newOutboundAttempt && !currentReadiness.allowed) ||
       locked.artifactSha256 !== artifact.artifactSha256 ||
       locked.submissionId !== job.submissionId ||
       locked.providerEntityId !== env.SYNTHETIC_BILCH2R1_PROVIDER_ID ||
@@ -273,7 +313,13 @@ export async function runSyntheticStediClaimSubmit(
   if (!token) return;
   let result: Awaited<ReturnType<typeof adapter.transport.submitClaim>> | null = null;
   try {
-    if (dispatchState === "pending") {
+    if (
+      shouldPostStediTestClaim({
+        submissionOutcome,
+        dispatchState,
+        reconcileOnly: options.reconcileOnly ?? false,
+      })
+    ) {
       result = await adapter.transport.submitClaim(
         {
           organizationId: job.organizationId,
