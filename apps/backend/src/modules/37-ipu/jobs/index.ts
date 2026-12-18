@@ -7,12 +7,9 @@
 // computes the grid has been written and unit-tested in `@chartwarden/inpatient` since M37-T07
 // (`domain/rn-coverage/window-builder.ts`, whose own header names this worker).
 //
-// The worker was never built, so nothing ever wrote a row. Four write paths read the table and treat an
-// absent row as UNCOVERED — correctly, fail-closed — and `planOpenAdmission` refuses every non-`arranged`
-// admission on that flag whether or not a unit was even named. The result was total: **no GIP and no
-// inpatient-respite admission could be opened on any deployment**, and the only IPU care the platform
-// could record was `arranged` (CoP 418.112 remote inpatient care), which by definition has no unit, no
-// bed, no shift and no restraint.
+// The worker now builds the materialized evidence. Admission and transfer checks act only on a fresh,
+// explicitly uncovered window; missing or stale data fails open per ADR-0018 D4. The grid and its alert
+// remain the compliance record and prompt for staffing follow-up.
 //
 // It stayed invisible because it fails closed and because every live suite inserts the coverage row
 // itself before opening an admission (`m37-ipu-write.live.test.ts:180`) — the F-030 shape exactly: each

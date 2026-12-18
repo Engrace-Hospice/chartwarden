@@ -32,8 +32,9 @@
 // WHAT THE SERVER OWNS, WHICH NOTHING HERE RE-DECIDES (ADR-0030 — no frontend authz).
 //
 //   • §2.2 — the admission state graph. Which transition is legal from which state is
-//     `transitionAdmission`'s, and the D3 RN-coverage precondition on open/request-bed/transfer/restraint
-//     is resolved inside the write transaction against `ipu_rn_coverage_window`. The action sets below
+//     `transitionAdmission`'s, and the D3 RN-coverage check for fresh uncovered admission/transfer windows
+//     is resolved inside the write transaction against `ipu_rn_coverage_window`. Missing/stale data fails
+//     open; coverage does not block care for an existing inpatient. The action sets below
 //     narrow which BUTTON a row shows; they are affordances, and a state this build does not recognise
 //     keeps its actions rather than losing them.
 //   • §2.10 — the restraint gate. The physician order is RESOLVED through M11 (#169): it must exist, be
@@ -267,7 +268,7 @@ function ipuMessage(
         "The reassessment interval may be tightened below the category floor but never loosened above it."
       );
     case "IPU_RN_COVERAGE_UNAVAILABLE":
-      return `This unit has no active RN coverage for the current hour (§2.3, CoP 418.110(e)). A coverage break-glass is the other route.${suffix}`;
+      return `This unit has no confirmed RN coverage for the current hour. Confirm an RN shift from the IPU coverage panel before starting a new admission or transfer.${suffix}`;
     case "ADMISSION_DISCHARGE_EVENT_MISSING":
       // #172 — this used to be a boolean the browser sent. Now it is a real precondition, so the copy
       // has to tell someone what to go and do.

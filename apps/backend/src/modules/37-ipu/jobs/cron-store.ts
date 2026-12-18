@@ -160,7 +160,7 @@ export async function assignmentFactsForUnit(
  *
  * An UPSERT rather than delete-then-insert on purpose: the delete half of a rebuild leaves a window —
  * however brief — in which the coverage table says a unit is uncovered because its rows are mid-flight,
- * and four write paths read this table on every request. Under `withOrgContext` the whole rebuild is one
+ * and admission/transfer checks could read that false gap. Under `withOrgContext` the whole rebuild is one
  * transaction, so a reader never sees the gap; the upsert means it would not see one even if that
  * changed.
  */

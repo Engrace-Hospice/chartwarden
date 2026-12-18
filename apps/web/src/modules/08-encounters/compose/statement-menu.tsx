@@ -99,16 +99,11 @@ export function StatementMenu({
     (entry) => !isPainAssessmentCode(entry.code) && !isDyspneaAssessmentCode(entry.code),
   );
   const groups = groupStatements(statementEntries);
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
+  const [openGroup, setOpenGroup] = useState<string | null>(
     () =>
-      new Set(
-        [
-          groups[0]?.id,
-          ...groups
-            .filter((group) => group.entries.some((entry) => selectedCodes.has(entry.code)))
-            .map((group) => group.id),
-        ].filter((id): id is string => id !== undefined),
-      ),
+      groups.find((group) => group.entries.some((entry) => selectedCodes.has(entry.code)))?.id ??
+      groups[0]?.id ??
+      null,
   );
 
   if (
@@ -192,20 +187,17 @@ export function StatementMenu({
             const selectedCount = group.entries.filter((entry) =>
               selectedCodes.has(entry.code),
             ).length;
-            const expanded = openGroups.has(group.id);
+            const expanded = openGroup === group.id;
             return (
               <details
                 key={group.id}
+                name={`statement-groups-${section.sectionId}`}
                 open={expanded}
                 onToggle={(event) => {
                   const isOpen = event.currentTarget.open;
-                  setOpenGroups((current) => {
-                    if (current.has(group.id) === isOpen) return current;
-                    const next = new Set(current);
-                    if (isOpen) next.add(group.id);
-                    else next.delete(group.id);
-                    return next;
-                  });
+                  setOpenGroup((current) =>
+                    isOpen ? group.id : current === group.id ? null : current,
+                  );
                 }}
                 style={statementGroup}
               >

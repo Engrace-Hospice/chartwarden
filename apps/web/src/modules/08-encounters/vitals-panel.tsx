@@ -1,13 +1,25 @@
 // apps/web/src/modules/08-encounters — §2.2 vitals capture for the visit-note composer.
 // The server remains responsible for validating clinical envelopes and clinically-not-indicated semantics. Weight and height ride along
 // with the vitals set (the body-measure fields), because the vitals capture is where the server stores them.
-import { Button, InlineAlert, TextField, useApiClient } from "@chartwarden/ui";
+import {
+  Button,
+  InlineAlert,
+  SelectField,
+  StatusPill,
+  TextField,
+  useApiClient,
+} from "@chartwarden/ui";
 import type { CSSProperties, JSX } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type PanelStatusListener, useReportPanelStatus } from "../../shell/panel-status";
 import { TRANSPORT_MESSAGE, readableValidation } from "./compose-text";
 import { eyebrow, hairline } from "./encounter-compose-styles";
-import { type VitalsListView, captureVitals } from "./encounters-api";
+import {
+  type CaptureVitalsBody,
+  type VitalsListView,
+  captureVitals,
+  editVitals,
+} from "./encounters-api";
 import {
   BodyMeasureFields,
   EMPTY_BODY_MEASURES,
@@ -26,11 +38,21 @@ const FIELDS = [
   ["temperature", "Temperature", "°F"],
   ["spo2", "SpO₂", "%"],
   ["painScore", "Pain score", "0–10"],
+  ["bloodGlucose", "Blood glucose", "mg/dL"],
 ] as const;
+const PAIN_SCALE_OPTIONS = [
+  { value: "nrs_0_10", label: "Numeric rating (0–10)" },
+  { value: "flacc", label: "FLACC" },
+  { value: "painad", label: "PAINAD" },
+  { value: "verbal_descriptor", label: "Verbal descriptor" },
+];
+const painScaleLabel = (scale: unknown): string =>
+  PAIN_SCALE_OPTIONS.find((option) => option.value === scale)?.label ?? "Pain score";
 
 /** A stored weight with a number and no unit (a legacy row) is left out of the note, the history and the BMI: the author must re-enter it. */
 const WEIGHT_UNIT_MISSING =
   "A weight recorded earlier on this visit has no unit, so it is left out of the note and BMI. Record it again with its unit.";
+const glucoseUnitLabel = (unit: unknown): string => (unit === "mmol_l" ? "mmol/L" : "mg/dL");
 
 export const BODY_MEASURE_ERROR = "Correct the weight or height before recording.";
 const FIELD_ERRORS_SUMMARY =
@@ -42,6 +64,7 @@ interface SavedVitalsSummary {
   readonly id: string;
   readonly capturedAt: string;
   readonly readings: readonly string[];
+  readonly input: CaptureVitalsBody;
   readonly local: boolean;
 }
 
@@ -56,22 +79,50 @@ function summaryFromRow(row: VitalsRow): SavedVitalsSummary {
     readings.push(`Temperature: ${row.temperature} °${row.temperatureUnit === "c" ? "C" : "F"}`);
   }
   if (row.spo2 !== null) readings.push(`SpO₂: ${row.spo2}%`);
-  if (row.painScore !== null) readings.push(`Pain score: ${row.painScore}`);
+  if (row.painScore !== null) {
+    readings.push(`Pain score: ${row.painScore} · ${painScaleLabel(row.painScale)}`);
+  }
   if (row.weight !== null) readings.push(`Weight: ${row.weight} ${row.weightUnit ?? ""}`.trim());
   if (row.height !== null) readings.push(`Height: ${row.height} ${row.heightUnit ?? ""}`.trim());
   if (row.bmi !== null) readings.push(`BMI: ${row.bmi} kg/m²`);
   if (row.bloodGlucose !== null) {
-    readings.push(`Blood glucose: ${row.bloodGlucose} ${row.bloodGlucoseUnit ?? ""}`.trim());
+    readings.push(`Blood glucose: ${row.bloodGlucose} ${glucoseUnitLabel(row.bloodGlucoseUnit)}`);
   }
-  return { id: row.id, capturedAt: row.capturedAt, readings, local: false };
+  const input: CaptureVitalsBody = {
+    ...(row.bpSystolic !== null ? { bpSystolic: row.bpSystolic } : {}),
+    ...(row.bpDiastolic !== null ? { bpDiastolic: row.bpDiastolic } : {}),
+    ...(row.heartRate !== null ? { heartRate: row.heartRate } : {}),
+    ...(row.respiratoryRate !== null ? { respiratoryRate: row.respiratoryRate } : {}),
+    ...(row.temperature !== null ? { temperature: row.temperature } : {}),
+    ...(row.temperatureUnit !== null ? { temperatureUnit: row.temperatureUnit } : {}),
+    ...(row.spo2 !== null ? { spo2: row.spo2 } : {}),
+    ...(row.painScore !== null ? { painScore: row.painScore } : {}),
+    ...(row.painScale !== null ? { painScale: row.painScale } : {}),
+    ...(row.weight !== null ? { weight: row.weight } : {}),
+    ...(row.weightUnit !== null ? { weightUnit: row.weightUnit as "kg" | "lb" } : {}),
+    ...(row.height !== null ? { height: row.height } : {}),
+    ...(row.heightUnit !== null ? { heightUnit: row.heightUnit as "cm" | "in" } : {}),
+    ...(row.bloodGlucose !== null ? { bloodGlucose: row.bloodGlucose } : {}),
+    ...(row.bloodGlucoseUnit !== null ? { bloodGlucoseUnit: row.bloodGlucoseUnit } : {}),
+    ...(row.clinicallyNotIndicatedFields !== null
+      ? { clinicallyNotIndicatedFields: row.clinicallyNotIndicatedFields }
+      : {}),
+    ...(row.clinicallyNotIndicatedReason !== null
+      ? { clinicallyNotIndicatedReason: row.clinicallyNotIndicatedReason }
+      : {}),
+  };
+  return { id: row.id, capturedAt: row.capturedAt, readings, input, local: false };
 }
 
 function summaryFromSubmission(
   id: string,
   capturedAt: string,
-  body: Readonly<Record<string, number | string>>,
+  body: CaptureVitalsBody,
 ): SavedVitalsSummary {
-  const value = (key: string): number | string | undefined => body[key];
+  const value = (key: keyof CaptureVitalsBody): number | string | undefined => {
+    const item = body[key];
+    return typeof item === "number" || typeof item === "string" ? item : undefined;
+  };
   const systolic = value("bpSystolic");
   const diastolic = value("bpDiastolic");
   const readings: string[] = [];
@@ -88,7 +139,14 @@ function summaryFromSubmission(
     );
   }
   if (value("spo2") !== undefined) readings.push(`SpO₂: ${value("spo2")}%`);
-  if (value("painScore") !== undefined) readings.push(`Pain score: ${value("painScore")}`);
+  if (value("painScore") !== undefined) {
+    readings.push(`Pain score: ${value("painScore")} · ${painScaleLabel(value("painScale"))}`);
+  }
+  if (value("bloodGlucose") !== undefined) {
+    readings.push(
+      `Blood glucose: ${value("bloodGlucose")} ${glucoseUnitLabel(value("bloodGlucoseUnit"))}`,
+    );
+  }
   if (value("weight") !== undefined)
     readings.push(`Weight: ${value("weight")} ${value("weightUnit")}`);
   if (value("height") !== undefined)
@@ -100,7 +158,7 @@ function summaryFromSubmission(
     heightUnit: value("heightUnit") === "cm" ? "cm" : "in",
   });
   if (bmi) readings.push(`BMI: ${bmi} kg/m²`);
-  return { id, capturedAt, readings, local: true };
+  return { id, capturedAt, readings, input: body, local: true };
 }
 
 function formatCaptureDate(value: string): string {
@@ -115,6 +173,7 @@ const VALUE_FIELD_OF: Readonly<Record<string, string>> = {
   weightUnit: "weight",
   heightUnit: "height",
   temperatureUnit: "temperature",
+  bloodGlucoseUnit: "bloodGlucose",
 };
 const FIELD_KEYS: ReadonlySet<string> = new Set([
   ...FIELDS.map(([key]) => key),
@@ -178,8 +237,18 @@ export function VitalsPanel({
   const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("loading");
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [showCaptureForm, setShowCaptureForm] = useState(true);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingCapturedAt, setEditingCapturedAt] = useState<string | null>(null);
+  const [editingClinicalNotIndicated, setEditingClinicalNotIndicated] = useState<
+    Pick<CaptureVitalsBody, "clinicallyNotIndicatedFields" | "clinicallyNotIndicatedReason">
+  >({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [measures, setMeasures] = useState(EMPTY_BODY_MEASURES);
+  const [temperatureUnit, setTemperatureUnit] = useState("f");
+  const [bloodGlucoseUnit, setBloodGlucoseUnit] = useState("mg_dl");
+  const [painScale, setPainScale] = useState("nrs_0_10");
+  const historyLoadedFor = useRef<string | null>(null);
   const {
     weightHistory,
     error: weightHistoryError,
@@ -209,6 +278,10 @@ export function VitalsPanel({
           ...fromServer,
           ...held.filter((row) => row.local && !serverIds.has(row.id)),
         ]);
+        if (historyLoadedFor.current !== encounterId) {
+          historyLoadedFor.current = encounterId;
+          setShowCaptureForm(fromServer.length === 0);
+        }
         setHistoryState("ready");
       })
       .catch(() => {
@@ -228,12 +301,60 @@ export function VitalsPanel({
   const dirty =
     Object.values(values).some((raw) => raw.trim() !== "") ||
     JSON.stringify(measures) !== JSON.stringify(EMPTY_BODY_MEASURES);
-  useReportPanelStatus(onStatusChange, { dirty, saving: busy });
+  useReportPanelStatus(onStatusChange, {
+    dirty,
+    saving: busy,
+    recorded: savedCaptures.length > 0,
+  });
 
   /** Clear everything typed and any refusal shown for it. */
   function discard(): void {
     setValues({});
     setMeasures(EMPTY_BODY_MEASURES);
+    setServerErrors({});
+    setError(null);
+    setEditingId(null);
+    setEditingCapturedAt(null);
+    setEditingClinicalNotIndicated({});
+    setTemperatureUnit("f");
+    setBloodGlucoseUnit("mg_dl");
+    setPainScale("nrs_0_10");
+  }
+
+  function cancelForm(): void {
+    discard();
+    setShowCaptureForm(savedCaptures.length === 0);
+  }
+
+  function editCapture(capture: SavedVitalsSummary): void {
+    setValues(
+      Object.fromEntries(
+        FIELDS.map(([key]) => [
+          key,
+          capture.input[key] === undefined ? "" : String(capture.input[key]),
+        ]),
+      ),
+    );
+    setMeasures({
+      weight: capture.input.weight ?? "",
+      weightUnit: capture.input.weightUnit ?? EMPTY_BODY_MEASURES.weightUnit,
+      height: capture.input.height ?? "",
+      heightUnit: capture.input.heightUnit ?? EMPTY_BODY_MEASURES.heightUnit,
+    });
+    setTemperatureUnit(capture.input.temperatureUnit === "c" ? "c" : "f");
+    setBloodGlucoseUnit(capture.input.bloodGlucoseUnit === "mmol_l" ? "mmol_l" : "mg_dl");
+    setPainScale(capture.input.painScale ?? "nrs_0_10");
+    setEditingId(capture.id);
+    setEditingCapturedAt(capture.capturedAt);
+    setEditingClinicalNotIndicated({
+      ...(capture.input.clinicallyNotIndicatedFields !== undefined
+        ? { clinicallyNotIndicatedFields: capture.input.clinicallyNotIndicatedFields }
+        : {}),
+      ...(capture.input.clinicallyNotIndicatedReason !== undefined
+        ? { clinicallyNotIndicatedReason: capture.input.clinicallyNotIndicatedReason }
+        : {}),
+    });
+    setShowCaptureForm(true);
     setServerErrors({});
     setError(null);
   }
@@ -246,7 +367,7 @@ export function VitalsPanel({
       return;
     }
 
-    const body: Record<string, number | string> = { ...bodyMeasurePayload(measures) };
+    const body: Record<string, number | string | string[]> = { ...bodyMeasurePayload(measures) };
 
     for (const [key] of FIELDS) {
       const raw = values[key];
@@ -255,8 +376,17 @@ export function VitalsPanel({
         body[key] = Number(raw);
       }
     }
-    // The panel labels temperature °F; say so, or the note would state a bare number with no unit.
-    if (body.temperature !== undefined) body.temperatureUnit = "f";
+    if (body.temperature !== undefined) body.temperatureUnit = temperatureUnit;
+    if (body.painScore !== undefined) body.painScale = painScale;
+    if (body.bloodGlucose !== undefined) body.bloodGlucoseUnit = bloodGlucoseUnit;
+    if (editingClinicalNotIndicated.clinicallyNotIndicatedFields !== undefined) {
+      body.clinicallyNotIndicatedFields = [
+        ...editingClinicalNotIndicated.clinicallyNotIndicatedFields,
+      ];
+    }
+    if (editingClinicalNotIndicated.clinicallyNotIndicatedReason !== undefined) {
+      body.clinicallyNotIndicatedReason = editingClinicalNotIndicated.clinicallyNotIndicatedReason;
+    }
     if (Object.keys(body).length === 0) {
       setError("Enter at least one measurement before recording vitals.");
       return;
@@ -264,19 +394,29 @@ export function VitalsPanel({
     setBusy(true);
 
     try {
-      const res = await captureVitals(
-        client,
-        encounterId,
-        body as Parameters<typeof captureVitals>[2],
-      );
+      const payload = body as CaptureVitalsBody;
+      const res = editingId
+        ? await editVitals(client, encounterId, editingId, payload)
+        : await captureVitals(client, encounterId, payload);
       if (res.ok) {
-        const saved = summaryFromSubmission(res.value.vitalsId, new Date().toISOString(), body);
+        const saved = summaryFromSubmission(
+          res.value.vitalsId,
+          editingCapturedAt ?? new Date().toISOString(),
+          payload,
+        );
         setSavedCaptures((held) => [saved, ...held.filter((row) => row.id !== saved.id)]);
         reloadHistory();
         // The panel stays mounted (hidden) after it is closed: start the next set empty.
         setValues({});
         setMeasures(EMPTY_BODY_MEASURES);
         setServerErrors({});
+        setTemperatureUnit("f");
+        setBloodGlucoseUnit("mg_dl");
+        setPainScale("nrs_0_10");
+        setEditingId(null);
+        setEditingCapturedAt(null);
+        setEditingClinicalNotIndicated({});
+        setShowCaptureForm(false);
         // A weight with no unit was left out of the note; the one just recorded may have replaced it, so ask the same read again.
         if (weightHistory?.weightUnitMissing === true) rereadWeight();
         onSaved();
@@ -304,7 +444,8 @@ export function VitalsPanel({
           <div style={eyebrow}>Quick capture</div>
           <Heading style={vitalsTitle}>Visit vitals</Heading>
           <p style={vitalsDescription}>
-            Record the measurements available for this visit. Leave unavailable fields blank.
+            Record one or more sets during this visit. The latest set is used in the note; leave
+            unavailable fields blank.
           </p>
         </div>
       </header>
@@ -313,10 +454,17 @@ export function VitalsPanel({
         <div style={historyHeader}>
           <div>
             <h3 id="wx-saved-vitals-heading" style={historyTitle}>
-              Saved for this visit
+              Recorded vital sets
             </h3>
-            <p style={historyDescription}>Recorded measurements stay visible here.</p>
+            <p style={historyDescription}>
+              {savedCaptures.length > 0
+                ? `${savedCaptures.length} saved for this visit. The latest set is used in the note.`
+                : "Saved measurements will appear here."}
+            </p>
           </div>
+          {savedCaptures.length > 0 ? (
+            <StatusPill tone="success" label={`${savedCaptures.length} saved`} />
+          ) : null}
           {historyState === "error" ? (
             <Button tone="tertiary" onClick={reloadHistory} disabled={busy}>
               Retry
@@ -343,96 +491,173 @@ export function VitalsPanel({
         {savedCaptures.length > 0 ? (
           <>
             <ol style={historyList}>
-              {(showAllHistory ? savedCaptures : savedCaptures.slice(0, 3)).map((capture) => (
-                <li key={capture.id} style={historyItem}>
-                  <div style={historyItemHeader}>
-                    <strong>{formatCaptureDate(capture.capturedAt)}</strong>
-                    {capture.local ? <span style={savedBadge}>Just recorded</span> : null}
-                  </div>
-                  <ul style={readingList}>
-                    {capture.readings.map((reading) => (
-                      <li key={reading}>{reading}</li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+              {(showAllHistory ? savedCaptures : savedCaptures.slice(0, 3)).map(
+                (capture, index) => (
+                  <li key={capture.id} style={index === 0 ? latestHistoryItem : historyItem}>
+                    <div style={historyItemHeader}>
+                      <strong>{formatCaptureDate(capture.capturedAt)}</strong>
+                      {index === 0 ? <span style={latestBadge}>Latest set</span> : null}
+                      {capture.local ? <span style={savedBadge}>Just recorded</span> : null}
+                      <Button
+                        tone="tertiary"
+                        size="sm"
+                        disabled={busy || disabled || dirty}
+                        onClick={() => editCapture(capture)}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                    <ul style={readingList}>
+                      {capture.readings.map((reading) => (
+                        <li key={reading}>{reading}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ),
+              )}
             </ol>
             {savedCaptures.length > 3 ? (
               <Button tone="tertiary" onClick={() => setShowAllHistory((shown) => !shown)}>
-                {showAllHistory ? "Show latest 3" : `Show all ${savedCaptures.length} captures`}
+                {showAllHistory ? "Show latest 3" : `View all ${savedCaptures.length} sets`}
               </Button>
             ) : null}
           </>
         ) : null}
       </section>
 
-      <div style={newCaptureHeading}>
-        <h3 style={historyTitle}>New capture</h3>
-        <p style={historyDescription}>Enter only measurements taken for this visit.</p>
-      </div>
-
-      <h4 style={vitalsGroupHeading}>Vital signs</h4>
-      <div style={vitalsGrid}>
-        {FIELDS.map(([key, label, unit]) => (
-          <div key={key} style={vitalField}>
-            <TextField
-              label={label}
-              value={values[key] ?? ""}
-              disabled={busy || disabled}
-              error={serverErrors[key]}
-              onChange={(e) => {
-                clearServerError(key);
-                setValues((current) => ({
-                  ...current,
-                  [key]: e.target.value,
-                }));
-              }}
-            />
-            <span style={vitalUnit}>{unit}</span>
-          </div>
-        ))}
-      </div>
-
-      <div style={vitalsMeasures}>
-        <h4 style={vitalsGroupHeading}>Weight and height</h4>
-        <BodyMeasureFields
-          values={measures}
-          onChange={(next) => {
-            clearServerError("weight", "height");
-            setMeasures(next);
-          }}
-          disabled={busy || disabled}
-          weightHistory={weightHistory}
-          serverErrors={{ weight: serverErrors.weight, height: serverErrors.height }}
-        />
-        {weightHistory?.weightUnitMissing === true ? (
-          <InlineAlert tone="warning">{WEIGHT_UNIT_MISSING}</InlineAlert>
-        ) : null}
-        {weightHistoryError ? (
-          <p className="wx-form-hint">{`The last visit's weight is not shown: ${weightHistoryError}`}</p>
-        ) : null}
-      </div>
-
-      {error ? (
-        <div style={vitalsAlert}>
-          <InlineAlert tone="error">{error}</InlineAlert>
-        </div>
-      ) : null}
-
-      <footer style={vitalsFooter}>
-        <span style={vitalsFooterHint}>Clinical validation is applied by the server.</span>
-
-        <span style={vitalsActions}>
-          {dirty ? (
-            <Button tone="secondary" onClick={discard} disabled={busy || disabled}>
-              Discard entries
-            </Button>
-          ) : null}
-          <Button onClick={() => void submit()} disabled={busy || disabled}>
-            {busy ? "Recording…" : "Record vitals"}
+      {!showCaptureForm ? (
+        <div style={newCaptureHeading}>
+          <Button onClick={() => setShowCaptureForm(true)} disabled={disabled}>
+            Add another vital set
           </Button>
-        </span>
-      </footer>
+        </div>
+      ) : (
+        <>
+          <div style={newCaptureHeading}>
+            <div>
+              <h3 style={historyTitle}>{editingId ? "Edit recorded vital set" : "New capture"}</h3>
+              <p style={historyDescription}>
+                {editingId
+                  ? `Editing measurements recorded ${formatCaptureDate(editingCapturedAt ?? "")}.`
+                  : "Enter only measurements taken for this visit."}
+              </p>
+            </div>
+            <Button tone="tertiary" onClick={cancelForm} disabled={busy || disabled}>
+              Cancel
+            </Button>
+          </div>
+
+          <h4 style={vitalsGroupHeading}>Vital signs</h4>
+          <div style={vitalsGrid}>
+            {FIELDS.map(([key, label, unit]) => {
+              const hasValue = (values[key] ?? "").trim() !== "";
+              const unitLabel =
+                key === "temperature"
+                  ? `°${temperatureUnit.toUpperCase()}`
+                  : key === "bloodGlucose"
+                    ? glucoseUnitLabel(bloodGlucoseUnit)
+                    : unit;
+              return (
+                <div key={key} style={vitalField}>
+                  <TextField
+                    label={label}
+                    value={values[key] ?? ""}
+                    disabled={busy || disabled}
+                    error={serverErrors[key]}
+                    onChange={(e) => {
+                      clearServerError(key);
+                      setValues((current) => ({
+                        ...current,
+                        [key]: e.target.value,
+                      }));
+                    }}
+                  />
+                  {key === "temperature" && hasValue ? (
+                    <SelectField
+                      label="Temperature unit"
+                      value={temperatureUnit}
+                      disabled={busy || disabled}
+                      onChange={(event) => setTemperatureUnit(event.target.value)}
+                      options={[
+                        { value: "f", label: "°F" },
+                        { value: "c", label: "°C" },
+                      ]}
+                    />
+                  ) : key === "bloodGlucose" && hasValue ? (
+                    <SelectField
+                      label="Blood glucose unit"
+                      value={bloodGlucoseUnit}
+                      disabled={busy || disabled}
+                      onChange={(event) => setBloodGlucoseUnit(event.target.value)}
+                      options={[
+                        { value: "mg_dl", label: "mg/dL" },
+                        { value: "mmol_l", label: "mmol/L" },
+                      ]}
+                    />
+                  ) : key === "painScore" && hasValue ? (
+                    <SelectField
+                      label="Pain scale"
+                      value={painScale}
+                      disabled={busy || disabled}
+                      onChange={(event) => setPainScale(event.target.value)}
+                      options={PAIN_SCALE_OPTIONS}
+                    />
+                  ) : (
+                    <span style={vitalUnit}>{unitLabel}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={vitalsMeasures}>
+            <h4 style={vitalsGroupHeading}>Weight and height</h4>
+            <BodyMeasureFields
+              values={measures}
+              onChange={(next) => {
+                clearServerError("weight", "height");
+                setMeasures(next);
+              }}
+              disabled={busy || disabled}
+              weightHistory={weightHistory}
+              serverErrors={{ weight: serverErrors.weight, height: serverErrors.height }}
+            />
+            {weightHistory?.weightUnitMissing === true ? (
+              <InlineAlert tone="warning">{WEIGHT_UNIT_MISSING}</InlineAlert>
+            ) : null}
+            {weightHistoryError ? (
+              <p className="wx-form-hint">{`The last visit's weight is not shown: ${weightHistoryError}`}</p>
+            ) : null}
+          </div>
+
+          {error ? (
+            <div style={vitalsAlert}>
+              <InlineAlert tone="error">{error}</InlineAlert>
+            </div>
+          ) : null}
+
+          <footer style={vitalsFooter}>
+            <span style={vitalsFooterHint}>Clinical validation is applied by the server.</span>
+
+            <span style={vitalsActions}>
+              {dirty ? (
+                <Button tone="secondary" onClick={discard} disabled={busy || disabled}>
+                  Discard entries
+                </Button>
+              ) : null}
+              <Button onClick={() => void submit()} disabled={busy || disabled}>
+                {busy
+                  ? editingId
+                    ? "Saving…"
+                    : "Recording…"
+                  : editingId
+                    ? "Save changes"
+                    : "Record vitals"}
+              </Button>
+            </span>
+          </footer>
+        </>
+      )}
     </section>
   );
 }
@@ -449,29 +674,29 @@ const vitalsHeader: CSSProperties = {
 };
 
 const vitalsHistory: CSSProperties = {
-  margin: "0.85rem 1rem 0",
-  padding: "0.85rem",
-  border: hairline,
-  borderRadius: "0.75rem",
+  margin: "1rem 1rem 0",
+  padding: "1rem",
+  border: "2px solid color-mix(in srgb, var(--color-primary) 30%, var(--color-outline-variant))",
+  borderRadius: "0.85rem",
   background: "var(--color-surface-container-low)",
 };
 
 const historyHeader: CSSProperties = {
   display: "flex",
-  alignItems: "flex-start",
+  alignItems: "center",
   justifyContent: "space-between",
   gap: "0.75rem",
 };
 
 const historyTitle: CSSProperties = {
   margin: 0,
-  fontSize: "0.85rem",
+  fontSize: "0.95rem",
   fontWeight: 700,
 };
 
 const historyDescription: CSSProperties = {
   margin: "0.2rem 0 0",
-  fontSize: "0.72rem",
+  fontSize: "0.8rem",
   color: "var(--color-on-surface-variant)",
 };
 
@@ -490,10 +715,15 @@ const historyList: CSSProperties = {
 };
 
 const historyItem: CSSProperties = {
-  padding: "0.65rem 0.75rem",
+  padding: "0.85rem 0.9rem",
   border: hairline,
   borderRadius: "0.6rem",
   background: "var(--color-surface)",
+};
+
+const latestHistoryItem: CSSProperties = {
+  ...historyItem,
+  border: "1px solid color-mix(in srgb, var(--color-primary) 45%, var(--color-outline-variant))",
 };
 
 const historyItemHeader: CSSProperties = {
@@ -501,7 +731,16 @@ const historyItemHeader: CSSProperties = {
   alignItems: "center",
   flexWrap: "wrap",
   gap: "0.5rem",
-  fontSize: "0.73rem",
+  fontSize: "0.82rem",
+};
+
+const latestBadge: CSSProperties = {
+  padding: "0.16rem 0.5rem",
+  borderRadius: 999,
+  fontSize: "0.7rem",
+  fontWeight: 700,
+  color: "var(--color-primary)",
+  background: "color-mix(in srgb, var(--color-primary) 12%, var(--color-surface))",
 };
 
 const savedBadge: CSSProperties = {
@@ -519,7 +758,7 @@ const readingList: CSSProperties = {
   margin: "0.4rem 0 0",
   padding: 0,
   listStyle: "none",
-  fontSize: "0.72rem",
+  fontSize: "0.82rem",
   color: "var(--color-on-surface-variant)",
 };
 

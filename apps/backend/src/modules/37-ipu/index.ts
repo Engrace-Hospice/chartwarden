@@ -62,7 +62,7 @@ export {
   scheduleM37Jobs,
 } from "./jobs/cron-workers";
 // F-071 (#174) — the §4.8 `ipu.rn-coverage-watchdog` cron: the producer for the `ipu_rn_coverage_window`
-// materialized invariant that four write paths read and nothing ever wrote.
+// materialized invariant the admission / transfer gates and unit board consume.
 export {
   COVERAGE_LOOKAHEAD_HOURS,
   COVERAGE_LOOKBACK_HOURS,

@@ -312,6 +312,7 @@ export function EncounterCompose(): JSX.Element {
   const adlRecorded = panelStatus.adl?.recorded === true;
   const nutritionRecorded = panelStatus.nutrition?.recorded === true;
   const woundsRecorded = panelStatus.wounds?.recorded === true;
+  const vitalsRecorded = panelStatus.vitals?.recorded === true;
   const noWoundConcerns = useNoWoundConcerns(template?.sections, draft, setDraft);
   // The wounds panel takes a saved "no concerns" sentence out by itself when a wound is on file. It does so on load, with the panel
   // possibly hidden, and leaves the note unsaved: the notice is the composer's, in the words the panel uses. A warning already on
@@ -328,17 +329,21 @@ export function EncounterCompose(): JSX.Element {
       ),
     [],
   );
-  const filledByRecord = useMemo(
-    () =>
-      template
-        ? sectionsFilledByRecords(template, {
-            adl: adlRecorded,
-            nutrition: nutritionRecorded,
-            wounds: woundsRecorded,
-          })
-        : NO_SECTIONS,
-    [template, adlRecorded, nutritionRecorded, woundsRecorded],
-  );
+  const filledByRecord = useMemo(() => {
+    if (!template) return NO_SECTIONS;
+    const sections = sectionsFilledByRecords(template, {
+      adl: adlRecorded,
+      nutrition: nutritionRecorded,
+      wounds: woundsRecorded,
+    });
+    if (
+      vitalsRecorded &&
+      template.sections.some((section) => section.sectionId === VITALS_SECTION_ID)
+    ) {
+      return new Set([...sections, VITALS_SECTION_ID]);
+    }
+    return sections;
+  }, [template, adlRecorded, nutritionRecorded, vitalsRecorded, woundsRecorded]);
 
   const editable = encounter?.status === "draft" && encounter.id === encounterId;
   // While the author is typing over the note text, the selections and the save and finalize buttons wait: the text is a copy of
@@ -425,11 +430,10 @@ export function EncounterCompose(): JSX.Element {
     [template, draft, filledByRecord, confirmedIds],
   );
 
-  // Opening the vitals section mounts the form (and keeps it, so what was typed survives a switch to another section).
-  const activeSectionId = active?.sectionId;
+  // Mount the vitals panel as soon as the template includes it, so the rail can reflect already-recorded vitals without a click.
   useEffect(() => {
-    if (vitalsInSection && activeSectionId === VITALS_SECTION_ID) setVitalsMounted(true);
-  }, [vitalsInSection, activeSectionId]);
+    if (vitalsInSection) setVitalsMounted(true);
+  }, [vitalsInSection]);
 
   useEffect(() => {
     if (!leaveGuarded && !busy) return;
@@ -549,17 +553,32 @@ export function EncounterCompose(): JSX.Element {
   // One form, mounted once opened and kept (hidden when not shown): inside the vitals section when the template has one, else above the sections.
   const vitalsForm = vitalsMounted ? (
     <VitalsPanel
+      key={encounter.id}
       encounterId={encounter.id}
       disabled={frozen || busy}
       headingLevel={vitalsInSection ? 3 : 2}
       onStatusChange={report.vitals}
       onSaved={() => {
-        // Vitals are a source of the draft: the text, its hash and its state are re-read.
-        void noteDraft.reload();
+        // Structured vitals are the documentation for this section: include their generated, deterministic sentence without asking the
+        // clinician to retype it as free text. A section they intentionally deselected stays deselected.
+        void (async () => {
+          const loaded = await noteDraft.reload();
+          if (loaded?.status !== "ready") return;
+          const section = loaded.draft.sections.find(
+            (candidate) =>
+              candidate.sectionId === VITALS_SECTION_ID && candidate.origins.includes("vitals"),
+          );
+          if (
+            section &&
+            (section.state === "unresolved" || section.state === "needs_reconfirmation")
+          ) {
+            await resolveSection(section, "confirmed");
+          }
+        })();
         setFeedback({
           tone: "success",
           title: "Vitals recorded",
-          message: "Visit vitals were saved.",
+          message: "Visit vitals were saved and added to the note. Additional notes are optional.",
         });
         void refreshPreview();
       }}
@@ -738,6 +757,7 @@ export function EncounterCompose(): JSX.Element {
                       />
 
                       <FreeTextSection
+                        key={active.sectionId}
                         hint={
                           activeFacts
                             ? notesHint({

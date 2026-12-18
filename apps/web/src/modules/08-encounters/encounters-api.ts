@@ -370,6 +370,28 @@ export async function captureVitals(
   return ok(data as { vitalsId: string });
 }
 
+/** Edit one recorded set without changing its measured-at timestamp. */
+export async function editVitals(
+  client: ApiClient,
+  encounterId: string,
+  vitalsId: string,
+  body: CaptureVitalsBody,
+): Promise<WriteResult<{ vitalsId: string }>> {
+  const { data, error, response } = await client.PATCH(
+    "/api/v1/encounters/{encounterId}/vitals/{vitalId}",
+    {
+      params: {
+        path: { encounterId, vitalId: vitalsId },
+        // The route currently validates this header's shape but does not expose or compare a vitals-row version.
+        header: { "If-Match": "0" },
+      },
+      body,
+    },
+  );
+  if (error || !data) return failure(response?.status, error);
+  return ok(data as { vitalsId: string });
+}
+
 /** D10 — record travel. `source` is provenance the payroll seam reads, not a formality. */
 export async function captureMileage(
   client: ApiClient,

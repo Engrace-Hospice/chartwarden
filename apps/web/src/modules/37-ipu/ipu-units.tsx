@@ -9,12 +9,15 @@ import {
   LoadingSpinner,
   OffsetPagination,
   PageHeader,
+  SelectField,
   StatusPill,
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
 import type { CSSProperties, JSX } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { IpuCoveragePanel } from "./ipu-coverage-panel";
 
 interface Unit {
   id: string;
@@ -37,11 +40,19 @@ export function IpuUnits(): JSX.Element {
   const client = useApiClient();
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [unitFilterId, setUnitFilterId] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>("all");
+  const [coverageTarget, setCoverageTarget] = useState<{
+    readonly unit: Unit;
+    readonly hourStartAt: string | null;
+  } | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedUnitId = searchParams.get("unitId");
+  const requestedHourStartAt = searchParams.get("hourStartAt");
+  const lastCoverageRequest = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await client.GET("/api/v1/inpatient-units");
@@ -58,13 +69,23 @@ export function IpuUnits(): JSX.Element {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!requestedUnitId) {
+      lastCoverageRequest.current = null;
+      return;
+    }
+    const requestKey = `${requestedUnitId}:${requestedHourStartAt ?? ""}`;
+    if (lastCoverageRequest.current === requestKey || !units) return;
+    const requestedUnit = units.find((unit) => unit.id === requestedUnitId);
+    if (!requestedUnit) return;
+    lastCoverageRequest.current = requestKey;
+    setUnitFilterId(requestedUnit.id);
+    setCoverageTarget({ unit: requestedUnit, hourStartAt: requestedHourStartAt });
+  }, [requestedHourStartAt, requestedUnitId, units]);
+
   const filteredUnits = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return (units ?? []).filter((unit) => {
-      const matchesSearch =
-        q.length === 0 ||
-        unit.displayName.toLowerCase().includes(q) ||
-        unit.id.toLowerCase().includes(q);
+      const matchesUnit = unitFilterId === "" || unit.id === unitFilterId;
       const matchesStatus =
         statusFilter === "all" ||
         (statusFilter === "active" && unit.isActive) ||
@@ -74,202 +95,230 @@ export function IpuUnits(): JSX.Element {
         (coverageFilter === "covered" && unit.rnCoverageHorizonHours >= RN_HORIZON_TARGET_HOURS) ||
         (coverageFilter === "short" && unit.rnCoverageHorizonHours < RN_HORIZON_TARGET_HOURS);
 
-      return matchesSearch && matchesStatus && matchesCoverage;
+      return matchesUnit && matchesStatus && matchesCoverage;
     });
-  }, [coverageFilter, searchQuery, statusFilter, units]);
+  }, [coverageFilter, statusFilter, unitFilterId, units]);
 
   const hasActiveFilters =
-    searchQuery.trim() !== "" || statusFilter !== "all" || coverageFilter !== "all";
+    unitFilterId !== "" || statusFilter !== "all" || coverageFilter !== "all";
   const pageCount = Math.max(1, Math.ceil(filteredUnits.length / pageSize));
   const activePage = Math.min(page, pageCount);
   const pagedUnits = filteredUnits.slice((activePage - 1) * pageSize, activePage * pageSize);
 
   const clearFilters = (): void => {
-    setSearchQuery("");
+    setUnitFilterId("");
     setStatusFilter("all");
     setCoverageFilter("all");
     setPage(1);
   };
 
   return (
-    <WorkQueueLayout
-      header={
-        <PageHeader title="Inpatient units">
-          <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.875rem" }}>
-            Monitor unit readiness, bed capacity, RN coverage horizon, and turnover expectations.
-          </div>
-        </PageHeader>
-      }
-      filters={
-        <div style={filterShellStyle}>
-          {error ? (
-            <div role="alert" style={errorBannerStyle}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <Glyph name="alert" size={16} />
-                <span>{error}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setError(null)}
-                style={dismissButtonStyle}
-                aria-label="Dismiss error"
-              >
-                x
-              </button>
+    <>
+      <WorkQueueLayout
+        header={
+          <PageHeader title="Inpatient units">
+            <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.875rem" }}>
+              Monitor unit readiness, bed capacity, RN coverage horizon, and turnover expectations.
             </div>
-          ) : null}
-          <div style={toolbarStyle}>
-            <label className="wx-search-field">
-              <Glyph name="search" size={16} />
-              <input
-                type="search"
-                placeholder="Search unit name or ID..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Search inpatient units"
-              />
-            </label>
-            <label className="wx-filter-field">
-              <span>Status</span>
-              <select
-                className="wx-select"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as StatusFilter);
-                  setPage(1);
-                }}
-                aria-label="Filter units by status"
-              >
-                <option value="all">All</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </select>
-            </label>
-            <label className="wx-filter-field">
-              <span>RN coverage</span>
-              <select
-                className="wx-select"
-                value={coverageFilter}
-                onChange={(e) => {
-                  setCoverageFilter(e.target.value as CoverageFilter);
-                  setPage(1);
-                }}
-                aria-label="Filter units by RN coverage"
-              >
-                <option value="all">All</option>
-                <option value="covered">24h+ covered</option>
-                <option value="short">Under 24h</option>
-              </select>
-            </label>
-            {hasActiveFilters ? (
-              <Button size="sm" tone="tertiary" onClick={clearFilters}>
-                Clear
-              </Button>
+          </PageHeader>
+        }
+        filters={
+          <div style={filterShellStyle}>
+            {error ? (
+              <div role="alert" style={errorBannerStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <Glyph name="alert" size={16} />
+                  <span>{error}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setError(null)}
+                  style={dismissButtonStyle}
+                  aria-label="Dismiss error"
+                >
+                  x
+                </button>
+              </div>
             ) : null}
+            <div style={toolbarStyle}>
+              <SelectField
+                label="Inpatient unit"
+                value={unitFilterId}
+                onChange={(event) => {
+                  setUnitFilterId(event.target.value);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "", label: "All units" },
+                  ...(units ?? []).map((unit) => ({ value: unit.id, label: unit.displayName })),
+                ]}
+              />
+              <label className="wx-filter-field">
+                <span>Status</span>
+                <select
+                  className="wx-select"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as StatusFilter);
+                    setPage(1);
+                  }}
+                  aria-label="Filter units by status"
+                >
+                  <option value="all">All</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </label>
+              <label className="wx-filter-field">
+                <span>RN coverage</span>
+                <select
+                  className="wx-select"
+                  value={coverageFilter}
+                  onChange={(e) => {
+                    setCoverageFilter(e.target.value as CoverageFilter);
+                    setPage(1);
+                  }}
+                  aria-label="Filter units by RN coverage"
+                >
+                  <option value="all">All</option>
+                  <option value="covered">24h+ covered</option>
+                  <option value="short">Under 24h</option>
+                </select>
+              </label>
+              {hasActiveFilters ? (
+                <Button size="sm" tone="tertiary" onClick={clearFilters}>
+                  Clear
+                </Button>
+              ) : null}
+            </div>
           </div>
-        </div>
-      }
-      table={
-        units === null ? (
-          <div style={{ padding: "3rem 1.5rem", textAlign: "center" }}>
-            <LoadingSpinner />
-          </div>
-        ) : filteredUnits.length === 0 ? (
-          <div style={{ padding: "2rem 1.5rem" }}>
-            <EmptyState
-              title={hasActiveFilters ? "No matching units" : "No units"}
-              description={
-                hasActiveFilters
-                  ? "Adjust the search or clear filters to see the full IPU capacity board."
-                  : "No inpatient units are configured for this organization yet."
-              }
-              action={
-                hasActiveFilters ? (
-                  <Button tone="secondary" size="sm" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        ) : (
-          <div style={tableWrapStyle}>
-            <table style={tableStyle}>
-              <thead>
-                <tr style={headerRowStyle}>
-                  <th style={{ ...thStyle, width: "34%" }}>Unit</th>
-                  <th style={{ ...thStyle, width: "14%" }}>Beds</th>
-                  <th style={{ ...thStyle, width: "20%" }}>RN horizon</th>
-                  <th style={{ ...thStyle, width: "18%" }}>Turnover SLA</th>
-                  <th style={{ ...thStyle, width: "14%" }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedUnits.map((unit) => (
-                  <tr key={unit.id} style={rowStyle}>
-                    <td style={tdStyle}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
-                        <span style={{ color: "var(--color-on-surface)", fontWeight: 650 }}>
-                          {unit.displayName}
-                        </span>
-                        <code className="wx-data-md" style={codeStyle}>
-                          {unit.id}
-                        </code>
-                      </div>
-                    </td>
-                    <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums", fontWeight: 650 }}>
-                      {formatInt(unit.bedCount)}
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        <StatusPill
-                          tone={
-                            unit.rnCoverageHorizonHours >= RN_HORIZON_TARGET_HOURS
-                              ? "success"
-                              : "warning"
-                          }
-                          label={`${unit.rnCoverageHorizonHours}h`}
-                        />
-                        <span style={{ color: "var(--color-on-surface-variant)" }}>
-                          {unit.rnCoverageHorizonHours >= RN_HORIZON_TARGET_HOURS
-                            ? "Covered"
-                            : "Review"}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>
-                      {unit.turnoverSlaMinutes}m
-                    </td>
-                    <td style={tdStyle}>
-                      <StatusPill
-                        tone={unit.isActive ? "success" : "neutral"}
-                        label={unit.isActive ? "Active" : "Inactive"}
-                      />
-                    </td>
+        }
+        table={
+          units === null ? (
+            <div style={{ padding: "3rem 1.5rem", textAlign: "center" }}>
+              <LoadingSpinner />
+            </div>
+          ) : filteredUnits.length === 0 ? (
+            <div style={{ padding: "2rem 1.5rem" }}>
+              <EmptyState
+                title={hasActiveFilters ? "No matching units" : "No units"}
+                description={
+                  hasActiveFilters
+                    ? "Change the filters or clear them to see the full IPU capacity board."
+                    : "No inpatient units are configured for this organization yet."
+                }
+                action={
+                  hasActiveFilters ? (
+                    <Button tone="secondary" size="sm" onClick={clearFilters}>
+                      Clear filters
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div style={tableWrapStyle}>
+              <table style={tableStyle}>
+                <thead>
+                  <tr style={headerRowStyle}>
+                    <th style={{ ...thStyle, width: "28%" }}>Unit</th>
+                    <th style={{ ...thStyle, width: "10%" }}>Beds</th>
+                    <th style={{ ...thStyle, width: "18%" }}>RN horizon</th>
+                    <th style={{ ...thStyle, width: "14%" }}>Turnover SLA</th>
+                    <th style={{ ...thStyle, width: "12%" }}>Status</th>
+                    <th style={{ ...thStyle, width: "18%" }}>Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            <OffsetPagination
-              page={activePage}
-              pageSize={pageSize}
-              totalItems={filteredUnits.length}
-              onPageChange={setPage}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize);
-                setPage(1);
-              }}
-              pageSizeOptions={IPU_PAGE_SIZES}
-              noun="units"
-            />
-          </div>
-        )
-      }
-      fullPageScroll
-    />
+                </thead>
+                <tbody>
+                  {pagedUnits.map((unit) => (
+                    <tr key={unit.id} style={rowStyle}>
+                      <td style={tdStyle}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+                          <span style={{ color: "var(--color-on-surface)", fontWeight: 650 }}>
+                            {unit.displayName}
+                          </span>
+                        </div>
+                      </td>
+                      <td
+                        style={{ ...tdStyle, fontVariantNumeric: "tabular-nums", fontWeight: 650 }}
+                      >
+                        {formatInt(unit.bedCount)}
+                      </td>
+                      <td style={tdStyle}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                          <StatusPill
+                            tone={
+                              unit.rnCoverageHorizonHours >= RN_HORIZON_TARGET_HOURS
+                                ? "success"
+                                : "warning"
+                            }
+                            label={`${unit.rnCoverageHorizonHours}h`}
+                          />
+                          <span style={{ color: "var(--color-on-surface-variant)" }}>
+                            {unit.rnCoverageHorizonHours >= RN_HORIZON_TARGET_HOURS
+                              ? "Covered"
+                              : "Review"}
+                          </span>
+                        </div>
+                      </td>
+                      <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>
+                        {unit.turnoverSlaMinutes}m
+                      </td>
+                      <td style={tdStyle}>
+                        <StatusPill
+                          tone={unit.isActive ? "success" : "neutral"}
+                          label={unit.isActive ? "Active" : "Inactive"}
+                        />
+                      </td>
+                      <td style={tdStyle}>
+                        <Button
+                          size="sm"
+                          tone="secondary"
+                          onClick={() => setCoverageTarget({ unit, hourStartAt: null })}
+                        >
+                          Manage RN coverage
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <OffsetPagination
+                page={activePage}
+                pageSize={pageSize}
+                totalItems={filteredUnits.length}
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize);
+                  setPage(1);
+                }}
+                pageSizeOptions={IPU_PAGE_SIZES}
+                noun="units"
+              />
+            </div>
+          )
+        }
+        fullPageScroll
+      />
+      <IpuCoveragePanel
+        open={coverageTarget !== null}
+        unit={coverageTarget?.unit ?? null}
+        hourStartAt={coverageTarget?.hourStartAt ?? null}
+        onClose={() => {
+          setCoverageTarget(null);
+          setSearchParams(
+            (current) => {
+              const next = new URLSearchParams(current);
+              next.delete("unitId");
+              next.delete("hourStartAt");
+              return next;
+            },
+            { replace: true },
+          );
+        }}
+        onSaved={() => void load()}
+      />
+    </>
   );
 }
 
@@ -322,11 +371,6 @@ const tdStyle: CSSProperties = {
 
 const rowStyle: CSSProperties = {
   borderBottom: "1px solid color-mix(in srgb, var(--color-outline-variant) 30%, transparent)",
-};
-
-const codeStyle: CSSProperties = {
-  color: "var(--color-on-surface-variant)",
-  fontSize: "0.75rem",
 };
 
 const errorBannerStyle: CSSProperties = {
