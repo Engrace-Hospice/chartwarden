@@ -108,3 +108,7 @@ Before launching the PostgreSQL/BullMQ campaign, establish both domain decisions
 The branch started at the published PR head. Protected branch contents, the three original stash identities, protected qualification databases, private credential files, and historical evidence were not modified or accessed. Two additional automatic recovery stashes were created when concurrent workspace activity switched the primary checkout to `develop`; both remain preserved, and the newest was applied with `--index` only to recover this staged S2R patch. No original stash was applied, popped, or deleted. No migrations, Claim.MD behavior, production configuration, live Stedi runtime, or NOE validation rule changed. PR #1301 remains open and Draft; issue #727 remains unchanged.
 
 `STEDI_S2R_PARTIAL` is the accurate disposition: Part A is implemented and focused checks pass; the shared M40 evidence contract and simulated NOE provenance remain material prerequisites for S2Q.
+
+## Publication
+
+Implementation and qualification evidence were committed as `bd0954d0adbacaf5512bcf8e903fcb728e41c715` and pushed normally to the existing PR #1301 branch. PR #1301 was verified open and Draft, based on `c40e8c16f34637b8517b9fc8e10935a73e17a74e`; its description was updated with this S2R disposition. The final report publication update is included in a descendant commit on the same branch.
