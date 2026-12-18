@@ -100,9 +100,55 @@ export function BodyMeasureFields({
         />
       </div>
       {priorLine ? <p className="wx-form-hint">{priorLine}</p> : null}
-      {bmi ? (
-        <p className="wx-form-hint">{`BMI ${bmi} (calculated from weight and height)`}</p>
-      ) : null}
+      <output
+        aria-live="polite"
+        aria-label={bmi ? `Calculated BMI ${bmi} kilograms per square meter` : "BMI calculation"}
+        style={bmiSummary}
+      >
+        {bmi ? (
+          <>
+            <span style={bmiLabel}>Calculated BMI</span>
+            <strong style={bmiValue}>{bmi} kg/m²</strong>
+            <span style={bmiExplanation}>
+              Calculated automatically from the weight and height entered above.
+            </span>
+          </>
+        ) : (
+          <>
+            <span style={bmiLabel}>BMI</span>
+            <span style={bmiExplanation}>Enter weight and height to calculate BMI.</span>
+          </>
+        )}
+      </output>
     </div>
   );
 }
+
+const bmiSummary = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "baseline",
+  gap: "0.3rem 0.65rem",
+  padding: "0.7rem 0.85rem",
+  border: "1px solid color-mix(in srgb, var(--color-primary) 24%, transparent)",
+  borderRadius: "0.7rem",
+  background: "color-mix(in srgb, var(--color-primary) 6%, var(--color-surface))",
+} as const;
+
+const bmiLabel = {
+  width: "100%",
+  fontSize: "0.72rem",
+  fontWeight: 700,
+  color: "var(--color-on-surface)",
+} as const;
+
+const bmiValue = {
+  fontSize: "1.15rem",
+  lineHeight: 1.25,
+  color: "var(--color-primary)",
+} as const;
+
+const bmiExplanation = {
+  fontSize: "0.72rem",
+  color: "var(--color-on-surface-variant)",
+} as const;

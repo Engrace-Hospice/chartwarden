@@ -8,6 +8,7 @@
 //
 // This page only improves the authoring experience around that contract.
 import {
+  Button,
   EmptyState,
   LoadingSpinner,
   PageHeader,
@@ -66,6 +67,9 @@ import {
   editorColumn,
   page,
   previewColumn,
+  stepNavigation,
+  stepNavigationCopy,
+  stepNavigationNext,
   workspace,
 } from "./encounter-compose-styles";
 import {
@@ -171,6 +175,7 @@ export function EncounterCompose(): JSX.Element {
   const loadSequence = useRef(0);
   // Focus for the heading of the open section, so a drafted section opened from the strip takes the reader to it.
   const [sectionHeadingRef, focusSectionHeading] = useFocusRequest<HTMLHeadingElement>();
+  const [previewHeadingRef, focusPreviewHeading] = useFocusRequest<HTMLHeadingElement>();
 
   const load = useCallback(async (): Promise<EncounterView | null> => {
     if (!encounterId) return null;
@@ -368,15 +373,15 @@ export function EncounterCompose(): JSX.Element {
   function showPanel(key: PanelKey): void {
     if (key === "vitals") {
       setVitalsMounted(true);
-      if (vitalsInSection) setOpenSection(VITALS_SECTION_ID);
+      if (vitalsInSection) openFromSummary(VITALS_SECTION_ID);
       else setVitalsOpen(true);
     } else if (key === "plan") {
       planRegion.current?.scrollIntoView?.({ block: "start" });
     } else if (key === "planEntry") {
-      setOpenSection(PLAN_SECTION_ID);
+      openFromSummary(PLAN_SECTION_ID);
     } else {
       const sectionId = template?.sections.find((s) => s.recordedPanel === key)?.sectionId;
-      if (sectionId !== undefined) setOpenSection(sectionId);
+      if (sectionId !== undefined) openFromSummary(sectionId);
     }
   }
   const savingPanels = Object.entries(panelStatus).filter(([, panel]) => panel.saving);
@@ -531,6 +536,11 @@ export function EncounterCompose(): JSX.Element {
     needsDetails: sectionHasEmptySlots(template, draft, section.sectionId),
   });
   const activeFacts = active ? factsOf(active) : null;
+  const activeIndex = active
+    ? template.sections.findIndex((section) => section.sectionId === active.sectionId)
+    : -1;
+  const previousSection = activeIndex > 0 ? template.sections[activeIndex - 1] : undefined;
+  const nextSection = activeIndex >= 0 ? template.sections[activeIndex + 1] : undefined;
   const activeChip = activeFacts ? sectionChip(activeFacts) : null;
   const activeDraft = active ? draft[active.sectionId] : undefined;
   const activeSelectionCount = activeDraft?.entries.length ?? 0;
@@ -544,7 +554,6 @@ export function EncounterCompose(): JSX.Element {
       headingLevel={vitalsInSection ? 3 : 2}
       onStatusChange={report.vitals}
       onSaved={() => {
-        setVitalsOpen(false);
         // Vitals are a source of the draft: the text, its hash and its state are re-read.
         void noteDraft.reload();
         setFeedback({
@@ -578,8 +587,7 @@ export function EncounterCompose(): JSX.Element {
                     return;
                   }
                   // The form is inside the section: take the author to its heading, also when the section is already open.
-                  setOpenSection(VITALS_SECTION_ID);
-                  focusSectionHeading();
+                  openFromSummary(VITALS_SECTION_ID);
                 }}
                 onSave={() => void save()}
                 onFinalize={() => void finalize()}
@@ -640,7 +648,7 @@ export function EncounterCompose(): JSX.Element {
                 activeSectionId={active?.sectionId}
                 drafted={drafted}
                 factsOf={factsOf}
-                onOpenSection={setOpenSection}
+                onOpenSection={openFromSummary}
                 editable={editable}
                 encounterStatus={encounter.status}
               />
@@ -707,6 +715,7 @@ export function EncounterCompose(): JSX.Element {
                         }
                       />
                       <StatementMenu
+                        key={active.sectionId}
                         section={active}
                         sections={template.sections}
                         draft={draft}
@@ -743,12 +752,59 @@ export function EncounterCompose(): JSX.Element {
                         disabled={frozen || busy}
                       />
                     </div>
+                    {activeIndex >= 0 ? (
+                      <nav
+                        aria-label="Note section navigation"
+                        className="wx-encounter-compose-step-navigation"
+                        style={stepNavigation}
+                      >
+                        <Button
+                          tone="secondary"
+                          onClick={() => {
+                            if (previousSection) openFromSummary(previousSection.sectionId);
+                          }}
+                          disabled={!previousSection || busy}
+                        >
+                          Previous
+                        </Button>
+                        <div style={stepNavigationCopy}>
+                          <span>
+                            Section {activeIndex + 1} of {template.sections.length}
+                          </span>
+                          <span style={stepNavigationNext}>
+                            {nextSection ? `Next: ${nextSection.heading}` : "Next: review the note"}
+                          </span>
+                        </div>
+                        {nextSection ? (
+                          <Button
+                            onClick={() => openFromSummary(nextSection.sectionId)}
+                            disabled={busy}
+                          >
+                            Next section
+                          </Button>
+                        ) : (
+                          <Button
+                            onClick={() => {
+                              focusPreviewHeading();
+                              previewHeadingRef.current?.scrollIntoView?.({
+                                behavior: "smooth",
+                                block: "start",
+                              });
+                            }}
+                            disabled={busy}
+                          >
+                            Review note
+                          </Button>
+                        )}
+                      </nav>
+                    ) : null}
                   </div>
                 ) : null}
               </section>
 
               <aside className="wx-encounter-compose-preview" style={previewColumn}>
                 <NotePreviewCard
+                  headingRef={previewHeadingRef}
                   editing={editing}
                   editInForce={editInForce}
                   editedNarrative={editedNarrative}

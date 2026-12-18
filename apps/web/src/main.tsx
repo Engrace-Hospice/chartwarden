@@ -68,6 +68,26 @@ import {
   systemScreens,
 } from "./shell";
 
+// A tab can outlive a deploy while the server has already replaced its immutable chunks. Reload once
+// on Vite's preload error so the browser picks up the new index and its matching chunk filenames.
+// The short session guard prevents a bad deploy or persistent network failure from causing a reload loop.
+const PRELOAD_RELOAD_KEY = "chartwarden:vite-preload-reload-at";
+const PRELOAD_RELOAD_COOLDOWN_MS = 30_000;
+window.addEventListener("vite:preloadError", (event) => {
+  event.preventDefault();
+  const now = Date.now();
+  try {
+    const lastAttempt = Number(window.sessionStorage.getItem(PRELOAD_RELOAD_KEY));
+    if (lastAttempt > 0 && now - lastAttempt < PRELOAD_RELOAD_COOLDOWN_MS) return;
+    window.sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(now));
+  } catch {
+    // If session storage is unavailable, leave recovery to the route error screen; reloading here
+    // without a persistent loop guard could trap the clinician in repeated reloads.
+    return;
+  }
+  window.location.reload();
+});
+
 // Apply the resolved Lantern theme (stored choice, else OS preference) before the first paint — no flash.
 initTheme();
 

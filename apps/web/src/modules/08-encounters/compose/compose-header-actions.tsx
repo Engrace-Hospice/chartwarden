@@ -1,4 +1,4 @@
-// apps/web/src/modules/08-encounters/compose — the composer's header action bar: back to the encounter, its state, the record, vitals, save
+// apps/web/src/modules/08-encounters/compose — the composer's header action bar: back to the encounter, its state, vitals, save
 // and finalize (moved out of encounter-compose.tsx).
 import { Button, StatusPill } from "@chartwarden/ui";
 import type { JSX } from "react";
@@ -37,10 +37,6 @@ export function ComposeHeaderActions({
         Back to encounter
       </Button>
       <StatusPill label={stateLabel(status)} tone={ENCOUNTER_TONE[status] ?? "neutral"} />
-
-      <Button tone="tertiary" onClick={onOpenRecord} disabled={busy}>
-        Open record
-      </Button>
 
       <Button tone="tertiary" onClick={onVitals} disabled={frozen || busy}>
         {!vitalsInSection && vitalsOpen ? "Close vitals" : "Vitals"}

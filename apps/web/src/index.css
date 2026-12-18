@@ -1584,6 +1584,16 @@
     .wx-encounter-compose-actions {
       justify-content: flex-start !important;
     }
+    .wx-encounter-compose-step-navigation {
+      flex-wrap: wrap;
+    }
+    .wx-encounter-compose-step-navigation > div {
+      order: -1;
+      width: 100%;
+    }
+    .wx-encounter-compose-step-navigation > button {
+      flex: 1;
+    }
     .wx-encounter-record-main,
     .wx-encounter-record-rail {
       padding: 1rem !important;
