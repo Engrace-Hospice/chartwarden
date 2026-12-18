@@ -1340,7 +1340,9 @@ Delivered in `apps/web` (admin + clinical web) and `apps/admin`; portal auth sur
 
 ### 7.3 Passkey enrollment & login
 
-**Done means:** from security settings I register a platform passkey (labelled); next login I can authenticate with biometric alone (still org-scoped at login); the passkey is listed with last-used; removing it is immediate and audited; high-privilege roles are *required* to have at least one passkey.
+**Done means:** from security settings I register a platform passkey (labelled); next login I can authenticate with biometric alone (still org-scoped at login); the passkey is listed with last-used; removing it is immediate and audited; high-privilege roles are *required* to have at least one passkey. The browser offers its own nearby-device flow for a passkey stored on another device. When first-time setup is required before an organization can be bound, the person proves the new passkey before continuing. A normal staff role may choose a passkey instead of an authenticator app. If an existing TOTP-grade user selects a role requiring a passkey, the fresh login-time authenticator or one-time recovery-code proof may authorize only passkey addition for five minutes; other factor changes still require an organization-scoped step-up.
+
+**Authenticator app setup.** A staff member can enroll TOTP from `/security/authenticator`, or from `/login/security` when organization selection finds a role with no usable factor. The screen confirms the password, renders the `otpauth:` QR locally with manual-key fallback, verifies a first 6-digit code, then reveals one-time recovery codes and waits for acknowledgement before returning to organization selection. The app is also the login challenge after password sign-in. For passkey-required roles, TOTP is an additional method and never satisfies the passkey requirement.
 
 ### 7.4 Lost 2FA device recovery
 

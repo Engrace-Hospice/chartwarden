@@ -15,7 +15,8 @@ import {
 } from "@chartwarden/ui";
 import type { JSX, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import {
   type SafetyCheckInView,
   type SafetyClinicianStatusView,
@@ -32,13 +33,15 @@ const PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 
 export function CheckInLedgerScreen(): JSX.Element {
   const client = useApiClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [board, setBoard] = useState<SafetyDashboardView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
-  const [status, setStatus] = useState(ANY);
-  const [rung, setRung] = useState(ANY);
+  const [status, setStatus] = useSearchParamState("status", ANY);
+  const [rung, setRung] = useSearchParamState("rung", ANY);
+  const membership = searchParams.get("membership") ?? "";
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -64,6 +67,12 @@ export function CheckInLedgerScreen(): JSX.Element {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!membership || !board) return;
+    const clinician = board.clinicians.find((row) => row.membershipId === membership);
+    if (clinician) setName(clinician.displayName);
+  }, [board, membership]);
+
   const lookup = useCallback(async () => {
     const id = lookupId.trim();
     if (!id) return;
@@ -88,6 +97,7 @@ export function CheckInLedgerScreen(): JSX.Element {
     const needle = name.trim().toLowerCase();
     return [...(board?.clinicians ?? [])]
       .filter((row) => (needle ? row.displayName.toLowerCase().includes(needle) : true))
+      .filter((row) => (membership ? row.membershipId === membership : true))
       .filter((row) => (status ? row.lastCheckInStatus === status : true))
       .filter((row) => (rung ? row.overdueState === rung : true))
       .sort(
@@ -95,16 +105,29 @@ export function CheckInLedgerScreen(): JSX.Element {
           Number(b.overdueState !== "on_time") - Number(a.overdueState !== "on_time") ||
           a.displayName.localeCompare(b.displayName),
       );
-  }, [board, name, rung, status]);
+  }, [board, membership, name, rung, status]);
 
   const activePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
   const pagedRows = rows.slice((activePage - 1) * pageSize, activePage * pageSize);
-  const activeFilters = [name.trim() !== "", status !== ANY, rung !== ANY].filter(Boolean).length;
+  const activeFilters = [
+    name.trim() !== "",
+    status !== ANY,
+    rung !== ANY,
+    membership !== "",
+  ].filter(Boolean).length;
 
   const clearFilters = (): void => {
     setName("");
-    setStatus(ANY);
-    setRung(ANY);
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("status");
+        next.delete("rung");
+        next.delete("membership");
+        return next;
+      },
+      { replace: true },
+    );
     setPage(1);
   };
 

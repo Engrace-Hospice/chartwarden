@@ -58,10 +58,12 @@ describe("operator-enabled synthetic billing test access", () => {
         userEmail: "operator@stedi-test.example.test",
       }),
     ).toBe(true);
-    expect(syntheticBillingTestTargetFromEnv({
-      ...STEDI_ENV,
-      SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID: CLINICIAN,
-    })).toMatchObject({ transportMode: "stedi_test", clinicianUserId: CLINICIAN });
+    expect(
+      syntheticBillingTestTargetFromEnv({
+        ...STEDI_ENV,
+        SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID: CLINICIAN,
+      }),
+    ).toMatchObject({ transportMode: "stedi_test", clinicianUserId: CLINICIAN });
     for (const invalid of [
       { ...STEDI_ENV, NODE_ENV: "production" },
       { ...STEDI_ENV, STEDI_TEST_KEY_IS_TEST: "no" },

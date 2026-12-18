@@ -1,8 +1,6 @@
 # ADR-0117 — One seal/open primitive for symmetric encryption, and hybrid key exchange at the TLS edge
 
-- **Status:** **Proposed** — 2026-12-10. The seal/open module and the `arch:cipher-primitive` gate land with
-  this ADR; the TLS change, the key rotation and the migration of existing ciphers are decisions recorded
-  here, not work this ADR does.
+- **Status:** **Accepted** — 2026-12-12. Rollout in progress: the seal/open module, the `arch:cipher-primitive` gate and the committed edge policy (decision 3) are on `main`. The ciphers named in decisions 4 and 5 read both the legacy and the new format, and every write-format setting still defaults to `legacy`, so a stored value is in the new format only once an operator changes a setting. The baseline of existing ciphers shrinks as each file moves.
 - **Date:** 2026-12-10
 - **Phase:** encryption envelope updates.
 - **Extends:** [ADR-0038](ADR-0038-app-layer-envelope-encryption.md) (app-layer envelope encryption:
@@ -129,6 +127,63 @@ rewrite what `bound` wrote. There is no backfill: `v1.` rows stay `v1.`, so the 
 reader and the legacy-scheme writer. A receipt is stored only for a tenant with a secret in `DOSESPOT_WEBHOOK_SECRETS`.
 Operations: OPS_RUNBOOK §8.3.3, "Stored DoseSpot webhook bodies".
 
+**Amendment 2026-12-14 — reader-only entries for stores the application cannot re-seal (decision 2).** Decision 2 names two allowlisted
+uses and says the baseline only shrinks as files migrate (Consequences: each migration deletes its entry). Moving a file onto the shared primitive changes the stored bytes (the module
+writes only `0x80 ‖ nonce ‖ ciphertext ‖ tag` under a required context), so rows written earlier need a reader for the legacy format
+until they are gone. For most stores that reader is temporary: rows are re-sealed on write or by a backfill, and the file leaves the
+baseline. For a few, the database does not let the application role rewrite the column at all, so no backfill can run under that role and
+the legacy rows stay as stored. This amendment adds a third kind of allowlisted use for those files and nothing else:
+1. **A reader-only entry.** A file that calls `createDecipheriv` and never `createCipheriv` (and no other primitive), to open legacy-format
+   values. It sits in a separate, named list beside the allowlist, each entry with a reason and an exit condition: every legacy row is
+   gone, destroyed, or past its retention. The gate's stale-entry check applies unchanged: an entry whose file no longer calls a primitive
+   fails the gate, and so does one whose file gains a cipher call. New writes always go through the shared module; a writer in a
+   reader-only file is not allowed. A file moves to this list only after its writer has moved onto the module, and the move is made in a code
+   change that names the evidence below.
+2. **Stores that qualify.** Only a store whose legacy rows cannot be rewritten by the application role, shown from the code and migrations
+   on `main`:
+   - *Signed visit-note text* (`08-encounters/hearthnote-crypto.ts`). `hearthnote_signed_section.text_cipher` is insert-only for the
+     application role; only the tenant-destruction role may update it, as a column grant (migration 1518). The three ciphers of
+     `hearthnote_assembled_output` refuse any change once the encounter is signed, other than the destruction role writing the shred
+     sentinel (migration 1521). The file also seals the draft free-text column (`hearthnote_selection.free_text_cipher`), which this amendment
+     does not claim: those rows follow the ordinary re-seal and backfill path.
+   - *Claim.MD submission evidence* (`23-billing-medicare/claimmd-evidence/cipher.ts`). `billing_tin_ciphertext` in
+     `claimmd_submission_evidence` (migration 1352) and `claimmd_notice_submission_evidence` (migration 1361) sits behind a trigger that
+     refuses every UPDATE and DELETE.
+   - *AI invocation payloads* (`32-ai-platform/invocation/payload-cipher.ts`). In `ai_invocation`, the prompt, response and chart-context
+     ciphers accept no edit other than replacement by the shred sentinel, and DELETE is refused (trigger `m32_ai_invocation_immutable_columns`,
+     migration 0116; the column set is described in `packages/db/src/schema/ai-platform/ai-invocations.ts`).
+
+   **Does not qualify yet.**
+   - *EVV coordinates* (`18-evv/coords.ts`), for `evv_event.coords_cipher` only. The table is append-only; the one sanctioned re-seal path,
+     `evv_reseal_coords` (migration 0494, widened by 1619), accepts a v1 envelope or a ring value as source and target, keeps the format of
+     the row it re-seals, and moves the event row and its `evv_geofence_evaluation.device_coords_cipher` copy together in one call; it cannot
+     move a v1 row onto the shared format. `coords.ts` keeps the v1 reader and writer (legacy scheme, v1-row rotation), so it stays on the
+     baseline and does not qualify for the reader-only list until no v1 row exists. The geofence copy stays updatable by the application role
+     and is not covered.
+3. **Considered and not listed.**
+   - *Field safety* (`20-field-safety/safety-crypto.ts`): the application role holds UPDATE on most of the tables with a cipher column
+     (migration 0111), so those follow the ordinary re-seal path. `safety_sos_location_stream` is insert-only for the application role;
+     whether that qualifies it is decided separately.
+   - *Messaging bodies* (`packages/messaging/src/crypto/body-crypto.ts`): migrations 1089, 1090 and 1094 define the stored format by its
+     first byte (1 legacy, 2 key ring) and re-seal only a legacy value into a key-ring value; migration 1150 swaps labels within the same
+     scheme. Decision 5 retires the v1 body format through the
+     key ring and does not adopt the shared module's `0x80` for it. That path stays as decision 4 describes it and needs its own decision if it
+     is ever to change.
+   - Every other file in `scripts/cipher-primitive-baseline.ts` is outside this amendment and stays on the baseline.
+4. **What this amendment does not do.** No data is re-encrypted, no setting changes, no migration is added, and nothing is done in production.
+   The gate and its lists are unchanged by this text. The follow-up is a code change that adds the reader-only list to
+   `scripts/check-cipher-primitive.ts` with the stale-entry check above, and moves a qualifying file into it once its writer uses the shared
+   module. Any store whose move needs a migration (for example the EVV re-seal function) is decided in that change, not here.
+
+**Amendment 2026-12-14 (second) — the row-less ring variant, and the message-body envelope stays outside (decisions 2, 4 and 5).**
+A row-less ring variant of the ring value exists (`sealRowlessRingValue` and `openRowlessRingValue` in
+`packages/shared/src/crypto/ring-value-seal.ts`): a ring value bound to the organisation, the column, the purpose and the DEK version,
+not to a row, used where no row id exists at seal time. The owner decided on 2026-12-14 that the message-body key-ring envelope (`0x02`,
+`packages/messaging/src/crypto/body-crypto.ts`) stays outside the shared seal module permanently, which settles what item 3 of the
+amendment above left open, and that it is to be recorded as an allowlisted kind in the `arch:cipher-primitive` gate; the gate change is
+a later, separate code change, and this amendment changes no gate, list, setting or stored value. Decision 5 only retires the v1 body
+format through the key ring; that the ring envelope stays outside the shared seal module is decided here.
+
 ## Out of scope
 
 - Re-encrypting data at rest for quantum reasons: it is AES-256-GCM already.
@@ -142,4 +197,4 @@ Operations: OPS_RUNBOOK §8.3.3, "Stored DoseSpot webhook bodies".
 - The baseline is the migration worklist; each migration deletes its entry, and the gate fails if it is left.
 - AES-GCM does not commit to its key, so a rotation read path that tries several keys must use keys from a
   trusted source, or a later version byte adds a key id.
-- This ADR becomes Accepted once the hybrid TLS change has landed and the first cipher has migrated.
+- This ADR was accepted on 2026-12-12, once the hybrid TLS policy was committed and the first ciphers had adopted the module; rollout and the baseline shrink continue under the dated amendments above.

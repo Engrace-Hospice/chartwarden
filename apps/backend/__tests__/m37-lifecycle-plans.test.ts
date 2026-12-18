@@ -259,6 +259,7 @@ describe("event catalog schemas match what the producers publish", () => {
         unitId: "u1",
         organizationId: "o1",
         hourStartAt: "2026-10-05T12:00:00.000Z",
+        episodeId: "650e8400-e29b-41d4-a716-446655440000",
         coveredHours: 100,
         totalHours: 216,
       }),
@@ -299,7 +300,13 @@ describe("M36 alert plans for the batch 11 events", () => {
 
   it("rn_uncovered is critical and keyed per unit per uncovered hour (the 5-minute tick dedupes)", () => {
     const p = (hour: string) =>
-      planIpuAlert(ev("m37.shift.rn_uncovered", { unitId: "u1", hourStartAt: hour }));
+      planIpuAlert(
+        ev("m37.shift.rn_uncovered", {
+          unitId: "u1",
+          hourStartAt: hour,
+          episodeId: "650e8400-e29b-41d4-a716-446655440000",
+        }),
+      );
     expect(p("h1").severity).toBe("critical");
     expect(p("h1").correlationKey).toBe(p("h1").correlationKey);
     expect(p("h1").correlationKey).not.toBe(p("h2").correlationKey);

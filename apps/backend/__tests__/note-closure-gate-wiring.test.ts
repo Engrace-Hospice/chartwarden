@@ -95,7 +95,7 @@ describe("the composition root wires the note-closure gate", () => {
 
   it("hands the SAME cache to the encounter routes, so a policy PUT invalidates what the gate sees", () => {
     expect(index).toContain(
-      "mountEncounterRoutes(app,dbHandle.db,m8OutboxPublisher,createHearthnoteCiphers(getTenantKeyProvider()),{...(closurePolicyCache?{policyCache:closurePolicyCache}:{}),",
+      "mountEncounterRoutes(app,dbHandle.db,m8OutboxPublisher,createHearthnoteCiphers(getTenantKeyProvider(),{scheme:m8HearthnoteSealScheme}),{...(closurePolicyCache?{policyCache:closurePolicyCache}:{}),",
     );
   });
 

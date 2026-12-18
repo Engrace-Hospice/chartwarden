@@ -40,11 +40,20 @@ Centered Card
 
 ## Flows
 
-- **Sign in** (`/login`) — email + password, or passkey. Returns an MFA challenge if enrolled.
-- **MFA challenge** (`/login/2fa`) — TOTP 6-digit or backup code; SMS only as an
-  accessibility fallback.
+- **Sign in** (`/login`) — email + password, or passkey. Explain that a passkey may be used from
+  another device and that password sign-in may ask for an authenticator code next.
+- **MFA challenge** (`/login/2fa`) — current 6-digit authenticator code or one-time recovery code.
+  If the phone is unavailable, offer the saved-code path and clear administrator recovery guidance.
 - **Organization select** (`/login/organization`) — multi-org users pick an org; the choice
-  binds the session (one-time).
+  binds the session (one-time). If the selected role requires an unenrolled factor, route directly
+  to the matching first-time setup. If a factor exists but was not proved, explain how to sign in
+  with that factor and resume.
+- **Authenticator setup** (`/login/security`, settings at `/security/authenticator`) — confirm
+  password, scan an in-browser QR or enter its setup key manually, verify the first code, then show
+  one-time recovery codes and require an acknowledgement before returning to organization selection.
+- **Passkey setup** (`/login/passkey`, settings at `/security/passkeys`) — explain this device,
+  security-key and nearby-device choices; after a role-required registration, ask the user to sign
+  in with the new passkey before continuing.
 - **Password reset** (`/forgot`, `/reset-password`) — request → confirm; token TTL 15 minutes.
 - **Accept invitation** (`/invite/:token`) — validate token → set password (live policy
   meter) → verify email → enroll mandatory MFA (TOTP or passkey per role) → land in org.
@@ -70,8 +79,9 @@ Centered Card
 
 ## MFA Factors
 
-`TOTP` (required for clinical/admin roles), `SMS` (accessibility fallback; never qualifies as
-step-up), `Passkey` (required for `org_admin` / `platform_ops`).
+Every staff role needs a second factor: authenticator app (TOTP) or passkey. `org_admin`,
+`platform_ops` and platform-duty roles must use a passkey; TOTP does not replace it. SMS is not
+offered by the current staff sign-in flow.
 
 ---
 
@@ -112,7 +122,9 @@ challenges without an accessible fallback.
 ## Actions
 
 - Sign in · Sign in with passkey
-- Verify MFA · Use backup code
+- Verify authenticator app · Use a one-time recovery code
+- Set up authenticator app · Verify first code · Save recovery codes
+- Register and verify a passkey
 - Select organization
 - Request / confirm password reset
 - Accept invitation · enroll MFA
@@ -125,7 +137,9 @@ challenges without an accessible fallback.
 Create versions for:
 
 - Sign in (password vs passkey)
-- MFA challenge (TOTP / backup / SMS fallback)
+- MFA challenge (TOTP / one-time recovery code)
+- Authenticator app setup (QR / manual key / first-code confirmation / recovery codes)
+- Passkey setup and nearby-device sign-in
 - Organization select (multi-org)
 - Accept invitation (multi-step)
 - Screen-lock overlay

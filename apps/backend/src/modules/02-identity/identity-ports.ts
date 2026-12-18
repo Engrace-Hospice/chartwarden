@@ -24,6 +24,8 @@
 // controls. The external-collaborator link carries a `patientId` *scope* (not a clinical
 // record); M3's caseload ABAC predicate (deny-stubbed here) governs which patient an actor
 // may scope a link to.
+
+import type { MfaRequirement } from "@chartwarden/auth";
 import type { DbClient } from "@chartwarden/db";
 import {
   requireRequestContext,
@@ -32,6 +34,8 @@ import {
 } from "@chartwarden/tenancy";
 import type { HttpRequestContext } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
+
+export type MfaDenialReason = "not_enrolled" | "not_verified";
 
 /**
  * The transactional-outbox port M2's route files publish `m2.*` events through. Takes no `tx` at the call
@@ -813,7 +817,11 @@ export interface IdentityRouteDeps {
       sessionId: string;
       organizationId: string;
       membershipId: string;
-    }): Promise<{ satisfied: boolean; requirement: string; reason?: string }>;
+    }): Promise<{
+      satisfied: boolean;
+      requirement: MfaRequirement;
+      reason?: MfaDenialReason;
+    }>;
     /**
      * CW-AC-45 - told, before the 403, that this attempt to bind an organization was refused. This is the usual FIRST
      * refusal (a password-only admin cannot bind), which the authenticate hook never sees because the session is not

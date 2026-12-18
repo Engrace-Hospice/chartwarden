@@ -56,6 +56,7 @@ const PATIENT_DESTROYED = "44444444-4444-4444-4444-4444444444d1"; // the patient
 const PATIENT_BYSTANDER = "44444444-4444-4444-4444-4444444444b1";
 const PATIENT_B = "44444444-4444-4444-4444-4444444444e1"; // ORG_B's patient
 const PATIENT_MERGED = "44444444-4444-4444-4444-4444444444a5"; // merged into PATIENT_1
+const PATIENT_ERASED = "44444444-4444-4444-4444-4444444444c7"; // tombstoned by the M5 eraser (`destroyed_at` set)
 const GHOST_PATIENT = "44444444-4444-4444-4444-4444444444ff"; // a well-formed uuid that names no patient anywhere
 const ENCOUNTER_1 = "55555555-5555-5555-5555-555555555551";
 const ENCOUNTER_2 = "55555555-5555-5555-5555-555555555552";
@@ -850,6 +851,21 @@ describe.skipIf(!DB_URL)("M9 longitudinal wounds — LIVE Postgres", () => {
         await expect(svc.createWound(actorA(), PATIENT_1, WOUND)).resolves.toMatchObject({
           patientId: PATIENT_1,
         });
+      });
+
+      it("refuses an erased patient (`destroyed_at` set) with the same 404 as an absent one: no wound is filed", async () => {
+        await admin.query(
+          "INSERT INTO patient (id, organization_id, mrn, legal_first_name, legal_last_name, dob, sex_assigned_at_birth, status) VALUES ($1,$2,'WND-A6','Test','Erased','1950-01-01','F','discharged')",
+          [PATIENT_ERASED, ORG_A],
+        );
+        await admin.query("UPDATE patient SET destroyed_at = now() WHERE id = $1", [
+          PATIENT_ERASED,
+        ]);
+        await expect(svc.createWound(actorA(), PATIENT_ERASED, WOUND)).rejects.toMatchObject({
+          statusCode: 404,
+          code: "NOT_FOUND",
+        });
+        expect(await woundCountFor(PATIENT_ERASED)).toBe(0);
       });
 
       it("an unbound PatientReader refuses the write with a server error (never the 404 of an absent patient, never a pass) and stores nothing", async () => {

@@ -1965,7 +1965,13 @@ describe.skipIf(!DB_URL)("M23 claim-assembly seam bindings — LIVE Postgres (#2
       const addr = buildPatientAddressReader(handle.db);
       const rows = await addr.residencesBetween(ORG_A, patientId, "2026-02-01", "2026-02-28");
       expect(rows).toEqual([
-        { kind: "home", facilityId: null, effectiveFrom: POS_RANGE_FROM, effectiveTo: null },
+        {
+          addressId: expect.any(String),
+          kind: "home",
+          facilityId: null,
+          effectiveFrom: POS_RANGE_FROM,
+          effectiveTo: null,
+        },
       ]);
       expect(await addr.residencesBetween(ORG_B, patientId, "2026-02-01", "2026-02-28")).toEqual(
         [],

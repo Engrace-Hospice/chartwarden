@@ -546,6 +546,9 @@ export function mountMessagingRoutes(
         voiceNotesEnabled: opts.attachments.voiceNotesEnabled,
         outbox: opts.outbox,
         canViewChannel: service.canViewChannel,
+        // ids only: a legal hold exempts the file from the metadata strip (it is scanned and delivered as uploaded)
+        onStripSkippedForHold: (context) =>
+          app.log.info(context, "M36 attachment metadata strip skipped (legal hold)"),
       }),
     });
   }

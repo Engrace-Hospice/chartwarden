@@ -2041,6 +2041,10 @@ export function createInMemoryIdgBackend(
       if (!m || m.organizationId !== orgId) return null;
       return { organizationId: m.organizationId, locationId: m.locationId };
     },
+    async meetingNamesPatient(orgId, meetingId, patientId): Promise<boolean> {
+      const m = meetings.get(meetingId);
+      return m !== undefined && m.organizationId === orgId && m.includedPatientIds.has(patientId);
+    },
     async loadPresentDisciplines(orgId, meetingId): Promise<readonly string[] | null> {
       const m = meetings.get(meetingId);
       if (!m || m.organizationId !== orgId) return null;

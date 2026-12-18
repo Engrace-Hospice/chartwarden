@@ -21,6 +21,7 @@ describe("isOnboardingScreen", () => {
     "/admin/account",
     "/admin/setup",
     "/security/passkeys",
+    "/security/authenticator",
   ])("lets %s through", (path) => {
     expect(isOnboardingScreen(path)).toBe(true);
   });
@@ -32,8 +33,9 @@ describe("isOnboardingScreen", () => {
     expect(isOnboardingScreen("/")).toBe(false);
   });
 
-  it("includes the passkey screen the step-up ceremony sends a person with no enrolled factor to", () => {
+  it("includes both sign-in-factor settings screens for an organization still being onboarded", () => {
     expect(ONBOARDING_SCREENS).toContain("/security/passkeys");
+    expect(ONBOARDING_SCREENS).toContain("/security/authenticator");
   });
 });
 
@@ -91,7 +93,9 @@ describe("synthetic billing preparation screens", () => {
     ).toBe(true);
     expect(isSyntheticBillingPreparationScreen("/admissions/new")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submissions")).toBe(true);
-    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/acknowledgments")).toBe(true);
+    expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/acknowledgments")).toBe(
+      true,
+    );
     expect(isSyntheticBillingPreparationScreen("/billing/claims/:claimId/submit")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/remittance/claimmd-era-review")).toBe(false);
     expect(isSyntheticBillingPreparationScreen("/billing/mac-credentials/real-account-edit")).toBe(

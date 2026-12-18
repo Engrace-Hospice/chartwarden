@@ -96,6 +96,7 @@ export {
   createContextSessionResolver,
   createDbMfaEnrollmentReader,
   createDbMfaVerifier,
+  createDbRecentTotpProofReader,
   createDbSessionStepUpWriter,
   createDbStepUpSessionResolver,
 } from "./step-up-adapters-db";

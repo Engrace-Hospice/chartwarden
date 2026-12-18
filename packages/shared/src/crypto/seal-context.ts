@@ -12,7 +12,7 @@
 // ("a","bc") differ in their length prefixes and can never collide, and neither can a name that ends where a value begins.
 //
 // REFUSED, never repaired: a missing context, an empty purpose, no fields, an empty field value (an undefined id coerced to ""
-// would contribute nothing to the context), a malformed name, more than MAX_FIELDS fields, a value over MAX_FIELD_VALUE_BYTES, a value that is
+// would contribute nothing to the context; a blank `rowId` or `organizationId` is refused the same way), a malformed name, more than MAX_FIELDS fields, a value over MAX_FIELD_VALUE_BYTES, a value that is
 // not well-formed UTF-16 (a lone surrogate encodes as U+FFFD, so two different strings would share one encoding), and a
 // context or `fields` that is not a plain data record (an inherited, symbol-keyed or non-enumerable property would
 // otherwise be dropped without a word). Strings are bound byte for byte: NFC and NFD forms of the same text are different
@@ -41,6 +41,8 @@ export interface CanonicalSealContext {
 
 const PURPOSE_PATTERN = /^[A-Za-z0-9_.:/-]{1,128}$/;
 const FIELD_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+/** Field names that say WHOSE value this is: a blank one is refused, like an empty one. */
+const IDENTITY_FIELDS: ReadonlySet<string> = new Set(["rowId", "organizationId"]);
 const MAX_FIELDS = 16;
 const MAX_FIELD_VALUE_BYTES = 1024;
 const LENGTH_PREFIX_BYTES = 4;
@@ -66,6 +68,10 @@ function checkedField(name: string, value: unknown): readonly [string, string] {
     throw new SealUsageError(
       `seal context field values must be non-empty strings of at most ${MAX_FIELD_VALUE_BYTES} bytes`,
     );
+  }
+  // An identity field that is only whitespace binds nothing a person could tell from an empty one.
+  if (IDENTITY_FIELDS.has(name) && value.trim().length === 0) {
+    throw new SealUsageError("seal context identity fields must not be blank");
   }
   if (LONE_SURROGATE.test(value) || Buffer.byteLength(value, "utf8") > MAX_FIELD_VALUE_BYTES) {
     throw new SealUsageError(

@@ -31,8 +31,10 @@
  * its name. A new suite cannot hide behind a naming convention it never had to follow.
  *
  * The ci.yml check stays deliberately textual — it asserts the script NAME appears somewhere in the
- * workflow, without caring which job or how the matrix is shaped. That tolerates re-grouping matrix
- * rows freely while still failing the moment a new live suite ships with no runner.
+ * workflow's non-comment lines, without caring which job or how the matrix is shaped (one script per
+ * row, or several per grouped `lifecycle-live` row). That tolerates re-grouping matrix rows freely
+ * while still failing the moment a new live suite ships with no runner, or a script is dropped from a
+ * group.
  *
  * Usage: `bun run arch:live-suites` (wired into `arch:fitness`).
  */
@@ -150,7 +152,14 @@ export function liveScripts(scripts: Record<string, string>): LiveScript[] {
  */
 export function invokedInCi(name: string, ci: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`${escaped}(?![\\w:-])`).test(ci);
+  // Whole-line YAML comments are dropped first: a regrouped `lifecycle-live` row sits under comments that
+  // name its members' scripts, so a script removed from `scripts:` but still mentioned in a comment would
+  // otherwise look wired.
+  const code = ci
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  return new RegExp(`${escaped}(?![\\w:-])`).test(code);
 }
 
 export interface CoverageReport {

@@ -10,7 +10,7 @@
 //
 // Everything runs on the transaction it is handed, so RLS scopes every read and the writes commit or roll back with the sign.
 import type { DbClient } from "@chartwarden/db";
-import type { HearthnoteEnvelopeCipher } from "../hearthnote-crypto";
+import type { HearthnoteEnvelopeCipher, HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import { EncounterStateError } from "../lifecycle/errors";
 import { createDbDraftStore } from "./db-draft-store";
 import { finalNoteOf } from "./final-note";
@@ -34,7 +34,11 @@ export interface NoteDraftFlowDeps {
   /** Opens the clinician's sealed prose; absent, an encounter whose prose is sealed cannot be drafted (the check is then unavailable). */
   readonly freeTextCipher?: HearthnoteEnvelopeCipher;
   /** Seals one text with the narrative envelope under the tenant DEK, mapping a key failure to the service's 503. */
-  readonly seal: (organizationId: string, plaintext: string) => Promise<string>;
+  readonly seal: (
+    organizationId: string,
+    plaintext: string,
+    column: HearthnoteNarrativeColumn,
+  ) => Promise<string>;
 }
 
 export interface NoteDraftFlow {
@@ -100,7 +104,7 @@ export function createNoteDraftFlow(deps: NoteDraftFlowDeps): NoteDraftFlow {
         providerEntityId: encounter.providerEntityId,
         locationId: encounter.locationId,
         note: finalNoteOf(draft.computed, draft.states),
-        seal: (plaintext) => deps.seal(encounter.organizationId, plaintext),
+        seal: (plaintext, column) => deps.seal(encounter.organizationId, plaintext, column),
       });
     },
   };

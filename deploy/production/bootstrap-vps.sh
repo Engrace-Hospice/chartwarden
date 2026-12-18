@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
-# Bootstrap the single-VPS production host for ChartWarden object storage.
+# Bootstrap a fresh single-VPS production host for ChartWarden.
 #
 # Run from the repository root after copying the repo or the deploy/production folder to the VPS:
 #   sudo DEPLOY_DIR=/opt/chartwarden ./deploy/production/bootstrap-vps.sh
 #
 # The script is idempotent: it creates missing files, refreshes compose/nginx/object-store config,
-# and leaves an existing .env.production untouched.
+# and leaves an existing .env.production and any existing app, API, portal or platform vhost untouched.
 set -eu
 
 DEPLOY_DIR=${DEPLOY_DIR:-/opt/chartwarden}
@@ -23,8 +23,35 @@ else
   BACKEND_DOMAIN=${BACKEND_DOMAIN:-api.chartwarden.cloud}
 fi
 STORAGE_DOMAIN=${STORAGE_DOMAIN:-storage.chartwarden.cloud}
+if [ -n "$TENANT_BASE_DOMAIN" ]; then
+  PORTAL_DOMAIN=${PORTAL_DOMAIN:-portal.$TENANT_BASE_DOMAIN}
+  PLATFORM_DOMAIN=${PLATFORM_DOMAIN:-platform.$TENANT_BASE_DOMAIN}
+  BILLING_PLATFORM_DOMAIN=${BILLING_PLATFORM_DOMAIN:-billing-platform.$TENANT_BASE_DOMAIN}
+else
+  PORTAL_DOMAIN=${PORTAL_DOMAIN:-portal.chartwarden.cloud}
+  PLATFORM_DOMAIN=${PLATFORM_DOMAIN:-platform112026.chartwarden.cloud}
+  BILLING_PLATFORM_DOMAIN=${BILLING_PLATFORM_DOMAIN:-billing-platform.chartwarden.cloud}
+fi
 # ADR-0049: set to the base domain (e.g. chartwarden.com) to build the real per-tenant-subdomain environment. Unset = the
 # single-host demo, byte-for-byte as before. See TENANT_EDGE.md.
+
+validate_domain() {
+  domain=$1
+  if ! printf '%s\n' "$domain" | awk -F. '
+    length($0) > 253 || NF < 2 { exit 1 }
+    { for (i = 1; i <= NF; i++) if ($i !~ /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/) exit 1 }
+  '; then
+    echo "expected a bare lowercase DNS hostname with at least two valid labels: $domain" >&2
+    exit 64
+  fi
+}
+
+validate_domain "$FRONTEND_DOMAIN"
+validate_domain "$BACKEND_DOMAIN"
+validate_domain "$STORAGE_DOMAIN"
+validate_domain "$PORTAL_DOMAIN"
+validate_domain "$PLATFORM_DOMAIN"
+validate_domain "$BILLING_PLATFORM_DOMAIN"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "run as root, or with sudo" >&2
@@ -84,6 +111,8 @@ if [ ! -f "$DEPLOY_DIR/.env.production" ]; then
     -e "s#https://app.chartwarden.cloud#https://$FRONTEND_DOMAIN#g" \
     -e "s#https://api.chartwarden.cloud#https://$BACKEND_DOMAIN#g" \
     -e "s#https://storage.chartwarden.cloud#https://$STORAGE_DOMAIN#g" \
+    -e "s#^TRUSTED_ORIGINS=.*#TRUSTED_ORIGINS=https://$FRONTEND_DOMAIN,https://$PORTAL_DOMAIN,https://$PLATFORM_DOMAIN,https://$BILLING_PLATFORM_DOMAIN#" \
+    -e "s#https://platform112026.chartwarden.cloud#https://$PLATFORM_DOMAIN#g" \
     -e "s#^PASSKEY_RP_ID=.*#PASSKEY_RP_ID=$FRONTEND_DOMAIN#" \
     -e "s#^WEBAUTHN_RP_ID=.*#WEBAUTHN_RP_ID=$FRONTEND_DOMAIN#" \
     >"$tmp_env"
@@ -115,7 +144,29 @@ if command -v nginx >/dev/null 2>&1; then
   install -d -m 0755 /etc/nginx/snippets
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-maintenance.conf" /etc/nginx/snippets/chartwarden-maintenance.conf
   install -m 0644 "$SOURCE_DIR/nginx/chartwarden-platform-proxy.conf" /etc/nginx/snippets/chartwarden-platform-proxy.conf
-  install -m 0644 "$SOURCE_DIR/nginx/chartwarden-storage.conf" /etc/nginx/sites-available/chartwarden-storage.conf
+  # install_vhost NAME SED_SCRIPT: render nginx/chartwarden-NAME.conf with the host names and enable it, unless a vhost of
+  # that name is already on the host (certbot adds its TLS server blocks to these files, so a re-run must not replace them).
+  install_vhost() {
+    vhost_name=$1
+    vhost_sed=$2
+    vhost_available=/etc/nginx/sites-available/chartwarden-$vhost_name.conf
+    vhost_enabled=/etc/nginx/sites-enabled/chartwarden-$vhost_name.conf
+    if [ -e "$vhost_available" ] || [ -L "$vhost_available" ] || [ -e "$vhost_enabled" ] || [ -L "$vhost_enabled" ]; then
+      echo "kept existing nginx vhost chartwarden-$vhost_name.conf"
+      return 0
+    fi
+    # Render beside the target and move it into place, so a failed render never leaves an empty vhost that the next run would keep.
+    sed -e "$vhost_sed" "$SOURCE_DIR/nginx/chartwarden-$vhost_name.conf" > "$vhost_available.new"
+    chmod 0644 "$vhost_available.new"
+    mv "$vhost_available.new" "$vhost_available"
+    ln -sfn "$vhost_available" "$vhost_enabled"
+  }
+  install_vhost frontend "s#app.chartwarden.cloud#$FRONTEND_DOMAIN#g"
+  install_vhost backend "s#api.chartwarden.cloud#$BACKEND_DOMAIN#g"
+  install_vhost portal "s#portal.chartwarden.cloud#$PORTAL_DOMAIN#g"
+  install_vhost platform "s#platform112026.chartwarden.cloud#$PLATFORM_DOMAIN $BILLING_PLATFORM_DOMAIN#g"
+  sed -e "s#storage.chartwarden.cloud#$STORAGE_DOMAIN#g" \
+    "$SOURCE_DIR/nginx/chartwarden-storage.conf" > /etc/nginx/sites-available/chartwarden-storage.conf
   ln -sfn /etc/nginx/sites-available/chartwarden-storage.conf /etc/nginx/sites-enabled/chartwarden-storage.conf
   if [ -n "$TENANT_BASE_DOMAIN" ]; then
     sed "s#chartwarden\\.com#$TENANT_BASE_DOMAIN#g" "$SOURCE_DIR/nginx/chartwarden-tenant.conf" >/etc/nginx/sites-available/chartwarden-tenant.conf
@@ -155,5 +206,6 @@ install -d -m 0755 "$DEPLOY_DIR/object-store"
 install -m 0644 "$SOURCE_DIR/object-store/audit.json" "$SOURCE_DIR/object-store/fluent-bit.yaml" "$DEPLOY_DIR/object-store/"
 
 echo "Object store config installed; the first deploy.sh starts SeaweedFS on 127.0.0.1:9000."
+echo "Application hosts: https://$FRONTEND_DOMAIN, https://$BACKEND_DOMAIN, https://$PORTAL_DOMAIN, https://$PLATFORM_DOMAIN, https://$BILLING_PLATFORM_DOMAIN"
 echo "Public S3 endpoint expected by ChartWarden: https://$STORAGE_DOMAIN"
-echo "Next: make DNS point $STORAGE_DOMAIN to this VPS, then issue TLS with certbot or your reverse-proxy TLS automation."
+echo "Next: point these DNS records to this VPS, then issue TLS for all six hosts with certbot or your reverse-proxy TLS automation."

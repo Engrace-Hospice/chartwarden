@@ -213,6 +213,20 @@ const INTEGRATION_SWITCHES = [
   M24_LAUNCH_GATEWAY_ENABLED_ENV,
 ] as const;
 
+/**
+ * Opt-in switch (default OFF) that lets a single-VPS deployment provision a tenant (`tenant.provision` ONLY) without the
+ * external provision gateway: the platform KEK ring wraps the first DEK, object storage ensures the tenant prefixes, and the
+ * first-admin invitation goes out through the M36 transactional-email provider. `tenant.shred`, storage destruction and
+ * `tenant.dek_rotate` still need the gateway. Only the literal `true` turns it on, and it refuses to run beside a configured
+ * gateway (one source of truth), so it is deliberately NOT one of the opt-out INTEGRATION_SWITCHES below.
+ */
+export const M34_LOCAL_PROVISIONING_ENABLED_ENV = "M34_LOCAL_PROVISIONING_ENABLED";
+
+/** Whether local provisioning was asked for (exactly `true`; anything else, including unset, is off). */
+export function localProvisioningEnabled(env: EnvLike): boolean {
+  return env[M34_LOCAL_PROVISIONING_ENABLED_ENV]?.trim() === "true";
+}
+
 /** Whether a legacy opt-out production integration capability should be bound (defaults to true). */
 export function integrationEnabled(
   env: EnvLike,
@@ -239,6 +253,9 @@ const POSTMARK_CREDENTIAL_KEYS = [
 ] as const;
 const postmarkConfigured = (env: EnvLike): boolean =>
   POSTMARK_CREDENTIAL_KEYS.some((k) => (env[k]?.trim() ?? "") !== "");
+/** A bound provider is mandatory once local provisioning is on: the first-admin link has no other way to be delivered. */
+const postmarkRequired = (env: EnvLike): boolean =>
+  postmarkConfigured(env) || localProvisioningEnabled(env);
 
 /**
  * A secret that is generated, never copied: long enough, and not the `.env.production.example` placeholder. The
@@ -250,6 +267,24 @@ const generatedSecretRule = (v: string): string | null =>
     : /REPLACE_WITH/i.test(v)
       ? "is still the .env.production.example placeholder"
       : null;
+
+/**
+ * Optional per-module settings (ADR-0117, WP4): `legacy` (the default; the module's old dotted `v1.` format for new values) or `ring`
+ * (the shared ring value under the tenant key ring, bound to the organisation, column and DEK version). New writes only; reads open
+ * both. Each module has its own variable, so one module is switched on by itself. A typo is named here and again by the cipher.
+ */
+export const RING_SEAL_SCHEME_KEYS = [
+  "M16_BEREAVEMENT_SEAL_SCHEME",
+  "M18_EVV_COORDS_SEAL_SCHEME",
+  "M20_FIELD_SAFETY_SEAL_SCHEME",
+  "M22_CANDIDATE_VALUE_SEAL_SCHEME",
+  "M29_INBOUND_SEAL_SCHEME",
+  "M29_OUTBOUND_SEAL_SCHEME",
+  "M30_CAHPS_SEAL_SCHEME",
+  "M31_PORTAL_SEAL_SCHEME",
+  "M32_AI_PAYLOAD_SEAL_SCHEME",
+  "M8_HEARTHNOTE_SEAL_SCHEME",
+] as const;
 
 const REQUIREMENTS: readonly Requirement[] = [
   { key: "DATABASE_URL" },
@@ -399,6 +434,16 @@ const REQUIREMENTS: readonly Requirement[] = [
       return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
     },
   },
+  ...RING_SEAL_SCHEME_KEYS.map(
+    (key): Requirement => ({
+      key,
+      when: (env) => Boolean(env[key]?.trim()),
+      rule: (v) => {
+        const scheme = v.trim().toLowerCase();
+        return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+      },
+    }),
+  ),
   {
     // Optional: `legacy` (the default; the old format of the stored MAC-portal and clearinghouse secrets) or `ring` (the tenant key
     // ring). The boot assertion in 23-billing-medicare/secret-ring.ts adds what `ring` needs (M34_TENANT_KEK, DATABASE_PLATFORM_URL,
@@ -435,6 +480,56 @@ const REQUIREMENTS: readonly Requirement[] = [
     },
   },
   {
+    // Optional: `legacy` (the default; new `provider_entity.tax_id_encrypted` values in the old `v2.` dotted format) or `ring` (the shared seal envelope
+    // under the tenant key ring, bound to the organisation, the provider entity and the DEK version). New writes only; reads open both.
+    key: "M2_TAX_ID_SEAL_SCHEME",
+    when: (env) => Boolean(env.M2_TAX_ID_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new `patient_identifier.value_encrypted` values in the old 0x01 envelope) or `ring` (the shared seal envelope under
+    // the tenant key ring, bound to the organisation, the identifier row, the kind and the DEK version). New writes only; reads open both.
+    key: "M5_IDENTIFIER_SEAL_SCHEME",
+    when: (env) => Boolean(env.M5_IDENTIFIER_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new Claim.MD evidence billing TINs in the old `v1.` dotted format) or `ring` (the shared seal envelope under the
+    // tenant key ring, bound to the evidence row, provider entity, attempt and DEK version). New writes only; reads open both.
+    key: "M23_CLAIMMD_EVIDENCE_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_CLAIMMD_EVIDENCE_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new tenant Claim.MD inbox batches in the old nonce-first layout) or `ring` (the shared seal envelope under the tenant
+    // key ring, bound to the batch row, account, usage, cursor and DEK version). New writes only; reads open both.
+    key: "M23_CLAIMMD_INBOX_SEAL_SCHEME",
+    when: (env) => Boolean(env.M23_CLAIMMD_INBOX_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new Claim.MD protected payloads as `v1.`) or `bound` (`v2.`: the shared seal envelope under a per-purpose subkey of the
+    // secret-manager ring key, bound to the purpose, key id, stream and item). New writes only; reads open both.
+    key: "CLAIMMD_PAYLOAD_SEAL_SCHEME",
+    when: (env) => Boolean(env.CLAIMMD_PAYLOAD_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
     // Optional: whole days after which a processed Stripe webhook event's sealed payload is cleared. Unset keeps every payload.
     key: "STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS",
     when: (env) => Boolean(env.STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS?.trim()),
@@ -448,6 +543,47 @@ const REQUIREMENTS: readonly Requirement[] = [
     rule: (v) => {
       const scheme = v.trim().toLowerCase();
       return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; the sealed DoseSpot clinic credential in the old `v1.` format) or `ring` (the shared seal envelope under
+    // the tenant key ring, bound to the organisation, environment, clinic and DEK version). New writes only; reads open both.
+    key: "DOSESPOT_CLINIC_SECRET_SEAL_SCHEME",
+    when: (env) => Boolean(env.DOSESPOT_CLINIC_SECRET_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; the M26 PS&R raw-file object in the old `v1.` format) or `ring` (`v2.`: the shared seal envelope under the
+    // tenant key ring, bound to the organisation, the object key and the DEK version). New writes only; reads open both.
+    key: "M26_PSR_SEAL_SCHEME",
+    when: (env) => Boolean(env.M26_PSR_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new `patient_pseudonym_key` rows in the old 0x01 envelope) or `bound` (the shared seal envelope, 0x80, bound
+    // to the KEK id, the key epoch and the column). New writes only; reads open both.
+    key: "M35_PSEUDONYM_SEAL_SCHEME",
+    when: (env) => Boolean(env.M35_PSEUDONYM_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "bound" ? null : "must be 'legacy' or 'bound'";
+    },
+  },
+  {
+    // Optional: `legacy` (the default; new message bodies, drafts, scheduled sends and poll labels in the 0x01 envelope under the key derived from
+    // MESSAGING_ENCRYPTION_KEY) or `ring` (the 0x02 key-ring envelope under the tenant's M34 DEK, which also needs M34_TENANT_KEK and DATABASE_PLATFORM_URL,
+    // checked at boot by assertM36BodyBootEnv). New writes only; reads open both.
+    key: "M36_BODY_SEAL_SCHEME",
+    when: (env) => Boolean(env.M36_BODY_SEAL_SCHEME?.trim()),
+    rule: (v) => {
+      const scheme = v.trim().toLowerCase();
+      return scheme === "legacy" || scheme === "ring" ? null : "must be 'legacy' or 'ring'";
     },
   },
   {
@@ -587,9 +723,27 @@ const REQUIREMENTS: readonly Requirement[] = [
     when: (env) => integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV),
   },
   {
+    // The first-admin link base: used by the gateway path AND by local provisioning (M34_LOCAL_PROVISIONING_ENABLED).
+    // The reserved-placeholder check that runs on every requirement rejects the `.example.invalid` host in both cases.
     key: "M34_INVITATION_ACCEPT_URL",
     rule: (v) => (/^https:\/\//.test(v) ? null : "must be an https:// URL"),
-    when: (env) => integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV),
+    when: (env) =>
+      integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV) || localProvisioningEnabled(env),
+  },
+  // Local provisioning (M34_LOCAL_PROVISIONING_ENABLED=true) also needs object storage for the tenant prefixes. Redis,
+  // DATABASE_PLATFORM_URL and the M34_TENANT_KEK ring are already unconditional production requirements, and the
+  // POSTMARK_* trio becomes mandatory through `postmarkRequired`.
+  {
+    key: "OBJECT_STORE_ENDPOINT",
+    when: localProvisioningEnabled,
+  },
+  {
+    key: "OBJECT_STORE_ACCESS_KEY",
+    when: localProvisioningEnabled,
+  },
+  {
+    key: "OBJECT_STORE_SECRET_KEY",
+    when: localProvisioningEnabled,
   },
   {
     // F-035 (#95) — the absolute URL of M28's `/fhir/oauth2/token`, which is the `aud` every SMART
@@ -602,7 +756,7 @@ const REQUIREMENTS: readonly Requirement[] = [
   {
     key: "POSTMARK_SERVER_TOKEN",
     rule: (v) => (v.length < 16 ? "must be the Postmark server API token" : null),
-    when: postmarkConfigured,
+    when: postmarkRequired,
   },
   {
     key: "POSTMARK_FROM_ADDRESS",
@@ -613,13 +767,13 @@ const REQUIREMENTS: readonly Requirement[] = [
         ? `must not use an RFC 2606 reserved domain (${domain}) - a sender on it can never be verified`
         : null;
     },
-    when: postmarkConfigured,
+    when: postmarkRequired,
   },
   {
     // The operator's attestation that the From address has a verified sender signature / domain in Postmark.
     key: "POSTMARK_SENDER_VERIFIED",
     rule: (v) => (v === "true" ? null : "must be 'true' once the sender signature is verified"),
-    when: postmarkConfigured,
+    when: postmarkRequired,
   },
   {
     // GAP-096 — declares a single-tenant deployment, where M32 lets a tenant `clinical_safety_lead` act as
@@ -851,6 +1005,28 @@ export const MFA_ENFORCEMENT_ENV = "CHARTWARDEN_MFA_ENFORCEMENT";
 export const MFA_RELAXATION_REASON_ENV = "CHARTWARDEN_MFA_RELAXATION_REASON";
 export const MFA_RELAXATION_REASON_MIN_LENGTH = 12;
 
+/**
+ * M34_LOCAL_PROVISIONING_ENABLED: a set value must be exactly `true`/`false` (a typo must refuse the boot, not silently
+ * read as off), and `true` never runs beside the external gateway. The gateway switch is opt-out (unset = enabled), so
+ * the operator must write `M34_PROVISION_GATEWAY_ENABLED=false` to choose the local path: one source of truth, no
+ * implicit precedence between two delivery paths for the same invitation.
+ */
+function localProvisioningProblems(env: EnvLike): EnvProblem[] {
+  const raw = env[M34_LOCAL_PROVISIONING_ENABLED_ENV]?.trim();
+  if (raw && raw !== "true" && raw !== "false") {
+    return [{ key: M34_LOCAL_PROVISIONING_ENABLED_ENV, problem: "must be 'true' or 'false'" }];
+  }
+  if (localProvisioningEnabled(env) && integrationEnabled(env, M34_PROVISION_GATEWAY_ENABLED_ENV)) {
+    return [
+      {
+        key: M34_LOCAL_PROVISIONING_ENABLED_ENV,
+        problem: `cannot be combined with the external provision gateway: set ${M34_PROVISION_GATEWAY_ENABLED_ENV}=false to provision locally`,
+      },
+    ];
+  }
+  return [];
+}
+
 function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
   if (env[MFA_ENFORCEMENT_ENV] !== "false") return [];
   const reason = env[MFA_RELAXATION_REASON_ENV]?.trim() ?? "";
@@ -859,6 +1035,25 @@ function mfaRelaxationProblems(env: EnvLike): EnvProblem[] {
     {
       key: MFA_RELAXATION_REASON_ENV,
       problem: `is required (at least ${MFA_RELAXATION_REASON_MIN_LENGTH} characters: the change ticket and why) when ${MFA_ENFORCEMENT_ENV}=false relaxes the second-factor matrix in production; the boot audits the relaxation as m2.auth.mfa_enforcement_relaxed`,
+    },
+  ];
+}
+
+/**
+ * Image metadata stripping is ON unless `IMAGE_METADATA_STRIP_ENABLED` is exactly `false` (`imageMetadataStripEnabled` in
+ * `@chartwarden/shared/image-metadata`; this bootstrap file imports no package, so the literal is mirrored here and
+ * `env-validation.test.ts` pins them together). Production refuses the opt-out: it would store uploaded images with their GPS
+ * position and descriptive metadata, and there is no per-tenant reason that outweighs that.
+ */
+export const IMAGE_METADATA_STRIP_ENABLED_ENV = "IMAGE_METADATA_STRIP_ENABLED";
+
+function imageMetadataStripProblems(env: EnvLike): EnvProblem[] {
+  if (env[IMAGE_METADATA_STRIP_ENABLED_ENV] !== "false") return [];
+  return [
+    {
+      key: IMAGE_METADATA_STRIP_ENABLED_ENV,
+      problem:
+        "must not be 'false' in production: it would store uploaded images with their location data (GPS) and descriptive metadata; leave it unset or 'true'",
     },
   ];
 }
@@ -982,6 +1177,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
     if (env[key]?.trim()) problems.push({ key, problem });
   }
   problems.push(...mfaRelaxationProblems(env));
+  problems.push(...imageMetadataStripProblems(env));
   problems.push(...inMemoryAssertProblems(env));
   problems.push(...rateLimitEnvProblems(env));
   for (const key of INTEGRATION_SWITCHES) {
@@ -990,6 +1186,7 @@ export function collectEnvProblems(env: EnvLike): EnvProblem[] {
       problems.push({ key, problem: "must be 'true' or 'false'" });
     }
   }
+  problems.push(...localProvisioningProblems(env));
   try {
     const reasonProblem = claimsBillingLogOnlyReasonProblem(
       parseClaimsBillingEnforcement(env),

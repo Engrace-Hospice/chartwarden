@@ -134,6 +134,7 @@ test.describe("Documents", () => {
     const row = page.locator("article").filter({ hasText: title });
     await expect(row).toBeVisible();
     await expect(row.getByText(/Fax/)).toBeVisible();
+    await expect(row.getByText(/PDF · v1/)).toBeVisible();
     await row.getByRole("button", { name: "View", exact: true }).click();
     const viewer = page.getByRole("dialog", { name: title });
     await expect(viewer).toBeVisible();

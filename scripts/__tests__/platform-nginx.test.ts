@@ -102,6 +102,20 @@ describe("deploy/production/nginx/chartwarden-platform.conf", () => {
     expect(bootstrap.indexOf(install)).toBeLessThan(bootstrap.indexOf("nginx -t"));
   });
 
+  // certbot edits these vhosts in place (adds the TLS server blocks), so a re-run of bootstrap must keep an existing one.
+  it("bootstrap keeps an app, api, portal or platform vhost that is already on the host", () => {
+    const bootstrap = readFileSync(join(ROOT, "deploy/production/bootstrap-vps.sh"), "utf8");
+    expect(bootstrap).toContain(
+      'if [ -e "$vhost_available" ] || [ -L "$vhost_available" ] || [ -e "$vhost_enabled" ] || [ -L "$vhost_enabled" ]; then',
+    );
+    for (const name of ["frontend", "backend", "portal", "platform"]) {
+      expect(bootstrap, name).toMatch(new RegExp(`^\\s*install_vhost ${name} `, "m"));
+      expect(bootstrap, name).not.toMatch(
+        new RegExp(`> /etc/nginx/sites-available/chartwarden-${name}\\.conf`),
+      );
+    }
+  });
+
   it("the SPA location replaces X-Forwarded-Host too, as the tenant vhost does", () => {
     const spa = withoutComments(locationBody("location / {"));
     expect(spa).toContain("proxy_set_header X-Forwarded-Host $host;");

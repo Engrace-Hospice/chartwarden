@@ -1,8 +1,12 @@
 // M36 WP 5.3 server guard: does an image upload still carry embedded metadata (EXIF/GPS, XMP, IPTC, comments, text chunks)?
 //
-// The CLIENT strips metadata before upload (decision D3). The server cannot rewrite the object (its checksum is bound at
-// authorize, the storage port has no write, the bucket is versioned), so it fails closed instead: the scan pipeline
-// quarantines any image that still carries any, or that this parser cannot fully account for.
+// Policy (owner decision of 2026-12-13): location and descriptive metadata is STRIPPED ON THE SERVER, not quarantined, and
+// only an image this parser cannot account for (`unparseable`) is quarantined. The `metadata` verdict below is
+// informational: it does not block delivery. The strip itself is `@chartwarden/shared/image-metadata`; for M36 attachments
+// (direct client PUTs to the object store) it runs in the scan step, `attachment-strip.ts` and `applyStrip` in
+// `attachment-service-db.ts`: the scanner sees the uploaded bytes, then the stripped bytes replace them before the
+// attachment is marked clean (IMAGE_METADATA_STRIP_ENABLED, on by default). The web client's own strip (decision D3) is
+// redundant with that, not a dependency of it.
 //
 // Design:
 //  - SNIFF, never trust the declared mime: the format is decided from the magic bytes (a JPEG labelled image/png is
@@ -28,9 +32,9 @@
 export type ImageMetadataVerdict = "clean" | "metadata" | "unparseable";
 
 /**
- * Metadata is not a malware verdict. The attachment bytes are checksum-bound and immutable after upload, so the scan
- * worker cannot strip metadata in place. Keep rejecting malformed/unparseable image structure, but let ClamAV scan
- * valid images that contain ordinary EXIF/XMP/PNG metadata instead of quarantining them before the antivirus runs.
+ * Metadata is not a malware verdict. Keep rejecting malformed/unparseable image structure, but let ClamAV scan valid
+ * images that contain ordinary EXIF/XMP/PNG metadata instead of quarantining them before the antivirus runs; the scan
+ * step then removes that metadata (see the header).
  */
 export function imageMetadataQuarantineSignature(verdict: ImageMetadataVerdict): string | null {
   return verdict === "unparseable" ? "image-metadata-unparseable" : null;

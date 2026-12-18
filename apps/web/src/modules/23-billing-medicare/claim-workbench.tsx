@@ -28,8 +28,8 @@ import type { CSSProperties, JSX, ReactNode } from "react";
 // tones flow through billing-status.ts (§6.6). NOTE: the openapi marks the list query as `never` (the
 // route's query schema is not emitted into openapi.json), so the cursor/filter query is passed through a
 // narrow cast — the server stays the authoritative parser of the query envelope.
-import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { claimStateTone, dollars, statusLabel, tobLabel } from "./billing-status";
@@ -103,7 +103,13 @@ function listInit(filters: ClaimFilters, cursor: string | null): unknown {
 
 export function ClaimWorkbench(): JSX.Element {
   const client = useApiClient();
-  const [filters, setFilters] = useState<ClaimFilters>(NO_FILTERS);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const stateQuery = searchParams.get("state") ?? "";
+  const focusKey = searchParams.get("focus") === "single" ? `single:${stateQuery}` : null;
+  const [filters, setFilters] = useState<ClaimFilters>(() => ({
+    ...NO_FILTERS,
+    state: stateQuery,
+  }));
   const [claims, setClaims] = useState<ClaimSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -111,6 +117,7 @@ export function ClaimWorkbench(): JSX.Element {
   const [selected, setSelected] = useState<ClaimSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const appliedFocus = useRef<string | null>(null);
 
   // TASK-021 — the cursor the server returns was previously read into `ClaimPage` and dropped; `append`
   // distinguishes a fresh filter change (replace the page) from "Load more" (grow it).
@@ -155,6 +162,18 @@ export function ClaimWorkbench(): JSX.Element {
     void load(null, false);
   }, [load]);
 
+  useEffect(() => {
+    setFilters((current) =>
+      current.state === stateQuery ? current : { ...current, state: stateQuery },
+    );
+  }, [stateQuery]);
+
+  useEffect(() => {
+    if (!focusKey || hasMore || claims.length !== 1 || appliedFocus.current === focusKey) return;
+    appliedFocus.current = focusKey;
+    setSelected(claims[0] ?? null);
+  }, [claims, focusKey, hasMore]);
+
   const loadMore = useCallback(() => {
     if (nextCursor) void load(nextCursor, true);
   }, [load, nextCursor]);
@@ -194,7 +213,18 @@ export function ClaimWorkbench(): JSX.Element {
               Boolean,
             ).length
           }
-          onClear={() => setFilters(NO_FILTERS)}
+          onClear={() => {
+            setFilters(NO_FILTERS);
+            setSearchParams(
+              (current) => {
+                const next = new URLSearchParams(current);
+                next.delete("state");
+                next.delete("focus");
+                return next;
+              },
+              { replace: true },
+            );
+          }}
           actions={
             <span style={{ color: "var(--color-on-surface-variant)", fontSize: "0.8125rem" }}>
               {claims.length} claims loaded
@@ -207,7 +237,20 @@ export function ClaimWorkbench(): JSX.Element {
               className="wx-select"
               aria-label="Claim state"
               value={filters.state}
-              onChange={(e) => setFilters((f) => ({ ...f, state: e.target.value }))}
+              onChange={(e) => {
+                const state = e.target.value;
+                setFilters((f) => ({ ...f, state }));
+                setSearchParams(
+                  (current) => {
+                    const next = new URLSearchParams(current);
+                    if (state) next.set("state", state);
+                    else next.delete("state");
+                    next.delete("focus");
+                    return next;
+                  },
+                  { replace: true },
+                );
+              }}
               style={selectStyle}
             >
               <option value="">All</option>

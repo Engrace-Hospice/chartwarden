@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2171,
-    "enriched": 2171,
+    "routes": 2177,
+    "enriched": 2177,
     "deficit": 0,
-    "mutating": 1245,
+    "mutating": 1247,
     "mutatingNoBody": 1,
-    "gets": 872,
+    "gets": 876,
     "getsNoResponse": 10
   },
   "modules": [
@@ -351,12 +351,12 @@
     },
     {
       "module": "36-messaging",
-      "routes": 215,
-      "enriched": 215,
+      "routes": 221,
+      "enriched": 221,
       "deficit": 0,
-      "mutating": 107,
+      "mutating": 109,
       "mutatingNoBody": 0,
-      "gets": 90,
+      "gets": 94,
       "getsNoResponse": 1
     },
     {

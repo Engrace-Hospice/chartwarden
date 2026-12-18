@@ -726,7 +726,12 @@ describe.skipIf(!DB_URL)(
           [f.encounterId],
         ),
       ).final_cipher;
-    const open = (cipher: string) => CIPHERS.narrative.open(ORG_A, cipher);
+    const open = (
+      cipher: string,
+      column:
+        | "hearthnote_assembled_output.final_cipher"
+        | "hearthnote_signed_section.text_cipher" = "hearthnote_signed_section.text_cipher",
+    ) => CIPHERS.narrative.open(ORG_A, cipher, column);
     const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
     // -------------------------------------------------------------------------------------------------------------
@@ -1654,7 +1659,9 @@ describe.skipIf(!DB_URL)(
           "recert_summary",
         ]);
         expect(sealed.map((r) => r.position)).toEqual(sealed.map((_, i) => i));
-        expect(texts.join("\n\n")).toBe(await open(await finalCipherOf(f)));
+        expect(texts.join("\n\n")).toBe(
+          await open(await finalCipherOf(f), "hearthnote_assembled_output.final_cipher"),
+        );
         const bodyOf = (id: string) => texts[sealed.findIndex((r) => r.section_id === id)];
         expect(bodyOf("pps")).toBe(`Palliative Performance Status\n${EXPECTED.pps}`);
         expect(bodyOf("esas")).toBe(`Symptom Assessment (ESAS)\n${EXPECTED.esas}`);
@@ -1939,7 +1946,9 @@ describe.skipIf(!DB_URL)(
           "f2f_attestation",
         ]);
         expect(sealed.map((r) => r.position)).toEqual(sealed.map((_, i) => i));
-        expect(texts.join("\n\n")).toBe(await open(await finalCipherOf(f)));
+        expect(texts.join("\n\n")).toBe(
+          await open(await finalCipherOf(f), "hearthnote_assembled_output.final_cipher"),
+        );
         const prognosis = sealed.findIndex((r) => r.section_id === "prognosis");
         expect(texts[prognosis]).toBe(`Prognostic Indicators\n${PROGNOSIS}`);
         expect(sealed[prognosis]?.source_refs.map((ref) => ref.kind)).toEqual([
@@ -2323,7 +2332,9 @@ describe.skipIf(!DB_URL)(
         const sealed = await signedRowsOf(f);
         expect(sealed.length).toBeGreaterThan(0);
         const texts = await Promise.all(sealed.map((r) => open(r.text_cipher)));
-        expect(texts.join("\n\n")).toBe(await open(await finalCipherOf(f)));
+        expect(texts.join("\n\n")).toBe(
+          await open(await finalCipherOf(f), "hearthnote_assembled_output.final_cipher"),
+        );
       };
       /** The author loses `key`, is refused 403 at `step`, then holds it again: finalize and sign succeed and seal the note. */
       async function walkFinalizeAndSign(

@@ -4,6 +4,7 @@
 // not colons. `test:m6:t3:write:live` has two middle segments, so it never matched: 24 tests / 97
 // assertions over M6's write lifecycles had no CI runner, and neither did the 18-test Playwright
 // suite with the repo's only axe-core WCAG scans. These tests pin the shapes that hole was made of.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -66,6 +67,31 @@ describe("the ci.yml invocation check", () => {
   it("matches a name inside a space-separated multi-suite matrix row", () => {
     const ci = 'scripts: "test:m6:read:live test:m6:t3:write:live"';
     expect(invokedInCi("test:m6:t3:write:live", ci)).toBe(true);
+  });
+
+  it("matches a name in a row that wraps its scripts over several lines", () => {
+    const ci = '  scripts:\n    "test:m6:read:live\n    test:m6:t3:write:live",\n';
+    expect(invokedInCi("test:m6:t3:write:live", ci)).toBe(true);
+  });
+
+  it("does not count a script that only a comment above a regrouped row mentions", () => {
+    // Regrouped rows keep their members' comments, which name scripts. Dropping a script from `scripts:`
+    // must not stay green because of the comment.
+    const ci = [
+      "          # `test:m6:t3:write:live` (GAP-011) is here for a reason worth reading",
+      '          - { name: "G01", scripts: "test:m6:read:live test:m6:write:live" }',
+    ].join("\n");
+    expect(invokedInCi("test:m6:read:live", ci)).toBe(true);
+    expect(invokedInCi("test:m6:t3:write:live", ci)).toBe(false);
+  });
+
+  it("catches a script dropped from the real ci.yml — every one of its mentions removed", () => {
+    const ci = readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8");
+    expect(invokedInCi("test:m6:t3:write:live", ci)).toBe(true);
+    const dropped = ci.replaceAll("test:m6:t3:write:live", "");
+    expect(invokedInCi("test:m6:t3:write:live", dropped)).toBe(false);
+    // …and the sibling scripts of the same group stay wired.
+    expect(invokedInCi("test:m6:t4:write:live", dropped)).toBe(true);
   });
 });
 

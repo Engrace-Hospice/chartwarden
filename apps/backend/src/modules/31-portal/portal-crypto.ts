@@ -10,7 +10,63 @@
 // ids, enums and instants and never a cipher (the store's own rule) — and shipping an unused decrypt path
 // would be a PHI read surface with no audit behind it. The version prefix is what makes adding one later
 // safe: the DEK version travels with the blob, so rotation keeps historical rows openable.
+//
+// TWO STORED FORMATS (all three ciphers below), told apart by the stored text (a reader never tries one and falls back to the other):
+//   v1.<dekVersion>.<nonce>.<tag>.<ct>   (base64url parts; the PHI cipher base64url-encodes the version too) the envelope above.
+//                                        What every row written before the `ring` scheme is, and what the `legacy` scheme still
+//                                        writes, so the previous release can read it. Never contains `:`.
+//   <dekVersion>:<base64>                the shared ring value (ADR-0117, packages/shared ring-value-seal.ts): the shared seal
+//                                        envelope under a per-column subkey of the tenant DEK (HKDF-SHA256), bound to the
+//                                        organisation, the column and the DEK version. ROW-LESS: these writers seal before the row
+//                                        exists and their interfaces carry no row id, so a value can be moved to another row of the
+//                                        SAME organisation and column and still open, exactly as the legacy AAD allows; it cannot
+//                                        cross an organisation, a column or a DEK version. The PHI cipher (which carries bytes, the
+//                                        staged upload) seals the base64 of the plaintext bytes and a read returns those bytes; the
+//                                        reason and room ciphers seal their UTF-8 text as it is.
+// WHICH ONE IS WRITTEN is `M31_PORTAL_SEAL_SCHEME` (`legacy`, the default, or `ring`), one setting for the three ciphers, applied to
+// `encrypt` only. A release that predates the ring format cannot read a ring value, so `ring` is switched on only after every process
+// that reads these rows runs this release. READS open both whatever the scheme says. No backfill: a `v1.` row stays `v1.`. The `v1`
+// readers and writers stay in this file (arch:cipher-primitive baseline).
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  type RingSealScheme,
+  type RingValueErrors,
+  type RowlessRingValueSpec,
+  checkedRingSealScheme,
+  openRowlessRingValue,
+  ringSealSchemeFromEnv,
+  sealRowlessRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
+
+/** The variable that chooses the format NEW portal values use (reason, room, PHI). Reads understand both whatever it says. */
+export const PORTAL_SEAL_SCHEME_ENV = "M31_PORTAL_SEAL_SCHEME";
+
+/** `M31_PORTAL_SEAL_SCHEME`: `legacy` (the default) or `ring`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function portalSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): RingSealScheme {
+  return ringSealSchemeFromEnv(PORTAL_SEAL_SCHEME_ENV, env);
+}
+
+export interface PortalCipherOptions {
+  /** The format NEW values are written in. Default `legacy`. */
+  readonly scheme?: RingSealScheme;
+}
+
+const SEAL_PURPOSE = "m31.portal";
+const REASON_COLUMN = "portal_account.status_change_reason";
+
+const ringErrors: RingValueErrors = {
+  keyUnavailable: () => new Error("tenant DEK must be 32 bytes"),
+  unreadable: () => new Error("portal envelope did not open"),
+};
+
+const ringSpec = (organizationId: string, column: string): RowlessRingValueSpec => ({
+  purpose: SEAL_PURPOSE,
+  column,
+  organizationId,
+});
 
 /** The M34 key-ring slice this module needs: one per-tenant DEK, versioned. */
 export interface PortalTenantKeyProvider {
@@ -28,10 +84,23 @@ export interface PortalReasonCipher {
 }
 
 /** AES-256-GCM envelope; the DEK version is embedded so rotation retains decryptability. */
-export function createPortalReasonCipher(keys: PortalTenantKeyProvider): PortalReasonCipher {
+export function createPortalReasonCipher(
+  keys: PortalTenantKeyProvider,
+  options: PortalCipherOptions = {},
+): PortalReasonCipher {
+  const scheme = checkedRingSealScheme(PORTAL_SEAL_SCHEME_ENV, options.scheme);
   return {
     async encrypt(organizationId, plaintext) {
-      const { version, key } = await keys.dekForOrg(organizationId);
+      const dek = await keys.dekForOrg(organizationId);
+      if (scheme === "ring") {
+        return sealRowlessRingValue(
+          plaintext,
+          dek,
+          ringSpec(organizationId, REASON_COLUMN),
+          ringErrors,
+        );
+      }
+      const { version, key } = dek;
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
       const nonce = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -73,10 +142,24 @@ export interface PortalRoomCipher {
 }
 
 /** AES-256-GCM envelope over the two `telehealth_visit` room columns; DEK version embedded for rotation. */
-export function createPortalRoomCipher(keys: PortalTenantKeyProvider): PortalRoomCipher {
+export function createPortalRoomCipher(
+  keys: PortalTenantKeyProvider,
+  options: PortalCipherOptions = {},
+): PortalRoomCipher {
+  const scheme = checkedRingSealScheme(PORTAL_SEAL_SCHEME_ENV, options.scheme);
+  const ringColumn = (column: PortalRoomColumn): string => `telehealth_visit.${column}`;
   return {
     async encrypt(organizationId, column, plaintext) {
-      const { version, key } = await keys.dekForOrg(organizationId);
+      const dek = await keys.dekForOrg(organizationId);
+      if (scheme === "ring") {
+        return sealRowlessRingValue(
+          plaintext,
+          dek,
+          ringSpec(organizationId, ringColumn(column)),
+          ringErrors,
+        );
+      }
+      const { version, key } = dek;
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
       const nonce = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -92,6 +175,19 @@ export function createPortalRoomCipher(keys: PortalTenantKeyProvider): PortalRoo
       ].join(".");
     },
     async decrypt(organizationId, column, envelope) {
+      // A legacy value never contains `:`, so a `<legal version>:` prefix says "ring".
+      const ring = splitRingValue(envelope);
+      if (ring) {
+        if (!keys.dekForOrgVersion)
+          throw new Error("tenant key provider cannot open a versioned DEK");
+        const { key } = await keys.dekForOrgVersion(organizationId, ring.keyId);
+        return openRowlessRingValue(
+          ring,
+          key,
+          ringSpec(organizationId, ringColumn(column)),
+          ringErrors,
+        );
+      }
       // `v1.<dekVersion>.<nonce>.<tag>.<ct>` — base64url parts never contain "."; the version may.
       const parts = envelope.split(".");
       const [v] = parts;
@@ -148,10 +244,27 @@ function dekVersionInt(version: string): number {
   return Number.isSafeInteger(n) && n > 0 ? n : 1;
 }
 
-export function createPortalPhiCipher(keys: PortalTenantKeyProvider): PortalPhiCipher {
+export function createPortalPhiCipher(
+  keys: PortalTenantKeyProvider,
+  options: PortalCipherOptions = {},
+): PortalPhiCipher {
+  const scheme = checkedRingSealScheme(PORTAL_SEAL_SCHEME_ENV, options.scheme);
   return {
     async encrypt(organizationId, column, plaintext) {
-      const { version, key } = await keys.dekForOrg(organizationId);
+      const dek = await keys.dekForOrg(organizationId);
+      const { version, key } = dek;
+      if (scheme === "ring") {
+        const bytes = typeof plaintext === "string" ? Buffer.from(plaintext, "utf8") : plaintext;
+        return {
+          envelope: sealRowlessRingValue(
+            bytes.toString("base64"),
+            dek,
+            ringSpec(organizationId, column),
+            ringErrors,
+          ),
+          keyVersion: dekVersionInt(version),
+        };
+      }
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
       const nonce = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -170,6 +283,17 @@ export function createPortalPhiCipher(keys: PortalTenantKeyProvider): PortalPhiC
       return { envelope, keyVersion: dekVersionInt(version) };
     },
     async decrypt(organizationId, column, envelope) {
+      // A legacy value never contains `:`, so a `<legal version>:` prefix says "ring".
+      const ring = splitRingValue(envelope);
+      if (ring) {
+        if (!keys.dekForOrgVersion)
+          throw new Error("tenant key provider cannot open a versioned DEK");
+        const { key } = await keys.dekForOrgVersion(organizationId, ring.keyId);
+        return Buffer.from(
+          openRowlessRingValue(ring, key, ringSpec(organizationId, column), ringErrors),
+          "base64",
+        );
+      }
       const [v, versionB64, nonce, tag, ct] = envelope.split(".");
       if (v !== "v1" || !versionB64 || !nonce || !tag || ct === undefined) {
         throw new Error("unrecognised portal PHI envelope");

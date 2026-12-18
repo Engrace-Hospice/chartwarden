@@ -279,6 +279,7 @@ export function PatientListCensus(): JSX.Element {
           />
         ) : undefined
       }
+      fullPageScroll
     />
   );
 }

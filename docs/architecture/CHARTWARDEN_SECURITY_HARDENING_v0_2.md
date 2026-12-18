@@ -11,6 +11,8 @@
 
 **Document Control — 2026-11-11 reconciliation (no version bump):** §3.4 gains an M41 row; §3.6 (M41 submission confinement and its PHI seam), §3.7 (the Bun→Rust bridge trust boundary, control `CW-AC-07`) and §3.8 (four Accepted ADRs this guide did not reflect) are new. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted reconciliation, not a full review.
 
+**Document Control — 2026-12-09 reconciliation (no version bump):** §14.4 (inbound disclosure) now names GitHub private vulnerability reporting, a 3-business-day acknowledgement aim and a 90-day coordinated-disclosure aim, matching the repository's root `SECURITY.md`; the mailbox and the 24-hour acknowledgement are removed, including where §16.2 and Appendix A.1 repeated them. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted edit, not a full review.
+
 **Document Control — 2026-12-10 (no version bump):** §4.3 gains the key-exchange group list (hybrid post-quantum `X25519MLKEM768` first, `X25519` and `prime256v1` as the classical fallback) that the edge TLS snippet now sets and `arch:tls-policy` asserts. "Last reviewed" is unchanged: a targeted change to one hop's policy, not a review.
 
 **Document Control — 2026-12-11 (no version bump):** §4.3's Internet → Edge row becomes **TLS 1.3 only** (owner decision; the TLS 1.2 fallback and its four-suite list are retired, and the "open owner decision" paragraph is closed). The edge TLS snippet and `arch:tls-policy` follow. "Last reviewed" is unchanged: a targeted change to one hop's policy, not a review.
@@ -540,6 +542,14 @@ a weekly version check, and a rebuild for each OpenSSL 3.5.x release (the 3.5 li
 distribution nginx security update. Build, swap, rollback and the patching duties are in
 [`docs/runbooks/host-nginx-openssl-35.md`](../runbooks/host-nginx-openssl-35.md). A host on a release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS) uses the packaged nginx and needs none of this.
 
+**Session resumption (`ssl_session_tickets off`).** The setting makes nginx set OpenSSL's `SSL_OP_NO_TICKET`: no *stateless* ticket (one encrypted under
+a server-held ticket key) is issued. It does not turn resumption off and does not stop tickets in TLS 1.3. In TLS 1.2 no ticket is sent and a client resumes by session id; in TLS 1.3
+OpenSSL sends a *stateful* ticket, an opaque handle to a session kept in the server-side cache (`ssl_session_cache shared:cw_tls:10m`) for up to
+`ssl_session_timeout 1d`. A scanner therefore still reports "session tickets: yes" with a lifetime hint of 86400 on a TLS 1.3 host running this snippet; that is the stateful ticket (measured on a private nginx
+with the committed snippet, not probed on the production host), not a ticket key. The consequence is that no long-lived ticket encryption key exists to expose the resumption secrets of earlier sessions, and resumption state lives in server memory for up to one
+day instead (a dump of nginx's memory in that window would expose them). The key exchange of a full handshake, and its forward secrecy, is unchanged; a resumed connection depends on the resumption secret held in that cache. Sources: OpenSSL `SSL_CTX_set_options(3)` (`SSL_OP_NO_TICKET`), the nginx
+source, and a handshake against a private nginx loaded with the committed snippet (`docs/history/edge-tls-1-3-rollout-2026-12.md`).
+
 **Enforcement (CW-TX-01).** The Internet → Edge row above is defined for the host nginx by one committed file,
 `deploy/production/nginx/chartwarden-tls.conf` (TLS 1.3 only, no `ssl_ciphers`, the three key-exchange groups listed above,
 TLS 1.2 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that
@@ -618,17 +628,17 @@ Module 2 (Identity & Organization) owns authentication implementation; this sect
 |Password          |Something you know         |All users (with restrictions per role)                 |
 |TOTP (RFC 6238)   |Something you have         |All clinical/admin users                               |
 |WebAuthn / Passkey|Something you have         |Required for platform_ops (and its duty roles), org_admin; available to all |
-|SMS code          |Something you have (weaker)|Fallback only; phasing out per NIST SP 800-63B guidance|
+|SMS code          |Something you have (weaker)|Not offered by the current staff sign-in flow                         |
 |Biometric (mobile)|Something you are          |Local to device; supplements server-side auth          |
 
 #### 5.1.2 Authentication Requirements by Role
 
 |Role                                      |Minimum factors                                    |Required factors                     |
 |------------------------------------------|---------------------------------------------------|-------------------------------------|
-|`platform_ops` (ChartWarden staff)            |Password + Passkey (preferred) or Password + TOTP  |Passkey strongly recommended         |
-|`org_admin`                               |Password + TOTP (Passkey preferred)                |TOTP minimum                         |
-|`clinical_*` (RN, MD, MSW, chaplain, etc.)|Password + TOTP                                    |TOTP required for first sign-in setup|
-|`field_staff` (aides, volunteers)         |Password + TOTP (TOTP can be SMS for accessibility)|Per agency policy                    |
+|`platform_ops` (ChartWarden staff)            |Passkey (WebAuthn)                                  |Passkey required; TOTP does not substitute|
+|`org_admin`                               |Passkey (WebAuthn)                                  |Passkey required; TOTP does not substitute|
+|`clinical_*` (RN, MD, MSW, chaplain, etc.)|Password + TOTP, or passkey                         |TOTP or passkey required             |
+|`field_staff` (aides, volunteers)         |Password + TOTP, or passkey                         |TOTP or passkey required             |
 |`patient_portal_user`                     |Password (optional 2FA)                            |2FA strongly recommended             |
 |`external_collaborator` (magic-link)      |Magic link + email verification                    |Single-use, time-bound               |
 
@@ -675,6 +685,12 @@ Per NIST SP 800-63B current guidance:
 |Login from new geography|Yes                    |Email + may require re-auth|Optional                     |
 |Suspended               |Yes                    |Email + admin              |n/a                          |
 |Reactivated             |Yes                    |Email                      |Re-auth required on first use|
+
+Factor changes require a fresh second-factor check. The first factor can be enrolled during setup after password
+confirmation. Before an organization is bound, a user who has just proved a TOTP-grade factor (authenticator code
+or one-time recovery code) at sign-in may add a required passkey for five minutes; this bootstrap permits passkey
+addition only, never factor removal, TOTP-secret access, or recovery-code regeneration. Once an organization is
+bound, factor changes use its configured step-up policy.
 
 #### 5.1.6 Account Recovery
 
@@ -1683,14 +1699,14 @@ Exceptions:
 
 ### 14.4 Vulnerability Disclosure (Inbound)
 
-Security contact: `security@wardenx.app` (PGP key published on website).
+Reporting channel: GitHub private vulnerability reporting on the repository (Security tab, "Report a vulnerability"); the public policy is the repository's root `SECURITY.md`. No email address is published for reports.
 
 Process:
 
-1. Acknowledge receipt within 24 hours
+1. Acknowledge receipt within 3 business days (an aim, as stated in `SECURITY.md`)
 1. Assess severity
 1. Assign remediation per SLA
-1. Coordinate disclosure with reporter (responsible disclosure standard 90 days)
+1. Coordinate disclosure with the reporter: we aim to fix or mitigate within 90 days, and ask the reporter to keep details private until then or until a fix is released
 1. Credit reporter (with their consent) in security advisory
 1. Bug bounty (future): financial recognition per Phase 3 program
 
@@ -1759,7 +1775,7 @@ Security incident response complements general incident response (CHARTWARDEN_DR
 |-------------------------------------------------------|---------------------------------------------------|----------------------------------|
 |Internal monitoring (Prometheus, Sentry, audit anomaly)|Alert                                              |Per rule, typically SEV-2 to SEV-1|
 |Customer report                                        |[support@wardenx.app](mailto:support@wardenx.app)  |Investigate; classify             |
-|External researcher / responsible disclosure           |[security@wardenx.app](mailto:security@wardenx.app)|Triage per §14.4                  |
+|External researcher / responsible disclosure           |GitHub private vulnerability reporting             |Triage per §14.4                  |
 |Vendor notification                                    |Email, vendor portal                               |Assess impact                     |
 |Public CVE / advisory                                  |Feeds                                              |Triage per §14.2                  |
 |Threat intelligence                                    |Manual review                                      |Investigate if relevant           |
@@ -2118,7 +2134,7 @@ All thirteen M34-owned tables (seventeen counting helper partitions) are retenti
 
 ### A.1 Security Contact
 
-`security@wardenx.app` (PGP key published)
+Vulnerability reports: GitHub private vulnerability reporting (§14.4; root `SECURITY.md`).
 
 ### A.2 Incident Severity Quick Reference
 

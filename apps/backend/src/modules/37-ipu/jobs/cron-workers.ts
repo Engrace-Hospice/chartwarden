@@ -13,7 +13,13 @@ import { buildCoverageWindows } from "@chartwarden/inpatient";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, type Job, Queue, Worker } from "bullmq";
 import type { WriteOutboxPort } from "../routes/service-drizzle";
-import { activeUnitsForOrg, assignmentFactsForUnit, upsertCoverageWindows } from "./cron-store";
+import {
+  activeUnitsForOrg,
+  assignmentFactsForUnit,
+  lockUnitForCoverageObservation,
+  observeRnCoverageEpisode,
+  upsertCoverageWindows,
+} from "./cron-store";
 import {
   COVERAGE_LOOKAHEAD_HOURS,
   COVERAGE_LOOKBACK_HOURS,
@@ -135,6 +141,16 @@ export async function runRnCoverageWatchdogCron(
         const t = tx as unknown as DbClient;
         const units = await activeUnitsForOrg(t, organizationId);
         for (const unit of units) {
+          const observationAt = new Date(nowMs);
+          if (
+            !(await lockUnitForCoverageObservation(t, {
+              organizationId,
+              unitId: unit.unitId,
+              observedAt: observationAt,
+            }))
+          )
+            continue;
+
           const facts = await assignmentFactsForUnit(
             t,
             unit.unitId,
@@ -152,14 +168,23 @@ export async function runRnCoverageWatchdogCron(
 
           const horizon = resolveAlertHorizonHours(unit.rnCoverageHorizonHours);
           const outcome = planCoverageAlerts(unit.unitId, rows, nowMs, horizon);
+          const episodeId = await observeRnCoverageEpisode(t, {
+            organizationId,
+            unitId: unit.unitId,
+            uncovered: outcome.currentHourUncovered,
+            observedAt: observationAt,
+          });
+          if (outcome.currentHourUncovered && !episodeId)
+            throw new Error("M37 RN coverage episode could not be persisted");
 
-          if (outcome.currentHourUncovered) {
+          if (outcome.currentHourUncovered && episodeId) {
             await deps.outbox.publish(t, {
               eventName: "m37.shift.rn_uncovered",
               payload: {
                 unitId: unit.unitId,
                 organizationId,
                 hourStartAt: new Date(currentHourMs).toISOString(),
+                episodeId,
                 coveredHours: outcome.coveredHours,
                 totalHours: outcome.totalHours,
               },

@@ -129,14 +129,20 @@ vendors:
     inventory: [14]
     scope: >-
       Transactional and alert email (M36). By code rule the message carries no clinical content, only a
-      notice and an authenticated link, but recipient addresses and delivery state pass through.
+      notice and an authenticated link, but recipient addresses and delivery state pass through. When
+      M34_LOCAL_PROVISIONING_ENABLED is on, the first-admin invitation for a new tenant is also sent here: a
+      single-use link (an org_admin bootstrap credential, 14-day expiry, stored hashed) in a message that names
+      neither the tenant nor the invitee.
     evidence:
       - docs/runbooks/transactional-email-postmark.md
       - docs/history/m36-transactional-email-provider.md
     agreement: { kind: baa, status: pending }
     note: >-
       INTEGRATIONS section 5 lists the BAA as TBD. It is kept as defence in depth. The adapter binds from its
-      environment variables once the sender is verified; nothing in code ties that binding to this row.
+      environment variables once the sender is verified; nothing in code ties that binding to this row. Local
+      tenant provisioning (M34_LOCAL_PROVISIONING_ENABLED) requires this binding. The owner accepted sending the
+      first-admin link under a pending agreement on 2026-12-13; the agreement is signed before any real patient
+      data is entered for a tenant provisioned this way.
 
   - id: twilio
     name: Twilio

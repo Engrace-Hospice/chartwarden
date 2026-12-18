@@ -76,6 +76,9 @@ const RequiredPasswordChange = lazy(() =>
 const SecurityPasskeys = lazy(() =>
   import("./security-passkeys").then((m) => ({ default: m.SecurityPasskeys })),
 );
+const AuthenticatorApp = lazy(() =>
+  import("./authenticator-app").then((m) => ({ default: m.AuthenticatorApp })),
+);
 const SignIn = lazy(() => import("./sign-in").then((m) => ({ default: m.SignIn })));
 const StaffManagement = lazy(() =>
   import("./staff-management").then((m) => ({ default: m.StaffManagement })),
@@ -175,12 +178,26 @@ export const identityScreens: ScreenRegistryModule<ComponentType> = {
       screen: SecurityPasskeys,
     },
     {
-      // Authenticated settings screen — register/manage WebAuthn passkeys.
+      id: "identity.authenticator-enrolment",
+      path: "/login/security",
+      title: "Set up sign-in security",
+      chrome: false,
+      screen: AuthenticatorApp,
+    },
+    {
+      // Authenticated settings screen — manage passkeys and link to authenticator-app settings.
       id: "identity.security-passkeys",
       path: "/security/passkeys",
-      title: "Passkeys",
+      title: "Sign-in security",
       navGroup: "General",
       screen: SecurityPasskeys,
+    },
+    {
+      id: "identity.authenticator-settings",
+      path: "/security/authenticator",
+      title: "Authenticator app",
+      navGroup: "General",
+      screen: AuthenticatorApp,
     },
     {
       // Admin — org member roster, invitations, and member lifecycle.

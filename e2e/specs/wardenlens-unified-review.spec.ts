@@ -192,6 +192,11 @@ async function capture(page: Page, viewport: (typeof VIEWPORTS)[number]): Promis
 test("WardenLens unified review is exception-first, accessible, and responsive", async ({
   page,
 }) => {
+  // One test signs in, loads the route at three viewports (each `goto` waits for the dev server's load
+  // event, and the first visit compiles the review screen's modules), makes about twenty assertions per
+  // viewport, runs an axe scan at each and drives the desktop decision flow. The suite's 30 s default
+  // ran out on the CI runner (stuck on "Loading workspace…", then inside `goto`).
+  test.setTimeout(120_000);
   await signInAs(page, ADMIN_ACCOUNT());
   let workspaceResponse = structuredClone(WORKSPACE);
   let released = false;

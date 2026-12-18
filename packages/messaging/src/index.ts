@@ -23,6 +23,38 @@ export {
   isRegisteredPayloadType,
   validateAlertPayloadCatalog,
 } from "./alert-payloads";
+export type {
+  AttentionBehaviorPolicy,
+  AttentionBusinessIdentity,
+  AttentionBusinessSemantic,
+  AttentionGroupingPolicy,
+  AttentionLifecycleState,
+  AttentionOccurrence,
+  AttentionSeverity,
+  ConservativeAttentionPolicy,
+  ResolvedAttentionPolicy,
+} from "./attention/attention-policy";
+// NTF-R1 attention behavior policies and authorization-first pure projection.
+export {
+  ATTENTION_BEHAVIOR_POLICIES,
+  ATTENTION_BUSINESS_SEMANTICS,
+  createAttentionPolicyRegistry,
+  resolveAttentionPolicy,
+} from "./attention/attention-policy";
+export type {
+  AttentionGroupIdentity,
+  AttentionProjectedItem,
+  AttentionProjection,
+  AttentionProjectionOptions,
+  AttentionReadSnapshot,
+} from "./attention/attention-projection";
+export {
+  applyAttentionReadSnapshot,
+  captureAttentionReadSnapshot,
+  pageAttentionHistory,
+  paginateAttentionProjection,
+  projectAttentionOccurrences,
+} from "./attention/attention-projection";
 export type { MessagingCache } from "./cache";
 // ── M36-T08 cache & invalidation (§4.8) — key grammar + TTLs + in-memory cache ────────────────
 export {
@@ -192,6 +224,15 @@ export type {
 } from "./interfaces/announcement-service";
 // WP 2.9 — announcement receipts + department channels (its own service; the in-memory slice implements both).
 export { RECEIPT_LIST_LIMIT } from "./interfaces/announcement-service";
+export type {
+  AttentionCounter,
+  AttentionCounters,
+  AttentionHistoryOccurrence,
+  AttentionHistoryPage,
+  AttentionInboxItem,
+  AttentionInboxPage,
+  AttentionPageAnchor,
+} from "./interfaces/attention";
 export type {
   AlertCategory,
   AlertOutcome,

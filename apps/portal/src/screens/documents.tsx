@@ -23,13 +23,7 @@ type LibraryState =
 type UploadStage = "idle" | "preparing" | "transferring" | "submitting" | "complete" | "error";
 
 const MAX_UPLOAD_BYTES = 52_428_800;
-const ALLOWED_MIME = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/heic",
-  "image/tiff",
-]);
+const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/tiff"]);
 const PURPOSE_OPTIONS = [
   { value: "insurance_card", label: "Insurance card" },
   { value: "prior_records", label: "Prior records" },
@@ -135,7 +129,9 @@ function UploadDocumentDialog({
     }
     if (!ALLOWED_MIME.has(selected.type)) {
       setFile(null);
-      setFileError("Choose a PDF, JPEG, PNG, HEIC or TIFF file.");
+      setFileError(
+        "Choose a PDF, JPEG, PNG or TIFF file. HEIC photos are not accepted: share the photo as a JPEG.",
+      );
       return;
     }
     setFile(selected);
@@ -232,15 +228,13 @@ function UploadDocumentDialog({
           <input
             id="portal-document-file"
             type="file"
-            accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,application/pdf,image/jpeg,image/png,image/heic,image/tiff"
+            accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,application/pdf,image/jpeg,image/png,image/tiff"
             disabled={busy || stage === "complete"}
             aria-describedby="portal-document-file-help"
             aria-invalid={fileError ? "true" : undefined}
             onChange={chooseFile}
           />
-          <p id="portal-document-file-help">
-            PDF, JPEG, PNG, HEIC or TIFF. Maximum file size: 50 MB.
-          </p>
+          <p id="portal-document-file-help">PDF, JPEG, PNG or TIFF. Maximum file size: 50 MB.</p>
         </div>
         {file ? (
           // biome-ignore lint/a11y/useSemanticElements: a named card, not a form's field set; <fieldset> would announce a form group and its default min-width breaks the card layout.
