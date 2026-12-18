@@ -18,6 +18,7 @@ import {
   STEDI_F2C_STORAGE_HOST,
   type StediF2cCampaignPaths,
   type StediF2cCandidate,
+  StediF2cReservationError,
   buildStediF2cInventoryUrl,
   discoverStediF2cCandidate,
   hasExactStediF2cAuthorization,
@@ -70,6 +71,7 @@ type SafeCode =
   | "authorization_missing_or_mismatched"
   | "environment_isolation_failed"
   | "repository_binding_mismatch"
+  | "campaign_binding_mismatch"
   | "protected_reference_mismatch"
   | "required_local_evidence_unavailable"
   | "campaign_already_consumed"
@@ -521,6 +523,7 @@ async function main(): Promise<void> {
       stediPayerId: "GXSZD",
     },
     originalSubmissionSha256: STEDI_F2C_ORIGINAL_SHA256,
+    maxGetAttempts: STEDI_F2C_SCOPE.maxGetAttempts,
     queryScope: {
       mode: "test",
       transactionSetId: "837",
@@ -556,9 +559,15 @@ async function main(): Promise<void> {
   let logHandle: Awaited<ReturnType<typeof reserveStediF2cCampaign>>;
   try {
     logHandle = await reserveStediF2cCampaign(CAMPAIGN_PATHS, journal);
-  } catch {
+  } catch (error) {
+    const code =
+      error instanceof StediF2cReservationError && error.code === "scope_invalid"
+        ? "campaign_binding_mismatch"
+        : error instanceof StediF2cReservationError && error.code === "already_reserved"
+          ? "campaign_already_consumed"
+          : "output_directory_unavailable";
     process.stderr.write(
-      `${JSON.stringify({ result: "refused", code: "output_directory_unavailable", credentialLoaded: false, requestAttempts: 0, campaignReserved: false })}\n`,
+      `${JSON.stringify({ result: "refused", code, credentialLoaded: false, requestAttempts: 0, campaignReserved: false })}\n`,
     );
     process.exitCode = 1;
     return;

@@ -493,6 +493,22 @@ export interface StediF2cCampaignPaths {
   readonly evidenceDirectory: string;
 }
 
+export class StediF2cReservationError extends Error {
+  readonly code: "scope_invalid" | "already_reserved" | "reservation_failed";
+
+  constructor(code: StediF2cReservationError["code"]) {
+    super(
+      code === "scope_invalid"
+        ? "F2C campaign scope is invalid"
+        : code === "already_reserved"
+          ? "F2C one-use campaign is already reserved"
+          : "F2C one-use campaign reservation failed closed",
+    );
+    this.name = "StediF2cReservationError";
+    this.code = code;
+  }
+}
+
 async function pathStat(path: string): Promise<Stats | null> {
   try {
     return await lstat(path);
@@ -521,9 +537,9 @@ export async function reserveStediF2cCampaign(
     initialJournal.maxGetAttempts !== STEDI_F2C_SCOPE.maxGetAttempts ||
     typeof initialJournal.startedAt !== "string"
   )
-    throw new Error("F2C campaign scope is invalid");
+    throw new StediF2cReservationError("scope_invalid");
   if (await stediF2cCampaignStateExists(paths))
-    throw new Error("F2C one-use campaign is already reserved");
+    throw new StediF2cReservationError("already_reserved");
 
   let lockHandle: FileHandle | undefined;
   let journalHandle: FileHandle | undefined;
@@ -554,6 +570,6 @@ export async function reserveStediF2cCampaign(
     await lockHandle?.close().catch(() => undefined);
     await journalHandle?.close().catch(() => undefined);
     await appendOnlyLog?.close().catch(() => undefined);
-    throw new Error("F2C one-use campaign reservation failed closed");
+    throw new StediF2cReservationError("reservation_failed");
   }
 }

@@ -9,6 +9,7 @@ import {
   STEDI_F2C_AUTH_ENV,
   STEDI_F2C_CAMPAIGN_ID,
   STEDI_F2C_SCOPE,
+  StediF2cReservationError,
   buildStediF2cInventoryUrl,
   discoverStediF2cCandidate,
   hasExactStediF2cAuthorization,
@@ -248,6 +249,21 @@ describe("STEDI-F2C original 837I campaign", () => {
         startedAt: "2026-12-18T10:01:00.000Z",
       }),
     ).rejects.toThrow("already reserved");
+    await expect(
+      reserveStediF2cCampaign(
+        {
+          journalPath: join(root, "another.json"),
+          lockPath: join(root, "another.lock"),
+          appendOnlyLogPath: join(root, "another.ndjson"),
+          evidenceDirectory: join(root, "another-evidence"),
+        },
+        {
+          campaign: STEDI_F2C_CAMPAIGN_ID,
+          maxGetAttempts: 4,
+          startedAt: "2026-12-18T10:02:00.000Z",
+        },
+      ),
+    ).rejects.toBeInstanceOf(StediF2cReservationError);
   });
 
   it("separates exact bytes, full interchange integrity, and semantic identity", async () => {
