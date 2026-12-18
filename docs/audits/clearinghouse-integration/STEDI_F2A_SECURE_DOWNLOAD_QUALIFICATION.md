@@ -198,3 +198,13 @@ This download correction and raw-artifact recovery are follow-up work for PR #13
 and application account configuration remain independent qualifications. Issue #727 is not closed
 and PR #1301 has not been made ready for review. No migrations, paused Billing branches, protected
 E2E branch, PR #1308 work, or migration 1598 evidence were changed.
+
+## STEDI-F2C execution update (2026-12-18)
+
+The prepared F2C alternatives above are superseded by the bounded campaign outcome in
+[`STEDI_F2C_ORIGINAL_837I_RETRIEVAL.md`](./STEDI_F2C_ORIGINAL_837I_RETRIEVAL.md). Its single
+List Transactions GET stopped on a PCN-matching record whose timestamp or envelope controls did
+not correlate to the protected original submission. No outbound execution was selected and no
+input or storage GET followed. The original 837I remains unrecovered. The F2C campaign is consumed;
+no second discovery or recovery campaign is part of this record. The approved account-specific
+hostname was not used by this campaign.

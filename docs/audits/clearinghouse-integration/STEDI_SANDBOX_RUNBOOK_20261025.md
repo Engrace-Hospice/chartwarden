@@ -806,4 +806,27 @@ recorded under [STEDI-F2B-R1](./STEDI_F2B_R1_RAW_277CA_RECOVERY.md). Its one app
 invocation stopped before durable request reservation or external egress. Do not retry it or open
 another recovery campaign automatically. It reuses the existing structured report locally and allows
 only the exact known acknowledgment input plus its validated storage GET.
-The F2C direct-identifier and bounded Test inventory discovery alternatives remain unexecuted.
+At F2A close, the F2C direct-identifier and bounded Test inventory discovery alternatives remained
+unexecuted.
+
+## STEDI-F2C original outbound 837I retrieval (2026-12-18)
+
+The final bounded outbound recovery campaign is recorded in
+[`STEDI_F2C_ORIGINAL_837I_RETRIEVAL.md`](./STEDI_F2C_ORIGINAL_837I_RETRIEVAL.md). The preserved
+submission SHA-256 was verified before credential resolution. One Test-mode List Transactions GET
+returned an outbound 837 record with the synthetic PCN, but its timestamp or ISA/GS/ST controls
+did not correlate to the protected submission. The campaign stopped after that response: no
+execution was selected, no File Execution Input or storage GET was made, no raw 837I was retrieved,
+and no POST occurred. The campaign journal is consumed and must not be replayed.
+
+The list query used `mode=test`, `transactionSetId=837`, the authorized UTC time window, and
+`pageSize=100`, with no direction, business identifier, element, or first-page token filter. The
+response refusal prevented reliable item-count and pagination assessment; one request is the full
+recorded count. The F2B and F2B-R1 raw 277CA paths remain closed and were not invoked by F2C.
+
+Preliminary PR #1301 assessment: the unqualified artifact-recovery path can remain disabled and
+fail closed while the safe worker implementation scope proceeds toward review, if review confirms
+that raw original-837 retrieval is not an acceptance criterion. Confirm that against the current
+PR diff in STEDI-F3. PR #1301 remains Draft; issue #727 remains open. STEDI-F3 is the next planned
+lot for controlled mainline synchronization and migration compatibility review. Preserve the
+unresolved migration 1598 evidence and do not start another F2C recovery campaign.

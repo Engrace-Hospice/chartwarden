@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractX12SubmissionEvidence, tokenizeInterchange } from "@chartwarden/x12-837-client";
 import { afterEach, describe, expect, it } from "vitest";
-import { isStediF2cRequestAuthorized } from "../qualification/reconcile-stedi-f2c-original-837i.js";
+import {
+  isStediF2cRequestAuthorized,
+  stediF2cPageRefusalCode,
+} from "../qualification/reconcile-stedi-f2c-original-837i.js";
 import {
   STEDI_F2C_AUTH_ENV,
   STEDI_F2C_CAMPAIGN_ID,
@@ -176,6 +179,16 @@ describe("STEDI-F2C original 837I campaign", () => {
       kind: "refused",
       reason: "non_test_record",
     });
+    const correlationMismatch = page([
+      { ...candidateItem, processedAt: "2026-12-12T02:00:00.000Z" },
+    ]);
+    expect(correlationMismatch).toEqual({
+      kind: "refused",
+      reason: "candidate_correlation_mismatch",
+    });
+    expect(stediF2cPageRefusalCode("candidate_correlation_mismatch")).toBe(
+      "candidate_correlation_mismatch",
+    );
     expect(page([{ ...candidateItem, direction: "outbound" }])).toEqual({
       kind: "refused",
       reason: "unexpected_direction",

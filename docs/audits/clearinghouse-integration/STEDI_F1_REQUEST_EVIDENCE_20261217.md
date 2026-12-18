@@ -236,3 +236,14 @@ executed and has no authorization in this record. F2C has direct-identifier and 
 inventory discovery alternatives prepared; no discovery request was made. See the
 [STEDI-F2A qualification record](./STEDI_F2A_SECURE_DOWNLOAD_QUALIFICATION.md) for implementation,
 offline checks, and the invocation template.
+
+## STEDI-F2C outcome update (2026-12-18)
+
+The separate bounded outbound 837I campaign is recorded in
+[`STEDI_F2C_ORIGINAL_837I_RETRIEVAL.md`](./STEDI_F2C_ORIGINAL_837I_RETRIEVAL.md). One authorized
+Test-mode List Transactions GET returned a PCN-matching outbound 837 record whose processing time
+or envelope controls did not match the protected submission. The runner stopped before selecting
+an execution or requesting either File Execution Input or storage. No original 837I bytes were
+recovered, and the reason for the correlation mismatch remains unresolved. No F2B request was
+repeated; the F2C campaign made one GET and zero POSTs. The unqualified artifact-recovery paths
+remain disabled, and PR #1301 remains Draft.

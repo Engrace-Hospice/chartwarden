@@ -82,6 +82,10 @@ type SafeCode =
   | "http_failure"
   | "response_status_unexpected"
   | "response_body_invalid"
+  | "non_test_record"
+  | "unexpected_transaction_set"
+  | "unexpected_direction"
+  | "candidate_correlation_mismatch"
   | "candidate_ambiguous"
   | "candidate_not_found"
   | "pagination_incomplete"
@@ -467,6 +471,17 @@ export function isStediF2cRequestAuthorized(input: {
   );
 }
 
+export function stediF2cPageRefusalCode(
+  reason:
+    | "response_shape_invalid"
+    | "non_test_record"
+    | "unexpected_transaction_set"
+    | "unexpected_direction"
+    | "candidate_correlation_mismatch",
+): SafeCode {
+  return reason === "response_shape_invalid" ? "response_body_invalid" : reason;
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const preflightOnly = args.length === 1 && args[0] === "--preflight-only";
@@ -706,7 +721,8 @@ async function main(): Promise<void> {
           httpStatus: response.status,
           itemCount: inspection.kind === "valid" ? inspection.itemCount : null,
           candidateCount: inspection.kind === "valid" ? inspection.candidates.length : null,
-          nextPageTokenPresent: inspection.kind === "valid" && inspection.nextPageToken !== null,
+          nextPageTokenPresent:
+            inspection.kind === "valid" ? inspection.nextPageToken !== null : null,
           outcome: inspection.kind === "valid" ? "parsed" : inspection.reason,
         });
         await persistJournal();
@@ -721,7 +737,7 @@ async function main(): Promise<void> {
       ...(discovery.kind === "refused" ? { refusalReason: discovery.reason } : {}),
     };
     await persistJournal();
-    if (discovery.kind === "refused") throw new SafeStop("response_body_invalid");
+    if (discovery.kind === "refused") throw new SafeStop(stediF2cPageRefusalCode(discovery.reason));
     if (discovery.kind === "incomplete") throw new SafeStop("pagination_incomplete");
     if (discovery.kind === "ambiguous") throw new SafeStop("candidate_ambiguous");
     if (discovery.kind === "not_found") throw new SafeStop("candidate_not_found");
