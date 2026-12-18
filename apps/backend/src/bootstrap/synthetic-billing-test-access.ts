@@ -10,6 +10,8 @@ const LOCAL_DB_HOST = "postgres";
 
 export interface SyntheticBillingTestTarget {
   readonly organizationId: string;
+  /** Absent for the original Claim.MD fixture. */
+  readonly transportMode?: "stedi_test";
   /** The billing-preparation user. Only this user receives the assembly entitlement exception. */
   readonly userId: string;
   /** Optional separately authenticated synthetic clinician who may use the M6 test routes. */
@@ -67,15 +69,24 @@ export function syntheticBillingTestTargetFromEnv(
     return failConfiguration();
   }
 
-  if (
-    env.NODE_ENV !== "development" ||
-    env.PROCESS_ROLE !== "api" ||
+  const stedi = env.SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT === "1";
+  if (env.NODE_ENV !== "development" || env.PROCESS_ROLE !== "api") {
+    return failConfiguration();
+  }
+  if (stedi) {
+    if (
+      env.CLEARINGHOUSE_VENDOR === "stedi" ||
+      env.STEDI_API_KEY ||
+      env.STEDI_TEST_KEY_IS_TEST !== "yes" ||
+      env.STEDI_TEST_ACCOUNT_REFERENCE !== "engrace-hospice-test"
+    )
+      return failConfiguration();
+  } else if (
     env.CLEARINGHOUSE_VENDOR !== "claimmd" ||
     env.CLAIMMD_ACCOUNT_USAGE !== "test" ||
     env.CLAIMMD_ACCOUNT_REFERENCE !== "claimmd-test-main"
-  ) {
+  )
     return failConfiguration();
-  }
 
   try {
     const databaseUrl = new URL(env.DATABASE_URL ?? "");
@@ -89,12 +100,13 @@ export function syntheticBillingTestTargetFromEnv(
       return failConfiguration();
     }
     if (
-      databaseUrl.hostname !== LOCAL_DB_HOST ||
+      databaseUrl.hostname !== (stedi ? "127.0.0.1" : LOCAL_DB_HOST) ||
       databaseUrl.username !== "chartwarden_app" ||
-      databaseName !== LOCAL_DB_NAME ||
+      databaseName !== (stedi ? "bilch2r1" : LOCAL_DB_NAME) ||
+      (stedi && databaseUrl.port !== "55441") ||
       authUrl.protocol !== "http:" ||
-      authUrl.hostname !== "localhost" ||
-      !["3000", "53000"].includes(authUrl.port) ||
+      authUrl.hostname !== (stedi ? "127.0.0.1" : "localhost") ||
+      !(stedi ? authUrl.port === "3001" : ["3000", "53000"].includes(authUrl.port)) ||
       fallbackOrgIds.includes(organizationId.toLowerCase())
     ) {
       return failConfiguration();
@@ -106,6 +118,7 @@ export function syntheticBillingTestTargetFromEnv(
   return {
     organizationId,
     userId,
+    ...(stedi ? { transportMode: "stedi_test" as const } : {}),
     ...(clinicianUserId ? { clinicianUserId } : {}),
   };
 }
@@ -115,18 +128,23 @@ export function syntheticBillingTestIdentityMatches(
   target: SyntheticBillingTestTarget,
   facts: SyntheticBillingTestIdentityFacts,
 ): boolean {
+  const stedi = target.transportMode === "stedi_test";
   return (
     facts.organizationId === target.organizationId &&
     (facts.userId === target.userId || facts.userId === target.clinicianUserId) &&
-    facts.organizationSlug === SYNTHETIC_ORG_SLUG &&
+    facts.organizationSlug === (stedi ? "stedi-test-hospice" : SYNTHETIC_ORG_SLUG) &&
     facts.organizationStatus === "created" &&
-    facts.organizationDisplayName === SYNTHETIC_TENANT_NAME &&
+    facts.organizationDisplayName ===
+      (stedi ? "ChartWarden Synthetic Stedi Hospice" : SYNTHETIC_TENANT_NAME) &&
     facts.tenantStatus === "onboarding" &&
-    facts.tenantLegalBusinessName === SYNTHETIC_TENANT_NAME &&
+    facts.tenantLegalBusinessName ===
+      (stedi ? "ChartWarden Synthetic Stedi Hospice" : SYNTHETIC_TENANT_NAME) &&
     facts.tenantActivatedAt === null &&
     facts.membershipStatus === "active" &&
     facts.userStatus === "active" &&
-    facts.userEmail?.toLowerCase().endsWith("@claimmd-test.example.test") === true
+    facts.userEmail
+      ?.toLowerCase()
+      .endsWith(stedi ? "@stedi-test.example.test" : "@claimmd-test.example.test") === true
   );
 }
 
@@ -171,7 +189,12 @@ export function createSyntheticBillingTestAccessReader(
             eq(schema.organizations.status, "created"),
             eq(schema.memberships.status, "active"),
             eq(schema.users.status, "active"),
-            like(schema.users.email, SYNTHETIC_USER_EMAIL_PATTERN),
+            like(
+              schema.users.email,
+              target.transportMode === "stedi_test"
+                ? "%@stedi-test.example.test"
+                : SYNTHETIC_USER_EMAIL_PATTERN,
+            ),
           ),
         )
         .limit(1);
@@ -200,6 +223,7 @@ export function createSyntheticBillingPreparationAccessReader(
     {
       organizationId: target.organizationId,
       userId: target.userId,
+      ...(target.transportMode ? { transportMode: target.transportMode } : {}),
     },
     readTenantAccountFacts,
   );
@@ -221,6 +245,7 @@ export function createSyntheticLocRoleGrantGuard(
 ) => Promise<boolean> {
   return async (organizationId, actorUserId, membershipId, scope) => {
     if (
+      target.transportMode === "stedi_test" ||
       !target.clinicianUserId ||
       organizationId !== target.organizationId ||
       actorUserId !== target.userId ||

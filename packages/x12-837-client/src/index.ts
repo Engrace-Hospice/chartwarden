@@ -178,6 +178,58 @@ export {
 } from "./clearinghouse/stedi-claim-json";
 export type { StediEditFinding, StediEditRule } from "./clearinghouse/stedi-edit-rules";
 export { checkStediEdits } from "./clearinghouse/stedi-edit-rules";
+export type { StediReconciliationGetKind } from "./clearinghouse/stedi-readonly-get-budget";
+export {
+  STEDI_KNOWN_ACK_RECOVERY_STORAGE_HOST,
+  StediReadOnlyGetBudget,
+  isStediKnownAckRecoveryGetAllowed,
+  isStediKnownAckRecoveryRequestAllowed,
+  isStediReconciliationGetAllowed,
+} from "./clearinghouse/stedi-readonly-get-budget";
+export type {
+  StediRaw277ParseResult,
+  StediRaw277Status,
+  StediRaw277Summary,
+} from "./clearinghouse/stedi-test-277ca-raw";
+export { parseStediTest277caRaw } from "./clearinghouse/stedi-test-277ca-raw";
+export type {
+  Stedi277ReportParseResult,
+  Stedi277ReportStatus,
+  Stedi277ReportSummary,
+} from "./clearinghouse/stedi-test-277ca-report";
+export { parseStediTest277caReport } from "./clearinghouse/stedi-test-277ca-report";
+export type {
+  Stedi837Candidate,
+  Stedi837ControlIdentity,
+} from "./clearinghouse/stedi-test-original-837-discovery";
+export {
+  buildStediOriginal837SearchUrl,
+  parseStediOriginal837ListPage,
+} from "./clearinghouse/stedi-test-original-837-discovery";
+export type {
+  StediStandaloneAckSummary,
+  StediStandaloneReconciliation,
+  StediStandaloneRequestEvidence,
+  StediStandaloneStatus,
+} from "./clearinghouse/stedi-test-standalone-reconciliation";
+export {
+  parseStandalone277ca,
+  reconcileStediTestStandaloneClaim,
+} from "./clearinghouse/stedi-test-standalone-reconciliation";
+export type {
+  StediArtifactAccountBinding,
+  StediDocumentUrlInspection,
+  StediDocumentUrlRefusal,
+  StediInputRedirectInspection,
+  StediTemporaryDocumentDownload,
+  StediTemporaryDocumentDownloadResult,
+} from "./clearinghouse/stedi-test-temporary-document";
+export {
+  downloadStediInputDocument,
+  inspectStediInputRedirect,
+  inspectStediTemporaryDocumentUrl,
+  readBoundedStediInputBody,
+} from "./clearinghouse/stedi-test-temporary-document";
 export type { StediAnomaly, StediTransportOptions } from "./clearinghouse/stedi-transport";
 export {
   STEDI_API_KEY_ENV,

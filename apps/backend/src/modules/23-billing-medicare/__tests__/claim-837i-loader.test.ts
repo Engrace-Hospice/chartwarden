@@ -259,6 +259,13 @@ describe("loadClaim837iInput golden claim", () => {
     expect(r.rendered.reveal().x12).toBe(GOLDEN_X12);
   });
 
+  it("maps M5's stored male and female vocabulary to X12 subscriber codes", async () => {
+    const female = await loadAndRender837i(deps({ sex: "female" }).value, args);
+    const male = await loadAndRender837i(deps({ sex: "male" }).value, args);
+    expect(female.ok && female.rendered.reveal().x12).toContain("DMG*D8*19400315*F");
+    expect(male.ok && male.rendered.reveal().x12).toContain("DMG*D8*19400315*M");
+  });
+
   it("files under the attempt's control number (CLM01) when one is given, not the claim row's", async () => {
     const r = await loadAndRender837i(deps().value, { ...args, claimControlNumber: "RETRY0002" });
     if (!r.ok) throw new Error(`load failed: ${gapsOf(r).join(",")}`);
@@ -608,11 +615,8 @@ describe("loadClaim837iInput gaps", () => {
   });
 });
 
-// Characterizes the Stedi transport's own rule (ADR-0053): the submission's control number must be the interchange's ISA13.
-// The submit workers pass the alphanumeric CLAIM control number, so a Stedi-bound deployment is refused until the
-// workers send the claim as Stedi JSON (Stedi then owns the ISA13) or submit under the allocated ISA13 and the ack
-// side maps it back to the claim. The ISA13 itself is allocated per submission by the attempt store
-// (`allocateInterchangeNumber`), so it is already unique and stable across a redelivery.
+// Characterizes the Stedi transport's CLM01 rule. A Test receipt also requires a claim-correlated initial 277CA.
+// This is a transport-level example; the ordinary M23 Test route stays held until artifact and authorization binding.
 describe("the rendered 837I against the Stedi transport", () => {
   const submit = async (isa13: number, controlNumber: string) => {
     const r = await loadAndRender837i(deps().value, { ...args, interchangeControlNumber: isa13 });
@@ -623,9 +627,31 @@ describe("the rendered 837I against the Stedi transport", () => {
       attempts: new InMemoryAttemptStore(),
       fetch: (async (_url: string, init: RequestInit) => {
         sent.push(String(init.body));
-        return new Response(JSON.stringify({ claimReference: { correlationId: "ch-1" } }), {
-          status: 200,
-        });
+        const ack = [
+          "ISA*00*          *00*          *ZZ*STEDITEST      *ZZ*SUBMITTER      *261011*1000*^*00501*000000101*0*T*:~",
+          "GS*HN*STEDITEST*SUBMITTER*20261011*1000*1*X*005010X214~",
+          "ST*277*0001*005010X214~",
+          "BHT*0085*08*ACK1*20261011*1000*TH~",
+          "HL*1**20*1~",
+          "HL*2*1*21*1~",
+          "HL*3*2*19*1~",
+          "HL*4*3*PT*0~",
+          `TRN*2*${controlNumber}~`,
+          "STC*A1:20*20261011*WQ*0~",
+          "SE*9*0001~",
+          "GE*1*1~",
+          "IEA*1*000000101~",
+        ].join("");
+        return new Response(
+          JSON.stringify({
+            status: "SUCCESS",
+            claimReference: { correlationId: "ch-1" },
+            x12: ack,
+          }),
+          {
+            status: 200,
+          },
+        );
       }) as unknown as typeof fetch,
     });
     const result = await transport.submitClaim(CONTEXT, {
@@ -637,21 +663,21 @@ describe("the rendered 837I against the Stedi transport", () => {
     return { result, sent };
   };
 
-  it("is filed when its ISA13 is the allocated control number (9 digits, zero padded)", async () => {
+  it("refuses an interchange number presented as the claim control number", async () => {
     const { result, sent } = await submit(42, "000000042");
-
-    expect(result.ok).toBe(true);
-    expect(sent).toHaveLength(1);
-  });
-
-  it("is refused before any call when the control number is the claim number, as the workers pass it", async () => {
-    const { result, sent } = await submit(42, "WXHOSP0001");
 
     expect(result).toMatchObject({
       ok: false,
-      degraded: { reason: "controlNumber does not match ISA13" },
+      degraded: { reason: "controlNumber does not match the single CLM01" },
     });
     expect(sent).toHaveLength(0);
+  });
+
+  it("accepts the claim control number from CLM01 independently of ISA13", async () => {
+    const { result, sent } = await submit(42, "WXHOSP0001");
+
+    expect(result.ok).toBe(true);
+    expect(sent).toHaveLength(1);
   });
 });
 

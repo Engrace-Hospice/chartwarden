@@ -226,10 +226,55 @@ describe("Stedi contract execution gates", () => {
     );
   });
 
+  it("refuses shell-safe documentation placeholders as authorization evidence", () => {
+    const result = contractRunGates({
+      ...readyEnv,
+      STEDI_CONTRACT_AUTHORIZATION_REF: "replace-with-approved-reference",
+      STEDI_CONTRACT_VENDOR_CONFIRMATION_REF: "replace-with-written-confirmation",
+    });
+    expect(result.ready).toBe(false);
+    expect(result.authorizationRef).toBeNull();
+    expect(result.vendorConfirmationRef).toBeNull();
+    expect(result.reasonCodes).toEqual(
+      expect.arrayContaining([
+        "authorization_reference_missing_or_invalid",
+        "vendor_confirmation_reference_missing_or_invalid",
+      ]),
+    );
+  });
+
   it("refuses an inherited live binding, platform Stedi key or production runtime", () => {
     expect(contractRunGates({ ...readyEnv, CLEARINGHOUSE_VENDOR: "stedi" }).ready).toBe(false);
     expect(contractRunGates({ ...readyEnv, STEDI_API_KEY: "do-not-print" }).ready).toBe(false);
     expect(contractRunGates({ ...readyEnv, NODE_ENV: "production" }).ready).toBe(false);
+  });
+
+  it("requires the exact approved artifact digest and stable run id for the one-claim probe", () => {
+    const singleScope = { ...readyEnv, STEDI_CONTRACT_SCOPE: "single-institutional-raw" };
+    expect(contractRunGates(singleScope).reasonCodes).toEqual(
+      expect.arrayContaining([
+        "prepared_single_claim_artifact_missing",
+        "prepared_single_claim_run_id_missing_or_invalid",
+        "approved_artifact_digest_missing_or_invalid",
+      ]),
+    );
+    const withArtifact = {
+      ...singleScope,
+      STEDI_CONTRACT_ARTIFACT_FILE: "/private/probe.x12",
+      STEDI_CONTRACT_RUN_ID: "123456789",
+    };
+    expect(
+      contractRunGates({
+        ...withArtifact,
+        STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256: "not-a-digest",
+      }).ready,
+    ).toBe(false);
+    expect(
+      contractRunGates({
+        ...withArtifact,
+        STEDI_CONTRACT_APPROVED_ARTIFACT_SHA256: "a".repeat(64),
+      }).ready,
+    ).toBe(true);
   });
 
   it("never returns the API key in the gate report", () => {

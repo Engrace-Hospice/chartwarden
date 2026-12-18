@@ -108,6 +108,8 @@ if (import.meta.main) {
     process.exit(1);
   }
   const fiscalYears = argOf("fy")?.split(",").map(Number) ?? defaultFiscalYears();
-  const session = await signIn("orgadmin@chartwarden.local");
+  const session = await signIn(
+    process.env.CHARTWARDEN_SEED_ADMIN_EMAIL ?? "orgadmin@chartwarden.local",
+  );
   for (const line of await seedWageIndex(session, { ccn, zip, fiscalYears })) console.log(line);
 }

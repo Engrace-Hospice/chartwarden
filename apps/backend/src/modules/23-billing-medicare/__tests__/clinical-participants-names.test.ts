@@ -29,6 +29,8 @@ describe("buildM23ClinicalParticipantsAdapter — physician names for the claim 
       npi: "1234567893",
       firstName: "Ada",
       lastName: "Lovelace",
+      status: "active",
+      licenseUnexpiredOnServiceDates: false,
     });
     expect(r.hospicePhysician?.npi).toBe("1982736455");
     expect(r.hospicePhysician).not.toHaveProperty("firstName");

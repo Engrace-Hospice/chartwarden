@@ -251,6 +251,19 @@ vendor, and every notice, stays raw X12.
 check; they stay unverified (Q14, Q30) until a Stedi account is provisioned. M41's submission worker keeps its own
 `interchange_control_number` sequence and probably has the same mismatch; confirm before enabling Stedi for it.
 
+**Correction (2026-12-09, #727).** Stedi's current institutional Raw X12 guide permits any conforming ISA/GS
+envelope and requires `ST03=005010X223A2`; it does not require ISA13 to equal the claim's patient control
+number. M23 Test mode now submits its generated 837I through the documented `raw-x12-submission` endpoint after the
+existing JSON/X12 parity assertion. The adapter binds claim correlation to `CLM01`, checks numeric ISA13,
+`GS08`, `ST03`, payer `NM109` and ISA15 against its context, and keeps its local idempotency reservation.
+Production retains the prior JSON path. This is local contract alignment, not evidence of a successful Test-mode vendor submission or a payer route.
+
+**Qualification hold (2026-12-09, #727).** The ordinary M23 Stedi Test route is held before the
+adapter until a dedicated Test credential, durable authorization, protected outbound artifact and
+initial 277CA capture are wired into the application worker. The Raw X12 transport remains available
+to the separately gated contract runner. This hold prevents an unverified Test key or ordinary tenant
+configuration from dispatching a claim solely because its context says `usage=test`.
+
 ## Open questions
 
 1. Whether Original Medicare accepts frequency 7/8 replacements through Stedi (docs say no; their edit says yes) — Q17.
