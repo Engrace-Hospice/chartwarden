@@ -3,7 +3,8 @@
 **Date:** 2026-12-18
 **Branch:** `feat/m40-physician-license-evidence`
 **Base:** `c40e8c16f34637b8517b9fc8e10935a73e17a74e` (`origin/main`, rechecked before publication)
-**PR:** Pending publication
+**PR:** [#1406](https://github.com/Engrace-Hospice/chartwarden/pull/1406) — open, not Draft; required PR-gate checks were in progress when recorded
+**Implementation commit:** `d33f6a8e2ebe79a36a554946e64d695386c81ff0`
 
 ## Result
 
@@ -65,8 +66,8 @@ The Postgres test used a fresh task-owned container on an internal Docker networ
 
 ## Preservation
 
-Implementation is isolated in the task-owned M40 worktree and branch. The primary Stedi checkout, PR #1301, protected branches, existing stashes, and protected databases were not modified. External healthcare/vendor requests: **0**.
+Implementation is isolated in the task-owned M40 worktree and branch. The primary Stedi checkout remains at `c1d28843ec2ef313c768deb90623a4c50bbabba5`; PR #1301 was not modified. The Billing Access branch (`1986b0cbfb85d849cb0e4d0ac79660f253e5c0ec`), E2E branch (`66fe8992afb86fcb525276bf9e5e4025d51b0475`), `develop` (`d16c37bccc2425b5bbbf5b3f1cea27517a61498b`), and Room & Board branch (`e19f08103a37b3924b5021565bcd48c0f3f87fa6`) remained unchanged. All six pre-existing stashes remained present: `3f46b1f08e7ab4b1fb41cb294b20b3eeef11a176`, `aa5a7b57fda701ad46facb75377c024602cb3624`, `856e06f559d0572d6e56647f33eb20c631b724d9`, `b3dbfd747251c3962b2890401f3c4e680551bdff`, `57288f430de53930a9e27c8f7545ca451b9c601d`, and `8daf55e7660fd04f92fd845c5aae427b3b9e2bd7`. Protected qualification databases and credentials were not accessed. The two task-owned PostgreSQL containers and their empty internal network were removed after testing. External healthcare/vendor requests: **0**.
 
 ## Review and publication
 
-An independent read-only code/security review reported no material findings. A compliance review identified that earlier test fixtures represented fabricated source evidence as genuine. The affected unit and disposable-Postgres tests were changed to avoid writing through the genuine verification workflow; route tests stub persistence; the live fixture carries explicit synthetic provenance and is accepted only in isolated-test composition. The compliance re-review confirmed the material finding closed; no Stedi or Claim.MD end-to-end qualification is claimed by this M40 change.
+An independent read-only code/security review reported no material findings. A compliance review identified that earlier test fixtures represented fabricated source evidence as genuine. The affected unit and disposable-Postgres tests were changed to avoid writing through the genuine verification workflow; route tests stub persistence; the live fixture carries explicit synthetic provenance and is accepted only in isolated-test composition. The compliance re-review confirmed the finding closed. PR #1406 is open and not Draft; at the time of the check, Secret and PHI scan, Compliance gates, and Repo-wide lint were in progress, with no completed failures. No Stedi or Claim.MD end-to-end qualification is claimed by this M40 change.
