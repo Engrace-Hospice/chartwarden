@@ -28,15 +28,16 @@ import {
 
 // on the encounter read (/patients/:id/encounters/:encounterId).
 
-import type { CSSProperties, JSX, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
-import { AdmissionLookupField } from "../../shell/entity-lookups";
 import {
+  type ChartPatient,
   ChartPatientBanner,
   PatientSummaryPanel,
+  fmtDate,
   useChartIdentity,
 } from "../../shell/patient-context";
 import { useSession } from "../../shell/session";
@@ -70,6 +71,33 @@ interface EncounterRow {
   signedAt: string | null;
 
   cosignedAt: string | null;
+}
+
+interface PatientAdmissionOption {
+  readonly id: string;
+  readonly state: string;
+  readonly admissionAt: string | null;
+  readonly dischargedAt: string | null;
+}
+
+type AdmissionLoadState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "error" }
+  | { readonly kind: "ready"; readonly items: readonly PatientAdmissionOption[] };
+
+const ADMISSION_IN_PROGRESS = new Set([
+  "referred",
+  "pending",
+  "notice_of_rights_acknowledged",
+  "on_hold",
+]);
+
+function admissionDate(value: string | null): string {
+  return value ? fmtDate(value.slice(0, 10)) : "Date not recorded";
+}
+
+function shortAdmissionReference(id: string): string {
+  return id.slice(0, 5).toUpperCase();
 }
 
 type EncounterCreateField = "admissionId" | "encounterType" | "discipline" | "serviceDate";
@@ -404,6 +432,7 @@ export function PatientEncounters(): JSX.Element {
       <PrnEncounterModal
         open={prnOpen}
         patientId={patientId ?? ""}
+        patient={identity?.patient ?? null}
         onClose={() => setPrnOpen(false)}
         onCreated={(id) => {
           setPrnOpen(false);
@@ -433,17 +462,21 @@ const ALL_DISCIPLINES: readonly EncounterDiscipline[] = [
 export function PrnEncounterModal({
   open,
   patientId,
+  patient,
   onClose,
   onCreated,
 }: {
   open: boolean;
   patientId: string;
+  patient?: ChartPatient | null;
   onClose: () => void;
   onCreated: (id: string) => void;
 }): JSX.Element | null {
   const client = useApiClient();
   const session = useSession();
   const [admissionId, setAdmissionId] = useState("");
+  const [admissionLoad, setAdmissionLoad] = useState<AdmissionLoadState>({ kind: "loading" });
+  const admissionRequestId = useRef(0);
   const [encounterType, setEncounterType] = useState<string>("routine_visit");
   const [discipline, setDiscipline] = useState<string>("rn");
   // F-083 (#195) — offer only (type × discipline) pairs the server accepts (`ENCOUNTER_DISCIPLINE_RULES`,
@@ -483,6 +516,53 @@ export function PrnEncounterModal({
   // note opens with it already recorded. The choices come from the server for the picked type × discipline.
   const [reasons, setReasons] = useState<readonly VisitReasonChoice[]>([]);
   const [reasonCode, setReasonCode] = useState("");
+  const refreshAdmissions = useCallback(async () => {
+    if (!open) return;
+    if (!patientId) {
+      setAdmissionLoad({ kind: "error" });
+      return;
+    }
+    const requestId = ++admissionRequestId.current;
+    setAdmissionLoad({ kind: "loading" });
+    try {
+      const { data, error } = await client.GET("/api/v1/patients/{patientId}/admissions", {
+        params: { path: { patientId } },
+      });
+      if (requestId !== admissionRequestId.current) return;
+      if (error || !data) {
+        setAdmissionLoad({ kind: "error" });
+        return;
+      }
+      const items = data.items as readonly PatientAdmissionOption[];
+      const active = items.filter((item) => item.state === "active");
+      const soleActiveAdmission = active.length === 1 ? (active.at(0) ?? null) : null;
+      setAdmissionLoad({ kind: "ready", items });
+      // A sole active admission is the safe default. Preserve an explicit choice if a refresh occurs
+      // after the user returns from an admission workflow and more than one remains available.
+      setAdmissionId((selected) => {
+        if (soleActiveAdmission) return soleActiveAdmission.id;
+        return active.some((item) => item.id === selected) ? selected : "";
+      });
+    } catch {
+      if (requestId === admissionRequestId.current) setAdmissionLoad({ kind: "error" });
+    }
+  }, [client, open, patientId]);
+
+  useEffect(() => {
+    void refreshAdmissions();
+    return () => {
+      admissionRequestId.current += 1;
+    };
+  }, [refreshAdmissions]);
+
+  useEffect(() => {
+    if (!open) return;
+    const refreshOnReturn = (): void => {
+      void refreshAdmissions();
+    };
+    window.addEventListener("focus", refreshOnReturn);
+    return () => window.removeEventListener("focus", refreshOnReturn);
+  }, [open, refreshAdmissions]);
   useEffect(() => {
     if (!open || discipline === "") return;
     let current = true;
@@ -498,6 +578,18 @@ export function PrnEncounterModal({
   }, [client, open, encounterType, discipline]);
 
   if (!open) return null;
+
+  const activeAdmissions =
+    admissionLoad.kind === "ready"
+      ? admissionLoad.items.filter((item) => item.state === "active")
+      : [];
+  const soleActiveAdmission =
+    activeAdmissions.length === 1 ? (activeAdmissions.at(0) ?? null) : null;
+  const admissionCreateAllowed =
+    session?.permissions?.includes("admission.create") === true &&
+    patient?.status !== "deceased" &&
+    patient?.status !== "merged";
+  const selectedAdmission = activeAdmissions.find((item) => item.id === admissionId) ?? null;
 
   function clearFieldError(field: EncounterCreateField): void {
     setFieldErrors((current) => {
@@ -539,43 +631,60 @@ export function PrnEncounterModal({
     setBusy(true);
     setFormError(null);
     setFieldErrors({});
+    try {
+      const { data, error: err } = await client.POST("/api/v1/encounters", {
+        body: {
+          patientId,
+          admissionId,
+          encounterType,
+          discipline,
+          serviceDate,
+          ...(reasonCode === "" ? {} : { reasonCode }),
+        },
+      } as never);
 
-    const { data, error: err } = await client.POST("/api/v1/encounters", {
-      body: {
-        patientId,
-        admissionId,
-        encounterType,
-        discipline,
-        serviceDate,
-        ...(reasonCode === "" ? {} : { reasonCode }),
-      },
-    } as never);
+      setBusy(false);
 
-    setBusy(false);
+      if (err || !data) {
+        const mapped = createFieldErrors(err);
+        const message = createErrorMessage(err, "");
 
-    if (err || !data) {
-      const mapped = createFieldErrors(err);
+        if (Object.keys(mapped).length > 0) {
+          setFieldErrors(mapped);
+          setFormError(null);
+        } else if (/encounter service date cannot precede admission activation/i.test(message)) {
+          setFieldErrors({
+            serviceDate: "The service date must be on or after the admission activation date.",
+          });
+          setFormError(null);
+        } else if (/encounter authoring is not allowed while admission/i.test(message)) {
+          setFormError(
+            "This admission is no longer active. The list is refreshing; choose an active admission to continue.",
+          );
+          refreshAdmissions();
+        } else {
+          setFormError(
+            createErrorMessage(
+              err,
+              "The encounter could not be created. Review the information and try again.",
+            ),
+          );
+        }
 
-      if (Object.keys(mapped).length > 0) {
-        setFieldErrors(mapped);
-        setFormError(null);
-      } else {
-        setFormError(
-          createErrorMessage(
-            err,
-            "The encounter could not be created. Review the information and try again.",
-          ),
-        );
+        return;
       }
 
-      return;
+      onCreated((data as { id: string }).id);
+    } catch {
+      setBusy(false);
+      setFormError(
+        "We couldn’t connect to create this encounter. Check your connection and try again.",
+      );
     }
-
-    onCreated((data as { id: string }).id);
   }
 
   return (
-    <Modal open={open} onClose={busy ? undefined : onClose} ariaLabel="New Encounter" width="34rem">
+    <Modal open={open} onClose={busy ? undefined : onClose} ariaLabel="New Encounter" width="38rem">
       <div
         style={{
           padding: "1.25rem",
@@ -586,11 +695,26 @@ export function PrnEncounterModal({
       >
         <div>
           <h2 style={{ margin: 0, fontFamily: t.fontDisplay, fontWeight: 500 }}>New Encounter</h2>
-          <p style={modalHint}>
-            Start an unscheduled encounter for the selected patient. Choose the active admission,
-            visit type, discipline, reason for the visit, and service date.
-          </p>
+          <p style={modalHint}>Start an unscheduled encounter for this patient.</p>
         </div>
+
+        <section aria-label="Patient for this encounter" style={patientContextStyle}>
+          <div style={patientContextInitialsStyle} aria-hidden="true">
+            {patient ? `${patient.firstName[0] ?? ""}${patient.lastName[0] ?? ""}` : "…"}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <strong style={patientContextNameStyle}>
+              {patient ? `${patient.firstName} ${patient.lastName}` : "Loading patient details…"}
+            </strong>
+            {patient ? (
+              <div style={patientContextMetaStyle}>
+                <span>DOB {fmtDate(patient.dob)}</span>
+                <span>{stateLabel(patient.status)}</span>
+                <span>MRN {patient.mrn || "—"}</span>
+              </div>
+            ) : null}
+          </div>
+        </section>
 
         {formError ? (
           <div role="alert" style={formErrorStyle}>
@@ -599,102 +723,188 @@ export function PrnEncounterModal({
           </div>
         ) : null}
 
-        <div style={modalField}>
-          <AdmissionLookupField
-            label="Active admission"
-            patientId={patientId}
-            state="active"
-            value={admissionId}
-            onChange={(value) => {
-              setAdmissionId(value);
-              clearFieldError("admissionId");
-            }}
-            required
-          />
+        <section style={modalField} aria-labelledby="encounter-admission-label">
+          <span id="encounter-admission-label" style={modalLabel}>
+            Active admission <span aria-hidden="true">*</span>
+          </span>
+          {admissionLoad.kind === "loading" ? (
+            <div role="status" style={admissionMessageStyle}>
+              <LoadingSpinner />
+              <span>Checking this patient’s admissions…</span>
+            </div>
+          ) : null}
+          {admissionLoad.kind === "error" ? (
+            <div role="alert" style={admissionNoticeStyle}>
+              <div>
+                <strong>Admissions could not be checked.</strong>
+                <span>
+                  {" "}
+                  We can’t safely create an encounter until the patient’s admission is verified.
+                </span>
+              </div>
+              <Button tone="secondary" size="sm" onClick={refreshAdmissions}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
+          {admissionLoad.kind === "ready" && soleActiveAdmission ? (
+            <div aria-live="polite" style={admissionSelectedStyle}>
+              <div style={admissionSelectedHeaderStyle}>
+                <span style={admissionSelectedLabelStyle}>
+                  Only active admission · selected automatically
+                </span>
+                <StatusPill label="Active" tone="success" />
+              </div>
+              <strong style={admissionDateStyle}>
+                {admissionDate(soleActiveAdmission.admissionAt)}
+              </strong>
+              <span style={admissionSecondaryStyle}>
+                {soleActiveAdmission.dischargedAt
+                  ? `Discharge recorded ${admissionDate(soleActiveAdmission.dischargedAt)}`
+                  : "Open admission"}
+                {` · Reference ${shortAdmissionReference(soleActiveAdmission.id)}`}
+              </span>
+            </div>
+          ) : null}
+          {admissionLoad.kind === "ready" && activeAdmissions.length > 1 ? (
+            <fieldset style={admissionFieldsetStyle}>
+              <legend style={admissionLegendStyle}>
+                This patient has {activeAdmissions.length} active admissions. Choose the episode for
+                this visit.
+              </legend>
+              <div style={admissionChoicesStyle}>
+                {activeAdmissions.map((admission) => (
+                  <label
+                    key={admission.id}
+                    style={{
+                      ...admissionChoiceStyle,
+                      ...(admissionId === admission.id ? admissionChoiceSelectedStyle : null),
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="encounter-admission"
+                      value={admission.id}
+                      checked={admissionId === admission.id}
+                      onChange={() => {
+                        setAdmissionId(admission.id);
+                        clearFieldError("admissionId");
+                      }}
+                    />
+                    <span style={admissionChoiceContentStyle}>
+                      <span style={admissionChoiceHeadingStyle}>
+                        <strong>{admissionDate(admission.admissionAt)}</strong>
+                        <StatusPill label="Active" tone="success" />
+                      </span>
+                      <span style={admissionSecondaryStyle}>
+                        {admission.dischargedAt
+                          ? `Discharge recorded ${admissionDate(admission.dischargedAt)}`
+                          : "Open admission"}
+                        {` · Reference ${shortAdmissionReference(admission.id)}`}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          {admissionLoad.kind === "ready" && activeAdmissions.length === 0 ? (
+            <AdmissionUnavailableNotice
+              items={admissionLoad.items}
+              patientId={patientId}
+              patientName={patient ? `${patient.firstName} ${patient.lastName}` : "this patient"}
+              canCreateAdmission={admissionCreateAllowed}
+              onRefresh={refreshAdmissions}
+            />
+          ) : null}
           <FieldError message={fieldErrors.admissionId} />
-        </div>
+        </section>
 
-        <label style={modalField}>
-          <span style={modalLabel}>Encounter type</span>
-          <select
-            value={encounterType}
-            onChange={(event) => {
-              setEncounterType(event.target.value);
-              clearFieldError("encounterType");
-            }}
-            style={{
-              ...selectStyle,
-              ...(fieldErrors.encounterType ? fieldControlErrorStyle : null),
-            }}
-            aria-invalid={Boolean(fieldErrors.encounterType)}
-          >
-            {typeOptions.map((value) => (
-              <option key={value} value={value}>
-                {stateLabel(value)}
-              </option>
-            ))}
-          </select>
-          <FieldError message={fieldErrors.encounterType} />
-        </label>
+        {admissionLoad.kind === "ready" && activeAdmissions.length > 0 ? (
+          <>
+            <label style={modalField}>
+              <span style={modalLabel}>Encounter type</span>
+              <select
+                value={encounterType}
+                onChange={(event) => {
+                  setEncounterType(event.target.value);
+                  clearFieldError("encounterType");
+                }}
+                style={{
+                  ...selectStyle,
+                  ...(fieldErrors.encounterType ? fieldControlErrorStyle : null),
+                }}
+                aria-invalid={Boolean(fieldErrors.encounterType)}
+              >
+                {typeOptions.map((value) => (
+                  <option key={value} value={value}>
+                    {stateLabel(value)}
+                  </option>
+                ))}
+              </select>
+              <FieldError message={fieldErrors.encounterType} />
+            </label>
 
-        <label style={modalField}>
-          <span style={modalLabel}>Discipline</span>
-          <select
-            value={discipline}
-            onChange={(event) => {
-              setDiscipline(event.target.value);
-              clearFieldError("discipline");
-            }}
-            style={{
-              ...selectStyle,
-              ...(fieldErrors.discipline ? fieldControlErrorStyle : null),
-            }}
-            aria-invalid={Boolean(fieldErrors.discipline)}
-          >
-            {disciplineOptions.map((value) => (
-              <option key={value} value={value}>
-                {stateLabel(value)}
-              </option>
-            ))}
-          </select>
-          <FieldError message={fieldErrors.discipline} />
-        </label>
+            <label style={modalField}>
+              <span style={modalLabel}>Discipline</span>
+              <select
+                value={discipline}
+                onChange={(event) => {
+                  setDiscipline(event.target.value);
+                  clearFieldError("discipline");
+                }}
+                style={{
+                  ...selectStyle,
+                  ...(fieldErrors.discipline ? fieldControlErrorStyle : null),
+                }}
+                aria-invalid={Boolean(fieldErrors.discipline)}
+              >
+                {disciplineOptions.map((value) => (
+                  <option key={value} value={value}>
+                    {stateLabel(value)}
+                  </option>
+                ))}
+              </select>
+              <FieldError message={fieldErrors.discipline} />
+            </label>
 
-        {reasons.length > 0 ? (
-          <label style={modalField}>
-            <span style={modalLabel}>Reason for visit</span>
-            <select
-              value={reasonCode}
-              onChange={(event) => setReasonCode(event.target.value)}
-              style={selectStyle}
-            >
-              <option value="">Select…</option>
-              {reasons.map((reason) => (
-                <option key={reason.code} value={reason.code}>
-                  {reason.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            {reasons.length > 0 ? (
+              <label style={modalField}>
+                <span style={modalLabel}>Reason for visit</span>
+                <select
+                  value={reasonCode}
+                  onChange={(event) => setReasonCode(event.target.value)}
+                  style={selectStyle}
+                >
+                  <option value="">Select…</option>
+                  {reasons.map((reason) => (
+                    <option key={reason.code} value={reason.code}>
+                      {reason.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            <label style={modalField}>
+              <span style={modalLabel}>Service date</span>
+              <input
+                type="date"
+                value={serviceDate}
+                onChange={(event) => {
+                  setServiceDate(event.target.value);
+                  clearFieldError("serviceDate");
+                }}
+                style={{
+                  ...selectStyle,
+                  ...(fieldErrors.serviceDate ? fieldControlErrorStyle : null),
+                }}
+                aria-invalid={Boolean(fieldErrors.serviceDate)}
+              />
+              <FieldError message={fieldErrors.serviceDate} />
+            </label>
+          </>
         ) : null}
-
-        <label style={modalField}>
-          <span style={modalLabel}>Service date</span>
-          <input
-            type="date"
-            value={serviceDate}
-            onChange={(event) => {
-              setServiceDate(event.target.value);
-              clearFieldError("serviceDate");
-            }}
-            style={{
-              ...selectStyle,
-              ...(fieldErrors.serviceDate ? fieldControlErrorStyle : null),
-            }}
-            aria-invalid={Boolean(fieldErrors.serviceDate)}
-          />
-          <FieldError message={fieldErrors.serviceDate} />
-        </label>
 
         <div
           style={{
@@ -707,12 +917,115 @@ export function PrnEncounterModal({
           <Button tone="tertiary" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button loading={busy} onClick={() => void submit()}>
-            Create Encounter
-          </Button>
+          {admissionLoad.kind === "ready" && activeAdmissions.length > 0 ? (
+            <Button loading={busy} disabled={!selectedAdmission} onClick={() => void submit()}>
+              Create Encounter
+            </Button>
+          ) : null}
         </div>
       </div>
     </Modal>
+  );
+}
+
+function AdmissionUnavailableNotice({
+  items,
+  patientId,
+  patientName,
+  canCreateAdmission,
+  onRefresh,
+}: {
+  items: readonly PatientAdmissionOption[];
+  patientId: string;
+  patientName: string;
+  canCreateAdmission: boolean;
+  onRefresh: () => void;
+}): JSX.Element {
+  const inProgress = items.filter((item) => ADMISSION_IN_PROGRESS.has(item.state));
+  const onlyInProgressAdmission = inProgress.length === 1 ? (inProgress.at(0) ?? null) : null;
+  const latest = items[0] ?? null;
+  const createAdmissionHref = `/admissions/new?patientId=${encodeURIComponent(patientId)}`;
+
+  return (
+    <div style={admissionNoticeStyle}>
+      {inProgress.length > 0 ? (
+        <>
+          <div role="status">
+            <strong>
+              {onlyInProgressAdmission?.state === "on_hold"
+                ? "This patient’s admission is on hold."
+                : onlyInProgressAdmission
+                  ? "This patient’s admission is not active yet."
+                  : `This patient has ${inProgress.length} admissions in progress or on hold.`}
+            </strong>
+            <span>
+              {" "}
+              An encounter can be created after an admission is active. Continue the existing
+              admission first.
+            </span>
+          </div>
+          <div style={admissionFollowupsStyle}>
+            {inProgress.map((admission) => (
+              <Link
+                key={admission.id}
+                to={`/admissions/${admission.id}`}
+                target="_blank"
+                rel="noreferrer"
+                style={admissionActionLinkStyle}
+              >
+                <span>
+                  {admission.admissionAt
+                    ? `Admission · ${admissionDate(admission.admissionAt)}`
+                    : "Admission · date not recorded"}
+                </span>
+                <span style={admissionSecondaryStyle}>
+                  {stateLabel(admission.state)} · Reference {shortAdmissionReference(admission.id)}
+                </span>
+                <strong>
+                  {admission.state === "on_hold" ? "Review and resume" : "Continue admission"}
+                </strong>
+              </Link>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <div role="status">
+            <strong>
+              {items.length === 0
+                ? "No admission is on file for this patient."
+                : "No active admission is available."}
+            </strong>
+            <span>
+              {items.length === 0
+                ? " An admission must be activated before an encounter can be created."
+                : ` The latest admission is ${stateLabel(latest?.state ?? "").toLowerCase()}${latest ? ` · ${admissionDate(latest.admissionAt)}` : ""}. An encounter must use an active admission.`}
+            </span>
+          </div>
+          {canCreateAdmission ? (
+            <Link
+              to={createAdmissionHref}
+              target="_blank"
+              rel="noreferrer"
+              style={admissionActionLinkStyle}
+            >
+              <strong>Start an admission for {patientName}</strong>
+              <span style={admissionSecondaryStyle}>
+                The patient will be preselected. Finish and activate the admission before creating
+                the encounter.
+              </span>
+            </Link>
+          ) : (
+            <span style={admissionSecondaryStyle}>
+              Ask an admissions staff member to open or resume an admission for this patient.
+            </span>
+          )}
+        </>
+      )}
+      <Button tone="tertiary" size="sm" onClick={onRefresh}>
+        Refresh admissions
+      </Button>
+    </div>
   );
 }
 
@@ -785,6 +1098,177 @@ const modalHint: CSSProperties = {
   color: t.onSurfaceVariant,
   fontSize: "0.78rem",
   lineHeight: 1.45,
+};
+
+const patientContextStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.75rem",
+  padding: "0.75rem",
+  border: `1px solid ${t.outlineVariant}`,
+  borderRadius: t.radiusMd,
+  background: t.surfaceLow,
+};
+
+const patientContextInitialsStyle: CSSProperties = {
+  display: "grid",
+  placeItems: "center",
+  width: "2.5rem",
+  height: "2.5rem",
+  flex: "0 0 auto",
+  borderRadius: "50%",
+  background: t.primaryTint,
+  color: t.primary,
+  fontWeight: 700,
+  fontSize: "0.85rem",
+};
+
+const patientContextNameStyle: CSSProperties = {
+  display: "block",
+  color: t.onSurface,
+  fontSize: "0.92rem",
+  lineHeight: 1.3,
+};
+
+const patientContextMetaStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "0.2rem 0.7rem",
+  marginTop: "0.25rem",
+  color: t.onSurfaceVariant,
+  fontSize: "0.73rem",
+};
+
+const admissionMessageStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.65rem",
+  minHeight: "2.8rem",
+  color: t.onSurfaceVariant,
+  fontSize: "0.8rem",
+};
+
+const admissionNoticeStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "0.65rem",
+  padding: "0.8rem",
+  border: `1px solid ${t.outlineVariant}`,
+  borderRadius: t.radiusMd,
+  background: t.surfaceLow,
+  color: t.onSurface,
+  fontSize: "0.78rem",
+  lineHeight: 1.45,
+};
+
+const admissionSelectedStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "0.25rem",
+  padding: "0.75rem 0.85rem",
+  border: `1px solid color-mix(in srgb, ${t.primary} 55%, ${t.outlineVariant})`,
+  borderRadius: t.radiusMd,
+  background: `color-mix(in srgb, ${t.primaryTint} 30%, ${t.surfaceLow})`,
+};
+
+const admissionSelectedHeaderStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.6rem",
+};
+
+const admissionSelectedLabelStyle: CSSProperties = {
+  color: t.onSurfaceVariant,
+  fontSize: "0.73rem",
+  fontWeight: 600,
+};
+
+const admissionDateStyle: CSSProperties = {
+  color: t.onSurface,
+  fontSize: "0.88rem",
+};
+
+const admissionSecondaryStyle: CSSProperties = {
+  color: t.onSurfaceVariant,
+  fontSize: "0.73rem",
+};
+
+const admissionFieldsetStyle: CSSProperties = {
+  minWidth: 0,
+  margin: 0,
+  padding: 0,
+  border: 0,
+};
+
+const admissionLegendStyle: CSSProperties = {
+  marginBottom: "0.55rem",
+  color: t.onSurfaceVariant,
+  fontSize: "0.76rem",
+  lineHeight: 1.4,
+};
+
+const admissionChoicesStyle: CSSProperties = {
+  display: "grid",
+  gap: "0.45rem",
+  maxHeight: "11rem",
+  overflowY: "auto",
+  padding: "0.1rem",
+};
+
+const admissionChoiceStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: "0.65rem",
+  padding: "0.65rem 0.75rem",
+  border: `1px solid ${t.outlineVariant}`,
+  borderRadius: t.radiusMd,
+  background: t.surfaceLow,
+  cursor: "pointer",
+};
+
+const admissionChoiceSelectedStyle: CSSProperties = {
+  borderColor: t.primary,
+  background: `color-mix(in srgb, ${t.primaryTint} 24%, ${t.surfaceLow})`,
+};
+
+const admissionChoiceContentStyle: CSSProperties = {
+  display: "flex",
+  flex: 1,
+  minWidth: 0,
+  flexDirection: "column",
+  gap: "0.2rem",
+};
+
+const admissionChoiceHeadingStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.5rem",
+  color: t.onSurface,
+  fontSize: "0.82rem",
+};
+
+const admissionFollowupsStyle: CSSProperties = {
+  display: "grid",
+  gap: "0.45rem",
+  width: "100%",
+  maxHeight: "10rem",
+  overflowY: "auto",
+};
+
+const admissionActionLinkStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "0.25rem",
+  padding: "0.65rem 0.75rem",
+  border: `1px solid ${t.outlineVariant}`,
+  borderRadius: t.radiusMd,
+  background: t.surface,
+  color: t.primary,
+  fontSize: "0.78rem",
+  textDecoration: "none",
 };
 
 const formErrorStyle: CSSProperties = {

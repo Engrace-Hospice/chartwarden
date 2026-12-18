@@ -4,6 +4,7 @@
 import { isDyspneaAssessmentCode, isPainAssessmentCode } from "@chartwarden/types";
 import { SelectField, StatusPill } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { useState } from "react";
 import { humanize } from "../compose-text";
 import { DyspneaAssessmentHelper, showsDyspneaHelper } from "../dyspnea-assessment-helper";
 import {
@@ -34,6 +35,26 @@ import { FallLinkField, type FallLinkFieldProps } from "../fall-link-field";
 import { PainAssessmentHelper, showsPainHelper } from "../pain-assessment-helper";
 import { SlotInput } from "../slot-input";
 import { PLAN_SECTION_ID, REASON_SECTION_ID, VITALS_SECTION_ID } from "./compose-model";
+
+interface StatementGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly entries: readonly MenuEntry[];
+}
+
+function groupStatements(entries: readonly MenuEntry[]): StatementGroup[] {
+  const groups = new Map<string, StatementGroup>();
+  for (const entry of entries) {
+    const id = entry.bodySystem ?? "other";
+    const existing = groups.get(id);
+    groups.set(id, {
+      id,
+      label: id === "other" ? "Other" : humanize(id),
+      entries: [...(existing?.entries ?? []), entry],
+    });
+  }
+  return [...groups.values()];
+}
 
 export interface StatementMenuProps {
   /** The open section. */
@@ -72,6 +93,24 @@ export function StatementMenu({
   onSetSlot,
   onOpenPlan,
 }: StatementMenuProps): JSX.Element | null {
+  const selectedEntries = draft[section.sectionId]?.entries ?? [];
+  const selectedCodes = new Set(selectedEntries.map((entry) => entry.code));
+  const statementEntries = section.entries.filter(
+    (entry) => !isPainAssessmentCode(entry.code) && !isDyspneaAssessmentCode(entry.code),
+  );
+  const groups = groupStatements(statementEntries);
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
+    () =>
+      new Set(
+        [
+          groups[0]?.id,
+          ...groups
+            .filter((group) => group.entries.some((entry) => selectedCodes.has(entry.code)))
+            .map((group) => group.id),
+        ].filter((id): id is string => id !== undefined),
+      ),
+  );
+
   if (
     section.entries.length === 0 &&
     (section.recordedPanel ||
@@ -129,29 +168,60 @@ export function StatementMenu({
             s.sectionId !== section.sectionId &&
             draft[s.sectionId]?.entries.some((e) => e.code === code),
         );
+
+  const renderCard = (entry: MenuEntry): JSX.Element => {
+    const picked = selectedEntries.find((selected) => selected.code === entry.code);
+    return (
+      <StatementCard
+        key={entry.code}
+        sectionId={section.sectionId}
+        entry={entry}
+        picked={picked}
+        elsewhere={recordedElsewhere(entry.code)}
+        disabled={disabled}
+        onToggleEntry={onToggleEntry}
+        onSetSlot={onSetSlot}
+      />
+    );
+  };
+
   return (
     <div style={entryGrid}>
-      {section.entries
-        .filter(
-          (entry) => !isPainAssessmentCode(entry.code) && !isDyspneaAssessmentCode(entry.code),
-        )
-        .map((entry) => {
-          const picked = draft[section.sectionId]?.entries.find((e) => e.code === entry.code);
-          const elsewhere = recordedElsewhere(entry.code);
-
-          return (
-            <StatementCard
-              key={entry.code}
-              sectionId={section.sectionId}
-              entry={entry}
-              picked={picked}
-              elsewhere={elsewhere}
-              disabled={disabled}
-              onToggleEntry={onToggleEntry}
-              onSetSlot={onSetSlot}
-            />
-          );
-        })}
+      {groups.length > 1
+        ? groups.map((group) => {
+            const selectedCount = group.entries.filter((entry) =>
+              selectedCodes.has(entry.code),
+            ).length;
+            const expanded = openGroups.has(group.id);
+            return (
+              <details
+                key={group.id}
+                open={expanded}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open;
+                  setOpenGroups((current) => {
+                    if (current.has(group.id) === isOpen) return current;
+                    const next = new Set(current);
+                    if (isOpen) next.add(group.id);
+                    else next.delete(group.id);
+                    return next;
+                  });
+                }}
+                style={statementGroup}
+              >
+                <summary style={statementGroupSummary}>
+                  <span style={statementGroupTitle}>{group.label}</span>
+                  <span style={statementGroupCount}>
+                    {selectedCount} of {group.entries.length} selected
+                  </span>
+                </summary>
+                <div style={{ ...entryGrid, padding: "0 0.65rem 0.65rem" }}>
+                  {group.entries.map(renderCard)}
+                </div>
+              </details>
+            );
+          })
+        : statementEntries.map(renderCard)}
       {showsPainHelper(section.entries, draft[section.sectionId]?.entries ?? []) ? (
         <PainAssessmentHelper
           menu={section.entries}
@@ -179,6 +249,35 @@ export function StatementMenu({
     </div>
   );
 }
+
+const statementGroup = {
+  border: "1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent)",
+  borderRadius: "0.75rem",
+  background: "var(--color-surface-container-low)",
+} as const;
+
+const statementGroupSummary = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.65rem",
+  minHeight: "2.75rem",
+  padding: "0.6rem 0.75rem",
+  cursor: "pointer",
+  listStylePosition: "inside",
+} as const;
+
+const statementGroupTitle = {
+  fontSize: "0.78rem",
+  fontWeight: 700,
+  color: "var(--color-on-surface)",
+} as const;
+
+const statementGroupCount = {
+  flexShrink: 0,
+  fontSize: "0.68rem",
+  color: "var(--color-on-surface-variant)",
+} as const;
 
 interface StatementCardProps {
   readonly sectionId: string;

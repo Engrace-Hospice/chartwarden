@@ -61,10 +61,12 @@ export function SectionEditorHeader({
         <p style={editorDescription}>{describeSection(section)}</p>
       </div>
 
-      <div style={selectionCounter}>
-        <strong>{selectionCount}</strong>
-        <span>{selectionCount === 1 ? "statement selected" : "statements selected"}</span>
-      </div>
+      {section.entries.length > 0 ? (
+        <div style={selectionCounter}>
+          <strong>{selectionCount}</strong>
+          <span>{selectionCount === 1 ? "statement selected" : "statements selected"}</span>
+        </div>
+      ) : null}
     </header>
   );
 }

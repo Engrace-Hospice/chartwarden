@@ -47,6 +47,29 @@ Common encounter types: `routine_visit`, `admission_visit`, `recert_visit`,
 `face_to_face`, `telephonic`, `lpn_visit`, `chha_visit`, `msw_assessment`,
 `chaplain_visit`, `volunteer_visit`, `bereavement_contact`, `idg_followup`.
 
+## Start an Unscheduled Encounter from the Patient Chart
+
+The New Encounter dialog is launched from one patient's Encounters / Visits tab, so it keeps that
+patient fixed and confirms identity in the dialog with name, DOB, status, and MRN. It reads the
+patient's admissions before offering encounter fields:
+
+- With **one active admission**, select it automatically and show its admission date and open/closed
+  context. The clinician does not have to search or confirm a lone result.
+- With **multiple active admissions**, explain why a choice is needed and show each episode as a
+  radio card with its admission date, status, and short reference. Require an explicit choice; never
+  preselect one of several active episodes.
+- With **no active admission**, distinguish an intake in progress or on hold from no admission on
+  file or a prior ended stay. Offer the existing admission workflow with this patient preselected
+  only when the clinician has `admission.create`; otherwise direct them to admissions staff. A new
+  admission must be completed and activated before an encounter can be created.
+- If the admission read fails, say that eligibility could not be checked and offer retry. Never
+  present a failed read as an empty admission list or enable encounter creation from it.
+
+Opening an admission workflow keeps the encounter dialog available in its original tab. Returning to
+the dialog refreshes the admission list automatically, with a manual refresh action as a fallback.
+The server remains authoritative: if an admission changes while the dialog is open, creation is
+refused and the clinician must refresh and choose an active episode.
+
 ---
 
 ## Center Workspace
@@ -60,6 +83,29 @@ Common encounter types: `routine_visit`, `admission_visit`, `recert_visit`,
   meanwhile): "This note was signed while you were working, so your change was not saved. Reload the page to
   see the signed note; to add to it, open an addendum."
 - Mileage (odometer / route / manual)
+
+### Composer flow and visibility
+
+- Keep the patient banner and encounter context visible while the clinician moves through the note.
+- Show one active note section at a time, with a clear section position, the next section's name, and
+  Previous / Next section controls. On the final section, the forward action goes to the assembled
+  note preview. Section changes keep each section's unsaved inputs mounted; they do not silently
+  clear data.
+- Keep direct section navigation available for clinicians who need to jump to a specific section.
+  The active section and its completion state remain easy to distinguish.
+- In multi-choice assessment sections, group statements by body system in keyboard-operable,
+  collapsible groups. Show the selected count in each group and open groups containing saved
+  selections. Single-choice sections and focused pain / dyspnea assessment tools keep their direct
+  controls.
+- Make the computed BMI a prominent read-only result beside weight and height, with its units and a
+  short explanation that it is calculated from those entered measurements. Do not present it as a
+  separately measured value.
+- Keep saved vital captures visible with their recorded times and measurement values above a clearly
+  separate new-capture form. After saving, reset only the entry fields; do not close the panel or make
+  the saved values disappear. If history cannot be read, explain the problem and provide retry while
+  still showing a capture just saved in the current session.
+- Keep the note preview's final review action reachable from every section. Keyboard focus follows
+  section navigation and moves to the preview when the clinician chooses Review note.
 
 ---
 

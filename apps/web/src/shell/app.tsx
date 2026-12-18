@@ -2,14 +2,16 @@ import type { ScreenRegistry } from "@chartwarden/types";
 import type { ApiClient, FeatureFlags, SystemStatusComponent } from "@chartwarden/ui";
 import {
   ApiClientProvider,
+  Button,
   CorrelationIdProvider,
   DeniedState,
   ErrorBoundary,
   LoadingSpinner,
   SystemStatusProvider,
   ToastProvider,
+  t,
 } from "@chartwarden/ui";
-import type { ComponentType, JSX, ReactNode } from "react";
+import type { CSSProperties, ComponentType, JSX, ReactNode } from "react";
 // apps/web/src/shell — the app shell (M1, ADR-0030). Composes the cross-cutting providers
 // (error boundary, correlation id, API client, session, feature flags, system status) around a
 // react-router router built from the screen registry. The shell reads the registry but never
@@ -25,6 +27,7 @@ import {
 } from "react";
 import type { RouteObject } from "react-router-dom";
 import {
+  Link,
   Navigate,
   Outlet,
   RouterProvider,
@@ -140,6 +143,82 @@ const RoleHome = lazy(() => import("./role-home").then((m) => ({ default: m.Role
 /** Suspense boundary for a lazily-loaded route screen (TASK-033 route-level code-splitting). */
 function withSuspense(element: ReactNode): JSX.Element {
   return <Suspense fallback={<LoadingSpinner label="Loading…" />}>{element}</Suspense>;
+}
+
+/** Route-level recovery for stale or unavailable lazy screen chunks; keeps the app shell mounted. */
+function RouteLoadError(): JSX.Element {
+  const { pathname } = useLocation();
+  const patientId = pathname.match(
+    /^\/patients\/([^/]+)\/encounters(?:\/[^/]+)?(?:\/compose)?\/?$/,
+  )?.[1];
+  const patientEncountersPath = patientId
+    ? `/patients/${encodeURIComponent(patientId)}/encounters`
+    : null;
+  const navigationLinkStyle: CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: "2.5rem",
+    padding: "0.5rem 1rem",
+    border: `1px solid ${t.cardBorder}`,
+    borderRadius: t.radiusMd,
+    background: t.surfaceLowest,
+    color: t.onSurface,
+    fontFamily: t.fontSans,
+    fontSize: "0.8125rem",
+    fontWeight: 600,
+    textDecoration: "none",
+  };
+
+  return (
+    <main
+      role="alert"
+      style={{
+        display: "grid",
+        placeItems: "center",
+        minHeight: "min(70vh, 42rem)",
+        padding: t.space5,
+        color: t.onSurface,
+      }}
+    >
+      <section
+        style={{
+          width: "min(100%, 36rem)",
+          padding: t.space5,
+          border: `1px solid ${t.cardBorder}`,
+          borderRadius: t.radiusLg,
+          background: t.surfaceLowest,
+          boxShadow: t.shadowSoft,
+        }}
+      >
+        <h1 style={{ margin: 0, fontFamily: t.fontDisplay, fontSize: "1.35rem", fontWeight: 600 }}>
+          This page couldn’t be loaded
+        </h1>
+        <p
+          style={{
+            margin: `${t.space3} 0 ${t.space5}`,
+            color: t.onSurfaceVariant,
+            lineHeight: 1.55,
+          }}
+        >
+          The app may have updated while this page was open, or the connection was interrupted.
+          Reload the page to try again. This loading error did not change the patient’s record.
+        </p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: t.space2 }}>
+          <Button onClick={() => window.location.reload()}>Reload page</Button>
+          {patientEncountersPath ? (
+            <Link to={patientEncountersPath} style={navigationLinkStyle}>
+              Return to patient encounters
+            </Link>
+          ) : (
+            <Link to="/" style={navigationLinkStyle}>
+              Go to home
+            </Link>
+          )}
+        </div>
+      </section>
+    </main>
+  );
 }
 
 /**
@@ -262,13 +341,16 @@ export function AppShell({
     const routes: RouteObject[] = [
       {
         element: <RootWatcher />,
+        errorElement: <RouteLoadError />,
         children: [
           ...chromeless.map((s) => ({
             path: s.path,
             element: withSuspense(createElement(s.screen)),
+            errorElement: <RouteLoadError />,
           })),
           {
             path: "/",
+            errorElement: <RouteLoadError />,
             element: (
               <RequireChrome>
                 {ChromeGuard ? (
@@ -287,10 +369,12 @@ export function AppShell({
                     {
                       index: true,
                       element: guarded("/", withSuspense(<RoleHome screens={chromed} />)),
+                      errorElement: <RouteLoadError />,
                     },
                   ]),
               ...chromed.map((s) => ({
                 path: s.path.replace(/^\//, ""),
+                errorElement: <RouteLoadError />,
                 // Param-path screens (`/x/:id`) are reached by links, and their descriptor key was only ever a
                 // nav key — it may differ from what the screen's own API call requires — so hard-blocking them
                 // could deny a user the server would serve. The guard covers static paths (the create forms).

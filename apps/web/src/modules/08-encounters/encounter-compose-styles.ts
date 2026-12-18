@@ -436,6 +436,34 @@ export const editorBody: CSSProperties = {
   padding: "1rem 1.15rem 1.15rem",
 };
 
+export const stepNavigation: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.75rem",
+  padding: "0.85rem 1.15rem",
+  borderTop: hairline,
+  background: "var(--color-surface-container-low)",
+};
+
+export const stepNavigationCopy: CSSProperties = {
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "0.15rem",
+  textAlign: "center",
+  fontSize: "0.72rem",
+  color: "var(--color-on-surface-variant)",
+};
+
+export const stepNavigationNext: CSSProperties = {
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  fontWeight: 650,
+  color: "var(--color-on-surface)",
+};
+
 export const entryGrid: CSSProperties = {
   display: "grid",
   gap: "0.55rem",

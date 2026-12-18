@@ -1,7 +1,7 @@
 // apps/web/src/modules/08-encounters/compose — the composer's "Note as it reads" card: the server-assembled note (or the author's edit of
 // it), a stale-edit warning, the edit box, and the edit / save actions (moved out of encounter-compose.tsx).
 import { Button, TextAreaField } from "@chartwarden/ui";
-import type { JSX } from "react";
+import type { JSX, RefObject } from "react";
 import {
   eyebrow,
   previewActions,
@@ -20,6 +20,7 @@ import {
 } from "../encounter-compose-styles";
 
 export interface NotePreviewCardProps {
+  readonly headingRef: RefObject<HTMLHeadingElement>;
   /** The author is typing over the note text. */
   readonly editing: boolean;
   /** The saved edit is the note as it reads (an edit that went stale is not). */
@@ -164,13 +165,15 @@ function PreviewFooter({
 }
 
 export function NotePreviewCard(props: NotePreviewCardProps): JSX.Element {
-  const { editing, editedNarrative, editStale, editable } = props;
+  const { editing, editedNarrative, editStale, editable, headingRef } = props;
   return (
     <section style={previewCard}>
       <header style={previewHeader}>
         <div>
           <div style={eyebrow}>SERVER-ASSEMBLED PREVIEW</div>
-          <h2 style={previewTitle}>Note as it reads</h2>
+          <h2 ref={headingRef} tabIndex={-1} style={previewTitle}>
+            Note as it reads
+          </h2>
         </div>
 
         <span style={previewStatus}>{previewStatusWords(props)}</span>
