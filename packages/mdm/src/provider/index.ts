@@ -3,7 +3,7 @@
 // in-memory slice default. M40 registers `createMdmEntityProvider(store)` into the M1 registry
 // at boot; T07 supplies the Drizzle-backed store.
 
-export { createMdmEntityProvider } from "./provider";
+export { type MdmEntityProviderOptions, createMdmEntityProvider } from "./provider";
 export {
   type InMemoryMdmSeed,
   type MdmStore,

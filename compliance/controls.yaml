@@ -143,6 +143,9 @@ controls:
       - file: apps/backend/src/modules/25-remittance/ingest/isolated-evaluator-server.ts
       - file: apps/backend/src/modules/25-remittance/ingest/claimmd-era-store.ts
       - file: apps/backend/__tests__/m25-rls-isolation.live.test.ts
+      - file: packages/db/migrations/1625_m40_physician_license_evidence.sql
+      - file: apps/backend/__tests__/gap-173-m40-license.live.test.ts
+      - script: test:gap-173:live
 
   - id: CW-AC-02
     title: Unique user identification and authorization at the route (RBAC + ABAC predicates)
@@ -222,6 +225,8 @@ controls:
       - file: apps/backend/src/bootstrap/plugins/route-rate-limit.ts
       - file: apps/backend/__tests__/hope-routes.test.ts
       - script: test:s11:adversarial-stages:live
+      - file: apps/backend/src/modules/40-mdm/routes/mdm-routes.ts
+      - file: apps/backend/__tests__/mdm-routes.test.ts
 
   - id: CW-AC-02A
     title: Workforce termination — sessions end and org binding fails closed on membership revoke/suspend
@@ -2429,6 +2434,9 @@ controls:
       # images; the live suite is the only guard. Parity with before: the M25, M28 and M34 audit functions scrub no object keys.
       - file: packages/db/migrations/1546_object_key_column_rename.sql
       - script: test:db:migrate:live
+      - file: packages/db/migrations/1625_m40_physician_license_evidence.sql
+      - file: apps/backend/__tests__/gap-173-m40-license.live.test.ts
+      - script: test:gap-173:live
 
   - id: CW-AU-02
     title: External auditor access is staged behind BAA acceptance and a second factor
