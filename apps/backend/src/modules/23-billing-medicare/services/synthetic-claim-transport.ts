@@ -143,6 +143,7 @@ export function buildSyntheticStediTestTransport(
       apiKey: key,
       attempts,
       fetch: options.fetch ?? blockOutbound,
+      enableTestReconciliation: true,
       ...(options.onTestClaimResponse ? { onTestClaimResponse: options.onTestClaimResponse } : {}),
     }),
   };

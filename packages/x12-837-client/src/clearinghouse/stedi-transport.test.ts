@@ -896,6 +896,25 @@ describe("StediTransport not-yet-implemented methods", () => {
     expect(calls).toHaveLength(0);
     expect(transport.vendor).toBe("stedi");
   });
+
+  it("keeps Test reconciliation disabled on ordinary transports", async () => {
+    const { calls, transport } = harness();
+    const startedAt = new Date("2026-12-09T10:00:00.000Z");
+    await expect(
+      transport.discoverTestClaimReceipt({
+        x12: CLAIM_X12,
+        claimControlNumber: "CW000000001",
+        dispatchStartedAt: startedAt,
+      }),
+    ).resolves.toEqual({ kind: "unresolved", reason: "test_reconciliation_disabled" });
+    await expect(
+      transport.discoverTestClaim277ca({
+        claimControlNumber: "CW000000001",
+        dispatchStartedAt: startedAt,
+      }),
+    ).resolves.toEqual({ kind: "unresolved", reason: "test_reconciliation_disabled" });
+    expect(calls).toHaveLength(0);
+  });
 });
 
 describe("StediTransport.fetchClaimStatus (documented production-only 276/277 contract, #820)", () => {

@@ -91,6 +91,8 @@ export interface StediTransportOptions {
     readonly initialAckState: "accepted" | "rejected" | "unverified";
     readonly vendorSubmissionId: string | null;
   }) => Promise<void>;
+  /** Set only by the isolated synthetic Test factory; production transports cannot run Test discovery. */
+  readonly enableTestReconciliation?: boolean;
 }
 
 /** Things that cannot be expressed in a result but must not pass silently. No payload, no response body. */
@@ -398,6 +400,7 @@ export class StediTransport implements ClearinghouseTransport {
   private readonly attempts: SubmissionAttemptStore;
   private readonly fetchImpl: typeof fetch;
   private readonly onTestClaimResponse?: StediTransportOptions["onTestClaimResponse"];
+  private readonly enableTestReconciliation: boolean;
   private readonly onAnomaly: (anomaly: StediAnomaly) => void;
   private readonly now: () => Date;
 
@@ -406,6 +409,7 @@ export class StediTransport implements ClearinghouseTransport {
     this.attempts = options.attempts;
     this.fetchImpl = options.fetch ?? fetch;
     this.onTestClaimResponse = options.onTestClaimResponse;
+    this.enableTestReconciliation = options.enableTestReconciliation === true;
     this.onAnomaly = options.onAnomaly ?? (() => {});
     this.now = options.now ?? (() => new Date());
   }
@@ -416,6 +420,8 @@ export class StediTransport implements ClearinghouseTransport {
     readonly claimControlNumber: string;
     readonly dispatchStartedAt: Date;
   }): Promise<StediTestTransactionDiscovery> {
+    if (!this.enableTestReconciliation)
+      return Promise.resolve({ kind: "unresolved", reason: "test_reconciliation_disabled" });
     return discoverStediTestRawClaim({ ...input, apiKey: this.apiKey, fetch: this.fetchImpl });
   }
 
@@ -424,6 +430,8 @@ export class StediTransport implements ClearinghouseTransport {
     readonly claimControlNumber: string;
     readonly dispatchStartedAt: Date;
   }): Promise<StediTest277caDiscovery> {
+    if (!this.enableTestReconciliation)
+      return Promise.resolve({ kind: "unresolved", reason: "test_reconciliation_disabled" });
     return discoverStediTest277ca({
       ...input,
       apiKey: this.apiKey,

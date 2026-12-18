@@ -1,31 +1,53 @@
 import { createHash } from "node:crypto";
+import { StediReadOnlyGetBudget } from "./stedi-readonly-get-budget";
+import {
+  type Stedi837Candidate,
+  type Stedi837ControlIdentity,
+  parseStediOriginal837ListPage,
+} from "./stedi-test-original-837-discovery";
 import {
   downloadStediInputDocument,
   readBoundedStediInputBody,
 } from "./stedi-test-temporary-document";
+import { extractX12SubmissionEvidence } from "./submission-evidence";
 
 /** A read-only, operator-triggered lookup. An empty or uncertain result never authorizes a resend. */
 export type StediTestTransactionDiscovery =
   | { readonly kind: "received"; readonly transactionId: string; readonly fileExecutionId: string }
   | {
       readonly kind: "unresolved";
-      readonly reason: "not_visible" | "vendor_unavailable" | "malformed" | "multiple_matches";
+      readonly reason:
+        | "not_visible"
+        | "vendor_unavailable"
+        | "malformed"
+        | "multiple_matches"
+        | "pagination_incomplete"
+        | "request_budget_exhausted"
+        | "test_reconciliation_disabled"
+        | "non_test_record"
+        | "unexpected_direction";
     };
 
 const CORE = "https://core.us.stedi.com/2023-08-01";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_PAGES = 5;
-const MAX_CANDIDATES = 25;
+const MAX_PAGES = 3;
+const MAX_READ_ONLY_GETS = 5;
+const MAX_LIST_RESPONSE_BYTES = 1_048_576;
 const MAX_INPUT_BYTES = 1_048_576;
 const REPORTS = "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/reports/v2";
 
 type Transaction = {
+  businessIdentifiers?: unknown;
   direction?: unknown;
   mode?: unknown;
   transactionId?: unknown;
   fileExecutionId?: unknown;
   x12?: { metadata?: { transaction?: { transactionSetIdentifier?: unknown } } };
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 /** Stedi's List Transactions + File Execution Input contracts; compare the original full X12, not a derived receipt. */
 export async function discoverStediTestRawClaim(input: {
@@ -34,6 +56,7 @@ export async function discoverStediTestRawClaim(input: {
   readonly x12: string;
   readonly claimControlNumber: string;
   readonly dispatchStartedAt: Date;
+  readonly now?: Date;
 }): Promise<StediTestTransactionDiscovery> {
   if (
     !input.apiKey.trim() ||
@@ -42,11 +65,37 @@ export async function discoverStediTestRawClaim(input: {
     !Number.isFinite(input.dispatchStartedAt.getTime())
   )
     return { kind: "unresolved", reason: "malformed" };
+  let expected: Stedi837ControlIdentity;
+  try {
+    const evidence = extractX12SubmissionEvidence(input.x12);
+    const claim = evidence.claims.length === 1 ? evidence.claims[0] : undefined;
+    if (
+      evidence.transactionSet !== "837I" ||
+      !claim ||
+      claim.pcn !== input.claimControlNumber ||
+      !claim.isa13 ||
+      !claim.gs06 ||
+      !claim.st02
+    )
+      return { kind: "unresolved", reason: "malformed" };
+    expected = {
+      claimControlNumber: input.claimControlNumber,
+      interchangeControlNumber: claim.isa13,
+      groupControlNumber: claim.gs06,
+      transactionControlNumber: claim.st02,
+    };
+  } catch {
+    return { kind: "unresolved", reason: "malformed" };
+  }
   const digest = createHash("sha256").update(input.x12, "utf8").digest("hex");
+  const now = input.now ?? new Date();
+  if (!Number.isFinite(now.getTime()) || now < input.dispatchStartedAt)
+    return { kind: "unresolved", reason: "malformed" };
   const from = new Date(input.dispatchStartedAt.getTime() - 60 * 60_000).toISOString();
+  const to = now.toISOString();
+  const budget = new StediReadOnlyGetBudget(MAX_READ_ONLY_GETS);
   let pageToken: string | undefined;
-  let candidateCount = 0;
-  const matches: Array<{ transactionId: string; fileExecutionId: string }> = [];
+  const matches = new Map<string, Stedi837Candidate>();
   try {
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const url = new URL(`${CORE}/transactions`);
@@ -54,8 +103,10 @@ export async function discoverStediTestRawClaim(input: {
       url.searchParams.set("direction", "OUTBOUND");
       url.searchParams.set("mode", "test");
       url.searchParams.set("from", from);
+      url.searchParams.set("to", to);
       url.searchParams.set("pageSize", "100");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
+      budget.reserve();
       const response = await input.fetch(url, {
         method: "GET",
         headers: { Authorization: input.apiKey },
@@ -63,41 +114,60 @@ export async function discoverStediTestRawClaim(input: {
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) return { kind: "unresolved", reason: "vendor_unavailable" };
-      const body = (await response.json()) as { items?: unknown; nextPageToken?: unknown };
-      if (!Array.isArray(body.items)) return { kind: "unresolved", reason: "malformed" };
-      for (const item of body.items as Transaction[]) {
-        if (
-          item.direction !== "OUTBOUND" ||
-          item.mode !== "test" ||
-          item.x12?.metadata?.transaction?.transactionSetIdentifier !== "837" ||
-          typeof item.transactionId !== "string" ||
-          !UUID.test(item.transactionId) ||
-          typeof item.fileExecutionId !== "string" ||
-          !UUID.test(item.fileExecutionId)
-        )
-          continue;
-        candidateCount += 1;
-        if (candidateCount > MAX_CANDIDATES)
-          return { kind: "unresolved", reason: "multiple_matches" };
-        const document = await fetchExecutionInput(input.fetch, input.apiKey, item.fileExecutionId);
-        if (document === null) return { kind: "unresolved", reason: "vendor_unavailable" };
-        if (createHash("sha256").update(document, "utf8").digest("hex") === digest) {
-          matches.push({
-            transactionId: item.transactionId,
-            fileExecutionId: item.fileExecutionId,
-          });
-          if (matches.length > 1) return { kind: "unresolved", reason: "multiple_matches" };
-        }
+      const listBody = await readBoundedStediInputBody(response, MAX_LIST_RESPONSE_BYTES);
+      if (listBody.kind !== "read") return { kind: "unresolved", reason: "malformed" };
+      let root: unknown;
+      try {
+        root = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(listBody.bytes));
+      } catch {
+        return { kind: "unresolved", reason: "malformed" };
       }
-      if (typeof body.nextPageToken !== "string" || body.nextPageToken.length === 0) {
-        return matches[0]
-          ? { kind: "received", ...matches[0] }
-          : { kind: "unresolved", reason: "not_visible" };
+      if (!isRecord(root) || !Array.isArray(root.items))
+        return { kind: "unresolved", reason: "malformed" };
+      for (const item of root.items) {
+        if (!isRecord(item)) return { kind: "unresolved", reason: "malformed" };
+        if (item.mode !== "test") return { kind: "unresolved", reason: "non_test_record" };
+        if (item.direction !== "OUTBOUND")
+          return { kind: "unresolved", reason: "unexpected_direction" };
       }
-      pageToken = body.nextPageToken;
+      const pageResult = parseStediOriginal837ListPage({
+        body: listBody.bytes,
+        expected,
+        from: new Date(from),
+        to: now,
+      });
+      if (pageResult.kind === "malformed") return { kind: "unresolved", reason: "malformed" };
+      for (const candidate of pageResult.candidates) {
+        matches.set(`${candidate.transactionId}/${candidate.fileExecutionId}`, candidate);
+        if (matches.size > 1) return { kind: "unresolved", reason: "multiple_matches" };
+      }
+      if (pageResult.nextPageToken === null) break;
+      if (pageResult.nextPageToken.length > 1024)
+        return { kind: "unresolved", reason: "malformed" };
+      if (page === MAX_PAGES - 1) return { kind: "unresolved", reason: "pagination_incomplete" };
+      pageToken = pageResult.nextPageToken;
     }
-    // Pagination could hide another matching transaction. Never call a partial search authoritative.
-    return { kind: "unresolved", reason: "multiple_matches" };
+    const candidate = matches.values().next().value as Stedi837Candidate | undefined;
+    if (!candidate) return { kind: "unresolved", reason: "not_visible" };
+    const document = await fetchExecutionInput(
+      input.fetch,
+      input.apiKey,
+      candidate.fileExecutionId,
+      budget,
+    );
+    if (document === null) {
+      return {
+        kind: "unresolved",
+        reason: budget.attempts >= budget.limit ? "request_budget_exhausted" : "vendor_unavailable",
+      };
+    }
+    return createHash("sha256").update(document, "utf8").digest("hex") === digest
+      ? {
+          kind: "received",
+          transactionId: candidate.transactionId,
+          fileExecutionId: candidate.fileExecutionId,
+        }
+      : { kind: "unresolved", reason: "not_visible" };
   } catch {
     return { kind: "unresolved", reason: "vendor_unavailable" };
   }
@@ -114,7 +184,16 @@ export type StediTest277caDiscovery =
     }
   | {
       readonly kind: "unresolved";
-      readonly reason: "not_visible" | "vendor_unavailable" | "malformed" | "multiple_matches";
+      readonly reason:
+        | "not_visible"
+        | "vendor_unavailable"
+        | "malformed"
+        | "multiple_matches"
+        | "pagination_incomplete"
+        | "request_budget_exhausted"
+        | "test_reconciliation_disabled"
+        | "non_test_record"
+        | "unexpected_direction";
     };
 
 type ClaimStatus = {
@@ -122,6 +201,21 @@ type ClaimStatus = {
   referencedTransactionTraceNumber?: unknown;
   informationClaimStatuses?: unknown;
 };
+
+function hasClaimControlIdentifier(item: Transaction, claimControlNumber: string): boolean {
+  return (
+    Array.isArray(item.businessIdentifiers) &&
+    item.businessIdentifiers.some((value) => {
+      if (!isRecord(value) || value.value !== claimControlNumber) return false;
+      return (
+        value.elementId === "102" ||
+        value.elementId === "127" ||
+        value.element === "CLM-01" ||
+        value.element === "BHT-03"
+      );
+    })
+  );
+}
 
 /** Poll and retrieve a later Test-mode 277CA using Stedi's documented receive-side contracts. */
 export async function discoverStediTest277ca(input: {
@@ -134,19 +228,22 @@ export async function discoverStediTest277ca(input: {
   if (!input.apiKey.trim() || !Number.isFinite(input.dispatchStartedAt.getTime()))
     return { kind: "unresolved", reason: "malformed" };
   const now = input.now ?? new Date();
+  if (!Number.isFinite(now.getTime()) || now < input.dispatchStartedAt)
+    return { kind: "unresolved", reason: "malformed" };
   // The polling API requires startDateTime to be at least one minute old. Overlap by one day.
   const from = new Date(
     Math.min(input.dispatchStartedAt.getTime() - 86_400_000, now.getTime() - 120_000),
   );
   let pageToken: string | undefined;
-  const matches: Extract<StediTest277caDiscovery, { kind: "received" }>[] = [];
-  let candidates = 0;
+  const candidates = new Set<string>();
+  const budget = new StediReadOnlyGetBudget(MAX_READ_ONLY_GETS);
   try {
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const url = new URL(`${CORE}/polling/transactions`);
       url.searchParams.set("startDateTime", from.toISOString());
       url.searchParams.set("pageSize", "100");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
+      budget.reserve();
       const response = await input.fetch(url, {
         method: "GET",
         headers: { Authorization: input.apiKey },
@@ -154,33 +251,50 @@ export async function discoverStediTest277ca(input: {
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) return { kind: "unresolved", reason: "vendor_unavailable" };
-      const body = (await response.json()) as { items?: unknown; nextPageToken?: unknown };
-      if (!Array.isArray(body.items)) return { kind: "unresolved", reason: "malformed" };
-      for (const item of body.items as Transaction[]) {
+      const listBody = await readBoundedStediInputBody(response, MAX_LIST_RESPONSE_BYTES);
+      if (listBody.kind !== "read") return { kind: "unresolved", reason: "malformed" };
+      let body: unknown;
+      try {
+        body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(listBody.bytes));
+      } catch {
+        return { kind: "unresolved", reason: "malformed" };
+      }
+      if (!isRecord(body) || !Array.isArray(body.items))
+        return { kind: "unresolved", reason: "malformed" };
+      for (const rawItem of body.items) {
+        if (!isRecord(rawItem)) return { kind: "unresolved", reason: "malformed" };
+        const item = rawItem as Transaction;
+        if (item.mode !== "test") return { kind: "unresolved", reason: "non_test_record" };
+        if (item.direction !== "INBOUND")
+          return { kind: "unresolved", reason: "unexpected_direction" };
         if (
-          item.direction !== "INBOUND" ||
-          item.mode !== "test" ||
           item.x12?.metadata?.transaction?.transactionSetIdentifier !== "277" ||
           typeof item.transactionId !== "string" ||
-          !UUID.test(item.transactionId)
+          !UUID.test(item.transactionId) ||
+          !hasClaimControlIdentifier(item, input.claimControlNumber)
         )
           continue;
-        candidates += 1;
-        if (candidates > MAX_CANDIDATES) return { kind: "unresolved", reason: "multiple_matches" };
-        const report = await fetch277caReport(input.fetch, input.apiKey, item.transactionId);
-        if (report === null) continue;
-        const parsed = correlate277caReport(report, item.transactionId, input.claimControlNumber);
-        if (parsed === "malformed") return { kind: "unresolved", reason: "malformed" };
-        if (parsed) matches.push(parsed);
-        if (matches.length > 1) return { kind: "unresolved", reason: "multiple_matches" };
+        candidates.add(item.transactionId);
+        if (candidates.size > 1) return { kind: "unresolved", reason: "multiple_matches" };
       }
-      if (typeof body.nextPageToken !== "string" || body.nextPageToken.length === 0)
-        return matches[0] ?? { kind: "unresolved", reason: "not_visible" };
+      if (typeof body.nextPageToken !== "string" || body.nextPageToken.length === 0) break;
+      if (body.nextPageToken.length > 1024) return { kind: "unresolved", reason: "malformed" };
+      if (page === MAX_PAGES - 1) return { kind: "unresolved", reason: "pagination_incomplete" };
       pageToken = body.nextPageToken;
     }
-    return matches.length === 1
-      ? matches[0]!
-      : { kind: "unresolved", reason: matches.length ? "multiple_matches" : "not_visible" };
+    const transactionId = candidates.values().next().value as string | undefined;
+    if (!transactionId) return { kind: "unresolved", reason: "not_visible" };
+    const report = await fetch277caReport(input.fetch, input.apiKey, transactionId, budget);
+    if (report === null) {
+      return {
+        kind: "unresolved",
+        reason: budget.attempts >= budget.limit ? "request_budget_exhausted" : "vendor_unavailable",
+      };
+    }
+    const parsed = correlate277caReport(report, transactionId, input.claimControlNumber);
+    return parsed === "malformed"
+      ? { kind: "unresolved", reason: "malformed" }
+      : (parsed ?? { kind: "unresolved", reason: "not_visible" });
   } catch {
     return { kind: "unresolved", reason: "vendor_unavailable" };
   }
@@ -190,7 +304,9 @@ async function fetch277caReport(
   fetchImpl: typeof fetch,
   apiKey: string,
   transactionId: string,
+  budget: StediReadOnlyGetBudget,
 ): Promise<string | null> {
+  budget.reserve();
   const response = await fetchImpl(`${REPORTS}/${transactionId}/277`, {
     method: "GET",
     headers: { Authorization: apiKey },
@@ -198,8 +314,13 @@ async function fetch277caReport(
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) return null;
-  const body = await response.text();
-  return Buffer.byteLength(body, "utf8") <= MAX_INPUT_BYTES ? body : null;
+  const body = await readBoundedStediInputBody(response, MAX_INPUT_BYTES);
+  if (body.kind !== "read") return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(body.bytes);
+  } catch {
+    return null;
+  }
 }
 
 function correlate277caReport(
@@ -299,7 +420,9 @@ async function fetchExecutionInput(
   fetchImpl: typeof fetch,
   apiKey: string,
   executionId: string,
+  budget: StediReadOnlyGetBudget,
 ): Promise<string | null> {
+  budget.reserve();
   const response = await fetchImpl(`${CORE}/executions/${executionId}/input`, {
     method: "GET",
     headers: { Authorization: apiKey },
@@ -333,7 +456,10 @@ async function fetchExecutionInput(
       body: redirectBody,
       locationHeader: response.headers.get("location"),
     },
-    fetch: fetchImpl,
+    fetch: async (url, init) => {
+      budget.reserve();
+      return fetchImpl(url, init);
+    },
     maxBytes: MAX_INPUT_BYTES,
     timeoutMs: 10_000,
   });
