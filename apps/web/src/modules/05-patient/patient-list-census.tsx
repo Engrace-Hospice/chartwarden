@@ -173,6 +173,7 @@ export function PatientListCensus(): JSX.Element {
 
   return (
     <WorkQueueLayout
+      className="wx-patient-census-queue"
       header={
         <PageHeader
           title="Patients · Census"
@@ -336,7 +337,10 @@ function CensusTable({
       </div>
     );
   return (
-    <div style={{ width: "100%", overflowX: "auto", padding: "0 1.5rem 1.5rem" }}>
+    <div
+      className="wx-patient-census-results"
+      style={{ width: "100%", padding: "0 1.5rem 1.5rem" }}
+    >
       <DataTable
         ariaLabel="Patient census"
         caption="Patients visible in the current census filters"
