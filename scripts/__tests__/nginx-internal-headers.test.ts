@@ -38,6 +38,7 @@ describe("deploy/production/nginx: client-supplied internal credentials never re
       "chartwarden-backend.conf",
       "chartwarden-frontend.conf",
       "chartwarden-platform-proxy.conf",
+      "chartwarden-portal.conf",
       "chartwarden-tenant.conf",
     ]);
     expect(blocksByFile.flatMap(([, blocks]) => blocks).length).toBeGreaterThanOrEqual(5);
