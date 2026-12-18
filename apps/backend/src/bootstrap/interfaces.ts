@@ -74,6 +74,7 @@ export type {
   IpuCensusProvider,
   IpuIvSafetyOverlayProvider,
   IpuQualityReader,
+  IpuRnCoverageAttentionReader,
   IpuShiftCoverageReader,
   IpuTenantPostureReader,
   IpuVisitorReader,

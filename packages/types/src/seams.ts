@@ -77,6 +77,7 @@ import type {
   IpuCensusProvider,
   IpuIvSafetyOverlayProvider,
   IpuQualityReader,
+  IpuRnCoverageAttentionReader,
   IpuShiftCoverageReader,
   IpuTenantPostureReader,
   IpuVisitorReader,
@@ -524,6 +525,7 @@ export type SeamName =
   | "IpuCensusProvider" // M37 — inpatient/service-day fiscal roll-ups (M23 per-diem, M26 cap, M27 S-3, M33)
   | "IpuBedAssignmentProvider" // M37 — active-bed-assignment check (M6 §2.3.5 confirm handshake)
   | "IpuShiftCoverageReader" // M37 — unit RN-coverage-active at an instant (M17 cross-check / M19 after-hours)
+  | "IpuRnCoverageAttentionReader" // M37 — recipient-scoped RN episode lifecycle for M36 attention
   | "IpuIvSafetyOverlayProvider" // M37 — the IV-continuous overlay for a signed order (M13 pre-administration gate)
   | "IpuVisitorReader" // M37 — the patient visit-policy (M31 portal visit-policy page)
   | "IpuQualityReader" // M37 — IPU acuity / restraint / mortality reads (M30 measure-detail pages)
@@ -1507,6 +1509,7 @@ export interface SeamContracts {
   IpuCensusProvider: IpuCensusProvider;
   IpuBedAssignmentProvider: IpuBedAssignmentProvider;
   IpuShiftCoverageReader: IpuShiftCoverageReader;
+  IpuRnCoverageAttentionReader: IpuRnCoverageAttentionReader;
   IpuIvSafetyOverlayProvider: IpuIvSafetyOverlayProvider;
   IpuVisitorReader: IpuVisitorReader;
   IpuQualityReader: IpuQualityReader;

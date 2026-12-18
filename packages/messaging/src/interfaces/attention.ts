@@ -6,6 +6,15 @@ export type AttentionInboxItem = AttentionProjectedItem & {
   readonly deliveryStatus: "delivered" | "partial" | "failed" | "pending";
   /** Original occurrence timestamp for individual alerts; groups use first/lastOccurredAt. */
   readonly createdAt: string;
+  /** M37 source-owned RN lifecycle details for qualified episode groups; absent on historical individuals. */
+  readonly rnCoverage?: {
+    readonly state: "active" | "resolved" | "unavailable";
+    readonly unitLabel: string | null;
+    readonly firstObservedAt: string | null;
+    readonly lastVerifiedAt: string | null;
+    readonly resolvedAt: string | null;
+    readonly lastKnownCoverage: "uncovered" | "recovered" | null;
+  };
 };
 
 /** Server-side inbox filters; each filter is applied before the cursor page boundary. */
@@ -53,6 +62,8 @@ export interface AttentionCounters {
   readonly unreadOccurrences: AttentionCounter;
   readonly activePersistentConditions: AttentionCounter;
   readonly activeCriticalConditions: AttentionCounter;
+  /** Recipient-scoped, M37-verified RN coverage episodes; not a global critical-condition count. */
+  readonly rnCoverageActiveConditions: AttentionCounter;
   readonly outstandingAcknowledgments: AttentionCounter;
   readonly actionableWork: AttentionCounter;
 }

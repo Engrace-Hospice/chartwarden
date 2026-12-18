@@ -82,6 +82,7 @@ import type {
   IpuCensusProvider,
   IpuIvSafetyOverlayProvider,
   IpuQualityReader,
+  IpuRnCoverageAttentionReader,
   IpuShiftCoverageReader,
   IpuTenantPostureReader,
   IpuVisitorReader,
@@ -2134,6 +2135,12 @@ export const ipuBedAssignmentProviderDenyStub: IpuBedAssignmentProvider = {
 export const ipuShiftCoverageReaderDenyStub: IpuShiftCoverageReader = {
   async coverageActiveForUnit() {
     throw new NotImplementedError("IpuShiftCoverageReader");
+  },
+};
+/** M37 — recipient-scoped RN episode lifecycle for M36's attention read model. */
+export const ipuRnCoverageAttentionReaderDenyStub: IpuRnCoverageAttentionReader = {
+  async coverageEpisodesForAttention() {
+    throw new NotImplementedError("IpuRnCoverageAttentionReader");
   },
 };
 /** M37 §4.11 — the IV-safety overlay for a signed order (M13 pre-administration gate). */

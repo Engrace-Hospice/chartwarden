@@ -15,6 +15,7 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildPatientPrivacyFlagReader } from "../src/modules/05-patient/privacy-flag-reader";
+import type { RnCoverageFreshnessPolicy } from "../src/modules/37-ipu/rn-coverage-evaluation";
 import { buildDrizzleIpuRouteService } from "../src/modules/37-ipu/routes/service-drizzle";
 import { createDbConsentEvaluator } from "../src/modules/39-consent/consent-store-db";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
@@ -28,6 +29,11 @@ const ORG_B = "1b1b1b1b-1b1b-1b1b-1b1b-1b1b1b1b1b1b";
 const USER = "33333333-3333-3333-3333-333333333333";
 const MEMBER = "44444444-4444-4444-4444-444444444444";
 const PE = "66666666-6666-6666-6666-666666666666";
+const TEST_COVERAGE_FRESHNESS_POLICY = {
+  status: "approved",
+  policyReference: "synthetic-live-test-policy-only",
+  maxObservationAgeMs: 60 * 60_000,
+} satisfies RnCoverageFreshnessPolicy;
 
 // Four patients: an M/F pair to collide, a second male to pair, and one with an UNRECORDED sex.
 const P_MALE = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -155,14 +161,26 @@ describe.skipIf(!DB_URL)("M37 privacy gates — LIVE Postgres (GAP-061 + GAP-062
     svc = buildDrizzleIpuRouteService(handle.db, {
       rooming: buildPatientPrivacyFlagReader(handle.db),
       consent: createDbConsentEvaluator(handle.db),
+      rnCoverageFreshnessPolicy: TEST_COVERAGE_FRESHNESS_POLICY,
     });
-    svcUnbound = buildDrizzleIpuRouteService(handle.db);
+    svcUnbound = buildDrizzleIpuRouteService(handle.db, {
+      rnCoverageFreshnessPolicy: TEST_COVERAGE_FRESHNESS_POLICY,
+    });
 
     const unit = await svc.createUnit(actor, { facilityId: PE, displayName: "IPU 1", bedCount: 8 });
     unitId = unit.id;
+    const observedAt = new Date();
     await admin.query(
-      "INSERT INTO ipu_rn_coverage_window (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids) VALUES ($1,$2,date_trunc('hour', now()),true,'{}')",
-      [ORG_A, unitId],
+      `INSERT INTO ipu_rn_coverage_window
+         (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids,computed_at)
+       VALUES ($1,$2,date_trunc('hour',$3::timestamptz),true,'{}',$3)`,
+      [ORG_A, unitId, observedAt],
+    );
+    await admin.query(
+      `INSERT INTO ipu_rn_coverage_watchdog_state
+         (organization_id,unit_id,last_observed_at,updated_at)
+       VALUES ($1,$2,$3,$3)`,
+      [ORG_A, unitId, observedAt],
     );
   }, 180_000);
 

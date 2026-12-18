@@ -1479,6 +1479,7 @@ export function createInMemoryMessagingService(
         unreadOccurrences: { status: "available", value: unread },
         activePersistentConditions: unsupported,
         activeCriticalConditions: unsupported,
+        rnCoverageActiveConditions: unsupported,
         outstandingAcknowledgments: unsupported,
         actionableWork: unsupported,
       };

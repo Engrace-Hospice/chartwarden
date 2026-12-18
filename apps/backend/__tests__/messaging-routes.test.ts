@@ -1404,6 +1404,7 @@ describe("M36-T07 messaging route inventory", () => {
         unreadOccurrences: { status: "available", value: 2 },
         activePersistentConditions: { status: "unsupported", value: null },
         activeCriticalConditions: { status: "unsupported", value: null },
+        rnCoverageActiveConditions: { status: "unsupported", value: null },
         outstandingAcknowledgments: { status: "unsupported", value: null },
         actionableWork: { status: "unsupported", value: null },
       });

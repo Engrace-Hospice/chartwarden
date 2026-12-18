@@ -34,6 +34,16 @@ function occurrenceLabel(item: AttentionInboxItem): string | null {
 }
 
 function lifecycleLabel(item: AttentionInboxItem): string | null {
+  if (item.rnCoverage) {
+    switch (item.rnCoverage.state) {
+      case "active":
+        return "Current coverage: verified uncovered";
+      case "resolved":
+        return "Current coverage: restored";
+      case "unavailable":
+        return "Current coverage: unverified";
+    }
+  }
   switch (item.lifecycle.state) {
     case "unavailable":
       return "Current status unavailable";
@@ -58,7 +68,8 @@ function lifecycleLabel(item: AttentionInboxItem): string | null {
 
 export function NotificationBell(): JSX.Element {
   const navigate = useNavigate();
-  const { feeds, unreadCount, counterLoadFailed, load, activateAttention } = useAlertInbox();
+  const { feeds, counters, unreadCount, counterLoadFailed, load, activateAttention } =
+    useAlertInbox();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -100,6 +111,12 @@ export function NotificationBell(): JSX.Element {
       : counterLoadFailed
         ? `Last known count: ${unreadCount.toLocaleString()} unread ${unreadCount === 1 ? "item" : "items"}`
         : `${unreadCount.toLocaleString()} unread ${unreadCount === 1 ? "item" : "items"}`;
+  const rnCounter = counters?.rnCoverageActiveConditions;
+  const rnConditionLabel =
+    counterLoadFailed || rnCounter?.status !== "available"
+      ? "RN coverage status unavailable"
+      : `${rnCounter.value.toLocaleString()} verified active RN coverage ${rnCounter.value === 1 ? "condition" : "conditions"} visible to you`;
+  const rnIndicator = rnCounter?.status === "available" ? `RN ${rnCounter.value}` : "RN ?";
 
   return (
     <div className="wx-notification-bell" ref={rootRef}>
@@ -119,6 +136,7 @@ export function NotificationBell(): JSX.Element {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls="wx-notification-popover"
+        aria-describedby="wx-notification-rn-indicator-description"
         title="Notifications"
       >
         <Glyph name="bell" size={20} strokeWidth={1.75} />
@@ -131,7 +149,16 @@ export function NotificationBell(): JSX.Element {
             !
           </span>
         ) : null}
+        <span
+          className={`wx-notification-rn-badge${rnCounter?.status === "available" && rnCounter.value > 0 ? " is-active" : " is-unavailable"}`}
+          aria-hidden="true"
+        >
+          {rnIndicator}
+        </span>
       </button>
+      <span id="wx-notification-rn-indicator-description" className="wx-sr-only">
+        {rnConditionLabel}. This is separate from unread notifications.
+      </span>
 
       {open ? (
         <div
@@ -147,6 +174,13 @@ export function NotificationBell(): JSX.Element {
                 {counterLoadFailed && unreadCount === null
                   ? "Unread count could not be loaded"
                   : countLabel}
+              </p>
+              <p
+                className={
+                  rnCounter?.status === "available" && !counterLoadFailed ? "" : "is-unavailable"
+                }
+              >
+                {rnConditionLabel}. Separate from unread notifications.
               </p>
             </div>
             <button
@@ -217,6 +251,11 @@ export function NotificationBell(): JSX.Element {
                         {item.presentationKind === "group" && lifecycleLabel(item) ? (
                           <span className="wx-notification-preview-count">
                             {lifecycleLabel(item)}
+                          </span>
+                        ) : null}
+                        {item.rnCoverage?.unitLabel ? (
+                          <span className="wx-notification-preview-count">
+                            {item.rnCoverage.unitLabel}
                           </span>
                         ) : null}
                         <span className="wx-notification-preview-meta">

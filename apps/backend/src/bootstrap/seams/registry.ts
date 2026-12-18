@@ -112,6 +112,7 @@ import {
   ipuCensusProviderDenyStub,
   ipuIvSafetyOverlayProviderDenyStub,
   ipuQualityReaderDenyStub,
+  ipuRnCoverageAttentionReaderDenyStub,
   ipuShiftCoverageReaderDenyStub,
   ipuTenantPostureReaderDenyStub,
   ipuVisitorReaderDenyStub,
@@ -1559,6 +1560,12 @@ export const REQUIRED_SEAMS = [
     ownerModule: 37,
     phi: false,
     denyStub: ipuShiftCoverageReaderDenyStub,
+  },
+  {
+    key: "IpuRnCoverageAttentionReader",
+    ownerModule: 37,
+    phi: false,
+    denyStub: ipuRnCoverageAttentionReaderDenyStub,
   },
   {
     key: "IpuIvSafetyOverlayProvider",

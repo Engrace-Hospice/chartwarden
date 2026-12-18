@@ -34,6 +34,11 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import type { PatientPrivacyFlagReader, PatientRoomingFacts } from "@chartwarden/types";
 import { ConflictError, ForbiddenError, NotFoundError } from "@chartwarden/types";
 import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import {
+  type RnCoverageEvaluation,
+  type RnCoverageFreshnessPolicy,
+  evaluateRnCoverageObservation,
+} from "../rn-coverage-evaluation";
 import { getIpuBodyReleaseDocumentReader, getIpuMdmDirectoryReader } from "../seams";
 import type { IpuReadActor, IpuWriteActor } from "./actor";
 import {
@@ -206,6 +211,10 @@ const UNBOUND_GIP_PROPOSALS: GipProposalReader = {
 
 export interface IpuRouteServiceDeps {
   readonly outbox?: WriteOutboxPort;
+  /** Platform-owned, clinically approved policy. Omitted until a policy has been approved; no default. */
+  readonly rnCoverageFreshnessPolicy?: RnCoverageFreshnessPolicy | null;
+  /** Server clock injection for deterministic current-coverage gate tests. */
+  readonly now?: () => Date;
   /** F-219 — M19's published GIP-proposal read (the intake worklist's proposal entries), thunk-or-value. */
   readonly gipProposals?: GipProposalReader | (() => GipProposalReader);
   /** M5 `PatientPrivacyFlagReader` (GAP-061). Bound lazily — the composition root passes a thunk so
@@ -242,6 +251,7 @@ export function buildDrizzleIpuRouteService(
   deps: IpuRouteServiceDeps = {},
 ): IpuRouteService {
   const outbox = deps.outbox ?? NOOP_OUTBOX;
+  const now = deps.now ?? (() => new Date());
   const roomingDep = deps.rooming ?? UNBOUND_ROOMING;
   const rooming = (): RoomingFactsPort =>
     typeof roomingDep === "function" ? roomingDep() : roomingDep;
@@ -277,9 +287,14 @@ export function buildDrizzleIpuRouteService(
    */
   const coverageActiveFor = async (
     t: DbClient,
+    organizationId: string,
     unitId: string,
     at: Date,
-  ): Promise<{ covered: boolean; viaBreakGlass: boolean }> => {
+  ): Promise<{
+    covered: boolean;
+    viaBreakGlass: boolean;
+    evaluation: RnCoverageEvaluation;
+  }> => {
     const hourStart = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000);
     const [cov] = await t
       .select()
@@ -291,14 +306,58 @@ export function buildDrizzleIpuRouteService(
         ),
       )
       .limit(1);
-    if (cov?.isCovered === true) return { covered: true, viaBreakGlass: false };
+    const [watermark] = await t
+      .select({ lastObservedAt: schema.ipuRnCoverageWatchdogState.lastObservedAt })
+      .from(schema.ipuRnCoverageWatchdogState)
+      .where(
+        and(
+          eq(schema.ipuRnCoverageWatchdogState.organizationId, organizationId),
+          eq(schema.ipuRnCoverageWatchdogState.unitId, unitId),
+        ),
+      )
+      .limit(1);
+    const evaluation = evaluateRnCoverageObservation({
+      organizationId,
+      unitId,
+      at,
+      now: now(),
+      policy: deps.rnCoverageFreshnessPolicy,
+      observation: cov ?? null,
+      lastSuccessfulObservationAt: watermark?.lastObservedAt,
+    });
+    if (evaluation.state === "COVERED") {
+      return { covered: true, viaBreakGlass: false, evaluation };
+    }
     const BG = schema.ipuRnBreakGlass;
     const [bg] = await t
       .select({ id: BG.id })
       .from(BG)
       .where(and(eq(BG.unitId, unitId), isNull(BG.revokedAt), gt(BG.expiresAt, at)))
       .limit(1);
-    return { covered: bg !== undefined, viaBreakGlass: bg !== undefined };
+    return { covered: bg !== undefined, viaBreakGlass: bg !== undefined, evaluation };
+  };
+
+  const requireCoverageEvidence = (
+    coverage: Awaited<ReturnType<typeof coverageActiveFor>>,
+    action: string,
+  ): void => {
+    if (!coverage.covered && coverage.evaluation.state === "UNAVAILABLE") {
+      const reason = coverage.evaluation.reason;
+      const explanation =
+        reason === "stale_observation"
+          ? "the last successful coverage observation is stale"
+          : reason === "missing_observation"
+            ? "no observation is available for the current hour"
+            : reason === "watchdog_observation_missing"
+              ? "the coverage watchdog has no matching successful-observation record"
+              : reason === "freshness_policy_unapproved"
+                ? "the RN coverage freshness policy has not been approved and configured"
+                : "the coverage observation or freshness policy is invalid";
+      throw new IpuStateError(
+        "IPU_RN_COVERAGE_VERIFICATION_UNAVAILABLE",
+        `RN coverage could not be verified for ${action} because ${explanation}. Try again after coverage is verified, or use the authorized break-glass workflow if permitted.`,
+      );
+    }
   };
   /**
    * GAP-169 — `m37.ipu.staff_member`: refuse an actor who is not on the unit's staff (see
@@ -958,7 +1017,9 @@ export function buildDrizzleIpuRouteService(
         // bypasses). Fail-closed: an unbuilt coverage grid reads uncovered. The machine re-asserts.
         let rnCoverageActive = false;
         if (body.kind !== "arranged" && body.unitId) {
-          rnCoverageActive = (await coverageActiveFor(t, body.unitId, new Date())).covered;
+          const coverage = await coverageActiveFor(t, actor.organizationId, body.unitId, now());
+          requireCoverageEvidence(coverage, "admission");
+          rnCoverageActive = coverage.covered;
         }
         // Drive the pure machine (throws IPU_RN_COVERAGE_UNAVAILABLE when a GIP/IRC unit is uncovered).
         const plan = planOpenAdmission(body.kind, { rnCoverageActive });
@@ -1013,7 +1074,8 @@ export function buildDrizzleIpuRouteService(
         const [adm] = await t.select().from(A).where(eq(A.id, admissionId)).limit(1);
         if (!adm) throw new NotFoundError("ipu_admission not found");
         const [unit] = await t.select().from(U).where(eq(U.id, body.unitId)).limit(1);
-        const coverage = await coverageActiveFor(t, body.unitId, new Date());
+        const coverage = await coverageActiveFor(t, actor.organizationId, body.unitId, now());
+        requireCoverageEvidence(coverage, "bed assignment");
         const readyBeds = await t
           .select({ id: B.id })
           .from(B)
@@ -1184,8 +1246,14 @@ export function buildDrizzleIpuRouteService(
         // For a to_unit transfer, resolve the destination unit's RN coverage for the current hour.
         let destinationRnCoverage = true;
         if (body.targetKind === "to_unit" && body.destinationUnitId) {
-          destinationRnCoverage = (await coverageActiveFor(t, body.destinationUnitId, new Date()))
-            .covered;
+          const coverage = await coverageActiveFor(
+            t,
+            actor.organizationId,
+            body.destinationUnitId,
+            now(),
+          );
+          requireCoverageEvidence(coverage, "unit transfer");
+          destinationRnCoverage = coverage.covered;
         }
         const transition = transitionAdmission(adm.state, adm.kind, {
           type: "initiateTransfer",
@@ -1881,7 +1949,8 @@ export function buildDrizzleIpuRouteService(
           // ("no admission, transfer, restraint, or order may be executed against the unit until
           // coverage is restored OR break-glass invoked"), and the alternative — a restraint gate that
           // an override cannot reach — would leave the one path with no escape hatch at all.
-          const coverage = await coverageActiveFor(t, adm.unitId, new Date());
+          const coverage = await coverageActiveFor(t, actor.organizationId, adm.unitId, now());
+          requireCoverageEvidence(coverage, "restraint application");
           requireIpu(
             coverage.covered,
             "IPU_RN_COVERAGE_UNAVAILABLE",

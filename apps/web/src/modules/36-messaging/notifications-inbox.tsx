@@ -70,6 +70,16 @@ function relativeTime(iso: string): string {
 }
 
 function lifecycleLabel(item: AttentionInboxItem): string | null {
+  if (item.rnCoverage) {
+    switch (item.rnCoverage.state) {
+      case "active":
+        return "Current coverage: verified uncovered";
+      case "resolved":
+        return "Current coverage: restored";
+      case "unavailable":
+        return "Current coverage: unverified";
+    }
+  }
   switch (item.lifecycle.state) {
     case "unavailable":
       return "Current status unavailable";
@@ -97,6 +107,7 @@ export function NotificationsInbox(): JSX.Element {
   const session = useSession();
   const {
     feeds,
+    counters,
     unreadCount,
     counterLoadFailed,
     load,
@@ -107,6 +118,11 @@ export function NotificationsInbox(): JSX.Element {
     getDetail,
     getHistory,
   } = useAlertInbox();
+  const rnCoverageCounter = counters?.rnCoverageActiveConditions;
+  const rnCoverageCounterLabel =
+    rnCoverageCounter?.status === "available"
+      ? `${rnCoverageCounter.value.toLocaleString()} verified active RN coverage ${rnCoverageCounter.value === 1 ? "condition" : "conditions"} visible to you`
+      : "RN coverage status could not be verified";
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<WorkflowTab>(() => {
     switch (searchParams.get("tab")) {
@@ -390,6 +406,9 @@ export function NotificationsInbox(): JSX.Element {
                   <span>
                     Each grouped alert counts once, regardless of its recorded occurrences.
                   </span>
+                  <span>
+                    {rnCoverageCounterLabel}. This count is separate from unread notifications.
+                  </span>
                 </div>
               </div>
             ) : null}
@@ -593,7 +612,30 @@ function AttentionCard({
           {grouped ? (
             <div className="wx-attention-group-context">
               <strong>{`${item.occurrenceCount.toLocaleString()} recorded ${item.occurrenceCount === 1 ? "notification" : "notifications"}`}</strong>
-              <span>First reported {displayDate(item.firstOccurredAt)}</span>
+              {item.rnCoverage?.unitLabel ? <span>{item.rnCoverage.unitLabel}</span> : null}
+              <span>
+                {item.rnCoverage?.firstObservedAt
+                  ? `Episode started ${displayDate(item.rnCoverage.firstObservedAt)}`
+                  : `First reported ${displayDate(item.firstOccurredAt)}`}
+              </span>
+              {item.rnCoverage?.state === "active" && item.rnCoverage.lastVerifiedAt ? (
+                <span>Last verified uncovered {displayDate(item.rnCoverage.lastVerifiedAt)}</span>
+              ) : null}
+              {item.rnCoverage?.state === "unavailable" ? (
+                <span>
+                  Current coverage cannot be confirmed
+                  {item.rnCoverage.lastKnownCoverage === "uncovered"
+                    ? "; last verified uncovered"
+                    : ""}
+                  {item.rnCoverage.lastVerifiedAt
+                    ? ` ${displayDate(item.rnCoverage.lastVerifiedAt)}`
+                    : ""}
+                  .
+                </span>
+              ) : null}
+              {item.rnCoverage?.state === "resolved" && item.rnCoverage.resolvedAt ? (
+                <span>Resolved {displayDate(item.rnCoverage.resolvedAt)}</span>
+              ) : null}
               {item.lastOccurredAt !== item.firstOccurredAt ? (
                 <span>Latest notification {displayDate(item.lastOccurredAt)}</span>
               ) : null}
@@ -761,6 +803,45 @@ function AttentionDetailDrawer({
               <div>
                 <dt>Condition status</dt>
                 <dd>{lifecycleLabel(item)}</dd>
+              </div>
+            ) : null}
+            {item.rnCoverage?.unitLabel ? (
+              <div>
+                <dt>Inpatient unit</dt>
+                <dd>{item.rnCoverage.unitLabel}</dd>
+              </div>
+            ) : null}
+            {item.rnCoverage?.firstObservedAt ? (
+              <div>
+                <dt>Episode started</dt>
+                <dd>{displayDate(item.rnCoverage.firstObservedAt)}</dd>
+              </div>
+            ) : null}
+            {item.rnCoverage?.lastVerifiedAt ? (
+              <div>
+                <dt>
+                  {item.rnCoverage.state === "unavailable"
+                    ? "Last successful observation"
+                    : "Last verified observation"}
+                </dt>
+                <dd>{displayDate(item.rnCoverage.lastVerifiedAt)}</dd>
+              </div>
+            ) : null}
+            {item.rnCoverage?.state === "unavailable" ? (
+              <div>
+                <dt>Current coverage</dt>
+                <dd>
+                  Unavailable
+                  {item.rnCoverage.lastKnownCoverage === "uncovered"
+                    ? "; last verified state was uncovered"
+                    : "; the last verified state is not available"}
+                </dd>
+              </div>
+            ) : null}
+            {item.rnCoverage?.resolvedAt ? (
+              <div>
+                <dt>Coverage restored</dt>
+                <dd>{displayDate(item.rnCoverage.resolvedAt)}</dd>
               </div>
             ) : null}
             {item.acknowledgment === "required" ? (

@@ -25,6 +25,8 @@ export const M37_ERROR_STATUS = {
   // §2.2/§2.3 D3 — a GIP/IRC admission action while the unit's RN coverage is inactive (ABAC
   // m37.ipu.rn_coverage_active = false); arranged remote-IPU bypasses this gate.
   IPU_RN_COVERAGE_UNAVAILABLE: 412,
+  // §2.3 — current RN coverage cannot be verified because its observation is missing, stale, or invalid.
+  IPU_RN_COVERAGE_VERIFICATION_UNAVAILABLE: 412,
   // §2.2 — requestBed against a unit that is not active.
   IPU_UNIT_INACTIVE: 409,
   // §2.2 — requestBed when the unit has no bed in `ready` state.

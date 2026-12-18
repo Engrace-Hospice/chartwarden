@@ -44930,6 +44930,14 @@ export interface operations {
                                 state: "not_applicable" | "unknown" | "active" | "resolved" | "completed" | "cancelled" | "expired" | "missed" | "unavailable";
                                 owner: string | null;
                             };
+                            rnCoverage?: {
+                                state: "active" | "resolved" | "unavailable";
+                                unitLabel: string | null;
+                                firstObservedAt: string | null;
+                                lastVerifiedAt: string | null;
+                                resolvedAt: string | null;
+                                lastKnownCoverage: "uncovered" | "recovered" | null;
+                            };
                             acknowledgment: "unknown" | "not_required" | "required";
                             actionOwnership: {
                                 /** @constant */
@@ -45002,6 +45010,14 @@ export interface operations {
                             lifecycle: {
                                 state: "not_applicable" | "unknown" | "active" | "resolved" | "completed" | "cancelled" | "expired" | "missed" | "unavailable";
                                 owner: string | null;
+                            };
+                            rnCoverage?: {
+                                state: "active" | "resolved" | "unavailable";
+                                unitLabel: string | null;
+                                firstObservedAt: string | null;
+                                lastVerifiedAt: string | null;
+                                resolvedAt: string | null;
+                                lastKnownCoverage: "uncovered" | "recovered" | null;
                             };
                             acknowledgment: "unknown" | "not_required" | "required";
                             actionOwnership: {
@@ -45135,6 +45151,15 @@ export interface operations {
                             reason: "no_qualified_source" | "source_unavailable";
                         };
                         activeCriticalConditions: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        rnCoverageActiveConditions: {
                             /** @constant */
                             status: "available";
                             value: number;

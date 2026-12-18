@@ -2131,6 +2131,7 @@ import {
   type IpuAiPromptRegistryPort,
   M37_OUTBOX_EVENTS,
   M37_PLATFORM_JOB_ID,
+  RN_COVERAGE_FRESHNESS_POLICY,
   buildDrizzleIpuRouteService,
   buildDrizzleLcpAdmissionLookup,
   buildM37AdmissionDischargedConsumer,
@@ -2849,7 +2850,10 @@ export function wireModuleSeams(
   }
   // M37 §4.11 — register the eight REAL Drizzle-backed IPU reader seams over their deny-stubs (db-present
   // boot); consumers (M23/M26/M27/M13/M30/M31/M34) resolve them via getSeam. Without a db the deny-stubs stand.
-  if (deps.db) registerIpuSeams({ registerSeam }, deps.db);
+  if (deps.db)
+    registerIpuSeams({ registerSeam }, deps.db, {
+      rnCoverageFreshnessPolicy: RN_COVERAGE_FRESHNESS_POLICY,
+    });
   // M35 — the census counter over its throwing deny-stub (db-present boot only).
   registerM35Seams(deps.db ? { db: deps.db } : {});
   // ADR-0110 repurposed (ADR-0053 amendment 2026-11-06) — the org's clearinghouse choice and the claims-billing decision over
@@ -8519,6 +8523,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           mountM37Routes(app, {
             service: buildDrizzleIpuRouteService(dbHandle.db, {
               outbox: m37OutboxPublisher,
+              rnCoverageFreshnessPolicy: RN_COVERAGE_FRESHNESS_POLICY,
               // GAP-061 — the §2.2 shared-room occupancy gate's M5 read. A THUNK: the seam registry is
               // populated by wireModuleSeams(), and resolving eagerly here would capture whatever was
               // registered at mount time (the deny-stub, on an unlucky ordering).
@@ -16835,7 +16840,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // system-internal `confirm` (GAP-106) as the typed `m6LcpAckActor`, org-explicit and idempotent.
           // `confirm` needs only the outbox: its other ports are never read on that path.
           buildM37LcpActivatedConsumer({
-            service: buildDrizzleIpuRouteService(dbHandle.db, { outbox: m37OutboxPublisher }),
+            service: buildDrizzleIpuRouteService(dbHandle.db, {
+              outbox: m37OutboxPublisher,
+              rnCoverageFreshnessPolicy: RN_COVERAGE_FRESHNESS_POLICY,
+            }),
             lookup: buildDrizzleLcpAdmissionLookup(dbHandle.db),
           }),
           // GAP-107 — the WRITER of `ipu_iv_safety_overlay` (M37 §2.6/D7). Nothing ever inserted a row, so the

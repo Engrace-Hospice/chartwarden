@@ -164,7 +164,7 @@ export async function runRnCoverageWatchdogCron(
             isCovered: h.isCovered,
             rnAssignmentIds: h.rnAssignmentIds,
           }));
-          await upsertCoverageWindows(t, organizationId, rows);
+          await upsertCoverageWindows(t, organizationId, rows, observationAt);
 
           const horizon = resolveAlertHorizonHours(unit.rnCoverageHorizonHours);
           const outcome = planCoverageAlerts(unit.unitId, rows, nowMs, horizon);

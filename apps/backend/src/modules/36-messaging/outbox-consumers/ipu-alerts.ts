@@ -148,8 +148,9 @@ function planFor(event: DispatchableOutboxEvent): IpuAlertPlan {
       return {
         // The spec's block-severity alert (`critical` on the legacy ladder): no RN on shift this hour.
         severity: "critical",
-        // One per unit per uncovered hour: the 5-minute watchdog re-publishes it every tick of that hour.
-        correlationKey: `${unitId}:${hourStartAt}`,
+        // Repeated ticks for one episode/hour dedupe, while a recovered-then-reopened episode in the same
+        // hour gets a distinct correlation identity and its first notification is not swallowed.
+        correlationKey: `${unitId}:${episodeId}:${hourStartAt}`,
         safe: {
           unitId,
           hourStartAt,

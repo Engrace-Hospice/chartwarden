@@ -101,6 +101,13 @@ export {
   runIrcCapWatchdogCron,
   runRestraintReassessmentWatchdogCron,
 } from "./jobs/watchdog-workers";
+export {
+  RN_COVERAGE_FRESHNESS_POLICY,
+  type RnCoverageEvaluation,
+  type RnCoverageFreshnessPolicy,
+  type RnCoverageObservation,
+  evaluateRnCoverageObservation,
+} from "./rn-coverage-evaluation";
 // §4.1 — the route mount + Drizzle route service (T11b core spine).
 export { type M37MountDeps, mountM37Routes } from "./routes/mount";
 export type { IpuRouteService } from "./routes/service";
@@ -109,7 +116,7 @@ export {
   type WriteOutboxPort,
   buildDrizzleIpuRouteService,
 } from "./routes/service-drizzle";
-// §4.11 — the eight published IPU reader seams (registered over the deny-stubs by the composition root).
+// §4.11 — M37's published IPU reader seams (registered over the deny-stubs by the composition root).
 export {
   buildIpuSeams,
   getIpuAdmissionStatusReader,

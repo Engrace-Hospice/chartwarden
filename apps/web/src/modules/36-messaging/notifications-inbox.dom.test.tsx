@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { AttentionCounter } from "@chartwarden/messaging";
 import { type ApiClient, ApiClientProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -29,6 +30,7 @@ function attentionItem(
     severity?: AttentionInboxItem["severity"];
     unread?: boolean;
     deepLink?: string | null;
+    rnCoverage?: AttentionInboxItem["rnCoverage"];
   } = {},
 ): AttentionInboxItem {
   const unread = options.unread ?? true;
@@ -50,6 +52,7 @@ function attentionItem(
     unreadOccurrenceCount: unread ? 1 : 0,
     isUnread: unread,
     lifecycle: { state: "not_applicable", owner: null },
+    ...(options.rnCoverage ? { rnCoverage: options.rnCoverage } : {}),
     acknowledgment: "unknown",
     actionOwnership: { kind: "none" },
     safety: { protectedWorkflow: false, groupingAllowed: true },
@@ -60,7 +63,14 @@ function attentionItem(
   };
 }
 
-const attentionCounters = (unread = 0) => ({
+const attentionCounters = (
+  unread = 0,
+  rnCoverageActiveConditions: AttentionCounter = {
+    status: "unavailable",
+    value: null,
+    reason: "source_unavailable",
+  },
+) => ({
   unreadPresentationItems: { status: "available" as const, value: unread },
   unreadOccurrences: { status: "available" as const, value: unread },
   activePersistentConditions: {
@@ -73,6 +83,7 @@ const attentionCounters = (unread = 0) => ({
     value: null,
     reason: "no_qualified_source" as const,
   },
+  rnCoverageActiveConditions,
   outstandingAcknowledgments: {
     status: "unsupported" as const,
     value: null,
@@ -85,10 +96,13 @@ const attentionCounters = (unread = 0) => ({
   },
 });
 
-function attentionGet(items: readonly AttentionInboxItem[]) {
+function attentionGet(
+  items: readonly AttentionInboxItem[],
+  counters = attentionCounters(items.filter((item) => item.isUnread).length),
+) {
   return async (path: string, options?: { params?: { query?: { filter?: string } } }) => {
     if (path === "/api/v1/attention/counters") {
-      return { data: attentionCounters(items.filter((item) => item.isUnread).length) };
+      return { data: counters };
     }
     if (path === "/api/v1/attention") {
       const filter = options?.params?.query?.filter ?? "all";
@@ -114,9 +128,13 @@ function attentionGet(items: readonly AttentionInboxItem[]) {
   };
 }
 
-function mountNotifications(items: readonly AttentionInboxItem[], url = "/notifications") {
+function mountNotifications(
+  items: readonly AttentionInboxItem[],
+  url = "/notifications",
+  counters = attentionCounters(items.filter((item) => item.isUnread).length),
+) {
   const client = {
-    GET: vi.fn(attentionGet(items)),
+    GET: vi.fn(attentionGet(items, counters)),
     POST: vi.fn(async () => ({ data: undefined, error: undefined })),
   } as unknown as ApiClient;
   render(
@@ -243,7 +261,18 @@ describe("Notifications inbox labels", () => {
 
   it("shows one grouped item with exact occurrence language and unavailable lifecycle", async () => {
     const group: AttentionInboxItem = {
-      ...attentionItem("episode-1", { summary: "RN coverage unavailable", severity: "critical" }),
+      ...attentionItem("episode-1", {
+        summary: "RN coverage status unavailable",
+        severity: "critical",
+        rnCoverage: {
+          state: "unavailable",
+          unitLabel: "IPU North",
+          firstObservedAt: "2026-10-08T08:00:00.000Z",
+          lastVerifiedAt: "2026-10-10T07:55:00.000Z",
+          resolvedAt: null,
+          lastKnownCoverage: "uncovered",
+        },
+      }),
       presentationKind: "group",
       eventType: "m37.shift.rn_uncovered",
       qualification: "qualified",
@@ -255,11 +284,60 @@ describe("Notifications inbox labels", () => {
       technicalEventId: null,
     };
     mountNotifications([group]);
-    await screen.findByText("RN coverage unavailable");
+    await screen.findByText("RN coverage status unavailable");
     expect(await screen.findByText("48 recorded notifications")).toBeTruthy();
-    expect(screen.getByText("Current status unavailable")).toBeTruthy();
+    expect(screen.getByText("Current coverage: unverified")).toBeTruthy();
+    expect(screen.getAllByText("IPU North").length).toBeGreaterThan(0);
+    expect(screen.getByText(/last verified uncovered/i)).toBeTruthy();
     expect(screen.getAllByRole("article").length).toBe(1);
     expect(screen.queryByText(/reminders sent/i)).toBeNull();
+  });
+
+  it("keeps verified active and confirmed resolved RN conditions distinct from read state", async () => {
+    const active: AttentionInboxItem = {
+      ...attentionItem("episode-active", {
+        summary: "RN coverage gap",
+        unread: false,
+        severity: "critical",
+        rnCoverage: {
+          state: "active",
+          unitLabel: "IPU North",
+          firstObservedAt: "2026-10-08T08:00:00.000Z",
+          lastVerifiedAt: "2026-10-10T07:55:00.000Z",
+          resolvedAt: null,
+          lastKnownCoverage: "uncovered",
+        },
+      }),
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      qualification: "qualified",
+      lifecycle: { state: "active", owner: "m37" },
+      technicalEventId: null,
+    };
+    const resolved: AttentionInboxItem = {
+      ...active,
+      id: "episode-resolved",
+      summary: "RN coverage restored",
+      lifecycle: { state: "resolved", owner: "m37" },
+      rnCoverage: {
+        ...active.rnCoverage!,
+        state: "resolved",
+        resolvedAt: "2026-10-10T08:15:00.000Z",
+        lastKnownCoverage: "recovered",
+      },
+    };
+    mountNotifications(
+      [active, resolved],
+      "/notifications",
+      attentionCounters(0, { status: "available", value: 1 }),
+    );
+    await screen.findByText("RN coverage gap");
+    expect(screen.getByText("Current coverage: verified uncovered")).toBeTruthy();
+    expect(screen.getByText("RN coverage restored")).toBeTruthy();
+    expect(screen.getByText(/1 verified active RN coverage condition visible to you/)).toBeTruthy();
+    expect(
+      screen.getByText(/0 unread notification items|No unread notification items/),
+    ).toBeTruthy();
   });
 
   it("loads group history only on request and leaves read state unchanged", async () => {

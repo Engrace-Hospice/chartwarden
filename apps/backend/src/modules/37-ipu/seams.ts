@@ -13,6 +13,8 @@ import type {
   IpuCensusProvider,
   IpuIvSafetyOverlayProvider,
   IpuQualityReader,
+  IpuRnCoverageAttentionEpisode,
+  IpuRnCoverageAttentionReader,
   IpuShiftCoverageReader,
   IpuTenantPostureReader,
   IpuVisitorReader,
@@ -21,8 +23,12 @@ import type {
   SeamContracts,
   SeamName,
 } from "@chartwarden/types";
-import { and, eq, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { getSeam } from "../../bootstrap/index";
+import {
+  type RnCoverageFreshnessPolicy,
+  evaluateRnCoverageObservation,
+} from "./rn-coverage-evaluation";
 import type {
   AdmissionDischargeReader,
   BodyReleaseDocumentReader,
@@ -34,12 +40,19 @@ import { buildIpuIvSafetyOverlayProvider } from "./seams/iv-overlay-provider";
 
 type RegisterSeam = <K extends SeamName>(name: K, impl: SeamContracts[K]) => void;
 
-/** Build the eight M37 published seam implementations over the Drizzle client. */
-export function buildIpuSeams(db: DbClient): {
+/** Build M37's published seam implementations over the Drizzle client. */
+export function buildIpuSeams(
+  db: DbClient,
+  options: {
+    readonly rnCoverageFreshnessPolicy?: RnCoverageFreshnessPolicy | null;
+    readonly now?: () => Date;
+  } = {},
+): {
   IpuAdmissionReader: IpuAdmissionReader;
   IpuCensusProvider: IpuCensusProvider;
   IpuBedAssignmentProvider: IpuBedAssignmentProvider;
   IpuShiftCoverageReader: IpuShiftCoverageReader;
+  IpuRnCoverageAttentionReader: IpuRnCoverageAttentionReader;
   IpuIvSafetyOverlayProvider: IpuIvSafetyOverlayProvider;
   IpuVisitorReader: IpuVisitorReader;
   IpuQualityReader: IpuQualityReader;
@@ -47,6 +60,7 @@ export function buildIpuSeams(db: DbClient): {
 } {
   const withOrg = <T>(organizationId: string, fn: (tx: DbClient) => Promise<T>): Promise<T> =>
     withOrgContext(db, { organizationId, userId: "" }, (tx) => fn(tx as DbClient));
+  const now = options.now ?? (() => new Date());
 
   return {
     IpuAdmissionReader: {
@@ -170,18 +184,156 @@ export function buildIpuSeams(db: DbClient): {
     IpuShiftCoverageReader: {
       async coverageActiveForUnit(organizationId, unitId, atIso) {
         return withOrg(organizationId, async (tx) => {
-          const hourStart = new Date(Math.floor(new Date(atIso).getTime() / 3_600_000) * 3_600_000);
-          const [w] = await tx
-            .select({ isCovered: schema.ipuRnCoverageWindow.isCovered })
+          const at = new Date(atIso);
+          const hourStart = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000);
+          const [watermark] = await tx
+            .select({ lastObservedAt: schema.ipuRnCoverageWatchdogState.lastObservedAt })
+            .from(schema.ipuRnCoverageWatchdogState)
+            .where(
+              and(
+                eq(schema.ipuRnCoverageWatchdogState.organizationId, organizationId),
+                eq(schema.ipuRnCoverageWatchdogState.unitId, unitId),
+              ),
+            )
+            .limit(1);
+          const [observation] = await tx
+            .select()
             .from(schema.ipuRnCoverageWindow)
             .where(
               and(
+                eq(schema.ipuRnCoverageWindow.organizationId, organizationId),
                 eq(schema.ipuRnCoverageWindow.unitId, unitId),
                 eq(schema.ipuRnCoverageWindow.hourStartAt, hourStart),
               ),
             )
             .limit(1);
-          return w?.isCovered === true;
+          return (
+            evaluateRnCoverageObservation({
+              organizationId,
+              unitId,
+              at,
+              now: now(),
+              policy: options.rnCoverageFreshnessPolicy,
+              observation: observation ?? null,
+              lastSuccessfulObservationAt: watermark?.lastObservedAt,
+            }).state === "COVERED"
+          );
+        });
+      },
+    },
+
+    IpuRnCoverageAttentionReader: {
+      async coverageEpisodesForAttention(organizationId, episodeRefs) {
+        if (episodeRefs.length > 500) {
+          throw new Error(
+            "IpuRnCoverageAttentionReader accepts at most 500 episode references per batch",
+          );
+        }
+        if (episodeRefs.length === 0) return [];
+        return withOrg(organizationId, async (tx) => {
+          const refs = new Map(episodeRefs.map((ref) => [ref.episodeId, ref.unitId]));
+          const episodeIds = [...refs.keys()];
+          const unitIds = [...new Set(episodeRefs.map((ref) => ref.unitId))];
+          const episodes = await tx
+            .select({
+              episodeId: schema.ipuRnCoverageEpisode.id,
+              unitId: schema.ipuRnCoverageEpisode.unitId,
+              unitLabel: schema.inpatientUnit.displayName,
+              firstObservedAt: schema.ipuRnCoverageEpisode.firstObservedAt,
+              lastObservedAt: schema.ipuRnCoverageEpisode.lastObservedAt,
+              lastVerifiedAt: schema.ipuRnCoverageEpisode.lastVerifiedAt,
+              resolvedAt: schema.ipuRnCoverageEpisode.resolvedAt,
+              resolutionEvidence: schema.ipuRnCoverageEpisode.resolutionEvidence,
+            })
+            .from(schema.ipuRnCoverageEpisode)
+            .innerJoin(
+              schema.inpatientUnit,
+              and(
+                eq(schema.inpatientUnit.id, schema.ipuRnCoverageEpisode.unitId),
+                eq(schema.inpatientUnit.organizationId, organizationId),
+              ),
+            )
+            .where(
+              and(
+                eq(schema.ipuRnCoverageEpisode.organizationId, organizationId),
+                inArray(schema.ipuRnCoverageEpisode.id, episodeIds),
+                inArray(schema.ipuRnCoverageEpisode.unitId, unitIds),
+              ),
+            );
+
+          const openEpisodes = episodes.filter((episode) => episode.resolvedAt === null);
+          const openUnitIds = [...new Set(openEpisodes.map((episode) => episode.unitId))];
+          const observedAt = now();
+          const hourStart = new Date(Math.floor(observedAt.getTime() / 3_600_000) * 3_600_000);
+          const windows = openUnitIds.length
+            ? await tx
+                .select()
+                .from(schema.ipuRnCoverageWindow)
+                .where(
+                  and(
+                    eq(schema.ipuRnCoverageWindow.organizationId, organizationId),
+                    inArray(schema.ipuRnCoverageWindow.unitId, openUnitIds),
+                    eq(schema.ipuRnCoverageWindow.hourStartAt, hourStart),
+                  ),
+                )
+            : [];
+          const watermarks = openUnitIds.length
+            ? await tx
+                .select()
+                .from(schema.ipuRnCoverageWatchdogState)
+                .where(
+                  and(
+                    eq(schema.ipuRnCoverageWatchdogState.organizationId, organizationId),
+                    inArray(schema.ipuRnCoverageWatchdogState.unitId, openUnitIds),
+                  ),
+                )
+            : [];
+          const windowByUnit = new Map(windows.map((window) => [window.unitId, window]));
+          const watermarkByUnit = new Map(watermarks.map((state) => [state.unitId, state]));
+
+          return episodes.flatMap<IpuRnCoverageAttentionEpisode>((episode) => {
+            if (refs.get(episode.episodeId) !== episode.unitId) return [];
+            if (episode.resolvedAt) {
+              const confirmedRecovery =
+                episode.resolutionEvidence === "coverage_grid_observed_covered";
+              return [
+                {
+                  episodeId: episode.episodeId,
+                  unitId: episode.unitId,
+                  unitLabel: episode.unitLabel,
+                  state: confirmedRecovery ? ("resolved" as const) : ("unavailable" as const),
+                  lastKnownCoverage: confirmedRecovery
+                    ? ("recovered" as const)
+                    : ("uncovered" as const),
+                  firstObservedAt: episode.firstObservedAt.toISOString(),
+                  lastVerifiedAt: episode.lastVerifiedAt.toISOString(),
+                  resolvedAt: confirmedRecovery ? episode.resolvedAt.toISOString() : null,
+                },
+              ];
+            }
+            const evaluation = evaluateRnCoverageObservation({
+              organizationId,
+              unitId: episode.unitId,
+              at: observedAt,
+              now: observedAt,
+              policy: options.rnCoverageFreshnessPolicy,
+              observation: windowByUnit.get(episode.unitId) ?? null,
+              lastSuccessfulObservationAt: watermarkByUnit.get(episode.unitId)?.lastObservedAt,
+            });
+            return [
+              {
+                episodeId: episode.episodeId,
+                unitId: episode.unitId,
+                unitLabel: episode.unitLabel,
+                state:
+                  evaluation.state === "UNCOVERED" ? ("active" as const) : ("unavailable" as const),
+                lastKnownCoverage: "uncovered" as const,
+                firstObservedAt: episode.firstObservedAt.toISOString(),
+                lastVerifiedAt: episode.lastVerifiedAt.toISOString(),
+                resolvedAt: null,
+              },
+            ];
+          });
         });
       },
     },
@@ -345,12 +497,20 @@ export function getIpuMdmDirectoryReader(): MdmDirectoryReader {
 }
 
 /** Register M37's eight §4.11 published seams over the Phase-0 deny-stubs (composition-root hook). */
-export function registerIpuSeams(deps: { registerSeam: RegisterSeam }, db: DbClient): void {
-  const impls = buildIpuSeams(db);
+export function registerIpuSeams(
+  deps: { registerSeam: RegisterSeam },
+  db: DbClient,
+  options: {
+    readonly rnCoverageFreshnessPolicy?: RnCoverageFreshnessPolicy | null;
+    readonly now?: () => Date;
+  } = {},
+): void {
+  const impls = buildIpuSeams(db, options);
   deps.registerSeam("IpuAdmissionReader", impls.IpuAdmissionReader);
   deps.registerSeam("IpuCensusProvider", impls.IpuCensusProvider);
   deps.registerSeam("IpuBedAssignmentProvider", impls.IpuBedAssignmentProvider);
   deps.registerSeam("IpuShiftCoverageReader", impls.IpuShiftCoverageReader);
+  deps.registerSeam("IpuRnCoverageAttentionReader", impls.IpuRnCoverageAttentionReader);
   deps.registerSeam("IpuIvSafetyOverlayProvider", impls.IpuIvSafetyOverlayProvider);
   deps.registerSeam("IpuVisitorReader", impls.IpuVisitorReader);
   deps.registerSeam("IpuQualityReader", impls.IpuQualityReader);
