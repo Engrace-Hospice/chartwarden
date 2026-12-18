@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "./app";
+import { attentionCounters, attentionGet } from "./attention-test-support";
 import {
   getGlobalResponseSignal,
   handleObservedResponse,
@@ -71,7 +72,9 @@ type Call = { path: string; headers?: Record<string, string> };
 
 const ENCOUNTER_READ = "/api/v1/encounters/{encounterId}";
 
-/** A stand-in client: `closure-status` answers from `answers` (the last repeats); every other path answers an empty inbox. */
+const answerAttention = attentionGet([]);
+
+/** A stand-in client: `closure-status` answers from `answers` (the last repeats); every other path answers an empty attention inbox. */
 function mockClient(answers: (NoteClosureStatus | "fail")[]) {
   const calls: Call[] = [];
   let closureReads = 0;
@@ -83,7 +86,7 @@ function mockClient(answers: (NoteClosureStatus | "fail")[]) {
       if (answer === "fail") throw new TypeError("Failed to fetch");
       return { data: answer, error: undefined, response: new Response() };
     }
-    return { data: { alerts: [] }, error: undefined, response: new Response() };
+    return { ...(await answerAttention(path)), response: new Response() };
   });
   const client = { GET, POST: vi.fn() } as unknown as ApiClient;
   const closureCalls = (): Call[] =>
@@ -435,7 +438,11 @@ function mountShell(at: string, refusal: { status: number; code: string }) {
         url,
       );
     }
-    return json(200, { alerts: [] }, url);
+    if (url.includes("/api/v1/attention/counters")) return json(200, attentionCounters(), url);
+    if (url.includes("/api/v1/attention")) {
+      return json(200, { items: [], next_cursor: null, has_more: false }, url);
+    }
+    return json(200, {}, url);
   };
   const registry = createScreenRegistry();
   registry.register(systemScreens);
