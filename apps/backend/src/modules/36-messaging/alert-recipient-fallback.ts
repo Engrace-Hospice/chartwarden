@@ -9,7 +9,11 @@
 // recipients it logs a structured warning and re-emits the SAME alert ONCE under the fallback event type (a seeded
 // `tenant_admins` rule) and a `:fb` correlation id of its own, so the dedupe cannot swallow it. Whether to provision
 // those tenant roles is the GAP-006 tenant-role-template cluster's question, not this module's.
-import type { AlertEmitter, AlertSeverity } from "@chartwarden/messaging";
+import {
+  type AlertEmitter,
+  type AlertSeverity,
+  NoEligibleAlertRecipientsError,
+} from "@chartwarden/messaging";
 
 export const QUALITY_RECIPIENT_FALLBACK_EVENT_TYPE = "m30.alerts.recipient_fallback";
 
@@ -20,6 +24,11 @@ export interface FallbackEmitInput {
   readonly payload: Record<string, unknown>;
 }
 
+export interface FallbackEmitOptions {
+  /** Do not persist either the primary or fallback alert unless it resolves at least one recipient. */
+  readonly requireRecipients?: boolean;
+}
+
 export type FallbackWarn = (message: string, context: Record<string, string>) => void;
 
 /** Emit, and when nobody was resolved page the tenant admins instead. Ids and event names only in the log. */
@@ -28,9 +37,19 @@ export async function emitWithRecipientFallback(
   organizationId: string,
   input: FallbackEmitInput,
   warn?: FallbackWarn,
+  options: FallbackEmitOptions = {},
 ): Promise<{ readonly alertId: string; readonly resolvedRecipientCount: number }> {
-  const first = await alerts.emit(organizationId, input);
-  if (first.resolvedRecipientCount > 0) return first;
+  let first: Awaited<ReturnType<AlertEmitter["emit"]>> | undefined;
+  try {
+    first = await alerts.emit(organizationId, {
+      ...input,
+      ...(options.requireRecipients ? { requireRecipients: true } : {}),
+    });
+  } catch (error) {
+    if (!(options.requireRecipients && error instanceof NoEligibleAlertRecipientsError))
+      throw error;
+  }
+  if (first?.resolvedRecipientCount) return first;
   warn?.("alert resolved no recipients; paging tenant admins", {
     organizationId,
     eventType: input.eventType,
@@ -40,6 +59,7 @@ export async function emitWithRecipientFallback(
     eventType: QUALITY_RECIPIENT_FALLBACK_EVENT_TYPE,
     severity: input.severity,
     correlationId: `${input.correlationId}:fb`,
+    ...(options.requireRecipients ? { requireRecipients: true } : {}),
     payload: {
       ...input.payload,
       eventType: QUALITY_RECIPIENT_FALLBACK_EVENT_TYPE,
@@ -52,6 +72,9 @@ export async function emitWithRecipientFallback(
       eventType: input.eventType,
       correlationId: input.correlationId,
     });
+    if (options.requireRecipients) {
+      throw new NoEligibleAlertRecipientsError(QUALITY_RECIPIENT_FALLBACK_EVENT_TYPE);
+    }
   }
   return fallback;
 }

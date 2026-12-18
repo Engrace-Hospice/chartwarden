@@ -259,6 +259,7 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
         triageCallId: randomUUID(),
         escalationId: randomUUID(),
         tier: "tier_1_rn_supervisor",
+        triggerKind: "mandatory_protocol",
         mandatory: true,
         slaTargetMinutes: 15,
         minutesOpen: 22,
@@ -271,11 +272,40 @@ describe.skipIf(!DB_URL)("S09 on-call page chain — LIVE Postgres", () => {
     await handleEvent(breach(randomUUID()));
 
     const { rows } = await admin.query(
-      `SELECT severity FROM alert WHERE organization_id=$1 AND event_type='m19.triage.escalation_sla_breached'`,
+      `SELECT severity FROM alert WHERE organization_id=$1 AND event_type='m19.triage.mandatory_escalation_sla_breached'`,
       [ORG_A],
     );
     expect(rows).toHaveLength(2);
     expect(rows.every((r) => r.severity === "critical")).toBe(true);
+  });
+
+  it("does not persist an empty mandatory page when neither the named audience nor the tenant fallback resolves", async () => {
+    const id = randomUUID();
+    const escalationId = randomUUID();
+    await expect(
+      handleEvent({
+        id,
+        eventType: "m19.triage_call.escalation_sla_breached",
+        organizationId: ORG_C,
+        createdAt: HOUR_10,
+        payload: {
+          providerEntityId: PE_1,
+          triageCallId: randomUUID(),
+          escalationId,
+          tier: "tier_3_medical_director",
+          triggerKind: "mandatory_protocol",
+          mandatory: true,
+          slaTargetMinutes: 15,
+          minutesOpen: 22,
+        },
+      }),
+    ).rejects.toThrow(/no eligible recipients/);
+
+    const { rows } = await admin.query(
+      "SELECT id FROM alert WHERE organization_id=$1 AND payload->>'escalationId'=$2",
+      [ORG_C, escalationId],
+    );
+    expect(rows).toHaveLength(0);
   });
 
   it("a gap in an org where nobody holds the seeded roles falls back (own :fb id, logged) instead of vanishing silently", async () => {

@@ -75,6 +75,24 @@ function opaqueSyntheticId(identity: AttentionGroupIdentity) {
 }
 
 describe("attention behavior registry", () => {
+  it("keeps mandatory M19 SLA alerts individual and leaves lifecycle and response in M19", () => {
+    const policy = resolveAttentionPolicy(
+      "m19.triage.mandatory_escalation_sla_breached",
+      ATTENTION_BEHAVIOR_POLICIES,
+    );
+    expect(policy).toMatchObject({
+      qualification: "qualified",
+      semantics: ["action_required", "acknowledgment_required"],
+      grouping: { kind: "individual" },
+      readState: "per_occurrence",
+      lifecycle: { kind: "unavailable" },
+      acknowledgment: "required",
+      priority: { kind: "fixed", value: "critical" },
+      actionOwnership: { kind: "domain", owner: "m19" },
+      safety: { protectedWorkflow: true, groupingAllowed: false },
+    });
+  });
+
   it("keeps every M20 SOS occurrence individual and separates read state from source lifecycle", () => {
     for (const eventType of [
       "m20.safety.sos_alert_raised",

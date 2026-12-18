@@ -214,6 +214,7 @@ export * from "./escalation/shift-window";
 // M36 WP 3.5 clinical handoffs - pure rules and tenant policy
 export * from "./handoffs";
 export type { AlertEmitter, RecipientResolver } from "./interfaces/alert-emitter";
+export { NoEligibleAlertRecipientsError } from "./interfaces/alert-emitter";
 export type {
   AnnouncementReader,
   AnnouncementReceiptPerson,

@@ -158,11 +158,13 @@ export type TriageEscalationTier =
 
 /** `triage_escalation_trigger` — `red_flag_question` and `mandatory_protocol` are the two the SERVER
  *  writes itself (D5/D7); no tenant policy can suppress either. */
-export type TriageEscalationTrigger =
-  | "manual"
-  | "red_flag_question"
-  | "mandatory_protocol"
-  | "sla_breach";
+export const TRIAGE_ESCALATION_TRIGGER_KINDS = [
+  "manual",
+  "red_flag_question",
+  "mandatory_protocol",
+  "sla_breach",
+] as const;
+export type TriageEscalationTrigger = (typeof TRIAGE_ESCALATION_TRIGGER_KINDS)[number];
 
 /** `triage_protocol_answer_type` — selects which of `triage_call_answer`'s three typed value columns the
  *  server writes, and therefore which column D5's red-flag match is evaluated against. */
@@ -653,6 +655,8 @@ export interface M19TriageCallCallbackSlaBreachedPayload extends M19TriageCallEv
 export interface M19TriageCallEscalationSlaBreachedPayload extends M19TriageCallEventBase {
   readonly escalationId: TriageEscalationId;
   readonly tier: TriageEscalationTier;
+  /** Source-owned discriminator. `mandatory` remains during the event compatibility window and must agree. */
+  readonly triggerKind: TriageEscalationTrigger;
   readonly mandatory: boolean;
   readonly slaTargetMinutes: number;
   readonly minutesOpen: number;

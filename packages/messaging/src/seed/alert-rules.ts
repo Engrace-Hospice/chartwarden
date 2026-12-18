@@ -834,6 +834,19 @@ export const PLATFORM_DEFAULT_ALERT_RULES: readonly PlatformAlertRuleSeed[] = [
     systemLocked: false,
     enabled: true,
   },
+  // M19's D7 source classification is instance-scoped: mandatory rows get their own critical rule so an
+  // ordinary escalation override cannot lower or redirect them. M19 §4.8 leaves whether this follow-up
+  // alert itself is non-disableable as an owner decision, so this rule intentionally remains unlocked.
+  {
+    eventType: "m19.triage.mandatory_escalation_sla_breached",
+    category: "clinical_urgent",
+    severityFloor: "critical",
+    recipientResolver: "role_set",
+    resolverArgs: { roleKeys: ["clinical_supervisor", "don", "org_admin"] },
+    channelsOverride: null,
+    systemLocked: false,
+    enabled: true,
+  },
   {
     eventType: "patient.hospitalization_risk_high",
     category: "clinical_urgent",

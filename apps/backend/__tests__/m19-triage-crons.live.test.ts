@@ -529,6 +529,7 @@ describe.skipIf(!DB_URL)("GAP-057 follow-up M19 §4.8 triage crons — LIVE Post
         triageCallId: c,
         escalationId: late,
         tier: "tier_1_rn_supervisor",
+        triggerKind: "manual",
         mandatory: false,
         slaTargetMinutes: 15,
         minutesOpen: 20,
@@ -557,6 +558,7 @@ describe.skipIf(!DB_URL)("GAP-057 follow-up M19 §4.8 triage crons — LIVE Post
       expect(events).toHaveLength(1); // the 60-min tier_2 row is inside its 90-min SLA
       expect(events[0].payload).toMatchObject({
         escalationId: mand,
+        triggerKind: "mandatory_protocol",
         mandatory: true,
         slaTargetMinutes: 15,
       });

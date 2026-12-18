@@ -154,6 +154,20 @@ export function createAttentionPolicyRegistry(
  */
 export const ATTENTION_BEHAVIOR_POLICIES = createAttentionPolicyRegistry([
   {
+    eventType: "m19.triage.mandatory_escalation_sla_breached",
+    qualification: "qualified",
+    semantics: ["action_required", "acknowledgment_required"],
+    grouping: { kind: "individual" },
+    readState: "per_occurrence",
+    // M19 owns whether the source escalation is still open. Until an authorized M19 projection is
+    // available, show the current status as unavailable; a notification read never answers it.
+    lifecycle: { kind: "unavailable" },
+    acknowledgment: "required",
+    priority: { kind: "fixed", value: "critical" },
+    actionOwnership: { kind: "domain", owner: "m19" },
+    safety: { protectedWorkflow: true, groupingAllowed: false },
+  },
+  {
     eventType: "m37.shift.rn_uncovered",
     qualification: "qualified",
     semantics: ["persistent_condition"],

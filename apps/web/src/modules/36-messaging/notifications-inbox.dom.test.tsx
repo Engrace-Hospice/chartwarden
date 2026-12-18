@@ -221,6 +221,49 @@ describe("Notifications inbox labels", () => {
     expect(screen.queryByText(eventType)).toBeNull();
   });
 
+  it("presents a mandatory M19 response with its source action and unavailable lifecycle", async () => {
+    const item: AttentionInboxItem = {
+      ...attentionItem("mandatory-escalation", {
+        eventType: "m19.triage.mandatory_escalation_sla_breached",
+        summary: "Mandatory response required: a triage escalation passed its response window.",
+        severity: "critical",
+        deepLink: "/triage/escalations",
+      }),
+      qualification: "qualified",
+      semantics: ["action_required", "acknowledgment_required"],
+      priority: { kind: "fixed", value: "critical" },
+      lifecycle: { state: "unavailable", owner: "m19" },
+      acknowledgment: "required",
+      actionOwnership: { kind: "domain", owner: "m19" },
+      safety: { protectedWorkflow: true, groupingAllowed: false },
+    };
+    const client = {
+      GET: vi.fn(attentionGet([item])),
+      POST: vi.fn(),
+    } as unknown as ApiClient;
+
+    render(
+      <MemoryRouter>
+        <ApiClientProvider client={client}>
+          <SessionProvider session={session}>
+            <AlertInboxProvider>
+              <NotificationsInbox />
+            </AlertInboxProvider>
+          </SessionProvider>
+        </ApiClientProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(item.summary)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(
+      await screen.findByText("Acknowledgment required in its existing workflow"),
+    ).toBeTruthy();
+    expect(screen.getByText("Current status unavailable")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Open related workflow" })).toHaveLength(2);
+    expect(screen.queryByText(item.eventType)).toBeNull();
+  });
+
   // The redesigned feed uses shared classes and no inline styling on its own elements.
   it("styles through classes, not inline style attributes", async () => {
     const items = [

@@ -4,7 +4,7 @@
 //   event (M19 outbox)                           -> alert eventType (platform `alert_rule`)     severity
 //   m19.oncall_shift.coverage_gap                -> m19.oncall.coverage_gap_detected            critical (system-locked)
 //   m19.triage_call.callback_sla_breached        -> m19.triage.callback_sla_breached            warn
-//   m19.triage_call.escalation_sla_breached      -> m19.triage.escalation_sla_breached          warn / critical (mandatory)
+//   m19.triage_call.escalation_sla_breached      -> ordinary warn or separate mandatory critical rule
 //
 // RECIPIENTS: each platform `alert_rule` (packages/messaging seed) resolves them — coverage gap: `role_set`
 // org_admin + clinical_supervisor; callback SLA: the `on_call` roster of the event's ProviderEntity; escalation
@@ -33,6 +33,8 @@ import { type FallbackWarn, emitWithRecipientFallback } from "../alert-recipient
 export const M19_COVERAGE_GAP_ALERT_TYPE = "m19.oncall.coverage_gap_detected" as const;
 export const M19_CALLBACK_SLA_ALERT_TYPE = "m19.triage.callback_sla_breached" as const;
 export const M19_ESCALATION_SLA_ALERT_TYPE = "m19.triage.escalation_sla_breached" as const;
+export const M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE =
+  "m19.triage.mandatory_escalation_sla_breached" as const;
 
 const M36_ONCALL_ALERT_CONSUMER = "m36.oncall-alerts" as const;
 
@@ -61,6 +63,33 @@ function requireMinutes(eventType: string, p: Payload, key: string): number {
     throw new Error(`${M36_ONCALL_ALERT_CONSUMER}: ${eventType} payload has no numeric ${key}`);
   }
   return v;
+}
+
+function escalationIsMandatory(eventType: string, p: Payload): boolean {
+  const mandatory = p.mandatory;
+  if (typeof mandatory !== "boolean") {
+    throw new Error(`${M36_ONCALL_ALERT_CONSUMER}: ${eventType} payload has no boolean mandatory`);
+  }
+
+  // Older outbox rows only carried this boolean. New rows also carry M19's persisted trigger kind;
+  // when present it is the authority and must agree with the compatibility field.
+  const triggerKind = p.triggerKind;
+  if (triggerKind === undefined) return mandatory;
+  if (
+    triggerKind !== "manual" &&
+    triggerKind !== "red_flag_question" &&
+    triggerKind !== "mandatory_protocol" &&
+    triggerKind !== "sla_breach"
+  ) {
+    throw new Error(`${M36_ONCALL_ALERT_CONSUMER}: ${eventType} payload has invalid triggerKind`);
+  }
+  const sourceMandatory = triggerKind === "mandatory_protocol";
+  if (sourceMandatory !== mandatory) {
+    throw new Error(
+      `${M36_ONCALL_ALERT_CONSUMER}: ${eventType} triggerKind and mandatory classification disagree`,
+    );
+  }
+  return sourceMandatory;
 }
 
 type AlertInput = Parameters<AlertEmitter["emit"]>[1];
@@ -107,22 +136,29 @@ function callbackSlaAlert(event: DispatchableOutboxEvent, p: Payload): AlertInpu
 function escalationSlaAlert(event: DispatchableOutboxEvent, p: Payload): AlertInput {
   const eventType = "m19.triage_call.escalation_sla_breached";
   const triageCallId = requireString(eventType, p, "triageCallId");
-  const mandatory = p.mandatory === true;
+  const mandatory = escalationIsMandatory(eventType, p);
+  const alertType = mandatory
+    ? M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE
+    : M19_ESCALATION_SLA_ALERT_TYPE;
   return {
-    eventType: M19_ESCALATION_SLA_ALERT_TYPE,
+    eventType: alertType,
     severity: mandatory ? "critical" : "warn",
+    // Keep the pre-split key so a deployment retry of an already-emitted event cannot duplicate its page.
     correlationId: `outbox:${M19_ESCALATION_SLA_ALERT_TYPE}:${event.id}`,
     payload: {
-      eventType: M19_ESCALATION_SLA_ALERT_TYPE,
+      eventType: alertType,
       providerEntityId: requireString(eventType, p, "providerEntityId"),
       triageCallId,
       escalationId: requireString(eventType, p, "escalationId"),
       tier: requireString(eventType, p, "tier"),
       mandatory,
+      ...(typeof p.triggerKind === "string" ? { triggerKind: p.triggerKind } : {}),
       slaTargetMinutes: requireMinutes(eventType, p, "slaTargetMinutes"),
       minutesOpen: requireMinutes(eventType, p, "minutesOpen"),
       deepLink: "/triage/escalations",
-      message: "A triage escalation has not been acknowledged within its time limit.",
+      message: mandatory
+        ? "A mandatory triage escalation passed its response window and needs attention."
+        : "A triage escalation has not been acknowledged within its time limit.",
     },
   };
 }
@@ -156,7 +192,12 @@ export function buildM36OncallAlertConsumer(
       const p = (event.payload ?? {}) as Payload;
       // A page that resolves nobody (the tenant never provisioned the roles the rule names) is re-routed to the
       // tenant admins under its own `:fb` correlation id and logged, never persisted with zero recipients silently.
-      await emitWithRecipientFallback(alerts, event.organizationId, build(event, p), warn);
+      const alert = build(event, p);
+      await emitWithRecipientFallback(alerts, event.organizationId, alert, warn, {
+        // An empty mandatory audience is a delivery failure. Do not spend the stable dedupe key on an
+        // alert with no recipient; retry the outbox and make the failure visible in its DLQ if unresolved.
+        requireRecipients: alert.eventType === M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE,
+      });
     },
   };
 }

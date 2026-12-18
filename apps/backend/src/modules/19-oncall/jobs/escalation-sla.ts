@@ -82,6 +82,7 @@ async function breachOne(
       ),
       escalationId: esc.id,
       tier: esc.tier,
+      triggerKind: esc.triggerKind,
       mandatory,
       slaTargetMinutes,
       minutesOpen,
