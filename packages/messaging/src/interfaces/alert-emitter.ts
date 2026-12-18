@@ -30,6 +30,9 @@ export interface AlertEmitter {
        * default, because a redelivered event that re-emits the same id is idempotent, not an occurrence.
        */
       countRepeats?: boolean;
+      /** Refuse to persist a durable alert with no eligible recipients. Used by source-required routes
+       *  whose caller will let the outbox retry and ultimately dead-letter a missing audience. */
+      requireRecipients?: boolean;
     },
   ): Promise<{
     alertId: string;

@@ -54,20 +54,27 @@
 // path (which is what reaches the tenant emergency number, M20-F01).
 
 import type { RecipientResolverFn } from "@chartwarden/messaging";
-import type { IsoInstant, MembershipId, OrgId, ProviderEntityId } from "@chartwarden/types";
+import type {
+  IsoInstant,
+  MembershipId,
+  OrgId,
+  ProviderEntityId,
+  SafetySosAlertId,
+} from "@chartwarden/types";
 import type { SafetyAfterHoursParallelSet } from "./consumers/m19-after-hours";
 
 /** The resolver name M20 adds to M36's registry (§4.5). */
 export const M20_COMPOSED_RECIPIENT_RESOLVER = "field_safety_composed";
+/** M20 lifecycle updates also reach the clinician who raised the SOS. */
+export const M20_COMPOSED_PLUS_POSTER_RECIPIENT_RESOLVER = "field_safety_composed_plus_poster";
 
 /** The M36 alert-rule key the composed resolver is bound to (§4.5 / M36 §4.5 seed). */
 export const M20_SOS_ALERT_RULE_KEY = "field_safety.sos";
 
 /**
- * §4.5 — the channel override the composed rule carries. `voice` is the Tier-1 escalation contract
- * (integrations §6.13) and the rule is `system_locked` in M36's catalog, so a tenant cannot switch it
- * off. Declared here as data; the boot UPSERT that writes it as an M36 rule row lands with the §4.1
- * routes (M20-T06), alongside the rest of M20's M36 wiring.
+ * §4.5 — the channel override the composed rule carries. `voice` is the existing Tier-1 escalation
+ * contract (integrations §6.13) and the rule is `system_locked` in M36's catalog, so a tenant cannot
+ * switch it off. NTF-S2 seeds this rule after registering the resolver in the M36 emitter.
  */
 export const M20_SOS_CHANNELS_OVERRIDE = ["in_app", "push", "sms", "voice"] as const;
 
@@ -114,6 +121,11 @@ export interface M20AlertResolverPorts {
     orgId: OrgId,
     membershipIds: readonly MembershipId[],
   ): Promise<ReadonlyMap<MembershipId, string>>;
+  /** Compatibility lookup for pre-NTF-S2 pending escalation events without a poster field. */
+  postedByMembershipForSos(
+    orgId: OrgId,
+    sosAlertId: SafetySosAlertId,
+  ): Promise<MembershipId | null>;
   /** REQUIRED. See the header on why this is not an optional callback. */
   onCompositionGap(orgId: OrgId, gap: SafetyComposedGap): void;
 }
@@ -172,12 +184,18 @@ export function registerM20AlertResolvers(
   registry: Map<string, RecipientResolverFn>,
   ports: M20AlertResolverPorts,
 ): Map<string, RecipientResolverFn> {
-  registry.set(M20_COMPOSED_RECIPIENT_RESOLVER, async (orgId, args, payload) => {
+  const composed: RecipientResolverFn = async (orgId, args, payload) => {
     const org = orgId as OrgId;
-    const clinicianMembershipId = readPath(
+    let clinicianMembershipId = readPath(
       payload,
       pathArg(args, "clinicianMembershipIdPath") ?? "postedByMembershipId",
     ) as MembershipId | null;
+    if (clinicianMembershipId === null) {
+      const sosAlertId = readPath(payload, "sosAlertId") as SafetySosAlertId | null;
+      if (sosAlertId !== null) {
+        clinicianMembershipId = await ports.postedByMembershipForSos(org, sosAlertId);
+      }
+    }
     const providerEntityId = readPath(
       payload,
       pathArg(args, "providerEntityIdPath") ?? "providerEntityId",
@@ -240,6 +258,37 @@ export function registerM20AlertResolvers(
 
     if (out.length === 0) ports.onCompositionGap(org, { kind: "no_recipients" });
     return out;
+  };
+  registry.set(M20_COMPOSED_RECIPIENT_RESOLVER, composed);
+  registry.set(M20_COMPOSED_PLUS_POSTER_RECIPIENT_RESOLVER, async (orgId, args, payload) => {
+    const recipients = await composed(orgId, args, payload);
+    const org = orgId as OrgId;
+    let posterMembershipId = readPath(
+      payload,
+      pathArg(args, "posterMembershipIdPath") ?? "postedByMembershipId",
+    ) as MembershipId | null;
+    if (posterMembershipId === null) {
+      const sosAlertId = readPath(payload, "sosAlertId") as SafetySosAlertId | null;
+      if (sosAlertId !== null) {
+        posterMembershipId = await ports.postedByMembershipForSos(org, sosAlertId);
+      }
+    }
+    if (posterMembershipId === null) {
+      ports.onCompositionGap(org, { kind: "no_recipients" });
+      return recipients;
+    }
+
+    const posterUserId = (await ports.userIdsForMemberships(org, [posterMembershipId])).get(
+      posterMembershipId,
+    );
+    if (posterUserId === undefined) {
+      ports.onCompositionGap(org, {
+        kind: "unresolvable_memberships",
+        membershipIds: [posterMembershipId],
+      });
+      return recipients;
+    }
+    return recipients.includes(posterUserId) ? recipients : [...recipients, posterUserId];
   });
 
   return registry;

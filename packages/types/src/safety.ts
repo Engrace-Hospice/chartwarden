@@ -37,7 +37,7 @@
 
 // ── Leaf-safe shared id aliases (single definition site elsewhere; imported for internal use only so the
 // package surface stays unambiguous under `export *` — re-exporting would be a TS2308 collision) ───────
-import type { OrgId, PatientId, ProviderEntityId } from "./admission";
+import type { OrgId, ProviderEntityId } from "./admission";
 import type { IsoInstant, LocationId, MembershipId } from "./care-plan";
 import type { VisitId } from "./encounter";
 import type { IsoDate } from "./scheduling";
@@ -731,6 +731,7 @@ export interface M20SosCancelAttemptedRejectedPayload extends M20SafetyEventBase
 /** `m20.safety.sos_alert_acknowledged` — warn, back to the poster and the subscribers (close the loop). */
 export interface M20SosAlertAcknowledgedPayload extends M20SafetyEventBase {
   readonly sosAlertId: SafetySosAlertId;
+  readonly postedByMembershipId: MembershipId;
   readonly acknowledgedByMembershipId: MembershipId;
   readonly acknowledgedAt: IsoInstant;
   readonly tierAtAcknowledgment: SafetySosLifecycleState;
@@ -740,6 +741,7 @@ export interface M20SosAlertAcknowledgedPayload extends M20SafetyEventBase {
 /** `m20.safety.sos_alert_escalated` — critical, one per tier advance. */
 export interface M20SosAlertEscalatedPayload extends M20SafetyEventBase {
   readonly sosAlertId: SafetySosAlertId;
+  readonly postedByMembershipId: MembershipId;
   readonly fromTier: SafetySosLifecycleState;
   readonly toTier: SafetySosLifecycleState;
   readonly escalatedAt: IsoInstant;
@@ -755,6 +757,7 @@ export interface M20SosAlertEscalatedPayload extends M20SafetyEventBase {
  */
 export interface M20SosTerminusReachedPayload extends M20SafetyEventBase {
   readonly sosAlertId: SafetySosAlertId;
+  readonly postedByMembershipId: MembershipId;
   readonly terminusReachedAt: IsoInstant;
   readonly loopIteration: number;
   readonly emergencyContactCallInitiated: boolean;
@@ -769,6 +772,7 @@ export interface M20SosTerminusReachedPayload extends M20SafetyEventBase {
 /** `m20.safety.sos_alert_resolved` — info, to the poster + subscribers + the resolver. */
 export interface M20SosAlertResolvedPayload extends M20SafetyEventBase {
   readonly sosAlertId: SafetySosAlertId;
+  readonly postedByMembershipId: MembershipId;
   readonly resolvedByMembershipId: MembershipId;
   readonly outcome: SafetySosOutcome;
   readonly resolvedAt: IsoInstant;

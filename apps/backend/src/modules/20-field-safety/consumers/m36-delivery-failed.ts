@@ -41,7 +41,6 @@ import type {
 } from "@chartwarden/types";
 import { and, eq } from "drizzle-orm";
 import type { OutboxConsumerBinding } from "../../../bootstrap/outbox-dispatcher";
-import { buildSosEscalatedAlert } from "../alerts";
 import { type SafetySosAlertFacts, escalateSos } from "../lifecycle/sos-alert";
 import { type SosStateHistoryPort, runEffects } from "../routes/effects-runner";
 import type { AlertPort, WriteOutboxPort } from "../routes/write-service";
@@ -236,22 +235,12 @@ async function applyEscalation(
           providerEntityId: row.providerEntityId,
           occurredAt: atIso,
           sosAlertId,
+          postedByMembershipId: row.postedByMembershipId,
           fromTier: transition.from,
           toTier: transition.to,
           escalatedAt: atIso,
           reasonCode: "delivery_failed",
         },
-      },
-      alertPayloads: {
-        "m20.safety.sos_alert_escalated": buildSosEscalatedAlert({
-          orgId: row.organizationId as never,
-          providerEntityId: row.providerEntityId as never,
-          sosAlertId,
-          fromTier: transition.from as SafetySosLifecycleState,
-          toTier: transition.to as SafetySosLifecycleState,
-          escalatedAt: atIso,
-          reasonCode: "delivery_failed",
-        }) as unknown as Record<string, unknown>,
       },
     });
 

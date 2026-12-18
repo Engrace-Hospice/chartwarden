@@ -96,6 +96,27 @@ export interface ConservativeAttentionPolicy {
   readonly safety: { readonly protectedWorkflow: boolean; readonly groupingAllowed: false };
 }
 
+function protectedSosPolicy(
+  eventType: string,
+  semantics: readonly AttentionBusinessSemantic[],
+  priority: "critical" | "normal",
+): AttentionBehaviorPolicy {
+  return {
+    eventType,
+    qualification: "qualified",
+    semantics,
+    grouping: { kind: "individual" },
+    readState: "per_occurrence",
+    // M20 owns lifecycle state. This projection carries no source-state reader, so it must not
+    // infer active, acknowledged or resolved from notification reads or delivery outcomes.
+    lifecycle: { kind: "unavailable" },
+    acknowledgment: "unknown",
+    priority: { kind: "fixed", value: priority },
+    actionOwnership: { kind: "none" },
+    safety: { protectedWorkflow: true, groupingAllowed: false },
+  };
+}
+
 export type ResolvedAttentionPolicy = AttentionBehaviorPolicy | ConservativeAttentionPolicy;
 
 /** Validate at construction so duplicate event policies cannot depend on registration order. */
@@ -149,6 +170,11 @@ export const ATTENTION_BEHAVIOR_POLICIES = createAttentionPolicyRegistry([
     actionOwnership: { kind: "none" },
     safety: { protectedWorkflow: false, groupingAllowed: true },
   },
+  protectedSosPolicy("m20.safety.sos_alert_raised", ["emergency"], "critical"),
+  protectedSosPolicy("m20.safety.sos_alert_escalated", ["emergency"], "critical"),
+  protectedSosPolicy("m20.safety.sos_terminus_reached", ["emergency"], "critical"),
+  protectedSosPolicy("m20.safety.sos_alert_acknowledged", ["informational"], "normal"),
+  protectedSosPolicy("m20.safety.sos_alert_resolved", ["informational"], "normal"),
 ]);
 
 export function resolveAttentionPolicy(

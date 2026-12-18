@@ -8,15 +8,10 @@
 //
 // ── THE SEED SHAPE, AND WHY IT IS NOT M36's ─────────────────────────────────────────────────────────
 //
-// M36's `PlatformAlertRuleSeed.recipientResolver` is the `alert_recipient_resolver` pgEnum: seven members,
-// none of them M20's. §4.9 names FOUR resolvers M20 depends on (`field_safety_composed`,
-// `field_safety_composed_plus_poster`, `safety_supervisors`,
-// `safety_supervisors_plus_compliance_officer`), and M20-T05 registered the first onto M36's OPEN runtime
-// registry — the ADR-0024 composition-resolver pattern. The RUNTIME registry is an open `Map<string, …>`;
-// the DDL enum is closed. So the seed below is an M20-LOCAL row shape whose `recipientResolver` is a
-// `string`, exactly as M34's thirteen §4.8 rules are (34-saas-tenant-platform/alert-rules.ts). Widening
-// the pgEnum is an M36-owned migration and is out of this wave's manifest budget; the local shape is what
-// keeps the rule table HONEST about which resolver each rule actually needs in the meantime.
+// M20's `field_safety_composed` and `field_safety_composed_plus_poster` values are added to that enum by
+// NTF-S2 migration 1624 and registered onto M36's OPEN runtime registry using the ADR-0024
+// composition-resolver pattern. The seed remains an M20-local row shape with a string resolver name, as in
+// M34's alert rules, because module-owned resolvers are runtime extensions rather than M36 built-ins.
 //
 // ── THE `field_safety` CATEGORY AND THE TIER-1 VOICE RULE ALREADY EXIST ──────────────────────────────
 //
@@ -82,13 +77,22 @@ import { M20_SYSTEM_LOCKED_ALERT_TYPES } from "@chartwarden/types";
 /** The M36 alert CATEGORY every M20 rule rides (M36 §3.6's `alert_category` — already a member). */
 export const M20_ALERT_CATEGORY = "field_safety" as const;
 
+/** SOS lifecycle events routed durably through M36 (the M20 source remains authoritative). */
+export const M20_SOS_ALERT_EVENT_TYPES = [
+  "m20.safety.sos_alert_raised",
+  "m20.safety.sos_alert_escalated",
+  "m20.safety.sos_terminus_reached",
+  "m20.safety.sos_alert_acknowledged",
+  "m20.safety.sos_alert_resolved",
+] as const;
+
 /** The three-level legacy ladder M36's `alert_severity` pgEnum / `alert_rule.severity_floor` uses. */
 export type M20AlertSeverityFloor = "info" | "warn" | "critical";
 
 /**
  * One M20 platform-default `alert_rule` (organization_id NULL). Structurally the `EmitAlertRule` M36's
- * engine routes on: `recipientResolver` is a `string` so it can name M20's four §4.9 resolvers, which the
- * `alert_recipient_resolver` pgEnum does not carry (see the module header).
+ * engine routes on. The resolver stays a string at this M20-owned seed boundary; migration 1624 adds
+ * the two SOS resolver values to the database enum while the runtime registry remains open to modules.
  */
 export interface M20AlertRuleSeed {
   readonly eventType: SafetyAlertPayload["eventType"];
@@ -170,6 +174,7 @@ export const M20_ALERT_RULES: readonly M20AlertRuleSeed[] = [
       clinicianMembershipIdPath: "postedByMembershipId",
       providerEntityIdPath: "providerEntityId",
       eventTimePath: "acknowledgedAt",
+      posterMembershipIdPath: "postedByMembershipId",
     },
     channelsOverride: null,
     systemLocked: false,
@@ -184,6 +189,7 @@ export const M20_ALERT_RULES: readonly M20AlertRuleSeed[] = [
       clinicianMembershipIdPath: "postedByMembershipId",
       providerEntityIdPath: "providerEntityId",
       eventTimePath: "resolvedAt",
+      posterMembershipIdPath: "postedByMembershipId",
     },
     channelsOverride: null,
     systemLocked: false,
@@ -269,6 +275,13 @@ export function safetyAlertRuleFor(
   eventType: SafetyAlertPayload["eventType"],
 ): M20AlertRuleSeed | undefined {
   return M20_ALERT_RULES.find((r) => r.eventType === eventType);
+}
+
+/** Only the five source-authoritative SOS lifecycle rules are seeded by NTF-S2. Other M20 alert
+ *  families continue to use their existing consumers and rules. */
+export function seedableM20SosAlertRules(): readonly M20AlertRuleSeed[] {
+  const routed = new Set<string>(M20_SOS_ALERT_EVENT_TYPES);
+  return M20_ALERT_RULES.filter((rule) => routed.has(rule.eventType));
 }
 
 /**

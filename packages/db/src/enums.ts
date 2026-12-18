@@ -412,6 +412,9 @@ export const alertRecipientResolver = pgEnum("alert_recipient_resolver", [
   "platform_security_owner",
   // GAP-040 (migration 1001) - members holding any of `resolver_args.permissionKeys`.
   "permission_holders",
+  // NTF-S2 (migration 1624) — M20's source-authorized supervisor + after-hours routing.
+  "field_safety_composed",
+  "field_safety_composed_plus_poster",
 ]);
 
 // `alert_outcome` — terminal fan-out outcome of a dispatched alert (§2.4.3).

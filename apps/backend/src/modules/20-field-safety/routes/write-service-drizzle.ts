@@ -52,26 +52,20 @@ import {
   SAFETY_INCIDENT_CLOSED_STATES,
   SAFETY_SCHEDULE_ACTIONABLE_STATES,
   type SafetyCoverageGapDto,
-  type SafetyPolicyEffectiveDto,
   type SafetyPolygonRings,
   type SafetySosLifecycleState,
 } from "@chartwarden/types";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import {
-  buildCheckInOverdueAlert,
   buildIncidentSubmittedAlert,
   buildOshaFiledAlert,
   buildPolicyChangedAlert,
-  buildSosAcknowledgedAlert,
-  buildSosRaisedAlert,
-  buildSosResolvedAlert,
 } from "../alerts";
 import { detectCoverageGaps } from "../lifecycle/coverage-gap";
 import type { SafetySideEffect } from "../lifecycle/effects";
 import { requireSafety } from "../lifecycle/errors";
 import {
   assertPolicyEditValid,
-  mergeEffectivePolicy,
   policyThresholdDiffs,
   safetyPolicyFloorSeed,
 } from "../lifecycle/policy";
@@ -953,22 +947,6 @@ export function buildDrizzleM20WriteService(
               detectedAt: iso(postedAt),
             },
           },
-          alertPayloads: {
-            "m20.safety.sos_alert_raised": buildSosRaisedAlert({
-              orgId: actor.organizationId as never,
-              providerEntityId: providerEntityId as never,
-              sosAlertId: id as never,
-              postedByMembershipId: actor.membershipId as never,
-              // §8.2 minimum-necessary. M20 owns no name column and does not join M2's `user` on the
-              // press path — §9.7's 300 ms budget is the reason, and the composed resolver's own
-              // membership→user lookup is where a recipient's client resolves the display name.
-              postedByFirstName: "",
-              postedAt: iso(postedAt),
-              ...(input.lastKnownVisitId === undefined
-                ? {}
-                : { lastKnownVisitId: input.lastKnownVisitId as never }),
-            }) as unknown as Record<string, unknown>,
-          },
         });
 
         // The lifecycle column already holds the initial state from the INSERT; `raiseSosEffects` declares
@@ -1050,6 +1028,7 @@ export function buildDrizzleM20WriteService(
             "m20.safety.sos_alert_acknowledged": {
               ...eventBase(row.providerEntityId, actor, at),
               sosAlertId,
+              postedByMembershipId: row.postedByMembershipId,
               acknowledgedByMembershipId: actor.membershipId,
               acknowledgedAt: iso(at),
               tierAtAcknowledgment: row.lifecycleState,
@@ -1061,15 +1040,6 @@ export function buildDrizzleM20WriteService(
               attemptedAt: iso(at),
               biometricResult: "failed",
             },
-          },
-          alertPayloads: {
-            "m20.safety.sos_alert_acknowledged": buildSosAcknowledgedAlert({
-              orgId: actor.organizationId as never,
-              providerEntityId: row.providerEntityId as never,
-              sosAlertId: sosAlertId as never,
-              acknowledgedByMembershipId: actor.membershipId as never,
-              acknowledgedAt: iso(at),
-            }) as unknown as Record<string, unknown>,
           },
         });
 
@@ -1136,20 +1106,12 @@ export function buildDrizzleM20WriteService(
             "m20.safety.sos_alert_acknowledged": {
               ...eventBase(row.providerEntityId, actor, at),
               sosAlertId,
+              postedByMembershipId: row.postedByMembershipId,
               acknowledgedByMembershipId: actor.membershipId,
               acknowledgedAt: iso(at),
               tierAtAcknowledgment: row.lifecycleState,
               slaBreached,
             },
-          },
-          alertPayloads: {
-            "m20.safety.sos_alert_acknowledged": buildSosAcknowledgedAlert({
-              orgId: actor.organizationId as never,
-              providerEntityId: row.providerEntityId as never,
-              sosAlertId: sosAlertId as never,
-              acknowledgedByMembershipId: actor.membershipId as never,
-              acknowledgedAt: iso(at),
-            }) as unknown as Record<string, unknown>,
           },
         });
         await applySosPatch(tx as Tx, sosAlertId, row.version, patch, at);
@@ -1304,6 +1266,7 @@ export function buildDrizzleM20WriteService(
             "m20.safety.sos_alert_resolved": {
               ...eventBase(row.providerEntityId, actor, at),
               sosAlertId,
+              postedByMembershipId: row.postedByMembershipId,
               resolvedByMembershipId: actor.membershipId,
               outcome: input.outcome,
               resolvedAt: iso(at),
@@ -1314,16 +1277,6 @@ export function buildDrizzleM20WriteService(
               visitId: row.lastKnownVisitId ?? "",
               requestedAt: iso(at),
             },
-          },
-          alertPayloads: {
-            "m20.safety.sos_alert_resolved": buildSosResolvedAlert({
-              orgId: actor.organizationId as never,
-              providerEntityId: row.providerEntityId as never,
-              sosAlertId: sosAlertId as never,
-              resolvedByMembershipId: actor.membershipId as never,
-              outcome: input.outcome,
-              resolvedAt: iso(at),
-            }) as unknown as Record<string, unknown>,
           },
         });
 

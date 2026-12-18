@@ -75,6 +75,33 @@ function opaqueSyntheticId(identity: AttentionGroupIdentity) {
 }
 
 describe("attention behavior registry", () => {
+  it("keeps every M20 SOS occurrence individual and separates read state from source lifecycle", () => {
+    for (const eventType of [
+      "m20.safety.sos_alert_raised",
+      "m20.safety.sos_alert_escalated",
+      "m20.safety.sos_terminus_reached",
+      "m20.safety.sos_alert_acknowledged",
+      "m20.safety.sos_alert_resolved",
+    ]) {
+      const policy = resolveAttentionPolicy(eventType, ATTENTION_BEHAVIOR_POLICIES, true);
+      expect(policy).toMatchObject({
+        qualification: "qualified",
+        grouping: { kind: "individual" },
+        readState: "per_occurrence",
+        lifecycle: { kind: "unavailable" },
+        acknowledgment: "unknown",
+        actionOwnership: { kind: "none" },
+        safety: { protectedWorkflow: true, groupingAllowed: false },
+      });
+    }
+    expect(
+      resolveAttentionPolicy("m20.safety.sos_alert_raised", ATTENTION_BEHAVIOR_POLICIES),
+    ).toMatchObject({ semantics: ["emergency"], priority: { value: "critical" } });
+    expect(
+      resolveAttentionPolicy("m20.safety.sos_alert_resolved", ATTENTION_BEHAVIOR_POLICIES),
+    ).toMatchObject({ semantics: ["informational"], priority: { value: "normal" } });
+  });
+
   it("qualifies only episode-identified RN coverage reminders", () => {
     const rnEvent = (id: string, episodeId: string | null) =>
       occurrence(1, {

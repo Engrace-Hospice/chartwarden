@@ -216,6 +216,13 @@ export function createAlertEmitter(ports: AlertEmitterPorts): AlertEmitter {
         trail.push(...planned.trail);
       }
 
+      // Some source events cannot be treated as delivered when their authoritative audience is empty.
+      // Throw before persistence so an outbox retry can succeed after routing configuration is repaired;
+      // storing an empty alert under the stable correlation id would make every replay a permanent no-op.
+      if (input.requireRecipients === true && recipientUnion.size === 0) {
+        throw new Error(`alert ${input.eventType} resolved no eligible recipients`);
+      }
+
       const { alertId, occurrences } = await ports.persist({
         orgId,
         eventType: input.eventType,
