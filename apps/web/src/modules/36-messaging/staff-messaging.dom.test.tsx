@@ -850,7 +850,9 @@ describe("M36 clinical messenger workspace", () => {
     ]);
     expect(within(inbox).getByText("Dr Martin: Thanks for the update")).toBeTruthy();
 
-    fireEvent.click(within(inbox).getByRole("tab", { name: "Care Teams" }));
+    fireEvent.change(within(inbox).getByRole("combobox", { name: "More conversation filters" }), {
+      target: { value: "care_team" },
+    });
     expect(within(inbox).getByRole("button", { name: "Care team" })).toBeTruthy();
     expect(within(inbox).queryByRole("button", { name: /Dr Martin/ })).toBeNull();
 
@@ -1137,7 +1139,7 @@ describe("M36 clinical messenger workspace", () => {
     expect(screen.queryByRole("region", { name: "Conversation with Mobile colleague" })).toBeNull();
     // Focus must land on the inbox heading, never fall to body when the thread unmounts.
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Conversations" })),
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Messages" })),
     );
     window.matchMedia = originalMatchMedia;
   });

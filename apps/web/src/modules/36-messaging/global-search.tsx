@@ -4,9 +4,10 @@
 // availability read (the settings route needs `messaging.global_search.manage`), so the search call's own refusal is the
 // only truth, and it is shown in the panel as "not turned on" (no reason, no hint about who can enable it).
 // The query lives in this component's state only: no storage, no URL, no analytics.
-import { Button, Glyph } from "@chartwarden/ui";
+import { Button, Glyph, Modal } from "@chartwarden/ui";
 import type { JSX, KeyboardEvent, MouseEvent } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { absoluteTime } from "./messaging-utils";
 import {
   GLOBAL_SEARCH_MIN_CHARS,
@@ -18,6 +19,8 @@ import {
 import "./global-search.css";
 
 interface GlobalSearchProps {
+  /** Renders a compact icon action for the conversation-list header. */
+  readonly compact?: boolean;
   /** The conversation's label, or null when it is not in the loaded list. */
   readonly channelName: (channelId: string) => string | null;
   /** Opens the conversation at the message; resolves false when it could not be opened. */
@@ -56,7 +59,11 @@ function statusText(query: string, state: GlobalSearchState): string {
   return state.scanCapped ? `${count}. Search stopped early; refine to see more.` : count;
 }
 
-export function GlobalSearch({ channelName, onOpenHit }: GlobalSearchProps): JSX.Element {
+export function GlobalSearch({
+  compact = false,
+  channelName,
+  onOpenHit,
+}: GlobalSearchProps): JSX.Element {
   const panelId = useId();
   const helpId = useId();
   const [open, setOpen] = useState(false);
@@ -119,126 +126,150 @@ export function GlobalSearch({ channelName, onOpenHit }: GlobalSearchProps): JSX
     state.failure !== null && state.failure.kind !== "off" && state.failure.kind !== "invalid";
 
   return (
-    <div className="wx-gsearch">
+    <div className={compact ? "wx-gsearch wx-gsearch--compact" : "wx-gsearch"}>
       <button
         ref={triggerRef}
         type="button"
-        className="wx-gsearch-trigger"
+        className={
+          compact ? "wx-gsearch-trigger wx-gsearch-trigger--compact" : "wx-gsearch-trigger"
+        }
+        aria-label="Search all conversations"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => (open ? close(true) : setOpen(true))}
       >
         <Glyph name="search" size={16} />
-        <span>Search all conversations</span>
+        <span>{compact ? "Search all" : "Search all conversations"}</span>
       </button>
-      {open ? (
-        // biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use.
-        <form
-          id={panelId}
-          className="wx-gsearch-panel"
-          role="search"
-          aria-label="Search all conversations"
-          onKeyDown={onPanelKey}
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <div className="wx-gsearch-row">
-            <input
-              ref={inputRef}
-              type="search"
-              className="wx-gsearch-input"
-              aria-label="Search all conversations"
-              aria-describedby={helpId}
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={100}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={onInputKey}
-            />
-            <button
-              type="button"
-              className="wx-gsearch-close"
-              aria-label="Close search"
-              onClick={() => close(true)}
+      {open
+        ? createPortal(
+            <Modal
+              open
+              onClose={() => close(true)}
+              ariaLabel="Search all conversations"
+              width="52rem"
             >
-              <Glyph name="close" size={16} />
-            </button>
-          </div>
-          <p id={helpId} className="wx-gsearch-help">
-            Finds whole words and the beginning of a word only (for example, "hosp" finds
-            "hospice"). It does not find letters from the middle of a word or similar spellings.
-            Searches the conversations you can open now.
-          </p>
+              <div className="wx-gsearch-dialog-heading">
+                <h2>Search all conversations</h2>
+                <p>Search messages in conversations you can open.</p>
+              </div>
+              {/* biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use. */}
+              <form
+                id={panelId}
+                className="wx-gsearch-panel"
+                role="search"
+                aria-label="Search all conversations"
+                onKeyDown={onPanelKey}
+                onSubmit={(event) => event.preventDefault()}
+              >
+                <div className="wx-gsearch-row">
+                  <input
+                    ref={inputRef}
+                    type="search"
+                    className="wx-gsearch-input"
+                    aria-label="Search all conversations"
+                    aria-describedby={helpId}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={100}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={onInputKey}
+                  />
+                  <button
+                    type="button"
+                    className="wx-gsearch-close"
+                    aria-label="Close search"
+                    onClick={() => close(true)}
+                  >
+                    <Glyph name="close" size={16} />
+                  </button>
+                </div>
+                <p id={helpId} className="wx-gsearch-help">
+                  Finds whole words and the beginning of a word only (for example, "hosp" finds
+                  "hospice"). It does not find letters from the middle of a word or similar
+                  spellings. Searches the conversations you can open now.
+                </p>
 
-          <div className="wx-gsearch-status" role="status" aria-live="polite">
-            {statusText(query, state)}
-          </div>
+                <div className="wx-gsearch-status" role="status" aria-live="polite">
+                  {statusText(query, state)}
+                </div>
 
-          {state.status === "loading" ? (
-            <div className="wx-gsearch-skeleton" aria-hidden="true">
-              {SKELETON_KEYS.map((key) => (
-                <span key={key} className="wx-gsearch-skeleton-row" />
-              ))}
-            </div>
-          ) : null}
+                {state.status === "loading" ? (
+                  <div className="wx-gsearch-skeleton" aria-hidden="true">
+                    {SKELETON_KEYS.map((key) => (
+                      <span key={key} className="wx-gsearch-skeleton-row" />
+                    ))}
+                  </div>
+                ) : null}
 
-          {state.failure ? (
-            <div className="wx-gsearch-error" role="alert">
-              <span>{failureText(state.failure)}</span>
-              {canRetry ? (
-                <Button size="sm" tone="secondary" onClick={retry}>
-                  Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+                {state.failure ? (
+                  <div className="wx-gsearch-error" role="alert">
+                    <span>{failureText(state.failure)}</span>
+                    {canRetry ? (
+                      <Button size="sm" tone="secondary" onClick={retry}>
+                        Retry
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
 
-          {openFailed ? (
-            <div className="wx-gsearch-error" role="alert">
-              <span>That conversation is no longer available to you.</span>
-            </div>
-          ) : null}
+                {openFailed ? (
+                  <div className="wx-gsearch-error" role="alert">
+                    <span>That conversation is no longer available to you.</span>
+                  </div>
+                ) : null}
 
-          {state.status === "ready" && state.results.length > 0 ? (
-            <ul ref={listRef} className="wx-gsearch-results" aria-label="Search results">
-              {state.results.map((hit, index) => {
-                const name = channelName(hit.channelId) ?? UNKNOWN_CHANNEL;
-                return (
-                  <li key={hit.messageId}>
-                    <a
-                      href={`?channelId=${encodeURIComponent(hit.channelId)}&messageId=${encodeURIComponent(hit.messageId)}`}
-                      onClick={(event) => onPick(event, hit.channelId, hit.messageId)}
-                      onKeyDown={(event) => onLinkKey(event, index)}
+                {state.status === "ready" && state.results.length > 0 ? (
+                  <ul ref={listRef} className="wx-gsearch-results" aria-label="Search results">
+                    {state.results.map((hit, index) => {
+                      const name = channelName(hit.channelId) ?? UNKNOWN_CHANNEL;
+                      return (
+                        <li key={hit.messageId}>
+                          <a
+                            href={`?channelId=${encodeURIComponent(hit.channelId)}&messageId=${encodeURIComponent(hit.messageId)}`}
+                            onClick={(event) => onPick(event, hit.channelId, hit.messageId)}
+                            onKeyDown={(event) => onLinkKey(event, index)}
+                          >
+                            <span className="wx-gsearch-meta">
+                              <strong>{name}</strong>
+                              {hit.archived ? (
+                                <span className="wx-gsearch-tag">Archived</span>
+                              ) : null}
+                              <span>{hit.authorDisplayName || "Staff member"}</span>
+                              <time dateTime={hit.createdAt}>{absoluteTime(hit.createdAt)}</time>
+                            </span>
+                            <span className="wx-gsearch-snippet">{hit.body}</span>
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+
+                {state.moreFailure ? (
+                  <div className="wx-gsearch-error" role="alert">
+                    <span>{failureText(state.moreFailure)}</span>
+                  </div>
+                ) : null}
+
+                {state.status === "ready" && state.nextCursor ? (
+                  <div className="wx-gsearch-more">
+                    <Button
+                      size="sm"
+                      tone="secondary"
+                      onClick={loadMore}
+                      disabled={state.loadingMore}
                     >
-                      <span className="wx-gsearch-meta">
-                        <strong>{name}</strong>
-                        {hit.archived ? <span className="wx-gsearch-tag">Archived</span> : null}
-                        <span>{hit.authorDisplayName || "Staff member"}</span>
-                        <time dateTime={hit.createdAt}>{absoluteTime(hit.createdAt)}</time>
-                      </span>
-                      <span className="wx-gsearch-snippet">{hit.body}</span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-
-          {state.moreFailure ? (
-            <div className="wx-gsearch-error" role="alert">
-              <span>{failureText(state.moreFailure)}</span>
-            </div>
-          ) : null}
-
-          {state.status === "ready" && state.nextCursor ? (
-            <div className="wx-gsearch-more">
-              <Button size="sm" tone="secondary" onClick={loadMore} disabled={state.loadingMore}>
-                {state.loadingMore ? "Loading…" : "Load more"}
-              </Button>
-            </div>
-          ) : null}
-        </form>
-      ) : null}
+                      {state.loadingMore ? "Loading…" : "Load more"}
+                    </Button>
+                  </div>
+                ) : null}
+              </form>
+            </Modal>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

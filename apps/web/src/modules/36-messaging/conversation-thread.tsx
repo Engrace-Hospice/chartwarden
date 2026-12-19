@@ -12,20 +12,13 @@ import { ExternalShareBanner } from "./external-share-banner";
 import { ThreadComposer } from "./message-composer";
 import { MessageSearch } from "./message-search";
 import { MessageTimeline } from "./message-timeline";
-import type {
-  ChannelSummary,
-  Message,
-  MessageReference,
-  MessageReferenceInput,
-  PatientHeaderInfo,
-} from "./messaging-types";
+import type { ChannelSummary, Message, MessageReferenceInput } from "./messaging-types";
 import {
   channelKindLabel,
   channelLabel,
   compareMessages,
   correlationIdOf,
   countNewFromOthers,
-  initialsOf,
   isAccessError,
   mergeMessages,
 } from "./messaging-utils";
@@ -662,16 +655,18 @@ function ConversationThreadView({
         onToggleContext={() => setContextOpen((open) => !open)}
         onShowMembers={tools.onShowMembers}
         ai={aiEnabled ? { open: ai.open, onToggle: ai.toggle } : undefined}
+        search={
+          <MessageSearch
+            channelId={channel.channelId}
+            archived={Boolean(channel.archivedAt)}
+            meId={meId}
+            messages={messages}
+            onJump={jump.jumpToMessage}
+          />
+        }
         headingRef={headingRef}
       />
       {tools.dialogs}
-      <MessageSearch
-        channelId={channel.channelId}
-        archived={Boolean(channel.archivedAt)}
-        meId={meId}
-        messages={messages}
-        onJump={jump.jumpToMessage}
-      />
       <PinnedMessagesBar
         channelId={channel.channelId}
         messages={messages}

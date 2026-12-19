@@ -264,72 +264,76 @@ function MessageRowImpl({
                 sentAt={message.createdAt}
               />
             ) : null}
-            {!deleted ? (
-              <MessageAnnotations message={message} canAnnotate={canAnnotate} canPin={canPin} />
-            ) : null}
-            {/* Converting needs messaging.send, but the row only knows `canAnnotate` (writable channel) and `canReply`
-                (false in announcement channels, where sending needs messaging.announce), so neither matches exactly.
-                Gate on the wider one; a person without messaging.send gets the server's 403 text from the dialog. */}
-            {!deleted && canAnnotate ? (
-              <MessageTaskButton
-                channelId={message.channelId}
-                messageId={message.messageId}
-                meId={meId}
-              />
-            ) : null}
-            {/* WP 4.10: a reminder is for a non-urgent message only; an urgent or important one offers none. */}
-            {!deleted && canAnnotate && !message.urgency ? (
-              <MessageReminderButton
-                messageId={message.messageId}
-                authorName={message.authorDisplayName}
-              />
-            ) : null}
-            {!deleted && canAnnotate && patientLinked ? (
-              <MessagePromotionButton
-                channelId={message.channelId}
-                messageId={message.messageId}
-                authorName={message.authorDisplayName}
-                patientLinked={patientLinked}
-              />
-            ) : null}
-            {onShowReceipts && !deleted ? (
-              <button
-                type="button"
-                className="wx-message-receipts-button"
-                aria-label={`Read receipts for the announcement from ${message.authorDisplayName || "staff member"}`}
-                onClick={() => onShowReceipts(message.messageId)}
-              >
-                Read receipts
-              </button>
-            ) : null}
-            {onOpenThread && (replyCount > 0 || (canReply && !deleted)) ? (
-              <div className="wx-message-thread-actions">
-                {replyCount > 0 ? (
+            {!deleted || (onOpenThread && replyCount > 0) ? (
+              <div className="wx-message-actions">
+                {!deleted ? (
+                  <MessageAnnotations message={message} canAnnotate={canAnnotate} canPin={canPin} />
+                ) : null}
+                {/* Converting needs messaging.send, but the row only knows `canAnnotate` (writable channel) and
+                    `canReply` (false in announcement channels, where sending needs messaging.announce), so neither
+                    matches exactly. Gate on the wider one; a person without messaging.send gets the server's 403. */}
+                {!deleted && canAnnotate ? (
+                  <MessageTaskButton
+                    channelId={message.channelId}
+                    messageId={message.messageId}
+                    meId={meId}
+                  />
+                ) : null}
+                {/* WP 4.10: a reminder is for a non-urgent message only; an urgent or important one offers none. */}
+                {!deleted && canAnnotate && !message.urgency ? (
+                  <MessageReminderButton
+                    messageId={message.messageId}
+                    authorName={message.authorDisplayName}
+                  />
+                ) : null}
+                {!deleted && canAnnotate && patientLinked ? (
+                  <MessagePromotionButton
+                    channelId={message.channelId}
+                    messageId={message.messageId}
+                    authorName={message.authorDisplayName}
+                    patientLinked={patientLinked}
+                  />
+                ) : null}
+                {onShowReceipts && !deleted ? (
                   <button
                     type="button"
-                    className="wx-thread-count"
-                    data-thread-opener={message.messageId}
-                    aria-label={`Open thread, ${pluralReplies(replyCount)}`}
-                    onClick={(event) => onOpenThread(message.messageId, event.currentTarget)}
+                    className="wx-message-receipts-button"
+                    aria-label={`Read receipts for the announcement from ${message.authorDisplayName || "staff member"}`}
+                    onClick={() => onShowReceipts(message.messageId)}
                   >
-                    <Glyph name="message-square" size={13} /> {pluralReplies(replyCount)}
+                    Read receipts
                   </button>
                 ) : null}
-                {canReply && !deleted ? (
-                  <button
-                    type="button"
-                    className="wx-thread-reply"
-                    data-thread-opener={message.parentMessageId ?? message.messageId}
-                    aria-label={`Reply in thread to ${message.authorDisplayName || "staff member"}`}
-                    onClick={(event) =>
-                      onOpenThread(
-                        message.parentMessageId ?? message.messageId,
-                        event.currentTarget,
-                      )
-                    }
-                  >
-                    Reply
-                  </button>
+                {onOpenThread && (replyCount > 0 || (canReply && !deleted)) ? (
+                  <div className="wx-message-thread-actions">
+                    {replyCount > 0 ? (
+                      <button
+                        type="button"
+                        className="wx-thread-count"
+                        data-thread-opener={message.messageId}
+                        aria-label={`Open thread, ${pluralReplies(replyCount)}`}
+                        onClick={(event) => onOpenThread(message.messageId, event.currentTarget)}
+                      >
+                        <Glyph name="message-square" size={13} /> {pluralReplies(replyCount)}
+                      </button>
+                    ) : null}
+                    {canReply && !deleted ? (
+                      <button
+                        type="button"
+                        className="wx-thread-reply"
+                        data-thread-opener={message.parentMessageId ?? message.messageId}
+                        aria-label={`Reply in thread to ${message.authorDisplayName || "staff member"}`}
+                        onClick={(event) =>
+                          onOpenThread(
+                            message.parentMessageId ?? message.messageId,
+                            event.currentTarget,
+                          )
+                        }
+                      >
+                        Reply
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             ) : null}

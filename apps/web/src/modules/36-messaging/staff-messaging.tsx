@@ -429,29 +429,6 @@ function OrganizationStaffMessaging({
 
   return (
     <div className="wx-messaging-page">
-      <header className="wx-messaging-page-header">
-        <div className="wx-messaging-page-heading">
-          <h1>Messaging</h1>
-          <p className="wx-messaging-page-subtitle">
-            Secure conversations in <strong>{organizationName}</strong>
-          </p>
-        </div>
-        <div className="wx-messaging-page-tools">
-          <GlobalSearch
-            channelName={(channelId) => {
-              const known = channels?.find((channel) => channel.channelId === channelId);
-              return known ? channelLabel(known) : null;
-            }}
-            onOpenHit={openSearchHit}
-          />
-          <RealtimeChip
-            connected={realtimeConnected}
-            degraded={realtimeDegraded}
-            catchingUp={catchingUp}
-          />
-        </div>
-      </header>
-
       <NewConversationDialog
         key={`${organizationId}:${newConversationOpen ? "open" : "closed"}`}
         open={newConversationOpen}
@@ -505,6 +482,23 @@ function OrganizationStaffMessaging({
           onNewConversation={() => setNewConversationOpen(true)}
           onNewDepartment={canAnnounce ? () => setDepartmentOpen(true) : undefined}
           onShowScheduled={() => setScheduledOpen(true)}
+          headerTools={
+            <>
+              <GlobalSearch
+                compact
+                channelName={(channelId) => {
+                  const known = channels?.find((channel) => channel.channelId === channelId);
+                  return known ? channelLabel(known) : null;
+                }}
+                onOpenHit={openSearchHit}
+              />
+              <RealtimeChip
+                connected={realtimeConnected}
+                degraded={realtimeDegraded}
+                catchingUp={catchingUp}
+              />
+            </>
+          }
         />
         <div className="wx-messaging-active-pane">
           {activeChannel ? (

@@ -2,9 +2,10 @@
 // conversation only (the server decides what is viewable and returns nothing deleted), and choosing one jumps to it
 // with the same jump the pinned bar and thread links use. Not offered in an archived conversation (the server refuses
 // it there), so the browser's own find keeps working.
-import { Button, Glyph } from "@chartwarden/ui";
+import { Button, Glyph, Modal } from "@chartwarden/ui";
 import type { JSX, KeyboardEvent } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Message } from "./messaging-types";
 import { absoluteTime } from "./messaging-utils";
 import { searchWords, snippetSegments } from "./search-snippet";
@@ -114,7 +115,7 @@ export function MessageSearch({
     Array.from(resultsRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
   const close = (): void => {
     setOpen(false);
-    triggerRef.current?.focus();
+    window.requestAnimationFrame(() => triggerRef.current?.focus());
   };
   const onPanelKey = (event: KeyboardEvent<HTMLFormElement>): void => {
     if (event.key === "Escape") {
@@ -158,173 +159,194 @@ export function MessageSearch({
         onClick={() => setOpen((value) => !value)}
       >
         <Glyph name="search" size={16} />
-        <span>Search</span>
+        <span className="wx-sr-only">Search</span>
       </button>
-      {open ? (
-        // biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use.
-        <form
-          id={panelId}
-          className="wx-msg-search-panel"
-          role="search"
-          aria-label="Search this conversation"
-          onKeyDown={onPanelKey}
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <div className="wx-msg-search-row">
-            <input
-              ref={inputRef}
-              type="search"
-              className="wx-msg-search-input"
-              aria-label="Search this conversation"
-              placeholder="Search this conversation"
-              autoComplete="off"
-              maxLength={100}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={onInputKey}
-            />
-            <button
-              type="button"
-              className="wx-msg-search-close"
-              aria-label="Close search"
-              onClick={close}
-            >
-              <Glyph name="close" size={16} />
-            </button>
-          </div>
-          <div className="wx-msg-search-filters">
-            <label>
-              <span>From</span>
-              <select
-                value={filters.sender}
-                onChange={(event) => patch({ sender: event.target.value })}
+      {open
+        ? createPortal(
+            <Modal open onClose={close} ariaLabel="Search this conversation" width="48rem">
+              <div className="wx-msg-search-dialog-heading">
+                <h2>Search this conversation</h2>
+                <p>Find messages by words, sender, date, or attachment.</p>
+              </div>
+              {/* biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use. */}
+              <form
+                id={panelId}
+                className="wx-msg-search-panel"
+                role="search"
+                aria-label="Search this conversation"
+                onKeyDown={onPanelKey}
+                onSubmit={(event) => event.preventDefault()}
               >
-                <option value="">Anyone</option>
-                <option value={meId}>Me</option>
-                {authors.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>After</span>
-              <input
-                type="date"
-                value={filters.after}
-                max={filters.before || undefined}
-                onChange={(event) => patch({ after: event.target.value })}
-              />
-            </label>
-            <label>
-              <span>Before</span>
-              <input
-                type="date"
-                value={filters.before}
-                min={filters.after || undefined}
-                onChange={(event) => patch({ before: event.target.value })}
-              />
-            </label>
-            <label className="wx-msg-search-check">
-              <input
-                type="checkbox"
-                checked={filters.hasAttachment}
-                onChange={(event) => patch({ hasAttachment: event.target.checked })}
-              />
-              <span>Has attachment</span>
-            </label>
-          </div>
-
-          <div className="wx-msg-search-status" role="status">
-            {inverted ? (
-              <p>"After" is later than "Before". Change one of the dates.</p>
-            ) : !searchable ? (
-              <p>
-                {tooShort
-                  ? `Type at least ${SEARCH_MIN_CHARS} characters to search.`
-                  : "Search the messages you can see in this conversation."}
-              </p>
-            ) : state.status === "loading" ? (
-              <p>Searching…</p>
-            ) : nothingFound ? (
-              <p>No messages match your search.</p>
-            ) : state.status === "ready" && state.results.length > 0 ? (
-              <p>
-                {state.results.length} {state.results.length === 1 ? "message" : "messages"} found
-              </p>
-            ) : null}
-          </div>
-
-          {state.status === "error" ? (
-            <div className="wx-msg-search-error" role="alert">
-              <span>{state.error ?? "This conversation could not be searched."}</span>
-              <Button size="sm" tone="secondary" onClick={retry}>
-                Retry
-              </Button>
-            </div>
-          ) : null}
-
-          {state.status === "ready" && state.results.length > 0 ? (
-            <ul ref={resultsRef} className="wx-msg-search-results" aria-label="Search results">
-              {state.results.map((result, index) => (
-                <li key={result.messageId}>
+                <div className="wx-msg-search-row">
+                  <input
+                    ref={inputRef}
+                    type="search"
+                    className="wx-msg-search-input"
+                    aria-label="Search this conversation"
+                    placeholder="Search this conversation"
+                    autoComplete="off"
+                    maxLength={100}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={onInputKey}
+                  />
                   <button
                     type="button"
-                    onClick={() => onJump(result.messageId)}
-                    onKeyDown={(event) => onResultKey(event, index)}
+                    className="wx-msg-search-close"
+                    aria-label="Close search"
+                    onClick={close}
                   >
-                    <span className="wx-msg-search-meta">
-                      <strong>{result.authorDisplayName || "Staff member"}</strong>
-                      <time dateTime={result.createdAt}>{absoluteTime(result.createdAt)}</time>
-                    </span>
-                    <span className="wx-msg-search-snippet">
-                      {result.body.trim() === "" && (result.attachments?.length ?? 0) > 0
-                        ? "Attachment"
-                        : snippetSegments(result.body, words).map((segment, at) =>
-                            segment.hit ? (
-                              // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and immutable
-                              <mark key={at}>{segment.text}</mark>
-                            ) : (
-                              // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and immutable
-                              <span key={at}>{segment.text}</span>
-                            ),
-                          )}
-                    </span>
+                    <Glyph name="close" size={16} />
                   </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+                </div>
+                <div className="wx-msg-search-filters">
+                  <label>
+                    <span>From</span>
+                    <select
+                      value={filters.sender}
+                      onChange={(event) => patch({ sender: event.target.value })}
+                    >
+                      <option value="">Anyone</option>
+                      <option value={meId}>Me</option>
+                      {authors.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>After</span>
+                    <input
+                      type="date"
+                      value={filters.after}
+                      max={filters.before || undefined}
+                      onChange={(event) => patch({ after: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    <span>Before</span>
+                    <input
+                      type="date"
+                      value={filters.before}
+                      min={filters.after || undefined}
+                      onChange={(event) => patch({ before: event.target.value })}
+                    />
+                  </label>
+                  <label className="wx-msg-search-check">
+                    <input
+                      type="checkbox"
+                      checked={filters.hasAttachment}
+                      onChange={(event) => patch({ hasAttachment: event.target.checked })}
+                    />
+                    <span>Has attachment</span>
+                  </label>
+                </div>
 
-          {state.status === "ready" && state.moreError ? (
-            <div className="wx-msg-search-error" role="alert">
-              <span>{state.moreError}</span>
-            </div>
-          ) : null}
+                <div className="wx-msg-search-status" role="status">
+                  {inverted ? (
+                    <p>"After" is later than "Before". Change one of the dates.</p>
+                  ) : !searchable ? (
+                    <p>
+                      {tooShort
+                        ? `Type at least ${SEARCH_MIN_CHARS} characters to search.`
+                        : "Search the messages you can see in this conversation."}
+                    </p>
+                  ) : state.status === "loading" ? (
+                    <p>Searching…</p>
+                  ) : nothingFound ? (
+                    <p>No messages match your search.</p>
+                  ) : state.status === "ready" && state.results.length > 0 ? (
+                    <p>
+                      {state.results.length} {state.results.length === 1 ? "message" : "messages"}{" "}
+                      found
+                    </p>
+                  ) : null}
+                </div>
 
-          {state.status === "ready" && state.nextCursor ? (
-            <div className="wx-msg-search-more">
-              {state.scanCapped ? (
-                <p>
-                  {state.scanned > 0 && state.results.length === 0
-                    ? `Searched the most recent ${state.scanned} messages.`
-                    : `Searched ${state.scanned} messages so far, newest first.`}
-                </p>
-              ) : null}
-              <Button size="sm" tone="secondary" onClick={loadMore} disabled={state.loadingMore}>
-                {state.loadingMore
-                  ? "Searching…"
-                  : state.moreError
-                    ? "Try again"
-                    : state.scanCapped
-                      ? "Search older messages"
-                      : "Show more results"}
-              </Button>
-            </div>
-          ) : null}
-        </form>
-      ) : null}
+                {state.status === "error" ? (
+                  <div className="wx-msg-search-error" role="alert">
+                    <span>{state.error ?? "This conversation could not be searched."}</span>
+                    <Button size="sm" tone="secondary" onClick={retry}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : null}
+
+                {state.status === "ready" && state.results.length > 0 ? (
+                  <ul
+                    ref={resultsRef}
+                    className="wx-msg-search-results"
+                    aria-label="Search results"
+                  >
+                    {state.results.map((result, index) => (
+                      <li key={result.messageId}>
+                        <button
+                          type="button"
+                          onClick={() => onJump(result.messageId)}
+                          onKeyDown={(event) => onResultKey(event, index)}
+                        >
+                          <span className="wx-msg-search-meta">
+                            <strong>{result.authorDisplayName || "Staff member"}</strong>
+                            <time dateTime={result.createdAt}>
+                              {absoluteTime(result.createdAt)}
+                            </time>
+                          </span>
+                          <span className="wx-msg-search-snippet">
+                            {result.body.trim() === "" && (result.attachments?.length ?? 0) > 0
+                              ? "Attachment"
+                              : snippetSegments(result.body, words).map((segment, at) =>
+                                  segment.hit ? (
+                                    // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and immutable
+                                    <mark key={at}>{segment.text}</mark>
+                                  ) : (
+                                    // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and immutable
+                                    <span key={at}>{segment.text}</span>
+                                  ),
+                                )}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                {state.status === "ready" && state.moreError ? (
+                  <div className="wx-msg-search-error" role="alert">
+                    <span>{state.moreError}</span>
+                  </div>
+                ) : null}
+
+                {state.status === "ready" && state.nextCursor ? (
+                  <div className="wx-msg-search-more">
+                    {state.scanCapped ? (
+                      <p>
+                        {state.scanned > 0 && state.results.length === 0
+                          ? `Searched the most recent ${state.scanned} messages.`
+                          : `Searched ${state.scanned} messages so far, newest first.`}
+                      </p>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      tone="secondary"
+                      onClick={loadMore}
+                      disabled={state.loadingMore}
+                    >
+                      {state.loadingMore
+                        ? "Searching…"
+                        : state.moreError
+                          ? "Try again"
+                          : state.scanCapped
+                            ? "Search older messages"
+                            : "Show more results"}
+                    </Button>
+                  </div>
+                ) : null}
+              </form>
+            </Modal>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

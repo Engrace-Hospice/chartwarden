@@ -231,12 +231,21 @@ export function AppLayout({ screens, overlay }: AppLayoutProps): JSX.Element {
             <ActorMenu session={session} />
           </div>
         </header>
-        <main id="wx-main" className="wx-main wx-no-scrollbar" ref={mainRef} tabIndex={-1}>
-          <ModuleNavigationTabs sections={sections} pathname={pathname} />
-          <Breadcrumbs
-            items={breadcrumbs}
-            onBack={canGoBackInChart ? () => navigate(-1) : undefined}
-          />
+        <main
+          id="wx-main"
+          className={`wx-main wx-no-scrollbar ${pathname === "/messaging" ? "wx-main--messaging" : ""}`}
+          ref={mainRef}
+          tabIndex={-1}
+        >
+          {pathname === "/messaging" ? null : (
+            <>
+              <ModuleNavigationTabs sections={sections} pathname={pathname} />
+              <Breadcrumbs
+                items={breadcrumbs}
+                onBack={canGoBackInChart ? () => navigate(-1) : undefined}
+              />
+            </>
+          )}
           <Outlet />
         </main>
       </div>
