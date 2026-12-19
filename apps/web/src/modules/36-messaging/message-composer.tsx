@@ -101,6 +101,8 @@ function ComposerActionMenu({ children }: { children: ReactNode }): JSX.Element 
     window.addEventListener("resize", placePanel);
     window.addEventListener("scroll", placePanel, true);
     const focusFirstAction = window.requestAnimationFrame(() => {
+      // A pointer user may already be moving through the menu. Do not steal focus after that interaction.
+      if (document.activeElement !== triggerRef.current) return;
       panelRef.current
         ?.querySelector<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]',
@@ -122,12 +124,17 @@ function ComposerActionMenu({ children }: { children: ReactNode }): JSX.Element 
         target instanceof Node &&
         !panelRef.current?.contains(target) &&
         !triggerRef.current?.contains(target) &&
+        !(target instanceof Element && target.closest(".wx-nested-composer-overlay")) &&
         !(target instanceof Element && target.closest(".wx-modal-scrim"))
       ) {
         setOpen(false);
       }
     };
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest(".wx-nested-composer-overlay")) {
+        return;
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
@@ -376,7 +383,6 @@ export function ThreadComposer({
         ) : null}
 
         <div className="wx-composer-main-row">
-          <AttachButton uploads={uploads} disabled={sending} buttonRef={attachButtonRef} />
           <textarea
             ref={textareaRef}
             id="messaging-composer"
@@ -432,6 +438,7 @@ export function ThreadComposer({
               composingRef.current = false;
             }}
           />
+          <AttachButton uploads={uploads} disabled={sending} buttonRef={attachButtonRef} />
           <ComposerActionMenu>
             <section className="wx-composer-action-group" aria-label="Attachments and records">
               <h3>Attachments and records</h3>

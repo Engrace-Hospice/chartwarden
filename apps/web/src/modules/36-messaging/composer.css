@@ -30,7 +30,7 @@
 
 .wx-composer-main-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: end;
   gap: 0.5rem;
   min-width: 0;
@@ -192,7 +192,7 @@ a.wx-message-reference:hover {
 }
 
 .wx-message-composer textarea {
-  grid-column: 2;
+  grid-column: 1;
   width: 100%;
   min-height: 2.75rem;
   max-height: 6.5rem;

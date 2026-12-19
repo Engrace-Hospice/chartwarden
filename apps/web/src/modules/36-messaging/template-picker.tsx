@@ -4,7 +4,8 @@
 // the text in the draft, the user may edit it, and what is sent is an ordinary message (nothing links it to the reply).
 import { Glyph } from "@chartwarden/ui";
 import type { FocusEvent, JSX, KeyboardEvent, RefObject } from "react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type Locale, translate } from "./i18n/catalog";
 import { pickTemplateText } from "./i18n/template-translations";
 import { EnTag, Txt, currentLocale } from "./i18n/use-messaging-locale";
@@ -65,8 +66,16 @@ export function TemplatePicker({
   const trLang = (key: Parameters<typeof translate>[1]): string => translate(locale, key).lang;
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [popoverPosition, setPopoverPosition] = useState({
+    top: 0,
+    left: 0,
+    width: 0,
+    maxHeight: 0,
+  });
   const replies = useSavedReplies(open);
   const rootRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const toggleElementRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const popoverId = useId();
@@ -84,8 +93,44 @@ export function TemplatePicker({
   const active = sbarActive ? undefined : visible[entryIndex - offset];
 
   useEffect(() => {
-    if (open) searchRef.current?.focus();
-  }, [open]);
+    if (open && popoverPosition.width > 0) searchRef.current?.focus();
+  }, [open, popoverPosition.width]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const placePopover = (): void => {
+      const toggle = toggleRef?.current ?? toggleElementRef.current;
+      const popover = popoverRef.current;
+      if (!toggle || !popover) return;
+      const rect = toggle.getBoundingClientRect();
+      const gap = 12;
+      const width = Math.min(416, Math.max(220, window.innerWidth - gap * 2));
+      const maxHeight = Math.min(352, window.innerHeight - gap * 2);
+      const height = Math.min(popover.scrollHeight, maxHeight);
+      const above = rect.top - gap;
+      const below = window.innerHeight - rect.bottom - gap;
+      const placeAbove = above >= Math.min(height, 220) || above >= below;
+      setPopoverPosition({
+        top: placeAbove
+          ? Math.max(gap, rect.top - Math.min(height, above) - 4)
+          : Math.min(window.innerHeight - height - gap, rect.bottom + 4),
+        left: Math.min(Math.max(gap, rect.left), Math.max(gap, window.innerWidth - width - gap)),
+        width,
+        maxHeight: Math.max(120, Math.min(maxHeight, Math.max(above, below) - gap)),
+      });
+    };
+    placePopover();
+    window.addEventListener("resize", placePopover);
+    window.addEventListener("scroll", placePopover, true);
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(placePopover);
+    if (popoverRef.current) observer?.observe(popoverRef.current);
+    return () => {
+      window.removeEventListener("resize", placePopover);
+      window.removeEventListener("scroll", placePopover, true);
+      observer?.disconnect();
+    };
+  }, [open, toggleRef]);
 
   // Keep the option the arrow keys landed on visible inside the scrolling list.
   const activeId = sbarActive ? "sbar" : active?.id;
@@ -99,7 +144,9 @@ export function TemplatePicker({
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target))
+        setOpen(false);
     };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
@@ -153,7 +200,14 @@ export function TemplatePicker({
   // Focus leaving the picker altogether (Tab out) closes it without taking focus back from where the user went.
   function onPickerBlur(event: FocusEvent<HTMLDivElement>): void {
     const next = event.relatedTarget as Node | null;
-    if (open && next && !event.currentTarget.contains(next)) setOpen(false);
+    if (
+      open &&
+      next &&
+      !event.currentTarget.contains(next) &&
+      !popoverRef.current?.contains(next)
+    ) {
+      setOpen(false);
+    }
   }
 
   const optionId = (reply: SavedReply): string => `${listId}-${reply.id}`;
@@ -173,7 +227,7 @@ export function TemplatePicker({
     <div className="wx-template-picker" ref={rootRef} onBlur={onPickerBlur}>
       <button
         type="button"
-        ref={toggleRef}
+        ref={toggleRef ?? toggleElementRef}
         className="wx-template-picker-toggle"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -183,100 +237,115 @@ export function TemplatePicker({
       >
         <Glyph name="scroll" size={16} /> <Txt k="picker.toggle" locale={locale} />
       </button>
-      {open ? (
-        <div
-          id={popoverId}
-          className="wx-template-popover"
-          role="dialog"
-          aria-label={tr("picker.toggle")}
-          lang={trLang("picker.toggle")}
-          onKeyDown={onPopoverKey}
-        >
-          <input
-            ref={searchRef}
-            className="wx-template-search"
-            type="text"
-            role="combobox"
-            lang={trLang("picker.search")}
-            aria-label={tr("picker.search")}
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={activeDescendant}
-            placeholder={tr("picker.search")}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActiveIndex(0);
-            }}
-            onKeyDown={onSearchKey}
-          />
-          <output className="wx-template-status" aria-live="polite" lang={statusLang}>
-            {statusText}
-          </output>
-          {replies.status === "error" ? (
-            <button type="button" className="wx-template-retry" onClick={replies.reload}>
-              <Txt k="picker.retry" locale={locale} />
-            </button>
-          ) : null}
-          <div
-            className="wx-template-list"
-            id={listId}
-            role="listbox"
-            lang={trLang("picker.toggle")}
-            aria-label={tr("picker.toggle")}
-          >
-            {sbarShown ? (
-              <button
-                id={`${listId}-sbar`}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={sbarActive}
-                className={sbarActive ? "wx-template-option is-active" : "wx-template-option"}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={chooseSbar}
-              >
-                <strong>{SBAR_LABEL}</strong>
-                <span>{SBAR_DESCRIPTION}</span>
-              </button>
-            ) : null}
-            {visible.map((reply) => {
-              const text = pickTemplateText(reply, locale);
-              return (
-                <button
-                  key={reply.id}
-                  id={optionId(reply)}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={reply.id === active?.id}
-                  className={
-                    reply.id === active?.id ? "wx-template-option is-active" : "wx-template-option"
-                  }
-                  // mousedown would blur the search box before the click lands; the click does the work.
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(reply)}
-                >
-                  <strong lang={text.lang}>
-                    {text.title}
-                    {text.fallback ? <EnTag /> : null}
-                  </strong>
-                  <small>
-                    {SCOPE_LABEL[reply.scope]} · {CATEGORY_LABEL[reply.category]}
-                  </small>
-                  <span lang={text.lang}>{text.body}</span>
+      {open
+        ? createPortal(
+            <div
+              id={popoverId}
+              ref={popoverRef}
+              className="wx-template-popover wx-nested-composer-overlay"
+              role="dialog"
+              aria-label={tr("picker.toggle")}
+              lang={trLang("picker.toggle")}
+              onBlur={onPickerBlur}
+              onKeyDown={onPopoverKey}
+              style={{
+                position: "fixed",
+                top: popoverPosition.top,
+                left: popoverPosition.left,
+                width: popoverPosition.width,
+                maxHeight: popoverPosition.maxHeight,
+                visibility: popoverPosition.width === 0 ? "hidden" : "visible",
+              }}
+            >
+              <input
+                ref={searchRef}
+                className="wx-template-search"
+                type="text"
+                role="combobox"
+                lang={trLang("picker.search")}
+                aria-label={tr("picker.search")}
+                aria-expanded="true"
+                aria-controls={listId}
+                aria-autocomplete="list"
+                aria-activedescendant={activeDescendant}
+                placeholder={tr("picker.search")}
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setActiveIndex(0);
+                }}
+                onKeyDown={onSearchKey}
+              />
+              <output className="wx-template-status" aria-live="polite" lang={statusLang}>
+                {statusText}
+              </output>
+              {replies.status === "error" ? (
+                <button type="button" className="wx-template-retry" onClick={replies.reload}>
+                  <Txt k="picker.retry" locale={locale} />
                 </button>
-              );
-            })}
-          </div>
-          {replies.status === "ready" && visible.length === 0 ? (
-            <p className="wx-template-empty">
-              <Txt k={query.trim() ? "picker.noMatch" : "picker.none"} locale={locale} />
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+              ) : null}
+              <div
+                className="wx-template-list"
+                id={listId}
+                role="listbox"
+                lang={trLang("picker.toggle")}
+                aria-label={tr("picker.toggle")}
+              >
+                {sbarShown ? (
+                  <button
+                    id={`${listId}-sbar`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={sbarActive}
+                    className={sbarActive ? "wx-template-option is-active" : "wx-template-option"}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={chooseSbar}
+                  >
+                    <strong>{SBAR_LABEL}</strong>
+                    <span>{SBAR_DESCRIPTION}</span>
+                  </button>
+                ) : null}
+                {visible.map((reply) => {
+                  const text = pickTemplateText(reply, locale);
+                  return (
+                    <button
+                      key={reply.id}
+                      id={optionId(reply)}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={reply.id === active?.id}
+                      className={
+                        reply.id === active?.id
+                          ? "wx-template-option is-active"
+                          : "wx-template-option"
+                      }
+                      // mousedown would blur the search box before the click lands; the click does the work.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => choose(reply)}
+                    >
+                      <strong lang={text.lang}>
+                        {text.title}
+                        {text.fallback ? <EnTag /> : null}
+                      </strong>
+                      <small>
+                        {SCOPE_LABEL[reply.scope]} · {CATEGORY_LABEL[reply.category]}
+                      </small>
+                      <span lang={text.lang}>{text.body}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {replies.status === "ready" && visible.length === 0 ? (
+                <p className="wx-template-empty">
+                  <Txt k={query.trim() ? "picker.noMatch" : "picker.none"} locale={locale} />
+                </p>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
