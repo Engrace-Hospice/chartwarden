@@ -117,8 +117,10 @@ const KEY_RING_CONTEXT_VARS = new Set<string>([
 // ADR-0111 D9 (migration 1430): the DoseSpot prescriber-link confirmation guard binds a confirmation to the roster row's own member acting
 // as themself (`app.user_id` = that membership's user), so no operator, administrator or worker transaction can confirm for them. Same rule:
 // that one function head, never a policy.
+// M40-LIC1 (migration 1625): the physician-license evidence guard binds record, verification, revocation, and supersession actors to the
+// transaction's `app.user_id`; row visibility continues to depend only on `app.org_id`.
 const ACK_ACTOR_GUARD_HEAD =
-  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(?:message_ack_request_update_guard|message_ack_event_insert_guard|message_break_glass_read_guard|message_export_download_guard|message_export_job_guard|message_redaction_guard|message_external_share_guard|message_external_share_read_guard|message_ack_broadcast_guard|message_ack_broadcast_recipient_guard|message_emergency_guard|message_emergency_recipient_guard|message_family_setting_guard|message_family_contact_guard|message_family_invitation_guard|dosespot_prescriber_link_confirmation_guard)\s*\(/i;
+  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(?:message_ack_request_update_guard|message_ack_event_insert_guard|message_break_glass_read_guard|message_export_download_guard|message_export_job_guard|message_redaction_guard|message_external_share_guard|message_external_share_read_guard|message_ack_broadcast_guard|message_ack_broadcast_recipient_guard|message_emergency_guard|message_emergency_recipient_guard|message_family_setting_guard|message_family_contact_guard|message_family_invitation_guard|dosespot_prescriber_link_confirmation_guard|guard_mdm_physician_license_evidence)\s*\(/i;
 // ADR-0078: `app.ack_supervisor_reassign` is the transaction-local marker the application sets for a supervisor reassign; the same
 // backstop, the same two functions, never a policy.
 const ACK_ACTOR_VARS = new Set<string>(["app.user_id", "app.ack_supervisor_reassign"]);
