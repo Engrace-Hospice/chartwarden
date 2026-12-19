@@ -113,5 +113,6 @@ The six preserved stash identities are `3f46b1f08e7ab4b1fb41cb294b20b3eeef11a176
 `b3dbfd747251c3962b2890401f3c4e680551bdff`, `57288f430de53930a9e27c8f7545ca451b9c601d`, and
 `8daf55e7660fd04f92fd845c5aae427b3b9e2bd7`.
 
-The independently reviewable M23-NOE-T1 pull request targets `main`; it is not a prerequisite on unmerged M40
-internals. The PR URL and final commit will be added in the publication update after the branch is pushed.
+The independently reviewable [M23-NOE-T1 pull request #1407](https://github.com/Engrace-Hospice/chartwarden/pull/1407)
+targets `main`; it is not a prerequisite on unmerged M40 internals. The scoped implementation commit is
+`3121150f1f60afe883ca2d10dfd9062d9068c33c`.
