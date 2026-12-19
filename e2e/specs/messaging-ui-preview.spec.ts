@@ -138,6 +138,12 @@ test("Messaging workspace stays usable across overlays, shell banners, themes, a
   await assertOverlayFits(page, lightActions);
   await capture(page, testInfo, "08-desktop-light-composer-actions.png");
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Search all conversations" }).click();
+  const lightGlobalSearch = page.getByRole("dialog", { name: "Search all conversations" });
+  await expect(lightGlobalSearch).toBeVisible();
+  await assertOverlayFits(page, lightGlobalSearch);
+  await capture(page, testInfo, "08b-desktop-light-global-search.png");
+  await page.keyboard.press("Escape");
 
   for (const [width, height] of [
     [1536, 864],
