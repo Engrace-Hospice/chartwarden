@@ -441,6 +441,18 @@ export interface NoeStatusSnapshot {
    */
   readonly acceptedDate: IsoDate | null;
   readonly acceptedDateSource: PayerStatusDateSource | null;
+  /**
+   * Present only for the in-process isolated billing-test composition. Operational NOE rows do not carry this
+   * marker; a synthetic acknowledgment must never be confused with a payer or DDE-recorded acceptance.
+   */
+  readonly syntheticTestProvenance?: {
+    readonly kind: "synthetic_test";
+    readonly fixtureId: string;
+    readonly intendedTransport: "test";
+    readonly simulatedAt: IsoDateTime;
+    readonly validUntil: IsoDateTime;
+    readonly eventIds: readonly string[];
+  };
 }
 
 /** The active sequestration policy snapshot (D11). `null` if none configured (a config defect). */
