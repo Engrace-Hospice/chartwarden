@@ -89,6 +89,14 @@ test("Messaging workspace stays usable across overlays, shell banners, themes, a
   expect(openBounds?.x).toBe(initialBounds?.x);
   expect(openBounds?.width).toBe(initialBounds?.width);
   await capture(page, testInfo, "03-desktop-dark-composer-actions.png");
+  await actionMenu.getByRole("button", { name: "Saved replies" }).click();
+  const savedReplies = page.getByRole("dialog", { name: "Saved replies" });
+  await expect(savedReplies).toBeVisible();
+  await expect(savedReplies.getByRole("combobox", { name: "Search saved replies" })).toBeFocused();
+  await assertOverlayFits(page, savedReplies);
+  await page.keyboard.press("Escape");
+  await expect(savedReplies).toBeHidden();
+  await expect(actionMenu).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await assertOverlayFits(page, actionMenu);

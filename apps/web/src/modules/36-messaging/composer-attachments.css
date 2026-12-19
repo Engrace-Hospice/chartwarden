@@ -2,7 +2,7 @@
 
 /* WP 1.5 attachments: composer tray + chips, and the file rows inside a message bubble. */
 .wx-attach-button {
-  grid-column: 1;
+  grid-column: 2;
   align-self: end;
   display: inline-flex;
   align-items: center;

@@ -74,9 +74,14 @@ const ok = () => Promise.resolve({ data: { items: REPLIES }, error: undefined })
 const composer = async () =>
   (await screen.findByRole("textbox", { name: "Message" })) as HTMLTextAreaElement;
 const openPicker = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: /saved replies/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "More message actions" }));
+  const toggle = await screen.findByRole("button", { name: /saved replies/i });
+  toggle.focus();
+  fireEvent.click(toggle);
   return screen.findByRole("combobox", { name: "Search saved replies" });
 };
+const replyList = () => screen.findByRole("listbox", { name: "Saved replies" });
+const replyOptions = async () => within(await replyList()).findAllByRole("option");
 
 describe("saved reply picker", () => {
   it("does not read replies until it is opened, then lists every scope with its label", async () => {
@@ -98,11 +103,11 @@ describe("saved reply picker", () => {
   it("filters by title, body or category and says so when nothing matches", async () => {
     mount(ok);
     const search = await openPicker();
-    await screen.findAllByRole("option");
+    const list = await replyList();
     fireEvent.change(search, { target: { value: "notes" } });
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(within(list).getAllByRole("option")).toHaveLength(1);
     fireEvent.change(search, { target: { value: "zzz-nothing" } });
-    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(within(list).queryAllByRole("option")).toHaveLength(0);
     expect(screen.getByText("No saved reply matches that search.")).toBeTruthy();
   });
 
@@ -112,9 +117,9 @@ describe("saved reply picker", () => {
     fireEvent.change(box, { target: { value: "Hi Sam, ." } });
     box.setSelectionRange(8, 8); // after "Hi Sam, ", before the final "."
     const search = await openPicker();
-    await screen.findAllByRole("option");
+    const options = await replyOptions();
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(search.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[1]?.id);
+    expect(search.getAttribute("aria-activedescendant")).toBe(options[1]?.id);
     fireEvent.keyDown(search, { key: "ArrowDown" });
     fireEvent.keyDown(search, { key: "ArrowDown" }); // wraps to the first
     fireEvent.keyDown(search, { key: "ArrowUp" }); // and back to the last
@@ -130,7 +135,7 @@ describe("saved reply picker", () => {
     fireEvent.change(box, { target: { value: "REPLACE ME" } });
     box.setSelectionRange(0, 10);
     await openPicker();
-    fireEvent.click((await screen.findAllByRole("option"))[0] as HTMLElement);
+    fireEvent.click((await replyOptions())[0] as HTMLElement);
     await waitFor(() => expect(box.value).toBe("I am running a little behind."));
   });
 
@@ -140,7 +145,7 @@ describe("saved reply picker", () => {
     const search = await openPicker();
     expect(document.activeElement).toBe(search);
     fireEvent.keyDown(search, { key: "Escape" });
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Search saved replies" })).toBeNull();
     expect(box.value).toBe("");
     expect(document.activeElement).toBe(box);
   });
@@ -150,7 +155,7 @@ describe("saved reply picker", () => {
     const box = await composer();
     fireEvent.change(box, { target: { value: "draft" } });
     const search = await openPicker();
-    await screen.findAllByRole("option");
+    await replyOptions();
     fireEvent.keyDown(search, { key: "Enter" });
     expect(POST).not.toHaveBeenCalled();
   });
@@ -168,14 +173,14 @@ describe("saved reply picker", () => {
     await openPicker();
     expect(await screen.findByText("Saved replies could not be loaded.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findAllByRole("option")).toHaveLength(3);
+    expect(await replyOptions()).toHaveLength(3);
   });
 
   it("an inserted reply is sent as an ordinary message: the text, no template reference", async () => {
     const { POST } = mount(ok);
     const box = await composer();
     await openPicker();
-    fireEvent.click((await screen.findAllByRole("option"))[2] as HTMLElement);
+    fireEvent.click((await replyOptions())[2] as HTMLElement);
     await waitFor(() => expect(box.value).toBe("Thanks, received."));
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(POST).toHaveBeenCalled());
@@ -186,9 +191,11 @@ describe("saved reply picker", () => {
 
   it("is disabled while a message is sending", async () => {
     mount(ok);
+    fireEvent.click(await screen.findByRole("button", { name: "More message actions" }));
     const button = (await screen.findByRole("button", {
       name: /saved replies/i,
     })) as HTMLButtonElement;
+    button.focus();
     expect(button.disabled).toBe(false);
   });
 });
@@ -199,7 +206,7 @@ describe("saved reply picker review fixes (Tranche B)", () => {
     Element.prototype.scrollIntoView = scroll;
     mount(ok);
     const search = await openPicker();
-    await screen.findAllByRole("option");
+    await replyOptions();
     scroll.mockClear();
     fireEvent.keyDown(search, { key: "ArrowDown" });
     expect(scroll).toHaveBeenCalled();
@@ -209,9 +216,9 @@ describe("saved reply picker review fixes (Tranche B)", () => {
     mount(ok);
     const box = await composer();
     await openPicker();
-    const option = (await screen.findAllByRole("option"))[0] as HTMLElement;
+    const option = (await replyOptions())[0] as HTMLElement;
     fireEvent.keyDown(option, { key: "Escape" });
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Search saved replies" })).toBeNull();
     expect(document.activeElement).toBe(box);
   });
 
@@ -219,9 +226,9 @@ describe("saved reply picker review fixes (Tranche B)", () => {
     mount(ok);
     const box = await composer();
     const search = await openPicker();
-    await screen.findAllByRole("option");
+    await replyOptions();
     fireEvent.blur(search, { relatedTarget: box });
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Search saved replies" })).toBeNull();
   });
 
   it("M8: the toggle names the popover it controls", async () => {

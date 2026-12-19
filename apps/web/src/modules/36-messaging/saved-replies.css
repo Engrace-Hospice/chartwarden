@@ -2,10 +2,7 @@
    from staff-messaging.css so parallel work on that file does not collide. */
 
 /* ── composer picker ───────────────────────────────────────────────────────────────────────────────────────── */
-/* Anchors the popover to the Saved replies button (the picker lives in the composer's tools row). */
-.wx-composer-tools > .wx-template-picker {
-  position: relative;
-}
+/* The picker popover is portaled and positioned against this toggle so the More menu cannot clip it. */
 
 .wx-template-picker-toggle {
   display: inline-flex;
@@ -35,12 +32,8 @@
 }
 
 .wx-template-popover {
-  position: absolute;
-  z-index: 20;
-  left: 0;
-  bottom: calc(100% + 0.25rem);
+  z-index: 1000;
   display: flex;
-  width: min(26rem, calc(100vw - 2rem));
   max-height: 22rem;
   flex-direction: column;
   gap: 0.35rem;
