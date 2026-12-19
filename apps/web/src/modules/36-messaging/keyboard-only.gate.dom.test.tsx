@@ -254,6 +254,9 @@ describe("Phase 2 gate: keyboard-only", () => {
     mount(api as unknown as ReturnType<typeof fakeApi>);
     await tabTo(await screen.findByRole("button", { name: "Care team" }));
     await userEvent.keyboard("{Enter}");
+    const moreActions = await screen.findByRole("button", { name: "More message actions" });
+    await tabTo(moreActions);
+    await userEvent.keyboard("{Enter}");
     const trigger = await screen.findByRole("button", { name: "Ask a nurse about a medication" });
     await tabTo(trigger);
     await userEvent.keyboard("{Enter}");

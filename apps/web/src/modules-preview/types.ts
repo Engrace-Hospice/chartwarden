@@ -10,4 +10,12 @@ export interface ModulePreview {
   start: string;
   /** Permissions the screens gate buttons on, beyond each screen's own `requiredPermission`. */
   extraPermissions: string[];
+  /** Optional explicit preview permissions, used when rendering the real app shell for a module. */
+  permissions?: string[];
+  /** Synthetic actor label shown by the shell preview. */
+  actorName?: string;
+  /** Synthetic organization label shown by the shell preview. */
+  organizationName?: string;
+  /** Render the screens inside the real ChartWarden shell rather than the bare module preview. */
+  useAppShell?: boolean;
 }

@@ -17,8 +17,12 @@ import { preview16 } from "./modules-preview/m16";
 import { preview19 } from "./modules-preview/m19";
 import { preview20 } from "./modules-preview/m20";
 import { preview21 } from "./modules-preview/m21";
+import { preview36 } from "./modules-preview/m36";
 import { createMockClient } from "./modules-preview/mock-client";
 import type { ModulePreview } from "./modules-preview/types";
+import { AlertInboxProvider } from "./shell/alert-inbox";
+import { AppLayout } from "./shell/layout";
+import { NoteClosureProvider } from "./shell/note-closure";
 import type { Session } from "./shell/session";
 import { SessionProvider } from "./shell/session";
 
@@ -28,10 +32,17 @@ const previews: Record<string, ModulePreview> = {
   "19": preview19,
   "20": preview20,
   "21": preview21,
+  "36": preview36,
 };
 
 const params = new URLSearchParams(location.search);
-document.documentElement.classList.toggle("dark", params.has("dark"));
+const previewTheme = params.has("dark") ? "dark" : "light";
+document.documentElement.classList.toggle("dark", previewTheme === "dark");
+try {
+  localStorage.setItem("wx-theme", previewTheme);
+} catch {
+  // Theme preference storage is optional in private browsing.
+}
 
 const root = document.getElementById("root");
 if (!root) throw new Error("modules-preview: #root is missing");
@@ -44,8 +55,9 @@ if (!preview) {
     userId: "11111111-1111-4111-8111-111111111111",
     organizationId: "org-1",
     membershipId: "m-lopez",
-    displayName: "Maria Lopez",
-    permissions: [
+    displayName: preview.actorName ?? "Maria Lopez",
+    organizationName: preview.organizationName ?? "Preview Hospice",
+    permissions: preview.permissions ?? [
       ...preview.screens.screens.flatMap((s) =>
         s.requiredPermission ? [s.requiredPermission] : [],
       ),
@@ -59,21 +71,46 @@ if (!preview) {
           <FeatureFlagProvider flags={{}}>
             <SystemStatusProvider components={[]}>
               <ToastProvider>
-                <div style={{ background: "var(--color-background)", minHeight: "100vh" }}>
-                  <Routes>
-                    {preview.screens.screens.map((s) => (
-                      <Route
-                        key={s.id}
-                        path={s.path}
-                        element={
-                          <Suspense fallback={null}>
-                            <s.screen />
-                          </Suspense>
-                        }
-                      />
-                    ))}
-                  </Routes>
-                </div>
+                <AlertInboxProvider>
+                  <NoteClosureProvider>
+                    <div style={{ background: "var(--color-background)", minHeight: "100vh" }}>
+                      <Routes>
+                        {preview.useAppShell ? (
+                          <Route
+                            path="/"
+                            element={<AppLayout screens={preview.screens.screens as never} />}
+                          >
+                            {preview.screens.screens
+                              .filter((screen) => screen.chrome !== false)
+                              .map((s) => (
+                                <Route
+                                  key={s.id}
+                                  path={s.path.replace(/^\//, "")}
+                                  element={
+                                    <Suspense fallback={null}>
+                                      <s.screen />
+                                    </Suspense>
+                                  }
+                                />
+                              ))}
+                          </Route>
+                        ) : (
+                          preview.screens.screens.map((s) => (
+                            <Route
+                              key={s.id}
+                              path={s.path}
+                              element={
+                                <Suspense fallback={null}>
+                                  <s.screen />
+                                </Suspense>
+                              }
+                            />
+                          ))
+                        )}
+                      </Routes>
+                    </div>
+                  </NoteClosureProvider>
+                </AlertInboxProvider>
               </ToastProvider>
             </SystemStatusProvider>
           </FeatureFlagProvider>

@@ -19,9 +19,8 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.5rem 0.75rem;
-  min-height: 4rem;
-  /* 0.5rem keeps a 2.875rem (lg) button within the 4rem min-height, so the header aligns with the thread header. */
-  padding: 0.5rem 1rem;
+  min-height: 3.75rem;
+  padding: 0.45rem 0.75rem;
   border-bottom: 1px solid var(--color-card-border);
 }
 
@@ -30,6 +29,38 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.5rem;
+}
+
+.wx-messaging-inbox-header > .wx-messaging-inbox-header-tools {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.wx-messaging-inbox-header-tools .wx-realtime-chip {
+  margin-inline: 0.15rem;
+}
+
+.wx-messaging-inbox-header-tools .wx-gsearch-trigger {
+  border-color: transparent;
+  background: transparent;
+}
+
+.wx-messaging-inbox-header-tools .wx-gsearch-trigger:hover,
+.wx-messaging-inbox-header-tools .wx-gsearch-trigger[aria-expanded="true"] {
+  border-color: var(--color-card-border);
+  background: var(--color-surface-low);
+}
+
+.wx-messaging-inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .wx-messaging-inbox-header h2,
@@ -88,9 +119,11 @@
   font-size: 0.8125rem;
 }
 
-.wx-messaging-filters {
+.wx-messaging-filters,
+.wx-messaging-filter-tabs {
   display: flex;
-  flex-wrap: wrap; /* a hidden-scrollbar overflow clipped "Archived" at narrow widths; wrapping keeps every tab reachable */
+  align-items: center;
+  flex-wrap: nowrap;
   gap: 0.2rem;
 }
 
@@ -110,6 +143,40 @@
 
 .wx-messaging-filters button {
   padding: 0.35rem 0.55rem;
+}
+
+.wx-messaging-filter-select {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin-inline-start: 0.2rem;
+  padding-inline-start: 0.45rem;
+  border-inline-start: 1px solid var(--color-card-border);
+}
+
+.wx-messaging-filter-select select {
+  width: 7.2rem;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0.3rem 1.25rem 0.3rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wx-messaging-filter-select select:hover,
+.wx-messaging-filter-select select:focus-visible,
+.wx-messaging-filter-select.is-active select {
+  border-color: var(--color-card-border);
+  background: var(--color-surface-low);
+  color: var(--color-primary-strong);
 }
 
 .wx-messaging-filters button[aria-selected="true"],

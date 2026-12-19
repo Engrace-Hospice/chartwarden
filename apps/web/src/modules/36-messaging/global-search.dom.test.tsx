@@ -116,7 +116,7 @@ describe("global search panel", () => {
     const box = await open();
     fireEvent.change(box, { target: { value: "hosp" } });
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Searching…"));
-    expect(container.querySelector(".wx-gsearch-skeleton")).not.toBeNull();
+    expect(document.querySelector(".wx-gsearch-skeleton")).not.toBeNull();
     await waitFor(() => expect(GET).toHaveBeenCalled());
     await act(async () => {
       resolve(page([hit("m1", "<img src=x onerror=alert(1)> hospice <b>bold</b>")]));
@@ -129,7 +129,7 @@ describe("global search panel", () => {
     expect(link.textContent).toContain("<img src=x onerror=alert(1)> hospice <b>bold</b>");
     expect(container.querySelector("img, b")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("1 match");
-    expect(container.querySelector(".wx-gsearch-skeleton")).toBeNull();
+    expect(document.querySelector(".wx-gsearch-skeleton")).toBeNull();
   });
 
   it("falls back to a neutral channel name and marks an archived conversation in words", async () => {

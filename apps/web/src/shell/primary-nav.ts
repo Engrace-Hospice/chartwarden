@@ -219,7 +219,31 @@ export const PRIMARY_NAV: NavSectionSpec[] = [
         label: "Messaging",
         icon: "message-square",
         to: "/messaging",
-        claims: ["/messaging", "/notifications"],
+        claims: [],
+        subsections: [
+          {
+            key: "communication",
+            label: "Communication",
+            claims: ["/messaging"],
+          },
+          {
+            key: "personal",
+            label: "Personal",
+            claims: ["/messaging/preferences", "/messaging/devices", "/notifications"],
+          },
+          {
+            key: "administration",
+            label: "Administration",
+            claims: [
+              "/messaging/governance",
+              "/messaging/analytics",
+              "/messaging/export",
+              "/messaging/partners",
+              "/messaging/alarm-sources",
+              "/messaging/search-settings",
+            ],
+          },
+        ],
       },
     ],
   },

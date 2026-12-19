@@ -2,7 +2,7 @@
 // keep that file under the line ceiling).
 import { formatMrn } from "@chartwarden/types";
 import { Glyph } from "@chartwarden/ui";
-import { type JSX, type RefObject, useEffect, useRef } from "react";
+import { type JSX, type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { IdgDiscussionsSection } from "./idg-discussions-section";
 import type { ChannelSummary, PatientHeaderInfo } from "./messaging-types";
@@ -22,6 +22,8 @@ export interface ThreadHeaderProps {
   onShowMembers?: () => void;
   /** WP 6.5 (ADR-0095): present only when the tenant flag and the caller's permission allow AI; absent => no button at all. */
   ai?: { open: boolean; onToggle: () => void };
+  /** Contextual search for the active conversation. */
+  search?: ReactNode;
   /** Receives focus when the user opens this conversation from the inbox on a narrow screen. */
   headingRef?: RefObject<HTMLHeadingElement>;
 }
@@ -36,6 +38,7 @@ export function ThreadHeader({
   onToggleContext,
   onShowMembers,
   ai,
+  search,
   headingRef,
 }: ThreadHeaderProps): JSX.Element {
   return (
@@ -81,6 +84,7 @@ export function ThreadHeader({
           <span className="wx-messaging-context-label">Members</span>
         </button>
       ) : null}
+      {search}
       {channel.kind === "care_team" && patient ? (
         <button
           type="button"

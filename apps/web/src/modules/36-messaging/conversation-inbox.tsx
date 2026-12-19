@@ -1,18 +1,24 @@
 import { Button, EmptyState, Glyph } from "@chartwarden/ui";
-import type { JSX, KeyboardEvent, RefObject } from "react";
+import type { JSX, KeyboardEvent, ReactNode, RefObject } from "react";
 import type { ChannelSummary, ConversationFilter } from "./messaging-types";
 import { channelKindLabel, channelLabel, initialsOf, relativeTime } from "./messaging-utils";
 import { SkeletonRows } from "./skeleton-rows";
 
-const FILTERS: readonly { value: ConversationFilter; label: string }[] = [
+const PRIMARY_FILTERS: readonly { value: ConversationFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "unread", label: "Unread" },
   { value: "mentions", label: "Mentions" },
+];
+
+const ADVANCED_FILTERS: readonly { value: ConversationFilter; label: string }[] = [
   { value: "dm", label: "Direct" },
   { value: "group", label: "Groups" },
   { value: "care_team", label: "Care Teams" },
   { value: "archived", label: "Archived" },
 ];
+
+const isAdvancedFilter = (filter: ConversationFilter): boolean =>
+  ADVANCED_FILTERS.some((item) => item.value === filter);
 
 export interface ConversationInboxProps {
   channels: ChannelSummary[] | null;
@@ -34,6 +40,8 @@ export interface ConversationInboxProps {
   onShowScheduled?: () => void;
   /** Lets the page hand focus to the inbox (e.g. after leaving the access-ended notice). */
   headingRef?: RefObject<HTMLHeadingElement>;
+  /** Compact page-level actions, rendered beside the inbox title. */
+  headerTools?: ReactNode;
 }
 
 export function ConversationInbox({
@@ -52,6 +60,7 @@ export function ConversationInbox({
   onNewDepartment,
   onShowScheduled,
   headingRef,
+  headerTools,
 }: ConversationInboxProps): JSX.Element {
   function moveFocus(event: KeyboardEvent<HTMLUListElement>): void {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -67,19 +76,22 @@ export function ConversationInbox({
 
   /** WAI-ARIA tabs: one Tab stop (the selected tab), arrows/Home/End move and select. */
   function moveFilter(event: KeyboardEvent<HTMLDivElement>): void {
-    const last = FILTERS.length - 1;
-    const at = FILTERS.findIndex((item) => item.value === filter);
+    if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab")
+      return;
+    const last = PRIMARY_FILTERS.length - 1;
+    const at = PRIMARY_FILTERS.findIndex((item) => item.value === filter);
+    const selectedIndex = Math.max(at, 0);
     const next =
       event.key === "ArrowRight"
-        ? (at + 1) % FILTERS.length
+        ? (selectedIndex + 1) % PRIMARY_FILTERS.length
         : event.key === "ArrowLeft"
-          ? (at + last) % FILTERS.length
+          ? (selectedIndex + last) % PRIMARY_FILTERS.length
           : event.key === "Home"
             ? 0
             : event.key === "End"
               ? last
               : -1;
-    const target = FILTERS[next];
+    const target = PRIMARY_FILTERS[next];
     if (!target) return;
     event.preventDefault();
     onFilterChange(target.value);
@@ -91,10 +103,11 @@ export function ConversationInbox({
       <header className="wx-messaging-inbox-header">
         <div>
           <h2 ref={headingRef} tabIndex={-1}>
-            Conversations
+            Messages
           </h2>
           <span>{channels?.length ?? 0}</span>
         </div>
+        <div className="wx-messaging-inbox-header-tools">{headerTools}</div>
         <div className="wx-messaging-inbox-actions">
           {onShowScheduled ? (
             <Button
@@ -133,24 +146,52 @@ export function ConversationInbox({
             aria-label="Search conversations"
           />
         </label>
-        <div
-          className="wx-messaging-filters"
-          role="tablist"
-          aria-label="Conversation filters"
-          onKeyDown={moveFilter}
-        >
-          {FILTERS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              aria-selected={filter === item.value}
-              tabIndex={filter === item.value ? 0 : -1}
-              onClick={() => onFilterChange(item.value)}
+        <div className="wx-messaging-filters">
+          <div
+            className="wx-messaging-filter-tabs"
+            role="tablist"
+            aria-label="Conversation filters"
+            onKeyDown={moveFilter}
+          >
+            {PRIMARY_FILTERS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                aria-selected={
+                  filter === item.value || (item.value === "all" && isAdvancedFilter(filter))
+                }
+                tabIndex={
+                  filter === item.value || (item.value === "all" && isAdvancedFilter(filter))
+                    ? 0
+                    : -1
+                }
+                onClick={() => onFilterChange(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <label
+            className={`wx-messaging-filter-select ${isAdvancedFilter(filter) ? "is-active" : ""}`}
+          >
+            <span className="wx-sr-only">More conversation filters</span>
+            <select
+              aria-label="More conversation filters"
+              value={isAdvancedFilter(filter) ? filter : ""}
+              onChange={(event) => {
+                const next = ADVANCED_FILTERS.find((item) => item.value === event.target.value);
+                if (next) onFilterChange(next.value);
+              }}
             >
-              {item.label}
-            </button>
-          ))}
+              <option value="">More filters</option>
+              {ADVANCED_FILTERS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 

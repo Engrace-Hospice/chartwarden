@@ -30,18 +30,15 @@
 
 .wx-composer-main-row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: end;
   gap: 0.5rem;
   min-width: 0;
 }
 
-.wx-composer-actions {
-  position: relative;
+.wx-composer-more {
+  grid-column: 3;
   align-self: end;
-}
-
-.wx-composer-actions > summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -59,25 +56,16 @@
   cursor: pointer;
 }
 
-.wx-composer-actions > summary::-webkit-details-marker {
-  display: none;
-}
-
-.wx-composer-actions > summary:hover,
-.wx-composer-actions[open] > summary {
+.wx-composer-more:hover,
+.wx-composer-more[aria-expanded="true"] {
   border-color: var(--color-primary);
   color: var(--color-primary);
 }
 
 .wx-composer-actions-panel {
-  position: absolute;
-  z-index: 6;
-  left: 0;
-  bottom: calc(100% + 0.5rem);
+  z-index: 900;
   display: grid;
   gap: 0.85rem;
-  width: min(36rem, calc(100vw - 2rem));
-  max-height: min(65vh, 30rem);
   padding: 0.85rem;
   overflow-y: auto;
   border: 1px solid var(--color-card-border);
@@ -204,7 +192,7 @@ a.wx-message-reference:hover {
 }
 
 .wx-message-composer textarea {
-  grid-column: 3;
+  grid-column: 2;
   width: 100%;
   min-height: 2.75rem;
   max-height: 6.5rem;
