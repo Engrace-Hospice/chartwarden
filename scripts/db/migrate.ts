@@ -440,6 +440,14 @@ export interface BootstrapAppRoleOptions {
   readonly bypassRlsRequested: boolean;
 }
 
+/** Quote a PostgreSQL identifier without changing its value; identifiers cannot be bind parameters. */
+export function quotePgIdentifier(identifier: string): string {
+  if (!identifier || identifier.includes("\0")) {
+    throw new Error("PostgreSQL identifier is invalid");
+  }
+  return `"${identifier.replaceAll('"', '""')}"`;
+}
+
 /**
  * Enable LOGIN + set the password on the RLS app role (`chartwarden_app`) so the backend can connect
  * directly as it, and set its BYPASSRLS attribute per policy. This is the ONE-TIME (or
@@ -456,7 +464,7 @@ export async function bootstrapAppRole(db: Client, opts: BootstrapAppRoleOptions
   );
   await db.query(firstRow({ rows }, "migrate: statement lookup").stmt);
   // CONNECT on the database (PUBLIC has it by default, but be explicit/idempotent).
-  await db.query(`GRANT CONNECT ON DATABASE ${db.database} TO ${APP_ROLE}`);
+  await db.query(`GRANT CONNECT ON DATABASE ${quotePgIdentifier(db.database)} TO ${APP_ROLE}`);
 
   // BYPASSRLS makes all RLS policies decorative for the connecting role, so it is opt-in and
   // refused outside development. Some cross-org reads (M26 cap) genuinely need a connection RLS

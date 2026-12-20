@@ -34,6 +34,7 @@ import { buildPatientAddressReader } from "../src/modules/05-patient/address-rea
 import { buildPatientCoverageReader } from "../src/modules/05-patient/coverage-reader";
 import { buildMbiUnlockReader } from "../src/modules/05-patient/mbi-unlock-reader";
 import { createDrizzlePatientReaderStore } from "../src/modules/05-patient/seams/drizzle-stores";
+import { createDbPatientIntakeResolver } from "../src/modules/05-patient/seams/patient-intake-resolver";
 import { createPatientReader } from "../src/modules/05-patient/seams/patient-reader";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
 import { claimAssemblyRangeContextForOrg } from "../src/modules/06-admission/seams/drizzle-store";
@@ -74,6 +75,11 @@ import { buildM23ClinicalParticipantsAdapter } from "../src/modules/23-billing-m
 import { buildClaimStateService } from "../src/modules/23-billing-medicare/services/claim-state-service";
 import { buildClaimValidationContextPort } from "../src/modules/23-billing-medicare/services/claim-validation-context-port";
 import { buildClaimValidationService } from "../src/modules/23-billing-medicare/services/claim-validation-service";
+import type { StagingBootstrapOperatorActor } from "../src/modules/23-billing-medicare/services/staging-bootstrap-operator-authorization";
+import {
+  type StagingPreparationReservationService,
+  buildStagingPreparationReservationService,
+} from "../src/modules/23-billing-medicare/services/staging-preparation-reservation";
 import {
   buildStagingSyntheticBootstrapService,
   buildStagingSyntheticEvidenceComposition,
@@ -181,6 +187,25 @@ describe.skipIf(
   let physicianId: string;
   let attendingId: string;
   let claimId = "";
+  let reservationService: StagingPreparationReservationService | undefined;
+  let reservationId = "";
+  let reservationActor: StagingBootstrapOperatorActor | undefined;
+  let reservationBootstrapDb: ReturnType<typeof createDbClient> | undefined;
+  let reservationBootstrapLogin = "";
+  let reservationBootstrapPassword = "";
+  let reservationSessionContextResolver:
+    | ReturnType<typeof createSessionContextResolver>
+    | undefined;
+  let stagingRuntimeEnv: Record<string, string> | undefined;
+  let routeCipher: ReturnType<typeof buildClearinghouseSecretCipher> | undefined;
+  let sealedRouteCredential:
+    | Awaited<ReturnType<ReturnType<typeof buildClearinghouseSecretCipher>["encrypt"]>>
+    | undefined;
+  let routeCredential = "";
+  let clearinghouseConfigId = "";
+  let credentialFingerprint = "";
+  let credentialFingerprintKeyId = "";
+  let accountReference = "";
   let connection: { host: string; port: number; db: number; maxRetriesPerRequest: null };
   let queuePort: ReturnType<typeof buildM23SubmissionQueuePort>;
   let queueEvents: QueueEvents;
@@ -319,7 +344,7 @@ describe.skipIf(
     userId = randomUUID();
     membershipId = randomUUID();
     providerId = randomUUID();
-    patientId = randomUUID();
+    patientId = s3prLive ? "" : randomUUID();
     admissionId = randomUUID();
     physicianId = randomUUID();
     attendingId = randomUUID();
@@ -407,11 +432,6 @@ describe.skipIf(
       });
     }
 
-    await admin.query(
-      `INSERT INTO patient (id,organization_id,mrn,legal_first_name,legal_last_name,dob,sex_assigned_at_birth,status)
-        VALUES ($1,$2,$3,'Jane','Testpatient','1950-01-01','F','active')`,
-      [patientId, orgId, `S2Q-${patientId}`],
-    );
     canonicalPayerId = randomUUID();
     canonicalPayerX12Id = `S3C${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
     patientPayerId = randomUUID();
@@ -419,21 +439,6 @@ describe.skipIf(
       `INSERT INTO payer (id,kind,payer_id,name,status) VALUES ($1,'medicare',$2,'Synthetic Medicare test payer','active')`,
       [canonicalPayerId, canonicalPayerX12Id],
     );
-    await admin.query(
-      `INSERT INTO patient_payer (id,patient_id,organization_id,payer_id,rank,coverage_kind,subscriber_id,effective_from,effective_to)
-         VALUES ($1,$2,$3,$4,1,'medicare_ffs',$5,'2000-01-01',NULL)`,
-      [patientPayerId, patientId, orgId, canonicalPayerId, SYNTHETIC_MBI],
-    );
-
-    await admin.query(
-      `INSERT INTO patient_address (patient_id,organization_id,kind,line1,city,state,country,postal_code,is_primary,effective_from,effective_to)
-         VALUES ($1,$2,'home','123 Test St','Portland','OR','US','97201',true,'2000-01-01',NULL)`,
-      [patientId, orgId],
-    );
-
-    // M6's production service owns its clock. Hold admission/election writes at the synthetic election date,
-    // then advance to the validation date so the resulting active period covers the claim service window.
-    vi.setSystemTime(new Date(ADMISSION_AT));
     const admissionService = createDbAdmissionRouteService(app.db, undefined, undefined, {
       async belongsToOrg(organizationId, providerEntityId) {
         const rows = await admin.query(
@@ -449,16 +454,341 @@ describe.skipIf(
       physicianLicenseAssessmentContext: "isolated_test",
     });
     registerSeam("MdmEntityProvider", testProvider);
-    const { admissionId: admittedId } = await admitViaQualifiedReferral(admissionService, admin, {
-      organizationId: orgId,
-      actorUserId: userId,
-      patientId,
-      primaryDiagnosisIcd10: "C34.90",
-      hospicePhysicianId: physicianId,
-      admissionAt: ADMISSION_AT,
-      patientNameAtReceipt: "Jane Testpatient",
-    });
-    admissionId = admittedId;
+
+    if (s3prLive) {
+      // The reservation exists before any patient, admission, or claim identity is created.
+      const deploymentId = expectedDatabaseName.slice("cw_stedi_test_".length);
+      routeCipher = buildClearinghouseSecretCipher(randomBytes(32));
+      routeCredential = `synthetic-only-stedi-test-${randomUUID().replaceAll("-", "")}`;
+      clearinghouseConfigId = randomUUID();
+      sealedRouteCredential = await routeCipher.encrypt(orgId, routeCredential, {
+        vendor: "stedi",
+        mode: "test",
+        rowId: clearinghouseConfigId,
+      });
+      credentialFingerprint = routeCipher.fingerprint("stedi", routeCredential);
+      credentialFingerprintKeyId = routeCipher.fingerprintKeyId;
+      accountReference = credentialAccountReference("stedi", routeCredential);
+      await admin.query(
+        `INSERT INTO tenant_clearinghouse_config
+          (id,organization_id,vendor,mode,status,secret_cipher,secret_dek_version,credential_fingerprint,
+           credential_fingerprint_key_id,verification_kind,verification_evidence,verified_at,
+           verified_by_membership_id,set_by_membership_id,version)
+         VALUES ($1,$2,'stedi','test','verified',$3,$4,$5,$6,'attested',
+           'S3C2A-R synthetic-only disposable route fixture; no vendor credential or request',
+           $7,$8,$8,1)`,
+        [
+          clearinghouseConfigId,
+          orgId,
+          sealedRouteCredential.cipher,
+          sealedRouteCredential.dekVersion,
+          credentialFingerprint,
+          credentialFingerprintKeyId,
+          TEST_CLOCK,
+          membershipId,
+        ],
+      );
+      stagingRuntimeEnv = {
+        CHARTWARDEN_DEPLOYMENT_ENV: "staging",
+        STEDI_TEST_STAGING_ENABLED: "true",
+        STEDI_TEST_STAGING_DEPLOYMENT_ID: deploymentId,
+        STEDI_TEST_STAGING_ORGANIZATION_ID: orgId,
+        STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: providerId,
+        STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
+        STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
+        STEDI_TEST_STAGING_SERVICE_FROM: SERVICE_FROM,
+        STEDI_TEST_STAGING_SERVICE_TO: SERVICE_TO,
+        STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
+        STEDI_TEST_STAGING_ACCOUNT_REFERENCE: accountReference,
+        STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
+        STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: credentialFingerprint,
+        STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT_KEY_ID: credentialFingerprintKeyId,
+        STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "0".repeat(64),
+        NODE_ENV: "production",
+        PROCESS_ROLE: "api",
+        DATABASE_URL: appUrl!,
+        REDIS_URL: redisUrl!,
+      };
+      const reservationRuntime = stediTestStagingRuntimeFromEnv(stagingRuntimeEnv);
+      if (!reservationRuntime?.identity) throw new Error("isolated staging identity unavailable");
+
+      reservationBootstrapLogin = `s3car_m23_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      reservationBootstrapPassword = randomBytes(32).toString("base64url");
+      await admin.query(
+        `CREATE ROLE ${reservationBootstrapLogin} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${reservationBootstrapPassword}'`,
+      );
+      await admin.query(
+        `GRANT m23_staging_synthetic_bootstrap TO ${reservationBootstrapLogin} WITH INHERIT FALSE, SET TRUE`,
+      );
+      const reservationBootstrapUrl = new URL(adminUrl!);
+      reservationBootstrapUrl.username = reservationBootstrapLogin;
+      reservationBootstrapUrl.password = reservationBootstrapPassword;
+      reservationBootstrapDb = createDbClient({
+        connectionString: reservationBootstrapUrl.toString(),
+        pool: { options: "-c role=m23_staging_synthetic_bootstrap" },
+        max: 2,
+      });
+      const bootstrapIdentity = await reservationBootstrapDb.pool.query<{
+        current_user: string;
+        rolsuper: boolean;
+        rolbypassrls: boolean;
+      }>(
+        `SELECT current_user, role.rolsuper, role.rolbypassrls
+           FROM pg_roles role WHERE role.rolname=current_user`,
+      );
+      expect(bootstrapIdentity.rows[0]).toEqual({
+        current_user: "m23_staging_synthetic_bootstrap",
+        rolsuper: false,
+        rolbypassrls: false,
+      });
+
+      const sessionId = `s3c2ar-${FIXTURE_ID}`;
+      const sessionStore = createInMemorySessionContextStore([
+        {
+          sessionId,
+          userId,
+          membershipId,
+          organizationId: orgId,
+          roles: ["org_admin"],
+          providerEntityIds: [providerId],
+          locationIds: [],
+          lastStepUpAt: TEST_CLOCK,
+          lastStepUpFactor: "webauthn",
+          sessionClass: "staff",
+          portalAccountId: null,
+          sessionPatientId: null,
+        },
+      ]);
+      setEffectivePermissionResolver(() => new Set(["billing.claim.submit"]));
+      reservationActor = {
+        organizationId: orgId,
+        userId,
+        membershipId,
+        providerEntityId: providerId,
+        sessionId,
+        actorKind: "user",
+        correlationId: `s3c2ar-${FIXTURE_ID}`,
+      };
+      reservationSessionContextResolver = createSessionContextResolver(sessionStore.store);
+      reservationService = buildStagingPreparationReservationService({
+        runtime: reservationRuntime,
+        applicationDb: app.db,
+        bootstrapDb: reservationBootstrapDb.db,
+        sessionContextResolver: reservationSessionContextResolver,
+        clock: () => TEST_CLOCK,
+      });
+      const [firstReservation, concurrentReservation] = await Promise.all([
+        reservationService.reserve({ actor: reservationActor }),
+        reservationService.reserve({ actor: reservationActor }),
+      ]);
+      expect(concurrentReservation.reservationId).toBe(firstReservation.reservationId);
+      expect(concurrentReservation.referralExternalId).toBe(firstReservation.referralExternalId);
+      reservationId = firstReservation.reservationId;
+      const reservedRow = await admin.query<{
+        state: string;
+        patient_id: string | null;
+        admission_id: string | null;
+        claim_id: string | null;
+      }>(
+        `SELECT state, patient_id, admission_id, claim_id
+           FROM m23_staging_preparation_reservation WHERE id=$1`,
+        [reservationId],
+      );
+      expect(reservedRow.rows[0]).toEqual({
+        state: "reserved",
+        patient_id: null,
+        admission_id: null,
+        claim_id: null,
+      });
+
+      vi.setSystemTime(new Date(ADMISSION_AT));
+      const createReferral = () =>
+        admissionService.createReferral(
+          orgId,
+          {
+            source: "phone",
+            receivedAt: ADMISSION_AT,
+            receivingUserId: userId,
+            patientNameAtReceipt: "Jane Testpatient",
+            patientDobAtReceipt: "1950-01-01",
+            medicareNumberAtReceipt: SYNTHETIC_MBI,
+            sexAssignedAtBirth: "F",
+            referringDxText: "Synthetic hospice intake for identity-binding qualification.",
+            referrerName: "Casey Testclinician",
+            externalReferralId: firstReservation.referralExternalId,
+          },
+          userId,
+        );
+      const referralAttempts = await Promise.allSettled([createReferral(), createReferral()]);
+      expect(referralAttempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+      const recoveredReferralId = await reservationService.readGeneratedReferralId({
+        actor: reservationActor,
+        reservationId,
+      });
+      expect(recoveredReferralId).toMatch(/^[0-9a-f-]{36}$/i);
+      const referralCount = await admin.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM referral WHERE organization_id=$1 AND external_referral_id=$2",
+        [orgId, firstReservation.referralExternalId],
+      );
+      expect(referralCount.rows[0]?.count).toBe(1);
+
+      // Model a lost M5 response: both retries use M5's persisted referral-keyed creation identity.
+      const intakeResolver = createDbPatientIntakeResolver(app.db);
+      const createPatientFromIntake = () =>
+        intakeResolver.createPatientFromIntake({
+          organizationId: orgId,
+          creationCorrelationKey: `m6-referral:${recoveredReferralId}:patient`,
+          patientNameAtReceipt: "Jane Testpatient",
+          patientDobAtReceipt: "1950-01-01",
+          medicareNumberAtReceipt: SYNTHETIC_MBI,
+          administrativeSex: "F",
+          createdByUserId: userId,
+          providerEntityId: providerId,
+          locationId: null,
+        });
+      const [firstPatientAttempt, concurrentPatientAttempt] = await Promise.all([
+        createPatientFromIntake(),
+        createPatientFromIntake(),
+      ]);
+      expect(concurrentPatientAttempt.id).toBe(firstPatientAttempt.id);
+      // The caller loses the first response and retries using the durable referral correlation.
+      const resumedPatient = await createPatientFromIntake();
+      expect(resumedPatient.id).toBe(firstPatientAttempt.id);
+      patientId = resumedPatient.id;
+      const correlationRows = await admin.query<{ count: number; patient_id: string }>(
+        `SELECT count(*)::int AS count, (array_agg(patient_id))[1]::text AS patient_id
+           FROM patient_intake_creation_correlation
+          WHERE organization_id=$1 AND correlation_key=$2`,
+        [orgId, `m6-referral:${recoveredReferralId}:patient`],
+      );
+      expect(correlationRows.rows[0]).toEqual({ count: 1, patient_id: patientId });
+      const [referral] = await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+        tx
+          .select({ version: schema.referrals.version, patientId: schema.referrals.patientId })
+          .from(schema.referrals)
+          .where(eq(schema.referrals.id, recoveredReferralId))
+          .limit(1),
+      );
+      expect(referral).toMatchObject({ patientId: null });
+      const linkedPatient = await admissionService.createReferralPatient(
+        orgId,
+        recoveredReferralId!,
+        Number(referral!.version),
+        userId,
+        { providerEntityId: providerId, locationId: null },
+      );
+      expect(linkedPatient.patientId).toBe(patientId);
+      const patientBindings = await Promise.all([
+        reservationService.bindGeneratedPatient({ actor: reservationActor, reservationId }),
+        reservationService.bindGeneratedPatient({ actor: reservationActor, reservationId }),
+      ]);
+      expect(patientBindings.map((binding) => binding.patientId)).toEqual([patientId, patientId]);
+
+      await admin.query(
+        `INSERT INTO patient_payer (id,patient_id,organization_id,payer_id,rank,coverage_kind,subscriber_id,effective_from,effective_to)
+         VALUES ($1,$2,$3,$4,1,'medicare_ffs',$5,'2000-01-01',NULL)`,
+        [patientPayerId, patientId, orgId, canonicalPayerId, SYNTHETIC_MBI],
+      );
+      await admin.query(
+        `INSERT INTO patient_address (patient_id,organization_id,kind,line1,city,state,country,postal_code,is_primary,effective_from,effective_to)
+         VALUES ($1,$2,'home','123 Test St','Portland','OR','US','97201',true,'2000-01-01',NULL)`,
+        [patientId, orgId],
+      );
+
+      const triage = await admissionService.triageReferral(
+        orgId,
+        recoveredReferralId!,
+        "eligible",
+        Number(linkedPatient.version),
+      );
+      const qualified = await admissionService.qualifyReferral(
+        orgId,
+        recoveredReferralId!,
+        triage.version,
+        userId,
+      );
+      // Ignore this successful response to exercise the durable M6 referral→admission recovery path.
+      await admissionService.acceptReferral(
+        orgId,
+        recoveredReferralId!,
+        { primaryDiagnosisIcd10: "C34.90", patientId },
+        qualified.version,
+        userId,
+      );
+      const convertedReferral = await admin.query<{
+        converted_admission_id: string;
+        version: number;
+      }>(
+        "SELECT converted_admission_id, version FROM referral WHERE id=$1 AND organization_id=$2",
+        [recoveredReferralId, orgId],
+      );
+      const generatedAdmissionId = convertedReferral.rows[0]?.converted_admission_id;
+      if (!generatedAdmissionId)
+        throw new Error("M6 referral conversion did not persist admission identity");
+      const replayedAdmission = await admissionService.acceptReferral(
+        orgId,
+        recoveredReferralId!,
+        { primaryDiagnosisIcd10: "C34.90", patientId },
+        Number(convertedReferral.rows[0]!.version),
+        userId,
+      );
+      expect(replayedAdmission.admissionId).toBe(generatedAdmissionId);
+      const generatedAdmissionVersion = await admin.query<{ version: number }>(
+        "SELECT version FROM admission WHERE id=$1 AND organization_id=$2",
+        [generatedAdmissionId, orgId],
+      );
+      await admissionService.updateAdmission(
+        orgId,
+        generatedAdmissionId,
+        {
+          admissionAt: ADMISSION_AT,
+          providerEntityId: providerId,
+          hospicePhysicianId: physicianId,
+        },
+        Number(generatedAdmissionVersion.rows[0]!.version),
+      );
+      admissionId = generatedAdmissionId;
+      const admissionBindings = await Promise.all([
+        reservationService.bindGeneratedAdmission({ actor: reservationActor, reservationId }),
+        reservationService.bindGeneratedAdmission({ actor: reservationActor, reservationId }),
+      ]);
+      expect(admissionBindings.map((binding) => binding.admissionId)).toEqual([
+        admissionId,
+        admissionId,
+      ]);
+      const admissionCount = await admin.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM admission WHERE organization_id=$1 AND referral_id=$2",
+        [orgId, recoveredReferralId],
+      );
+      expect(admissionCount.rows[0]?.count).toBe(1);
+    } else {
+      await admin.query(
+        `INSERT INTO patient (id,organization_id,mrn,legal_first_name,legal_last_name,dob,sex_assigned_at_birth,status)
+          VALUES ($1,$2,$3,'Jane','Testpatient','1950-01-01','F','active')`,
+        [patientId, orgId, `S2Q-${patientId}`],
+      );
+      await admin.query(
+        `INSERT INTO patient_payer (id,patient_id,organization_id,payer_id,rank,coverage_kind,subscriber_id,effective_from,effective_to)
+           VALUES ($1,$2,$3,$4,1,'medicare_ffs',$5,'2000-01-01',NULL)`,
+        [patientPayerId, patientId, orgId, canonicalPayerId, SYNTHETIC_MBI],
+      );
+      await admin.query(
+        `INSERT INTO patient_address (patient_id,organization_id,kind,line1,city,state,country,postal_code,is_primary,effective_from,effective_to)
+           VALUES ($1,$2,'home','123 Test St','Portland','OR','US','97201',true,'2000-01-01',NULL)`,
+        [patientId, orgId],
+      );
+      vi.setSystemTime(new Date(ADMISSION_AT));
+      const { admissionId: admittedId } = await admitViaQualifiedReferral(admissionService, admin, {
+        organizationId: orgId,
+        actorUserId: userId,
+        patientId,
+        primaryDiagnosisIcd10: "C34.90",
+        hospicePhysicianId: physicianId,
+        admissionAt: ADMISSION_AT,
+        patientNameAtReceipt: "Jane Testpatient",
+      });
+      admissionId = admittedId;
+    }
     const admissionVersion = await admin.query<{ version: number }>(
       "SELECT version FROM admission WHERE id=$1",
       [admissionId],
@@ -636,12 +966,19 @@ describe.skipIf(
     await queueEvents?.close();
     await Promise.all(queuePort?.queues.map((queue) => queue.close()) ?? []);
     await redis?.quit();
+    await reservationBootstrapDb?.close();
     await app?.close();
     await wrongRoutePlatformDb?.close();
     await routeAdminPlatformDb?.close();
     await platform?.close();
     if (wrongRouteDatabaseName && admin) {
       await admin.query(`DROP DATABASE IF EXISTS "${wrongRouteDatabaseName}"`);
+    }
+    if (reservationBootstrapLogin && admin) {
+      await admin
+        .query(`REVOKE m23_staging_synthetic_bootstrap FROM ${reservationBootstrapLogin}`)
+        .catch(() => undefined);
+      await admin.query(`DROP ROLE IF EXISTS ${reservationBootstrapLogin}`).catch(() => undefined);
     }
     await admin?.end();
   });
@@ -2089,21 +2426,54 @@ describe.skipIf(
       placeOfService: stagingPlaceOfService,
     });
     const assembly = buildClaimAssemblyService(app.db as never, seams as never);
-    const assembled = await assembly.assemble(
-      { organizationId: orgId, userId, membershipId, actorKind: "user" },
-      {
-        providerEntityId: providerId,
-        patientId,
-        serviceFrom: SERVICE_FROM,
-        serviceTo: SERVICE_TO,
-        tob: "811",
-      },
-    );
     const write = buildDrizzleM23WriteService(app.db as never, {
       outbox: outbox as never,
       jobs: { enqueue: async (_queue, dedupeKey) => ({ jobId: `s3pr-validation:${dedupeKey}` }) },
       providerCcn,
     });
+    const assemblyInput = {
+      providerEntityId: providerId,
+      patientId,
+      serviceFrom: SERVICE_FROM,
+      serviceTo: SERVICE_TO,
+      tob: "811",
+    } as const;
+    if (s3prLive) {
+      if (!reservationService || !reservationActor || !reservationId) {
+        throw new Error("staging reservation is unavailable before claim assembly");
+      }
+      // A same-member, same-admission claim created by an unrelated normal workflow must not
+      // satisfy the reservation's correlation-based binding.
+      const unrelatedClaim = await assembly.assemble(
+        { organizationId: orgId, userId, membershipId, actorKind: "user" },
+        assemblyInput,
+      );
+      await expect(
+        reservationService.bindGeneratedClaim({ actor: reservationActor, reservationId }),
+      ).rejects.toMatchObject({ reason: "domain_identity_unavailable" });
+      await write.deleteDraftClaim(actor(), unrelatedClaim.claimId);
+    }
+    await assembly.assemble(
+      {
+        organizationId: orgId,
+        userId,
+        membershipId,
+        actorKind: "user",
+        ...(reservationId ? { stagingPreparationReservationId: reservationId } : {}),
+      },
+      assemblyInput,
+    );
+    if (!reservationService || !reservationActor || !reservationId) {
+      throw new Error("staging reservation is unavailable after claim assembly");
+    }
+    // Ignore the generated claim ID returned by M23, then recover it solely through the durable
+    // reservation correlation, modeling a lost response between assembly and orchestration.
+    const [firstClaimBinding, replayClaimBinding] = await Promise.all([
+      reservationService.bindGeneratedClaim({ actor: reservationActor, reservationId }),
+      reservationService.bindGeneratedClaim({ actor: reservationActor, reservationId }),
+    ]);
+    const assembled = { claimId: firstClaimBinding.claimId };
+    expect(replayClaimBinding.claimId).toBe(assembled.claimId);
     const { validationRunId } = await write.validateClaim(actor(), assembled.claimId);
     const validatingClaim = await withOrgContext(
       app.db,
@@ -2122,36 +2492,9 @@ describe.skipIf(
     expect(validatingClaim).toMatchObject({ state: "VALIDATING", id: assembled.claimId });
 
     const deploymentId = expectedDatabaseName.slice("cw_stedi_test_".length);
-    const routeCipher = buildClearinghouseSecretCipher(randomBytes(32));
-    const routeCredential = `synthetic-only-stedi-test-${randomUUID().replaceAll("-", "")}`;
-    const clearinghouseConfigId = randomUUID();
-    const sealedRouteCredential = await routeCipher.encrypt(orgId, routeCredential, {
-      vendor: "stedi",
-      mode: "test",
-      rowId: clearinghouseConfigId,
-    });
-    const credentialFingerprint = routeCipher.fingerprint("stedi", routeCredential);
-    const credentialFingerprintKeyId = routeCipher.fingerprintKeyId;
-    const accountReference = credentialAccountReference("stedi", routeCredential);
-    await admin.query(
-      `INSERT INTO tenant_clearinghouse_config
-        (id,organization_id,vendor,mode,status,secret_cipher,secret_dek_version,credential_fingerprint,
-         credential_fingerprint_key_id,verification_kind,verification_evidence,verified_at,
-         verified_by_membership_id,set_by_membership_id,version)
-       VALUES ($1,$2,'stedi','test','verified',$3,$4,$5,$6,'attested',
-         'S3C1 synthetic-only disposable route fixture; no vendor credential or request',
-         $7,$8,$8,1)`,
-      [
-        clearinghouseConfigId,
-        orgId,
-        sealedRouteCredential.cipher,
-        sealedRouteCredential.dekVersion,
-        credentialFingerprint,
-        credentialFingerprintKeyId,
-        TEST_CLOCK,
-        membershipId,
-      ],
-    );
+    if (!routeCipher) {
+      throw new Error("staging identity reservation was not initialized before domain creation");
+    }
     const claimForRoute = await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
       tx
         .select({
@@ -2217,27 +2560,8 @@ describe.skipIf(
       [operatorOrgId, operatorMembershipId, platformOpsRole.rows[0]!.id],
     );
 
-    const runtimeEnv = {
-      CHARTWARDEN_DEPLOYMENT_ENV: "staging",
-      STEDI_TEST_STAGING_ENABLED: "true",
-      STEDI_TEST_STAGING_DEPLOYMENT_ID: deploymentId,
-      STEDI_TEST_STAGING_ORGANIZATION_ID: orgId,
-      STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: providerId,
-      STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
-      STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
-      STEDI_TEST_STAGING_SERVICE_FROM: SERVICE_FROM,
-      STEDI_TEST_STAGING_SERVICE_TO: SERVICE_TO,
-      STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
-      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: accountReference,
-      STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
-      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: credentialFingerprint,
-      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT_KEY_ID: "s2q-fixture-key-01",
-      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "0".repeat(64),
-      NODE_ENV: "production",
-      PROCESS_ROLE: "api",
-      DATABASE_URL: appUrl,
-      REDIS_URL: redisUrl,
-    };
+    const runtimeEnv = stagingRuntimeEnv;
+    if (!runtimeEnv) throw new Error("server-pinned staging runtime environment is unavailable");
     const runtimeFrom = (overrides: Readonly<Record<string, string>> = {}) => {
       const configured = stediTestStagingRuntimeFromEnv({ ...runtimeEnv, ...overrides });
       if (!configured) return configured;
@@ -2534,6 +2858,130 @@ describe.skipIf(
       target: { claimId: assembled.claimId, deploymentId },
     });
     if (!runtime?.target) throw new Error("synthetic staging runtime did not compose");
+
+    // A reservation-specific claim correlation is written by M23 in the same transaction as the
+    // generated claim. Ignore the assembly response and recover through the reservation service.
+    const finalRuntime = stediTestStagingRuntimeFromEnv({
+      ...runtimeEnv,
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
+    });
+    if (
+      !finalRuntime?.identity ||
+      !reservationBootstrapDb ||
+      !reservationSessionContextResolver ||
+      !reservationActor
+    ) {
+      throw new Error("staging reservation rehydration dependencies are unavailable");
+    }
+    reservationService = buildStagingPreparationReservationService({
+      runtime: finalRuntime,
+      applicationDb: app.db,
+      bootstrapDb: reservationBootstrapDb.db,
+      sessionContextResolver: reservationSessionContextResolver,
+      clock: () => TEST_CLOCK,
+    });
+    await reservationService.complete({
+      actor: reservationActor,
+      reservationId,
+    });
+    // The completion response is discarded; fresh composition below must recover the durable target.
+    const completedReservation = await admin.query<{
+      state: string;
+      patient_id: string;
+      admission_id: string;
+      claim_id: string;
+      route_fingerprint: string;
+    }>(
+      `SELECT state, patient_id, admission_id, claim_id, route_fingerprint
+         FROM m23_staging_preparation_reservation WHERE id=$1`,
+      [reservationId],
+    );
+    expect(completedReservation.rows[0]).toEqual({
+      state: "completed",
+      patient_id: patientId,
+      admission_id: admissionId,
+      claim_id: assembled.claimId,
+      route_fingerprint: routeFingerprint,
+    });
+    const boundCorrelation = await admin.query<{
+      staging_preparation_reservation_id: string | null;
+      state: string;
+      patient_id: string;
+      admission_id: string;
+      claim_id: string;
+    }>(
+      `SELECT claim.staging_preparation_reservation_id, claim.state, reservation.patient_id,
+              reservation.admission_id, reservation.claim_id
+         FROM claim JOIN m23_staging_preparation_reservation reservation
+           ON reservation.id=claim.staging_preparation_reservation_id
+        WHERE claim.id=$1 AND reservation.id=$2`,
+      [assembled.claimId, reservationId],
+    );
+    expect(boundCorrelation.rows[0]).toEqual({
+      staging_preparation_reservation_id: reservationId,
+      state: "VALIDATING",
+      patient_id: patientId,
+      admission_id: admissionId,
+      claim_id: assembled.claimId,
+    });
+    const freshApplicationDb = createDbClient({ connectionString: appUrl! });
+    try {
+      const freshReservationService = buildStagingPreparationReservationService({
+        runtime: finalRuntime,
+        applicationDb: freshApplicationDb.db,
+        bootstrapDb: reservationBootstrapDb.db,
+        sessionContextResolver: reservationSessionContextResolver,
+        clock: () => TEST_CLOCK,
+      });
+      await expect(freshReservationService.readBoundTarget()).resolves.toMatchObject({
+        deploymentId,
+        organizationId: orgId,
+        providerEntityId: providerId,
+        patientId,
+        admissionId,
+        claimId: assembled.claimId,
+        routeFingerprint,
+      });
+      const rehydrated = await freshReservationService.readBoundTarget();
+      expect(rehydrated).not.toBeNull();
+      expect(finalRuntime.dispatchEnabled).toBe(false);
+      const crossTenantRows = await withOrgContext(
+        freshApplicationDb.db,
+        { organizationId: randomUUID(), userId: randomUUID() },
+        (tx) =>
+          tx
+            .select({ id: schema.m23StagingPreparationReservation.id })
+            .from(schema.m23StagingPreparationReservation)
+            .where(eq(schema.m23StagingPreparationReservation.id, reservationId)),
+      );
+      expect(crossTenantRows).toEqual([]);
+      await expect(
+        freshApplicationDb.pool.query("SET ROLE m23_staging_synthetic_bootstrap"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        freshApplicationDb.pool.query(
+          "INSERT INTO m23_staging_preparation_reservation (id) VALUES ($1)",
+          [randomUUID()],
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+      const unauthorizedOperatorId = randomUUID();
+      await admin.query('INSERT INTO "user" (id,email,name) VALUES ($1,$2,$3)', [
+        unauthorizedOperatorId,
+        `s3c2ar-unapproved-${unauthorizedOperatorId}@stedi-test.example.test`,
+        "Unapproved Testoperator",
+      ]);
+      await expect(
+        freshReservationService.complete({
+          actor: { ...reservationActor, userId: unauthorizedOperatorId },
+          reservationId,
+        }),
+      ).rejects.toMatchObject({ reason: "staging_operator_mismatch" });
+      await expect(
+        freshReservationService.complete({ actor: reservationActor, reservationId }),
+      ).rejects.toMatchObject({ reason: "reservation_terminal" });
+    } finally {
+      await freshApplicationDb.close();
+    }
     const buildRouteResolver = (
       db: typeof app.db,
       resolverRuntime: typeof runtime | null = runtime,
@@ -2747,6 +3195,9 @@ describe.skipIf(
     await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
       code: "STEDI_TEST_ROUTE_CREDENTIAL_UNAVAILABLE",
     });
+    if (!sealedRouteCredential) {
+      throw new Error("synthetic Stedi Test credential fixture is unavailable");
+    }
     await admin.query(
       `UPDATE tenant_clearinghouse_config
           SET secret_cipher=$2, credential_fingerprint=$3, credential_fingerprint_key_id=$4

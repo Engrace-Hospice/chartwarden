@@ -55,6 +55,8 @@ export const claim = pgTable(
 
     // Identifiers:
     claimControlNumber: text("claim_control_number").notNull(), // deterministic per D4
+    /** Server-owned M23 creation correlation for one isolated staging preparation; never request input. */
+    stagingPreparationReservationId: uuid("staging_preparation_reservation_id"),
     payerClaimControlNumber: text("payer_claim_control_number"), // returned by MAC at 277CA
     clearinghouseAcceptedAt: timestamp("clearinghouse_accepted_at", { withTimezone: true }), // clearinghouse-stage accept (ADR-0053 D2); never advances state past ack_pending
     macJurisdiction: m23MacJurisdiction("mac_jurisdiction").notNull(),

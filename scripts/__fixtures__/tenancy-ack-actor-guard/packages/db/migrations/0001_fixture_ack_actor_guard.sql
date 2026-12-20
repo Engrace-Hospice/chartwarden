@@ -9,6 +9,13 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- The M23 reservation-correlation trigger has the same narrowly scoped actor-backstop contract.
+CREATE OR REPLACE FUNCTION guard_m23_staging_claim_creation_correlation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NULLIF(current_setting('app.user_id', true), '') IS NULL THEN RETURN NEW; END IF;
+  RETURN NEW;
+END $$;
+
 -- 2. Another function that only MENTIONS the guard's name: reported (the old bare-substring test exempted it).
 CREATE OR REPLACE FUNCTION fixture_other_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

@@ -494,6 +494,7 @@ export function buildStagingPreparationReservationService(input: {
           .from(schema.claim)
           .where(
             and(
+              eq(schema.claim.stagingPreparationReservationId, row.id),
               eq(schema.claim.organizationId, identity.organizationId),
               eq(schema.claim.providerEntityId, identity.providerEntityId),
               eq(schema.claim.patientId, row.patientId),
@@ -501,7 +502,6 @@ export function buildStagingPreparationReservationService(input: {
               eq(schema.claim.serviceFrom, identity.serviceFrom),
               eq(schema.claim.serviceTo, identity.serviceTo),
               eq(schema.claim.createdByMembershipId, operator.membershipId),
-              gt(schema.claim.createdAt, row.createdAt),
             ),
           )
           .limit(2);
