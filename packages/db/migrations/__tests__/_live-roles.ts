@@ -66,6 +66,7 @@ export const LIVE_DROP_ROLES: readonly string[] = [
   "membership_picker_reader",
   "messaging_admin_reader",
   "nppes_sync_writer",
+  "m23_s2q_test_dispatch",
   "portal_signin_reader",
   "report_writer",
   "tenant_platform_writer",

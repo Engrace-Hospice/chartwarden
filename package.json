@@ -621,6 +621,7 @@
     "test:m23:visit-charge-schedule:live": "vitest run apps/backend/__tests__/m23-visit-charge-schedule.live.test.ts",
     "test:m23:hospice-cbsa:live": "vitest run apps/backend/__tests__/m23-hospice-cbsa.live.test.ts",
     "test:m23:claim-submit-worker:live": "vitest run apps/backend/__tests__/m23-claim-submit-worker.live.test.ts",
+    "test:m23:stedi-s2q:live": "vitest run apps/backend/__tests__/stedi-s2q-disposable.live.test.ts",
     "test:m23:claim-match-seam:live": "vitest run apps/backend/__tests__/m23-m25-claim-match-seam.live.test.ts",
     "test:m23:eligibility-read-audit:live": "vitest run apps/backend/__tests__/m23-eligibility-read-audit.live.test.ts",
     "test:m23:claim-assembly-seams:live": "vitest run apps/backend/__tests__/m23-claim-assembly-seams.live.test.ts",

@@ -92,6 +92,16 @@ function queueRequest(event: DispatchableOutboxEvent): {
     );
     if (!/^[a-f0-9]{64}$/.test(reviewedSourceFingerprint))
       throw new Error("M23 submission request has invalid 'reviewedSourceFingerprint'");
+    const syntheticAuthorizationId = event.payload.syntheticAuthorizationId;
+    if (
+      syntheticAuthorizationId !== undefined &&
+      (typeof syntheticAuthorizationId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          syntheticAuthorizationId,
+        ))
+    ) {
+      throw new Error("M23 submission request has invalid 'syntheticAuthorizationId'");
+    }
     return {
       queue: "claim.submit",
       key: submissionId,
@@ -104,6 +114,7 @@ function queueRequest(event: DispatchableOutboxEvent): {
           : {}),
         attemptIndex,
         reviewedSourceFingerprint,
+        ...(typeof syntheticAuthorizationId === "string" ? { syntheticAuthorizationId } : {}),
         ...(typeof expectedRouteFingerprint === "string" ? { expectedRouteFingerprint } : {}),
       },
     };

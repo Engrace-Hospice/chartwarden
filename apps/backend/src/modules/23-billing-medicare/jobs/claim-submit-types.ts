@@ -4,6 +4,7 @@ import type { repositories } from "@chartwarden/billing";
 import type { StediTransport } from "@chartwarden/x12-837-client";
 import type { createStediTestSubmissionArtifactStore } from "../services/stedi-test-submission-artifact";
 import type { createStediTestSubmissionResponseStore } from "../services/stedi-test-submission-response";
+import type { IsolatedStediTestRuntimeBinding } from "../services/synthetic-claim-transport";
 
 export interface ClaimSubmitJob {
   readonly organizationId: string;
@@ -32,4 +33,6 @@ export interface StediTestClaimWorkerDeps {
   };
   readonly syntheticStediArtifactStore?: ReturnType<typeof createStediTestSubmissionArtifactStore>;
   readonly syntheticStediResponseStore?: ReturnType<typeof createStediTestSubmissionResponseStore>;
+  /** Only supplied by a verified task-owned integration-test composition. Production omits it. */
+  readonly isolatedStediTestRuntimeBinding?: IsolatedStediTestRuntimeBinding;
 }

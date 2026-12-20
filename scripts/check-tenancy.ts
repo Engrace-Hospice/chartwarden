@@ -55,6 +55,8 @@ const SYNTHETIC_TEST_TRANSPORT_GUARD =
   "packages/db/migrations/1604_m23_synthetic_claimmd_test_transport.sql";
 const STEDI_TEST_TRANSPORT_GUARD =
   "packages/db/migrations/1613_m23_stedi_test_authorization_artifact.sql";
+const S2Q_TEST_TRANSPORT_GUARD =
+  "packages/db/migrations/1626_m23_s2q_disposable_stedi_test_role.sql";
 const LEGACY_SYNTHETIC_GUARD_SHA256 =
   "14f1abb07c3d5e083bf66b858067af17dd76f0c794ae630e4e8257114224ddf2";
 const FORWARD_SYNTHETIC_GUARD_SHA256 =
@@ -63,6 +65,8 @@ const SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256 =
   "c17bd98c97554fb120d29d0d4575fe02465ba0b64a92b77d4d4d990696cb80ce";
 const STEDI_TEST_TRANSPORT_GUARD_SHA256 =
   "c66a3d9a3f9a0b82be0deb451132f1673ac1313d87236cc39ef071321c81d51f";
+const S2Q_TEST_TRANSPORT_GUARD_SHA256 =
+  "6331b08213878ffa6a633697e0bc12562c3b6ed0a1e00f6b90ab04d824c93997";
 
 const CANONICAL_VAR = "app.org_id";
 // Any current_setting('app.*'|'wardenx.*') that is NOT the canonical var is a violation. The
@@ -815,6 +819,7 @@ const sqlFiles: string[] = [];
 let forwardSyntheticGuardVerified = false;
 let syntheticTestTransportGuardVerified = false;
 let stediTestTransportGuardVerified = false;
+let s2qTestTransportGuardVerified = false;
 try {
   forwardSyntheticGuardVerified =
     sha256(readFileSync(join(REPO_ROOT, FORWARD_SYNTHETIC_GUARD), "utf8")) ===
@@ -828,6 +833,13 @@ try {
     SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256;
 } catch {
   // A missing or changed migration never permits its worker-actor exception.
+}
+try {
+  s2qTestTransportGuardVerified =
+    sha256(readFileSync(join(REPO_ROOT, S2Q_TEST_TRANSPORT_GUARD), "utf8")) ===
+    S2Q_TEST_TRANSPORT_GUARD_SHA256;
+} catch {
+  // A missing or changed migration never permits its disposable-worker actor exception.
 }
 try {
   stediTestTransportGuardVerified =
@@ -913,6 +925,17 @@ for (const base of allPaths) {
         if (
           stediTestTransportGuardVerified &&
           file === STEDI_TEST_TRANSPORT_GUARD &&
+          m[1] === "app.user_id" &&
+          /^\s*CREATE\s+OR\s+REPLACE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
+            statementHead(text),
+          )
+        )
+          continue;
+        // The disposable S2Q Stedi path preserves the same worker-only result check while adding
+        // a non-production database capability. Pin the exact migration bytes and function head.
+        if (
+          s2qTestTransportGuardVerified &&
+          file === S2Q_TEST_TRANSPORT_GUARD &&
           m[1] === "app.user_id" &&
           /^\s*CREATE\s+OR\s+REPLACE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
             statementHead(text),

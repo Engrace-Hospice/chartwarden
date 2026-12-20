@@ -4948,6 +4948,7 @@ export function createDbAdmissionRouteService(
             version: CTI.version,
             epId: CTI.electionPeriodId,
             hospiceMdId: CTI.hospiceMdId,
+            attendingMdId: CTI.attendingMdId,
             narrative: CTI.narrative,
           })
           .from(CTI)
@@ -5013,10 +5014,11 @@ export function createDbAdmissionRouteService(
           );
         }
         const hospiceMdSignedAt = now();
+        const awaitingAttending = period.seq === 1 && cti.attendingMdId !== null;
         const [r] = await tx
           .update(CTI)
           .set({
-            status: "signed",
+            status: awaitingAttending ? "awaiting_attending" : "signed",
             hospiceMdSignedAt,
             ...(narrative !== cti.narrative ? { narrative } : {}),
             version: sql`${CTI.version} + 1`,
@@ -5066,21 +5068,23 @@ export function createDbAdmissionRouteService(
             }
           }
         }
-        await outbox.publish(tx, {
-          eventName: "m6.cti.signed",
-          payload: {
-            ctiId: id,
-            electionPeriodId: cti.epId,
-            signedAt: hospiceMdSignedAt.toISOString(),
-            patientId: adm.patientId, // F-100 — the chart
-            ...(await renderPayloadFor(tx as DbClient, organizationId, { ctiId: id }, (ctx) =>
-              buildCtiRenderPayload(ctx, id),
-            )),
-          },
-          organizationId,
-          aggregateKind: "certification_of_terminal_illness",
-          aggregateId: id,
-        });
+        if (!awaitingAttending) {
+          await outbox.publish(tx, {
+            eventName: "m6.cti.signed",
+            payload: {
+              ctiId: id,
+              electionPeriodId: cti.epId,
+              signedAt: hospiceMdSignedAt.toISOString(),
+              patientId: adm.patientId, // F-100 — the chart
+              ...(await renderPayloadFor(tx as DbClient, organizationId, { ctiId: id }, (ctx) =>
+                buildCtiRenderPayload(ctx, id),
+              )),
+            },
+            organizationId,
+            aggregateKind: "certification_of_terminal_illness",
+            aggregateId: id,
+          });
+        }
         return { id: r.id, state: r.status, version: Number(r.version) };
       });
     },
@@ -5093,6 +5097,7 @@ export function createDbAdmissionRouteService(
             version: CTI.version,
             epId: CTI.electionPeriodId,
             hospiceMdSignedAt: CTI.hospiceMdSignedAt,
+            attendingMdId: CTI.attendingMdId,
           })
           .from(CTI)
           .where(eq(CTI.id, id))
@@ -5103,6 +5108,8 @@ export function createDbAdmissionRouteService(
           throw conflict(
             `cti ${id} is not awaiting an attending signature (state '${cti.status}')`,
           );
+        if (!cti.attendingMdId)
+          throw conflict(`cti ${id} has no designated attending physician to sign`);
         // The attending co-signs a certification the hospice physician already signed (R-CTI-03). Without that
         // signature the filed CTI cannot be built, and the m6.cti.signed render would dead-letter.
         if (!cti.hospiceMdSignedAt)
@@ -5118,6 +5125,30 @@ export function createDbAdmissionRouteService(
           .where(and(eq(CTI.id, id), eq(CTI.version, ifVersion)))
           .returning({ id: CTI.id, status: CTI.status, version: CTI.version });
         if (!r) throw new ResourceNotFoundError(id);
+        const [period] = await tx
+          .select({ admissionId: EP.admissionId })
+          .from(EP)
+          .where(eq(EP.id, cti.epId))
+          .limit(1);
+        if (!period) throw new ResourceNotFoundError(cti.epId);
+        const [admission] = await tx
+          .select({ patientId: ADM.patientId })
+          .from(ADM)
+          .where(eq(ADM.id, period.admissionId))
+          .limit(1);
+        if (!admission) throw new ResourceNotFoundError(period.admissionId);
+        await createAdmissionEvidenceService(tx).recordStructuredEvidence({
+          organizationId,
+          admissionId: period.admissionId,
+          electionPeriodId: cti.epId,
+          patientId: admission.patientId,
+          requirementType: "cti_signature",
+          structuredEntityType: "cti",
+          structuredEntityId: id,
+          completedAt: attendingSignedAt,
+          metadata: { signedBy: "attending_physician", physicianId: cti.attendingMdId },
+          createdByMembershipId: actorUserId,
+        });
         await outbox.publish(tx, {
           eventName: "m6.cti.signed",
           // Same payload-schema-drift bug — `electionPeriodId`/`signedAt` are required (confirmed live:

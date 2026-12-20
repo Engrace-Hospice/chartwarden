@@ -115,6 +115,63 @@ describe("M23 submission outbox bridge", () => {
     ]);
   });
 
+  it("carries the durable synthetic grant only from a validated outbox event into the canonical job", async () => {
+    const calls: unknown[] = [];
+    const consumer = buildM23SubmissionRequestConsumer({
+      async enqueue(...args) {
+        calls.push(args);
+      },
+    });
+    await consumer.handle({
+      ...eventBase,
+      id: "event-synthetic-1",
+      eventType: "m23.claim.submit_requested",
+      payload: {
+        claimId: "claim-1",
+        submissionId: "submission-synthetic-1",
+        claimControlNumber: "control-1",
+        externalPatientControlNumber: "A1B2C3D4E5F6G7H8J",
+        attemptIndex: 0,
+        reviewedSourceFingerprint: "b".repeat(64),
+        syntheticAuthorizationId: "a1b2c3d4-e5f6-4789-8123-456789abcdef",
+        expectedRouteFingerprint: "a".repeat(64),
+      },
+    });
+    expect(calls).toEqual([
+      [
+        "claim.submit",
+        "submission-synthetic-1",
+        {
+          organizationId: "org-1",
+          claimId: "claim-1",
+          submissionId: "submission-synthetic-1",
+          claimControlNumber: "control-1",
+          externalPatientControlNumber: "A1B2C3D4E5F6G7H8J",
+          attemptIndex: 0,
+          reviewedSourceFingerprint: "b".repeat(64),
+          syntheticAuthorizationId: "a1b2c3d4-e5f6-4789-8123-456789abcdef",
+          expectedRouteFingerprint: "a".repeat(64),
+        },
+      ],
+    ]);
+
+    await expect(
+      consumer.handle({
+        ...eventBase,
+        id: "event-synthetic-invalid",
+        eventType: "m23.claim.submit_requested",
+        payload: {
+          claimId: "claim-1",
+          submissionId: "submission-synthetic-2",
+          claimControlNumber: "control-2",
+          attemptIndex: 0,
+          reviewedSourceFingerprint: "b".repeat(64),
+          syntheticAuthorizationId: "not-a-uuid",
+        },
+      }),
+    ).rejects.toThrow("invalid 'syntheticAuthorizationId'");
+  });
+
   it("bridges a transfer-notice submit request onto the transfer_notice.submit queue", async () => {
     const calls: unknown[] = [];
     const consumer = buildM23SubmissionRequestConsumer({

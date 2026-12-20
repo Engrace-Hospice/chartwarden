@@ -2,6 +2,7 @@ import { ClaimMdTransport, StediTransport } from "@chartwarden/x12-837-client";
 import { describe, expect, it } from "vitest";
 import { buildApplicationM23WorkerDeps } from "../jobs/application-worker-runtime";
 import {
+  type IsolatedStediTestRuntimeBinding,
   invokeSyntheticClaimMdFakeUpload,
   syntheticArtifactDigest,
   syntheticClaimMdTestRuntimeAllowed,
@@ -16,6 +17,7 @@ const ids = {
   provider: "e2723ee8-2cad-4987-a42c-8cb73b860978",
 };
 const fingerprint = "a".repeat(64);
+const interceptedFetch: typeof fetch = async () => Response.json({ status: "SUCCESS" });
 const x12 = [
   "ISA*00*          *00*          *ZZ*34652          *ZZ*CLAIMMD       *261207*0100*^*00501*000000001*0*T*:~",
   "GS*HC*34652*CLAIMMD*20261207*010000*1*X*005010X223A2~",
@@ -86,6 +88,95 @@ describe("M23 durable synthetic transport boundary", () => {
     });
     expect(deps.syntheticStediTestTransport?.credentialReference).toBe("fixture:stedi-test-key");
     expect(deps.syntheticStediTestTransport?.transport).toBeInstanceOf(StediTransport);
+  });
+
+  it("requires an in-process capability bound to one disposable database, Redis run, and interceptor", () => {
+    const binding: IsolatedStediTestRuntimeBinding = {
+      database: {
+        host: "127.0.0.1",
+        port: "55991",
+        database: "cw_s2q_fixture_7f3a",
+        role: "chartwarden_app",
+      },
+      redis: { host: "127.0.0.1", port: "55992", database: 7, runId: "a".repeat(40) },
+      organizationId: ids.org,
+      userId: ids.user,
+      providerEntityId: ids.provider,
+      claimId: ids.claim,
+      routeFingerprint: fingerprint,
+      interceptedFetch,
+    };
+    const env = {
+      DATABASE_URL: "postgres://chartwarden_app:fixture@127.0.0.1:55991/cw_s2q_fixture_7f3a",
+      REDIS_URL: "redis://127.0.0.1:55992/7",
+      NODE_ENV: "test",
+      PROCESS_ROLE: "worker",
+      SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
+      SYNTHETIC_BILLING_TEST_ORG_ID: ids.org,
+      SYNTHETIC_BILLING_TEST_USER_ID: ids.user,
+      SYNTHETIC_BILCH2R1_CLAIM_ID: ids.claim,
+      SYNTHETIC_BILCH2R1_PROVIDER_ID: ids.provider,
+      SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: fingerprint,
+      STEDI_TEST_KEY_IS_TEST: "yes",
+      STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
+      STEDI_TEST_CREDENTIAL_REF: "fixture:s2q-test-key",
+      STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:s2q-interceptor",
+      STEDI_TEST_SUBMITTER_ID: "SYNTHETIC1",
+      STEDI_TEST_PAYER_ID: "STEDI",
+      STEDI_TEST_API_KEY: "fixture:never-sent",
+    };
+
+    expect(syntheticStediTestRuntimeAllowed(env, "worker", binding)).toBe(true);
+    // The historical local path is still the only default path; a portable DB cannot opt in by env alone.
+    expect(syntheticStediTestRuntimeAllowed(env, "worker")).toBe(false);
+    expect(
+      syntheticStediTestRuntimeAllowed(
+        { ...env, DATABASE_URL: "postgres://chartwarden_app:x@127.0.0.1:55993/other" },
+        "worker",
+        binding,
+      ),
+    ).toBe(false);
+    expect(
+      syntheticStediTestRuntimeAllowed(
+        { ...env, REDIS_URL: "redis://127.0.0.1:55993/7" },
+        "worker",
+        binding,
+      ),
+    ).toBe(false);
+    expect(
+      syntheticStediTestRuntimeAllowed({ ...env, NODE_ENV: "production" }, "worker", binding),
+    ).toBe(false);
+    expect(
+      syntheticStediTestRuntimeAllowed(
+        { ...env, STEDI_API_KEY: "present-but-never-printed" },
+        "worker",
+        binding,
+      ),
+    ).toBe(false);
+
+    const deps = buildApplicationM23WorkerDeps({
+      env,
+      attempts: {} as never,
+      connection: { host: "127.0.0.1", port: 55992, db: 7, maxRetriesPerRequest: null },
+      db: {} as never,
+      interceptedFetch,
+      isolatedStediTestRuntimeBinding: binding,
+      syntheticStediResponseStore: { capture: async () => {} } as never,
+    });
+    expect(deps.isolatedStediTestRuntimeBinding).toBe(binding);
+    expect(deps.syntheticStediTestTransport?.credentialReference).toBe("fixture:s2q-test-key");
+
+    expect(() =>
+      buildApplicationM23WorkerDeps({
+        env: { ...env, NODE_ENV: "production" },
+        attempts: {} as never,
+        connection: {} as never,
+        db: {} as never,
+        interceptedFetch,
+        isolatedStediTestRuntimeBinding: binding,
+        syntheticStediResponseStore: { capture: async () => {} } as never,
+      }),
+    ).toThrow("isolated Stedi Test runtime configuration is refused");
   });
   it("application worker composition resolves only the dedicated isolated test credential", () => {
     const env = {

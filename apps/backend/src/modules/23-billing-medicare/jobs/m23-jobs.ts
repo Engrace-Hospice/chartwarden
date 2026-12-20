@@ -76,6 +76,7 @@ import type { MedicareNoticeDispatchStateMachine } from "../services/medicare-no
 import type { MedicareNoticeIssueObservation } from "../services/medicare-notice-operational-issues";
 import { noticeDeadlineIssueObservation } from "../services/medicare-notice-operational-issues";
 import type { MedicareNoticeRenderer } from "../services/medicare-notice-renderer";
+import type { IsolatedStediTestRuntimeBinding } from "../services/synthetic-claim-transport";
 import {
   type SyntheticClaimRenderer,
   invokeSyntheticClaimMdFakeUpload,
@@ -613,6 +614,8 @@ export interface M23WorkerDeps {
   readonly syntheticStediTestTransport?: StediTestClaimWorkerDeps["syntheticStediTestTransport"];
   readonly syntheticStediArtifactStore?: StediTestClaimWorkerDeps["syntheticStediArtifactStore"];
   readonly syntheticStediResponseStore?: StediTestClaimWorkerDeps["syntheticStediResponseStore"];
+  /** Private integration-test composition capability; ordinary bootstrap never supplies it. */
+  readonly isolatedStediTestRuntimeBinding?: IsolatedStediTestRuntimeBinding;
   readonly hets?: HetsEligibilityPort;
   readonly noticeWindow?: NoticeWindowPort;
   readonly validationRunner?: ClaimValidationRunnerPort;
@@ -663,6 +666,7 @@ export type M23ClaimSubmissionWorkerDeps = Pick<
   | "syntheticStediTestTransport"
   | "syntheticStediArtifactStore"
   | "syntheticStediResponseStore"
+  | "isolatedStediTestRuntimeBinding"
   | "logger"
 >;
 
@@ -4577,6 +4581,7 @@ export function buildM23WorkerDeps(deps: {
   syntheticStediTestTransport?: M23WorkerDeps["syntheticStediTestTransport"];
   syntheticStediArtifactStore?: M23WorkerDeps["syntheticStediArtifactStore"];
   syntheticStediResponseStore?: M23WorkerDeps["syntheticStediResponseStore"];
+  isolatedStediTestRuntimeBinding?: M23WorkerDeps["isolatedStediTestRuntimeBinding"];
   hets?: HetsEligibilityPort;
   noticeWindow?: NoticeWindowPort;
   validationRunner?: ClaimValidationRunnerPort;
@@ -4610,6 +4615,7 @@ export function buildM23WorkerDeps(deps: {
     syntheticStediTestTransport: deps.syntheticStediTestTransport,
     syntheticStediArtifactStore: deps.syntheticStediArtifactStore,
     syntheticStediResponseStore: deps.syntheticStediResponseStore,
+    isolatedStediTestRuntimeBinding: deps.isolatedStediTestRuntimeBinding,
     hets: deps.hets,
     noticeWindow: deps.noticeWindow,
     validationRunner: deps.validationRunner,

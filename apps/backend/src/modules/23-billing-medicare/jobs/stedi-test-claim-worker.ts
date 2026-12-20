@@ -35,12 +35,13 @@ export async function runSyntheticStediClaimSubmit(
 ): Promise<void> {
   if (
     !job.syntheticAuthorizationId ||
-    !syntheticStediTestRuntimeAllowed(env, "worker") ||
+    !syntheticStediTestRuntimeAllowed(env, "worker", deps.isolatedStediTestRuntimeBinding) ||
     !deps.syntheticStediArtifactStore ||
     !deps.syntheticStediResponseStore ||
     !deps.syntheticStediTestTransport ||
     job.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
-    job.claimId !== env.SYNTHETIC_BILCH2R1_CLAIM_ID
+    job.claimId !==
+      (deps.isolatedStediTestRuntimeBinding?.claimId ?? env.SYNTHETIC_BILCH2R1_CLAIM_ID)
   )
     throw new Error("isolated Stedi Test worker is unavailable");
   const adapter = deps.syntheticStediTestTransport;
@@ -142,7 +143,9 @@ export async function runSyntheticStediClaimSubmit(
       auth.claimId !== claim.id ||
       (newOutboundAttempt && auth.claimVersion !== claim.version) ||
       auth.providerEntityId !== claim.providerEntityId ||
-      auth.providerEntityId !== env.SYNTHETIC_BILCH2R1_PROVIDER_ID ||
+      auth.providerEntityId !==
+        (deps.isolatedStediTestRuntimeBinding?.providerEntityId ??
+          env.SYNTHETIC_BILCH2R1_PROVIDER_ID) ||
       auth.submissionId !== submission.id ||
       auth.accountReference !== env.STEDI_TEST_ACCOUNT_REFERENCE ||
       auth.credentialReference !== env.STEDI_TEST_CREDENTIAL_REF ||
@@ -150,7 +153,9 @@ export async function runSyntheticStediClaimSubmit(
       auth.accountNumber !== env.STEDI_TEST_SUBMITTER_ID ||
       auth.payerRoute !== env.STEDI_TEST_PAYER_ID ||
       auth.destinationEndpoint !== STEDI_TEST_RAW_ENDPOINT ||
-      auth.routeFingerprint !== env.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT ||
+      auth.routeFingerprint !==
+        (deps.isolatedStediTestRuntimeBinding?.routeFingerprint ??
+          env.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT) ||
       auth.payerRouteId !== null ||
       submission.organizationId !== job.organizationId ||
       submission.providerEntityId !== claim.providerEntityId ||
@@ -163,6 +168,7 @@ export async function runSyntheticStediClaimSubmit(
       submission.clearinghouseMode !== "test" ||
       submission.clearinghouseAccountReference !== auth.accountReference ||
       submission.expectedRouteFingerprint !== auth.routeFingerprint ||
+      (newOutboundAttempt && !submission.reviewedSourceFingerprint) ||
       submission.clearinghouseConfigId !== null ||
       (newOutboundAttempt && claim.state !== "READY") ||
       (newOutboundAttempt && !readiness.allowed) ||
@@ -181,6 +187,7 @@ export async function runSyntheticStediClaimSubmit(
         auth,
         billingNpi: provider.npi,
         macJurisdiction: claim.macJurisdiction,
+        reviewedSourceFingerprint: submission.reviewedSourceFingerprint,
         submissionOutcome: submission.outcome,
         dispatchState: submission.dispatchState,
         dispatchToken: submission.dispatchToken,
@@ -203,6 +210,7 @@ export async function runSyntheticStediClaimSubmit(
       auth,
       billingNpi: provider.npi,
       macJurisdiction: claim.macJurisdiction,
+      reviewedSourceFingerprint: submission.reviewedSourceFingerprint,
       submissionOutcome: submission.outcome,
       dispatchState: submission.dispatchState,
       dispatchToken: submission.dispatchToken,
@@ -215,6 +223,7 @@ export async function runSyntheticStediClaimSubmit(
     auth,
     billingNpi,
     macJurisdiction,
+    reviewedSourceFingerprint,
     submissionOutcome,
     dispatchState,
     dispatchToken,
@@ -291,21 +300,25 @@ export async function runSyntheticStediClaimSubmit(
       (newOutboundAttempt && !currentReadiness.allowed) ||
       locked.artifactSha256 !== artifact.artifactSha256 ||
       locked.submissionId !== job.submissionId ||
-      locked.providerEntityId !== env.SYNTHETIC_BILCH2R1_PROVIDER_ID ||
+      locked.providerEntityId !==
+        (deps.isolatedStediTestRuntimeBinding?.providerEntityId ??
+          env.SYNTHETIC_BILCH2R1_PROVIDER_ID) ||
       locked.accountReference !== env.STEDI_TEST_ACCOUNT_REFERENCE ||
       locked.credentialReference !== env.STEDI_TEST_CREDENTIAL_REF ||
       locked.accountNumber !== env.STEDI_TEST_SUBMITTER_ID ||
       locked.payerRoute !== env.STEDI_TEST_PAYER_ID ||
       locked.routeApprovalReference !== env.STEDI_TEST_ROUTE_APPROVAL_REF ||
-      locked.routeFingerprint !== env.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT ||
+      locked.routeFingerprint !==
+        (deps.isolatedStediTestRuntimeBinding?.routeFingerprint ??
+          env.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT) ||
       locked.destinationEndpoint !== STEDI_TEST_RAW_ENDPOINT ||
-      !syntheticStediTestRuntimeAllowed(env, "worker")
+      !syntheticStediTestRuntimeAllowed(env, "worker", deps.isolatedStediTestRuntimeBinding)
     )
       throw new Error("Stedi Test grant was revoked or changed before dispatch");
     if (dispatchState !== "pending") return dispatchToken;
     const reserved = await new ClaimSubmissionRepository(tx as never).beginDispatch(
       job.submissionId,
-      null,
+      reviewedSourceFingerprint,
       new Date(),
     );
     return reserved.kind === "claimed" ? reserved.token : null;

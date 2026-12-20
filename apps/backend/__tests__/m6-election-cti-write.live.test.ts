@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
  * M6L-T03 — the Drizzle election-statement + CTI write lifecycle, proven against real Postgres.
  *
  * Drives the production writes as the NOBYPASSRLS `chartwarden_app` role: election statement draft → sign →
- * void; CTI draft → hospice-MD sign (signed on the MD alone; a recert also activates its period — the
- * attending signature gates billing, not the CTI); void; mark-late. Then
+ * void; CTI draft → hospice-MD sign (signed for a period without a designated attending, otherwise
+ * awaiting attending co-sign; a recert also activates its period); attending signature gates billing;
+ * void; mark-late. Then
  * the FULL activation prerequisites are satisfied through the real write path (no superuser-seeded ES/CTI)
  * → activateAdmission succeeds. Optimistic concurrency (stale ifVersion → 409) throughout.
  */
@@ -338,7 +339,7 @@ describe.skipIf(!DB_URL)("M6 election + CTI write lifecycle — LIVE Postgres (M
     expect(signed.state).toBe("signed");
   });
 
-  it("CTI (period 1, with attending): the hospice-MD signature alone signs it; no attending step follows", async () => {
+  it("CTI (period 1, with attending): the hospice MD and designated attending sign in sequence", async () => {
     const { periodId } = await admitFor(randomUUID());
     const cti = await svc.draftCti(
       ORG_A,
@@ -351,13 +352,29 @@ describe.skipIf(!DB_URL)("M6 election + CTI write lifecycle — LIVE Postgres (M
       },
       USER,
     );
-    // main (#241): the attending physician's CTI signature gates billing, not the CTI or activation, so
-    // there is no `awaiting_attending` state and an attending sign on a signed CTI is refused.
     const h = await svc.signCtiHospiceMd(ORG_A, cti.id, cti.version, USER);
-    expect(h.state).toBe("signed");
-    await expect(svc.signCtiAttending(ORG_A, cti.id, h.version, USER)).rejects.toThrow(
-      "is not awaiting an attending signature",
+    expect(h.state).toBe("awaiting_attending");
+    expect(
+      await admin.query(
+        "SELECT 1 FROM outbox_event WHERE aggregate_id=$1 AND event_type='m6.cti.signed'",
+        [cti.id],
+      ),
+    ).toMatchObject({ rowCount: 0 });
+    const signed = await svc.signCtiAttending(ORG_A, cti.id, h.version, USER);
+    expect(signed.state).toBe("signed");
+    const persisted = await admin.query(
+      "SELECT status, hospice_md_signed_at, attending_md_signed_at FROM certification_of_terminal_illness WHERE id=$1",
+      [cti.id],
     );
+    expect(persisted.rows[0]).toMatchObject({ status: "signed" });
+    expect(persisted.rows[0].hospice_md_signed_at).not.toBeNull();
+    expect(persisted.rows[0].attending_md_signed_at).not.toBeNull();
+    expect(
+      await admin.query(
+        "SELECT 1 FROM outbox_event WHERE aggregate_id=$1 AND event_type='m6.cti.signed'",
+        [cti.id],
+      ),
+    ).toMatchObject({ rowCount: 1 });
   });
 
   it("recert (period 2): hospice sign fully signs + activates the period", async () => {
