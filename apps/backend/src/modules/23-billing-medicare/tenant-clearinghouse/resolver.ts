@@ -41,6 +41,10 @@ import {
 } from "@chartwarden/x12-837-client";
 import { eq } from "drizzle-orm";
 import { credentialAccountReference } from "../credential-account-reference";
+import {
+  type StediTestStagingRuntime,
+  createStediTestStagingFetch,
+} from "../services/stedi-test-staging-runtime";
 import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "./baa";
 import type { ConfigRow } from "./config-store";
 import { bindTransportToOrg } from "./org-bound-transport";
@@ -103,6 +107,10 @@ export interface TenantBindingDeps {
         readonly daysLeft: number;
       }) => void)
     | undefined;
+  /** Present only for an explicitly identified staging deployment; it replaces all general tenant routing there. */
+  readonly stediTestStaging?: StediTestStagingRuntime | null;
+  /** Intercepted test fetch in tests, otherwise the endpoint-bounded staging fetch is composed at runtime. */
+  readonly stediTestFetch?: typeof fetch;
 }
 
 export interface TenantClearinghouseRuntime {
@@ -182,11 +190,33 @@ export function createTenantClearinghouseRuntime(
     } catch {
       throw credentialUnreadable(); // the cause is the cipher's generic refusal; nothing about the key leaks
     }
+    const accountReference = credentialAccountReference(vendor, secret);
+    if (
+      deps.stediTestStaging?.deployment === "staging" &&
+      (vendor !== "stedi" ||
+        mode !== "test" ||
+        accountReference !== deps.stediTestStaging.target?.accountReference)
+    ) {
+      throw new ChartWardenError(
+        "STEDI_TEST_STAGING_ACCOUNT_MISMATCH",
+        "the configured credential does not match the authorized Stedi Test account",
+        503,
+      );
+    }
     const sink = withOrgOnAnomaly(deps.onAnomaly, row.organizationId);
     const onAnomaly = sink ? { onAnomaly: sink } : {};
     const transport =
       vendor === "stedi"
-        ? createStediTransportFromEnv({ STEDI_API_KEY: secret }, deps.attempts, onAnomaly)
+        ? createStediTransportFromEnv(
+            { STEDI_API_KEY: secret },
+            deps.attempts,
+            deps.stediTestStaging?.deployment === "staging"
+              ? {
+                  ...onAnomaly,
+                  fetch: deps.stediTestFetch ?? createStediTestStagingFetch(deps.stediTestStaging),
+                }
+              : onAnomaly,
+          )
         : createClaimMdTransportFromEnv(
             { CLAIMMD_ACCOUNT_KEY: secret, CLAIMMD_ACCOUNT_USAGE: mode },
             deps.attempts,
@@ -202,12 +232,21 @@ export function createTenantClearinghouseRuntime(
     return {
       vendor,
       account: "tenant",
-      accountReference: credentialAccountReference(vendor, secret),
+      accountReference,
       transport: bindTransportToOrg(transport, row.organizationId, mode),
     };
   }
 
   async function forOrg(organizationId: string): Promise<ClearinghouseBinding> {
+    const staging = deps.stediTestStaging?.deployment === "staging";
+    if (
+      staging &&
+      (!deps.stediTestStaging?.dispatchEnabled ||
+        organizationId !== deps.stediTestStaging.target?.organizationId)
+    ) {
+      built.delete(organizationId);
+      return UNBOUND_NOT_ACTIVE;
+    }
     if (!(await deps.isOrganizationLive(organizationId))) {
       built.delete(organizationId);
       return UNBOUND_NOT_ACTIVE;
@@ -223,6 +262,15 @@ export function createTenantClearinghouseRuntime(
       built.delete(organizationId);
       // a revoked BAA is held like any not-live config, but its pulls say responses may still be owed (revoked-pull-alert.ts)
       return row.baaRevokedAt ? UNBOUND_BAA_REVOKED : UNBOUND_NOT_ACTIVE;
+    }
+    if (
+      staging &&
+      (row.vendor !== "stedi" ||
+        row.mode !== "test" ||
+        row.credentialFingerprint !== deps.stediTestStaging?.target?.credentialFingerprint)
+    ) {
+      built.delete(organizationId);
+      return UNBOUND_NOT_ACTIVE;
     }
     // The recorded BAA ends within the warning window (or already ended): say so (once a day per organization, the callback's rule).
     // An alert never stops a resolution: a throw here is swallowed.

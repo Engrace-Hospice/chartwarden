@@ -12,7 +12,9 @@ import {
   UNBOUND_OUTSIDE,
 } from "@chartwarden/x12-837-client";
 import { createInMemoryHarness } from "@chartwarden/x12-837-client/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { credentialAccountReference } from "../credential-account-reference";
+import type { StediTestStagingRuntime } from "../services/stedi-test-staging-runtime";
 import type { ConfigRow } from "./config-store";
 import { bindTransportToOrg } from "./org-bound-transport";
 import { createTenantClearinghouseRuntime, withOrgOnAnomaly } from "./resolver";
@@ -94,6 +96,116 @@ describe("per-organization clearinghouse binding", () => {
     // The one stamp every per-account rule keys on (acks, ERAs, Claim.MD evidence): a tenant's own credential is `tenant`.
     expect(a?.account).toBe("tenant");
     expect(b?.account).toBe("tenant");
+  });
+
+  it("restricts a staging deployment to one active Test Stedi credential fingerprint and never falls back", async () => {
+    const fingerprint = "a".repeat(64);
+    const staging: StediTestStagingRuntime = {
+      deployment: "staging",
+      status: "ready",
+      reasonCode: null,
+      dispatchEnabled: true,
+      egressApprovalReference: "OPS-TEST-2026-01",
+      target: {
+        deploymentId: "staging-demo-01",
+        organizationId: ORG_A,
+        providerEntityId: ORG_B,
+        claimId: ORG_C,
+        patientId: ORG_A,
+        admissionId: ORG_B,
+        operatorUserId: ORG_C,
+        electionEffectiveDate: "2026-12-01",
+        accountReference: credentialAccountReference("stedi", KEY),
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint: fingerprint,
+        maximumClaimSubmissions: 1,
+      },
+    };
+    const interceptedFetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    const { runtime, put, platformBinding, decrypts } = await setup({
+      stediTestStaging: staging,
+      stediTestFetch: interceptedFetch as typeof fetch,
+    });
+    await put(ORG_A, {
+      vendor: "stedi",
+      mode: "test",
+      secret: KEY,
+      credentialFingerprint: fingerprint,
+    } as Partial<ConfigRow> & { vendor: string; mode: string | null; secret: string });
+    await put(ORG_B, { vendor: "stedi", mode: "test", secret: KEY });
+
+    const target = await runtime.binding.forOrg?.(ORG_A);
+    expect(target?.vendor).toBe("stedi");
+    expect(await runtime.binding.forOrg?.(ORG_B)).toMatchObject({ vendor: null });
+    const fallback = await runtime.binding.forOrg?.(ORG_C);
+    expect(fallback).not.toBe(platformBinding);
+    expect(fallback?.vendor).toBeNull();
+    expect(decrypts()).toBe(1);
+    expect(interceptedFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a staging credential whose opaque account reference differs from the server policy", async () => {
+    const staging: StediTestStagingRuntime = {
+      deployment: "staging",
+      status: "ready",
+      reasonCode: null,
+      dispatchEnabled: true,
+      egressApprovalReference: "OPS-TEST-2026-01",
+      target: {
+        deploymentId: "staging-demo-01",
+        organizationId: ORG_A,
+        providerEntityId: ORG_B,
+        claimId: ORG_C,
+        patientId: ORG_A,
+        admissionId: ORG_B,
+        operatorUserId: ORG_C,
+        electionEffectiveDate: "2026-12-01",
+        accountReference: `stedi:credential-sha256:${"f".repeat(64)}`,
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint: "a".repeat(64),
+        maximumClaimSubmissions: 1,
+      },
+    };
+    const { runtime, put } = await setup({ stediTestStaging: staging });
+    await put(ORG_A, {
+      vendor: "stedi",
+      mode: "test",
+      secret: KEY,
+      credentialFingerprint: "a".repeat(64),
+    } as Partial<ConfigRow> & { vendor: string; mode: string | null; secret: string });
+    await expect(runtime.binding.forOrg?.(ORG_A)).rejects.toMatchObject({
+      code: "STEDI_TEST_STAGING_ACCOUNT_MISMATCH",
+      statusCode: 503,
+    });
+  });
+
+  it("keeps every staging account unbound when runtime or campaign egress is disabled", async () => {
+    const staging: StediTestStagingRuntime = {
+      deployment: "staging",
+      status: "ready",
+      reasonCode: "egress_not_approved",
+      dispatchEnabled: false,
+      egressApprovalReference: null,
+      target: {
+        deploymentId: "staging-demo-01",
+        organizationId: ORG_A,
+        providerEntityId: ORG_B,
+        claimId: ORG_C,
+        patientId: ORG_A,
+        admissionId: ORG_B,
+        operatorUserId: ORG_C,
+        electionEffectiveDate: "2026-12-01",
+        accountReference: credentialAccountReference("stedi", KEY),
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint: "a".repeat(64),
+        maximumClaimSubmissions: 1,
+      },
+    };
+    const { runtime, put, platformBinding, decrypts } = await setup({ stediTestStaging: staging });
+    await put(ORG_A, { vendor: "stedi", mode: "test", secret: KEY });
+    expect(await runtime.binding.forOrg?.(ORG_A)).not.toBe(platformBinding);
+    expect(await runtime.binding.forOrg?.(ORG_A)).toMatchObject({ vendor: null });
+    expect(decrypts()).toBe(0);
   });
 
   it("tells the composition root once per config version when an org's own account is bound (F5), and never for a platform or unbound binding", async () => {
