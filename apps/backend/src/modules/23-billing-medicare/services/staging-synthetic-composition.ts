@@ -3,11 +3,16 @@ import type { ValidationContext } from "@chartwarden/billing";
 import { type DbClient, schema } from "@chartwarden/db";
 import { createMdmEntityProvider } from "@chartwarden/mdm";
 import { withOrgContext } from "@chartwarden/tenancy";
+import type { SessionContextResolver } from "@chartwarden/types";
 import { and, eq, sql } from "drizzle-orm";
 import { createDbMdmStore } from "../../40-mdm/mdm-store-db";
 import { provisionStagingSyntheticPhysicianLicenseEvidence } from "../../40-mdm/staging-synthetic-license-provisioner";
 import { buildM23ClinicalParticipantsAdapter } from "./claim-assembly-seam-adapters";
 import type { BillingTx } from "./claim-state-service";
+import {
+  type StagingBootstrapOperatorActor,
+  buildStagingBootstrapOperatorAuthorizationService,
+} from "./staging-bootstrap-operator-authorization";
 import {
   type StagingSyntheticProvenanceCandidate,
   StagingSyntheticProvenanceRefused,
@@ -22,7 +27,7 @@ import type { StediTestStagingRuntime } from "./stedi-test-staging-runtime";
 const APP_ROLE = "chartwarden_app";
 const M23_BOOTSTRAP_ROLE = "m23_staging_synthetic_bootstrap";
 const M40_BOOTSTRAP_ROLE = "m40_staging_synthetic_bootstrap";
-const MAX_PROVENANCE_TTL_MS = 24 * 60 * 60 * 1000;
+const PROVENANCE_TTL_MS = 4 * 60 * 60 * 1000;
 
 interface DatabaseRoleIdentity {
   readonly databaseName: string;
@@ -85,29 +90,44 @@ export interface StagingSyntheticPreparedClaim {
 }
 
 export interface StagingSyntheticBootstrapService {
-  /** Calls only a server-composed M6/M23 workflow; no HTTP or queue input can invoke this operation. */
+  /** No route resolver, domain-preparation service, or clock is accepted per invocation. */
   bootstrap(input: {
-    readonly operatorUserId: string;
-    readonly verifyTestRoute: (target: NonNullable<StediTestStagingRuntime["target"]>) => Promise<{
-      readonly vendor: "stedi";
-      readonly mode: "test";
-      readonly accountReference: string;
-      readonly routeFingerprint: string;
-    } | null>;
-    readonly prepareDomain: (
-      target: NonNullable<StediTestStagingRuntime["target"]>,
-      operatorUserId: string,
-    ) => Promise<StagingSyntheticPreparedClaim>;
-    readonly now?: Date;
-    readonly expiresAt?: Date;
+    readonly actor: StagingBootstrapOperatorActor;
   }): Promise<{ readonly provenanceId: string; readonly contentFingerprint: string }>;
 }
 
+export interface StagingSyntheticBootstrapRouteProof {
+  readonly vendor: "stedi";
+  readonly mode: "test";
+  readonly accountReference: string;
+  readonly credentialReference: string;
+  readonly credentialFingerprint: string;
+  readonly routeFingerprint: string;
+  readonly payerId: string;
+  readonly submitterId: string;
+}
+
+export interface StagingSyntheticBootstrapRouteResolver {
+  resolve(input: {
+    readonly target: NonNullable<StediTestStagingRuntime["target"]>;
+  }): Promise<StagingSyntheticBootstrapRouteProof | null>;
+}
+
+export interface StagingSyntheticDomainPreparationService {
+  prepare(input: {
+    readonly target: NonNullable<StediTestStagingRuntime["target"]>;
+    readonly operator: {
+      readonly userId: string;
+      readonly membershipId: string;
+      readonly roleKeys: readonly string[];
+    };
+    readonly now: Date;
+  }): Promise<StagingSyntheticPreparedClaim>;
+}
+
 /**
- * Internal operator bootstrap composition. Domain preparation is supplied as an in-process M6/M23
- * composition and must return a claim in VALIDATING after ordinary assembly and validateClaim calls.
- * The M40 and M23 capability connections are separate from chartwarden_app and are never registered
- * with customer routes or workers.
+ * Internal staging capability. These services are fixed when the server composes this object;
+ * individual callers can supply only their authenticated actor context.
  */
 export function buildStagingSyntheticBootstrapService(input: {
   readonly runtime: StediTestStagingRuntime | null;
@@ -115,7 +135,17 @@ export function buildStagingSyntheticBootstrapService(input: {
   readonly m23BootstrapDb: DbClient;
   readonly m40BootstrapDb: DbClient;
   readonly m40Reader: ReturnType<typeof createMdmEntityProvider>;
+  readonly sessionContextResolver: SessionContextResolver;
+  readonly routeResolver: StagingSyntheticBootstrapRouteResolver;
+  readonly domainPreparation: StagingSyntheticDomainPreparationService;
+  /** Trusted composition-time clock seam; an invocation cannot backdate operator evidence. */
+  readonly clock?: () => Date;
 }): StagingSyntheticBootstrapService {
+  const operatorAuthorization = buildStagingBootstrapOperatorAuthorizationService({
+    db: input.applicationDb,
+    sessionContextResolver: input.sessionContextResolver,
+    ...(input.clock ? { clock: input.clock } : {}),
+  });
   return {
     async bootstrap(request) {
       const runtime = input.runtime;
@@ -123,34 +153,39 @@ export function buildStagingSyntheticBootstrapService(input: {
       if (runtime?.deployment !== "staging" || !target || runtime.dispatchEnabled) {
         throw new StagingSyntheticProvenanceRefused("staging_runtime_unavailable");
       }
-      if (request.operatorUserId !== target.operatorUserId) {
-        throw new StagingSyntheticProvenanceRefused("staging_operator_mismatch");
-      }
-      await requireDatabaseRole(input.applicationDb, runtime, APP_ROLE);
-      await requireDatabaseRole(input.m23BootstrapDb, runtime, M23_BOOTSTRAP_ROLE);
-      await requireDatabaseRole(input.m40BootstrapDb, runtime, M40_BOOTSTRAP_ROLE);
-      const route = await request.verifyTestRoute(target);
+      const now = input.clock?.() ?? new Date();
+      const operator = await operatorAuthorization.authorize({
+        actor: request.actor,
+        runtime,
+      });
+      const route = await input.routeResolver.resolve({ target });
       if (
         route?.vendor !== "stedi" ||
         route.mode !== "test" ||
         route.accountReference !== target.accountReference ||
-        route.routeFingerprint !== target.routeFingerprint
+        route.credentialReference !== target.credentialReference ||
+        route.credentialFingerprint !== target.credentialFingerprint ||
+        route.routeFingerprint !== target.routeFingerprint ||
+        !/^[A-Z0-9-]{1,30}$/.test(route.payerId) ||
+        !/^[A-Z0-9]{1,15}$/.test(route.submitterId)
       ) {
         throw new StagingSyntheticProvenanceRefused("target_scope_mismatch");
       }
 
-      const now = request.now ?? new Date();
-      const expiresAt = request.expiresAt ?? new Date(now.getTime() + 4 * 60 * 60 * 1000);
-      if (
-        !Number.isFinite(now.valueOf()) ||
-        !Number.isFinite(expiresAt.valueOf()) ||
-        expiresAt <= now ||
-        expiresAt.getTime() - now.getTime() > MAX_PROVENANCE_TTL_MS
-      ) {
+      const expiresAt = new Date(now.getTime() + PROVENANCE_TTL_MS);
+      if (!Number.isFinite(now.valueOf())) {
         throw new StagingSyntheticProvenanceRefused("target_scope_mismatch");
       }
 
-      const prepared = await request.prepareDomain(target, target.operatorUserId);
+      const prepared = await input.domainPreparation.prepare({
+        target,
+        operator: {
+          userId: operator.userId,
+          membershipId: operator.membershipId,
+          roleKeys: operator.roleKeys,
+        },
+        now,
+      });
       if (
         prepared.patientId !== target.patientId ||
         prepared.admissionId !== target.admissionId ||
@@ -161,7 +196,7 @@ export function buildStagingSyntheticBootstrapService(input: {
 
       const claimFacts = await withOrgContext(
         input.applicationDb,
-        { organizationId: target.organizationId, userId: target.operatorUserId },
+        { organizationId: target.organizationId, userId: operator.userId },
         async (tx) => {
           const [claim] = await tx
             .select({
@@ -262,7 +297,7 @@ export function buildStagingSyntheticBootstrapService(input: {
       );
       const provisionedEvidence = await withOrgContext(
         input.m40BootstrapDb,
-        { organizationId: target.organizationId, userId: target.operatorUserId },
+        { organizationId: target.organizationId, userId: operator.userId },
         async (tx) =>
           Promise.all(
             existingEvidence.map(async ({ physician, evidenceId, needsProvisioning }) => {
@@ -278,7 +313,7 @@ export function buildStagingSyntheticBootstrapService(input: {
                 validFrom: physician.validFrom,
                 validThrough: physician.validThrough,
                 sourceReference,
-                actorUserId: target.operatorUserId,
+                actorUserId: operator.userId,
               });
               return { physician, evidenceId: provisioned.evidenceId };
             }),
@@ -336,17 +371,17 @@ export function buildStagingSyntheticBootstrapService(input: {
       };
       const stored = await withOrgContext(
         input.m23BootstrapDb,
-        { organizationId: target.organizationId, userId: target.operatorUserId },
+        { organizationId: target.organizationId, userId: operator.userId },
         (tx) =>
           persistStagingSyntheticProvenance(tx, {
             runtime,
-            operatorUserId: target.operatorUserId,
+            operatorUserId: operator.userId,
             candidate,
           }),
       );
       const loaded = await withOrgContext(
         input.applicationDb,
-        { organizationId: target.organizationId, userId: target.operatorUserId },
+        { organizationId: target.organizationId, userId: operator.userId },
         (tx) =>
           loadStagingSyntheticValidationEvidence(tx, runtime, {
             organizationId: target.organizationId,

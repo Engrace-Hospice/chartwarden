@@ -7,6 +7,12 @@
  * Vendor HTTP is intercepted in-process; this test never reads genuine credentials.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  createInMemorySessionContextStore,
+  createSessionContextResolver,
+  resetEffectivePermissionResolver,
+  setEffectivePermissionResolver,
+} from "@chartwarden/auth";
 import { CMS_HOSPICE_MODIFIER_VALUE_SET, createDefaultBillingRegistry } from "@chartwarden/billing";
 import { createDbClient, schema } from "@chartwarden/db";
 import { createMdmEntityProvider } from "@chartwarden/mdm";
@@ -601,6 +607,7 @@ describe.skipIf(
   }, 180_000);
 
   afterAll(async () => {
+    resetEffectivePermissionResolver();
     await Promise.all(workers.map((worker) => worker.close()));
     await queueEvents?.close();
     await Promise.all(queuePort?.queues.map((queue) => queue.close()) ?? []);
@@ -2212,13 +2219,6 @@ describe.skipIf(
       const m40Reader = createMdmEntityProvider(createDbMdmStore(app.db), {
         physicianLicenseAssessmentContext: "isolated_test",
       });
-      const bootstrap = buildStagingSyntheticBootstrapService({
-        runtime,
-        applicationDb: app.db,
-        m23BootstrapDb: m23Bootstrap.db,
-        m40BootstrapDb: m40Bootstrap.db,
-        m40Reader,
-      });
       const prepared = {
         patientId,
         admissionId,
@@ -2241,39 +2241,72 @@ describe.skipIf(
           },
         ],
       };
-      const verifyTestRoute = async (target: NonNullable<typeof runtime.target>) => ({
-        vendor: "stedi" as const,
-        mode: "test" as const,
-        accountReference: target.accountReference,
-        routeFingerprint: target.routeFingerprint,
+      let routeMismatch = false;
+      const bootstrapActor = {
+        organizationId: orgId,
+        userId,
+        membershipId,
+        providerEntityId: providerId,
+        sessionId: `s2q-${FIXTURE_ID}`,
+        actorKind: "user",
+      };
+      const bootstrapSession = createInMemorySessionContextStore([
+        {
+          sessionId: bootstrapActor.sessionId,
+          userId,
+          membershipId,
+          organizationId: orgId,
+          roles: ["org_admin"],
+          providerEntityIds: [providerId],
+          locationIds: [],
+          lastStepUpAt: TEST_CLOCK,
+          lastStepUpFactor: "webauthn",
+          sessionClass: "staff",
+          portalAccountId: null,
+          sessionPatientId: null,
+        },
+      ]);
+      setEffectivePermissionResolver(() => new Set(["billing.claim.submit"]));
+      const bootstrap = buildStagingSyntheticBootstrapService({
+        runtime,
+        applicationDb: app.db,
+        m23BootstrapDb: m23Bootstrap.db,
+        m40BootstrapDb: m40Bootstrap.db,
+        m40Reader,
+        sessionContextResolver: createSessionContextResolver(bootstrapSession.store),
+        routeResolver: {
+          async resolve({ target }) {
+            return {
+              vendor: "stedi",
+              mode: "test",
+              accountReference: routeMismatch
+                ? `${target.accountReference}.wrong`
+                : target.accountReference,
+              credentialReference: target.credentialReference,
+              credentialFingerprint: target.credentialFingerprint,
+              routeFingerprint: target.routeFingerprint,
+              payerId: "06014",
+              submitterId: "SYNTHETIC1",
+            };
+          },
+        },
+        domainPreparation: { prepare: async () => prepared },
+        clock: () => TEST_CLOCK,
       });
-      const prepareDomain = async () => prepared;
       await expect(
         bootstrap.bootstrap({
-          operatorUserId: randomUUID(),
-          verifyTestRoute,
-          prepareDomain,
-          now: TEST_CLOCK,
+          actor: { ...bootstrapActor, providerEntityId: randomUUID() },
         }),
       ).rejects.toMatchObject({ reason: "staging_operator_mismatch" });
+      routeMismatch = true;
       await expect(
         bootstrap.bootstrap({
-          operatorUserId: userId,
-          verifyTestRoute: async (target) => ({
-            vendor: "stedi",
-            mode: "test",
-            accountReference: `${target.accountReference}.wrong`,
-            routeFingerprint: target.routeFingerprint,
-          }),
-          prepareDomain,
-          now: TEST_CLOCK,
+          actor: bootstrapActor,
         }),
       ).rejects.toMatchObject({ reason: "target_scope_mismatch" });
+      routeMismatch = false;
       const persisted = await bootstrap.bootstrap({
-        operatorUserId: userId,
-        verifyTestRoute,
-        prepareDomain,
-        now: TEST_CLOCK,
+        actor: bootstrapActor,
       });
 
       const [storedProvenance] = await withOrgContext(

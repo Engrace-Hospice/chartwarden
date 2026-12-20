@@ -31,6 +31,8 @@ export type StagingSyntheticReadinessFailure =
   | "staging_runtime_unavailable"
   | "staging_database_mismatch"
   | "staging_operator_mismatch"
+  | "staging_operator_unauthorized"
+  | "staging_operator_step_up_required"
   | "target_scope_mismatch"
   | "provenance_missing"
   | "provenance_expired"
