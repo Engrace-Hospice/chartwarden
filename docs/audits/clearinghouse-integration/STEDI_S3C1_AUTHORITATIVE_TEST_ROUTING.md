@@ -1,9 +1,9 @@
 # STEDI-S3C1 — Authoritative Test Routing
 
 **S3C1 result:** `STEDI_S3C1_PARTIAL` (historical initial route-reader qualification).
-**S3C1-R result:** `STEDI_S3C1R_ROUTING_FULLY_QUALIFIED` for the scoped Test route lifecycle and disposable route matrix.
+**S3C1-R result:** `STEDI_S3C1R_PARTIAL`.
 
-The server-owned Stedi Test route resolver, restricted operator lifecycle, and requested route/configuration/EDI negative and drift cases are now exercised against disposable PostgreSQL. This report preserves the original S3C1 partial result and adds S3C1-R evidence. Staging dispatch remains disabled.
+The server-owned Stedi Test route resolver and restricted operator lifecycle are implemented and exercised against disposable PostgreSQL. Most requested route/configuration/EDI negative and drift cases passed. The positive active-account path, which requires a genuinely verified and unexpired tenant-held Stedi BAA, was not qualified; no BAA or vendor verification was fabricated. A few lower-severity negative cases are also listed below as not individually exercised. Staging dispatch remains disabled.
 
 ## References
 
@@ -76,7 +76,7 @@ Only task-owned disposable PostgreSQL, Redis, volumes and internal networks were
 
 **Starting HEAD:** `ef6a56c4328af98ff9375003c25bd14c897943a9` on `integration/stedi-s2q-20261219`.
 **PR:** existing Draft #1408; the existing stack and base were preserved.
-**Disposition:** `STEDI_S3C1R_ROUTING_FULLY_QUALIFIED` for operator-owned Test route provisioning, revocation, and the scoped route matrix.
+**Disposition:** `STEDI_S3C1R_PARTIAL`. Operator-owned Test route provisioning, revocation, and the exercised disposable route matrix passed. The active-account/verified-BAA branch and the listed individual edge cases remain unqualified.
 
 ### Operator provisioning and route authority
 
@@ -103,12 +103,12 @@ The live suite verified cross-tenant route invisibility, app-role insert/update/
 
 | Area | Disposable PostgreSQL coverage |
 |---|---|
-| Account presence/state | Valid Test config; absent config row; draft/unverified config; wrong vendor; Production mode; invalid active-state write refused by the database constraint. |
-| Account/credential binding | Wrong pinned account; Production credential reference refused by runtime parsing; synthetic credential rotation; stale/mismatched keyed HMAC fingerprint; config version drift. |
+| Account presence/state | Valid verified Test config; absent config row; draft/unverified config; wrong vendor; Production mode; invalid active-state write refused by the database constraint. Active config with verified, current, vendor-specific BAA; expired BAA; and revoked BAA were not qualified. |
+| Account/credential binding | Wrong pinned account; Production credential reference refused by runtime parsing; synthetic credential rotation; stale/mismatched keyed HMAC fingerprint; config version drift. Missing fingerprint and fingerprint key ID were not separately exercised. A missing secret on a verified config is blocked by the persisted config constraint, but that constraint case was not independently tested in this route suite. |
 | Tenant/provider/payer | Wrong pinned tenant/provider; missing coverage mapping; expired coverage; unrelated payer mapping; wrong canonical payer identity; service period outside approved route dates. |
 | Institutional EDI | Matching profile; missing profile; wrong provider-scoped and organization-scoped profiles; submitter, receiver, receiver application code and profile-version drift. |
 | Fingerprint/route state | Current canonical fingerprint; incorrect fingerprint; payer/config/EDI drift; no stale cache; disabled/revoked routes refuse; concurrent preflight and disable. |
-| Lifecycle | Absent-route preflight; valid approval; exact repeated and concurrent approval; conflicting payer identifier refusal; disable; revoke; terminal transition/re-activation refusal. |
+| Lifecycle | Absent-route preflight; valid approval; exact repeated and concurrent approval; conflicting payer identifier refusal (sequential); disable; revoke; terminal transition/re-activation refusal. Concurrent exact-versus-conflicting approval was not separately exercised. |
 | Authorization/privilege | Missing/stale step-up; unknown operator; suspended membership; expired platform role; cross-tenant read denial; wrong platform role/database refusal; app role has no write authority. |
 | Test/Production boundary | Stedi/Test-only route; Production mode and Production credential refusal; route views report `dispatchEnabled: false`; no campaign or outbound transport is composed here. |
 
@@ -128,6 +128,10 @@ Tests ran with fictional account/credential material in a task-owned internal-on
 ### Review and remaining boundary
 
 Independent focused review found no remaining Critical or High issue. A Medium finding identified that the separate privileged platform pool was not database-bound; the service now checks it within the platform transaction before audit bypass and route functions, and wrong-role/wrong-database live cases pass. The compliance review identified stale CW-AC-57 wording/evidence; the control now references the route lifecycle and its migrations/tests while remaining `partial`.
+
+The active-account path is the material remaining routing qualification gap. Existing configuration rules require a verified BAA for a transmitting account to become active. No genuine BAA evidence was available for the fictional account, and this qualification must not manufacture a document reference or operator verification to force that branch. The code rejects BAA revocation and expiry for active configuration, but those active-state cases remain unqualified. The resolver's verified-but-not-active Test account path and its route lifecycle were qualified.
+
+The missing credential-field, missing-secret constraint, and concurrent exact-versus-conflicting approval cases above are lower-severity coverage gaps; no defect was observed in the corresponding fail-closed checks or database constraints. They remain explicitly unqualified rather than being counted as passes.
 
 This lot does not implement full synthetic clinical bootstrap, campaign authorization/budget, emergency dispatch disable, vendor egress, online deployment or clinical preparation. It does not establish vendor-side account/route confirmation, payer acceptance, production enrollment or genuine Stedi acceptance. The staging runtime remains `dispatchEnabled: false`. No external healthcare request or genuine claim POST occurred.
 
