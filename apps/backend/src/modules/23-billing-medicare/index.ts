@@ -417,6 +417,7 @@ export {
   buildDrizzleStediTestPayerRouteResolver,
   stediTestPayerRouteFingerprint,
 } from "./services/stedi-test-payer-route";
+export { buildDrizzleStediTestPayerRouteAdministration } from "./services/stedi-test-payer-route-administration";
 export {
   TRANSFER_NOTICE_SUBMIT_QUEUE,
   type TransferNoticeService,

@@ -247,6 +247,11 @@ const PLATFORM_WRITER_FUNCTIONS = [
   // be (migration 1097's SECURITY DEFINER holder reader; user ids only, platform-owned roles only). The platform pool reads it
   // when approval re-checks the attester, the tenant pool already holds EXECUTE from the migration.
   "m34_platform_role_holders(text[])",
+  // M23 operator-reviewed Stedi Test route administration (migration 1630). These SECURITY DEFINER
+  // functions validate the active platform_ops membership again; the carrier grants do not let
+  // chartwarden_app or a tenant administrator write or reactivate a route.
+  "m23_approve_stedi_test_payer_route(uuid,uuid,uuid,uuid,uuid,text,text,text,text,integer,text,text,text,text,text,integer,date,date,text,uuid,uuid,uuid,timestamptz,text)",
+  "m23_transition_stedi_test_payer_route(uuid,uuid,integer,text,text,text,uuid,uuid,uuid,timestamptz,text)",
 ] as const;
 
 /**

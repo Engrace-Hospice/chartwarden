@@ -103,11 +103,11 @@ const WRITE: readonly PreHandler[] = [
 ];
 
 // The read, not the write: the go-live approver's panel shows the tenant's clearinghouse choice before it enables approval (CW-AC-22).
-const CLEARINGHOUSE_READ: readonly PreHandler[] = [
+export const CLEARINGHOUSE_READ: readonly PreHandler[] = [
   P(CLEARINGHOUSE_READ_KEY),
   requireAbac(CLEARINGHOUSE_READ_KEY, "tenant_platform_onboarding_staff") as PreHandler,
 ];
-const CLEARINGHOUSE_WRITE: readonly PreHandler[] = [
+export const CLEARINGHOUSE_WRITE: readonly PreHandler[] = [
   P(CLEARINGHOUSE_WRITE_KEY),
   OPS(CLEARINGHOUSE_WRITE_KEY),
   requireStepUp(CLEARINGHOUSE_WRITE_KEY) as PreHandler,

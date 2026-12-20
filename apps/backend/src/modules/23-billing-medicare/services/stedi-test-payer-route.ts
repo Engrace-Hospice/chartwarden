@@ -44,7 +44,7 @@ type CoverageFactsPort = (input: {
   readonly effectiveTo: string | null;
 } | null>;
 
-type ActivePayerPort = (
+export type ActivePayerPort = (
   tx: DbClient,
   payerId: string,
 ) => Promise<{

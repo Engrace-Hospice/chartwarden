@@ -17,7 +17,7 @@ import { CMS_HOSPICE_MODIFIER_VALUE_SET, createDefaultBillingRegistry } from "@c
 import { createDbClient, schema } from "@chartwarden/db";
 import { createMdmEntityProvider } from "@chartwarden/mdm";
 import { bodyEnvelopeScheme, ringEnvelopeVersion } from "@chartwarden/messaging";
-import { withOrgContext } from "@chartwarden/tenancy";
+import { registerPlatformJob, withOrgContext } from "@chartwarden/tenancy";
 import { QueueEvents } from "bullmq";
 import { and, eq } from "drizzle-orm";
 import Redis from "ioredis";
@@ -28,6 +28,7 @@ import { createOutboxDispatcher } from "../src/bootstrap/outbox-dispatcher";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { registerSeam } from "../src/bootstrap/seams/registry";
 import { createPlatformKekAdapter } from "../src/bootstrap/tenant-kek";
+import { m34PlatformBypassAuditor } from "../src/index";
 import { createTaxIdCipher } from "../src/modules/02-identity/tax-id-cipher";
 import { buildPatientAddressReader } from "../src/modules/05-patient/address-reader";
 import { buildPatientCoverageReader } from "../src/modules/05-patient/coverage-reader";
@@ -82,6 +83,7 @@ import {
   buildDrizzleStediTestPayerRouteResolver,
   stediTestPayerRouteFingerprint,
 } from "../src/modules/23-billing-medicare/services/stedi-test-payer-route";
+import { buildDrizzleStediTestPayerRouteAdministration } from "../src/modules/23-billing-medicare/services/stedi-test-payer-route-administration";
 import {
   STEDI_TEST_CREDENTIAL_REFERENCE,
   stediTestStagingRuntimeFromEnv,
@@ -96,6 +98,7 @@ import {
   syntheticStediTestRuntimeAllowed,
 } from "../src/modules/23-billing-medicare/services/synthetic-claim-transport";
 import { buildClearinghouseSecretCipher } from "../src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher";
+import { M34_PLATFORM_JOB_ID } from "../src/modules/34-saas-tenant-platform/index";
 import { buildKeyProvider } from "../src/modules/34-saas-tenant-platform/seam-registration";
 import { createMessageBodyCipher } from "../src/modules/36-messaging/messaging-write-core";
 import {
@@ -161,6 +164,9 @@ describe.skipIf(
   let admin: Client;
   let app: ReturnType<typeof createDbClient>;
   let platform: ReturnType<typeof createDbClient>;
+  let routeAdminPlatformDb: ReturnType<typeof createDbClient> | undefined;
+  let wrongRoutePlatformDb: ReturnType<typeof createDbClient> | undefined;
+  let wrongRouteDatabaseName: string | undefined;
   let redis: Redis;
   let orgId: string;
   let userId: string;
@@ -630,7 +636,12 @@ describe.skipIf(
     await Promise.all(queuePort?.queues.map((queue) => queue.close()) ?? []);
     await redis?.quit();
     await app?.close();
+    await wrongRoutePlatformDb?.close();
+    await routeAdminPlatformDb?.close();
     await platform?.close();
+    if (wrongRouteDatabaseName && admin) {
+      await admin.query(`DROP DATABASE IF EXISTS "${wrongRouteDatabaseName}"`);
+    }
     await admin?.end();
   });
 
@@ -674,7 +685,7 @@ describe.skipIf(
         m6ClaimRange: m6Range,
         physicianLicenseJurisdiction: {
           forServicePeriod: (organizationId, targetPatientId, dates) =>
-            addressReader.serviceJurisdictionsBetween(
+            addressReader.serviceJurisdictionsBetween!(
               organizationId,
               targetPatientId,
               dates.from,
@@ -719,7 +730,7 @@ describe.skipIf(
         },
         {
           forServicePeriod: (org, patient, dates) =>
-            addressReader.serviceJurisdictionsBetween(org, patient, dates.from, dates.to),
+            addressReader.serviceJurisdictionsBetween!(org, patient, dates.from, dates.to),
         },
         "isolated_test",
       );
@@ -2051,7 +2062,7 @@ describe.skipIf(
       m6ClaimRange: m6Range,
       physicianLicenseJurisdiction: {
         forServicePeriod: (organizationId, targetPatientId, dates) =>
-          addressReader.serviceJurisdictionsBetween(
+          addressReader.serviceJurisdictionsBetween!(
             organizationId,
             targetPatientId,
             dates.from,
@@ -2179,37 +2190,284 @@ describe.skipIf(
     );
     expect(claimForRoute).toBeDefined();
     expect(routeProfile).toBeDefined();
-    const routeRecordId = randomUUID();
-    const routeApprovedAt = TEST_CLOCK;
+    const operatorOrgId = randomUUID();
+    const operatorMembershipId = randomUUID();
     await admin.query(
-      `INSERT INTO m23_stedi_test_payer_route
-        (id,organization_id,provider_entity_id,payer_id,clearinghouse_config_id,account_reference,
-         credential_reference,credential_fingerprint,credential_fingerprint_key_id,clearinghouse_config_version,
-         canonical_x12_payer_id,external_payer_id,submitter_id,receiver_id,receiver_application_code,
-         edi_profile_version,effective_from,effective_to,status,approval_source,approval_reference,
-         approved_by_membership_id,approved_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,'SYNSTEDI',$11,$12,$13,$14,
-         '2000-01-01',NULL,'approved','operator_reviewed_test_route',$15,$16,$17)`,
-      [
-        routeRecordId,
-        orgId,
-        providerId,
-        canonicalPayerId,
-        clearinghouseConfigId,
-        accountReference,
-        STEDI_TEST_CREDENTIAL_REFERENCE,
-        credentialFingerprint,
-        credentialFingerprintKeyId,
-        canonicalPayerX12Id,
-        routeProfile!.submitterId,
-        routeProfile!.receiverId,
-        routeProfile!.receiverApplicationCode,
-        routeProfile!.version,
-        `S3C1.synthetic.${FIXTURE_ID}`,
-        membershipId,
-        routeApprovedAt,
-      ],
+      "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,$2,'Synthetic operator org','Synthetic operator org')",
+      [operatorOrgId, `s3pr-operator-${operatorOrgId.slice(0, 8)}`],
     );
+    await admin.query(
+      "INSERT INTO membership (id,user_id,organization_id,status) VALUES ($1,$2,$3,'active')",
+      [operatorMembershipId, userId, operatorOrgId],
+    );
+    let platformOpsRole = await admin.query<{ id: string }>(
+      "SELECT id FROM role WHERE organization_id IS NULL AND key='platform_ops' AND enabled=true LIMIT 1",
+    );
+    if (!platformOpsRole.rows[0]) {
+      platformOpsRole = await admin.query<{ id: string }>(
+        `INSERT INTO role (organization_id,key,name,category,scope_level,enabled)
+         VALUES (NULL,'platform_ops','platform_ops','platform_staff'::role_category,'organization',true)
+         RETURNING id`,
+      );
+    }
+    await admin.query(
+      `INSERT INTO membership_role (organization_id,membership_id,role_id)
+       VALUES ($1,$2,$3)`,
+      [operatorOrgId, operatorMembershipId, platformOpsRole.rows[0]!.id],
+    );
+
+    const runtimeEnv = {
+      CHARTWARDEN_DEPLOYMENT_ENV: "staging",
+      STEDI_TEST_STAGING_ENABLED: "true",
+      STEDI_TEST_STAGING_DEPLOYMENT_ID: deploymentId,
+      STEDI_TEST_STAGING_ORGANIZATION_ID: orgId,
+      STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: providerId,
+      STEDI_TEST_STAGING_CLAIM_ID: assembled.claimId,
+      STEDI_TEST_STAGING_PATIENT_ID: patientId,
+      STEDI_TEST_STAGING_ADMISSION_ID: admissionId,
+      STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
+      STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
+      STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
+      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: accountReference,
+      STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
+      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: credentialFingerprint,
+      NODE_ENV: "production",
+      PROCESS_ROLE: "api",
+      DATABASE_URL: appUrl,
+      REDIS_URL: redisUrl,
+    };
+    let runtime = stediTestStagingRuntimeFromEnv({
+      ...runtimeEnv,
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "0".repeat(64),
+    });
+    expect(runtime).toMatchObject({
+      status: "disabled",
+      reasonCode: "egress_not_approved",
+      dispatchEnabled: false,
+      target: { claimId: assembled.claimId, deploymentId },
+    });
+    if (!runtime?.target) throw new Error("synthetic staging runtime did not compose");
+
+    // The test authority login is task-owned and non-BYPASSRLS. It inherits only the reviewed platform
+    // carrier grants; route inserts/updates remain inside the migration's SECURITY DEFINER functions.
+    const routePlatformLogin = `s3c1_route_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const routePlatformPassword = randomBytes(24).toString("base64url");
+    await admin.query(
+      `CREATE ROLE ${routePlatformLogin} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${routePlatformPassword}'`,
+    );
+    await admin.query(`GRANT chartwarden_platform TO ${routePlatformLogin}`);
+    const routePlatformUrl = new URL(adminUrl!);
+    routePlatformUrl.username = routePlatformLogin;
+    routePlatformUrl.password = routePlatformPassword;
+    routeAdminPlatformDb = createDbClient({ connectionString: routePlatformUrl.toString() });
+    const routePlatformIdentity = await routeAdminPlatformDb.pool.query<{
+      current_user: string;
+      rolbypassrls: boolean;
+      can_approve: boolean;
+      can_transition: boolean;
+    }>(
+      `SELECT current_user, role.rolbypassrls,
+              has_function_privilege(current_user,
+                'm23_approve_stedi_test_payer_route(uuid,uuid,uuid,uuid,uuid,text,text,text,text,integer,text,text,text,text,text,integer,date,date,text,uuid,uuid,uuid,timestamptz,text)',
+                'EXECUTE') AS can_approve,
+              has_function_privilege(current_user,
+                'm23_transition_stedi_test_payer_route(uuid,uuid,integer,text,text,text,uuid,uuid,uuid,timestamptz,text)',
+                'EXECUTE') AS can_transition
+         FROM pg_roles role WHERE role.rolname=current_user`,
+    );
+    expect(routePlatformIdentity.rows[0]).toMatchObject({
+      current_user: routePlatformLogin,
+      rolbypassrls: false,
+      can_approve: true,
+      can_transition: true,
+    });
+    const routeOperator = {
+      userId,
+      membershipId: operatorMembershipId,
+      organizationId: operatorOrgId,
+      roles: ["platform_ops"],
+      stepUpRecent: true,
+      request: { correlationId: `s3c1-route-${FIXTURE_ID}` },
+    } as const;
+    registerPlatformJob(M34_PLATFORM_JOB_ID);
+    const routeCoverageReader = buildPatientCoverageReader(app.db);
+    const routeAdministrationCoveragePayerFacts = async (coverageInput: {
+      readonly organizationId: string;
+      readonly patientId: string;
+      readonly patientPayerId: string;
+    }) => {
+      const coverages = await routeCoverageReader.coveragesForPatient({
+        organizationId: coverageInput.organizationId,
+        patientId: coverageInput.patientId,
+      });
+      const coverage = coverages.find((candidate) => candidate.id === coverageInput.patientPayerId);
+      return coverage
+        ? {
+            payerId: coverage.payerId,
+            coverageKind: coverage.coverageKind,
+            effectiveFrom: coverage.effectiveFrom,
+            effectiveTo: coverage.effectiveTo,
+          }
+        : null;
+    };
+    const routeAdministration = buildDrizzleStediTestPayerRouteAdministration({
+      db: app.db,
+      platformDb: routeAdminPlatformDb.db,
+      platformAuditBypass: m34PlatformBypassAuditor,
+      platformJobId: M34_PLATFORM_JOB_ID,
+      runtime,
+      cipher: routeCipher,
+      coveragePayerFacts: routeAdministrationCoveragePayerFacts,
+      activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+    });
+    const unprovisionedRouteResolver = buildDrizzleStediTestPayerRouteResolver({
+      db: app.db,
+      runtime,
+      cipher: routeCipher,
+      coveragePayerFacts: routeAdministrationCoveragePayerFacts,
+      activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      clock: () => TEST_CLOCK,
+    });
+    await expect(
+      unprovisionedRouteResolver.resolve({ target: runtime.target! }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_NOT_CONFIGURED" });
+    await expect(
+      routeAdministration.approve(
+        { ...routeOperator, stepUpRecent: false },
+        { externalPayerId: "SYNSTEDI", approvalReference: "S3C1-1" },
+      ),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_STEP_UP_REQUIRED" });
+    await expect(
+      routeAdministration.preflight({ ...routeOperator, userId: randomUUID() }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_OPERATOR_MISMATCH" });
+    await expect(routeAdministration.preflight(routeOperator)).resolves.toMatchObject({
+      route: null,
+      routeBinding: "unprovisioned",
+      dispatchEnabled: false,
+    });
+    const clearinghouseConfigSnapshot = await admin.query<{ record: Record<string, unknown> }>(
+      "SELECT row_to_json(config) AS record FROM tenant_clearinghouse_config config WHERE id=$1",
+      [clearinghouseConfigId],
+    );
+    const savedClearinghouseConfig = clearinghouseConfigSnapshot.rows[0]?.record;
+    if (!savedClearinghouseConfig) throw new Error("synthetic Test account configuration missing");
+    await admin.query("DELETE FROM tenant_clearinghouse_config WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
+    await expect(
+      unprovisionedRouteResolver.resolve({ target: runtime.target! }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ACCOUNT_UNAVAILABLE" });
+    await expect(routeAdministration.preflight(routeOperator)).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_ADMIN_SOURCE_UNAVAILABLE",
+    });
+    await admin.query(
+      "INSERT INTO tenant_clearinghouse_config SELECT * FROM json_populate_record(NULL::tenant_clearinghouse_config, $1::json)",
+      [JSON.stringify(savedClearinghouseConfig)],
+    );
+    await expect(
+      routeAdministration.approve(
+        { ...routeOperator, membershipId: randomUUID() },
+        { externalPayerId: "SYNSTEDI", approvalReference: "S3C1-1" },
+      ),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_OPERATOR_MISMATCH" });
+    await admin.query("UPDATE membership SET status='suspended' WHERE id=$1", [
+      operatorMembershipId,
+    ]);
+    await expect(
+      routeAdministration.approve(routeOperator, {
+        externalPayerId: "SYNSTEDI",
+        approvalReference: "S3C1-1",
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_OPERATOR_MISMATCH" });
+    await admin.query("UPDATE membership SET status='active' WHERE id=$1", [operatorMembershipId]);
+    await admin.query(
+      "UPDATE membership_role SET expires_at=now()-interval '1 day' WHERE membership_id=$1",
+      [operatorMembershipId],
+    );
+    await expect(
+      routeAdministration.approve(routeOperator, {
+        externalPayerId: "SYNSTEDI",
+        approvalReference: "S3C1-1",
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_OPERATOR_MISMATCH" });
+    await admin.query("UPDATE membership_role SET expires_at=NULL WHERE membership_id=$1", [
+      operatorMembershipId,
+    ]);
+    const approvedRoute = await routeAdministration.approve(routeOperator, {
+      externalPayerId: "SYNSTEDI",
+      approvalReference: "S3C1-1",
+    });
+    expect(approvedRoute).toMatchObject({
+      route: { status: "approved", version: 1, approvalSource: "operator_reviewed_test_route" },
+      routeBinding: "requires_server_config_update",
+      dispatchEnabled: false,
+      vendorConfirmation: "not_claimed",
+    });
+    const routeRecordId = approvedRoute.route!.id;
+    const repeatedApproval = await routeAdministration.approve(routeOperator, {
+      externalPayerId: "SYNSTEDI",
+      approvalReference: "S3C1-1",
+    });
+    expect(repeatedApproval.route?.id).toBe(routeRecordId);
+    const concurrentApprovals = await Promise.all([
+      routeAdministration.approve(routeOperator, {
+        externalPayerId: "SYNSTEDI",
+        approvalReference: "S3C1-1",
+      }),
+      routeAdministration.approve(routeOperator, {
+        externalPayerId: "SYNSTEDI",
+        approvalReference: "S3C1-1",
+      }),
+    ]);
+    expect(concurrentApprovals.map((result) => result.route?.id)).toEqual([
+      routeRecordId,
+      routeRecordId,
+    ]);
+    await expect(
+      routeAdministration.approve(routeOperator, {
+        externalPayerId: "OTHERTEST",
+        approvalReference: "S3C1-1",
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_ROUTE_CONFLICT" });
+    const wrongRoleAdministration = buildDrizzleStediTestPayerRouteAdministration({
+      db: app.db,
+      platformDb: app.db,
+      platformAuditBypass: m34PlatformBypassAuditor,
+      platformJobId: M34_PLATFORM_JOB_ID,
+      runtime,
+      cipher: routeCipher,
+      coveragePayerFacts: routeAdministrationCoveragePayerFacts,
+      activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      clock: () => TEST_CLOCK,
+    });
+    await expect(
+      wrongRoleAdministration.approve(routeOperator, {
+        externalPayerId: "SYNSTEDI",
+        approvalReference: "S3C1-1",
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_DATABASE_MISMATCH" });
+    wrongRouteDatabaseName = `cw_s3c1_wrong_${randomUUID().replaceAll("-", "")}`;
+    await admin.query(`CREATE DATABASE "${wrongRouteDatabaseName}"`);
+    const wrongRoutePlatformUrl = new URL(adminUrl!);
+    wrongRoutePlatformUrl.pathname = `/${wrongRouteDatabaseName}`;
+    wrongRoutePlatformDb = createDbClient({ connectionString: wrongRoutePlatformUrl.toString() });
+    const wrongDatabaseAdministration = buildDrizzleStediTestPayerRouteAdministration({
+      db: app.db,
+      platformDb: wrongRoutePlatformDb.db,
+      platformAuditBypass: m34PlatformBypassAuditor,
+      platformJobId: M34_PLATFORM_JOB_ID,
+      runtime,
+      cipher: routeCipher,
+      coveragePayerFacts: routeAdministrationCoveragePayerFacts,
+      activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      clock: () => TEST_CLOCK,
+    });
+    await expect(
+      wrongDatabaseAdministration.approve(routeOperator, {
+        externalPayerId: "SYNSTEDI",
+        approvalReference: "S3C1-1",
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_DATABASE_MISMATCH" });
     const routeFingerprintFacts = await withOrgContext(
       app.db,
       { organizationId: orgId, userId },
@@ -2257,26 +2515,9 @@ describe.skipIf(
       ediProfile: routeFingerprintFacts.profile,
       config: routeFingerprintFacts.config,
     });
-    const runtime = stediTestStagingRuntimeFromEnv({
-      CHARTWARDEN_DEPLOYMENT_ENV: "staging",
-      STEDI_TEST_STAGING_ENABLED: "true",
-      STEDI_TEST_STAGING_DEPLOYMENT_ID: deploymentId,
-      STEDI_TEST_STAGING_ORGANIZATION_ID: orgId,
-      STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: providerId,
-      STEDI_TEST_STAGING_CLAIM_ID: assembled.claimId,
-      STEDI_TEST_STAGING_PATIENT_ID: patientId,
-      STEDI_TEST_STAGING_ADMISSION_ID: admissionId,
-      STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
-      STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
-      STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
-      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: accountReference,
-      STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
-      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: credentialFingerprint,
+    runtime = stediTestStagingRuntimeFromEnv({
+      ...runtimeEnv,
       STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
-      NODE_ENV: "production",
-      PROCESS_ROLE: "api",
-      DATABASE_URL: appUrl,
-      REDIS_URL: redisUrl,
     });
     expect(runtime).toMatchObject({
       status: "disabled",
@@ -2284,14 +2525,24 @@ describe.skipIf(
       dispatchEnabled: false,
       target: { claimId: assembled.claimId, deploymentId },
     });
-    if (!runtime) throw new Error("synthetic staging runtime did not compose");
-    const buildRouteResolver = (db: typeof app.db) => {
+    if (!runtime?.target) throw new Error("synthetic staging runtime did not compose");
+    const buildRouteResolver = (
+      db: typeof app.db,
+      resolverRuntime: typeof runtime | null = runtime,
+      coverageOverride?: () => Promise<{
+        payerId: string;
+        coverageKind: string;
+        effectiveFrom: string;
+        effectiveTo: string | null;
+      } | null>,
+    ) => {
       const coverageReader = buildPatientCoverageReader(db);
       return buildDrizzleStediTestPayerRouteResolver({
         db,
-        runtime,
+        runtime: resolverRuntime,
         cipher: routeCipher,
         coveragePayerFacts: async (coverageInput) => {
+          if (coverageOverride) return coverageOverride();
           const coverages = await coverageReader.coveragesForPatient({
             organizationId: coverageInput.organizationId,
             patientId: coverageInput.patientId,
@@ -2313,6 +2564,9 @@ describe.skipIf(
       });
     };
     const routeResolver = buildRouteResolver(app.db);
+    await expect(
+      buildRouteResolver(app.db, null).resolve({ target: runtime.target! }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_STAGING_UNAVAILABLE" });
     await expect(routeResolver.resolve({ target: runtime.target! })).resolves.toMatchObject({
       vendor: "stedi",
       mode: "test",
@@ -2328,6 +2582,197 @@ describe.skipIf(
       routeRecordId,
       clearinghouseConfigId,
     });
+    if (!routeProfile) throw new Error("synthetic institutional EDI profile missing");
+    await admin.query(
+      "UPDATE billing_edi_profile SET provider_entity_id=$2,version=version+1 WHERE id=$1",
+      [routeProfile.id, randomUUID()],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_EDI_PROFILE_UNAVAILABLE",
+    });
+    await admin.query(
+      "UPDATE billing_edi_profile SET provider_entity_id=$2,version=$3 WHERE id=$1",
+      [routeProfile.id, providerId, routeProfile.version],
+    );
+    await admin.query(
+      "UPDATE billing_edi_profile SET organization_id=$2,version=version+1 WHERE id=$1",
+      [routeProfile.id, operatorOrgId],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_EDI_PROFILE_UNAVAILABLE",
+    });
+    await admin.query("UPDATE billing_edi_profile SET organization_id=$2,version=$3 WHERE id=$1", [
+      routeProfile.id,
+      orgId,
+      routeProfile.version,
+    ]);
+    const wrongAccountRuntime = stediTestStagingRuntimeFromEnv({
+      ...runtimeEnv,
+      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${"a".repeat(64)}`,
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
+    });
+    if (!wrongAccountRuntime?.target) throw new Error("wrong-account fixture did not compose");
+    await expect(
+      buildRouteResolver(app.db, wrongAccountRuntime).resolve({
+        target: wrongAccountRuntime.target,
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_CREDENTIAL_UNAVAILABLE" });
+    expect(() =>
+      stediTestStagingRuntimeFromEnv({
+        ...runtimeEnv,
+        STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: "chartwarden-stedi-production-key",
+        STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
+      }),
+    ).toThrow("Stedi Test staging configuration is invalid; dispatch remains unavailable");
+    const claimServicePeriod = await admin.query<{
+      service_from: string;
+      service_to: string;
+    }>("SELECT service_from::text, service_to::text FROM claim WHERE id=$1", [assembled.claimId]);
+    await admin.query(
+      "UPDATE claim SET service_from=service_from+30, service_to=service_to+30 WHERE id=$1",
+      [assembled.claimId],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_NOT_CONFIGURED",
+    });
+    await admin.query("UPDATE claim SET service_from=$2::date, service_to=$3::date WHERE id=$1", [
+      assembled.claimId,
+      claimServicePeriod.rows[0]?.service_from,
+      claimServicePeriod.rows[0]?.service_to,
+    ]);
+    await expect(
+      routeResolver.resolve({
+        target: { ...runtime.target!, providerEntityId: randomUUID() },
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_TARGET_MISMATCH" });
+    await expect(
+      routeResolver.resolve({
+        target: { ...runtime.target!, organizationId: randomUUID() },
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_TARGET_MISMATCH" });
+    const wrongFingerprintRuntime = stediTestStagingRuntimeFromEnv({
+      ...runtimeEnv,
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "a".repeat(64),
+    });
+    if (!wrongFingerprintRuntime?.target) {
+      throw new Error("mismatched synthetic runtime did not compose");
+    }
+    await expect(
+      buildRouteResolver(app.db, wrongFingerprintRuntime).resolve({
+        target: wrongFingerprintRuntime.target,
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_FINGERPRINT_STALE" });
+    await expect(
+      buildRouteResolver(app.db, runtime, async () => ({
+        payerId: randomUUID(),
+        coverageKind: "medicare_ffs",
+        effectiveFrom: "2000-01-01",
+        effectiveTo: null,
+      })).resolve({ target: runtime.target! }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_PAYER_UNAVAILABLE" });
+    await expect(
+      buildRouteResolver(app.db, runtime, async () => null).resolve({ target: runtime.target! }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_COVERAGE_UNAVAILABLE" });
+    await expect(
+      buildRouteResolver(app.db, runtime, async () => ({
+        payerId: canonicalPayerId,
+        coverageKind: "medicare_ffs",
+        effectiveFrom: "1900-01-01",
+        effectiveTo: "1900-01-02",
+      })).resolve({ target: runtime.target! }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_COVERAGE_UNAVAILABLE" });
+    await admin.query("UPDATE tenant_clearinghouse_config SET vendor='claimmd' WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_ACCOUNT_UNAVAILABLE",
+    });
+    await admin.query("UPDATE tenant_clearinghouse_config SET vendor='stedi' WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
+    await admin.query("UPDATE tenant_clearinghouse_config SET mode='production' WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_ACCOUNT_UNAVAILABLE",
+    });
+    await admin.query("UPDATE tenant_clearinghouse_config SET mode='test' WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
+    await admin.query(
+      `UPDATE tenant_clearinghouse_config
+          SET status='draft', verification_kind=NULL, verification_evidence=NULL, verified_at=NULL,
+              verified_by_membership_id=NULL, activated_at=NULL, activated_by_membership_id=NULL
+        WHERE id=$1`,
+      [clearinghouseConfigId],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_ACCOUNT_UNAVAILABLE",
+    });
+    await admin.query(
+      `UPDATE tenant_clearinghouse_config
+          SET status='verified', verification_kind='attested',
+              verification_evidence='S3C1 synthetic-only disposable route fixture; no vendor credential or request',
+              verified_at=$2, verified_by_membership_id=$3
+        WHERE id=$1`,
+      [clearinghouseConfigId, TEST_CLOCK, membershipId],
+    );
+    await expect(
+      admin.query("UPDATE tenant_clearinghouse_config SET status='active' WHERE id=$1", [
+        clearinghouseConfigId,
+      ]),
+    ).rejects.toMatchObject({ code: "23514" });
+    const rotatedCredential = `synthetic-only-stedi-test-rotated-${randomUUID().replaceAll("-", "")}`;
+    const sealedRotatedCredential = await routeCipher.encrypt(orgId, rotatedCredential, {
+      vendor: "stedi",
+      mode: "test",
+      rowId: clearinghouseConfigId,
+    });
+    await admin.query(
+      `UPDATE tenant_clearinghouse_config
+          SET secret_cipher=$2, credential_fingerprint=$3, credential_fingerprint_key_id=$4
+        WHERE id=$1`,
+      [
+        clearinghouseConfigId,
+        sealedRotatedCredential.cipher,
+        routeCipher.fingerprint("stedi", rotatedCredential),
+        routeCipher.fingerprintKeyId,
+      ],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_CREDENTIAL_UNAVAILABLE",
+    });
+    await admin.query(
+      `UPDATE tenant_clearinghouse_config
+          SET secret_cipher=$2, credential_fingerprint=$3, credential_fingerprint_key_id=$4
+        WHERE id=$1`,
+      [
+        clearinghouseConfigId,
+        sealedRouteCredential.cipher,
+        credentialFingerprint,
+        credentialFingerprintKeyId,
+      ],
+    );
+    await admin.query(
+      "UPDATE tenant_clearinghouse_config SET credential_fingerprint=$2 WHERE id=$1",
+      [clearinghouseConfigId, "f".repeat(64)],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_CREDENTIAL_UNAVAILABLE",
+    });
+    await admin.query(
+      "UPDATE tenant_clearinghouse_config SET credential_fingerprint=$2 WHERE id=$1",
+      [clearinghouseConfigId, credentialFingerprint],
+    );
+    await admin.query("UPDATE tenant_clearinghouse_config SET version=version+1 WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_ACCOUNT_MISMATCH",
+    });
+    await admin.query("UPDATE tenant_clearinghouse_config SET version=1 WHERE id=$1", [
+      clearinghouseConfigId,
+    ]);
     const stagingRouteContext = await buildClearinghouseContextPort({
       db: app.db,
       env: {},
@@ -2364,6 +2809,30 @@ describe.skipIf(
       "SELECT has_table_privilege(current_user, 'm23_stedi_test_payer_route', 'INSERT') AS allowed",
     );
     expect(routeInsertPrivilege.rows[0]?.allowed).toBe(false);
+    const routeAuthorityPrivilege = await app.pool.query<{
+      can_approve: boolean;
+      can_transition: boolean;
+      is_platform_member: boolean;
+      bypass_rls: boolean;
+    }>(
+      `SELECT has_function_privilege(current_user,
+                'm23_approve_stedi_test_payer_route(uuid,uuid,uuid,uuid,uuid,text,text,text,text,integer,text,text,text,text,text,integer,date,date,text,uuid,uuid,uuid,timestamptz,text)',
+                'EXECUTE') AS can_approve,
+              has_function_privilege(current_user,
+                'm23_transition_stedi_test_payer_route(uuid,uuid,integer,text,text,text,uuid,uuid,uuid,timestamptz,text)',
+                'EXECUTE') AS can_transition,
+              pg_has_role(current_user,'chartwarden_platform','member') AS is_platform_member,
+              (SELECT rolbypassrls FROM pg_roles WHERE rolname=current_user) AS bypass_rls`,
+    );
+    expect(routeAuthorityPrivilege.rows[0]).toEqual({
+      can_approve: false,
+      can_transition: false,
+      is_platform_member: false,
+      bypass_rls: false,
+    });
+    await expect(
+      app.pool.query("INSERT INTO m23_stedi_test_payer_route DEFAULT VALUES"),
+    ).rejects.toMatchObject({ code: "42501" });
     await expect(
       withOrgContext(app.db, { organizationId: randomUUID(), userId }, (tx) =>
         tx
@@ -2372,6 +2841,43 @@ describe.skipIf(
           .where(eq(schema.m23StediTestPayerRoute.id, routeRecordId)),
       ),
     ).resolves.toEqual([]);
+    await expect(
+      app.pool.query("UPDATE m23_stedi_test_payer_route SET status='revoked' WHERE id=$1", [
+        routeRecordId,
+      ]),
+    ).rejects.toMatchObject({ code: "42501" });
+    await admin.query(
+      "UPDATE billing_edi_profile SET submitter_id='CWTESTBAD',version=version+1 WHERE id=$1",
+      [routeProfile!.id],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_EDI_PROFILE_MISMATCH",
+    });
+    await admin.query("UPDATE billing_edi_profile SET submitter_id=$2,version=$3 WHERE id=$1", [
+      routeProfile!.id,
+      routeProfile!.submitterId,
+      routeProfile!.version,
+    ]);
+    await admin.query(
+      "UPDATE billing_edi_profile SET receiver_application_code='CWTESTBAD',version=version+1 WHERE id=$1",
+      [routeProfile!.id],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_EDI_PROFILE_MISMATCH",
+    });
+    await admin.query(
+      "UPDATE billing_edi_profile SET receiver_application_code=$2,version=$3 WHERE id=$1",
+      [routeProfile!.id, routeProfile!.receiverApplicationCode, routeProfile!.version],
+    );
+    await admin.query("UPDATE billing_edi_profile SET route_key='stedi_drift' WHERE id=$1", [
+      routeProfile!.id,
+    ]);
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_EDI_PROFILE_UNAVAILABLE",
+    });
+    await admin.query("UPDATE billing_edi_profile SET route_key='stedi' WHERE id=$1", [
+      routeProfile!.id,
+    ]);
     await admin.query(
       `UPDATE billing_edi_profile SET receiver_id='STEDITEST2',version=version+1 WHERE id=$1`,
       [routeProfile!.id],
@@ -2383,6 +2889,32 @@ describe.skipIf(
       routeProfile!.id,
       routeProfile!.receiverId,
       routeProfile!.version,
+    ]);
+    const payerBeforeDrift = await admin.query<{ payer_id: string; updated_at: Date }>(
+      "SELECT payer_id, updated_at FROM payer WHERE id=$1",
+      [canonicalPayerId],
+    );
+    const originalCanonicalPayerId = payerBeforeDrift.rows[0]?.payer_id;
+    const payerUpdatedAt = payerBeforeDrift.rows[0]?.updated_at;
+    if (!payerUpdatedAt || !originalCanonicalPayerId)
+      throw new Error("synthetic canonical payer unavailable");
+    await admin.query("UPDATE payer SET payer_id='SYNSTEDI-DRIFT' WHERE id=$1", [canonicalPayerId]);
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_ACCOUNT_MISMATCH",
+    });
+    await admin.query("UPDATE payer SET payer_id=$2 WHERE id=$1", [
+      canonicalPayerId,
+      originalCanonicalPayerId,
+    ]);
+    await admin.query("UPDATE payer SET updated_at=updated_at+interval '1 second' WHERE id=$1", [
+      canonicalPayerId,
+    ]);
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_FINGERPRINT_STALE",
+    });
+    await admin.query("UPDATE payer SET updated_at=$2 WHERE id=$1", [
+      canonicalPayerId,
+      payerUpdatedAt,
     ]);
     const stagingComposition = await buildStagingSyntheticEvidenceComposition({
       db: app.db,
@@ -2419,11 +2951,13 @@ describe.skipIf(
       );
       m23Bootstrap = createDbClient({
         connectionString: m23RoleUrl.toString(),
-        pool: { options: "-c role=m23_staging_synthetic_bootstrap", max: 2 },
+        pool: { options: "-c role=m23_staging_synthetic_bootstrap" },
+        max: 2,
       });
       m40Bootstrap = createDbClient({
         connectionString: m40RoleUrl.toString(),
-        pool: { options: "-c role=m40_staging_synthetic_bootstrap", max: 2 },
+        pool: { options: "-c role=m40_staging_synthetic_bootstrap" },
+        max: 2,
       });
       for (const [pool, roleName] of [
         [m23Bootstrap.pool, "m23_staging_synthetic_bootstrap"],
@@ -2604,7 +3138,7 @@ describe.skipIf(
         placeOfService: stagingPlaceOfService,
         physicianLicenseJurisdiction: {
           forServicePeriod: (organizationId, targetPatientId, dates) =>
-            addressReader.serviceJurisdictionsBetween(
+            addressReader.serviceJurisdictionsBetween!(
               organizationId,
               targetPatientId,
               dates.from,
@@ -2648,7 +3182,7 @@ describe.skipIf(
             placeOfService: stagingPlaceOfService,
             physicianLicenseJurisdiction: {
               forServicePeriod: (organizationId, targetPatientId, dates) =>
-                addressReader.serviceJurisdictionsBetween(
+                addressReader.serviceJurisdictionsBetween!(
                   organizationId,
                   targetPatientId,
                   dates.from,
@@ -2834,6 +3368,280 @@ describe.skipIf(
       expect(
         await admin.query("SELECT 1 FROM noe_record WHERE admission_id=$1", [admissionId]),
       ).toMatchObject({ rowCount: 0 });
+
+      const routeAuditRows = await admin.query<{
+        actor_user_id: string;
+        actor_role: string | null;
+        event_type: string;
+        outcome: string;
+      }>(
+        `SELECT actor_user_id, actor_role, event_type, outcome FROM audit_event
+          WHERE resource_kind='m23_stedi_test_payer_route' AND resource_id=$1
+            AND event_type IN ('m23.stedi_test_payer_route.insert','m23.stedi_test_payer_route.update')
+          ORDER BY created_at`,
+        [routeRecordId],
+      );
+      expect(routeAuditRows.rows).toMatchObject([
+        {
+          actor_user_id: userId,
+          actor_role: "platform_ops",
+          event_type: "m23.stedi_test_payer_route.insert",
+          outcome: "success",
+        },
+      ]);
+      const operatorAuditRows = await admin.query<{
+        event_type: string;
+        outcome: string;
+        context: { actorUserId?: string; actorMembershipId?: string; reasonCode?: string };
+      }>(
+        `SELECT event_type, outcome, context FROM audit_event
+          WHERE resource_kind='m23_stedi_test_payer_route'
+            AND event_type IN ('m23.stedi_test_payer_route.approve',
+              'm23.stedi_test_payer_route.preflight','m23.stedi_test_payer_route.disable',
+              'm23.stedi_test_payer_route.revoke')
+            AND correlation_id=$1 ORDER BY created_at`,
+        [`stedi-test-route:s3c1-route-${FIXTURE_ID}`],
+      );
+      expect(
+        operatorAuditRows.rows.some(
+          (row) =>
+            row.event_type === "m23.stedi_test_payer_route.approve" &&
+            row.outcome === "success" &&
+            row.context.actorUserId === userId &&
+            row.context.actorMembershipId === operatorMembershipId,
+        ),
+      ).toBe(true);
+      expect(
+        operatorAuditRows.rows.some(
+          (row) =>
+            row.event_type === "m23.stedi_test_payer_route.approve" &&
+            row.outcome === "denied" &&
+            row.context.reasonCode === "STEDI_TEST_ROUTE_ADMIN_STEP_UP_REQUIRED",
+        ),
+      ).toBe(true);
+
+      const freshRouteAdministration = buildDrizzleStediTestPayerRouteAdministration({
+        db: app.db,
+        platformDb: routeAdminPlatformDb.db,
+        platformAuditBypass: m34PlatformBypassAuditor,
+        platformJobId: M34_PLATFORM_JOB_ID,
+        runtime,
+        cipher: routeCipher,
+        coveragePayerFacts: async (coverageInput) => {
+          const coverages = await buildPatientCoverageReader(app.db).coveragesForPatient({
+            organizationId: coverageInput.organizationId,
+            patientId: coverageInput.patientId,
+          });
+          const coverage = coverages.find(
+            (candidate) => candidate.id === coverageInput.patientPayerId,
+          );
+          return coverage
+            ? {
+                payerId: coverage.payerId,
+                coverageKind: coverage.coverageKind,
+                effectiveFrom: coverage.effectiveFrom,
+                effectiveTo: coverage.effectiveTo,
+              }
+            : null;
+        },
+        activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      });
+      let signalCoverageReadStarted!: () => void;
+      let continueCoverageRead!: () => void;
+      const coverageReadStarted = new Promise<void>((resolve) => {
+        signalCoverageReadStarted = resolve;
+      });
+      const coverageReadMayContinue = new Promise<void>((resolve) => {
+        continueCoverageRead = resolve;
+      });
+      const racingRouteAdministration = buildDrizzleStediTestPayerRouteAdministration({
+        db: app.db,
+        platformDb: routeAdminPlatformDb.db,
+        platformAuditBypass: m34PlatformBypassAuditor,
+        platformJobId: M34_PLATFORM_JOB_ID,
+        runtime,
+        cipher: routeCipher,
+        coveragePayerFacts: async (coverageInput) => {
+          signalCoverageReadStarted();
+          await coverageReadMayContinue;
+          const coverages = await buildPatientCoverageReader(app.db).coveragesForPatient({
+            organizationId: coverageInput.organizationId,
+            patientId: coverageInput.patientId,
+          });
+          const coverage = coverages.find(
+            (candidate) => candidate.id === coverageInput.patientPayerId,
+          );
+          return coverage
+            ? {
+                payerId: coverage.payerId,
+                coverageKind: coverage.coverageKind,
+                effectiveFrom: coverage.effectiveFrom,
+                effectiveTo: coverage.effectiveTo,
+              }
+            : null;
+        },
+        activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      });
+      const concurrentRouteReadPromise = racingRouteAdministration.preflight(routeOperator);
+      await coverageReadStarted;
+      const disabledRoute = await freshRouteAdministration.disable(routeOperator, {
+        routeId: routeRecordId,
+        expectedVersion: 1,
+        ticketRef: "S3C1-2",
+      });
+      continueCoverageRead();
+      const concurrentRouteRead = await concurrentRouteReadPromise;
+      expect(concurrentRouteRead.dispatchEnabled).toBe(false);
+      expect(concurrentRouteRead.routeBinding).toBe("disabled");
+      expect(disabledRoute).toMatchObject({ status: "disabled", version: 2 });
+      await expect(
+        freshRouteAdministration.disable(routeOperator, {
+          routeId: routeRecordId,
+          expectedVersion: 1,
+          ticketRef: "S3C1-3",
+        }),
+      ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_VERSION_MISMATCH" });
+      await expect(freshRouteResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+        code: "STEDI_TEST_ROUTE_DISABLED",
+      });
+      await expect(
+        freshRouteAdministration.approve(routeOperator, {
+          externalPayerId: "SYNSTEDI",
+          approvalReference: "S3C1-1",
+        }),
+      ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_ROUTE_CONFLICT" });
+
+      const futureRouteId = randomUUID();
+      const futureDate = await admin.query<{ effective_date: string }>(
+        "SELECT ($1::date + 1)::text AS effective_date",
+        [claimForRoute!.serviceTo],
+      );
+      const futureEffectiveDate = futureDate.rows[0]!.effective_date;
+      const futureRouteArgs = [
+        futureRouteId,
+        orgId,
+        providerId,
+        canonicalPayerId,
+        clearinghouseConfigId,
+        accountReference,
+        STEDI_TEST_CREDENTIAL_REFERENCE,
+        credentialFingerprint,
+        credentialFingerprintKeyId,
+        1,
+        canonicalPayerX12Id,
+        "SYNSTEDIREVOKE",
+        routeProfile!.submitterId,
+        routeProfile!.receiverId,
+        routeProfile!.receiverApplicationCode,
+        routeProfile!.version,
+        futureEffectiveDate,
+        futureEffectiveDate,
+        "S3C1-4",
+        userId,
+        operatorMembershipId,
+        operatorOrgId,
+        TEST_CLOCK,
+        `s3c1-revoke-${FIXTURE_ID}`,
+      ] as const;
+      // A definer trigger must bypass a caller-created temp table with the same name.
+      // This same-session probe reproduces the PostgreSQL temp-schema shadowing risk.
+      const auditShadowClient = new Client(adminUrl!);
+      await auditShadowClient.connect();
+      try {
+        await auditShadowClient.query(
+          "CREATE TEMP TABLE audit_event (LIKE public.audit_event INCLUDING DEFAULTS)",
+        );
+        await auditShadowClient.query(
+          `SELECT m23_approve_stedi_test_payer_route(
+            $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,
+            $11,$12,$13,$14,$15,$16,$17::date,$18::date,$19,$20::uuid,$21::uuid,$22::uuid,
+            $23::timestamptz,$24
+          )`,
+          [...futureRouteArgs],
+        );
+        const shadowAudit = await auditShadowClient.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM pg_temp.audit_event",
+        );
+        const durableAudit = await auditShadowClient.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM public.audit_event WHERE resource_id=$1",
+          [futureRouteId],
+        );
+        expect(shadowAudit.rows[0]?.count).toBe("0");
+        expect(durableAudit.rows[0]?.count).toBe("1");
+      } finally {
+        await auditShadowClient.end();
+      }
+      await expect(
+        freshRouteAdministration.revoke(routeOperator, {
+          routeId: futureRouteId,
+          expectedVersion: 1,
+          reasonCode: "operator_request",
+          ticketRef: "S3C1-5",
+        }),
+      ).resolves.toMatchObject({ status: "revoked", version: 2 });
+      await expect(
+        freshRouteAdministration.revoke(routeOperator, {
+          routeId: futureRouteId,
+          expectedVersion: 1,
+          reasonCode: "operator_request",
+          ticketRef: "S3C1-6",
+        }),
+      ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_ADMIN_VERSION_MISMATCH" });
+      await expect(
+        admin.query(
+          `SELECT m23_approve_stedi_test_payer_route(
+            $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,
+            $11,$12,$13,$14,$15,$16,$17::date,$18::date,$19,$20::uuid,$21::uuid,$22::uuid,
+            $23::timestamptz,$24
+          )`,
+          [...futureRouteArgs],
+        ),
+      ).rejects.toMatchObject({ code: "P0001" });
+      const revokedRouteAudit = await admin.query<{
+        event_type: string;
+        actor_role: string | null;
+      }>(
+        `SELECT event_type, actor_role FROM audit_event
+          WHERE resource_kind='m23_stedi_test_payer_route' AND resource_id=$1
+            AND event_type IN ('m23.stedi_test_payer_route.insert','m23.stedi_test_payer_route.update')
+          ORDER BY created_at`,
+        [futureRouteId],
+      );
+      expect(revokedRouteAudit.rows.map((row) => row.event_type)).toEqual([
+        "m23.stedi_test_payer_route.insert",
+        "m23.stedi_test_payer_route.update",
+      ]);
+      expect(revokedRouteAudit.rows.map((row) => row.actor_role)).toEqual([
+        "platform_ops",
+        "platform_ops",
+      ]);
+      await admin.query("UPDATE claim SET service_from=$2::date, service_to=$2::date WHERE id=$1", [
+        assembled.claimId,
+        futureEffectiveDate,
+      ]);
+      try {
+        const revokedRouteRuntime = stediTestStagingRuntimeFromEnv({
+          ...runtimeEnv,
+          STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
+        });
+        if (!revokedRouteRuntime?.target)
+          throw new Error("revoked-route fixture runtime did not compose");
+        await expect(
+          buildRouteResolver(app.db, revokedRouteRuntime).resolve({
+            target: revokedRouteRuntime.target,
+          }),
+        ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_DISABLED" });
+        await expect(freshRouteAdministration.preflight(routeOperator)).resolves.toMatchObject({
+          routeBinding: "revoked",
+          route: { id: futureRouteId, status: "revoked", version: 2 },
+          dispatchEnabled: false,
+        });
+      } finally {
+        await admin.query(
+          "UPDATE claim SET service_from=$2::date, service_to=$3::date WHERE id=$1",
+          [assembled.claimId, claimForRoute!.serviceFrom, claimForRoute!.serviceTo],
+        );
+      }
     } finally {
       await m23Bootstrap?.close();
       await m40Bootstrap?.close();

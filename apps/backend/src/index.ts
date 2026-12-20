@@ -1311,6 +1311,7 @@ import {
   buildDrizzleRateTableService,
   buildDrizzleRevalidationTargetResolver,
   buildDrizzleSequestrationPolicyService,
+  buildDrizzleStediTestPayerRouteAdministration,
   buildDrizzleStediTestPayerRouteResolver,
   buildDrizzleVisitChargeService,
   buildDrizzleWageIndexService,
@@ -4132,6 +4133,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   let stediStagingSyntheticComposition: Awaited<
     ReturnType<typeof buildStagingSyntheticEvidenceComposition>
   > = null;
+  let stediTestRouteAdministration:
+    | ReturnType<typeof buildDrizzleStediTestPayerRouteAdministration>
+    | undefined;
   // ADR-0049 Phase 4 — where an organization's emailed links point (its own subdomain when TENANT_BASE_DOMAIN is set,
   // else the global origin exactly as before). Undefined without a database: no org to name, global origins apply.
   const tenantAppOrigin = dbHandle ? createDbTenantAppOrigin(dbHandle.db) : undefined;
@@ -4615,6 +4619,37 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
           })
         : undefined;
+    if (
+      stediTestStagingRuntime?.deployment === "staging" &&
+      stediTestStagingRuntime.target &&
+      clearinghouseSecretCipher &&
+      platformDbHandle
+    ) {
+      stediTestRouteAdministration = buildDrizzleStediTestPayerRouteAdministration({
+        db: dbHandle.db,
+        platformDb: platformDbHandle.db,
+        platformAuditBypass: m34PlatformBypassAuditor,
+        platformJobId: M34_PLATFORM_JOB_ID,
+        runtime: stediTestStagingRuntime,
+        cipher: clearinghouseSecretCipher,
+        coveragePayerFacts: async (input) => {
+          const coverages = await getSeam("PatientCoverageReader").coveragesForPatient({
+            organizationId: input.organizationId,
+            patientId: input.patientId,
+          });
+          const coverage = coverages.find((candidate) => candidate.id === input.patientPayerId);
+          return coverage
+            ? {
+                payerId: coverage.payerId,
+                coverageKind: coverage.coverageKind,
+                effectiveFrom: coverage.effectiveFrom,
+                effectiveTo: coverage.effectiveTo,
+              }
+            : null;
+        },
+        activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      });
+    }
     stediStagingSyntheticComposition = await buildStagingSyntheticEvidenceComposition({
       db: dbHandle.db,
       runtime: stediTestStagingRuntime,
@@ -8306,6 +8341,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   ),
               }),
             },
+            ...(stediTestRouteAdministration ? { stediTestRouteAdministration } : {}),
             // AC-05 — SECURITY_HARDENING §22.1's 5/IP/hour on the public signup surface. The route
             // has always composed the preHandler; the composition root never injected a limiter, so
             // `createAllowAllRateLimiter()` stood and the budget was unlimited. Note this is

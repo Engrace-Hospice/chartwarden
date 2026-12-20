@@ -180,6 +180,16 @@ describe("each gate goes RED on its planted violation", () => {
     expect(r.out).toMatch(/app\.system_role_writer/);
   });
 
+  it("tenancy — Stedi route operator context is limited to its trigger and schema-qualified audit capture", async () => {
+    const r = await gate("check-tenancy.ts", join(FIX, "tenancy-stedi-route-guard"));
+    expect(r.status).not.toBe(0);
+    // The guarded trigger and public.audit_event attribution are accepted. The same operator GUC
+    // remains forbidden when used to scope an RLS policy.
+    expect(r.out.match(/rls-session-variable/g) ?? []).toHaveLength(1);
+    expect(r.out).toMatch(/app\.stedi_route_operator_organization_id/);
+    expect(r.out).toMatch(/rls-policy-not-org-scoped/);
+  });
+
   it("table-ownership — cross-module schema access", async () => {
     const r = await gate("check-table-ownership.ts", join(FIX, "table-ownership"));
     expect(r.status).not.toBe(0);
