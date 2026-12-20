@@ -39,6 +39,7 @@ const UUID = "11111111-1111-1111-1111-111111111111";
 const PROVIDER = "22222222-2222-2222-2222-222222222222";
 const MD_ID = "33333333-3333-3333-3333-333333333333";
 const ATTENDING = "44444444-4444-4444-4444-444444444444";
+const OTHER_ATTENDING = "55555555-5555-4555-8555-555555555555";
 
 // One intake supervisor drives referral/admission/election/NOR (all admission-scoped, and sup_1 is
 // in every caseload per the `isInCaseload` stub below); the CTI sign steps are identity-checked
@@ -288,7 +289,7 @@ describe("M6-T07 — §7.1 receive & triage referral", () => {
   });
 
   it("W-RF-02: re-ingesting a known externalReferralId returns 409 with no duplicate row", async () => {
-    const { app, backend } = makeServer();
+    const { app } = makeServer();
     const first = await createReferral(app, "EXT-123");
     expect(first.statusCode).toBe(201);
     const dup = await createReferral(app, "EXT-123");
@@ -444,6 +445,122 @@ describe("M6-T07 — §7.2 admission wizard + R-AC-01 activation gate", () => {
     expect(activated.statusCode).toBe(200);
     expect(activated.json().state).toBe("active");
     expect(backend.events).toContain("m6.admission.activated");
+    await app.close();
+  });
+
+  it("CTI attending signature route requires permission, matching patient signer, and signature metadata", async () => {
+    const { app } = makeServer();
+    const admissionId = await acceptedAdmission(app);
+    const periods = await app.inject({
+      method: "GET",
+      url: `/api/v1/admissions/${admissionId}/election-periods`,
+      headers: SUP,
+    });
+    const periodId = periods.json().items[0].id as string;
+    const cti = await app.inject({
+      method: "POST",
+      url: `/api/v1/election-periods/${periodId}/cti`,
+      headers: SUP,
+      payload: {
+        hospiceMedicalDirectorId: MD_ID,
+        attendingPhysicianId: ATTENDING,
+        terminalDiagnosisIcd10: "C50.9",
+        prognosisStatement: "Synthetic terminal prognosis supports hospice eligibility.",
+        narrative: "Synthetic CTI route authorization fixture.",
+        clinicalFindings: {},
+        isRecert: false,
+      },
+    });
+    expect(cti.statusCode).toBe(201);
+    const mdSigned = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-hospice-md`,
+      headers: HOSPICE_MD,
+      payload: {
+        signingPhysicianName: "Casey Testclinician",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: cti.json().version,
+      },
+    });
+    expect(mdSigned.statusCode).toBe(200);
+
+    const wrongActor = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-attending`,
+      headers: SUP,
+      payload: {
+        signingPhysicianName: "Jane Testoperator",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: mdSigned.json().version,
+      },
+    });
+    expect(wrongActor.statusCode).toBe(403);
+
+    const wrongTenant = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-attending`,
+      headers: { ...ATTENDING_MD, "x-test-org": "org_other" },
+      payload: {
+        signingPhysicianName: "Taylor Testclinician",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: mdSigned.json().version,
+      },
+    });
+    expect(wrongTenant.statusCode).toBe(403);
+
+    const otherAdmissionId = await acceptedAdmission(app);
+    const otherPeriods = await app.inject({
+      method: "GET",
+      url: `/api/v1/admissions/${otherAdmissionId}/election-periods`,
+      headers: SUP,
+    });
+    const otherCti = await app.inject({
+      method: "POST",
+      url: `/api/v1/election-periods/${otherPeriods.json().items[0].id}/cti`,
+      headers: SUP,
+      payload: {
+        hospiceMedicalDirectorId: MD_ID,
+        attendingPhysicianId: OTHER_ATTENDING,
+        terminalDiagnosisIcd10: "C50.9",
+        prognosisStatement: "Synthetic terminal prognosis supports hospice eligibility.",
+        narrative: "Second synthetic patient scope fixture.",
+        clinicalFindings: {},
+        isRecert: false,
+      },
+    });
+    expect(otherCti.statusCode).toBe(201);
+    const wrongPatient = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${otherCti.json().id}/sign-attending`,
+      headers: ATTENDING_MD,
+      payload: {
+        signingPhysicianName: "Taylor Testclinician",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: otherCti.json().version,
+      },
+    });
+    expect(wrongPatient.statusCode).toBe(403);
+
+    const missingSignatureMetadata = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-attending`,
+      headers: ATTENDING_MD,
+      payload: {},
+    });
+    expect(missingSignatureMetadata.statusCode).toBe(422);
+
+    const attended = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-attending`,
+      headers: ATTENDING_MD,
+      payload: {
+        signingPhysicianName: "Taylor Testclinician",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: mdSigned.json().version,
+      },
+    });
+    expect(attended.statusCode).toBe(200);
+    expect(attended.json().state).toBe("signed");
     await app.close();
   });
 

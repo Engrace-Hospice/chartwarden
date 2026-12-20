@@ -843,6 +843,8 @@ export async function revokeSyntheticClaimSimulation(input: {
   readonly actor: M23WriteActor;
   readonly authorizationId: string;
   readonly env: Env;
+  /** Only task-owned test composition can revoke a grant bound to a verified disposable runtime. */
+  readonly isolatedStediTestRuntimeBinding?: IsolatedStediTestRuntimeBinding;
   readonly now?: Date;
 }): Promise<boolean> {
   const { db, actor, authorizationId, env } = input;
@@ -850,7 +852,7 @@ export async function revokeSyntheticClaimSimulation(input: {
     !(
       syntheticFakeTransportRuntimeAllowed(env, "api") ||
       syntheticClaimMdTestRuntimeAllowed(env, "api") ||
-      syntheticStediTestRuntimeAllowed(env, "api")
+      syntheticStediTestRuntimeAllowed(env, "api", input.isolatedStediTestRuntimeBinding)
     ) ||
     actor.organizationId !== env.SYNTHETIC_BILLING_TEST_ORG_ID ||
     actor.userId !== env.SYNTHETIC_BILLING_TEST_USER_ID ||

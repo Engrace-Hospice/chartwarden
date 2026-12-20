@@ -142,6 +142,7 @@ export async function runSyntheticStediClaimSubmit(
       (!laterReportReconciliation && auth.validUntil <= now) ||
       auth.claimId !== claim.id ||
       (newOutboundAttempt && auth.claimVersion !== claim.version) ||
+      (newOutboundAttempt && job.expectedRouteFingerprint !== auth.routeFingerprint) ||
       auth.providerEntityId !== claim.providerEntityId ||
       auth.providerEntityId !==
         (deps.isolatedStediTestRuntimeBinding?.providerEntityId ??
@@ -164,6 +165,8 @@ export async function runSyntheticStediClaimSubmit(
       submission.claimControlNumber !== job.claimControlNumber ||
       submission.externalPatientControlNumber !== job.externalPatientControlNumber ||
       submission.attemptIndex !== job.attemptIndex ||
+      (newOutboundAttempt &&
+        job.reviewedSourceFingerprint !== submission.reviewedSourceFingerprint) ||
       submission.clearinghouseVendor !== "stedi" ||
       submission.clearinghouseMode !== "test" ||
       submission.clearinghouseAccountReference !== auth.accountReference ||
@@ -229,6 +232,9 @@ export async function runSyntheticStediClaimSubmit(
     dispatchToken,
     dispatchStartedAt,
   } = candidate;
+  // A duplicate delivery can observe a live sender between the durable reservation and its response.
+  // Leave that reservation alone; an explicit reconciliation path handles a sender that actually died.
+  if (dispatchState === "sending" && !options.reconcileOnly) return;
   const newOutboundAttempt = isNewStediOutboundAttempt({
     submissionOutcome,
     dispatchState,
@@ -278,6 +284,7 @@ export async function runSyntheticStediClaimSubmit(
     return;
   }
   const token = await withOrgContext(deps.db, ctx, async (tx) => {
+    const dispatchNow = (deps.now ?? (() => new Date()))();
     const [locked] = await tx.select().from(A).where(eq(A.id, auth.id)).for("update").limit(1);
     const [claim] = await tx
       .select()
@@ -294,7 +301,7 @@ export async function runSyntheticStediClaimSubmit(
     if (
       !locked ||
       locked.revokedAt !== null ||
-      locked.validUntil <= new Date() ||
+      locked.validUntil <= dispatchNow ||
       (newOutboundAttempt && locked.claimVersion !== claim?.version) ||
       (newOutboundAttempt && claim?.state !== "READY") ||
       (newOutboundAttempt && !currentReadiness.allowed) ||
@@ -319,7 +326,7 @@ export async function runSyntheticStediClaimSubmit(
     const reserved = await new ClaimSubmissionRepository(tx as never).beginDispatch(
       job.submissionId,
       reviewedSourceFingerprint,
-      new Date(),
+      dispatchNow,
     );
     return reserved.kind === "claimed" ? reserved.token : null;
   });
@@ -461,7 +468,7 @@ export async function runSyntheticStediClaimSubmit(
         outcome: "submitted",
         outcomeReason: null,
         generatedFileUri: `stedi-test-artifact:${artifact.id}`,
-        submittedAt: new Date(),
+        submittedAt: (deps.now ?? (() => new Date()))(),
         workerCorrelationId: response.vendorSubmissionId,
       });
     } else if (
