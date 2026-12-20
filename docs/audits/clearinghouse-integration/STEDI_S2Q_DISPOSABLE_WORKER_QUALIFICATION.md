@@ -4,6 +4,8 @@
 **Disposition:** `STEDI_S2Q_PARTIAL`
 **Working branch:** `integration/stedi-s2q-20261219`
 
+The task-owned integration branch started at `fc48f487d97162e84430ee9e65e5499cb5e54333`, after the exact M40 and NOE reviewed heads had been merged. Implementation was committed as `26bfc727d8937398b781ccb57f388bafc6037abb`; the publication/evidence follow-up commits are on the same branch.
+
 ## Scope and dependency state
 
 This lot built a synthetic billing fixture and exercised the real M23 validation, transactional outbox, canonical BullMQ queue, registered Stedi worker, intercepted transport, and PostgreSQL response persistence. No genuine Stedi, payer, or other healthcare request was made.
