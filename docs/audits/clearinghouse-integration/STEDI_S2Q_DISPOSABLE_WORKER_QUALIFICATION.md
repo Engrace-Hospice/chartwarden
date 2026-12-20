@@ -10,6 +10,8 @@ This lot built a synthetic billing fixture and exercised the real M23 validation
 
 At preflight, Stedi PR #1301 was open and Draft at `c1d28843ec2ef313c768deb90623a4c50bbabba5`; M40 PR #1406 was open and Ready for Review at `f1a56cb9f586fc792ee4a8518f9e136dc7542617`; NOE PR #1407 was open and Ready for Review at `8089b9f0bcc79cff54450e28449c455374080fea`. Both shared PRs still targeted `main` at `c40e8c16f34637b8517b9fc8e10935a73e17a74e`. Their reviewed commits were integrated by normal merge commits on this task-owned branch. The M40 and NOE source histories remain visible and are not represented as merged into `main`.
 
+Implementation commit `26bfc727d8937398b781ccb57f388bafc6037abb` was published to the task-owned integration branch. Draft integration PR [#1408](https://github.com/Engrace-Hospice/chartwarden/pull/1408) was opened against `feat/billing-stedi-test-qualification` at base `c1d28843ec2ef313c768deb90623a4c50bbabba5`, with the implementation commit as its head at creation. No GitHub checks had been reported at the single post-creation snapshot; CI was not polled. PR #1301 remains open and Draft. This evidence report is committed as a follow-up on the same branch.
+
 ## Disposable infrastructure and fixture
 
 - PostgreSQL ran in task-owned container `cw-s2q-pgclean-20261219-a91f`, on the internal-only network `cw-s2q-20261219-a91f`, using database `s2q_20261219_a91f`. The test verified PostgreSQL system identifier `7721283394714128421` before fixture writes.
