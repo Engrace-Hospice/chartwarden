@@ -104,6 +104,9 @@ export function mountM23Routes(
       : {}),
     previewIntegrityKey: services.previewIntegrityKey,
     stediTestStaging: services.stediTestStaging,
+    ...(services.readStagingSyntheticReadiness
+      ? { readStagingSyntheticReadiness: services.readStagingSyntheticReadiness }
+      : {}),
     ...(services.stediTestSubmitRateLimit
       ? { stediTestSubmitRateLimit: services.stediTestSubmitRateLimit }
       : {}),

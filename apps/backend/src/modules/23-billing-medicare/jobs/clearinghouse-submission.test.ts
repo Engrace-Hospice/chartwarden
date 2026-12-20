@@ -382,9 +382,11 @@ describe("M23 vendor-specific claim representations", () => {
         admissionId: "00000000-0000-4000-8000-000000000006",
         operatorUserId: "00000000-0000-4000-8000-000000000007",
         electionEffectiveDate: "2026-12-01",
+        fixtureId: "fixture-stedi-worker-01",
         accountReference,
         credentialReference: "chartwarden-stedi-api-key",
         credentialFingerprint: "a".repeat(64),
+        routeFingerprint: "c".repeat(64),
         maximumClaimSubmissions: 1,
       },
     };
@@ -440,9 +442,11 @@ describe("M23 vendor-specific claim representations", () => {
         admissionId: "00000000-0000-4000-8000-000000000006",
         operatorUserId: "00000000-0000-4000-8000-000000000007",
         electionEffectiveDate: "2026-12-01",
+        fixtureId: "fixture-stedi-worker-01",
         accountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
         credentialReference: "chartwarden-stedi-api-key",
         credentialFingerprint: "a".repeat(64),
+        routeFingerprint: "c".repeat(64),
         maximumClaimSubmissions: 1,
       },
     };

@@ -24,6 +24,7 @@ export interface FakeStore {
   readonly emitted: any[];
   readonly submissions: Map<string, any>;
   readonly acknowledgments: Map<string, any>;
+  readonly stagingBindings: any[];
   /** Resolved HETS eligibility checks (newest last) the RHC carry-over reads. */
   readonly eligibilityChecks: any[];
   reset(): void;
@@ -49,6 +50,7 @@ export function buildFakeRepositories(): {
     emitted: [],
     submissions: new Map<string, any>(),
     acknowledgments: new Map<string, any>(),
+    stagingBindings: [],
     eligibilityChecks: [],
     reset(): void {
       this.claims.clear();
@@ -62,6 +64,7 @@ export function buildFakeRepositories(): {
       this.emitted.length = 0;
       this.submissions.clear();
       this.acknowledgments.clear();
+      this.stagingBindings.length = 0;
       this.eligibilityChecks.length = 0;
       seq = 0;
     },
@@ -480,7 +483,15 @@ export function buildFakeRepositories(): {
  * A fake `db` whose `withOrgContext` path resolves to a no-op transaction handle. `withOrgContext` calls
  * `db.transaction(cb)` then `cb(tx)` after `tx.execute(set_config…)`; the fake repos ignore `tx` entirely.
  */
-export function makeFakeDb(): unknown {
-  const tx = { execute: async (): Promise<unknown> => undefined };
+export function makeFakeDb(storeForTx?: FakeStore): unknown {
+  const tx = {
+    execute: async (): Promise<unknown> => undefined,
+    insert: () => ({
+      values: (value: unknown) => {
+        storeForTx?.stagingBindings.push(value);
+        return Promise.resolve(undefined);
+      },
+    }),
+  };
   return { transaction: async (cb: (t: unknown) => Promise<unknown>) => cb(tx) };
 }

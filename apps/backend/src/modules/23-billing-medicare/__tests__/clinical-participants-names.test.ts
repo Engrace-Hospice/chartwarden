@@ -188,7 +188,11 @@ describe("buildM23ClinicalParticipantsAdapter — physician license evidence", (
   it("accepts synthetic provenance only in an explicitly isolated in-process test composition", async () => {
     const syntheticM40: M40PhysicianReader = {
       ...m40,
-      assessPhysicianLicense: async () => ({ valid: true, provenance: "synthetic_test" }),
+      assessPhysicianLicense: async () => ({
+        valid: true,
+        provenance: "synthetic_test",
+        evidenceId: "synthetic-license-evidence",
+      }),
     };
     const ordinary = buildM23ClinicalParticipantsAdapter(
       homeCareRange as never,
@@ -208,6 +212,11 @@ describe("buildM23ClinicalParticipantsAdapter — physician license evidence", (
     ).resolves.toMatchObject({ hospicePhysician: { licenseUnexpiredOnServiceDates: false } });
     await expect(
       isolated.resolveClinicalParticipants("org", "pat", "2026-01-01", range),
-    ).resolves.toMatchObject({ hospicePhysician: { licenseUnexpiredOnServiceDates: true } });
+    ).resolves.toMatchObject({
+      hospicePhysician: {
+        licenseUnexpiredOnServiceDates: true,
+        licenseEvidenceIds: ["synthetic-license-evidence"],
+      },
+    });
   });
 });

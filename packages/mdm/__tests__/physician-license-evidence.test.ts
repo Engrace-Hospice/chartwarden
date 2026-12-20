@@ -195,7 +195,11 @@ describe("M40 date-bounded physician license evidence", () => {
       createMdmEntityProvider(store, {
         physicianLicenseAssessmentContext: "isolated_test",
       }).assessPhysicianLicense(request),
-    ).resolves.toMatchObject({ valid: true, provenance: "synthetic_test" });
+    ).resolves.toMatchObject({
+      valid: true,
+      provenance: "synthetic_test",
+      evidenceId: "evidence-1",
+    });
   });
 
   it("allows synthetic evidence only under the explicit isolated-test evaluator", () => {

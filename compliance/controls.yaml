@@ -2134,11 +2134,15 @@ controls:
       - file: packages/x12-837-client/src/clearinghouse/stedi-transport.test.ts
       - file: apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts
       - file: apps/backend/__tests__/m23-synthetic-stedi-test.live.test.ts
+      - file: packages/db/migrations/1627_m23_staging_synthetic_provenance.sql
+      - file: apps/backend/src/modules/23-billing-medicare/services/staging-synthetic-provenance.ts
+      - file: apps/backend/src/modules/23-billing-medicare/services/staging-synthetic-provenance.test.ts
+      - file: scripts/__tests__/db-migrate.live.test.ts
       - file: scripts/check-tenancy.ts
       - file: scripts/check-compose-policy.ts
       - script: test:m23:bilch2r1-stedi:live
     gap:
-      reason: The qualification suite needs the private bilch2r1 PostgreSQL and Valkey stack, a prepared synthetic tenant and the tenant key ring, so it is a named deferral in CI (test:m23:bilch2r1-stedi:live) and has not run there. arch:tenancy checks the RLS policy shape and FORCE on the two new tables, and arch:fitness-gaps checks only that a trigger statement naming each table exists; no test shows an audit row landing or a cross-tenant denial (the qualification suite asserts neither). The credential and route-approval references and the payer route are fixtures, not a verified Medicare route, and reconciliation of an in-doubt send is exercised only by that suite. No real Stedi call has been made, so vendor field names and the shape of a production 2xx response stay unverified until a sandbox run (docs/audits/clearinghouse-integration/STEDI_SANDBOX_RUNBOOK_20261025.md). The platform Stedi agreement row in compliance/vendor-agreements.yaml is still pending. An owner decision, a signed agreement where PHI would be sent and a real test key are required before any external upload.
+      reason: The qualification suite needs the private bilch2r1 PostgreSQL and Valkey stack, a prepared synthetic tenant and the tenant key ring, so it is a named deferral in CI (test:m23:bilch2r1-stedi:live) and has not run there. Migration 1627's targeted disposable PostgreSQL test confirms chartwarden_app is NOBYPASSRLS, cannot write parent provenance, reads only its organization, and cannot bind an invalid non-READY validation; both provenance tables force RLS. It does not show the normal M23 validator producing a successful READY binding, a provenance audit row landing, or the complete staging reader/bootstrap composition being wired. The credential and route-approval references and the payer route are fixtures, not a verified Medicare route, and reconciliation of an in-doubt send is exercised only by that suite. No real Stedi call has been made, so vendor field names and the shape of a production 2xx response stay unverified until a sandbox run (docs/audits/clearinghouse-integration/STEDI_SANDBOX_RUNBOOK_20261025.md). The platform Stedi agreement row in compliance/vendor-agreements.yaml is still pending. An owner decision, a signed agreement where PHI would be sent and a real test key are required before any external upload.
       owner: security-officer
       review_by: 2027-01-11
 

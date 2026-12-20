@@ -68,6 +68,284 @@ describe.skipIf(!DB_URL)("scripts/db/migrate.ts — LIVE Postgres (OPS-016)", ()
     expect(result.ran).toContain("1508_m25_835_group_identity_dates.sql");
   }, 300_000);
 
+  it("qualifies migration 1627's staging provenance role, RLS, and production refusal", async () => {
+    const result = await applyMigrations(db, { migrationsDir: MIGRATIONS_DIR });
+    expect(result.ran).toContain("1627_m23_staging_synthetic_provenance.sql");
+
+    const identity = await db.query<{
+      database_name: string;
+      app_superuser: boolean;
+      app_bypass_rls: boolean;
+      app_can_insert_provenance: boolean;
+      app_can_update_provenance: boolean;
+      app_can_read_provenance: boolean;
+      app_can_insert_binding: boolean;
+      app_is_bootstrap_member: boolean;
+      bootstrap_has_memberships: boolean;
+      bootstrap_can_login: boolean;
+      bootstrap_superuser: boolean;
+      bootstrap_createdb: boolean;
+      bootstrap_createrole: boolean;
+      bootstrap_replication: boolean;
+      bootstrap_bypass_rls: boolean;
+      bootstrap_inherit: boolean;
+      staging_database_match: boolean;
+      other_database_match: boolean;
+      s2q_context: boolean;
+    }>(
+      `SELECT current_database() AS database_name,
+        (SELECT rolsuper FROM pg_roles WHERE rolname='chartwarden_app') AS app_superuser,
+        (SELECT rolbypassrls FROM pg_roles WHERE rolname='chartwarden_app') AS app_bypass_rls,
+        has_table_privilege('chartwarden_app','m23_staging_synthetic_provenance','INSERT') AS app_can_insert_provenance,
+        has_table_privilege('chartwarden_app','m23_staging_synthetic_provenance','UPDATE') AS app_can_update_provenance,
+        has_table_privilege('chartwarden_app','m23_staging_synthetic_provenance','SELECT') AS app_can_read_provenance,
+        has_table_privilege('chartwarden_app','m23_staging_synthetic_validation_binding','INSERT') AS app_can_insert_binding,
+        pg_has_role('chartwarden_app','m23_staging_synthetic_bootstrap','member') AS app_is_bootstrap_member,
+        EXISTS (
+          SELECT 1 FROM pg_auth_members m
+          JOIN pg_roles r ON r.oid IN (m.roleid,m.member)
+          WHERE r.rolname='m23_staging_synthetic_bootstrap'
+        ) AS bootstrap_has_memberships,
+        (SELECT rolcanlogin FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_can_login,
+        (SELECT rolsuper FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_superuser,
+        (SELECT rolcreatedb FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_createdb,
+        (SELECT rolcreaterole FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_createrole,
+        (SELECT rolreplication FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_replication,
+        (SELECT rolbypassrls FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_bypass_rls,
+        (SELECT rolinherit FROM pg_roles WHERE rolname='m23_staging_synthetic_bootstrap') AS bootstrap_inherit,
+        m23_staging_database_matches(split_part(current_database(),'cw_stedi_test_',2)) AS staging_database_match,
+        m23_staging_database_matches('not-this-deployment') AS other_database_match,
+        m23_s2q_disposable_stedi_context() AS s2q_context`,
+    );
+    expect(identity.rows[0]).toMatchObject({
+      app_superuser: false,
+      app_bypass_rls: false,
+      app_can_insert_provenance: false,
+      app_can_update_provenance: false,
+      app_can_read_provenance: true,
+      app_can_insert_binding: true,
+      app_is_bootstrap_member: false,
+      bootstrap_has_memberships: false,
+      bootstrap_can_login: false,
+      bootstrap_superuser: false,
+      bootstrap_createdb: false,
+      bootstrap_createrole: false,
+      bootstrap_replication: false,
+      bootstrap_bypass_rls: false,
+      bootstrap_inherit: false,
+      other_database_match: false,
+      s2q_context: false,
+    });
+    const databaseName = identity.rows[0]!.database_name;
+    const deploymentId = databaseName.startsWith("cw_stedi_test_")
+      ? databaseName.slice("cw_stedi_test_".length)
+      : "not-this-database";
+    const databaseMatch = await db.query<{ matched: boolean }>(
+      "SELECT m23_staging_database_matches($1) AS matched",
+      [deploymentId],
+    );
+    expect(databaseMatch.rows[0]?.matched).toBe(databaseName === `cw_stedi_test_${deploymentId}`);
+
+    const rls = await db.query<{
+      table_name: string;
+      row_security: boolean;
+      forced_row_security: boolean;
+      trigger_count: number;
+    }>(
+      `SELECT c.relname AS table_name, c.relrowsecurity AS row_security,
+        c.relforcerowsecurity AS forced_row_security,
+        (SELECT count(*)::int FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) AS trigger_count
+       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+       WHERE n.nspname='public' AND c.relname IN (
+         'm23_staging_synthetic_provenance','m23_staging_synthetic_validation_binding')
+       ORDER BY c.relname`,
+    );
+    expect(rls.rows).toHaveLength(2);
+    for (const table of rls.rows) {
+      expect(table.row_security).toBe(true);
+      expect(table.forced_row_security).toBe(true);
+      expect(table.trigger_count).toBeGreaterThan(0);
+    }
+    const auditDefiners = await db.query<{
+      proname: string;
+      security_definer: boolean;
+      proconfig: string[] | null;
+    }>(
+      `SELECT p.proname, p.prosecdef AS security_definer, p.proconfig
+       FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+       WHERE n.nspname='public' AND p.proname IN (
+         'audit_m23_staging_synthetic_provenance',
+         'audit_m23_staging_synthetic_validation_binding')
+       ORDER BY p.proname`,
+    );
+    expect(auditDefiners.rows).toHaveLength(2);
+    for (const fn of auditDefiners.rows) {
+      expect(fn.security_definer).toBe(true);
+      expect(fn.proconfig).toContain("search_path=pg_catalog, public, pg_temp");
+    }
+
+    if (identity.rows[0]!.staging_database_match) {
+      const organizationId = "81000000-0000-4000-8000-000000000001";
+      const providerEntityId = "82000000-0000-4000-8000-000000000001";
+      const patientId = "83000000-0000-4000-8000-000000000001";
+      const admissionId = "84000000-0000-4000-8000-000000000001";
+      const claimId = "85000000-0000-4000-8000-000000000001";
+      const actorId = "86000000-0000-4000-8000-000000000001";
+      const physicianId = "87000000-0000-4000-8000-000000000001";
+      const licenseId = "88000000-0000-4000-8000-000000000001";
+      const validationRunId = "8d000000-0000-4000-8000-000000000001";
+      const deploymentId = databaseName.slice("cw_stedi_test_".length);
+      const fixtureId = "migration-provenance-fixture";
+
+      await db.query(
+        `INSERT INTO "user" (id, email, name)
+         VALUES ($1, 's3p-migration-test@example.invalid', 'Synthetic S3P Operator')`,
+        [actorId],
+      );
+      await db.query(
+        `INSERT INTO organization (id, slug, legal_name, display_name)
+         VALUES ($1, 's3p-staging-provenance', 'Synthetic S3P Organization', 'Synthetic S3P')`,
+        [organizationId],
+      );
+      await db.query(
+        `INSERT INTO claim (
+          id, organization_id, provider_entity_id, patient_id, admission_id,
+          election_period_id_from, election_period_id_to, patient_payer_id, tob,
+          service_from, service_to, state, claim_control_number, mac_jurisdiction,
+          sequestration_applied_pct, sequestration_policy_id, created_by_membership_id, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $6, $7, '811', '2026-12-10', '2026-12-12',
+          'VALIDATING', 'S3P-MIGRATION-TEST', 'noridian_jf', '2.00', $8, $9, 0)`,
+        [
+          claimId,
+          organizationId,
+          providerEntityId,
+          patientId,
+          admissionId,
+          "89000000-0000-4000-8000-000000000001",
+          "8a000000-0000-4000-8000-000000000001",
+          "8b000000-0000-4000-8000-000000000001",
+          actorId,
+        ],
+      );
+
+      const insertProvenance = async (claimVersion: number, rowFixtureId: string) =>
+        db.query(
+          `INSERT INTO m23_staging_synthetic_provenance (
+            organization_id, provider_entity_id, patient_id, admission_id, election_effective_date,
+            service_from, service_to, claim_id, claim_version, deployment_id, fixture_id,
+            account_reference, credential_reference, credential_fingerprint, route_fingerprint,
+            physician_license_bindings, noe_scenario, noe_test_clock, noe_event_ids,
+            content_fingerprint, bootstrap_actor_user_id, expires_at
+          ) VALUES ($1,$2,$3,$4,'2026-12-10','2026-12-10','2026-12-12',$5,$6,$7,$8,
+            $9,'chartwarden-stedi-api-key',$10,$11,$12::jsonb,'accepted',now(),$13::jsonb,
+            $14,$15,now()+interval '1 hour')`,
+          [
+            organizationId,
+            providerEntityId,
+            patientId,
+            admissionId,
+            claimId,
+            claimVersion,
+            deploymentId,
+            rowFixtureId,
+            `stedi:credential-sha256:${"a".repeat(64)}`,
+            "a".repeat(64),
+            "b".repeat(64),
+            JSON.stringify([
+              {
+                evidenceId: licenseId,
+                physicianId,
+                jurisdiction: "OR",
+                validFrom: "2026-01-01",
+                validThrough: "2027-12-31",
+                verificationStatus: "synthetic_test",
+                provenance: "synthetic_test",
+                evidenceSourceType: "synthetic_test_fixture",
+              },
+            ]),
+            JSON.stringify(["s3p-noe-event-1", "s3p-noe-event-2", "s3p-noe-event-3"]),
+            "c".repeat(64),
+            actorId,
+          ],
+        );
+
+      await db.query("SET ROLE m23_staging_synthetic_bootstrap");
+      try {
+        await db.query("SELECT set_config('app.org_id', $1, false)", [organizationId]);
+        await db.query("SELECT set_config('app.user_id', $1, false)", [actorId]);
+        await expect(insertProvenance(1, `${fixtureId}-wrong-version`)).rejects.toThrow(
+          /does not match the current claim scope/,
+        );
+        await insertProvenance(0, fixtureId);
+      } finally {
+        await db.query("RESET ROLE");
+      }
+
+      await db.query("SET ROLE chartwarden_app");
+      try {
+        await db.query("SELECT set_config('app.org_id', $1, false)", [organizationId]);
+        const ownScope = await db.query<{ count: number }>(
+          "SELECT count(*)::int AS count FROM m23_staging_synthetic_provenance",
+        );
+        expect(ownScope.rows[0]?.count).toBe(1);
+        await db.query(
+          `INSERT INTO validation_run (
+            id, organization_id, claim_id, trigger, outcome, evidence_provenance, run_input_hash,
+            rules_executed, rules_passed, rules_failed, rules_warn, rules_info, completed_at, duration_ms
+          ) VALUES ($1,$2,$3,'pre_submission','all_pass','synthetic_test',$4,1,1,0,0,0,now(),1)`,
+          [validationRunId, organizationId, claimId, "d".repeat(64)],
+        );
+        const persistedValidation = await db.query<{ evidence_provenance: string }>(
+          "SELECT evidence_provenance FROM validation_run WHERE id=$1 AND organization_id=$2",
+          [validationRunId, organizationId],
+        );
+        expect(persistedValidation.rows[0]?.evidence_provenance).toBe("synthetic_test");
+        await expect(
+          db.query(
+            `INSERT INTO m23_staging_synthetic_validation_binding (
+              organization_id, provenance_id, claim_id, validation_run_id, source_claim_version,
+              ready_claim_version, run_input_hash, content_fingerprint
+            ) SELECT $1, p.id, $2, $3, 0, 1, $4, p.content_fingerprint
+              FROM m23_staging_synthetic_provenance p WHERE p.fixture_id=$5`,
+            [organizationId, claimId, validationRunId, "d".repeat(64), fixtureId],
+          ),
+        ).rejects.toThrow(/does not match current successful claim validation/);
+        await db.query("SELECT set_config('app.org_id', $1, false)", [
+          "8c000000-0000-4000-8000-000000000001",
+        ]);
+        const otherScope = await db.query<{ count: number }>(
+          "SELECT count(*)::int AS count FROM m23_staging_synthetic_provenance",
+        );
+        expect(otherScope.rows[0]?.count).toBe(0);
+        await expect(
+          db.query("INSERT INTO m23_staging_synthetic_provenance DEFAULT VALUES"),
+        ).rejects.toThrow(/permission denied/);
+      } finally {
+        await db.query("RESET ROLE");
+      }
+
+      await db.query("SET ROLE m23_staging_synthetic_bootstrap");
+      try {
+        await db.query("SELECT set_config('app.org_id', $1, false)", [organizationId]);
+        await db.query("SELECT set_config('app.user_id', $1, false)", [actorId]);
+        await expect(
+          db.query("UPDATE m23_staging_synthetic_provenance SET fixture_id='changed'"),
+        ).rejects.toThrow(/permission denied/);
+        const revoked = await db.query(
+          `UPDATE m23_staging_synthetic_provenance
+           SET revoked_at=now(), revoked_by_user_id=$1, revocation_reason='operator_revoked'
+           WHERE organization_id=$2 AND fixture_id=$3 RETURNING id`,
+          [actorId, organizationId, fixtureId],
+        );
+        expect(revoked.rowCount).toBe(1);
+      } finally {
+        await db.query("RESET ROLE");
+      }
+    } else {
+      expect(identity.rows[0]!.staging_database_match).toBe(false);
+    }
+  }, 600_000);
+
   it("upgrades a historical M25 schema without rewriting financial or ambiguous date data", async () => {
     await resetSchema();
     const historicalDir = await mkdtemp(join(tmpdir(), "chartwarden-m25-835-historical-"));

@@ -81,6 +81,7 @@ export interface M23RouteServices {
   readonly renderSynthetic837iPreview?: ClaimsRouteDeps["renderSynthetic837iPreview"];
   readonly previewIntegrityKey?: string;
   readonly stediTestStaging?: StediTestStagingRuntime | null;
+  readonly readStagingSyntheticReadiness?: ClaimsRouteDeps["readStagingSyntheticReadiness"];
   readonly stediTestSubmitRateLimit?: ClaimsRouteDeps["stediTestSubmitRateLimit"];
   /** F-210 — the tenant-entered hospice rate-table service (absent ⇒ the /billing/rate-tables routes are not mounted). */
   readonly rateTableService?: RateTableRouteService;

@@ -58,9 +58,14 @@ import {
   verifyClaimPreviewToken,
 } from "../services/claim-preview-integrity";
 import type { SensitiveValue } from "../services/sensitive-value";
+import type {
+  StagingSyntheticReadinessInput,
+  StagingSyntheticReadinessResult,
+} from "../services/staging-synthetic-provenance";
 import {
   type StediTestStagingRuntime,
   matchesStediTestStagingClaim,
+  matchesStediTestStagingTarget,
 } from "../services/stedi-test-staging-runtime";
 import { type M23WriteActor, writeActorOf } from "./actor";
 import {
@@ -145,6 +150,10 @@ export interface ClaimsRouteDeps {
   readonly previewIntegrityKey?: string;
   /** Server-owned staging authority. Omitted outside the explicitly configured staging deployment. */
   readonly stediTestStaging?: StediTestStagingRuntime | null;
+  /** Server-composed durable evidence reader; never populated from HTTP or queue data. */
+  readonly readStagingSyntheticReadiness?: (
+    input: StagingSyntheticReadinessInput,
+  ) => Promise<StagingSyntheticReadinessResult>;
   /** Required by a staging composition; fail-closed shared-store limiter for outbound Test authorization. */
   readonly stediTestSubmitRateLimit?: (
     request: FastifyRequest,
@@ -468,7 +477,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         deps.stediTestStaging?.deployment === "staging" ? deps.stediTestStaging : null;
       const stageIdentityMatches =
         staging !== null &&
-        matchesStediTestStagingClaim(staging, {
+        matchesStediTestStagingTarget(staging, {
           organizationId: actor.organizationId,
           providerEntityId: claim.providerEntityId,
           claimId: claim.claimId,
@@ -497,6 +506,24 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
                 ...(boundRouteFingerprint ? { routeFingerprint: boundRouteFingerprint } : {}),
               })
             : { status: "blocked" as const, gaps: [] as readonly ClaimGap[] };
+      const stagingEvidenceReadiness: StagingSyntheticReadinessResult = !staging
+        ? { evidenceReady: false, dispatchEnabled: false, reason: "staging_runtime_unavailable" }
+        : !stageIdentityMatches || rendered.status !== "rendered" || !boundRouteFingerprint
+          ? { evidenceReady: false, dispatchEnabled: false, reason: "target_scope_mismatch" }
+          : deps.readStagingSyntheticReadiness
+            ? await deps.readStagingSyntheticReadiness({
+                organizationId: actor.organizationId,
+                providerEntityId: claim.providerEntityId,
+                patientId: claim.patientId,
+                admissionId: claim.admissionId,
+                electionEffectiveDate: staging.target?.electionEffectiveDate ?? "",
+                claimId: claim.claimId,
+                claimVersion: claim.version,
+                accountReference: rendered.accountReference,
+                routeFingerprint: boundRouteFingerprint,
+                now: new Date(now),
+              })
+            : { evidenceReady: false, dispatchEnabled: false, reason: "provenance_missing" };
       const submissionEligible =
         claim.state === "ready" &&
         route.status !== "not_configured" &&
@@ -512,6 +539,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
             rendered.status === "rendered" &&
             rendered.clearinghouseVendor === "stedi" &&
             rendered.usage === "test" &&
+            stagingEvidenceReadiness.evidenceReady &&
             rendered.clearinghouseCredentialFingerprint === staging.target?.credentialFingerprint));
       const confirmationExpiresAt = now + 10 * 60 * 1000;
       const previewConfirmation =
@@ -591,6 +619,9 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
                   ...(route.status === "not_configured" ? ["test_route_not_configured"] : []),
                   ...(rendered.status !== "rendered" ? ["837i_artifact_unavailable"] : []),
                   ...(!stageIdentityMatches ? ["staging_claim_binding_mismatch"] : []),
+                  ...(!stagingEvidenceReadiness.evidenceReady
+                    ? [`synthetic_provenance_${stagingEvidenceReadiness.reason}`]
+                    : []),
                   ...(!staging.dispatchEnabled ? ["staging_dispatch_disabled"] : []),
                   ...(rendered.status === "rendered" &&
                   (rendered.clearinghouseVendor !== "stedi" ||
@@ -603,6 +634,11 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
                 ],
                 artifactReady:
                   rendered.status === "rendered" && Boolean(rendered.sourceFingerprint),
+                syntheticEvidence: {
+                  evidenceReady: stagingEvidenceReadiness.evidenceReady,
+                  dispatchEnabled: false as const,
+                  reason: stagingEvidenceReadiness.reason,
+                },
                 identityBound: stageIdentityMatches,
                 operatorRequirements: {
                   requiredPermission: "billing.claim.submit",

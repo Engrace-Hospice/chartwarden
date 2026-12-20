@@ -108,3 +108,9 @@ S4 may build the UI against the current normalized readiness and submission-hist
 Before a first genuine Stedi Test POST, complete and review the durable synthetic-provenance/authorization contract, establish isolated staging infrastructure, verify the dedicated credential/account binding without fallback, qualify the production-mode API/outbox/BullMQ/worker path with intercepted HTTP against that staging-shaped environment, confirm egress policy and emergency stop, and obtain a separate explicit operator authorization for the exact campaign. This report authorizes no such request.
 
 **Conclusion:** backend scaffolding and focused offline API/security behavior are implemented, but online dispatch, durable synthetic evidence, and deployment isolation remain unqualified. Keep PR #1408 Draft until its publication and check state is refreshed; do not mark #1301 ready on the basis of this work.
+
+## STEDI-S3P follow-up
+
+On 2026-12-20, STEDI-S3P added migration 1627, M23-owned staging synthetic provenance and validation-binding tables, an immutable validation-run provenance label, an internal durable NOE reconstruction/readiness contract, and a read-only M40 evidence adapter. The targeted database test confirmed the migration's exact final source, forced RLS, restricted bootstrap-role shape, organization scoping, invalid-binding refusal, and one-time revocation.
+
+The parser remains disabled with synthetic_provenance_unavailable when an egress approval reference exists. The internal evidence reader and bootstrap orchestration are not wired into ordinary staging boot; the normal validator-to-READY-to-durable-binding path was not exercised in PostgreSQL. The runtime still cannot dispatch, and S3 remains partial. See STEDI_S3P_DURABLE_SYNTHETIC_PROVENANCE.md for the implementation and qualification boundary.

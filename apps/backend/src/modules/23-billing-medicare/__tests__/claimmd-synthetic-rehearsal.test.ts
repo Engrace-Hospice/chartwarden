@@ -1703,9 +1703,11 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
         admissionId: stageClaimRow.admissionId,
         operatorUserId: "http-biller-a",
         electionEffectiveDate: "2026-01-01",
+        fixtureId: "fixture-stage-claim-01",
         accountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
         credentialReference: "chartwarden-stedi-api-key",
         credentialFingerprint: "a".repeat(64),
+        routeFingerprint: currentRouteFingerprint,
         maximumClaimSubmissions: 1,
       },
     };
@@ -1724,6 +1726,14 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
           previewIntegrityKey: "synthetic-http-preview-integrity-key-32-bytes",
           now: () => NOW.getTime(),
           stediTestStaging: stagingRuntime,
+          readStagingSyntheticReadiness: async () => ({
+            evidenceReady: true,
+            dispatchEnabled: false,
+            reason: "campaign_authorization_required",
+            provenanceId: "staging-provenance-fixture",
+            validationRunId: "staging-validation-fixture",
+            contentFingerprint: "c".repeat(64),
+          }),
           stediTestSubmitRateLimit: async () => {},
           renderPreview: async (input) => {
             const result = await renderClaim837iPreview(loaderDeps(input.claimId), {

@@ -382,6 +382,26 @@ export {
   priorElectionClosureForOrg,
 } from "./services/prior-election-closure";
 export {
+  type StagingSyntheticM40AssessmentReader,
+  type StagingSyntheticM40ReadPort,
+  type StagingSyntheticProvenanceCandidate,
+  StagingSyntheticProvenanceRefused,
+  type StagingSyntheticReadinessFailure,
+  type StagingSyntheticReadinessInput,
+  type StagingSyntheticReadinessResult,
+  type StagingSyntheticValidationBinding,
+  buildStagingSyntheticM40ReadPort,
+  buildStagingSyntheticProvenanceRecord,
+  loadStagingSyntheticValidationEvidence,
+  persistStagingSyntheticProvenance,
+  readStagingSyntheticReadiness,
+  revokeStagingSyntheticProvenance,
+  stagingSyntheticContentFingerprint,
+  stagingSyntheticLicenseIds,
+  stagingSyntheticNoeSnapshot,
+  verifyStagingSyntheticProvenanceFingerprint,
+} from "./services/staging-synthetic-provenance";
+export {
   TRANSFER_NOTICE_SUBMIT_QUEUE,
   type TransferNoticeService,
   type TransferNoticeView,

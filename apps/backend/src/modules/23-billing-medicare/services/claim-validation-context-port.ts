@@ -18,6 +18,7 @@ import {
   medicareReceiptDay,
   repositories,
 } from "@chartwarden/billing";
+import { ChartWardenError } from "@chartwarden/types";
 import {
   computeClaimPerDiemClass,
   computeClaimSia,
@@ -30,6 +31,7 @@ import type {
   ValidationContextPort,
 } from "./claim-validation-service";
 import { readClaimRhcCarryOver, rhcCarryOverSnapshot } from "./rhc-carry-over";
+import type { StagingSyntheticValidationBinding } from "./staging-synthetic-provenance";
 import { assembleValidationContext } from "./validation-context";
 
 const MS_PER_DAY = 86_400_000;
@@ -60,6 +62,36 @@ export interface ClaimValidationContextPortDeps {
     readonly electionEffectiveDate: IsoDate;
     readonly validationAt: Date;
   }) => NoeStatusSnapshot | null | Promise<NoeStatusSnapshot | null>;
+  /**
+   * Explicit staging-only resolver. It must read and verify the durable provenance row on each run and return
+   * only its reconstructed NOE snapshot plus the immutable provenance identity. Production boot omits it.
+   */
+  readonly stagingSyntheticEvidence?: (input: {
+    readonly tx: BillingTx;
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly patientId: string;
+    readonly claimId: string;
+    readonly claimVersion: number;
+    readonly admissionId: string;
+    readonly electionEffectiveDate: IsoDate;
+    readonly serviceFrom: IsoDate;
+    readonly serviceTo: IsoDate;
+    readonly validationAt: Date;
+  }) => Promise<
+    | (StagingSyntheticValidationBinding & {
+        readonly fixtureId: string;
+        readonly snapshot: NoeStatusSnapshot;
+        readonly expectedLicenseEvidenceIds: readonly string[];
+      })
+    | null
+  >;
+}
+
+interface ResolvedStagingSyntheticEvidence extends StagingSyntheticValidationBinding {
+  readonly fixtureId: string;
+  readonly snapshot: NoeStatusSnapshot;
+  readonly expectedLicenseEvidenceIds: readonly string[];
 }
 
 export function buildClaimValidationContextPort(
@@ -132,6 +164,7 @@ export function buildClaimValidationContextPort(
       // validate as "No Notice of Election".
       const noeRepo = new repositories.NoeRepository(tx);
       const noeRow = await noeRepo.findEffectiveByAdmission(facts.admission.admissionId);
+      let stagingEvidence: ResolvedStagingSyntheticEvidence | undefined;
       let noeSnapshot: NoeStatusSnapshot | null = noeRow
         ? noeStatusSnapshot(
             noeRow,
@@ -140,7 +173,7 @@ export function buildClaimValidationContextPort(
             asOf,
           )
         : null;
-      if (!noeRow && deps.isolatedSyntheticNoeTestEvidence) {
+      if (!noeRow && (deps.stagingSyntheticEvidence || deps.isolatedSyntheticNoeTestEvidence)) {
         // A rejected/cancelled operational NOE is not effective for billing, but its existence must still
         // prevent a simulated acknowledgment from overwriting the real filing history in a test composition.
         const history = await noeRepo.listByOrgPage(
@@ -150,13 +183,33 @@ export function buildClaimValidationContextPort(
           1,
         );
         if (history.items.length === 0) {
-          noeSnapshot = await deps.isolatedSyntheticNoeTestEvidence({
-            organizationId: orgId,
-            providerEntityId: claim.providerEntityId,
-            admissionId: facts.admission.admissionId,
-            electionEffectiveDate: facts.admission.hospiceAdmissionDate,
-            validationAt: asOf,
-          });
+          if (deps.stagingSyntheticEvidence) {
+            const staged = await deps.stagingSyntheticEvidence({
+              tx,
+              organizationId: orgId,
+              providerEntityId: claim.providerEntityId,
+              patientId: claim.patientId,
+              claimId: claim.id,
+              claimVersion: claim.version,
+              admissionId: facts.admission.admissionId,
+              electionEffectiveDate: facts.admission.hospiceAdmissionDate,
+              serviceFrom: claim.serviceFrom,
+              serviceTo: claim.serviceTo,
+              validationAt: asOf,
+            });
+            if (staged) {
+              noeSnapshot = staged.snapshot;
+              stagingEvidence = staged;
+            }
+          } else if (deps.isolatedSyntheticNoeTestEvidence) {
+            noeSnapshot = await deps.isolatedSyntheticNoeTestEvidence({
+              organizationId: orgId,
+              providerEntityId: claim.providerEntityId,
+              admissionId: facts.admission.admissionId,
+              electionEffectiveDate: facts.admission.hospiceAdmissionDate,
+              validationAt: asOf,
+            });
+          }
         }
       }
 
@@ -190,12 +243,45 @@ export function buildClaimValidationContextPort(
         eligibilityBound: deps.eligibilityBound,
         rhcCarryOver: rhcCarryOverSnapshot(rhcCarryOver),
       });
+      if (stagingEvidence) {
+        const actualLicenseIds = [
+          ...new Set([
+            ...(context.mdm.attending?.licenseEvidenceIds ?? []),
+            ...(context.mdm.hospicePhysician?.licenseEvidenceIds ?? []),
+          ]),
+        ].sort();
+        const expectedLicenseIds = [...new Set(stagingEvidence.expectedLicenseEvidenceIds)].sort();
+        const noeProvenance = context.noe?.syntheticTestProvenance;
+        if (
+          !noeProvenance ||
+          noeProvenance.fixtureId !== stagingEvidence.fixtureId ||
+          actualLicenseIds.length !== expectedLicenseIds.length ||
+          actualLicenseIds.some((id, index) => id !== expectedLicenseIds[index])
+        ) {
+          throw new ChartWardenError(
+            "VALIDATION_FAILED",
+            "staging synthetic evidence does not match the current M40 and NOE bindings",
+            422,
+          );
+        }
+      }
       // The expected payment the claim should show NOW: per-diem total + SIA, net of sequestration (the assembly's arithmetic).
       const expectedPaymentCents = applySequestrationPolicy(
         perDiemClass.totalCents + (sia?.result.siaAddOnCents ?? 0),
         { percentage: facts.seqPolicy.percentage },
       ).netCents;
-      return { context, siaRefresh: { sia, expectedPaymentCents } };
+      return {
+        context,
+        siaRefresh: { sia, expectedPaymentCents },
+        ...(stagingEvidence
+          ? {
+              stagingSyntheticEvidence: {
+                provenanceId: stagingEvidence.provenanceId,
+                contentFingerprint: stagingEvidence.contentFingerprint,
+              },
+            }
+          : {}),
+      };
     },
   };
 }

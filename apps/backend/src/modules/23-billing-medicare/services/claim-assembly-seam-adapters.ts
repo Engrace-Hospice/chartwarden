@@ -777,6 +777,7 @@ export interface M40PhysicianReader {
   }): Promise<{
     readonly valid: boolean;
     readonly provenance: "genuine" | "synthetic_test" | null;
+    readonly evidenceId?: string;
   }>;
 }
 
@@ -924,6 +925,7 @@ async function toPhysicianResolution(
         ? "inactive"
         : "not_found";
   let licenseUnexpiredOnServiceDates = false;
+  let licenseEvidenceIds: string[] | undefined;
   if (licenseContexts?.length) {
     const assessments = await Promise.all(
       licenseContexts.map((context) =>
@@ -936,6 +938,17 @@ async function toPhysicianResolution(
         (assessment.provenance === "genuine" ||
           (evidenceContext === "isolated_test" && assessment.provenance === "synthetic_test")),
     );
+    if (
+      evidenceContext === "isolated_test" &&
+      assessments.every(
+        (assessment) =>
+          assessment.valid &&
+          assessment.provenance === "synthetic_test" &&
+          assessment.evidenceId !== undefined,
+      )
+    ) {
+      licenseEvidenceIds = assessments.map((assessment) => assessment.evidenceId!);
+    }
   }
   return {
     npi: resolved.canonical.identifierValue,
@@ -943,6 +956,7 @@ async function toPhysicianResolution(
     ...(resolved.canonical.lastName ? { lastName: resolved.canonical.lastName } : {}),
     status,
     licenseUnexpiredOnServiceDates,
+    ...(licenseEvidenceIds ? { licenseEvidenceIds } : {}),
   };
 }
 

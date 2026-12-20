@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createStediTestStagingFetch,
   matchesStediTestStagingClaim,
+  matchesStediTestStagingTarget,
   stediTestStagingRuntimeFromEnv,
 } from "./stedi-test-staging-runtime";
 
@@ -23,9 +24,11 @@ const baseEnv = {
   STEDI_TEST_STAGING_ADMISSION_ID: ADMISSION,
   STEDI_TEST_STAGING_OPERATOR_USER_ID: USER,
   STEDI_TEST_STAGING_ELECTION_DATE: "2026-12-01",
+  STEDI_TEST_STAGING_FIXTURE_ID: "fixture-stedi-01",
   STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${"b".repeat(64)}`,
   STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: "chartwarden-stedi-api-key",
   STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: "a".repeat(64),
+  STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "c".repeat(64),
   NODE_ENV: "production",
   PROCESS_ROLE: "api",
   DATABASE_URL:
@@ -69,8 +72,10 @@ describe("server-owned Stedi Test staging runtime", () => {
         patientId: PATIENT,
         admissionId: ADMISSION,
         operatorUserId: USER,
+        fixtureId: "fixture-stedi-01",
         accountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
         credentialReference: "chartwarden-stedi-api-key",
+        routeFingerprint: "c".repeat(64),
         maximumClaimSubmissions: 1,
       },
     });
@@ -84,6 +89,16 @@ describe("server-owned Stedi Test staging runtime", () => {
         userId: USER,
       }),
     ).toBe(false);
+    expect(
+      matchesStediTestStagingTarget(runtime!, {
+        organizationId: ORG,
+        providerEntityId: PROVIDER,
+        claimId: CLAIM,
+        patientId: PATIENT,
+        admissionId: ADMISSION,
+        userId: USER,
+      }),
+    ).toBe(true);
 
     const approved = stediTestStagingRuntimeFromEnv({
       ...baseEnv,

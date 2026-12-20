@@ -53,6 +53,8 @@ export interface PhysicianLicenseAssessment {
   readonly jurisdiction: string;
   readonly validFrom: string | null;
   readonly validThrough: string | null;
+  /** Opaque M40 evidence identity for a unique current row; never contains license source material. */
+  readonly evidenceId?: string;
 }
 
 export type PhysicianLicenseAssessmentContext = "production" | "isolated_test";
@@ -70,8 +72,17 @@ function assessment(
   jurisdiction: string,
   validFrom: string | null = null,
   validThrough: string | null = null,
+  evidenceId?: string,
 ): PhysicianLicenseAssessment {
-  return { valid, status, provenance, jurisdiction, validFrom, validThrough };
+  return {
+    valid,
+    status,
+    provenance,
+    jurisdiction,
+    validFrom,
+    validThrough,
+    ...(evidenceId ? { evidenceId } : {}),
+  };
 }
 
 /**
@@ -128,6 +139,7 @@ export function assessPhysicianLicenseEvidence(
       jurisdiction,
       record.validFrom,
       record.validThrough,
+      record.id,
     );
   }
 
@@ -152,5 +164,6 @@ export function assessPhysicianLicenseEvidence(
     jurisdiction,
     record.validFrom,
     record.validThrough,
+    record.id,
   );
 }

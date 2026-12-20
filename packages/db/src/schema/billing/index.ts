@@ -43,6 +43,7 @@ export * from "./eligibility-check";
 export * from "./hospice-cbsa-reference";
 export * from "./hospice-rate-table";
 export * from "./hospice-visit-charge-schedule";
+export * from "./m23-staging-synthetic-provenance";
 export * from "./mac-submitter-credential";
 export * from "./medicare-notice-operational-issue";
 export * from "./medicare-notice-render-artifact";

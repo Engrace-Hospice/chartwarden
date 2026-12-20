@@ -4,6 +4,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const DEPLOYMENT_ID = /^[a-z0-9][a-z0-9-]{2,39}$/;
 const APPROVAL_REF = /^[A-Z0-9][A-Z0-9._:-]{2,127}$/;
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
+const FIXTURE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 
 export const STEDI_TEST_CREDENTIAL_REFERENCE = "chartwarden-stedi-api-key" as const;
 export const STEDI_TEST_RAW_X12_ENDPOINT =
@@ -18,10 +19,13 @@ export interface StediTestStagingTarget {
   readonly admissionId: string;
   readonly operatorUserId: string;
   readonly electionEffectiveDate: string;
+  readonly fixtureId: string;
   /** Exact opaque account reference derived by the existing credential binding contract. */
   readonly accountReference: string;
   readonly credentialReference: typeof STEDI_TEST_CREDENTIAL_REFERENCE;
   readonly credentialFingerprint: string;
+  /** Exact route fingerprint resolved by the operator for this one staging claim. */
+  readonly routeFingerprint: string;
   /** A campaign can authorize only this one claim; M23's durable dispatch guard permits one POST. */
   readonly maximumClaimSubmissions: 1;
 }
@@ -119,9 +123,11 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
   const admissionId = required(env, "STEDI_TEST_STAGING_ADMISSION_ID");
   const operatorUserId = required(env, "STEDI_TEST_STAGING_OPERATOR_USER_ID");
   const electionEffectiveDate = required(env, "STEDI_TEST_STAGING_ELECTION_DATE");
+  const fixtureId = required(env, "STEDI_TEST_STAGING_FIXTURE_ID");
   const accountReference = required(env, "STEDI_TEST_STAGING_ACCOUNT_REFERENCE");
   const credentialReference = required(env, "STEDI_TEST_STAGING_CREDENTIAL_REFERENCE");
   const credentialFingerprint = required(env, "STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT");
+  const routeFingerprint = required(env, "STEDI_TEST_STAGING_ROUTE_FINGERPRINT");
   const forbiddenBindings = [
     "CLEARINGHOUSE_VENDOR",
     "CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS",
@@ -147,6 +153,8 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
     !/^stedi:credential-sha256:[0-9a-f]{64}$/.test(accountReference) ||
     !HEX_SHA256.test(credentialFingerprint) ||
     !isIsoDate(electionEffectiveDate) ||
+    !FIXTURE_ID.test(fixtureId) ||
+    !HEX_SHA256.test(routeFingerprint) ||
     !validIsolatedInfrastructure(env, deploymentId) ||
     forbiddenBindings.some((name) => Boolean(env[name]?.trim()))
   ) {
@@ -171,7 +179,7 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
     deployment: "staging",
     // S3 deliberately has no deployable egress capability until M23 can verify a durable synthetic
     // evidence provenance contract. The approved campaign reference is retained as configuration
-    // evidence, but cannot enable a claim whose synthetic clinical/NOE provenance is unverified.
+    // evidence, but provenance has not yet been composed into ordinary staging boot.
     status: "disabled",
     reasonCode: egressApprovalReference
       ? "synthetic_provenance_unavailable"
@@ -187,9 +195,11 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
       admissionId,
       operatorUserId,
       electionEffectiveDate,
+      fixtureId,
       accountReference,
       credentialReference: STEDI_TEST_CREDENTIAL_REFERENCE,
       credentialFingerprint,
+      routeFingerprint,
       maximumClaimSubmissions: 1,
     },
   };
@@ -217,6 +227,31 @@ export function matchesStediTestStagingClaim(
       (input.patientId === undefined || input.patientId === target.patientId) &&
       (input.admissionId === undefined || input.admissionId === target.admissionId) &&
       (input.userId === undefined || input.userId === target.operatorUserId),
+  );
+}
+
+/** Read-only preparation projection may report the server-pinned target while dispatch remains disabled. */
+export function matchesStediTestStagingTarget(
+  runtime: StediTestStagingRuntime,
+  input: {
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly claimId: string;
+    readonly patientId: string;
+    readonly admissionId: string;
+    readonly userId: string;
+  },
+): boolean {
+  const target = runtime.target;
+  return Boolean(
+    runtime.deployment === "staging" &&
+      target &&
+      input.organizationId === target.organizationId &&
+      input.providerEntityId === target.providerEntityId &&
+      input.claimId === target.claimId &&
+      input.patientId === target.patientId &&
+      input.admissionId === target.admissionId &&
+      input.userId === target.operatorUserId,
   );
 }
 
