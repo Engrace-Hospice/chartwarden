@@ -65,6 +65,15 @@ import { buildM23ClinicalParticipantsAdapter } from "../src/modules/23-billing-m
 import { buildClaimStateService } from "../src/modules/23-billing-medicare/services/claim-state-service";
 import { buildClaimValidationContextPort } from "../src/modules/23-billing-medicare/services/claim-validation-context-port";
 import { buildClaimValidationService } from "../src/modules/23-billing-medicare/services/claim-validation-service";
+import {
+  buildStagingSyntheticBootstrapService,
+  buildStagingSyntheticEvidenceComposition,
+} from "../src/modules/23-billing-medicare/services/staging-synthetic-composition";
+import { revokeStagingSyntheticProvenance } from "../src/modules/23-billing-medicare/services/staging-synthetic-provenance";
+import {
+  STEDI_TEST_CREDENTIAL_REFERENCE,
+  stediTestStagingRuntimeFromEnv,
+} from "../src/modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "../src/modules/23-billing-medicare/services/stedi-test-submission-artifact";
 import { createStediTestSubmissionResponseStore } from "../src/modules/23-billing-medicare/services/stedi-test-submission-response";
 import {
@@ -85,6 +94,10 @@ import { createDbMdmStore } from "../src/modules/40-mdm/mdm-store-db";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
 
 const enabled = process.env.STEDI_S2Q_LIVE === "1";
+const s3prLive = process.env.STEDI_S3PR_LIVE === "1";
+const t = s3prLive ? it.skip : it;
+const S2Q_WORKER_TEST_NAME =
+  "validates through M23, commits the outbox request, and delivers one intercepted Test POST through BullMQ";
 const adminUrl = process.env.STEDI_S2Q_ADMIN_DATABASE_URL;
 const appUrl = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
@@ -99,6 +112,21 @@ const ADMISSION_AT = "2026-08-01T00:00:00.000Z";
 const ELECTION_DAY = "2026-08-01";
 const SYNTHETIC_MBI = "1EG4TE5MK73";
 const SYNTHETIC_EIN = "999999999";
+const syntheticNpi = () => {
+  const suffix = Number.parseInt(randomUUID().replaceAll("-", "").slice(0, 8), 16) % 100_000_000;
+  const firstNine = `1${String(suffix).padStart(8, "0")}`;
+  const body = `80840${firstNine}`;
+  let sum = 0;
+  for (let index = body.length - 1, distance = 0; index >= 0; index -= 1, distance += 1) {
+    let digit = Number(body[index]);
+    if (distance % 2 === 0) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+  }
+  return `${firstNine}${(10 - (sum % 10)) % 10}`;
+};
 const CTI_CLINICAL = {
   terminalDiagnosisIcd10: "C34.90",
   prognosisStatement:
@@ -173,13 +201,13 @@ describe.skipIf(
     const db = new URL(appUrl!);
     const adminDb = new URL(adminUrl!);
     const redisTarget = new URL(redisUrl!);
-    expect(db.hostname).toBe("pgs2q");
+    expect(db.hostname).toBe(s3prLive ? "stedi-test-postgres" : "pgs2q");
     expect(db.pathname).toBe(`/${expectedDatabaseName}`);
     expect(db.username).toBe("chartwarden_app");
-    expect(adminDb.hostname).toBe("pgs2q");
+    expect(adminDb.hostname).toBe(s3prLive ? "stedi-test-postgres" : "pgs2q");
     expect(adminDb.pathname).toBe(`/${expectedDatabaseName}`);
     expect(adminDb.username).toBe("s2q_task_admin");
-    expect(redisTarget.hostname).toBe("redis");
+    expect(redisTarget.hostname).toBe(s3prLive ? "stedi-test-redis" : "redis");
 
     admin = new Client({ connectionString: adminUrl! });
     await admin.connect();
@@ -225,17 +253,18 @@ describe.skipIf(
     });
     // Explicit task-owned fixture provisioning only: this non-inheriting membership is never granted by
     // migrations or production bootstrap and cannot be selected by an API request or queue payload.
-    if (!testRole.rows[0]?.member) {
+    if (testRole.rows[0]?.member) {
+      expect(testRole.rows[0]).toMatchObject({ inherit_option: false, set_option: false });
+    }
+    if (!testRole.rows[0]?.member && !s3prLive) {
       await admin.query(
         "GRANT m23_s2q_test_dispatch TO chartwarden_app WITH INHERIT FALSE, SET FALSE",
       );
-    } else {
-      expect(testRole.rows[0]).toMatchObject({ inherit_option: false, set_option: false });
     }
     const provisionedTestRole = await admin.query<{ member: boolean }>(
       "SELECT pg_has_role('chartwarden_app', 'm23_s2q_test_dispatch', 'member') AS member",
     );
-    expect(provisionedTestRole.rows[0]?.member).toBe(true);
+    expect(provisionedTestRole.rows[0]?.member).toBe(!s3prLive);
 
     await admin.query("ALTER ROLE chartwarden_app LOGIN PASSWORD 'chartwarden_app_live_test'");
     const appDb = new URL(appUrl!);
@@ -260,7 +289,7 @@ describe.skipIf(
       db: Number(redisTarget.pathname.slice(1)),
       maxRetriesPerRequest: null,
     };
-    expect(connection.db).toBe(9);
+    expect(connection.db).toBe(s3prLive ? 0 : 9);
 
     orgId = randomUUID();
     userId = randomUUID();
@@ -270,10 +299,18 @@ describe.skipIf(
     admissionId = randomUUID();
     physicianId = randomUUID();
     attendingId = randomUUID();
+    const providerCcn = String(
+      1 + (Number.parseInt(randomUUID().replaceAll("-", "").slice(0, 8), 16) % 999_999),
+    ).padStart(6, "0");
+    const physicianNpi = syntheticNpi();
+    const attendingNpi = syntheticNpi();
 
+    const organizationSlug = s3prLive
+      ? `stedi-s3pr-${randomUUID().replaceAll("-", "").slice(0, 20)}`
+      : "stedi-test-hospice";
     await admin.query(
-      "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,'stedi-test-hospice','S2Q Synthetic Hospice','S2Q Synthetic Hospice')",
-      [orgId],
+      "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,$2,'S2Q Synthetic Hospice','S2Q Synthetic Hospice')",
+      [orgId, organizationSlug],
     );
     const accountId = (
       await admin.query<{ id: string }>(
@@ -319,30 +356,32 @@ describe.skipIf(
     });
     await admin.query(
       `INSERT INTO provider_entity (id,organization_id,ccn,legal_name,npi,tax_id_encrypted,fiscal_year_end,status,addresses)
-         VALUES ($1,$2,'990001','S2Q Synthetic Hospice','1234567893',$3,'0930','active',
+         VALUES ($1,$2,$3,'S2Q Synthetic Hospice',$4,$5,'0930','active',
            '[{"line1":"123 Test St","city":"Portland","state":"OR","postalCode":"97201"}]'::jsonb)`,
-      [providerId, orgId, taxIdEncrypted],
+      [providerId, orgId, providerCcn, physicianNpi, taxIdEncrypted],
     );
 
     await admin.query(
       `INSERT INTO external_physician (id,npi,first_name,last_name,credentials,license_states,status) VALUES
-          ($1,'1245319599','Casey','Testclinician','MD',ARRAY['OR'],'active'),
-          ($2,'1679576722','Taylor','Testclinician','MD',ARRAY['OR'],'active')`,
-      [physicianId, attendingId],
+          ($1,$3,'Casey','Testclinician','MD',ARRAY['OR'],'active'),
+          ($2,$4,'Taylor','Testclinician','MD',ARRAY['OR'],'active')`,
+      [physicianId, attendingId, physicianNpi, attendingNpi],
     );
 
-    await withAdminScope(async () => {
-      for (const id of [physicianId, attendingId]) {
-        await admin.query(
-          `INSERT INTO mdm_physician_license_evidence
-              (organization_id,canonical_physician_id,license_state,valid_from,valid_through,
-               verification_status,evidence_source_type,source_reference,provenance,recorded_by)
-             VALUES ($1,$2,'OR','2025-01-01','2027-12-31','synthetic_test','synthetic_test_fixture',$3,
-               'synthetic_test',$4)`,
-          [orgId, id, `s2q.license.${id}`, userId],
-        );
-      }
-    });
+    if (!s3prLive) {
+      await withAdminScope(async () => {
+        for (const id of [physicianId, attendingId]) {
+          await admin.query(
+            `INSERT INTO mdm_physician_license_evidence
+                (organization_id,canonical_physician_id,license_state,valid_from,valid_through,
+                 verification_status,evidence_source_type,source_reference,provenance,recorded_by)
+               VALUES ($1,$2,'OR','2025-01-01','2027-12-31','synthetic_test','synthetic_test_fixture',$3,
+                 'synthetic_test',$4)`,
+            [orgId, id, `s2q.license.${id}`, userId],
+          );
+        }
+      });
+    }
 
     await admin.query(
       `INSERT INTO patient (id,organization_id,mrn,legal_first_name,legal_last_name,dob,sex_assigned_at_birth,status)
@@ -476,8 +515,8 @@ describe.skipIf(
     const fiscalYearStarting = 2025;
     await admin.query(
       `INSERT INTO tenant_wage_index (organization_id,ccn,fiscal_year_starting,factor_decimal,source_reference,entered_by_membership_id)
-         VALUES ($1,'990001',$2,0.95,'s2q.synthetic.fixture',$3)`,
-      [orgId, fiscalYearStarting, membershipId],
+         VALUES ($1,$2,$3,0.95,'s2q.synthetic.fixture',$4)`,
+      [orgId, providerCcn, fiscalYearStarting, membershipId],
     );
     await admin.query(
       `INSERT INTO hospice_rate_table (organization_id,provider_entity_id,fiscal_year_starting,effective_from,effective_to,
@@ -571,8 +610,1380 @@ describe.skipIf(
     await admin?.end();
   });
 
-  it("validates through M23, commits the outbox request, and delivers one intercepted Test POST through BullMQ", async () => {
-    const range = { from: SERVICE_FROM, to: SERVICE_TO };
+  t(
+    S2Q_WORKER_TEST_NAME,
+    async () => {
+      const range = { from: SERVICE_FROM, to: SERVICE_TO };
+      const addressReader = buildPatientAddressReader(app.db);
+      const m6Range = {
+        forRange: (
+          organizationId: string,
+          targetPatientId: string,
+          dates: { from: string; to: string },
+        ) => claimAssemblyRangeContextForOrg(app.db, organizationId, targetPatientId, dates),
+      };
+      const providerCcn: ProviderCcnPort = {
+        async ccnForProviderEntity(tx, organizationId, providerEntityId) {
+          const rows = await (tx as typeof app.db)
+            .select({ ccn: schema.providerEntities.ccn })
+            .from(schema.providerEntities)
+            .where(
+              and(
+                eq(schema.providerEntities.organizationId, organizationId),
+                eq(schema.providerEntities.id, providerEntityId),
+              ),
+            )
+            .limit(1);
+          if (!rows[0]) throw new Error("synthetic provider CCN unavailable");
+          return rows[0].ccn;
+        },
+      };
+      const catalog = buildBootOutboxCatalog([M23_OUTBOX_EVENTS]);
+      const publisher = buildTxOutboxPublisher(catalog);
+      const outbox = {
+        publish: (tx: never, input: never) =>
+          publisher.publish(tx, { ...(input as object), callerModule: "m23" } as never),
+      };
+      const baseSeams = buildM23BootAssemblySeams(app.db, {
+        outbox: outbox as never,
+        providerCcn,
+        m6ClaimRange: m6Range,
+        physicianLicenseJurisdiction: {
+          forServicePeriod: (organizationId, targetPatientId, dates) =>
+            addressReader.serviceJurisdictionsBetween(
+              organizationId,
+              targetPatientId,
+              dates.from,
+              dates.to,
+            ),
+        },
+        m7ClaimDiagnoses: {
+          forRange: (organizationId, targetPatientId, dates) =>
+            claimDiagnosesForOrg(app.db, organizationId, targetPatientId, dates),
+        },
+        m8BillableEncounters: {
+          inRange: (org, provider, patient, dates) =>
+            billableEncountersInRangeForOrg(app.db, org, provider, patient, dates),
+        },
+        m8SignedEncounters: {
+          inRange: (org, patient, dates) =>
+            signedEncounterSnapshotsInRangeForOrg(app.db, org, patient, dates),
+        },
+        m8EncounterVisitIds: {
+          forEncounters: (org, ids) => encounterVisitIdsForOrg(app.db, org, ids),
+        },
+        m18Compliance: {
+          forVisits: (org, ids) => complianceStatesForVisitsForOrg(app.db, org, ids),
+        },
+        placeOfService: {
+          residence: {
+            residencesBetween: (org, patient, from, to) =>
+              addressReader.residencesBetween(org, patient, from, to),
+          },
+          facilityKinds: { kindsFor: async () => new Map() },
+        },
+      });
+      const isolatedParticipants = buildM23ClinicalParticipantsAdapter(
+        m6Range,
+        () => testProvider,
+        {
+          residence: {
+            residencesBetween: (org, patient, from, to) =>
+              addressReader.residencesBetween(org, patient, from, to),
+          },
+          facilityKinds: { kindsFor: async () => new Map() },
+        },
+        {
+          forServicePeriod: (org, patient, dates) =>
+            addressReader.serviceJurisdictionsBetween(org, patient, dates.from, dates.to),
+        },
+        "isolated_test",
+      );
+      const seams = {
+        ...baseSeams,
+        mdm: {
+          ...baseSeams.mdm,
+          resolveClinicalParticipants: isolatedParticipants.resolveClinicalParticipants,
+        },
+      };
+      const noeFixture: SyntheticNoeTestFixture = {
+        fixtureId: FIXTURE_ID,
+        organizationId: orgId,
+        providerEntityId: providerId,
+        admissionId,
+        electionEffectiveDate: ELECTION_DAY,
+        testClock: TEST_CLOCK,
+        evidenceValidUntil: new Date(TEST_CLOCK.getTime() + 30 * 60_000),
+        scenario: "accepted",
+      };
+      let noeScenario: SyntheticNoeTestFixture["scenario"] = "accepted";
+      const noeSnapshots: unknown[] = [];
+      const isolatedNoe = (request: Parameters<typeof simulateSyntheticNoeTestEvidence>[1]) => {
+        const simulated = simulateSyntheticNoeTestEvidence(
+          { ...noeFixture, scenario: noeScenario },
+          request,
+        );
+        noeSnapshots.push(simulated);
+        return simulated.snapshot;
+      };
+      const validationContext = buildClaimValidationContextPort({
+        seams,
+        eligibilityBound: false,
+        now: () => TEST_CLOCK,
+        isolatedSyntheticNoeTestEvidence: isolatedNoe,
+      });
+      const validationService = buildClaimValidationService(
+        app.db as never,
+        createDefaultBillingRegistry(),
+        buildClaimStateService(app.db as never, { outbox: outbox as never }),
+        {
+          contextPort: validationContext,
+          // Assembly's initial diagnostic run and the final validation are separate persisted runs.
+          // Give the successful run a later timestamp so latest-run checks have an unambiguous order.
+          now: (() => {
+            let validationClock = TEST_CLOCK.getTime() + 60_000;
+            return () => {
+              validationClock += 1_000;
+              return new Date(validationClock);
+            };
+          })(),
+        },
+      );
+      const validationRunner = buildClaimValidationRunner({ validation: validationService });
+      // The boot builder is the production wiring; replace only its MDM clinical participant seam with
+      // the explicit isolated-test reader above. Production boot never receives this provider.
+      const isolatedAssemblySeams = { ...seams };
+      const m23Assembly = buildClaimAssemblyService(
+        app.db as never,
+        isolatedAssemblySeams as never,
+      );
+
+      const assembled = await m23Assembly.assemble(
+        { organizationId: orgId, userId, membershipId, actorKind: "user" },
+        {
+          providerEntityId: providerId,
+          patientId,
+          serviceFrom: range.from,
+          serviceTo: range.to,
+          tob: "811",
+        },
+      );
+      expect(assembled.state).toBe("DRAFT");
+      claimId = assembled.claimId;
+
+      const write = buildDrizzleM23WriteService(app.db as never, {
+        outbox: outbox as never,
+        jobs: { enqueue: async (_queue, dedupeKey) => ({ jobId: `s2q-validation:${dedupeKey}` }) },
+        providerCcn,
+      });
+      const { validationRunId } = await write.validateClaim(actor(), claimId);
+      await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+        validationRunner.run({
+          tx: tx as never,
+          organizationId: orgId,
+          claimId,
+          validationRunId,
+          trigger: "initial_assembly",
+        }),
+      );
+
+      const validated = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [claim] = await tx
+            .select()
+            .from(schema.claim)
+            .where(and(eq(schema.claim.id, claimId), eq(schema.claim.organizationId, orgId)))
+            .limit(1);
+          const [run] = await tx
+            .select()
+            .from(schema.validationRun)
+            .where(eq(schema.validationRun.id, validationRunId))
+            .limit(1);
+          const failures = await tx
+            .select({ id: schema.validationResult.id })
+            .from(schema.validationResult)
+            .where(
+              and(
+                eq(schema.validationResult.validationRunId, validationRunId),
+                eq(schema.validationResult.outcome, "fail"),
+              ),
+            );
+          return { claim, run, failures };
+        },
+      );
+      expect(noeSnapshots.at(-1)).toMatchObject({
+        outcome: "usable",
+        snapshot: { state: "ack_accepted", acceptedDate: plusDays(ELECTION_DAY, 2) },
+      });
+      expect(validated.claim?.state).toBe("READY");
+      expect(validated.claim?.latestValidationRunId).toBe(validationRunId);
+      expect(validated.run).toMatchObject({
+        organizationId: orgId,
+        claimId,
+        outcome: "all_pass",
+        completedAt: expect.any(Date),
+      });
+      expect(validated.failures).toHaveLength(validated.run?.rulesFailed ?? -1);
+      expect(noeSnapshots.at(-1)).toMatchObject({
+        snapshot: { syntheticTestProvenance: { intendedTransport: "test" } },
+      });
+      expect(
+        await admin
+          .query("SELECT 1 FROM noe_record WHERE admission_id=$1", [admissionId])
+          .then((result) => result.rowCount),
+      ).toBe(0);
+
+      const m40Assessment = {
+        organizationId: orgId,
+        physicianId,
+        jurisdiction: "OR",
+        serviceFrom: SERVICE_FROM,
+        serviceTo: SERVICE_TO,
+      };
+      const productionProvider = createMdmEntityProvider(createDbMdmStore(app.db));
+      await expect(productionProvider.assessPhysicianLicense(m40Assessment)).resolves.toMatchObject(
+        {
+          valid: false,
+          provenance: "synthetic_test",
+        },
+      );
+      await expect(testProvider.assessPhysicianLicense(m40Assessment)).resolves.toMatchObject({
+        valid: true,
+        provenance: "synthetic_test",
+      });
+
+      const profile = buildDrizzleEdiProfileReader();
+      const payerName = async (_tx: unknown, payerId: string) =>
+        payerId === "STEDI" ? "STEDI Synthetic Test Payer" : null;
+      const parties = buildClaim837iPartiesPortFactory({
+        routeKey: "stedi",
+        profile,
+        provider: buildClaim837iProviderReader({
+          sealedFacts: (tx, organizationId, entityId) =>
+            buildFoundationSiteReader().providerEntityBillingFacts(tx, organizationId, entityId),
+          decryptTaxId: (input) => taxCipher.decrypt(input),
+        }),
+        payerName,
+      });
+      const artifactsCipher = createMessageBodyCipher({ sealScheme: "ring", keys });
+      const evidenceCipher = {
+        async sealRing(organizationId: string, plaintext: string, aadContext: string) {
+          const sealed = await artifactsCipher.sealRing(organizationId, plaintext, aadContext);
+          return { ...sealed, keyVersion: ringEnvelopeVersion(sealed.cipher) };
+        },
+        async open(
+          organizationId: string,
+          ciphertext: Buffer,
+          aadContext: string,
+          expectedKeyVersion: string,
+        ) {
+          if (
+            bodyEnvelopeScheme(ciphertext) !== "ring" ||
+            ringEnvelopeVersion(ciphertext) !== expectedKeyVersion
+          )
+            throw new Error("S2Q test key version mismatch");
+          return artifactsCipher.open(organizationId, ciphertext, aadContext);
+        },
+      };
+      artifactStore = createStediTestSubmissionArtifactStore(app.db, evidenceCipher);
+      responseStore = createStediTestSubmissionResponseStore({
+        db: app.db,
+        cipher: evidenceCipher,
+        artifacts: artifactStore,
+        credentialReference: authoringEnv.STEDI_TEST_CREDENTIAL_REF!,
+      });
+      const renderer = {
+        previewIntegrityKey: randomBytes(32).toString("hex"),
+        admission: buildM23BootAssemblySeams(app.db, { providerCcn, m6ClaimRange: m6Range })
+          .admission,
+        mbiUnlock: () => buildMbiUnlockReader(app.db),
+        patients: createPatientReader(createDrizzlePatientReaderStore(app.db)),
+        addresses: addressReader,
+        parties: (tx: typeof app.db) => parties(tx),
+        accountReference: "engrace-hospice-test",
+      };
+      const claimRow = (
+        await admin.query<{ version: number }>("SELECT version FROM claim WHERE id=$1", [claimId])
+      ).rows[0]!;
+      authoringEnv.SYNTHETIC_BILCH2R1_CLAIM_ID = claimId;
+      const fingerprint = createHash("sha256")
+        .update(`${FIXTURE_ID}:${orgId}:${providerId}:${claimId}:stedi-test`)
+        .digest("hex");
+      authoringEnv.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT = fingerprint;
+      workerEnv.SYNTHETIC_BILCH2R1_CLAIM_ID = claimId;
+      workerEnv.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT = fingerprint;
+      binding = {
+        database: {
+          host: "pgs2q",
+          port: new URL(appUrl!).port || "5432",
+          database: new URL(appUrl!).pathname.slice(1),
+          role: "chartwarden_app",
+        },
+        redis: {
+          host: "redis",
+          port: String(connection.port),
+          database: connection.db,
+          runId: expectedRedisRunId!,
+        },
+        organizationId: orgId,
+        userId,
+        providerEntityId: providerId,
+        claimId,
+        routeFingerprint: fingerprint,
+        interceptedFetch: (async (input, init) => {
+          const body = String(init?.body ?? "");
+          const method = init?.method ?? "GET";
+          interceptedCalls.push({ endpoint: String(input), method, body });
+          if (method === "GET") return Response.json({ transactions: [], nextPageToken: null });
+          if (transportBehavior === "ambiguous_exception")
+            throw new Error("synthetic transport interruption after intercepted POST");
+          if (transportBehavior === "ambiguous_status")
+            return Response.json({ status: "PENDING" }, { status: 503 });
+          if (transportBehavior === "held") {
+            transportEntered?.();
+            await transportRelease;
+          }
+          const payload = JSON.parse(body) as { x12?: string };
+          const control = /CLM\*([^*]+)/.exec(payload.x12 ?? "")?.[1] ?? "missing";
+          const ack = [
+            "ISA*00*          *00*          *ZZ*STEDITEST      *ZZ*SYNTEST        *260930*1000*^*00501*000000101*0*T*:~",
+            "GS*HN*STEDITEST*SYNTEST*20260930*1000*1*X*005010X214~",
+            "ST*277*0001*005010X214~",
+            "BHT*0085*08*S2QACK*20260930*1000*TH~",
+            "HL*1**20*1~HL*2*1*21*1~HL*3*2*19*1~HL*4*3*PT*0~",
+            `TRN*2*${control}~STC*${transportBehavior === "rejected" ? "A7:21" : "A1:20"}*20260930*WQ*0~`,
+            "SE*9*0001~GE*1*1~IEA*1*000000101~",
+          ].join("");
+          return Response.json({
+            status: "SUCCESS",
+            claimReference: { correlationId: `local-${authorizedSubmissionId}` },
+            x12: ack,
+          });
+        }) as typeof fetch,
+      };
+      // The callback reads this only when the queued worker invokes it after authorization.
+      workerEnv = {
+        ...workerEnv,
+        PROCESS_ROLE: "worker",
+        STEDI_TEST_API_KEY: `fixture:${FIXTURE_ID.replaceAll("-", "")}`,
+      };
+      authoringEnv.PROCESS_ROLE = "api";
+      expect(syntheticStediTestRuntimeAllowed(authoringEnv, "api", binding)).toBe(true);
+      expect(() =>
+        buildApplicationM23WorkerDeps({
+          env: workerEnv,
+          attempts: createDrizzleAttemptStore(app.db),
+          connection,
+          db: app.db as never,
+          syntheticStediArtifactStore: artifactStore,
+          syntheticStediResponseStore: responseStore,
+        }),
+      ).toThrow();
+
+      const authorized = await authorizeSyntheticClaimSimulation({
+        db: app.db,
+        outbox: outbox as never,
+        actor: actor() as never,
+        claimId,
+        env: authoringEnv,
+        now: TEST_CLOCK,
+        institutionalRenderer: renderer,
+        stediArtifactStore: artifactStore,
+        transportMode: "stedi_test",
+        isolatedStediTestRuntimeBinding: binding,
+      });
+      authorizedSubmissionId = authorized.submissionId;
+      expect(authorized.artifactSha256).toMatch(/^[a-f0-9]{64}$/);
+      const authorizationWindow = await admin.query<{ created_at: Date; valid_until: Date }>(
+        "SELECT created_at, valid_until FROM synthetic_claim_transport_authorization WHERE id=$1",
+        [authorized.authorizationId],
+      );
+      expect(authorizationWindow.rows[0]?.created_at.toISOString()).toBe(TEST_CLOCK.toISOString());
+      expect(
+        authorizationWindow.rows[0]?.valid_until.getTime() -
+          authorizationWindow.rows[0]!.created_at.getTime(),
+      ).toBe(60 * 60_000);
+      expect(
+        (
+          await admin.query(
+            "SELECT count(*)::int AS n FROM outbox_event WHERE organization_id=$1 AND event_type='m23.claim.submit_requested' AND aggregate_id=$2",
+            [orgId, claimId],
+          )
+        ).rows[0]?.n,
+      ).toBe(1);
+      const artifact = await artifactStore.read({
+        organizationId: orgId,
+        providerEntityId: providerId,
+        claimId,
+        claimVersion: claimRow.version,
+        submissionId: authorized.submissionId,
+        authorizationId: authorized.authorizationId,
+        accountReference: "engrace-hospice-test",
+        credentialReference: authoringEnv.STEDI_TEST_CREDENTIAL_REF!,
+        payerId: authoringEnv.STEDI_TEST_PAYER_ID!,
+        destinationEndpoint: STEDI_TEST_RAW_ENDPOINT,
+        artifactSha256: authorized.artifactSha256,
+      });
+      expect(createHash("sha256").update(artifact.x12).digest("hex")).toBe(
+        authorized.artifactSha256,
+      );
+
+      const dispatcher = createOutboxDispatcher({
+        db: app.db,
+        orgs: { listActiveOrgs: async () => [{ organizationId: orgId }] },
+        eventCatalog: catalog,
+        consumers: [buildM23SubmissionRequestConsumer(queuePort.port)],
+        options: {
+          batchSize: 100,
+          maxAttempts: 1,
+          clock: () => TEST_CLOCK.getTime(),
+          log: () => undefined,
+        },
+      });
+      const dispatched = await dispatcher.tick();
+      expect(dispatched.delivered).toBeGreaterThanOrEqual(1);
+      const expectedJobId = m23JobId("claim.submit", authorized.submissionId);
+      expect(authorized.jobId).toBe(expectedJobId);
+      const submitQueue = queuePort.queues.find((queue) => queue.name === M23_QUEUES.claimSubmit)!;
+      const submitted = await queuePort.queues
+        .find((q) => q.name === M23_QUEUES.claimSubmit)
+        ?.getJob(expectedJobId);
+      expect(submitted).not.toBeNull();
+      expect(submitted?.data).toMatchObject({
+        organizationId: orgId,
+        claimId,
+        submissionId: authorized.submissionId,
+        syntheticAuthorizationId: authorized.authorizationId,
+      });
+
+      const submissionRequestEvents = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        (tx) =>
+          tx
+            .select()
+            .from(schema.outboxEvents)
+            .where(
+              and(
+                eq(schema.outboxEvents.organizationId, orgId),
+                eq(schema.outboxEvents.eventType, "m23.claim.submit_requested"),
+              ),
+            ),
+      );
+      const submissionRequestEvent = submissionRequestEvents.find((event) => {
+        const payload = event.payload;
+        return (
+          typeof payload === "object" &&
+          payload !== null &&
+          "submissionId" in payload &&
+          payload.submissionId === authorized.submissionId
+        );
+      });
+      expect(submissionRequestEvent).toBeDefined();
+      const requestConsumer = buildM23SubmissionRequestConsumer(queuePort.port);
+      await requestConsumer.handle(submissionRequestEvent! as never);
+      await requestConsumer.handle(submissionRequestEvent! as never);
+      expect((await submitQueue.getJobCounts("waiting")).waiting).toBe(1);
+
+      const deps = buildApplicationM23WorkerDeps({
+        env: workerEnv,
+        attempts: createDrizzleAttemptStore(app.db),
+        connection,
+        db: app.db as never,
+        syntheticStediArtifactStore: artifactStore,
+        syntheticStediResponseStore: responseStore,
+        interceptedFetch: binding.interceptedFetch,
+        isolatedStediTestRuntimeBinding: binding,
+      });
+      workers = registerM23ClaimSubmissionWorkers(deps, workerEnv);
+      const job = await queuePort.queues
+        .find((q) => q.name === M23_QUEUES.claimSubmit)
+        ?.getJob(expectedJobId);
+      await job!.waitUntilFinished(queueEvents, 30_000);
+      expect(interceptedCalls).toHaveLength(1);
+      expect(interceptedCalls[0]).toMatchObject({
+        endpoint: STEDI_TEST_RAW_ENDPOINT,
+        method: "POST",
+      });
+      expect(interceptedCalls[0]?.body).toContain("ISA*");
+      expect(interceptedCalls[0]?.body).not.toContain("STEDI_API_KEY");
+
+      const persisted = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [submission] = await tx
+            .select()
+            .from(schema.claimSubmission)
+            .where(
+              and(
+                eq(schema.claimSubmission.id, authorized.submissionId),
+                eq(schema.claimSubmission.organizationId, orgId),
+              ),
+            )
+            .limit(1);
+          const [ack] = await tx
+            .select()
+            .from(schema.claimAcknowledgment)
+            .where(eq(schema.claimAcknowledgment.submissionId, authorized.submissionId))
+            .limit(1);
+          return { submission, ack };
+        },
+      );
+      expect(persisted.submission).toMatchObject({
+        outcome: "submitted",
+        dispatchState: "finished",
+        expectedRouteFingerprint: fingerprint,
+      });
+      expect(persisted.submission?.reviewedSourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect(persisted.ack).toMatchObject({ stage: "clearinghouse", outcomeStatus: "accepted" });
+      const response = await responseStore.read({
+        organizationId: orgId,
+        submissionId: authorized.submissionId,
+        authorizationId: authorized.authorizationId,
+        requestSha256: authorized.artifactSha256,
+      });
+      expect(response.row.httpStatus).toBe(200);
+      expect(response.rawBody).toContain("S2QACK");
+      expect(response.rawBody).not.toContain("fixture:");
+      expect(interceptedCalls[0]?.endpoint).toBe(STEDI_TEST_RAW_ENDPOINT);
+
+      const deduplicated = await submitQueue.add(job!.name, job!.data, { jobId: expectedJobId });
+      expect(deduplicated.id).toBe(expectedJobId);
+      await deduplicated.waitUntilFinished(queueEvents, 30_000);
+      const replay = await submitQueue.add(job!.name, job!.data, {
+        jobId: `${expectedJobId}-replay`,
+      });
+      await replay.waitUntilFinished(queueEvents, 30_000);
+      expect(await replay.getState()).toBe("completed");
+
+      const missingAuthorization = await submitQueue.add(
+        job!.name,
+        { ...job!.data, syntheticAuthorizationId: randomUUID() },
+        { jobId: `${expectedJobId}-missing-authorization` },
+      );
+      await expect(missingAuthorization.waitUntilFinished(queueEvents, 30_000)).rejects.toThrow();
+      expect(await missingAuthorization.getState()).toBe("failed");
+      expect(interceptedCalls).toHaveLength(1);
+      const persistedAfterRefusals = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [submission] = await tx
+            .select()
+            .from(schema.claimSubmission)
+            .where(
+              and(
+                eq(schema.claimSubmission.id, authorized.submissionId),
+                eq(schema.claimSubmission.organizationId, orgId),
+              ),
+            )
+            .limit(1);
+          return submission;
+        },
+      );
+      expect(persistedAfterRefusals).toMatchObject({
+        outcome: "submitted",
+        dispatchState: "finished",
+      });
+      await expect(
+        revokeSyntheticClaimSimulation({
+          db: app.db,
+          actor: actor() as never,
+          authorizationId: authorized.authorizationId,
+          env: authoringEnv,
+          isolatedStediTestRuntimeBinding: binding,
+          now: TEST_CLOCK,
+        }),
+      ).rejects.toThrow();
+      const dispatchedAuthorization = await admin.query<{ revoked_at: Date | null }>(
+        "SELECT revoked_at FROM synthetic_claim_transport_authorization WHERE id=$1",
+        [authorized.authorizationId],
+      );
+      expect(dispatchedAuthorization.rows[0]?.revoked_at).toBeNull();
+
+      const closeWorkers = async () => {
+        await Promise.all(workers.map((worker) => worker.close()));
+        workers = [];
+      };
+      let followupDayOffset = 7;
+      const prepareFollowup = async (label: string) => {
+        const serviceDay = plusDays(SERVICE_FROM, followupDayOffset++);
+        const followup = await m23Assembly.assemble(
+          { organizationId: orgId, userId, membershipId, actorKind: "user" },
+          {
+            providerEntityId: providerId,
+            patientId,
+            serviceFrom: serviceDay,
+            serviceTo: serviceDay,
+            tob: "811",
+          },
+        );
+        const validation = await write.validateClaim(actor(), followup.claimId);
+        await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+          validationRunner.run({
+            tx: tx as never,
+            organizationId: orgId,
+            claimId: followup.claimId,
+            validationRunId: validation.validationRunId,
+            trigger: "initial_assembly",
+          }),
+        );
+        const ready = await withOrgContext(
+          app.db,
+          { organizationId: orgId, userId },
+          async (tx) => {
+            const [claim] = await tx
+              .select()
+              .from(schema.claim)
+              .where(
+                and(eq(schema.claim.id, followup.claimId), eq(schema.claim.organizationId, orgId)),
+              )
+              .limit(1);
+            const [run] = await tx
+              .select()
+              .from(schema.validationRun)
+              .where(eq(schema.validationRun.id, validation.validationRunId))
+              .limit(1);
+            return { claim, run };
+          },
+        );
+        expect(ready.claim?.state).toBe("READY");
+        expect(ready.claim?.latestValidationRunId).toBe(validation.validationRunId);
+        expect(ready.run?.outcome).toBe("all_pass");
+
+        const fingerprint = createHash("sha256")
+          .update(`${FIXTURE_ID}:${label}:${followup.claimId}:stedi-test`)
+          .digest("hex");
+        const scenarioEnv = {
+          ...authoringEnv,
+          SYNTHETIC_BILCH2R1_CLAIM_ID: followup.claimId,
+          SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: fingerprint,
+        };
+        const scenarioBinding: IsolatedStediTestRuntimeBinding = {
+          ...binding,
+          claimId: followup.claimId,
+          routeFingerprint: fingerprint,
+        };
+        const claimVersion = ready.claim!.version;
+        const authorization = await authorizeSyntheticClaimSimulation({
+          db: app.db,
+          outbox: outbox as never,
+          actor: actor() as never,
+          claimId: followup.claimId,
+          env: scenarioEnv,
+          now: TEST_CLOCK,
+          institutionalRenderer: renderer,
+          stediArtifactStore: artifactStore,
+          transportMode: "stedi_test",
+          isolatedStediTestRuntimeBinding: scenarioBinding,
+        });
+        await dispatcher.tick();
+        const queuedJob = await submitQueue.getJob(authorization.jobId);
+        expect(queuedJob).not.toBeNull();
+        return {
+          claimId: followup.claimId,
+          claimVersion,
+          env: scenarioEnv,
+          binding: scenarioBinding,
+          authorization,
+          job: queuedJob!,
+        };
+      };
+      const runQueuedJob = async (
+        scenario: Awaited<ReturnType<typeof prepareFollowup>>,
+        options: {
+          env?: Record<string, string | undefined>;
+          now?: () => Date;
+          binding?: IsolatedStediTestRuntimeBinding;
+          artifactStore?: ReturnType<typeof createStediTestSubmissionArtifactStore>;
+        } = {},
+      ) => {
+        await closeWorkers();
+        const scenarioWorkerEnv = {
+          ...scenario.env,
+          PROCESS_ROLE: "worker",
+          STEDI_TEST_API_KEY: `fixture:${FIXTURE_ID.replaceAll("-", "")}`,
+          ...(options.env ?? {}),
+        };
+        const scenarioBinding = options.binding ?? scenario.binding;
+        const deps = buildApplicationM23WorkerDeps({
+          env: scenarioWorkerEnv,
+          attempts: createDrizzleAttemptStore(app.db),
+          connection,
+          db: app.db as never,
+          now: options.now,
+          syntheticStediArtifactStore: options.artifactStore ?? artifactStore,
+          syntheticStediResponseStore: responseStore,
+          interceptedFetch: scenarioBinding.interceptedFetch,
+          isolatedStediTestRuntimeBinding: scenarioBinding,
+        });
+        workers = registerM23ClaimSubmissionWorkers(deps, scenarioWorkerEnv);
+        const currentJob = await submitQueue.getJob(scenario.job.id!);
+        if (!currentJob) throw new Error("S2Q scenario job was not present in the isolated queue");
+        let failed = false;
+        try {
+          await currentJob.waitUntilFinished(queueEvents, 30_000);
+        } catch {
+          failed = true;
+        }
+        const state = await currentJob.getState();
+        await closeWorkers();
+        return { failed, state, workerEnv: scenarioWorkerEnv, deps };
+      };
+
+      // A real failed M23 validation must not issue a durable Test authorization or dispatch job.
+      const blockedDay = plusDays(SERVICE_FROM, followupDayOffset++);
+      const blockedClaim = await m23Assembly.assemble(
+        { organizationId: orgId, userId, membershipId, actorKind: "user" },
+        {
+          providerEntityId: providerId,
+          patientId,
+          serviceFrom: blockedDay,
+          serviceTo: blockedDay,
+          tob: "811",
+        },
+      );
+      const blockedValidation = await write.validateClaim(actor(), blockedClaim.claimId);
+      noeScenario = "missing_acknowledgment";
+      await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+        validationRunner.run({
+          tx: tx as never,
+          organizationId: orgId,
+          claimId: blockedClaim.claimId,
+          validationRunId: blockedValidation.validationRunId,
+          trigger: "initial_assembly",
+        }),
+      );
+      noeScenario = "accepted";
+      const blockedFacts = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [claim] = await tx
+            .select({
+              state: schema.claim.state,
+              latestValidationRunId: schema.claim.latestValidationRunId,
+            })
+            .from(schema.claim)
+            .where(eq(schema.claim.id, blockedClaim.claimId))
+            .limit(1);
+          const [run] = await tx
+            .select({
+              outcome: schema.validationRun.outcome,
+              rulesFailed: schema.validationRun.rulesFailed,
+            })
+            .from(schema.validationRun)
+            .where(eq(schema.validationRun.id, blockedValidation.validationRunId))
+            .limit(1);
+          return { claim, run };
+        },
+      );
+      expect(blockedFacts.claim?.state).not.toBe("READY");
+      expect(blockedFacts.claim?.latestValidationRunId).toBe(blockedValidation.validationRunId);
+      expect(blockedFacts.run?.outcome).not.toBe("all_pass");
+      const blockedFingerprint = createHash("sha256")
+        .update(`${FIXTURE_ID}:blocked:${blockedClaim.claimId}`)
+        .digest("hex");
+      const blockedEnv = {
+        ...authoringEnv,
+        SYNTHETIC_BILCH2R1_CLAIM_ID: blockedClaim.claimId,
+        SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: blockedFingerprint,
+      };
+      await expect(
+        authorizeSyntheticClaimSimulation({
+          db: app.db,
+          outbox: outbox as never,
+          actor: actor() as never,
+          claimId: blockedClaim.claimId,
+          env: blockedEnv,
+          now: TEST_CLOCK,
+          institutionalRenderer: renderer,
+          stediArtifactStore: artifactStore,
+          transportMode: "stedi_test",
+          isolatedStediTestRuntimeBinding: {
+            ...binding,
+            claimId: blockedClaim.claimId,
+            routeFingerprint: blockedFingerprint,
+          },
+        }),
+      ).rejects.toThrow();
+
+      // The two authorization reads straddle a controlled expiry. The locked check must use the
+      // injected clock too, and must refuse before reserving the dispatch or invoking transport.
+      transportBehavior = "accepted";
+      const expired = await prepareFollowup("expired-authorization");
+      const beforeExpiry = new Date(TEST_CLOCK);
+      const afterExpiry = new Date(TEST_CLOCK.getTime() + 61 * 60_000);
+      let expiryClockRead = 0;
+      const expiredStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const expiredResult = await runQueuedJob(expired, {
+        now: () => (++expiryClockRead === 1 ? beforeExpiry : afterExpiry),
+      });
+      expect(expiredResult.failed).toBe(true);
+      expect(expiredResult.state).toBe("failed");
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(expiredStart);
+      const expiredRow = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, expired.authorization.submissionId))
+            .limit(1);
+          return row;
+        },
+      );
+      expect(expiredRow).toMatchObject({ outcome: "queued", dispatchState: "pending" });
+
+      const revoked = await prepareFollowup("revoked-authorization");
+      expect(
+        await revokeSyntheticClaimSimulation({
+          db: app.db,
+          actor: actor() as never,
+          authorizationId: revoked.authorization.authorizationId,
+          env: revoked.env,
+          isolatedStediTestRuntimeBinding: revoked.binding,
+          now: TEST_CLOCK,
+        }),
+      ).toBe(true);
+      const revokedStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const revokedResult = await runQueuedJob(revoked);
+      expect(revokedResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(revokedStart);
+
+      const wrongCredential = await prepareFollowup("wrong-credential");
+      const wrongCredentialStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const wrongCredentialResult = await runQueuedJob(wrongCredential, {
+        env: { STEDI_TEST_CREDENTIAL_REF: "fixture:wrong-synthetic-reference" },
+      });
+      expect(wrongCredentialResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongCredentialStart,
+      );
+
+      const wrongRouteApproval = await prepareFollowup("wrong-route-approval");
+      const wrongApprovalStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const wrongApprovalResult = await runQueuedJob(wrongRouteApproval, {
+        env: { STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:wrong-route-approval" },
+      });
+      expect(wrongApprovalResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongApprovalStart,
+      );
+
+      const wrongPayer = await prepareFollowup("wrong-payer-route");
+      const wrongPayerStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      await expect(
+        runQueuedJob(wrongPayer, { env: { STEDI_TEST_PAYER_ID: "OTHER_TEST_PAYER" } }),
+      ).rejects.toThrow();
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongPayerStart,
+      );
+
+      const wrongProvider = await prepareFollowup("wrong-provider");
+      const otherProviderId = randomUUID();
+      const wrongProviderStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const wrongProviderResult = await runQueuedJob(wrongProvider, {
+        env: { SYNTHETIC_BILCH2R1_PROVIDER_ID: otherProviderId },
+        binding: { ...wrongProvider.binding, providerEntityId: otherProviderId },
+      });
+      expect(wrongProviderResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongProviderStart,
+      );
+
+      const wrongTenant = await prepareFollowup("wrong-tenant");
+      await wrongTenant.job.updateData({ ...wrongTenant.job.data, organizationId: randomUUID() });
+      const wrongTenantStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const wrongTenantResult = await runQueuedJob(wrongTenant);
+      expect(wrongTenantResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongTenantStart,
+      );
+
+      const foreignOrganizationId = randomUUID();
+      const foreignUserId = randomUUID();
+      await admin.query(
+        "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,$2,'S2Q Foreign Synthetic Hospice','S2Q Foreign Synthetic Hospice')",
+        [foreignOrganizationId, `s2q-foreign-${foreignOrganizationId.slice(0, 8)}`],
+      );
+      await admin.query(
+        "INSERT INTO \"user\" (id,email,name) VALUES ($1,$2,'Synthetic Foreign Operator')",
+        [foreignUserId, `s2q-foreign-${foreignUserId}@stedi-test.example.test`],
+      );
+      await admin.query(
+        "INSERT INTO membership (id,user_id,organization_id,status) VALUES ($1,$2,$3,'active')",
+        [randomUUID(), foreignUserId, foreignOrganizationId],
+      );
+      const foreignTenantJob = await prepareFollowup("authorization-from-another-tenant");
+      await foreignTenantJob.job.updateData({
+        ...foreignTenantJob.job.data,
+        organizationId: foreignOrganizationId,
+      });
+      const foreignTenantStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const foreignTenantResult = await runQueuedJob(foreignTenantJob, {
+        env: {
+          SYNTHETIC_BILLING_TEST_ORG_ID: foreignOrganizationId,
+          SYNTHETIC_BILLING_TEST_USER_ID: foreignUserId,
+        },
+        binding: {
+          ...foreignTenantJob.binding,
+          organizationId: foreignOrganizationId,
+          userId: foreignUserId,
+        },
+      });
+      expect(foreignTenantResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        foreignTenantStart,
+      );
+
+      const noLongerReady = await prepareFollowup("claim-no-longer-ready");
+      noeScenario = "missing_acknowledgment";
+      const blockingValidation = await write.validateClaim(actor(), noLongerReady.claimId);
+      await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+        validationRunner.run({
+          tx: tx as never,
+          organizationId: orgId,
+          claimId: noLongerReady.claimId,
+          validationRunId: blockingValidation.validationRunId,
+          trigger: "manual_re_run",
+        }),
+      );
+      noeScenario = "accepted";
+      const afterBlockingRun = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [claim] = await tx
+            .select({
+              state: schema.claim.state,
+              latestValidationRunId: schema.claim.latestValidationRunId,
+            })
+            .from(schema.claim)
+            .where(eq(schema.claim.id, noLongerReady.claimId))
+            .limit(1);
+          const [run] = await tx
+            .select({
+              outcome: schema.validationRun.outcome,
+              rulesFailed: schema.validationRun.rulesFailed,
+            })
+            .from(schema.validationRun)
+            .where(eq(schema.validationRun.id, blockingValidation.validationRunId))
+            .limit(1);
+          return { claim, run };
+        },
+      );
+      expect(afterBlockingRun.claim?.state).not.toBe("READY");
+      expect(afterBlockingRun.run?.outcome).not.toBe("all_pass");
+      expect(afterBlockingRun.run?.rulesFailed).toBeGreaterThan(0);
+      const noLongerReadyStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const noLongerReadyResult = await runQueuedJob(noLongerReady);
+      expect(noLongerReadyResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        noLongerReadyStart,
+      );
+
+      const changedVersion = await prepareFollowup("changed-claim-version");
+      await admin.query("UPDATE claim SET version=version+1 WHERE id=$1", [changedVersion.claimId]);
+      const changedVersionStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const changedVersionResult = await runQueuedJob(changedVersion);
+      expect(changedVersionResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        changedVersionStart,
+      );
+
+      const staleValidation = await prepareFollowup("stale-validation");
+      await admin.query("UPDATE claim SET latest_validation_run_id=NULL WHERE id=$1", [
+        staleValidation.claimId,
+      ]);
+      const staleValidationStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const staleValidationResult = await runQueuedJob(staleValidation);
+      expect(staleValidationResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        staleValidationStart,
+      );
+
+      const wrongAccount = await prepareFollowup("wrong-test-account");
+      const wrongAccountStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      await expect(
+        runQueuedJob(wrongAccount, {
+          env: { STEDI_TEST_ACCOUNT_REFERENCE: "another-test-account" },
+        }),
+      ).rejects.toThrow();
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongAccountStart,
+      );
+
+      const productionMode = await prepareFollowup("production-mode-refusal");
+      const productionModeStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      await expect(
+        runQueuedJob(productionMode, { env: { STEDI_TEST_KEY_IS_TEST: "no" } }),
+      ).rejects.toThrow();
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        productionModeStart,
+      );
+
+      const otherClaimAuth = await prepareFollowup("wrong-artifact-authorization-source");
+      const wrongArtifactBinding = await prepareFollowup("wrong-protected-artifact-binding");
+      await wrongArtifactBinding.job.updateData({
+        ...wrongArtifactBinding.job.data,
+        syntheticAuthorizationId: otherClaimAuth.authorization.authorizationId,
+      });
+      const wrongArtifactStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const wrongArtifactResult = await runQueuedJob(wrongArtifactBinding);
+      expect(wrongArtifactResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongArtifactStart,
+      );
+
+      const changedArtifactDigest = await prepareFollowup("changed-protected-artifact-digest");
+      const originalArtifactRead = artifactStore.read.bind(artifactStore);
+      const digestMismatchStore = {
+        ...artifactStore,
+        async read(identity: Parameters<typeof artifactStore.read>[0]) {
+          const original = await originalArtifactRead(identity);
+          return {
+            ...original,
+            artifactSha256: createHash("sha256")
+              .update("different controlled artifact")
+              .digest("hex"),
+          };
+        },
+      };
+      const digestMismatchStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const digestMismatchResult = await runQueuedJob(changedArtifactDigest, {
+        artifactStore: digestMismatchStore,
+      });
+      expect(digestMismatchResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        digestMismatchStart,
+      );
+
+      // Route fingerprint mismatch is durable: the job hint and authorization must agree before any POST.
+      const wrongRoute = await prepareFollowup("wrong-route");
+      await wrongRoute.job.updateData({
+        ...wrongRoute.job.data,
+        expectedRouteFingerprint: createHash("sha256").update("unapproved-route").digest("hex"),
+      });
+      const wrongRouteStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const wrongRouteResult = await runQueuedJob(wrongRoute);
+      expect(wrongRouteResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        wrongRouteStart,
+      );
+      const wrongRouteRow = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, wrongRoute.authorization.submissionId))
+            .limit(1);
+          return row;
+        },
+      );
+      expect(wrongRouteRow).toMatchObject({ outcome: "queued", dispatchState: "pending" });
+
+      const missingReviewedFingerprint = await prepareFollowup("missing-reviewed-fingerprint");
+      await missingReviewedFingerprint.job.updateData({
+        ...missingReviewedFingerprint.job.data,
+        reviewedSourceFingerprint: undefined,
+      });
+      const missingFingerprintStart = interceptedCalls.filter(
+        (call) => call.method === "POST",
+      ).length;
+      const missingFingerprintResult = await runQueuedJob(missingReviewedFingerprint);
+      expect(missingFingerprintResult.failed).toBe(true);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        missingFingerprintStart,
+      );
+
+      // A synthetic transport exception represents an ambiguous send. Redelivery after a fresh
+      // worker registration must preserve the durable in_doubt state and never POST a second time.
+      const ambiguous = await prepareFollowup("ambiguous-exception");
+      transportBehavior = "ambiguous_exception";
+      const ambiguousStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const firstAmbiguousResult = await runQueuedJob(ambiguous);
+      expect(firstAmbiguousResult.failed).toBe(false);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        ambiguousStart + 1,
+      );
+      const ambiguousRow = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, ambiguous.authorization.submissionId))
+            .limit(1);
+          return row;
+        },
+      );
+      expect(ambiguousRow).toMatchObject({ outcome: "queued", dispatchState: "in_doubt" });
+      transportBehavior = "accepted";
+      const redelivery = await submitQueue.add(ambiguous.job.name, ambiguous.job.data, {
+        jobId: `${ambiguous.job.id}-after-restart`,
+      });
+      workers = registerM23ClaimSubmissionWorkers(
+        firstAmbiguousResult.deps,
+        firstAmbiguousResult.workerEnv,
+      );
+      await redelivery.waitUntilFinished(queueEvents, 30_000);
+      await closeWorkers();
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        ambiguousStart + 1,
+      );
+      const reconStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      await reconcileSyntheticStediClaimSubmit(
+        firstAmbiguousResult.deps,
+        ambiguous.job.data,
+        firstAmbiguousResult.workerEnv,
+      );
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(reconStart);
+      expect(interceptedCalls.filter((call) => call.method === "GET").length).toBeGreaterThan(0);
+      const ambiguousAfterReconciliation = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [submission] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, ambiguous.authorization.submissionId))
+            .limit(1);
+          const [authorization] = await tx
+            .select({
+              revokedAt: schema.syntheticClaimTransportAuthorization.revokedAt,
+              artifactSha256: schema.syntheticClaimTransportAuthorization.artifactSha256,
+            })
+            .from(schema.syntheticClaimTransportAuthorization)
+            .where(
+              eq(
+                schema.syntheticClaimTransportAuthorization.id,
+                ambiguous.authorization.authorizationId,
+              ),
+            )
+            .limit(1);
+          const [artifact] = await tx
+            .select({ artifactSha256: schema.stediTestSubmissionArtifact.artifactSha256 })
+            .from(schema.stediTestSubmissionArtifact)
+            .where(
+              eq(
+                schema.stediTestSubmissionArtifact.submissionId,
+                ambiguous.authorization.submissionId,
+              ),
+            )
+            .limit(1);
+          return { submission, authorization, artifact };
+        },
+      );
+      expect(ambiguousAfterReconciliation.submission).toMatchObject({
+        outcome: "queued",
+        dispatchState: "in_doubt",
+      });
+      expect(ambiguousAfterReconciliation.authorization).toMatchObject({
+        revokedAt: null,
+        artifactSha256: ambiguous.authorization.artifactSha256,
+      });
+      expect(ambiguousAfterReconciliation.artifact?.artifactSha256).toBe(
+        ambiguous.authorization.artifactSha256,
+      );
+
+      // A correlated 277CA with a rejected edit status is a durable rejection, not an acceptance
+      // and not an ambiguous send.
+      const rejected = await prepareFollowup("explicit-rejection");
+      transportBehavior = "rejected";
+      const rejectedStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const rejectedResult = await runQueuedJob(rejected);
+      expect(rejectedResult.failed).toBe(false);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        rejectedStart + 1,
+      );
+      const rejectedRow = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [submission] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, rejected.authorization.submissionId))
+            .limit(1);
+          const [ack] = await tx
+            .select({ outcomeStatus: schema.claimAcknowledgment.outcomeStatus })
+            .from(schema.claimAcknowledgment)
+            .where(eq(schema.claimAcknowledgment.submissionId, rejected.authorization.submissionId))
+            .limit(1);
+          return { submission, ack };
+        },
+      );
+      expect(rejectedRow.submission).toMatchObject({
+        outcome: "failed_portal",
+        dispatchState: "finished",
+      });
+      expect(rejectedRow.ack).toMatchObject({ outcomeStatus: "rejected" });
+      const rejectedResponse = await responseStore.read({
+        organizationId: orgId,
+        submissionId: rejected.authorization.submissionId,
+        authorizationId: rejected.authorization.authorizationId,
+        requestSha256: rejected.authorization.artifactSha256,
+      });
+      expect(rejectedResponse.row.httpStatus).toBe(200);
+      expect(rejectedResponse.rawBody).toContain("A7:21");
+      transportBehavior = "accepted";
+
+      const uncertainStatus = await prepareFollowup("ambiguous-http-status");
+      transportBehavior = "ambiguous_status";
+      const uncertainStatusStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      const uncertainStatusResult = await runQueuedJob(uncertainStatus);
+      expect(uncertainStatusResult.failed).toBe(false);
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        uncertainStatusStart + 1,
+      );
+      const uncertainStatusRow = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, uncertainStatus.authorization.submissionId))
+            .limit(1);
+          return row;
+        },
+      );
+      expect(uncertainStatusRow).toMatchObject({ outcome: "queued", dispatchState: "in_doubt" });
+      transportBehavior = "accepted";
+
+      const concurrent = await prepareFollowup("concurrent-delivery");
+      transportBehavior = "held";
+      const concurrentPostBaseline = interceptedCalls.filter(
+        (call) => call.method === "POST",
+      ).length;
+      let enteredResolve!: () => void;
+      let releaseResolve!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        enteredResolve = resolve;
+      });
+      transportEntered = () => enteredResolve();
+      transportRelease = new Promise<void>((resolve) => {
+        releaseResolve = resolve;
+      });
+      await closeWorkers();
+      const concurrentWorkerEnv = {
+        ...concurrent.env,
+        PROCESS_ROLE: "worker",
+        STEDI_TEST_API_KEY: `fixture:${FIXTURE_ID.replaceAll("-", "")}`,
+      };
+      const concurrentDeps = buildApplicationM23WorkerDeps({
+        env: concurrentWorkerEnv,
+        attempts: createDrizzleAttemptStore(app.db),
+        connection,
+        db: app.db as never,
+        syntheticStediArtifactStore: artifactStore,
+        syntheticStediResponseStore: responseStore,
+        interceptedFetch: concurrent.binding.interceptedFetch,
+        isolatedStediTestRuntimeBinding: concurrent.binding,
+      });
+      workers = registerM23ClaimSubmissionWorkers(concurrentDeps, concurrentWorkerEnv);
+      const concurrentJob = await submitQueue.getJob(concurrent.job.id!);
+      expect(concurrentJob).not.toBeNull();
+      const firstCompletion = concurrentJob!.waitUntilFinished(queueEvents, 30_000);
+      let barrierTimeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          entered,
+          new Promise<never>((_, reject) => {
+            barrierTimeout = setTimeout(
+              () => reject(new Error("synthetic transport barrier timed out")),
+              30_000,
+            );
+          }),
+        ]);
+      } finally {
+        if (barrierTimeout) clearTimeout(barrierTimeout);
+      }
+      const concurrentBeforeDuplicate = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({ dispatchState: schema.claimSubmission.dispatchState })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, concurrent.authorization.submissionId))
+            .limit(1);
+          return row;
+        },
+      );
+      expect(concurrentBeforeDuplicate?.dispatchState).toBe("sending");
+      const concurrentStart = interceptedCalls.filter((call) => call.method === "POST").length;
+      expect(concurrentStart).toBe(concurrentPostBaseline + 1);
+      const parallelDelivery = await submitQueue.add(concurrent.job.name, concurrent.job.data, {
+        jobId: `${concurrent.job.id}-parallel-delivery`,
+      });
+      workers = [
+        ...workers,
+        ...registerM23ClaimSubmissionWorkers(concurrentDeps, concurrentWorkerEnv),
+      ];
+      try {
+        await parallelDelivery.waitUntilFinished(queueEvents, 30_000);
+      } finally {
+        releaseResolve();
+      }
+      await firstCompletion;
+      await closeWorkers();
+      transportEntered = undefined;
+      transportRelease = undefined;
+      const concurrentFinal = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({
+              outcome: schema.claimSubmission.outcome,
+              dispatchState: schema.claimSubmission.dispatchState,
+            })
+            .from(schema.claimSubmission)
+            .where(eq(schema.claimSubmission.id, concurrent.authorization.submissionId))
+            .limit(1);
+          return row;
+        },
+      );
+      expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
+        concurrentPostBaseline + 1,
+      );
+      expect(concurrentFinal).toMatchObject({ outcome: "submitted", dispatchState: "finished" });
+      transportBehavior = "accepted";
+    },
+    180_000,
+  );
+
+  it("rehydrates durable staging M40/NOE evidence after normal M23 validation and READY transition without dispatch", async () => {
+    expect(s3prLive).toBe(true);
+    expect(expectedDatabaseName).toMatch(/^cw_stedi_test_[a-z0-9][a-z0-9-]{2,39}$/);
+
     const addressReader = buildPatientAddressReader(app.db);
     const m6Range = {
       forRange: (
@@ -580,6 +1991,13 @@ describe.skipIf(
         targetPatientId: string,
         dates: { from: string; to: string },
       ) => claimAssemblyRangeContextForOrg(app.db, organizationId, targetPatientId, dates),
+    };
+    const stagingPlaceOfService = {
+      residence: {
+        residencesBetween: (org: string, patient: string, from: string, to: string) =>
+          addressReader.residencesBetween(org, patient, from, to),
+      },
+      facilityKinds: { kindsFor: async () => new Map() },
     };
     const providerCcn: ProviderCcnPort = {
       async ccnForProviderEntity(tx, organizationId, providerEntityId) {
@@ -603,7 +2021,7 @@ describe.skipIf(
       publish: (tx: never, input: never) =>
         publisher.publish(tx, { ...(input as object), callerModule: "m23" } as never),
     };
-    const baseSeams = buildM23BootAssemblySeams(app.db, {
+    const seams = buildM23BootAssemblySeams(app.db, {
       outbox: outbox as never,
       providerCcn,
       m6ClaimRange: m6Range,
@@ -632,1285 +2050,511 @@ describe.skipIf(
         forEncounters: (org, ids) => encounterVisitIdsForOrg(app.db, org, ids),
       },
       m18Compliance: { forVisits: (org, ids) => complianceStatesForVisitsForOrg(app.db, org, ids) },
-      placeOfService: {
-        residence: {
-          residencesBetween: (org, patient, from, to) =>
-            addressReader.residencesBetween(org, patient, from, to),
-        },
-        facilityKinds: { kindsFor: async () => new Map() },
-      },
+      placeOfService: stagingPlaceOfService,
     });
-    const isolatedParticipants = buildM23ClinicalParticipantsAdapter(
-      m6Range,
-      () => testProvider,
-      {
-        residence: {
-          residencesBetween: (org, patient, from, to) =>
-            addressReader.residencesBetween(org, patient, from, to),
-        },
-        facilityKinds: { kindsFor: async () => new Map() },
-      },
-      {
-        forServicePeriod: (org, patient, dates) =>
-          addressReader.serviceJurisdictionsBetween(org, patient, dates.from, dates.to),
-      },
-      "isolated_test",
-    );
-    const seams = {
-      ...baseSeams,
-      mdm: {
-        ...baseSeams.mdm,
-        resolveClinicalParticipants: isolatedParticipants.resolveClinicalParticipants,
-      },
-    };
-    const noeFixture: SyntheticNoeTestFixture = {
-      fixtureId: FIXTURE_ID,
-      organizationId: orgId,
-      providerEntityId: providerId,
-      admissionId,
-      electionEffectiveDate: ELECTION_DAY,
-      testClock: TEST_CLOCK,
-      evidenceValidUntil: new Date(TEST_CLOCK.getTime() + 30 * 60_000),
-      scenario: "accepted",
-    };
-    let noeScenario: SyntheticNoeTestFixture["scenario"] = "accepted";
-    const noeSnapshots: unknown[] = [];
-    const isolatedNoe = (request: Parameters<typeof simulateSyntheticNoeTestEvidence>[1]) => {
-      const simulated = simulateSyntheticNoeTestEvidence(
-        { ...noeFixture, scenario: noeScenario },
-        request,
-      );
-      noeSnapshots.push(simulated);
-      return simulated.snapshot;
-    };
-    const validationContext = buildClaimValidationContextPort({
-      seams,
-      eligibilityBound: false,
-      now: () => TEST_CLOCK,
-      isolatedSyntheticNoeTestEvidence: isolatedNoe,
-    });
-    const validationService = buildClaimValidationService(
-      app.db as never,
-      createDefaultBillingRegistry(),
-      buildClaimStateService(app.db as never, { outbox: outbox as never }),
-      {
-        contextPort: validationContext,
-        // Assembly's initial diagnostic run and the final validation are separate persisted runs.
-        // Give the successful run a later timestamp so latest-run checks have an unambiguous order.
-        now: (() => {
-          let validationClock = TEST_CLOCK.getTime() + 60_000;
-          return () => {
-            validationClock += 1_000;
-            return new Date(validationClock);
-          };
-        })(),
-      },
-    );
-    const validationRunner = buildClaimValidationRunner({ validation: validationService });
-    // The boot builder is the production wiring; replace only its MDM clinical participant seam with
-    // the explicit isolated-test reader above. Production boot never receives this provider.
-    const isolatedAssemblySeams = { ...seams };
-    const m23Assembly = buildClaimAssemblyService(app.db as never, isolatedAssemblySeams as never);
-
-    const assembled = await m23Assembly.assemble(
+    const assembly = buildClaimAssemblyService(app.db as never, seams as never);
+    const assembled = await assembly.assemble(
       { organizationId: orgId, userId, membershipId, actorKind: "user" },
       {
         providerEntityId: providerId,
         patientId,
-        serviceFrom: range.from,
-        serviceTo: range.to,
+        serviceFrom: SERVICE_FROM,
+        serviceTo: SERVICE_TO,
         tob: "811",
       },
     );
-    expect(assembled.state).toBe("DRAFT");
-    claimId = assembled.claimId;
-
     const write = buildDrizzleM23WriteService(app.db as never, {
       outbox: outbox as never,
-      jobs: { enqueue: async (_queue, dedupeKey) => ({ jobId: `s2q-validation:${dedupeKey}` }) },
+      jobs: { enqueue: async (_queue, dedupeKey) => ({ jobId: `s3pr-validation:${dedupeKey}` }) },
       providerCcn,
     });
-    const { validationRunId } = await write.validateClaim(actor(), claimId);
-    await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
-      validationRunner.run({
-        tx: tx as never,
-        organizationId: orgId,
-        claimId,
-        validationRunId,
-        trigger: "initial_assembly",
-      }),
-    );
-
-    const validated = await withOrgContext(
+    const { validationRunId } = await write.validateClaim(actor(), assembled.claimId);
+    const validatingClaim = await withOrgContext(
       app.db,
       { organizationId: orgId, userId },
       async (tx) => {
         const [claim] = await tx
           .select()
           .from(schema.claim)
-          .where(and(eq(schema.claim.id, claimId), eq(schema.claim.organizationId, orgId)))
-          .limit(1);
-        const [run] = await tx
-          .select()
-          .from(schema.validationRun)
-          .where(eq(schema.validationRun.id, validationRunId))
-          .limit(1);
-        const failures = await tx
-          .select({ id: schema.validationResult.id })
-          .from(schema.validationResult)
           .where(
-            and(
-              eq(schema.validationResult.validationRunId, validationRunId),
-              eq(schema.validationResult.outcome, "fail"),
-            ),
-          );
-        return { claim, run, failures };
+            and(eq(schema.claim.id, assembled.claimId), eq(schema.claim.organizationId, orgId)),
+          )
+          .limit(1);
+        return claim;
       },
     );
-    expect(noeSnapshots.at(-1)).toMatchObject({
-      outcome: "usable",
-      snapshot: { state: "ack_accepted", acceptedDate: plusDays(ELECTION_DAY, 2) },
-    });
-    expect(validated.claim?.state).toBe("READY");
-    expect(validated.claim?.latestValidationRunId).toBe(validationRunId);
-    expect(validated.run).toMatchObject({
-      organizationId: orgId,
-      claimId,
-      outcome: "all_pass",
-      completedAt: expect.any(Date),
-    });
-    expect(validated.failures).toHaveLength(validated.run?.rulesFailed ?? -1);
-    expect(noeSnapshots.at(-1)).toMatchObject({
-      snapshot: { syntheticTestProvenance: { intendedTransport: "test" } },
-    });
-    expect(
-      await admin
-        .query("SELECT 1 FROM noe_record WHERE admission_id=$1", [admissionId])
-        .then((result) => result.rowCount),
-    ).toBe(0);
+    expect(validatingClaim).toMatchObject({ state: "VALIDATING", id: assembled.claimId });
 
-    const m40Assessment = {
-      organizationId: orgId,
-      physicianId,
-      jurisdiction: "OR",
-      serviceFrom: SERVICE_FROM,
-      serviceTo: SERVICE_TO,
-    };
-    const productionProvider = createMdmEntityProvider(createDbMdmStore(app.db));
-    await expect(productionProvider.assessPhysicianLicense(m40Assessment)).resolves.toMatchObject({
-      valid: false,
-      provenance: "synthetic_test",
+    const deploymentId = expectedDatabaseName.slice("cw_stedi_test_".length);
+    const digest = (label: string) => createHash("sha256").update(label).digest("hex");
+    const runtime = stediTestStagingRuntimeFromEnv({
+      CHARTWARDEN_DEPLOYMENT_ENV: "staging",
+      STEDI_TEST_STAGING_ENABLED: "true",
+      STEDI_TEST_STAGING_DEPLOYMENT_ID: deploymentId,
+      STEDI_TEST_STAGING_ORGANIZATION_ID: orgId,
+      STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: providerId,
+      STEDI_TEST_STAGING_CLAIM_ID: assembled.claimId,
+      STEDI_TEST_STAGING_PATIENT_ID: patientId,
+      STEDI_TEST_STAGING_ADMISSION_ID: admissionId,
+      STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
+      STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
+      STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
+      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${digest("synthetic-account-reference")}`,
+      STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
+      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: digest("synthetic-test-credential-fingerprint"),
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: digest("synthetic-stedi-test-route"),
+      NODE_ENV: "production",
+      PROCESS_ROLE: "api",
+      DATABASE_URL: appUrl,
+      REDIS_URL: redisUrl,
     });
-    await expect(testProvider.assessPhysicianLicense(m40Assessment)).resolves.toMatchObject({
-      valid: true,
-      provenance: "synthetic_test",
+    expect(runtime).toMatchObject({
+      status: "disabled",
+      reasonCode: "egress_not_approved",
+      dispatchEnabled: false,
+      target: { claimId: assembled.claimId, deploymentId },
     });
-
-    const profile = buildDrizzleEdiProfileReader();
-    const payerName = async (_tx: unknown, payerId: string) =>
-      payerId === "STEDI" ? "STEDI Synthetic Test Payer" : null;
-    const parties = buildClaim837iPartiesPortFactory({
-      routeKey: "stedi",
-      profile,
-      provider: buildClaim837iProviderReader({
-        sealedFacts: (tx, organizationId, entityId) =>
-          buildFoundationSiteReader().providerEntityBillingFacts(tx, organizationId, entityId),
-        decryptTaxId: (input) => taxCipher.decrypt(input),
-      }),
-      payerName,
-    });
-    const artifactsCipher = createMessageBodyCipher({ sealScheme: "ring", keys });
-    const evidenceCipher = {
-      async sealRing(organizationId: string, plaintext: string, aadContext: string) {
-        const sealed = await artifactsCipher.sealRing(organizationId, plaintext, aadContext);
-        return { ...sealed, keyVersion: ringEnvelopeVersion(sealed.cipher) };
-      },
-      async open(
-        organizationId: string,
-        ciphertext: Buffer,
-        aadContext: string,
-        expectedKeyVersion: string,
-      ) {
-        if (
-          bodyEnvelopeScheme(ciphertext) !== "ring" ||
-          ringEnvelopeVersion(ciphertext) !== expectedKeyVersion
-        )
-          throw new Error("S2Q test key version mismatch");
-        return artifactsCipher.open(organizationId, ciphertext, aadContext);
-      },
-    };
-    artifactStore = createStediTestSubmissionArtifactStore(app.db, evidenceCipher);
-    responseStore = createStediTestSubmissionResponseStore({
+    if (!runtime) throw new Error("synthetic staging runtime did not compose");
+    const stagingComposition = await buildStagingSyntheticEvidenceComposition({
       db: app.db,
-      cipher: evidenceCipher,
-      artifacts: artifactStore,
-      credentialReference: authoringEnv.STEDI_TEST_CREDENTIAL_REF!,
+      runtime,
     });
-    const renderer = {
-      previewIntegrityKey: randomBytes(32).toString("hex"),
-      admission: buildM23BootAssemblySeams(app.db, { providerCcn, m6ClaimRange: m6Range })
-        .admission,
-      mbiUnlock: () => buildMbiUnlockReader(app.db),
-      patients: createPatientReader(createDrizzlePatientReaderStore(app.db)),
-      addresses: addressReader,
-      parties: (tx: typeof app.db) => parties(tx),
-      accountReference: "engrace-hospice-test",
-    };
-    const claimRow = (
-      await admin.query<{ version: number }>("SELECT version FROM claim WHERE id=$1", [claimId])
-    ).rows[0]!;
-    authoringEnv.SYNTHETIC_BILCH2R1_CLAIM_ID = claimId;
-    const fingerprint = createHash("sha256")
-      .update(`${FIXTURE_ID}:${orgId}:${providerId}:${claimId}:stedi-test`)
-      .digest("hex");
-    authoringEnv.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT = fingerprint;
-    workerEnv.SYNTHETIC_BILCH2R1_CLAIM_ID = claimId;
-    workerEnv.SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT = fingerprint;
-    binding = {
-      database: {
-        host: "pgs2q",
-        port: new URL(appUrl!).port || "5432",
-        database: new URL(appUrl!).pathname.slice(1),
-        role: "chartwarden_app",
-      },
-      redis: {
-        host: "redis",
-        port: String(connection.port),
-        database: connection.db,
-        runId: expectedRedisRunId!,
-      },
-      organizationId: orgId,
-      userId,
-      providerEntityId: providerId,
-      claimId,
-      routeFingerprint: fingerprint,
-      interceptedFetch: (async (input, init) => {
-        const body = String(init?.body ?? "");
-        const method = init?.method ?? "GET";
-        interceptedCalls.push({ endpoint: String(input), method, body });
-        if (method === "GET") return Response.json({ transactions: [], nextPageToken: null });
-        if (transportBehavior === "ambiguous_exception")
-          throw new Error("synthetic transport interruption after intercepted POST");
-        if (transportBehavior === "ambiguous_status")
-          return Response.json({ status: "PENDING" }, { status: 503 });
-        if (transportBehavior === "held") {
-          transportEntered?.();
-          await transportRelease;
-        }
-        const payload = JSON.parse(body) as { x12?: string };
-        const control = /CLM\*([^*]+)/.exec(payload.x12 ?? "")?.[1] ?? "missing";
-        const ack = [
-          "ISA*00*          *00*          *ZZ*STEDITEST      *ZZ*SYNTEST        *260930*1000*^*00501*000000101*0*T*:~",
-          "GS*HN*STEDITEST*SYNTEST*20260930*1000*1*X*005010X214~",
-          "ST*277*0001*005010X214~",
-          "BHT*0085*08*S2QACK*20260930*1000*TH~",
-          "HL*1**20*1~HL*2*1*21*1~HL*3*2*19*1~HL*4*3*PT*0~",
-          `TRN*2*${control}~STC*${transportBehavior === "rejected" ? "A7:21" : "A1:20"}*20260930*WQ*0~`,
-          "SE*9*0001~GE*1*1~IEA*1*000000101~",
-        ].join("");
-        return Response.json({
-          status: "SUCCESS",
-          claimReference: { correlationId: `local-${authorizedSubmissionId}` },
-          x12: ack,
+    expect(stagingComposition).not.toBeNull();
+
+    const loginSuffix = randomUUID().replaceAll("-", "").slice(0, 12);
+    const m23Login = `s3pr_m23_${loginSuffix}`;
+    const m40Login = `s3pr_m40_${loginSuffix}`;
+    const m23Password = randomBytes(32).toString("base64url");
+    const m40Password = randomBytes(32).toString("base64url");
+    const m23RoleUrl = new URL(adminUrl!);
+    const m40RoleUrl = new URL(adminUrl!);
+    m23RoleUrl.username = m23Login;
+    m23RoleUrl.password = m23Password;
+    m40RoleUrl.username = m40Login;
+    m40RoleUrl.password = m40Password;
+    let m23Bootstrap: ReturnType<typeof createDbClient> | undefined;
+    let m40Bootstrap: ReturnType<typeof createDbClient> | undefined;
+    try {
+      await admin.query(
+        `CREATE ROLE ${m23Login} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${m23Password}'`,
+      );
+      await admin.query(
+        `CREATE ROLE ${m40Login} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${m40Password}'`,
+      );
+      await admin.query(
+        `GRANT m23_staging_synthetic_bootstrap TO ${m23Login} WITH INHERIT FALSE, SET TRUE`,
+      );
+      await admin.query(
+        `GRANT m40_staging_synthetic_bootstrap TO ${m40Login} WITH INHERIT FALSE, SET TRUE`,
+      );
+      m23Bootstrap = createDbClient({
+        connectionString: m23RoleUrl.toString(),
+        pool: { options: "-c role=m23_staging_synthetic_bootstrap", max: 2 },
+      });
+      m40Bootstrap = createDbClient({
+        connectionString: m40RoleUrl.toString(),
+        pool: { options: "-c role=m40_staging_synthetic_bootstrap", max: 2 },
+      });
+      for (const [pool, roleName] of [
+        [m23Bootstrap.pool, "m23_staging_synthetic_bootstrap"],
+        [m40Bootstrap.pool, "m40_staging_synthetic_bootstrap"],
+      ] as const) {
+        const identity = await pool.query<{
+          database_name: string;
+          current_user: string;
+          bypass: boolean;
+        }>(
+          `SELECT current_database() AS database_name, current_user,
+                  (SELECT rolbypassrls FROM pg_roles WHERE rolname=current_user) AS bypass`,
+        );
+        expect(identity.rows[0]).toEqual({
+          database_name: expectedDatabaseName,
+          current_user: roleName,
+          bypass: false,
         });
-      }) as typeof fetch,
-    };
-    // The callback reads this only when the queued worker invokes it after authorization.
-    workerEnv = {
-      ...workerEnv,
-      PROCESS_ROLE: "worker",
-      STEDI_TEST_API_KEY: `fixture:${FIXTURE_ID.replaceAll("-", "")}`,
-    };
-    authoringEnv.PROCESS_ROLE = "api";
-    expect(syntheticStediTestRuntimeAllowed(authoringEnv, "api", binding)).toBe(true);
-    expect(() =>
-      buildApplicationM23WorkerDeps({
-        env: workerEnv,
-        attempts: createDrizzleAttemptStore(app.db),
-        connection,
-        db: app.db as never,
-        syntheticStediArtifactStore: artifactStore,
-        syntheticStediResponseStore: responseStore,
-      }),
-    ).toThrow();
-
-    const authorized = await authorizeSyntheticClaimSimulation({
-      db: app.db,
-      outbox: outbox as never,
-      actor: actor() as never,
-      claimId,
-      env: authoringEnv,
-      now: TEST_CLOCK,
-      institutionalRenderer: renderer,
-      stediArtifactStore: artifactStore,
-      transportMode: "stedi_test",
-      isolatedStediTestRuntimeBinding: binding,
-    });
-    authorizedSubmissionId = authorized.submissionId;
-    expect(authorized.artifactSha256).toMatch(/^[a-f0-9]{64}$/);
-    const authorizationWindow = await admin.query<{ created_at: Date; valid_until: Date }>(
-      "SELECT created_at, valid_until FROM synthetic_claim_transport_authorization WHERE id=$1",
-      [authorized.authorizationId],
-    );
-    expect(authorizationWindow.rows[0]?.created_at.toISOString()).toBe(TEST_CLOCK.toISOString());
-    expect(
-      authorizationWindow.rows[0]?.valid_until.getTime() -
-        authorizationWindow.rows[0]!.created_at.getTime(),
-    ).toBe(60 * 60_000);
-    expect(
-      (
-        await admin.query(
-          "SELECT count(*)::int AS n FROM outbox_event WHERE organization_id=$1 AND event_type='m23.claim.submit_requested' AND aggregate_id=$2",
-          [orgId, claimId],
-        )
-      ).rows[0]?.n,
-    ).toBe(1);
-    const artifact = await artifactStore.read({
-      organizationId: orgId,
-      providerEntityId: providerId,
-      claimId,
-      claimVersion: claimRow.version,
-      submissionId: authorized.submissionId,
-      authorizationId: authorized.authorizationId,
-      accountReference: "engrace-hospice-test",
-      credentialReference: authoringEnv.STEDI_TEST_CREDENTIAL_REF!,
-      payerId: authoringEnv.STEDI_TEST_PAYER_ID!,
-      destinationEndpoint: STEDI_TEST_RAW_ENDPOINT,
-      artifactSha256: authorized.artifactSha256,
-    });
-    expect(createHash("sha256").update(artifact.x12).digest("hex")).toBe(authorized.artifactSha256);
-
-    const dispatcher = createOutboxDispatcher({
-      db: app.db,
-      orgs: { listActiveOrgs: async () => [{ organizationId: orgId }] },
-      eventCatalog: catalog,
-      consumers: [buildM23SubmissionRequestConsumer(queuePort.port)],
-      options: {
-        batchSize: 100,
-        maxAttempts: 1,
-        clock: () => TEST_CLOCK.getTime(),
-        log: () => undefined,
-      },
-    });
-    const dispatched = await dispatcher.tick();
-    expect(dispatched.delivered).toBeGreaterThanOrEqual(1);
-    const expectedJobId = m23JobId("claim.submit", authorized.submissionId);
-    expect(authorized.jobId).toBe(expectedJobId);
-    const submitQueue = queuePort.queues.find((queue) => queue.name === M23_QUEUES.claimSubmit)!;
-    const submitted = await queuePort.queues
-      .find((q) => q.name === M23_QUEUES.claimSubmit)
-      ?.getJob(expectedJobId);
-    expect(submitted).not.toBeNull();
-    expect(submitted?.data).toMatchObject({
-      organizationId: orgId,
-      claimId,
-      submissionId: authorized.submissionId,
-      syntheticAuthorizationId: authorized.authorizationId,
-    });
-
-    const submissionRequestEvents = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      (tx) =>
-        tx
-          .select()
-          .from(schema.outboxEvents)
-          .where(
-            and(
-              eq(schema.outboxEvents.organizationId, orgId),
-              eq(schema.outboxEvents.eventType, "m23.claim.submit_requested"),
-            ),
-          ),
-    );
-    const submissionRequestEvent = submissionRequestEvents.find((event) => {
-      const payload = event.payload;
-      return (
-        typeof payload === "object" &&
-        payload !== null &&
-        "submissionId" in payload &&
-        payload.submissionId === authorized.submissionId
+      }
+      const appMembership = await admin.query<{ m23: boolean; m40: boolean }>(
+        `SELECT pg_has_role('chartwarden_app','m23_staging_synthetic_bootstrap','member') AS m23,
+                pg_has_role('chartwarden_app','m40_staging_synthetic_bootstrap','member') AS m40`,
       );
-    });
-    expect(submissionRequestEvent).toBeDefined();
-    const requestConsumer = buildM23SubmissionRequestConsumer(queuePort.port);
-    await requestConsumer.handle(submissionRequestEvent! as never);
-    await requestConsumer.handle(submissionRequestEvent! as never);
-    expect((await submitQueue.getJobCounts("waiting")).waiting).toBe(1);
+      expect(appMembership.rows[0]).toEqual({ m23: false, m40: false });
+      const appSyntheticEvidenceId = randomUUID();
+      let appSyntheticInsertError: unknown;
+      try {
+        await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+          tx.insert(schema.mdmPhysicianLicenseEvidence).values({
+            id: appSyntheticEvidenceId,
+            organizationId: orgId,
+            canonicalPhysicianId: physicianId,
+            licenseState: "OR",
+            validFrom: "2025-01-01",
+            validThrough: "2027-12-31",
+            verificationStatus: "synthetic_test",
+            evidenceSourceType: "synthetic_test_fixture",
+            sourceReference: "s3pr-direct-app-attempt",
+            provenance: "synthetic_test",
+            recordedBy: userId,
+          }),
+        );
+      } catch (error) {
+        appSyntheticInsertError = error;
+      }
+      expect(appSyntheticInsertError).toBeInstanceOf(Error);
+      expect((appSyntheticInsertError as Error & { cause?: Error }).cause?.message).toContain(
+        "synthetic physician license evidence may only be provisioned in isolated test setup",
+      );
+      const rejectedAppSyntheticEvidence = await admin.query<{ present: boolean }>(
+        "SELECT EXISTS (SELECT 1 FROM mdm_physician_license_evidence WHERE id = $1) AS present",
+        [appSyntheticEvidenceId],
+      );
+      expect(rejectedAppSyntheticEvidence.rows[0]?.present).toBe(false);
 
-    const deps = buildApplicationM23WorkerDeps({
-      env: workerEnv,
-      attempts: createDrizzleAttemptStore(app.db),
-      connection,
-      db: app.db as never,
-      syntheticStediArtifactStore: artifactStore,
-      syntheticStediResponseStore: responseStore,
-      interceptedFetch: binding.interceptedFetch,
-      isolatedStediTestRuntimeBinding: binding,
-    });
-    workers = registerM23ClaimSubmissionWorkers(deps, workerEnv);
-    const job = await queuePort.queues
-      .find((q) => q.name === M23_QUEUES.claimSubmit)
-      ?.getJob(expectedJobId);
-    await job!.waitUntilFinished(queueEvents, 30_000);
-    expect(interceptedCalls).toHaveLength(1);
-    expect(interceptedCalls[0]).toMatchObject({
-      endpoint: STEDI_TEST_RAW_ENDPOINT,
-      method: "POST",
-    });
-    expect(interceptedCalls[0]?.body).toContain("ISA*");
-    expect(interceptedCalls[0]?.body).not.toContain("STEDI_API_KEY");
-
-    const persisted = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [submission] = await tx
-          .select()
-          .from(schema.claimSubmission)
-          .where(
-            and(
-              eq(schema.claimSubmission.id, authorized.submissionId),
-              eq(schema.claimSubmission.organizationId, orgId),
-            ),
-          )
-          .limit(1);
-        const [ack] = await tx
-          .select()
-          .from(schema.claimAcknowledgment)
-          .where(eq(schema.claimAcknowledgment.submissionId, authorized.submissionId))
-          .limit(1);
-        return { submission, ack };
-      },
-    );
-    expect(persisted.submission).toMatchObject({
-      outcome: "submitted",
-      dispatchState: "finished",
-      expectedRouteFingerprint: fingerprint,
-    });
-    expect(persisted.submission?.reviewedSourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
-    expect(persisted.ack).toMatchObject({ stage: "clearinghouse", outcomeStatus: "accepted" });
-    const response = await responseStore.read({
-      organizationId: orgId,
-      submissionId: authorized.submissionId,
-      authorizationId: authorized.authorizationId,
-      requestSha256: authorized.artifactSha256,
-    });
-    expect(response.row.httpStatus).toBe(200);
-    expect(response.rawBody).toContain("S2QACK");
-    expect(response.rawBody).not.toContain("fixture:");
-    expect(interceptedCalls[0]?.endpoint).toBe(STEDI_TEST_RAW_ENDPOINT);
-
-    const deduplicated = await submitQueue.add(job!.name, job!.data, { jobId: expectedJobId });
-    expect(deduplicated.id).toBe(expectedJobId);
-    await deduplicated.waitUntilFinished(queueEvents, 30_000);
-    const replay = await submitQueue.add(job!.name, job!.data, {
-      jobId: `${expectedJobId}-replay`,
-    });
-    await replay.waitUntilFinished(queueEvents, 30_000);
-    expect(await replay.getState()).toBe("completed");
-
-    const missingAuthorization = await submitQueue.add(
-      job!.name,
-      { ...job!.data, syntheticAuthorizationId: randomUUID() },
-      { jobId: `${expectedJobId}-missing-authorization` },
-    );
-    await expect(missingAuthorization.waitUntilFinished(queueEvents, 30_000)).rejects.toThrow();
-    expect(await missingAuthorization.getState()).toBe("failed");
-    expect(interceptedCalls).toHaveLength(1);
-    const persistedAfterRefusals = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [submission] = await tx
-          .select()
-          .from(schema.claimSubmission)
-          .where(
-            and(
-              eq(schema.claimSubmission.id, authorized.submissionId),
-              eq(schema.claimSubmission.organizationId, orgId),
-            ),
-          )
-          .limit(1);
-        return submission;
-      },
-    );
-    expect(persistedAfterRefusals).toMatchObject({
-      outcome: "submitted",
-      dispatchState: "finished",
-    });
-    await expect(
-      revokeSyntheticClaimSimulation({
-        db: app.db,
-        actor: actor() as never,
-        authorizationId: authorized.authorizationId,
-        env: authoringEnv,
-        isolatedStediTestRuntimeBinding: binding,
+      const m40Reader = createMdmEntityProvider(createDbMdmStore(app.db), {
+        physicianLicenseAssessmentContext: "isolated_test",
+      });
+      const bootstrap = buildStagingSyntheticBootstrapService({
+        runtime,
+        applicationDb: app.db,
+        m23BootstrapDb: m23Bootstrap.db,
+        m40BootstrapDb: m40Bootstrap.db,
+        m40Reader,
+      });
+      const prepared = {
+        patientId,
+        admissionId,
+        claimId: assembled.claimId,
+        serviceFrom: SERVICE_FROM,
+        serviceTo: SERVICE_TO,
+        claimVersion: validatingClaim!.version,
+        physicians: [
+          {
+            physicianId,
+            jurisdiction: "OR",
+            validFrom: "2025-01-01",
+            validThrough: "2027-12-31",
+          },
+          {
+            physicianId: attendingId,
+            jurisdiction: "OR",
+            validFrom: "2025-01-01",
+            validThrough: "2027-12-31",
+          },
+        ],
+      };
+      const verifyTestRoute = async (target: NonNullable<typeof runtime.target>) => ({
+        vendor: "stedi" as const,
+        mode: "test" as const,
+        accountReference: target.accountReference,
+        routeFingerprint: target.routeFingerprint,
+      });
+      const prepareDomain = async () => prepared;
+      await expect(
+        bootstrap.bootstrap({
+          operatorUserId: randomUUID(),
+          verifyTestRoute,
+          prepareDomain,
+          now: TEST_CLOCK,
+        }),
+      ).rejects.toMatchObject({ reason: "staging_operator_mismatch" });
+      await expect(
+        bootstrap.bootstrap({
+          operatorUserId: userId,
+          verifyTestRoute: async (target) => ({
+            vendor: "stedi",
+            mode: "test",
+            accountReference: `${target.accountReference}.wrong`,
+            routeFingerprint: target.routeFingerprint,
+          }),
+          prepareDomain,
+          now: TEST_CLOCK,
+        }),
+      ).rejects.toMatchObject({ reason: "target_scope_mismatch" });
+      const persisted = await bootstrap.bootstrap({
+        operatorUserId: userId,
+        verifyTestRoute,
+        prepareDomain,
         now: TEST_CLOCK,
-      }),
-    ).rejects.toThrow();
-    const dispatchedAuthorization = await admin.query<{ revoked_at: Date | null }>(
-      "SELECT revoked_at FROM synthetic_claim_transport_authorization WHERE id=$1",
-      [authorized.authorizationId],
-    );
-    expect(dispatchedAuthorization.rows[0]?.revoked_at).toBeNull();
+      });
 
-    const closeWorkers = async () => {
-      await Promise.all(workers.map((worker) => worker.close()));
-      workers = [];
-    };
-    let followupDayOffset = 7;
-    const prepareFollowup = async (label: string) => {
-      const serviceDay = plusDays(SERVICE_FROM, followupDayOffset++);
-      const followup = await m23Assembly.assemble(
-        { organizationId: orgId, userId, membershipId, actorKind: "user" },
-        {
-          providerEntityId: providerId,
-          patientId,
-          serviceFrom: serviceDay,
-          serviceTo: serviceDay,
-          tob: "811",
-        },
+      const [storedProvenance] = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        (tx) =>
+          tx
+            .select()
+            .from(schema.m23StagingSyntheticProvenance)
+            .where(eq(schema.m23StagingSyntheticProvenance.id, persisted.provenanceId))
+            .limit(1),
       );
-      const validation = await write.validateClaim(actor(), followup.claimId);
+      expect(storedProvenance).toBeDefined();
+      const stagingM6Range = await m6Range.forRange(orgId, patientId, {
+        from: SERVICE_FROM,
+        to: SERVICE_TO,
+      });
+      const stagingResidences = await addressReader.residencesBetween(
+        orgId,
+        patientId,
+        SERVICE_FROM,
+        SERVICE_TO,
+      );
+      expect(stagingM6Range?.levelOfCarePeriods).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            levelOfCare: "routine_home_care",
+            from: SERVICE_FROM,
+            to: SERVICE_TO,
+          }),
+        ]),
+      );
+      expect(stagingResidences).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "home", effectiveFrom: "2000-01-01", effectiveTo: null }),
+        ]),
+      );
+      const resolvedParticipants = await stagingComposition!.resolveClinicalParticipants({
+        m6ClaimRange: m6Range,
+        placeOfService: stagingPlaceOfService,
+        physicianLicenseJurisdiction: {
+          forServicePeriod: (organizationId, targetPatientId, dates) =>
+            addressReader.serviceJurisdictionsBetween(
+              organizationId,
+              targetPatientId,
+              dates.from,
+              dates.to,
+            ),
+        },
+        organizationId: orgId,
+        providerEntityId: providerId,
+        patientId,
+        admissionId,
+        claimId: assembled.claimId,
+        serviceFrom: SERVICE_FROM,
+        serviceTo: SERVICE_TO,
+        validationAt: new Date(TEST_CLOCK.getTime() + 60_000),
+        physicianLicenseBindings: storedProvenance!.physicianLicenseBindings,
+      });
+      expect(resolvedParticipants).not.toBeNull();
+      expect(resolvedParticipants?.placeOfService).toBe("home");
+      expect(resolvedParticipants?.hospicePhysician?.licenseEvidenceIds ?? []).toEqual(
+        storedProvenance!.physicianLicenseBindings
+          .filter((item) => item.physicianId === physicianId)
+          .map((item) => item.evidenceId)
+          .sort(),
+      );
+      expect(resolvedParticipants?.attending?.licenseEvidenceIds ?? []).toEqual(
+        storedProvenance!.physicianLicenseBindings
+          .filter((item) => item.physicianId === attendingId)
+          .map((item) => item.evidenceId)
+          .sort(),
+      );
+
+      const contextPort = buildClaimValidationContextPort({
+        seams,
+        eligibilityBound: false,
+        now: () => new Date(TEST_CLOCK.getTime() + 60_000),
+        stagingSyntheticEvidence: stagingComposition!.validateEvidence,
+        stagingSyntheticClinicalParticipants: (input) =>
+          stagingComposition!.resolveClinicalParticipants({
+            ...input,
+            m6ClaimRange: m6Range,
+            placeOfService: stagingPlaceOfService,
+            physicianLicenseJurisdiction: {
+              forServicePeriod: (organizationId, targetPatientId, dates) =>
+                addressReader.serviceJurisdictionsBetween(
+                  organizationId,
+                  targetPatientId,
+                  dates.from,
+                  dates.to,
+                ),
+            },
+          }),
+      });
+      const validation = buildClaimValidationService(
+        app.db as never,
+        createDefaultBillingRegistry(),
+        buildClaimStateService(app.db as never, { outbox: outbox as never }),
+        { contextPort },
+      );
+      const runner = buildClaimValidationRunner({ validation });
       await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
-        validationRunner.run({
+        runner.run({
           tx: tx as never,
           organizationId: orgId,
-          claimId: followup.claimId,
-          validationRunId: validation.validationRunId,
+          claimId: assembled.claimId,
+          validationRunId,
           trigger: "initial_assembly",
         }),
       );
-      const ready = await withOrgContext(app.db, { organizationId: orgId, userId }, async (tx) => {
-        const [claim] = await tx
-          .select()
-          .from(schema.claim)
-          .where(and(eq(schema.claim.id, followup.claimId), eq(schema.claim.organizationId, orgId)))
-          .limit(1);
-        const [run] = await tx
-          .select()
-          .from(schema.validationRun)
-          .where(eq(schema.validationRun.id, validation.validationRunId))
-          .limit(1);
-        return { claim, run };
-      });
-      expect(ready.claim?.state).toBe("READY");
-      expect(ready.claim?.latestValidationRunId).toBe(validation.validationRunId);
-      expect(ready.run?.outcome).toBe("all_pass");
 
-      const fingerprint = createHash("sha256")
-        .update(`${FIXTURE_ID}:${label}:${followup.claimId}:stedi-test`)
-        .digest("hex");
-      const scenarioEnv = {
-        ...authoringEnv,
-        SYNTHETIC_BILCH2R1_CLAIM_ID: followup.claimId,
-        SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: fingerprint,
-      };
-      const scenarioBinding: IsolatedStediTestRuntimeBinding = {
-        ...binding,
-        claimId: followup.claimId,
-        routeFingerprint: fingerprint,
-      };
-      const claimVersion = ready.claim!.version;
-      const authorization = await authorizeSyntheticClaimSimulation({
+      const validated = await withOrgContext(
+        app.db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [claim] = await tx
+            .select()
+            .from(schema.claim)
+            .where(eq(schema.claim.id, assembled.claimId))
+            .limit(1);
+          const [run] = await tx
+            .select()
+            .from(schema.validationRun)
+            .where(eq(schema.validationRun.id, validationRunId))
+            .limit(1);
+          const failures = await tx
+            .select({ id: schema.validationResult.id })
+            .from(schema.validationResult)
+            .where(
+              and(
+                eq(schema.validationResult.validationRunId, validationRunId),
+                eq(schema.validationResult.outcome, "fail"),
+              ),
+            );
+          const [binding] = await tx
+            .select()
+            .from(schema.m23StagingSyntheticValidationBinding)
+            .where(eq(schema.m23StagingSyntheticValidationBinding.validationRunId, validationRunId))
+            .limit(1);
+          return { claim, run, failures, binding };
+        },
+      );
+      expect(validated.claim).toMatchObject({
+        id: assembled.claimId,
+        state: "READY",
+        latestValidationRunId: validationRunId,
+      });
+      expect(validated.run).toMatchObject({
+        organizationId: orgId,
+        claimId: assembled.claimId,
+        outcome: "all_pass",
+        evidenceProvenance: "synthetic_test",
+      });
+      expect(validated.failures).toHaveLength(0);
+      expect(validated.binding).toMatchObject({
+        provenanceId: persisted.provenanceId,
+        contentFingerprint: persisted.contentFingerprint,
+        sourceClaimVersion: validatingClaim!.version,
+        readyClaimVersion: validated.claim!.version,
+        runInputHash: validated.run!.runInputHash,
+      });
+
+      await app.close();
+      app = createDbClient({ connectionString: appUrl! });
+      const freshComposition = await buildStagingSyntheticEvidenceComposition({
         db: app.db,
-        outbox: outbox as never,
-        actor: actor() as never,
-        claimId: followup.claimId,
-        env: scenarioEnv,
-        now: TEST_CLOCK,
-        institutionalRenderer: renderer,
-        stediArtifactStore: artifactStore,
-        transportMode: "stedi_test",
-        isolatedStediTestRuntimeBinding: scenarioBinding,
+        runtime,
       });
-      await dispatcher.tick();
-      const queuedJob = await submitQueue.getJob(authorization.jobId);
-      expect(queuedJob).not.toBeNull();
-      return {
-        claimId: followup.claimId,
-        claimVersion,
-        env: scenarioEnv,
-        binding: scenarioBinding,
-        authorization,
-        job: queuedJob!,
-      };
-    };
-    const runQueuedJob = async (
-      scenario: Awaited<ReturnType<typeof prepareFollowup>>,
-      options: {
-        env?: Record<string, string | undefined>;
-        now?: () => Date;
-        binding?: IsolatedStediTestRuntimeBinding;
-        artifactStore?: ReturnType<typeof createStediTestSubmissionArtifactStore>;
-      } = {},
-    ) => {
-      await closeWorkers();
-      const scenarioWorkerEnv = {
-        ...scenario.env,
-        PROCESS_ROLE: "worker",
-        STEDI_TEST_API_KEY: `fixture:${FIXTURE_ID.replaceAll("-", "")}`,
-        ...(options.env ?? {}),
-      };
-      const scenarioBinding = options.binding ?? scenario.binding;
-      const deps = buildApplicationM23WorkerDeps({
-        env: scenarioWorkerEnv,
-        attempts: createDrizzleAttemptStore(app.db),
-        connection,
-        db: app.db as never,
-        now: options.now,
-        syntheticStediArtifactStore: options.artifactStore ?? artifactStore,
-        syntheticStediResponseStore: responseStore,
-        interceptedFetch: scenarioBinding.interceptedFetch,
-        isolatedStediTestRuntimeBinding: scenarioBinding,
-      });
-      workers = registerM23ClaimSubmissionWorkers(deps, scenarioWorkerEnv);
-      const currentJob = await submitQueue.getJob(scenario.job.id!);
-      if (!currentJob) throw new Error("S2Q scenario job was not present in the isolated queue");
-      let failed = false;
-      try {
-        await currentJob.waitUntilFinished(queueEvents, 30_000);
-      } catch {
-        failed = true;
-      }
-      const state = await currentJob.getState();
-      await closeWorkers();
-      return { failed, state, workerEnv: scenarioWorkerEnv, deps };
-    };
-
-    // A real failed M23 validation must not issue a durable Test authorization or dispatch job.
-    const blockedDay = plusDays(SERVICE_FROM, followupDayOffset++);
-    const blockedClaim = await m23Assembly.assemble(
-      { organizationId: orgId, userId, membershipId, actorKind: "user" },
-      {
+      expect(freshComposition).not.toBeNull();
+      const readinessInput = {
+        organizationId: orgId,
         providerEntityId: providerId,
         patientId,
-        serviceFrom: blockedDay,
-        serviceTo: blockedDay,
-        tob: "811",
-      },
-    );
-    const blockedValidation = await write.validateClaim(actor(), blockedClaim.claimId);
-    noeScenario = "missing_acknowledgment";
-    await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
-      validationRunner.run({
-        tx: tx as never,
-        organizationId: orgId,
-        claimId: blockedClaim.claimId,
-        validationRunId: blockedValidation.validationRunId,
-        trigger: "initial_assembly",
-      }),
-    );
-    noeScenario = "accepted";
-    const blockedFacts = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [claim] = await tx
-          .select({
-            state: schema.claim.state,
-            latestValidationRunId: schema.claim.latestValidationRunId,
-          })
-          .from(schema.claim)
-          .where(eq(schema.claim.id, blockedClaim.claimId))
-          .limit(1);
-        const [run] = await tx
-          .select({
-            outcome: schema.validationRun.outcome,
-            rulesFailed: schema.validationRun.rulesFailed,
-          })
-          .from(schema.validationRun)
-          .where(eq(schema.validationRun.id, blockedValidation.validationRunId))
-          .limit(1);
-        return { claim, run };
-      },
-    );
-    expect(blockedFacts.claim?.state).not.toBe("READY");
-    expect(blockedFacts.claim?.latestValidationRunId).toBe(blockedValidation.validationRunId);
-    expect(blockedFacts.run?.outcome).not.toBe("all_pass");
-    const blockedFingerprint = createHash("sha256")
-      .update(`${FIXTURE_ID}:blocked:${blockedClaim.claimId}`)
-      .digest("hex");
-    const blockedEnv = {
-      ...authoringEnv,
-      SYNTHETIC_BILCH2R1_CLAIM_ID: blockedClaim.claimId,
-      SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: blockedFingerprint,
-    };
-    await expect(
-      authorizeSyntheticClaimSimulation({
-        db: app.db,
-        outbox: outbox as never,
-        actor: actor() as never,
-        claimId: blockedClaim.claimId,
-        env: blockedEnv,
-        now: TEST_CLOCK,
-        institutionalRenderer: renderer,
-        stediArtifactStore: artifactStore,
-        transportMode: "stedi_test",
-        isolatedStediTestRuntimeBinding: {
-          ...binding,
-          claimId: blockedClaim.claimId,
-          routeFingerprint: blockedFingerprint,
-        },
-      }),
-    ).rejects.toThrow();
-
-    // The two authorization reads straddle a controlled expiry. The locked check must use the
-    // injected clock too, and must refuse before reserving the dispatch or invoking transport.
-    transportBehavior = "accepted";
-    const expired = await prepareFollowup("expired-authorization");
-    const beforeExpiry = new Date(TEST_CLOCK);
-    const afterExpiry = new Date(TEST_CLOCK.getTime() + 61 * 60_000);
-    let expiryClockRead = 0;
-    const expiredStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const expiredResult = await runQueuedJob(expired, {
-      now: () => (++expiryClockRead === 1 ? beforeExpiry : afterExpiry),
-    });
-    expect(expiredResult.failed).toBe(true);
-    expect(expiredResult.state).toBe("failed");
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(expiredStart);
-    const expiredRow = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [row] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, expired.authorization.submissionId))
-          .limit(1);
-        return row;
-      },
-    );
-    expect(expiredRow).toMatchObject({ outcome: "queued", dispatchState: "pending" });
-
-    const revoked = await prepareFollowup("revoked-authorization");
-    expect(
-      await revokeSyntheticClaimSimulation({
-        db: app.db,
-        actor: actor() as never,
-        authorizationId: revoked.authorization.authorizationId,
-        env: revoked.env,
-        isolatedStediTestRuntimeBinding: revoked.binding,
-        now: TEST_CLOCK,
-      }),
-    ).toBe(true);
-    const revokedStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const revokedResult = await runQueuedJob(revoked);
-    expect(revokedResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(revokedStart);
-
-    const wrongCredential = await prepareFollowup("wrong-credential");
-    const wrongCredentialStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const wrongCredentialResult = await runQueuedJob(wrongCredential, {
-      env: { STEDI_TEST_CREDENTIAL_REF: "fixture:wrong-synthetic-reference" },
-    });
-    expect(wrongCredentialResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      wrongCredentialStart,
-    );
-
-    const wrongRouteApproval = await prepareFollowup("wrong-route-approval");
-    const wrongApprovalStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const wrongApprovalResult = await runQueuedJob(wrongRouteApproval, {
-      env: { STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:wrong-route-approval" },
-    });
-    expect(wrongApprovalResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      wrongApprovalStart,
-    );
-
-    const wrongPayer = await prepareFollowup("wrong-payer-route");
-    const wrongPayerStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    await expect(
-      runQueuedJob(wrongPayer, { env: { STEDI_TEST_PAYER_ID: "OTHER_TEST_PAYER" } }),
-    ).rejects.toThrow();
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(wrongPayerStart);
-
-    const wrongProvider = await prepareFollowup("wrong-provider");
-    const otherProviderId = randomUUID();
-    const wrongProviderStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const wrongProviderResult = await runQueuedJob(wrongProvider, {
-      env: { SYNTHETIC_BILCH2R1_PROVIDER_ID: otherProviderId },
-      binding: { ...wrongProvider.binding, providerEntityId: otherProviderId },
-    });
-    expect(wrongProviderResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      wrongProviderStart,
-    );
-
-    const wrongTenant = await prepareFollowup("wrong-tenant");
-    await wrongTenant.job.updateData({ ...wrongTenant.job.data, organizationId: randomUUID() });
-    const wrongTenantStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const wrongTenantResult = await runQueuedJob(wrongTenant);
-    expect(wrongTenantResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      wrongTenantStart,
-    );
-
-    const foreignOrganizationId = randomUUID();
-    const foreignUserId = randomUUID();
-    await admin.query(
-      "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,$2,'S2Q Foreign Synthetic Hospice','S2Q Foreign Synthetic Hospice')",
-      [foreignOrganizationId, `s2q-foreign-${foreignOrganizationId.slice(0, 8)}`],
-    );
-    await admin.query(
-      "INSERT INTO \"user\" (id,email,name) VALUES ($1,$2,'Synthetic Foreign Operator')",
-      [foreignUserId, `s2q-foreign-${foreignUserId}@stedi-test.example.test`],
-    );
-    await admin.query(
-      "INSERT INTO membership (id,user_id,organization_id,status) VALUES ($1,$2,$3,'active')",
-      [randomUUID(), foreignUserId, foreignOrganizationId],
-    );
-    const foreignTenantJob = await prepareFollowup("authorization-from-another-tenant");
-    await foreignTenantJob.job.updateData({
-      ...foreignTenantJob.job.data,
-      organizationId: foreignOrganizationId,
-    });
-    const foreignTenantStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const foreignTenantResult = await runQueuedJob(foreignTenantJob, {
-      env: {
-        SYNTHETIC_BILLING_TEST_ORG_ID: foreignOrganizationId,
-        SYNTHETIC_BILLING_TEST_USER_ID: foreignUserId,
-      },
-      binding: {
-        ...foreignTenantJob.binding,
-        organizationId: foreignOrganizationId,
-        userId: foreignUserId,
-      },
-    });
-    expect(foreignTenantResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      foreignTenantStart,
-    );
-
-    const noLongerReady = await prepareFollowup("claim-no-longer-ready");
-    noeScenario = "missing_acknowledgment";
-    const blockingValidation = await write.validateClaim(actor(), noLongerReady.claimId);
-    await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
-      validationRunner.run({
-        tx: tx as never,
-        organizationId: orgId,
-        claimId: noLongerReady.claimId,
-        validationRunId: blockingValidation.validationRunId,
-        trigger: "manual_re_run",
-      }),
-    );
-    noeScenario = "accepted";
-    const afterBlockingRun = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [claim] = await tx
-          .select({
-            state: schema.claim.state,
-            latestValidationRunId: schema.claim.latestValidationRunId,
-          })
-          .from(schema.claim)
-          .where(eq(schema.claim.id, noLongerReady.claimId))
-          .limit(1);
-        const [run] = await tx
-          .select({
-            outcome: schema.validationRun.outcome,
-            rulesFailed: schema.validationRun.rulesFailed,
-          })
-          .from(schema.validationRun)
-          .where(eq(schema.validationRun.id, blockingValidation.validationRunId))
-          .limit(1);
-        return { claim, run };
-      },
-    );
-    expect(afterBlockingRun.claim?.state).not.toBe("READY");
-    expect(afterBlockingRun.run?.outcome).not.toBe("all_pass");
-    expect(afterBlockingRun.run?.rulesFailed).toBeGreaterThan(0);
-    const noLongerReadyStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const noLongerReadyResult = await runQueuedJob(noLongerReady);
-    expect(noLongerReadyResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      noLongerReadyStart,
-    );
-
-    const changedVersion = await prepareFollowup("changed-claim-version");
-    await admin.query("UPDATE claim SET version=version+1 WHERE id=$1", [changedVersion.claimId]);
-    const changedVersionStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const changedVersionResult = await runQueuedJob(changedVersion);
-    expect(changedVersionResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      changedVersionStart,
-    );
-
-    const staleValidation = await prepareFollowup("stale-validation");
-    await admin.query("UPDATE claim SET latest_validation_run_id=NULL WHERE id=$1", [
-      staleValidation.claimId,
-    ]);
-    const staleValidationStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const staleValidationResult = await runQueuedJob(staleValidation);
-    expect(staleValidationResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      staleValidationStart,
-    );
-
-    const wrongAccount = await prepareFollowup("wrong-test-account");
-    const wrongAccountStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    await expect(
-      runQueuedJob(wrongAccount, { env: { STEDI_TEST_ACCOUNT_REFERENCE: "another-test-account" } }),
-    ).rejects.toThrow();
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      wrongAccountStart,
-    );
-
-    const productionMode = await prepareFollowup("production-mode-refusal");
-    const productionModeStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    await expect(
-      runQueuedJob(productionMode, { env: { STEDI_TEST_KEY_IS_TEST: "no" } }),
-    ).rejects.toThrow();
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      productionModeStart,
-    );
-
-    const otherClaimAuth = await prepareFollowup("wrong-artifact-authorization-source");
-    const wrongArtifactBinding = await prepareFollowup("wrong-protected-artifact-binding");
-    await wrongArtifactBinding.job.updateData({
-      ...wrongArtifactBinding.job.data,
-      syntheticAuthorizationId: otherClaimAuth.authorization.authorizationId,
-    });
-    const wrongArtifactStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const wrongArtifactResult = await runQueuedJob(wrongArtifactBinding);
-    expect(wrongArtifactResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      wrongArtifactStart,
-    );
-
-    const changedArtifactDigest = await prepareFollowup("changed-protected-artifact-digest");
-    const originalArtifactRead = artifactStore.read.bind(artifactStore);
-    const digestMismatchStore = {
-      ...artifactStore,
-      async read(identity: Parameters<typeof artifactStore.read>[0]) {
-        const original = await originalArtifactRead(identity);
-        return {
-          ...original,
-          artifactSha256: createHash("sha256")
-            .update("different controlled artifact")
-            .digest("hex"),
-        };
-      },
-    };
-    const digestMismatchStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const digestMismatchResult = await runQueuedJob(changedArtifactDigest, {
-      artifactStore: digestMismatchStore,
-    });
-    expect(digestMismatchResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      digestMismatchStart,
-    );
-
-    // Route fingerprint mismatch is durable: the job hint and authorization must agree before any POST.
-    const wrongRoute = await prepareFollowup("wrong-route");
-    await wrongRoute.job.updateData({
-      ...wrongRoute.job.data,
-      expectedRouteFingerprint: createHash("sha256").update("unapproved-route").digest("hex"),
-    });
-    const wrongRouteStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const wrongRouteResult = await runQueuedJob(wrongRoute);
-    expect(wrongRouteResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(wrongRouteStart);
-    const wrongRouteRow = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [row] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, wrongRoute.authorization.submissionId))
-          .limit(1);
-        return row;
-      },
-    );
-    expect(wrongRouteRow).toMatchObject({ outcome: "queued", dispatchState: "pending" });
-
-    const missingReviewedFingerprint = await prepareFollowup("missing-reviewed-fingerprint");
-    await missingReviewedFingerprint.job.updateData({
-      ...missingReviewedFingerprint.job.data,
-      reviewedSourceFingerprint: undefined,
-    });
-    const missingFingerprintStart = interceptedCalls.filter(
-      (call) => call.method === "POST",
-    ).length;
-    const missingFingerprintResult = await runQueuedJob(missingReviewedFingerprint);
-    expect(missingFingerprintResult.failed).toBe(true);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      missingFingerprintStart,
-    );
-
-    // A synthetic transport exception represents an ambiguous send. Redelivery after a fresh
-    // worker registration must preserve the durable in_doubt state and never POST a second time.
-    const ambiguous = await prepareFollowup("ambiguous-exception");
-    transportBehavior = "ambiguous_exception";
-    const ambiguousStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const firstAmbiguousResult = await runQueuedJob(ambiguous);
-    expect(firstAmbiguousResult.failed).toBe(false);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      ambiguousStart + 1,
-    );
-    const ambiguousRow = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [row] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, ambiguous.authorization.submissionId))
-          .limit(1);
-        return row;
-      },
-    );
-    expect(ambiguousRow).toMatchObject({ outcome: "queued", dispatchState: "in_doubt" });
-    transportBehavior = "accepted";
-    const redelivery = await submitQueue.add(ambiguous.job.name, ambiguous.job.data, {
-      jobId: `${ambiguous.job.id}-after-restart`,
-    });
-    workers = registerM23ClaimSubmissionWorkers(
-      firstAmbiguousResult.deps,
-      firstAmbiguousResult.workerEnv,
-    );
-    await redelivery.waitUntilFinished(queueEvents, 30_000);
-    await closeWorkers();
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      ambiguousStart + 1,
-    );
-    const reconStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    await reconcileSyntheticStediClaimSubmit(
-      firstAmbiguousResult.deps,
-      ambiguous.job.data,
-      firstAmbiguousResult.workerEnv,
-    );
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(reconStart);
-    expect(interceptedCalls.filter((call) => call.method === "GET").length).toBeGreaterThan(0);
-    const ambiguousAfterReconciliation = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [submission] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, ambiguous.authorization.submissionId))
-          .limit(1);
-        const [authorization] = await tx
-          .select({
-            revokedAt: schema.syntheticClaimTransportAuthorization.revokedAt,
-            artifactSha256: schema.syntheticClaimTransportAuthorization.artifactSha256,
-          })
-          .from(schema.syntheticClaimTransportAuthorization)
-          .where(
-            eq(
-              schema.syntheticClaimTransportAuthorization.id,
-              ambiguous.authorization.authorizationId,
-            ),
-          )
-          .limit(1);
-        const [artifact] = await tx
-          .select({ artifactSha256: schema.stediTestSubmissionArtifact.artifactSha256 })
-          .from(schema.stediTestSubmissionArtifact)
-          .where(
-            eq(
-              schema.stediTestSubmissionArtifact.submissionId,
-              ambiguous.authorization.submissionId,
-            ),
-          )
-          .limit(1);
-        return { submission, authorization, artifact };
-      },
-    );
-    expect(ambiguousAfterReconciliation.submission).toMatchObject({
-      outcome: "queued",
-      dispatchState: "in_doubt",
-    });
-    expect(ambiguousAfterReconciliation.authorization).toMatchObject({
-      revokedAt: null,
-      artifactSha256: ambiguous.authorization.artifactSha256,
-    });
-    expect(ambiguousAfterReconciliation.artifact?.artifactSha256).toBe(
-      ambiguous.authorization.artifactSha256,
-    );
-
-    // A correlated 277CA with a rejected edit status is a durable rejection, not an acceptance
-    // and not an ambiguous send.
-    const rejected = await prepareFollowup("explicit-rejection");
-    transportBehavior = "rejected";
-    const rejectedStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const rejectedResult = await runQueuedJob(rejected);
-    expect(rejectedResult.failed).toBe(false);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      rejectedStart + 1,
-    );
-    const rejectedRow = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [submission] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, rejected.authorization.submissionId))
-          .limit(1);
-        const [ack] = await tx
-          .select({ outcomeStatus: schema.claimAcknowledgment.outcomeStatus })
-          .from(schema.claimAcknowledgment)
-          .where(eq(schema.claimAcknowledgment.submissionId, rejected.authorization.submissionId))
-          .limit(1);
-        return { submission, ack };
-      },
-    );
-    expect(rejectedRow.submission).toMatchObject({
-      outcome: "failed_portal",
-      dispatchState: "finished",
-    });
-    expect(rejectedRow.ack).toMatchObject({ outcomeStatus: "rejected" });
-    const rejectedResponse = await responseStore.read({
-      organizationId: orgId,
-      submissionId: rejected.authorization.submissionId,
-      authorizationId: rejected.authorization.authorizationId,
-      requestSha256: rejected.authorization.artifactSha256,
-    });
-    expect(rejectedResponse.row.httpStatus).toBe(200);
-    expect(rejectedResponse.rawBody).toContain("A7:21");
-    transportBehavior = "accepted";
-
-    const uncertainStatus = await prepareFollowup("ambiguous-http-status");
-    transportBehavior = "ambiguous_status";
-    const uncertainStatusStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    const uncertainStatusResult = await runQueuedJob(uncertainStatus);
-    expect(uncertainStatusResult.failed).toBe(false);
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      uncertainStatusStart + 1,
-    );
-    const uncertainStatusRow = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [row] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, uncertainStatus.authorization.submissionId))
-          .limit(1);
-        return row;
-      },
-    );
-    expect(uncertainStatusRow).toMatchObject({ outcome: "queued", dispatchState: "in_doubt" });
-    transportBehavior = "accepted";
-
-    const concurrent = await prepareFollowup("concurrent-delivery");
-    transportBehavior = "held";
-    const concurrentPostBaseline = interceptedCalls.filter((call) => call.method === "POST").length;
-    let enteredResolve!: () => void;
-    let releaseResolve!: () => void;
-    const entered = new Promise<void>((resolve) => {
-      enteredResolve = resolve;
-    });
-    transportEntered = () => enteredResolve();
-    transportRelease = new Promise<void>((resolve) => {
-      releaseResolve = resolve;
-    });
-    await closeWorkers();
-    const concurrentWorkerEnv = {
-      ...concurrent.env,
-      PROCESS_ROLE: "worker",
-      STEDI_TEST_API_KEY: `fixture:${FIXTURE_ID.replaceAll("-", "")}`,
-    };
-    const concurrentDeps = buildApplicationM23WorkerDeps({
-      env: concurrentWorkerEnv,
-      attempts: createDrizzleAttemptStore(app.db),
-      connection,
-      db: app.db as never,
-      syntheticStediArtifactStore: artifactStore,
-      syntheticStediResponseStore: responseStore,
-      interceptedFetch: concurrent.binding.interceptedFetch,
-      isolatedStediTestRuntimeBinding: concurrent.binding,
-    });
-    workers = registerM23ClaimSubmissionWorkers(concurrentDeps, concurrentWorkerEnv);
-    const concurrentJob = await submitQueue.getJob(concurrent.job.id!);
-    expect(concurrentJob).not.toBeNull();
-    const firstCompletion = concurrentJob!.waitUntilFinished(queueEvents, 30_000);
-    let barrierTimeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        entered,
-        new Promise<never>((_, reject) => {
-          barrierTimeout = setTimeout(
-            () => reject(new Error("synthetic transport barrier timed out")),
-            30_000,
-          );
+        admissionId,
+        electionEffectiveDate: ELECTION_DAY,
+        claimId: assembled.claimId,
+        claimVersion: validated.claim!.version,
+        accountReference: runtime.target.accountReference,
+        routeFingerprint: runtime.target.routeFingerprint,
+        now: new Date(TEST_CLOCK.getTime() + 60_000),
+        userId,
+      };
+      const readiness = await freshComposition!.readReadiness(readinessInput);
+      expect(readiness).toMatchObject({
+        evidenceReady: true,
+        dispatchEnabled: false,
+        reason: "campaign_authorization_required",
+        provenanceId: persisted.provenanceId,
+        validationRunId,
+        contentFingerprint: persisted.contentFingerprint,
+      });
+      await expect(
+        freshComposition!.readReadiness({ ...readinessInput, userId: randomUUID() }),
+      ).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "staging_operator_mismatch",
+      });
+      await expect(
+        freshComposition!.readReadiness({
+          ...readinessInput,
+          providerEntityId: randomUUID(),
         }),
-      ]);
+      ).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "target_scope_mismatch",
+      });
+      await expect(
+        freshComposition!.readReadiness({
+          ...readinessInput,
+          accountReference: `${runtime.target.accountReference}.unexpected`,
+        }),
+      ).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "target_scope_mismatch",
+      });
+      await expect(
+        freshComposition!.readReadiness({
+          ...readinessInput,
+          routeFingerprint: "a".repeat(64),
+        }),
+      ).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "target_scope_mismatch",
+      });
+      await expect(
+        freshComposition!.readReadiness({
+          ...readinessInput,
+          claimVersion: validated.claim!.version - 1,
+        }),
+      ).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "target_scope_mismatch",
+      });
+      await expect(
+        freshComposition!.readReadiness({
+          ...readinessInput,
+          now: new Date(TEST_CLOCK.getTime() + 5 * 60 * 60_000),
+        }),
+      ).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "provenance_expired",
+      });
+      await withOrgContext(m23Bootstrap.db, { organizationId: orgId, userId }, (tx) =>
+        revokeStagingSyntheticProvenance(tx as never, {
+          runtime,
+          operatorUserId: userId,
+          provenanceId: persisted.provenanceId,
+          reason: "operator_revoked",
+          revokedAt: new Date(TEST_CLOCK.getTime() + 2 * 60_000),
+        }),
+      );
+      await expect(freshComposition!.readReadiness(readinessInput)).resolves.toMatchObject({
+        evidenceReady: false,
+        dispatchEnabled: false,
+        reason: "provenance_revoked",
+      });
+      expect(runtime.dispatchEnabled).toBe(false);
+      expect(
+        await buildStagingSyntheticEvidenceComposition({ db: app.db, runtime: null }),
+      ).toBeNull();
+      expect(
+        await admin.query("SELECT 1 FROM noe_record WHERE admission_id=$1", [admissionId]),
+      ).toMatchObject({ rowCount: 0 });
     } finally {
-      if (barrierTimeout) clearTimeout(barrierTimeout);
+      await m23Bootstrap?.close();
+      await m40Bootstrap?.close();
+      await admin
+        .query(`REVOKE m23_staging_synthetic_bootstrap FROM ${m23Login}`)
+        .catch(() => undefined);
+      await admin
+        .query(`REVOKE m40_staging_synthetic_bootstrap FROM ${m40Login}`)
+        .catch(() => undefined);
+      await admin.query(`DROP ROLE IF EXISTS ${m23Login}`).catch(() => undefined);
+      await admin.query(`DROP ROLE IF EXISTS ${m40Login}`).catch(() => undefined);
     }
-    const concurrentBeforeDuplicate = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [row] = await tx
-          .select({ dispatchState: schema.claimSubmission.dispatchState })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, concurrent.authorization.submissionId))
-          .limit(1);
-        return row;
-      },
-    );
-    expect(concurrentBeforeDuplicate?.dispatchState).toBe("sending");
-    const concurrentStart = interceptedCalls.filter((call) => call.method === "POST").length;
-    expect(concurrentStart).toBe(concurrentPostBaseline + 1);
-    const parallelDelivery = await submitQueue.add(concurrent.job.name, concurrent.job.data, {
-      jobId: `${concurrent.job.id}-parallel-delivery`,
-    });
-    workers = [
-      ...workers,
-      ...registerM23ClaimSubmissionWorkers(concurrentDeps, concurrentWorkerEnv),
-    ];
-    try {
-      await parallelDelivery.waitUntilFinished(queueEvents, 30_000);
-    } finally {
-      releaseResolve();
-    }
-    await firstCompletion;
-    await closeWorkers();
-    transportEntered = undefined;
-    transportRelease = undefined;
-    const concurrentFinal = await withOrgContext(
-      app.db,
-      { organizationId: orgId, userId },
-      async (tx) => {
-        const [row] = await tx
-          .select({
-            outcome: schema.claimSubmission.outcome,
-            dispatchState: schema.claimSubmission.dispatchState,
-          })
-          .from(schema.claimSubmission)
-          .where(eq(schema.claimSubmission.id, concurrent.authorization.submissionId))
-          .limit(1);
-        return row;
-      },
-    );
-    expect(interceptedCalls.filter((call) => call.method === "POST")).toHaveLength(
-      concurrentPostBaseline + 1,
-    );
-    expect(concurrentFinal).toMatchObject({ outcome: "submitted", dispatchState: "finished" });
-    transportBehavior = "accepted";
   }, 180_000);
 });

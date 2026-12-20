@@ -20,7 +20,10 @@ import {
   type WriteOutboxPort,
   buildClaimStateService,
 } from "../services/claim-state-service";
-import { buildClaimValidationContextPort } from "../services/claim-validation-context-port";
+import {
+  type ClaimValidationContextPortDeps,
+  buildClaimValidationContextPort,
+} from "../services/claim-validation-context-port";
 import {
   type ClaimValidationService,
   buildClaimValidationService,
@@ -184,6 +187,9 @@ export function buildM23ValidationRunner(deps: {
   readonly seams: ClaimAssemblySeams;
   /** True only when a HETS eligibility path is live; false makes the eligibility rule skip, never fail. */
   readonly eligibilityBound: boolean;
+  /** Only the staging composition root supplies these; route and queue data cannot select them. */
+  readonly stagingSyntheticEvidence?: ClaimValidationContextPortDeps["stagingSyntheticEvidence"];
+  readonly stagingSyntheticClinicalParticipants?: ClaimValidationContextPortDeps["stagingSyntheticClinicalParticipants"];
 }): ClaimValidationRunnerPort {
   const claimState = buildClaimStateService(deps.db, { outbox: deps.outbox });
   const validation = buildClaimValidationService(
@@ -194,6 +200,12 @@ export function buildM23ValidationRunner(deps: {
       contextPort: buildClaimValidationContextPort({
         seams: deps.seams,
         eligibilityBound: deps.eligibilityBound,
+        ...(deps.stagingSyntheticEvidence
+          ? { stagingSyntheticEvidence: deps.stagingSyntheticEvidence }
+          : {}),
+        ...(deps.stagingSyntheticClinicalParticipants
+          ? { stagingSyntheticClinicalParticipants: deps.stagingSyntheticClinicalParticipants }
+          : {}),
       }),
     },
   );

@@ -526,6 +526,7 @@ export async function loadStagingSyntheticValidationEvidence(
       readonly fixtureId: string;
       readonly snapshot: NonNullable<ReturnType<typeof stagingSyntheticNoeSnapshot>["snapshot"]>;
       readonly expectedLicenseEvidenceIds: readonly string[];
+      readonly physicianLicenseBindings: readonly schema.M23StagingSyntheticLicenseBinding[];
     })
   | null
 > {
@@ -589,6 +590,7 @@ export async function loadStagingSyntheticValidationEvidence(
     fixtureId: row.fixtureId,
     snapshot: noe.snapshot,
     expectedLicenseEvidenceIds: stagingSyntheticLicenseIds(row),
+    physicianLicenseBindings: row.physicianLicenseBindings,
   };
 }
 

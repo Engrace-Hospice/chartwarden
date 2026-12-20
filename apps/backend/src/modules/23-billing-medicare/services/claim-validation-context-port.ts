@@ -14,10 +14,12 @@ import {
   type ClaimAssemblySeams,
   type IsoDate,
   type NoeStatusSnapshot,
+  type ValidationContext,
   applySequestrationPolicy,
   medicareReceiptDay,
   repositories,
 } from "@chartwarden/billing";
+import type { M23StagingSyntheticLicenseBinding } from "@chartwarden/db/schema";
 import { ChartWardenError } from "@chartwarden/types";
 import {
   computeClaimPerDiemClass,
@@ -83,15 +85,29 @@ export interface ClaimValidationContextPortDeps {
         readonly fixtureId: string;
         readonly snapshot: NoeStatusSnapshot;
         readonly expectedLicenseEvidenceIds: readonly string[];
+        readonly physicianLicenseBindings: readonly M23StagingSyntheticLicenseBinding[];
       })
     | null
   >;
+  /** Invoked only after the exact claim has loaded active durable staging provenance. */
+  readonly stagingSyntheticClinicalParticipants?: (input: {
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly patientId: string;
+    readonly admissionId: string;
+    readonly claimId: string;
+    readonly serviceFrom: IsoDate;
+    readonly serviceTo: IsoDate;
+    readonly validationAt: Date;
+    readonly physicianLicenseBindings: readonly M23StagingSyntheticLicenseBinding[];
+  }) => Promise<ValidationContext["mdm"] | null>;
 }
 
 interface ResolvedStagingSyntheticEvidence extends StagingSyntheticValidationBinding {
   readonly fixtureId: string;
   readonly snapshot: NoeStatusSnapshot;
   readonly expectedLicenseEvidenceIds: readonly string[];
+  readonly physicianLicenseBindings: readonly M23StagingSyntheticLicenseBinding[];
 }
 
 export function buildClaimValidationContextPort(
@@ -106,12 +122,73 @@ export function buildClaimValidationContextPort(
       claim: repositories.ClaimRecord,
     ): Promise<MaterializedValidationInputs> {
       const orgId = actor.organizationId;
-      const facts = await readAssemblyFacts(deps.seams, orgId, {
+      const asOf = now();
+      const noeRepo = new repositories.NoeRepository(tx);
+      const operationalNoe = await noeRepo.findEffectiveByAdmission(claim.admissionId);
+      let facts = await readAssemblyFacts(deps.seams, orgId, {
         providerEntityId: claim.providerEntityId,
         patientId: claim.patientId,
         serviceFrom: claim.serviceFrom,
         serviceTo: claim.serviceTo,
       });
+      let stagingEvidence: ResolvedStagingSyntheticEvidence | undefined;
+      let noeSnapshot: NoeStatusSnapshot | null = null;
+      if (!operationalNoe && deps.stagingSyntheticEvidence) {
+        const history = await noeRepo.listByOrgPage(
+          orgId,
+          { admissionId: claim.admissionId },
+          undefined,
+          1,
+        );
+        if (history.items.length === 0) {
+          const staged = await deps.stagingSyntheticEvidence({
+            tx,
+            organizationId: orgId,
+            providerEntityId: claim.providerEntityId,
+            patientId: claim.patientId,
+            claimId: claim.id,
+            claimVersion: claim.version,
+            admissionId: facts.admission.admissionId,
+            electionEffectiveDate: facts.admission.hospiceAdmissionDate,
+            serviceFrom: claim.serviceFrom,
+            serviceTo: claim.serviceTo,
+            validationAt: asOf,
+          });
+          if (staged) {
+            stagingEvidence = staged;
+            noeSnapshot = staged.snapshot;
+          }
+        }
+      }
+      if (operationalNoe) {
+        noeSnapshot = noeStatusSnapshot(
+          operationalNoe,
+          await noeClockStart((id) => noeRepo.findById(id), operationalNoe),
+          facts.admission.hospiceAdmissionDate,
+          asOf,
+        );
+      }
+      if (stagingEvidence && deps.stagingSyntheticClinicalParticipants) {
+        const syntheticMdm = await deps.stagingSyntheticClinicalParticipants({
+          organizationId: orgId,
+          providerEntityId: claim.providerEntityId,
+          patientId: claim.patientId,
+          admissionId: claim.admissionId,
+          claimId: claim.id,
+          serviceFrom: claim.serviceFrom,
+          serviceTo: claim.serviceTo,
+          validationAt: asOf,
+          physicianLicenseBindings: stagingEvidence.physicianLicenseBindings,
+        });
+        if (!syntheticMdm) {
+          throw new ChartWardenError(
+            "VALIDATION_FAILED",
+            "staging synthetic M40 evidence is unavailable for the current claim",
+            422,
+          );
+        }
+        facts = { ...facts, mdmResolution: syntheticMdm };
+      }
       const lines = await new repositories.ClaimLineRepository(tx).listForClaim(claim.id);
       // Two-tier RHC carry-over, re-derived (a newer HETS check or a corrected stay surfaces as a HIPPS diff).
       const rhcCarryOver = await readClaimRhcCarryOver(
@@ -152,7 +229,6 @@ export function buildClaimValidationContextPort(
         )
         .sort((a, b) => (a.serviceTo < b.serviceTo ? 1 : a.serviceTo > b.serviceTo ? -1 : 0))[0];
 
-      const asOf = now();
       const latestEligibility = deps.eligibilityBound
         ? await new repositories.EligibilityCheckRepository(tx).findLatestResolvedForPatient(
             orgId,
@@ -162,18 +238,7 @@ export function buildClaimValidationContextPort(
       // The admission's EFFECTIVE NOE (latest non-cancelled, non-rejected — an `ack_accepted` one included).
       // `findActiveByAdmission` excludes accepted NOEs (it means "still in flight"), which made an accepted NOE
       // validate as "No Notice of Election".
-      const noeRepo = new repositories.NoeRepository(tx);
-      const noeRow = await noeRepo.findEffectiveByAdmission(facts.admission.admissionId);
-      let stagingEvidence: ResolvedStagingSyntheticEvidence | undefined;
-      let noeSnapshot: NoeStatusSnapshot | null = noeRow
-        ? noeStatusSnapshot(
-            noeRow,
-            await noeClockStart((id) => noeRepo.findById(id), noeRow),
-            facts.admission.hospiceAdmissionDate,
-            asOf,
-          )
-        : null;
-      if (!noeRow && (deps.stagingSyntheticEvidence || deps.isolatedSyntheticNoeTestEvidence)) {
+      if (!operationalNoe && !stagingEvidence && deps.isolatedSyntheticNoeTestEvidence) {
         // A rejected/cancelled operational NOE is not effective for billing, but its existence must still
         // prevent a simulated acknowledgment from overwriting the real filing history in a test composition.
         const history = await noeRepo.listByOrgPage(
@@ -183,33 +248,13 @@ export function buildClaimValidationContextPort(
           1,
         );
         if (history.items.length === 0) {
-          if (deps.stagingSyntheticEvidence) {
-            const staged = await deps.stagingSyntheticEvidence({
-              tx,
-              organizationId: orgId,
-              providerEntityId: claim.providerEntityId,
-              patientId: claim.patientId,
-              claimId: claim.id,
-              claimVersion: claim.version,
-              admissionId: facts.admission.admissionId,
-              electionEffectiveDate: facts.admission.hospiceAdmissionDate,
-              serviceFrom: claim.serviceFrom,
-              serviceTo: claim.serviceTo,
-              validationAt: asOf,
-            });
-            if (staged) {
-              noeSnapshot = staged.snapshot;
-              stagingEvidence = staged;
-            }
-          } else if (deps.isolatedSyntheticNoeTestEvidence) {
-            noeSnapshot = await deps.isolatedSyntheticNoeTestEvidence({
-              organizationId: orgId,
-              providerEntityId: claim.providerEntityId,
-              admissionId: facts.admission.admissionId,
-              electionEffectiveDate: facts.admission.hospiceAdmissionDate,
-              validationAt: asOf,
-            });
-          }
+          noeSnapshot = await deps.isolatedSyntheticNoeTestEvidence({
+            organizationId: orgId,
+            providerEntityId: claim.providerEntityId,
+            admissionId: facts.admission.admissionId,
+            electionEffectiveDate: facts.admission.hospiceAdmissionDate,
+            validationAt: asOf,
+          });
         }
       }
 
@@ -252,15 +297,20 @@ export function buildClaimValidationContextPort(
         ].sort();
         const expectedLicenseIds = [...new Set(stagingEvidence.expectedLicenseEvidenceIds)].sort();
         const noeProvenance = context.noe?.syntheticTestProvenance;
+        if (!noeProvenance || noeProvenance.fixtureId !== stagingEvidence.fixtureId) {
+          throw new ChartWardenError(
+            "VALIDATION_FAILED",
+            "staging synthetic NOE evidence does not match its durable fixture binding",
+            422,
+          );
+        }
         if (
-          !noeProvenance ||
-          noeProvenance.fixtureId !== stagingEvidence.fixtureId ||
           actualLicenseIds.length !== expectedLicenseIds.length ||
           actualLicenseIds.some((id, index) => id !== expectedLicenseIds[index])
         ) {
           throw new ChartWardenError(
             "VALIDATION_FAILED",
-            "staging synthetic evidence does not match the current M40 and NOE bindings",
+            "staging synthetic M40 evidence does not match its durable physician bindings",
             422,
           );
         }

@@ -152,7 +152,7 @@ export interface ClaimsRouteDeps {
   readonly stediTestStaging?: StediTestStagingRuntime | null;
   /** Server-composed durable evidence reader; never populated from HTTP or queue data. */
   readonly readStagingSyntheticReadiness?: (
-    input: StagingSyntheticReadinessInput,
+    input: StagingSyntheticReadinessInput & { readonly userId: string },
   ) => Promise<StagingSyntheticReadinessResult>;
   /** Required by a staging composition; fail-closed shared-store limiter for outbound Test authorization. */
   readonly stediTestSubmitRateLimit?: (
@@ -522,6 +522,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
                 accountReference: rendered.accountReference,
                 routeFingerprint: boundRouteFingerprint,
                 now: new Date(now),
+                userId: actor.userId,
               })
             : { evidenceReady: false, dispatchEnabled: false, reason: "provenance_missing" };
       const submissionEligible =

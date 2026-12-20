@@ -382,6 +382,13 @@ export {
   priorElectionClosureForOrg,
 } from "./services/prior-election-closure";
 export {
+  type StagingSyntheticBootstrapService,
+  type StagingSyntheticEvidenceComposition,
+  type StagingSyntheticPreparedClaim,
+  buildStagingSyntheticBootstrapService,
+  buildStagingSyntheticEvidenceComposition,
+} from "./services/staging-synthetic-composition";
+export {
   type StagingSyntheticM40AssessmentReader,
   type StagingSyntheticM40ReadPort,
   type StagingSyntheticProvenanceCandidate,

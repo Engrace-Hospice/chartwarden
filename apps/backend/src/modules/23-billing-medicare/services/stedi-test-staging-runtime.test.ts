@@ -107,7 +107,7 @@ describe("server-owned Stedi Test staging runtime", () => {
     });
     expect(approved).toMatchObject({
       status: "disabled",
-      reasonCode: "synthetic_provenance_unavailable",
+      reasonCode: "campaign_authorization_required",
       dispatchEnabled: false,
     });
     expect(

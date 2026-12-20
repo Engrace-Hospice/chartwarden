@@ -36,7 +36,7 @@ export interface StediTestStagingRuntime {
   readonly reasonCode:
     | "operator_disabled"
     | "egress_not_approved"
-    | "synthetic_provenance_unavailable"
+    | "campaign_authorization_required"
     | null;
   readonly dispatchEnabled: boolean;
   readonly egressApprovalReference: string | null;
@@ -177,13 +177,8 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
 
   return {
     deployment: "staging",
-    // S3 deliberately has no deployable egress capability until M23 can verify a durable synthetic
-    // evidence provenance contract. The approved campaign reference is retained as configuration
-    // evidence, but provenance has not yet been composed into ordinary staging boot.
     status: "disabled",
-    reasonCode: egressApprovalReference
-      ? "synthetic_provenance_unavailable"
-      : "egress_not_approved",
+    reasonCode: egressApprovalReference ? "campaign_authorization_required" : "egress_not_approved",
     dispatchEnabled: false,
     egressApprovalReference,
     target: {

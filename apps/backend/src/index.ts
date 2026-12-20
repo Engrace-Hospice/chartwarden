@@ -1408,6 +1408,7 @@ import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
 import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
+import { buildStagingSyntheticEvidenceComposition } from "./modules/23-billing-medicare/services/staging-synthetic-composition";
 import { stediTestStagingRuntimeFromEnv } from "./modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "./modules/23-billing-medicare/services/stedi-test-submission-artifact";
 import { createStediTestSubmissionResponseStore } from "./modules/23-billing-medicare/services/stedi-test-submission-response";
@@ -4127,6 +4128,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  const stediStagingSyntheticComposition = dbHandle
+    ? await buildStagingSyntheticEvidenceComposition({
+        db: dbHandle.db,
+        runtime: stediTestStagingRuntime,
+      })
+    : null;
   // ADR-0049 Phase 4 — where an organization's emailed links point (its own subdomain when TENANT_BASE_DOMAIN is set,
   // else the global origin exactly as before). Undefined without a database: no org to name, global origins apply.
   const tenantAppOrigin = dbHandle ? createDbTenantAppOrigin(dbHandle.db) : undefined;
@@ -8871,6 +8878,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 medicareNoticeOperationalIssueService: m23NoticeOperationalIssues,
                 previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
                 stediTestStaging: stediTestStagingRuntime,
+                ...(stediStagingSyntheticComposition
+                  ? {
+                      readStagingSyntheticReadiness: (readinessInput) =>
+                        stediStagingSyntheticComposition.readReadiness(readinessInput),
+                    }
+                  : {}),
                 ...(stediTestStagingSubmitRateLimit
                   ? { stediTestSubmitRateLimit: stediTestStagingSubmitRateLimit }
                   : {}),
@@ -12540,6 +12553,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       seams: m23AssemblySeams,
       // The §11.A eligibility rules read eligibility_check only when HETS can actually refresh it.
       eligibilityBound: m23HetsConfig !== null,
+      ...(stediStagingSyntheticComposition
+        ? {
+            stagingSyntheticEvidence: stediStagingSyntheticComposition.validateEvidence,
+            stagingSyntheticClinicalParticipants: (input) =>
+              stediStagingSyntheticComposition.resolveClinicalParticipants({
+                ...input,
+                m6ClaimRange: m23ClaimSeamPorts.assemblyPorts.m6ClaimRange!,
+                placeOfService: m23ClaimSeamPorts.assemblyPorts.placeOfService,
+                physicianLicenseJurisdiction:
+                  m23ClaimSeamPorts.assemblyPorts.physicianLicenseJurisdiction,
+              }),
+          }
+        : {}),
     });
     const m23Hets = m23HetsConfig ? buildM23HetsPort(dbHandle.db, m23HetsConfig) : undefined;
     app.log.info(
