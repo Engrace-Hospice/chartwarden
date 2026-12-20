@@ -442,6 +442,7 @@ import {
   M14_PACKET_BUILD_ROUTE_RATE_LIMIT,
   MAC_CREDENTIAL_TEST_ROUTE_RATE_LIMIT,
   MEDICAL_REVIEW_REPORT_ROUTE_RATE_LIMIT,
+  STEDI_TEST_STAGING_SUBMIT_ROUTE_RATE_LIMIT,
   TENANT_SLUG_AVAILABILITY_ROUTE_RATE_LIMIT,
   allRouteRateLimits,
   createRouteRateLimit,
@@ -1407,6 +1408,7 @@ import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
 import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
+import { stediTestStagingRuntimeFromEnv } from "./modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "./modules/23-billing-medicare/services/stedi-test-submission-artifact";
 import { createStediTestSubmissionResponseStore } from "./modules/23-billing-medicare/services/stedi-test-submission-response";
 import { createBaaExpiryNotifier } from "./modules/23-billing-medicare/tenant-clearinghouse/baa-expiry-notice";
@@ -4081,6 +4083,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // Set by wireModuleSeams (via buildServer's registerModuleSeams) and read by the M36 EscalationRouter boot probe below.
   let m19RouterBoundOrgCount = 0;
   const role: Exclude<ProcessRole, "listener"> = listenerProcess ? "api" : requestedRole;
+  const stediTestStagingRuntime = stediTestStagingRuntimeFromEnv({
+    ...process.env,
+    PROCESS_ROLE: requestedRole,
+  });
   // audit #M2 — fail closed if a production secret is missing/weak (BETTER_AUTH_SECRET, TRUSTED_ORIGINS,
   // TWO_FACTOR_ENCRYPTION_KEY, DATABASE_URL, BETTER_AUTH_URL). No-op in dev/test. Runs first so a
   // misconfigured production deploy refuses to boot rather than serving with a weak/absent secret.
@@ -4538,6 +4544,17 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const rateLimitStore = rateLimitRedisClient
     ? createRedisRateLimitStore(rateLimitRedisClient)
     : undefined;
+  const stediTestStagingSubmitRateLimit = stediTestStagingRuntime?.dispatchEnabled
+    ? rateLimitStore
+      ? createRouteRateLimit({
+          store: rateLimitStore,
+          limit: STEDI_TEST_STAGING_SUBMIT_ROUTE_RATE_LIMIT,
+          keyPrefix: "m23-stedi-test-staging-submit",
+        })
+      : (() => {
+          throw new Error("Stedi Test staging requires its shared rate-limit store");
+        })()
+    : undefined;
   // ADR-0053 D3 - the platform's clearinghouse binding. Unset keeps every transport call at CH_NOT_WIRED; a vendor
   // named with no adapter in this build throws here, so a misconfigured deploy refuses to boot.
   const platformClearinghouseBinding = bindPlatformClearinghouse(process.env, {
@@ -4729,6 +4746,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         attempts: createDrizzleAttemptStore(dbHandle.db),
         platformBinding: platformClearinghouseBinding,
         fallbackOrgIds: clearinghouseFallback.orgIds,
+        stediTestStaging: stediTestStagingRuntime,
         // a tenant's own account raised it: the warning names the organization
         onAnomaly: (anomaly, context) =>
           app.log.warn({ anomaly, ...context }, "Clearinghouse anomaly"),
@@ -8852,6 +8870,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 }),
                 medicareNoticeOperationalIssueService: m23NoticeOperationalIssues,
                 previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
+                stediTestStaging: stediTestStagingRuntime,
+                ...(stediTestStagingSubmitRateLimit
+                  ? { stediTestSubmitRateLimit: stediTestStagingSubmitRateLimit }
+                  : {}),
                 renderClaimPreview: async ({
                   organizationId,
                   actorUserId,
@@ -12698,6 +12720,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // The legacy notice/raw-MAC groups receive their separate gateway ports below.
       transport: {
         binding: clearinghouseBinding,
+        ...(stediTestStagingRuntime?.deployment === "staging"
+          ? { stediTestStaging: stediTestStagingRuntime }
+          : {}),
         attempts: m23WorkerAttempts,
         ...(claimMdSubmissionEvidence ? { claimMdEvidence: claimMdSubmissionEvidence } : {}),
         ...(claimMdNoticeEvidence ? { claimMdNoticeEvidence } : {}),

@@ -10,6 +10,8 @@ export const ClaimSubmitRequest = Type.Object({
   ifVersion: IfVersion,
   acknowledgeAllOverrides: Type.Boolean({ default: false }),
   previewConfirmationToken: Type.String({ minLength: 20, maxLength: 4096 }),
+  /** Required only by the server-bound Stedi Test staging lane; never selects a route or account. */
+  testOnlyConfirmation: Type.Optional(Type.Boolean()),
 });
 export type ClaimSubmitRequest = Static<typeof ClaimSubmitRequest>;
 

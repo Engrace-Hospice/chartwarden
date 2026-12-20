@@ -103,6 +103,10 @@ export function mountM23Routes(
       ? { isSyntheticBillingPreparation: services.isSyntheticBillingPreparation }
       : {}),
     previewIntegrityKey: services.previewIntegrityKey,
+    stediTestStaging: services.stediTestStaging,
+    ...(services.stediTestSubmitRateLimit
+      ? { stediTestSubmitRateLimit: services.stediTestSubmitRateLimit }
+      : {}),
   });
 
   // Route group B — validation + override (validation-runs read/detail, validate, result override).

@@ -49,6 +49,7 @@ import {
   renderClaim837iPreview,
 } from "../services/claim-837i-loader";
 import { buildClaimAssemblyService } from "../services/claim-assembly";
+import type { StediTestStagingRuntime } from "../services/stedi-test-staging-runtime";
 import { createTenantClearinghouseRuntime } from "../tenant-clearinghouse/resolver";
 import type { FakeStore } from "./_billing-repo-fakes";
 import { makeFakeDb } from "./_billing-repo-fakes";
@@ -1681,6 +1682,130 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
         state: "ack_rejected",
       });
     }
+
+    // S3 staging uses the same authenticated preparation/submit services but binds a single server-owned
+    // fictional claim and the exact Test account. The client confirmation cannot choose any of these values.
+    const stagingClaim = await readySyntheticClaim();
+    const stageClaimRow = store.claims.get(stagingClaim.claimId);
+    currentPreviewVendor = "stedi";
+    const stagingRuntime: StediTestStagingRuntime = {
+      deployment: "staging",
+      status: "ready",
+      reasonCode: null,
+      dispatchEnabled: true,
+      egressApprovalReference: "OPS-TEST-2026-01",
+      target: {
+        deploymentId: "staging-demo-01",
+        organizationId: ORG,
+        providerEntityId: PROVIDER,
+        claimId: stagingClaim.claimId,
+        patientId: stageClaimRow.patientId,
+        admissionId: stageClaimRow.admissionId,
+        operatorUserId: "http-biller-a",
+        electionEffectiveDate: "2026-01-01",
+        accountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint: "a".repeat(64),
+        maximumClaimSubmissions: 1,
+      },
+    };
+    const stagingApp = buildServer({
+      authenticate,
+      security: { rateLimitEnabled: false },
+      registerModuleRoutes: (server) =>
+        registerClaimsRoutes(server, {
+          readService: buildDrizzleM23ReadService(makeFakeDb() as never),
+          writeService,
+          assemblyService: buildClaimAssemblyService(makeFakeDb() as never, assemblySeams()),
+          payerRouteStatus: async () => ({
+            status: "verified",
+            routeFingerprint: currentRouteFingerprint,
+          }),
+          previewIntegrityKey: "synthetic-http-preview-integrity-key-32-bytes",
+          now: () => NOW.getTime(),
+          stediTestStaging: stagingRuntime,
+          stediTestSubmitRateLimit: async () => {},
+          renderPreview: async (input) => {
+            const result = await renderClaim837iPreview(loaderDeps(input.claimId), {
+              claimId: input.claimId,
+              context: {
+                ...context,
+                organizationId: input.organizationId,
+                providerEntityId: input.providerEntityId,
+              },
+              interchangeControlNumber: 92,
+              createdAt: NOW,
+              claimControlNumber:
+                store.claims.get(input.claimId)?.claimControlNumber ?? "WXHOSP0002",
+              actorUserId: input.actorUserId,
+              routeFingerprint: input.routeFingerprint ?? currentRouteFingerprint,
+            });
+            if (!result.ok) return { status: "blocked", gaps: [] };
+            return {
+              status: "rendered",
+              document: result.document,
+              sourceFingerprint: result.sourceFingerprint,
+              accountReference: stagingRuntime.target!.accountReference,
+              usage: "test",
+              clearinghouseVendor: "stedi",
+              clearinghouseConfigId: "77777777-7777-4777-8777-777777777777",
+              clearinghouseConfigVersion: 1,
+              clearinghouseCredentialFingerprint: "a".repeat(64),
+            };
+          },
+        }),
+    });
+    const stageClaimPath = `/api/v1/billing/claims/${stagingClaim.claimId}`;
+    const jobCountBeforeStage = jobs.length;
+    const stagePreviewResponse = await stagingApp.inject({
+      method: "GET",
+      url: `${stageClaimPath}/preparation`,
+      headers: { cookie: cookieFor("session-a") },
+    });
+    expect(stagePreviewResponse.statusCode).toBe(200);
+    const stagePreview = stagePreviewResponse.json();
+    expect(stagePreview).toMatchObject({
+      submissionEligible: true,
+      stediTest: {
+        testOnly: true,
+        dispatchEnabled: true,
+        identityBound: true,
+        accountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
+        operatorRequirements: {
+          requiredPermission: "billing.claim.submit",
+          stepUpRequired: true,
+          explicitTestConfirmationRequired: true,
+        },
+      },
+    });
+    const stageSubmit = (testOnlyConfirmation: boolean) =>
+      stagingApp.inject({
+        method: "POST",
+        url: `${stageClaimPath}/submit`,
+        headers: {
+          cookie: cookieFor("session-a"),
+          "x-csrf-token": "synthetic-csrf",
+          "idempotency-key": `staging-submit-${testOnlyConfirmation}`,
+          "if-match": String(stagePreview.previewVersion),
+        },
+        payload: {
+          ifVersion: stagePreview.previewVersion,
+          acknowledgeAllOverrides: false,
+          previewConfirmationToken: stagePreview.previewConfirmationToken,
+          testOnlyConfirmation,
+        },
+      });
+    expect((await stageSubmit(false)).statusCode).toBe(422);
+    expect(jobs).toHaveLength(jobCountBeforeStage);
+    const stageAccepted = await stageSubmit(true);
+    expect(stageAccepted.statusCode).toBe(202);
+    expect(jobs).toHaveLength(jobCountBeforeStage + 1);
+    expect(jobs.at(-1)).toMatchObject({
+      queue: "claim.submit",
+      payload: { claimId: stagingClaim.claimId },
+    });
+    await stagingApp.close();
+
     vi.unstubAllGlobals();
 
     await app.close();

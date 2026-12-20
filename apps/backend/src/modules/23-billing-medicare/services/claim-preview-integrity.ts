@@ -23,6 +23,8 @@ export interface ClaimPreviewScope {
   readonly providerEntityId: string;
   readonly actorUserId: string;
   readonly claimVersion: number;
+  /** The exact current validation run reviewed by the operator; optional only for legacy non-staging callers. */
+  readonly validationRunId?: string | null;
   readonly sourceFingerprint: string;
   readonly routeFingerprint: string;
   readonly accountReference: string;
@@ -168,7 +170,10 @@ export function verifyClaimPreviewToken(
       !/^[0-9a-f]{64}$/.test(value.sourceFingerprint) ||
       !/^[0-9a-f]{64}$/.test(value.routeFingerprint) ||
       !/^[A-Za-z0-9._:-]{1,128}$/.test(value.accountReference) ||
-      !Number.isInteger(value.claimVersion)
+      !Number.isInteger(value.claimVersion) ||
+      (value.validationRunId !== undefined &&
+        value.validationRunId !== null &&
+        !/^[0-9a-f-]{36}$/i.test(value.validationRunId))
     )
       return null;
     if (

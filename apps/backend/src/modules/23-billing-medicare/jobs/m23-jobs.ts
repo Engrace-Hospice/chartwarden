@@ -76,6 +76,7 @@ import type { MedicareNoticeDispatchStateMachine } from "../services/medicare-no
 import type { MedicareNoticeIssueObservation } from "../services/medicare-notice-operational-issues";
 import { noticeDeadlineIssueObservation } from "../services/medicare-notice-operational-issues";
 import type { MedicareNoticeRenderer } from "../services/medicare-notice-renderer";
+import { matchesStediTestStagingClaim } from "../services/stedi-test-staging-runtime";
 import type { IsolatedStediTestRuntimeBinding } from "../services/synthetic-claim-transport";
 import {
   type SyntheticClaimRenderer,
@@ -2009,6 +2010,28 @@ export async function runClaimSubmit(
       submission.externalPatientControlNumber !== job.externalPatientControlNumber
     ) {
       throw new Error("claim submission reservation does not match the worker job");
+    }
+    const stediTestStaging = deps.transport?.stediTestStaging;
+    if (
+      stediTestStaging?.deployment === "staging" &&
+      !matchesStediTestStagingClaim(stediTestStaging, {
+        organizationId: job.organizationId,
+        providerEntityId: claim.providerEntityId,
+        claimId: claim.id,
+        patientId: claim.patientId,
+        admissionId: claim.admissionId,
+      })
+    ) {
+      if (submission.outcome === "queued" && submission.dispatchState === "pending") {
+        await submissions.terminalize(job.submissionId, {
+          outcome: "failed_worker",
+          outcomeReason: "STEDI_TEST_STAGING_BINDING_MISMATCH",
+          generatedFileUri: null,
+          submittedAt: null,
+          workerCorrelationId: null,
+        });
+      }
+      return null;
     }
     if (submission.outcome !== "queued" || submission.dispatchState === "finished") return null;
     if (
