@@ -8,7 +8,10 @@ import {
   stagingSyntheticValidationBindingIsCurrent,
   verifyStagingSyntheticProvenanceFingerprint,
 } from "./staging-synthetic-provenance";
-import { stediTestStagingRuntimeFromEnv } from "./stedi-test-staging-runtime";
+import {
+  bindStediTestStagingTarget,
+  stediTestStagingRuntimeFromEnv,
+} from "./stedi-test-staging-runtime";
 
 const ORG = "10000000-0000-4000-8000-000000000001";
 const PROVIDER = "10000000-0000-4000-8000-000000000002";
@@ -24,7 +27,7 @@ const DEPLOYMENT = "stage-fixture-2026";
 const FIXTURE = "synthetic-hospice-claim-01";
 
 function runtime() {
-  return stediTestStagingRuntimeFromEnv({
+  const configured = stediTestStagingRuntimeFromEnv({
     NODE_ENV: "production",
     PROCESS_ROLE: "api",
     CHARTWARDEN_DEPLOYMENT_ENV: "staging",
@@ -32,19 +35,27 @@ function runtime() {
     STEDI_TEST_STAGING_DEPLOYMENT_ID: DEPLOYMENT,
     STEDI_TEST_STAGING_ORGANIZATION_ID: ORG,
     STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: PROVIDER,
-    STEDI_TEST_STAGING_CLAIM_ID: CLAIM,
-    STEDI_TEST_STAGING_PATIENT_ID: PATIENT,
-    STEDI_TEST_STAGING_ADMISSION_ID: ADMISSION,
     STEDI_TEST_STAGING_OPERATOR_USER_ID: OPERATOR,
     STEDI_TEST_STAGING_ELECTION_DATE: "2026-12-10",
+    STEDI_TEST_STAGING_SERVICE_FROM: "2026-12-10",
+    STEDI_TEST_STAGING_SERVICE_TO: "2026-12-12",
     STEDI_TEST_STAGING_FIXTURE_ID: FIXTURE,
     STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${HEX}`,
     STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: "chartwarden-stedi-api-key",
     STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: HEX,
+    STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT_KEY_ID: "staging-key-01",
     STEDI_TEST_STAGING_ROUTE_FINGERPRINT: ROUTE,
     DATABASE_URL: `postgres://chartwarden_app@stedi-test-postgres:5432/cw_stedi_test_${DEPLOYMENT}`,
     REDIS_URL: "redis://stedi-test-redis:6379/0",
   });
+  return configured
+    ? bindStediTestStagingTarget(configured, {
+        claimId: CLAIM,
+        patientId: PATIENT,
+        admissionId: ADMISSION,
+        routeFingerprint: ROUTE,
+      })
+    : null;
 }
 
 function candidate(

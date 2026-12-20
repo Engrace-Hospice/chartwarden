@@ -601,6 +601,7 @@ export * from "./patient/patient-code-status";
 export * from "./patient/patient-communication-preferences";
 export * from "./patient/patient-emails";
 export * from "./patient/patient-identifiers";
+export * from "./patient/patient-intake-creation-correlations";
 export * from "./patient/patient-match-reviews";
 export * from "./patient/patient-merges";
 export * from "./patient/patient-name-aliases";

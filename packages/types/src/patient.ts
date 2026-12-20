@@ -384,6 +384,11 @@ export interface PatientCreateFromIntakeInput extends PatientIntakeSubject {
   /** The creating actor's single default site, stamped on the new patient (omit for an unsited / org-wide actor). */
   readonly providerEntityId?: string;
   readonly locationId?: string | null;
+  /**
+   * M5-internal idempotency key for an owner service that may lose its response after M5 commits.
+   * Not accepted by any patient HTTP route. M5 stores only this opaque key and the generated patient ID.
+   */
+  readonly creationCorrelationKey?: string;
 }
 
 /** M5-owned intake resolver seam. M6 orchestrates referrals; M5 remains patient identity authority. */

@@ -382,6 +382,12 @@ export {
   priorElectionClosureForOrg,
 } from "./services/prior-election-closure";
 export {
+  type StagingPreparationReservationFailure,
+  StagingPreparationReservationRefused,
+  type StagingPreparationReservationService,
+  buildStagingPreparationReservationService,
+} from "./services/staging-preparation-reservation";
+export {
   type StagingSyntheticBootstrapRouteProof,
   type StagingSyntheticBootstrapRouteResolver,
   type StagingSyntheticBootstrapService,

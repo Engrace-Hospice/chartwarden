@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  bindStediTestStagingTarget,
   createStediTestStagingFetch,
   matchesStediTestStagingClaim,
   matchesStediTestStagingTarget,
@@ -19,15 +20,15 @@ const baseEnv = {
   STEDI_TEST_STAGING_DEPLOYMENT_ID: "staging-demo-01",
   STEDI_TEST_STAGING_ORGANIZATION_ID: ORG,
   STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: PROVIDER,
-  STEDI_TEST_STAGING_CLAIM_ID: CLAIM,
-  STEDI_TEST_STAGING_PATIENT_ID: PATIENT,
-  STEDI_TEST_STAGING_ADMISSION_ID: ADMISSION,
   STEDI_TEST_STAGING_OPERATOR_USER_ID: USER,
   STEDI_TEST_STAGING_ELECTION_DATE: "2026-12-01",
+  STEDI_TEST_STAGING_SERVICE_FROM: "2026-12-01",
+  STEDI_TEST_STAGING_SERVICE_TO: "2026-12-05",
   STEDI_TEST_STAGING_FIXTURE_ID: "fixture-stedi-01",
   STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${"b".repeat(64)}`,
   STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: "chartwarden-stedi-api-key",
   STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: "a".repeat(64),
+  STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT_KEY_ID: "staging-key-01",
   STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "c".repeat(64),
   NODE_ENV: "production",
   PROCESS_ROLE: "api",
@@ -59,8 +60,18 @@ describe("server-owned Stedi Test staging runtime", () => {
     ).toThrow("Stedi Test staging configuration is invalid");
   });
 
-  it("binds one claim, operator, tenant, provider and Test credential; egress needs a separate approval", () => {
-    const runtime = stediTestStagingRuntimeFromEnv(baseEnv);
+  it("keeps generated IDs out of configuration and binds a strict target after reservation read", () => {
+    const configured = stediTestStagingRuntimeFromEnv(baseEnv)!;
+    expect(configured.target).toBeNull();
+    expect(() =>
+      stediTestStagingRuntimeFromEnv({ ...baseEnv, STEDI_TEST_STAGING_CLAIM_ID: CLAIM }),
+    ).toThrow("Stedi Test staging configuration is invalid");
+    const runtime = bindStediTestStagingTarget(configured, {
+      claimId: CLAIM,
+      patientId: PATIENT,
+      admissionId: ADMISSION,
+      routeFingerprint: "c".repeat(64),
+    });
     expect(runtime).toMatchObject({
       status: "disabled",
       reasonCode: "egress_not_approved",
@@ -100,10 +111,16 @@ describe("server-owned Stedi Test staging runtime", () => {
       }),
     ).toBe(true);
 
-    const approved = stediTestStagingRuntimeFromEnv({
+    const approvedConfigured = stediTestStagingRuntimeFromEnv({
       ...baseEnv,
       STEDI_TEST_STAGING_EGRESS_APPROVED: "true",
       STEDI_TEST_STAGING_CAMPAIGN_APPROVAL_REF: "OPS-TEST-2026-01",
+    })!;
+    const approved = bindStediTestStagingTarget(approvedConfigured, {
+      claimId: CLAIM,
+      patientId: PATIENT,
+      admissionId: ADMISSION,
+      routeFingerprint: "c".repeat(64),
     });
     expect(approved).toMatchObject({
       status: "disabled",

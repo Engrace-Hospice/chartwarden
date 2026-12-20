@@ -86,6 +86,7 @@ import {
 import { buildDrizzleStediTestPayerRouteAdministration } from "../src/modules/23-billing-medicare/services/stedi-test-payer-route-administration";
 import {
   STEDI_TEST_CREDENTIAL_REFERENCE,
+  bindStediTestStagingTarget,
   stediTestStagingRuntimeFromEnv,
 } from "../src/modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "../src/modules/23-billing-medicare/services/stedi-test-submission-artifact";
@@ -2222,24 +2223,32 @@ describe.skipIf(
       STEDI_TEST_STAGING_DEPLOYMENT_ID: deploymentId,
       STEDI_TEST_STAGING_ORGANIZATION_ID: orgId,
       STEDI_TEST_STAGING_PROVIDER_ENTITY_ID: providerId,
-      STEDI_TEST_STAGING_CLAIM_ID: assembled.claimId,
-      STEDI_TEST_STAGING_PATIENT_ID: patientId,
-      STEDI_TEST_STAGING_ADMISSION_ID: admissionId,
       STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
       STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
+      STEDI_TEST_STAGING_SERVICE_FROM: SERVICE_FROM,
+      STEDI_TEST_STAGING_SERVICE_TO: SERVICE_TO,
       STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
       STEDI_TEST_STAGING_ACCOUNT_REFERENCE: accountReference,
       STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
       STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: credentialFingerprint,
+      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT_KEY_ID: "s2q-fixture-key-01",
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "0".repeat(64),
       NODE_ENV: "production",
       PROCESS_ROLE: "api",
       DATABASE_URL: appUrl,
       REDIS_URL: redisUrl,
     };
-    let runtime = stediTestStagingRuntimeFromEnv({
-      ...runtimeEnv,
-      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "0".repeat(64),
-    });
+    const runtimeFrom = (overrides: Readonly<Record<string, string>> = {}) => {
+      const configured = stediTestStagingRuntimeFromEnv({ ...runtimeEnv, ...overrides });
+      if (!configured) return configured;
+      return bindStediTestStagingTarget(configured, {
+        claimId: assembled.claimId,
+        patientId,
+        admissionId,
+        routeFingerprint: configured.identity!.routeFingerprint,
+      });
+    };
+    let runtime = runtimeFrom();
     expect(runtime).toMatchObject({
       status: "disabled",
       reasonCode: "egress_not_approved",
@@ -2515,8 +2524,7 @@ describe.skipIf(
       ediProfile: routeFingerprintFacts.profile,
       config: routeFingerprintFacts.config,
     });
-    runtime = stediTestStagingRuntimeFromEnv({
-      ...runtimeEnv,
+    runtime = runtimeFrom({
       STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
     });
     expect(runtime).toMatchObject({
@@ -2606,8 +2614,7 @@ describe.skipIf(
       orgId,
       routeProfile.version,
     ]);
-    const wrongAccountRuntime = stediTestStagingRuntimeFromEnv({
-      ...runtimeEnv,
+    const wrongAccountRuntime = runtimeFrom({
       STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${"a".repeat(64)}`,
       STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
     });
@@ -2618,8 +2625,7 @@ describe.skipIf(
       }),
     ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_CREDENTIAL_UNAVAILABLE" });
     expect(() =>
-      stediTestStagingRuntimeFromEnv({
-        ...runtimeEnv,
+      runtimeFrom({
         STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: "chartwarden-stedi-production-key",
         STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
       }),
@@ -2650,8 +2656,7 @@ describe.skipIf(
         target: { ...runtime.target!, organizationId: randomUUID() },
       }),
     ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_TARGET_MISMATCH" });
-    const wrongFingerprintRuntime = stediTestStagingRuntimeFromEnv({
-      ...runtimeEnv,
+    const wrongFingerprintRuntime = runtimeFrom({
       STEDI_TEST_STAGING_ROUTE_FINGERPRINT: "a".repeat(64),
     });
     if (!wrongFingerprintRuntime?.target) {
@@ -3620,8 +3625,7 @@ describe.skipIf(
         futureEffectiveDate,
       ]);
       try {
-        const revokedRouteRuntime = stediTestStagingRuntimeFromEnv({
-          ...runtimeEnv,
+        const revokedRouteRuntime = runtimeFrom({
           STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
         });
         if (!revokedRouteRuntime?.target)

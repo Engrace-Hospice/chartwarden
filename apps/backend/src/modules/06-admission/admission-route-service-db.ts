@@ -3183,6 +3183,7 @@ export function createDbAdmissionRouteService(
         const patient = await patientResolver()
           .createPatientFromIntake({
             organizationId,
+            creationCorrelationKey: `m6-referral:${id}:patient`,
             patientNameAtReceipt: cur.patientNameAtReceipt,
             patientDobAtReceipt: cur.patientDobAtReceipt,
             medicareNumberAtReceipt: cur.medicareNumberAtReceipt,

@@ -415,6 +415,7 @@ exports.MODULES = [
       "patient_amendment_request",
       "patient_match_review",
       "patient_merge",
+      "patient_intake_creation_correlation",
     ], // M07-F02 analogue
   },
   {
@@ -914,6 +915,7 @@ exports.MODULES = [
       "stedi_test_submission_response",
       "m23_staging_synthetic_provenance",
       "m23_staging_synthetic_validation_binding",
+      "m23_staging_preparation_reservation",
       "clearinghouse_ack_cursor",
       "claimmd_response_stream",
       "claimmd_response_batch",

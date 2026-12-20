@@ -128,9 +128,10 @@ const KEY_RING_CONTEXT_VARS = new Set<string>([
 // M40-LIC1 (migration 1625): the physician-license evidence guard binds record, verification, revocation, and supersession actors to the
 // transaction's `app.user_id`; row visibility continues to depend only on `app.org_id`.
 // M23-S3P (migration 1627): the staging provenance guard binds creation and revocation to the operator in `app.user_id`;
-// row visibility remains scoped only by `app.org_id`.
+// M23-S3C2A (migration 1632): the staging identity reservation guard binds creation and revocation to its operator in
+// `app.user_id`; row visibility remains scoped only by `app.org_id`.
 const ACK_ACTOR_GUARD_HEAD =
-  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(?:message_ack_request_update_guard|message_ack_event_insert_guard|message_break_glass_read_guard|message_export_download_guard|message_export_job_guard|message_redaction_guard|message_external_share_guard|message_external_share_read_guard|message_ack_broadcast_guard|message_ack_broadcast_recipient_guard|message_emergency_guard|message_emergency_recipient_guard|message_family_setting_guard|message_family_contact_guard|message_family_invitation_guard|dosespot_prescriber_link_confirmation_guard|guard_mdm_physician_license_evidence|guard_m23_staging_synthetic_provenance)\s*\(/i;
+  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(?:message_ack_request_update_guard|message_ack_event_insert_guard|message_break_glass_read_guard|message_export_download_guard|message_export_job_guard|message_redaction_guard|message_external_share_guard|message_external_share_read_guard|message_ack_broadcast_guard|message_ack_broadcast_recipient_guard|message_emergency_guard|message_emergency_recipient_guard|message_family_setting_guard|message_family_contact_guard|message_family_invitation_guard|dosespot_prescriber_link_confirmation_guard|guard_mdm_physician_license_evidence|guard_m23_staging_synthetic_provenance|guard_m23_staging_preparation_reservation)\s*\(/i;
 // ADR-0078: `app.ack_supervisor_reassign` is the transaction-local marker the application sets for a supervisor reassign; the same
 // backstop, the same two functions, never a policy.
 const ACK_ACTOR_VARS = new Set<string>(["app.user_id", "app.ack_supervisor_reassign"]);

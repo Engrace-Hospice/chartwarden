@@ -66,7 +66,8 @@ export function buildStagingBootstrapOperatorAuthorizationService(input: {
     async authorize({ actor, runtime }) {
       const now = input.clock?.() ?? new Date();
       const correlationId = actor.correlationId ?? randomUUID();
-      const target = runtime.deployment === "staging" ? runtime.target : null;
+      const identity =
+        runtime.deployment === "staging" ? (runtime.identity ?? runtime.target ?? null) : null;
       let denial:
         | "staging_operator_mismatch"
         | "staging_operator_unauthorized"
@@ -78,11 +79,11 @@ export function buildStagingBootstrapOperatorAuthorizationService(input: {
       let stepUpFresh = false;
 
       if (
-        !target ||
+        !identity ||
         actor.actorKind !== "user" ||
-        actor.organizationId !== target.organizationId ||
-        actor.userId !== target.operatorUserId ||
-        actor.providerEntityId !== target.providerEntityId ||
+        actor.organizationId !== identity.organizationId ||
+        actor.userId !== identity.operatorUserId ||
+        actor.providerEntityId !== identity.providerEntityId ||
         !actor.membershipId ||
         !actor.sessionId
       ) {
@@ -90,16 +91,16 @@ export function buildStagingBootstrapOperatorAuthorizationService(input: {
       } else {
         try {
           resolved = await input.sessionContextResolver.resolveActor(
-            { orgId: target.organizationId },
+            { orgId: identity.organizationId },
             actor.sessionId,
           );
           const [stepUpState, stepUpPolicy] = await Promise.all([
             input.sessionContextResolver.resolveStepUpState(
-              { orgId: target.organizationId },
+              { orgId: identity.organizationId },
               actor.sessionId,
             ),
             input.sessionContextResolver.resolveStepUpPolicy(
-              { orgId: target.organizationId },
+              { orgId: identity.organizationId },
               SUBMIT_PERMISSION,
             ),
           ]);
@@ -115,18 +116,18 @@ export function buildStagingBootstrapOperatorAuthorizationService(input: {
           );
           if (
             !resolved ||
-            resolved.userId !== target.operatorUserId ||
-            resolved.organizationId !== target.organizationId ||
+            resolved.userId !== identity.operatorUserId ||
+            resolved.organizationId !== identity.organizationId ||
             resolved.membershipId !== actor.membershipId ||
             resolved.sessionClass !== "staff" ||
-            !resolved.providerEntityIds.includes(target.providerEntityId)
+            !resolved.providerEntityIds.includes(identity.providerEntityId)
           ) {
             denial = "staging_operator_unauthorized";
           } else {
             permissionGranted = (
               await resolveActorPermissions({
-                organizationId: target.organizationId,
-                userId: target.operatorUserId,
+                organizationId: identity.organizationId,
+                userId: identity.operatorUserId,
               })
             ).has(SUBMIT_PERMISSION);
             if (!permissionGranted) denial = "staging_operator_unauthorized";
@@ -146,13 +147,13 @@ export function buildStagingBootstrapOperatorAuthorizationService(input: {
             await audit(tx as never, auditContext(actor, correlationId), {
               eventType: "m23.staging.bootstrap.operator_authorization",
               resourceKind: "staging_test_bootstrap",
-              ...(target ? { resourceId: target.claimId } : {}),
               outcome: denial === null ? "success" : "denied",
               severity: denial === null ? "info" : "warn",
               retentionClass: "compliance",
               context: {
                 permission: SUBMIT_PERMISSION,
                 providerEntityId: actor.providerEntityId,
+                fixtureId: identity?.fixtureId ?? null,
                 decision: denial ?? "authorized",
                 sessionResolved: resolved !== null,
                 permissionGranted,
@@ -163,7 +164,7 @@ export function buildStagingBootstrapOperatorAuthorizationService(input: {
       }
 
       if (denial) throw new StagingSyntheticProvenanceRefused(denial);
-      if (!target || !resolved?.membershipId || !lastStepUpAt) {
+      if (!identity || !resolved?.membershipId || !lastStepUpAt) {
         throw new StagingSyntheticProvenanceRefused("staging_operator_unauthorized");
       }
       return {

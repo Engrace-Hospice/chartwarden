@@ -1410,6 +1410,7 @@ import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
 import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
+import { readBoundStediTestStagingTarget } from "./modules/23-billing-medicare/services/staging-preparation-reservation";
 import { buildStagingSyntheticEvidenceComposition } from "./modules/23-billing-medicare/services/staging-synthetic-composition";
 import { stediTestStagingRuntimeFromEnv } from "./modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "./modules/23-billing-medicare/services/stedi-test-submission-artifact";
@@ -4086,7 +4087,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // Set by wireModuleSeams (via buildServer's registerModuleSeams) and read by the M36 EscalationRouter boot probe below.
   let m19RouterBoundOrgCount = 0;
   const role: Exclude<ProcessRole, "listener"> = listenerProcess ? "api" : requestedRole;
-  const stediTestStagingRuntime = stediTestStagingRuntimeFromEnv({
+  let stediTestStagingRuntime = stediTestStagingRuntimeFromEnv({
     ...process.env,
     PROCESS_ROLE: requestedRole,
   });
@@ -4130,6 +4131,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  if (stediTestStagingRuntime?.deployment === "staging" && dbHandle) {
+    const boundTarget = await readBoundStediTestStagingTarget(dbHandle.db, stediTestStagingRuntime);
+    stediTestStagingRuntime = { ...stediTestStagingRuntime, target: boundTarget };
+  }
   let stediStagingSyntheticComposition: Awaited<
     ReturnType<typeof buildStagingSyntheticEvidenceComposition>
   > = null;

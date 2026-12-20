@@ -10,22 +10,30 @@ export const STEDI_TEST_CREDENTIAL_REFERENCE = "chartwarden-stedi-api-key" as co
 export const STEDI_TEST_RAW_X12_ENDPOINT =
   "https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/institutionalclaims/v1/raw-x12-submission" as const;
 
-export interface StediTestStagingTarget {
+/** Deployment authority that exists before M5/M6/M23 create their resource identities. */
+export interface StediTestStagingIdentity {
   readonly deploymentId: string;
   readonly organizationId: string;
   readonly providerEntityId: string;
-  readonly claimId: string;
-  readonly patientId: string;
-  readonly admissionId: string;
   readonly operatorUserId: string;
   readonly electionEffectiveDate: string;
+  readonly serviceFrom: string;
+  readonly serviceTo: string;
   readonly fixtureId: string;
   /** Exact opaque account reference derived by the existing credential binding contract. */
   readonly accountReference: string;
   readonly credentialReference: typeof STEDI_TEST_CREDENTIAL_REFERENCE;
   readonly credentialFingerprint: string;
-  /** Exact route fingerprint resolved by the operator for this one staging claim. */
+  readonly credentialFingerprintKeyId: string;
+  /** Server-pinned expected route identity; persisted route resolution still verifies it after claim creation. */
   readonly routeFingerprint: string;
+}
+
+/** Fully bound identity. Missing generated IDs are never accepted by submission or provenance checks. */
+export interface StediTestStagingTarget extends StediTestStagingIdentity {
+  readonly claimId: string;
+  readonly patientId: string;
+  readonly admissionId: string;
   /** A campaign can authorize only this one claim; M23's durable dispatch guard permits one POST. */
   readonly maximumClaimSubmissions: 1;
 }
@@ -40,6 +48,8 @@ export interface StediTestStagingRuntime {
     | null;
   readonly dispatchEnabled: boolean;
   readonly egressApprovalReference: string | null;
+  /** Present on production composition even before a claim exists; omitted only by legacy test fixtures. */
+  readonly identity?: StediTestStagingIdentity | null;
   readonly target: StediTestStagingTarget | null;
 }
 
@@ -111,6 +121,7 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
       reasonCode: "operator_disabled",
       dispatchEnabled: false,
       egressApprovalReference: null,
+      identity: null,
       target: null,
     };
   }
@@ -118,15 +129,18 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
   const deploymentId = required(env, "STEDI_TEST_STAGING_DEPLOYMENT_ID");
   const organizationId = required(env, "STEDI_TEST_STAGING_ORGANIZATION_ID");
   const providerEntityId = required(env, "STEDI_TEST_STAGING_PROVIDER_ENTITY_ID");
-  const claimId = required(env, "STEDI_TEST_STAGING_CLAIM_ID");
-  const patientId = required(env, "STEDI_TEST_STAGING_PATIENT_ID");
-  const admissionId = required(env, "STEDI_TEST_STAGING_ADMISSION_ID");
   const operatorUserId = required(env, "STEDI_TEST_STAGING_OPERATOR_USER_ID");
   const electionEffectiveDate = required(env, "STEDI_TEST_STAGING_ELECTION_DATE");
+  const serviceFrom = required(env, "STEDI_TEST_STAGING_SERVICE_FROM");
+  const serviceTo = required(env, "STEDI_TEST_STAGING_SERVICE_TO");
   const fixtureId = required(env, "STEDI_TEST_STAGING_FIXTURE_ID");
   const accountReference = required(env, "STEDI_TEST_STAGING_ACCOUNT_REFERENCE");
   const credentialReference = required(env, "STEDI_TEST_STAGING_CREDENTIAL_REFERENCE");
   const credentialFingerprint = required(env, "STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT");
+  const credentialFingerprintKeyId = required(
+    env,
+    "STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT_KEY_ID",
+  );
   const routeFingerprint = required(env, "STEDI_TEST_STAGING_ROUTE_FINGERPRINT");
   const forbiddenBindings = [
     "CLEARINGHOUSE_VENDOR",
@@ -140,19 +154,24 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
     "SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT",
     "SYNTHETIC_BILLING_TEST_ORG_ID",
     "SYNTHETIC_BILLING_TEST_USER_ID",
+    "STEDI_TEST_STAGING_CLAIM_ID",
+    "STEDI_TEST_STAGING_PATIENT_ID",
+    "STEDI_TEST_STAGING_ADMISSION_ID",
   ];
 
   if (
     env.NODE_ENV !== "production" ||
     (env.PROCESS_ROLE !== "api" && env.PROCESS_ROLE !== "worker") ||
     !DEPLOYMENT_ID.test(deploymentId) ||
-    [organizationId, providerEntityId, claimId, patientId, admissionId, operatorUserId].some(
-      (id) => !UUID.test(id),
-    ) ||
+    [organizationId, providerEntityId, operatorUserId].some((id) => !UUID.test(id)) ||
     credentialReference !== STEDI_TEST_CREDENTIAL_REFERENCE ||
     !/^stedi:credential-sha256:[0-9a-f]{64}$/.test(accountReference) ||
     !HEX_SHA256.test(credentialFingerprint) ||
+    !/^[A-Za-z0-9._:-]{1,128}$/.test(credentialFingerprintKeyId) ||
     !isIsoDate(electionEffectiveDate) ||
+    !isIsoDate(serviceFrom) ||
+    !isIsoDate(serviceTo) ||
+    serviceFrom > serviceTo ||
     !FIXTURE_ID.test(fixtureId) ||
     !HEX_SHA256.test(routeFingerprint) ||
     !validIsolatedInfrastructure(env, deploymentId) ||
@@ -181,20 +200,58 @@ export function stediTestStagingRuntimeFromEnv(env: Env): StediTestStagingRuntim
     reasonCode: egressApprovalReference ? "campaign_authorization_required" : "egress_not_approved",
     dispatchEnabled: false,
     egressApprovalReference,
-    target: {
+    identity: {
       deploymentId,
       organizationId,
       providerEntityId,
-      claimId,
-      patientId,
-      admissionId,
       operatorUserId,
       electionEffectiveDate,
+      serviceFrom,
+      serviceTo,
       fixtureId,
       accountReference,
       credentialReference: STEDI_TEST_CREDENTIAL_REFERENCE,
       credentialFingerprint,
+      credentialFingerprintKeyId,
       routeFingerprint,
+    },
+    target: null,
+  };
+}
+
+/**
+ * Compose strict target checks only from an immutable reservation row read by server-owned code.
+ * This pure helper does not authorize or persist anything; production callers must use the DB loader.
+ */
+export function bindStediTestStagingTarget(
+  runtime: StediTestStagingRuntime,
+  binding: {
+    readonly claimId: string;
+    readonly patientId: string;
+    readonly admissionId: string;
+    readonly routeFingerprint: string;
+  },
+): StediTestStagingRuntime {
+  const identity = runtime.identity;
+  if (
+    runtime.deployment !== "staging" ||
+    !identity ||
+    !UUID.test(binding.claimId) ||
+    !UUID.test(binding.patientId) ||
+    !UUID.test(binding.admissionId) ||
+    binding.routeFingerprint !== identity.routeFingerprint ||
+    !HEX_SHA256.test(binding.routeFingerprint)
+  ) {
+    invalidConfiguration();
+  }
+  return {
+    ...runtime,
+    target: {
+      ...identity,
+      claimId: binding.claimId,
+      patientId: binding.patientId,
+      admissionId: binding.admissionId,
+      routeFingerprint: binding.routeFingerprint,
       maximumClaimSubmissions: 1,
     },
   };
