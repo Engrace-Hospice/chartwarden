@@ -111,6 +111,10 @@ export interface ClearinghouseContext {
   readonly jurisdiction?: MacJurisdiction;
   /** Hash of the platform-owned Claim.MD route selected when a submit request was authorized; internal only. */
   readonly claimMdRouteFingerprint?: string;
+  /** Hash of the exact server-reviewed Stedi Test route in the isolated staging composition; internal only. */
+  readonly stediTestRouteFingerprint?: string;
+  /** Stable non-secret account identity for the exact staging route; never a credential value. */
+  readonly stediTestAccountReference?: string;
 }
 
 /**

@@ -60,6 +60,8 @@ export interface Claim837iPartiesPort {
     /** The payer id the clearinghouse routes on (from the clearinghouse context). */
     readonly payerId: string;
     readonly canonicalPayerId?: string;
+    /** Server-resolved exact staging route override; never supplied by an API caller. */
+    readonly routeKey?: string;
   }): Promise<{
     readonly submitter: Claim837iParties["submitter"] | null;
     readonly receiver: Claim837iParties["receiver"] | null;
@@ -297,6 +299,7 @@ async function loadOnce(
       patientPayerId: claim.patientPayerId,
       payerId: context.payerId,
       ...(context.canonicalPayerId ? { canonicalPayerId: context.canonicalPayerId } : {}),
+      ...(context.stediTestRouteFingerprint ? { routeKey: "stedi" } : {}),
     }),
   ]);
 
@@ -349,9 +352,11 @@ async function loadOnce(
   // A builder refusal is a field-name-only gap, so the caller never holds an unsendable input.
   const rendered = render837i(mapped.value);
   if (!rendered.ok) return fail(rendered.gaps);
-  const accountReference = deps.accountReferenceFor
-    ? await deps.accountReferenceFor(claim.organizationId)
-    : deps.accountReference;
+  const accountReference =
+    context.stediTestAccountReference ??
+    (deps.accountReferenceFor
+      ? await deps.accountReferenceFor(claim.organizationId)
+      : deps.accountReference);
   const sourceFingerprint =
     deps.previewIntegrityKey && deps.previewIntegrityKey.length >= 32 && accountReference
       ? fingerprintClaim837iBusinessInput(
@@ -368,6 +373,7 @@ async function loadOnce(
             payerId: context.payerId,
             billingNpi: context.billingNpi ?? null,
             routeFingerprint:
+              context.stediTestRouteFingerprint ??
               args.routeFingerprint ??
               context.claimMdRouteFingerprint ??
               notApplicableClaimRouteFingerprint(claim.organizationId, claim.providerEntityId),

@@ -1311,6 +1311,7 @@ import {
   buildDrizzleRateTableService,
   buildDrizzleRevalidationTargetResolver,
   buildDrizzleSequestrationPolicyService,
+  buildDrizzleStediTestPayerRouteResolver,
   buildDrizzleVisitChargeService,
   buildDrizzleWageIndexService,
   buildHetsEligibilityPort,
@@ -4128,12 +4129,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
-  const stediStagingSyntheticComposition = dbHandle
-    ? await buildStagingSyntheticEvidenceComposition({
-        db: dbHandle.db,
-        runtime: stediTestStagingRuntime,
-      })
-    : null;
+  let stediStagingSyntheticComposition: Awaited<
+    ReturnType<typeof buildStagingSyntheticEvidenceComposition>
+  > = null;
   // ADR-0049 Phase 4 — where an organization's emailed links point (its own subdomain when TENANT_BASE_DOMAIN is set,
   // else the global origin exactly as before). Undefined without a database: no org to name, global origins apply.
   const tenantAppOrigin = dbHandle ? createDbTenantAppOrigin(dbHandle.db) : undefined;
@@ -4590,6 +4588,39 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     process.env,
     m23SecretKeys,
   );
+  if (dbHandle) {
+    const bootstrapRouteResolver =
+      stediTestStagingRuntime?.deployment === "staging" &&
+      stediTestStagingRuntime.target &&
+      clearinghouseSecretCipher
+        ? buildDrizzleStediTestPayerRouteResolver({
+            db: dbHandle.db,
+            runtime: stediTestStagingRuntime,
+            cipher: clearinghouseSecretCipher,
+            coveragePayerFacts: async (input) => {
+              const rows = await getSeam("PatientCoverageReader").coveragesForPatient({
+                organizationId: input.organizationId,
+                patientId: input.patientId,
+              });
+              const row = rows.find((coverage) => coverage.id === input.patientPayerId);
+              return row
+                ? {
+                    payerId: row.payerId,
+                    coverageKind: row.coverageKind,
+                    effectiveFrom: row.effectiveFrom,
+                    effectiveTo: row.effectiveTo,
+                  }
+                : null;
+            },
+            activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+          })
+        : undefined;
+    stediStagingSyntheticComposition = await buildStagingSyntheticEvidenceComposition({
+      db: dbHandle.db,
+      runtime: stediTestStagingRuntime,
+      ...(bootstrapRouteResolver ? { bootstrapRouteResolver } : {}),
+    });
+  }
   const clearinghouseFallback = platformFallbackFromEnv(process.env);
   const claimMdNoticeUploadsEnabled = process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true";
   const noticeUploadWarnedOrgs = new Set<string>();
@@ -8902,13 +8933,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     providerNpi: m25PayeeNpi,
                     coveragePayerFacts: m23CoveragePayerFacts,
                     activeMedicarePayerById: m23ActiveMedicarePayerById,
+                    stediTestStaging: stediTestStagingRuntime,
+                    ...(stediStagingSyntheticComposition?.bootstrapRouteResolver
+                      ? {
+                          stediTestPayerRouteResolver:
+                            stediStagingSyntheticComposition.bootstrapRouteResolver,
+                        }
+                      : {}),
                     ...clearinghouseUsageFor,
                   }).contextFor(organizationId, providerEntityId, { effectiveDate, claimId });
                   // The same resolution the submit worker repeats, so the preview's fingerprint and the worker's keep matching.
-                  const accountReference = await claimAccountReferenceFor(
-                    { binding: clearinghouseBinding, env: process.env },
-                    organizationId,
-                  );
+                  const accountReference =
+                    context.stediTestAccountReference ??
+                    (await claimAccountReferenceFor(
+                      { binding: clearinghouseBinding, env: process.env },
+                      organizationId,
+                    ));
                   const resolvedSubmissionBinding = clearinghouseBinding.forOrg
                     ? await clearinghouseBinding.forOrg(organizationId)
                     : clearinghouseBinding;
@@ -12779,6 +12819,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               : null;
           },
           activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+          stediTestStaging: stediTestStagingRuntime,
+          ...(stediStagingSyntheticComposition?.bootstrapRouteResolver
+            ? {
+                stediTestPayerRouteResolver:
+                  stediStagingSyntheticComposition.bootstrapRouteResolver,
+              }
+            : {}),
           ...clearinghouseUsageFor,
         }),
       },

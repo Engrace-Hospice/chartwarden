@@ -56,6 +56,7 @@ export * from "./per-diem-rate-calculation";
 export * from "./provider-npi-verification";
 export * from "./sequestration-policy";
 export * from "./sia-calculation";
+export * from "./stedi-test-payer-route";
 export * from "./stedi-test-submission-artifact";
 export * from "./stedi-test-submission-response";
 export * from "./synthetic-claim-transport-authorization";

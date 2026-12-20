@@ -48,8 +48,10 @@ import {
   simulateSyntheticNoeTestEvidence,
 } from "../src/modules/23-billing-medicare/__tests__/synthetic-noe-test-evidence";
 import { createDrizzleAttemptStore } from "../src/modules/23-billing-medicare/clearinghouse-attempt-store";
+import { credentialAccountReference } from "../src/modules/23-billing-medicare/credential-account-reference";
 import { M23_OUTBOX_EVENTS } from "../src/modules/23-billing-medicare/events-by-m23";
 import { buildApplicationM23WorkerDeps } from "../src/modules/23-billing-medicare/jobs/application-worker-runtime";
+import { buildClearinghouseContextPort } from "../src/modules/23-billing-medicare/jobs/clearinghouse-context";
 import {
   buildM23SubmissionQueuePort,
   registerM23ClaimSubmissionWorkers,
@@ -77,6 +79,10 @@ import {
 } from "../src/modules/23-billing-medicare/services/staging-synthetic-composition";
 import { revokeStagingSyntheticProvenance } from "../src/modules/23-billing-medicare/services/staging-synthetic-provenance";
 import {
+  buildDrizzleStediTestPayerRouteResolver,
+  stediTestPayerRouteFingerprint,
+} from "../src/modules/23-billing-medicare/services/stedi-test-payer-route";
+import {
   STEDI_TEST_CREDENTIAL_REFERENCE,
   stediTestStagingRuntimeFromEnv,
 } from "../src/modules/23-billing-medicare/services/stedi-test-staging-runtime";
@@ -89,6 +95,7 @@ import {
   revokeSyntheticClaimSimulation,
   syntheticStediTestRuntimeAllowed,
 } from "../src/modules/23-billing-medicare/services/synthetic-claim-transport";
+import { buildClearinghouseSecretCipher } from "../src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher";
 import { buildKeyProvider } from "../src/modules/34-saas-tenant-platform/seam-registration";
 import { createMessageBodyCipher } from "../src/modules/36-messaging/messaging-write-core";
 import {
@@ -96,6 +103,7 @@ import {
   registerTerminologySeams,
 } from "../src/modules/38-terminology/index";
 import { createDbConsentStore, registerConsentSeams } from "../src/modules/39-consent/index";
+import { buildActiveMedicarePayerByIdReader } from "../src/modules/40-mdm/index";
 import { createDbMdmStore } from "../src/modules/40-mdm/mdm-store-db";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
 
@@ -159,6 +167,9 @@ describe.skipIf(
   let membershipId: string;
   let providerId: string;
   let patientId: string;
+  let canonicalPayerId: string;
+  let canonicalPayerX12Id: string;
+  let patientPayerId: string;
   let admissionId: string;
   let physicianId: string;
   let attendingId: string;
@@ -394,11 +405,17 @@ describe.skipIf(
         VALUES ($1,$2,$3,'Jane','Testpatient','1950-01-01','F','active')`,
       [patientId, orgId, `S2Q-${patientId}`],
     );
-    const patientPayerId = randomUUID();
+    canonicalPayerId = randomUUID();
+    canonicalPayerX12Id = `S3C${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
+    patientPayerId = randomUUID();
     await admin.query(
-      `INSERT INTO patient_payer (patient_id,organization_id,payer_id,rank,coverage_kind,subscriber_id,effective_from,effective_to)
-         VALUES ($1,$2,$3,1,'medicare_ffs',$4,'2000-01-01',NULL)`,
-      [patientId, orgId, patientPayerId, SYNTHETIC_MBI],
+      `INSERT INTO payer (id,kind,payer_id,name,status) VALUES ($1,'medicare',$2,'Synthetic Medicare test payer','active')`,
+      [canonicalPayerId, canonicalPayerX12Id],
+    );
+    await admin.query(
+      `INSERT INTO patient_payer (id,patient_id,organization_id,payer_id,rank,coverage_kind,subscriber_id,effective_from,effective_to)
+         VALUES ($1,$2,$3,$4,1,'medicare_ffs',$5,'2000-01-01',NULL)`,
+      [patientPayerId, patientId, orgId, canonicalPayerId, SYNTHETIC_MBI],
     );
 
     await admin.query(
@@ -2093,7 +2110,153 @@ describe.skipIf(
     expect(validatingClaim).toMatchObject({ state: "VALIDATING", id: assembled.claimId });
 
     const deploymentId = expectedDatabaseName.slice("cw_stedi_test_".length);
-    const digest = (label: string) => createHash("sha256").update(label).digest("hex");
+    const routeCipher = buildClearinghouseSecretCipher(randomBytes(32));
+    const routeCredential = `synthetic-only-stedi-test-${randomUUID().replaceAll("-", "")}`;
+    const clearinghouseConfigId = randomUUID();
+    const sealedRouteCredential = await routeCipher.encrypt(orgId, routeCredential, {
+      vendor: "stedi",
+      mode: "test",
+      rowId: clearinghouseConfigId,
+    });
+    const credentialFingerprint = routeCipher.fingerprint("stedi", routeCredential);
+    const credentialFingerprintKeyId = routeCipher.fingerprintKeyId;
+    const accountReference = credentialAccountReference("stedi", routeCredential);
+    await admin.query(
+      `INSERT INTO tenant_clearinghouse_config
+        (id,organization_id,vendor,mode,status,secret_cipher,secret_dek_version,credential_fingerprint,
+         credential_fingerprint_key_id,verification_kind,verification_evidence,verified_at,
+         verified_by_membership_id,set_by_membership_id,version)
+       VALUES ($1,$2,'stedi','test','verified',$3,$4,$5,$6,'attested',
+         'S3C1 synthetic-only disposable route fixture; no vendor credential or request',
+         $7,$8,$8,1)`,
+      [
+        clearinghouseConfigId,
+        orgId,
+        sealedRouteCredential.cipher,
+        sealedRouteCredential.dekVersion,
+        credentialFingerprint,
+        credentialFingerprintKeyId,
+        TEST_CLOCK,
+        membershipId,
+      ],
+    );
+    const claimForRoute = await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+      tx
+        .select({
+          id: schema.claim.id,
+          patientId: schema.claim.patientId,
+          patientPayerId: schema.claim.patientPayerId,
+          serviceFrom: schema.claim.serviceFrom,
+          serviceTo: schema.claim.serviceTo,
+        })
+        .from(schema.claim)
+        .where(eq(schema.claim.id, assembled.claimId))
+        .limit(1)
+        .then((rows) => rows[0]),
+    );
+    const [routeProfile] = await withOrgContext(app.db, { organizationId: orgId, userId }, (tx) =>
+      tx
+        .select({
+          id: schema.billingEdiProfile.id,
+          version: schema.billingEdiProfile.version,
+          submitterName: schema.billingEdiProfile.submitterName,
+          submitterId: schema.billingEdiProfile.submitterId,
+          submitterContactName: schema.billingEdiProfile.submitterContactName,
+          submitterContactPhone: schema.billingEdiProfile.submitterContactPhone,
+          receiverName: schema.billingEdiProfile.receiverName,
+          receiverId: schema.billingEdiProfile.receiverId,
+          receiverApplicationCode: schema.billingEdiProfile.receiverApplicationCode,
+        })
+        .from(schema.billingEdiProfile)
+        .where(
+          and(
+            eq(schema.billingEdiProfile.organizationId, orgId),
+            eq(schema.billingEdiProfile.providerEntityId, providerId),
+            eq(schema.billingEdiProfile.routeKey, "stedi"),
+          ),
+        )
+        .limit(1),
+    );
+    expect(claimForRoute).toBeDefined();
+    expect(routeProfile).toBeDefined();
+    const routeRecordId = randomUUID();
+    const routeApprovedAt = TEST_CLOCK;
+    await admin.query(
+      `INSERT INTO m23_stedi_test_payer_route
+        (id,organization_id,provider_entity_id,payer_id,clearinghouse_config_id,account_reference,
+         credential_reference,credential_fingerprint,credential_fingerprint_key_id,clearinghouse_config_version,
+         canonical_x12_payer_id,external_payer_id,submitter_id,receiver_id,receiver_application_code,
+         edi_profile_version,effective_from,effective_to,status,approval_source,approval_reference,
+         approved_by_membership_id,approved_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,'SYNSTEDI',$11,$12,$13,$14,
+         '2000-01-01',NULL,'approved','operator_reviewed_test_route',$15,$16,$17)`,
+      [
+        routeRecordId,
+        orgId,
+        providerId,
+        canonicalPayerId,
+        clearinghouseConfigId,
+        accountReference,
+        STEDI_TEST_CREDENTIAL_REFERENCE,
+        credentialFingerprint,
+        credentialFingerprintKeyId,
+        canonicalPayerX12Id,
+        routeProfile!.submitterId,
+        routeProfile!.receiverId,
+        routeProfile!.receiverApplicationCode,
+        routeProfile!.version,
+        `S3C1.synthetic.${FIXTURE_ID}`,
+        membershipId,
+        routeApprovedAt,
+      ],
+    );
+    const routeFingerprintFacts = await withOrgContext(
+      app.db,
+      { organizationId: orgId, userId },
+      async (tx) => {
+        const [route] = await tx
+          .select()
+          .from(schema.m23StediTestPayerRoute)
+          .where(eq(schema.m23StediTestPayerRoute.id, routeRecordId))
+          .limit(1);
+        const [config] = await tx
+          .select()
+          .from(schema.tenantClearinghouseConfig)
+          .where(eq(schema.tenantClearinghouseConfig.id, clearinghouseConfigId))
+          .limit(1);
+        const [payer] = await tx
+          .select({ updatedAt: schema.payers.updatedAt })
+          .from(schema.payers)
+          .where(eq(schema.payers.id, canonicalPayerId))
+          .limit(1);
+        const [profile] = await tx
+          .select({
+            id: schema.billingEdiProfile.id,
+            version: schema.billingEdiProfile.version,
+            submitterName: schema.billingEdiProfile.submitterName,
+            submitterId: schema.billingEdiProfile.submitterId,
+            submitterContactName: schema.billingEdiProfile.submitterContactName,
+            submitterContactPhone: schema.billingEdiProfile.submitterContactPhone,
+            receiverName: schema.billingEdiProfile.receiverName,
+            receiverId: schema.billingEdiProfile.receiverId,
+            receiverApplicationCode: schema.billingEdiProfile.receiverApplicationCode,
+          })
+          .from(schema.billingEdiProfile)
+          .where(eq(schema.billingEdiProfile.id, routeProfile!.id))
+          .limit(1);
+        if (!route || !config || !payer || !profile || !claimForRoute) {
+          throw new Error("synthetic route facts unavailable");
+        }
+        return { route, config, payer, profile };
+      },
+    );
+    const routeFingerprint = stediTestPayerRouteFingerprint({
+      route: routeFingerprintFacts.route,
+      claim: claimForRoute!,
+      payerUpdatedAt: routeFingerprintFacts.payer.updatedAt,
+      ediProfile: routeFingerprintFacts.profile,
+      config: routeFingerprintFacts.config,
+    });
     const runtime = stediTestStagingRuntimeFromEnv({
       CHARTWARDEN_DEPLOYMENT_ENV: "staging",
       STEDI_TEST_STAGING_ENABLED: "true",
@@ -2106,10 +2269,10 @@ describe.skipIf(
       STEDI_TEST_STAGING_OPERATOR_USER_ID: userId,
       STEDI_TEST_STAGING_ELECTION_DATE: ELECTION_DAY,
       STEDI_TEST_STAGING_FIXTURE_ID: `s3pr-${FIXTURE_ID}`,
-      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: `stedi:credential-sha256:${digest("synthetic-account-reference")}`,
+      STEDI_TEST_STAGING_ACCOUNT_REFERENCE: accountReference,
       STEDI_TEST_STAGING_CREDENTIAL_REFERENCE: STEDI_TEST_CREDENTIAL_REFERENCE,
-      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: digest("synthetic-test-credential-fingerprint"),
-      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: digest("synthetic-stedi-test-route"),
+      STEDI_TEST_STAGING_CREDENTIAL_FINGERPRINT: credentialFingerprint,
+      STEDI_TEST_STAGING_ROUTE_FINGERPRINT: routeFingerprint,
       NODE_ENV: "production",
       PROCESS_ROLE: "api",
       DATABASE_URL: appUrl,
@@ -2122,9 +2285,109 @@ describe.skipIf(
       target: { claimId: assembled.claimId, deploymentId },
     });
     if (!runtime) throw new Error("synthetic staging runtime did not compose");
+    const buildRouteResolver = (db: typeof app.db) => {
+      const coverageReader = buildPatientCoverageReader(db);
+      return buildDrizzleStediTestPayerRouteResolver({
+        db,
+        runtime,
+        cipher: routeCipher,
+        coveragePayerFacts: async (coverageInput) => {
+          const coverages = await coverageReader.coveragesForPatient({
+            organizationId: coverageInput.organizationId,
+            patientId: coverageInput.patientId,
+          });
+          const coverage = coverages.find(
+            (candidate) => candidate.id === coverageInput.patientPayerId,
+          );
+          return coverage
+            ? {
+                payerId: coverage.payerId,
+                coverageKind: coverage.coverageKind,
+                effectiveFrom: coverage.effectiveFrom,
+                effectiveTo: coverage.effectiveTo,
+              }
+            : null;
+        },
+        activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+        clock: () => TEST_CLOCK,
+      });
+    };
+    const routeResolver = buildRouteResolver(app.db);
+    await expect(routeResolver.resolve({ target: runtime.target! })).resolves.toMatchObject({
+      vendor: "stedi",
+      mode: "test",
+      accountReference,
+      credentialReference: STEDI_TEST_CREDENTIAL_REFERENCE,
+      credentialFingerprint,
+      routeFingerprint,
+      payerId: "SYNSTEDI",
+      canonicalPayerId,
+      submitterId: "SYNTEST",
+      receiverId: "STEDITEST",
+      receiverApplicationCode: "STEDITEST",
+      routeRecordId,
+      clearinghouseConfigId,
+    });
+    const stagingRouteContext = await buildClearinghouseContextPort({
+      db: app.db,
+      env: {},
+      binding: { vendor: "stedi" },
+      providerNpi: async () => "1999999999",
+      usageFor: async () => "test",
+      stediTestStaging: runtime,
+      stediTestPayerRouteResolver: routeResolver,
+    }).contextFor(orgId, providerId, {
+      claimId: assembled.claimId,
+      effectiveDate: SERVICE_FROM,
+    });
+    expect(stagingRouteContext).toMatchObject({
+      payerId: "SYNSTEDI",
+      canonicalPayerId,
+      usage: "test",
+      stediTestAccountReference: accountReference,
+      stediTestRouteFingerprint: routeFingerprint,
+    });
+    await expect(
+      buildClearinghouseContextPort({
+        db: app.db,
+        env: {},
+        binding: { vendor: "stedi" },
+        providerNpi: async () => "1999999999",
+        usageFor: async () => "test",
+        stediTestStaging: runtime,
+      }).contextFor(orgId, providerId, {
+        claimId: assembled.claimId,
+        effectiveDate: SERVICE_FROM,
+      }),
+    ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_STAGING_UNAVAILABLE" });
+    const routeInsertPrivilege = await app.pool.query<{ allowed: boolean }>(
+      "SELECT has_table_privilege(current_user, 'm23_stedi_test_payer_route', 'INSERT') AS allowed",
+    );
+    expect(routeInsertPrivilege.rows[0]?.allowed).toBe(false);
+    await expect(
+      withOrgContext(app.db, { organizationId: randomUUID(), userId }, (tx) =>
+        tx
+          .select({ id: schema.m23StediTestPayerRoute.id })
+          .from(schema.m23StediTestPayerRoute)
+          .where(eq(schema.m23StediTestPayerRoute.id, routeRecordId)),
+      ),
+    ).resolves.toEqual([]);
+    await admin.query(
+      `UPDATE billing_edi_profile SET receiver_id='STEDITEST2',version=version+1 WHERE id=$1`,
+      [routeProfile!.id],
+    );
+    await expect(routeResolver.resolve({ target: runtime.target! })).rejects.toMatchObject({
+      code: "STEDI_TEST_ROUTE_EDI_PROFILE_MISMATCH",
+    });
+    await admin.query(`UPDATE billing_edi_profile SET receiver_id=$2,version=$3 WHERE id=$1`, [
+      routeProfile!.id,
+      routeProfile!.receiverId,
+      routeProfile!.version,
+    ]);
     const stagingComposition = await buildStagingSyntheticEvidenceComposition({
       db: app.db,
       runtime,
+      bootstrapRouteResolver: routeResolver,
     });
     expect(stagingComposition).not.toBeNull();
 
@@ -2275,20 +2538,12 @@ describe.skipIf(
         m40Reader,
         sessionContextResolver: createSessionContextResolver(bootstrapSession.store),
         routeResolver: {
-          async resolve({ target }) {
-            return {
-              vendor: "stedi",
-              mode: "test",
-              accountReference: routeMismatch
-                ? `${target.accountReference}.wrong`
-                : target.accountReference,
-              credentialReference: target.credentialReference,
-              credentialFingerprint: target.credentialFingerprint,
-              routeFingerprint: target.routeFingerprint,
-              payerId: "06014",
-              submitterId: "SYNTHETIC1",
-            };
-          },
+          resolve: ({ target }) =>
+            stagingComposition!.bootstrapRouteResolver!.resolve({
+              target: routeMismatch
+                ? { ...target, accountReference: `${target.accountReference}.wrong` }
+                : target,
+            }),
         },
         domainPreparation: { prepare: async () => prepared },
         clock: () => TEST_CLOCK,
@@ -2303,7 +2558,7 @@ describe.skipIf(
         bootstrap.bootstrap({
           actor: bootstrapActor,
         }),
-      ).rejects.toMatchObject({ reason: "target_scope_mismatch" });
+      ).rejects.toMatchObject({ code: "STEDI_TEST_ROUTE_TARGET_MISMATCH" });
       routeMismatch = false;
       const persisted = await bootstrap.bootstrap({
         actor: bootstrapActor,
@@ -2472,9 +2727,11 @@ describe.skipIf(
 
       await app.close();
       app = createDbClient({ connectionString: appUrl! });
+      const freshRouteResolver = buildRouteResolver(app.db);
       const freshComposition = await buildStagingSyntheticEvidenceComposition({
         db: app.db,
         runtime,
+        bootstrapRouteResolver: freshRouteResolver,
       });
       expect(freshComposition).not.toBeNull();
       const readinessInput = {

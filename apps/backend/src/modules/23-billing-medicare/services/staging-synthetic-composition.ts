@@ -28,6 +28,7 @@ const APP_ROLE = "chartwarden_app";
 const M23_BOOTSTRAP_ROLE = "m23_staging_synthetic_bootstrap";
 const M40_BOOTSTRAP_ROLE = "m40_staging_synthetic_bootstrap";
 const PROVENANCE_TTL_MS = 4 * 60 * 60 * 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface DatabaseRoleIdentity {
   readonly databaseName: string;
@@ -104,7 +105,12 @@ export interface StagingSyntheticBootstrapRouteProof {
   readonly credentialFingerprint: string;
   readonly routeFingerprint: string;
   readonly payerId: string;
+  readonly canonicalPayerId: string;
   readonly submitterId: string;
+  readonly receiverId: string;
+  readonly receiverApplicationCode: string;
+  readonly routeRecordId: string;
+  readonly clearinghouseConfigId: string;
 }
 
 export interface StagingSyntheticBootstrapRouteResolver {
@@ -158,19 +164,6 @@ export function buildStagingSyntheticBootstrapService(input: {
         actor: request.actor,
         runtime,
       });
-      const route = await input.routeResolver.resolve({ target });
-      if (
-        route?.vendor !== "stedi" ||
-        route.mode !== "test" ||
-        route.accountReference !== target.accountReference ||
-        route.credentialReference !== target.credentialReference ||
-        route.credentialFingerprint !== target.credentialFingerprint ||
-        route.routeFingerprint !== target.routeFingerprint ||
-        !/^[A-Z0-9-]{1,30}$/.test(route.payerId) ||
-        !/^[A-Z0-9]{1,15}$/.test(route.submitterId)
-      ) {
-        throw new StagingSyntheticProvenanceRefused("target_scope_mismatch");
-      }
 
       const expiresAt = new Date(now.getTime() + PROVENANCE_TTL_MS);
       if (!Number.isFinite(now.valueOf())) {
@@ -190,6 +183,27 @@ export function buildStagingSyntheticBootstrapService(input: {
         prepared.patientId !== target.patientId ||
         prepared.admissionId !== target.admissionId ||
         prepared.claimId !== target.claimId
+      ) {
+        throw new StagingSyntheticProvenanceRefused("target_scope_mismatch");
+      }
+
+      // Resolve after preparation: the authoritative route reader verifies the persisted claim's exact payer
+      // and service-period context against the reviewed Test route and current EDI profile.
+      const route = await input.routeResolver.resolve({ target });
+      if (
+        route?.vendor !== "stedi" ||
+        route.mode !== "test" ||
+        route.accountReference !== target.accountReference ||
+        route.credentialReference !== target.credentialReference ||
+        route.credentialFingerprint !== target.credentialFingerprint ||
+        route.routeFingerprint !== target.routeFingerprint ||
+        !/^[A-Z0-9-]{1,30}$/.test(route.payerId) ||
+        !UUID.test(route.canonicalPayerId) ||
+        !/^[A-Z0-9]{1,15}$/.test(route.submitterId) ||
+        !/^[A-Z0-9._-]{1,15}$/.test(route.receiverId) ||
+        !/^[A-Z0-9._-]{2,15}$/.test(route.receiverApplicationCode) ||
+        !UUID.test(route.routeRecordId) ||
+        !UUID.test(route.clearinghouseConfigId)
       ) {
         throw new StagingSyntheticProvenanceRefused("target_scope_mismatch");
       }
@@ -421,6 +435,8 @@ export interface StagingSyntheticValidationEvidenceInput {
 export interface StagingSyntheticEvidenceComposition {
   readonly runtime: StediTestStagingRuntime;
   readonly m40: ReturnType<typeof buildStagingSyntheticM40ReadPort>;
+  /** Fixed server-composed database resolver; absent outside a fully configured staging identity. */
+  readonly bootstrapRouteResolver?: StagingSyntheticBootstrapRouteResolver;
   validateEvidence(
     input: StagingSyntheticValidationEvidenceInput,
   ): Promise<Awaited<ReturnType<typeof loadStagingSyntheticValidationEvidence>> | null>;
@@ -449,6 +465,7 @@ export interface StagingSyntheticEvidenceComposition {
 export async function buildStagingSyntheticEvidenceComposition(input: {
   readonly db: DbClient;
   readonly runtime: StediTestStagingRuntime | null;
+  readonly bootstrapRouteResolver?: StagingSyntheticBootstrapRouteResolver;
 }): Promise<StagingSyntheticEvidenceComposition | null> {
   const runtime = input.runtime;
   if (runtime?.deployment !== "staging" || !runtime.target) return null;
@@ -475,6 +492,9 @@ export async function buildStagingSyntheticEvidenceComposition(input: {
   return {
     runtime,
     m40,
+    ...(input.bootstrapRouteResolver
+      ? { bootstrapRouteResolver: input.bootstrapRouteResolver }
+      : {}),
     async validateEvidence(evidenceInput) {
       const loaded = await loadStagingSyntheticValidationEvidence(
         evidenceInput.tx as DbClient,

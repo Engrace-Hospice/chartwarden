@@ -382,6 +382,8 @@ export {
   priorElectionClosureForOrg,
 } from "./services/prior-election-closure";
 export {
+  type StagingSyntheticBootstrapRouteProof,
+  type StagingSyntheticBootstrapRouteResolver,
   type StagingSyntheticBootstrapService,
   type StagingSyntheticEvidenceComposition,
   type StagingSyntheticPreparedClaim,
@@ -408,6 +410,13 @@ export {
   stagingSyntheticNoeSnapshot,
   verifyStagingSyntheticProvenanceFingerprint,
 } from "./services/staging-synthetic-provenance";
+export {
+  type StediTestPayerRouteProof,
+  type StediTestPayerRouteResolver,
+  type StediTestRouteRefusalCode,
+  buildDrizzleStediTestPayerRouteResolver,
+  stediTestPayerRouteFingerprint,
+} from "./services/stedi-test-payer-route";
 export {
   TRANSFER_NOTICE_SUBMIT_QUEUE,
   type TransferNoticeService,

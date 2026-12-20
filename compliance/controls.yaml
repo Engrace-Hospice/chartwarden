@@ -1110,6 +1110,14 @@ controls:
       - file: apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/baa-expiry.test.ts
       - file: apps/backend/src/modules/23-billing-medicare/claimmd-tenant-inbox/account-identity.test.ts
       - file: apps/backend/src/modules/23-billing-medicare/jobs/claim-submission-binding.test.ts
+      # STEDI-S3C1: an M23-owned Test-only institutional payer route is read through the tenant RLS role and bound to the
+      # current Stedi/Test config, payer coverage, credential identity and EDI profile. This does not attest vendor-side
+      # connection or BAA facts, create an operator route-management flow, or enable dispatch.
+      - file: packages/db/migrations/1629_m23_stedi_test_payer_route.sql
+      - file: apps/backend/src/modules/23-billing-medicare/services/stedi-test-payer-route.ts
+      - file: apps/backend/__tests__/stedi-s2q-disposable.live.test.ts
+      - file: apps/backend/src/modules/23-billing-medicare/__tests__/claim-837i-loader.test.ts
+      - file: docs/audits/clearinghouse-integration/STEDI_S3C1_AUTHORITATIVE_TEST_ROUTING.md
       # #1143: scheduled active-tenant expiry scan and platform-only prior-lapse projection, qualified with private PostgreSQL.
       - file: apps/backend/src/modules/23-billing-medicare/jobs/m23-jobs.ts
       - file: apps/backend/src/modules/23-billing-medicare/jobs/queues.ts

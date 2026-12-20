@@ -1021,6 +1021,7 @@ export const MODULES: ModuleDef[] = [
       "medicare_provider_routing_backfill_issue",
       "claimmd_medicare_payer_route",
       "claimmd_medicare_payer_enrollment",
+      "m23_stedi_test_payer_route",
       "noe_record",
       "notr_record",
       "sequestration_policy",

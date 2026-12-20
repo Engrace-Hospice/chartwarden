@@ -708,4 +708,48 @@ describe("the preview fingerprint is bound to the account the organization's cla
     // ... and differ from the platform's account, so a preview confirmed for one account cannot send under another
     expect(viaResolver).not.toBe(await fingerprintWith({ accountReference: "legacy-mac" }));
   });
+
+  it("uses the server-resolved Stedi staging account, route fingerprint, and EDI profile for the pinned claim", async () => {
+    const stediRouteFingerprint = "a".repeat(64);
+    const partiesFor = vi.fn(async () => PARTIES);
+    const result = await renderClaim837iPreview(
+      {
+        ...deps().value,
+        parties: { partiesFor },
+        previewIntegrityKey: KEY,
+        accountReferenceFor: async () => {
+          throw new Error("the staging route account must come from the resolved server context");
+        },
+      },
+      {
+        ...args,
+        actorUserId: ACTOR,
+        context: {
+          ...CONTEXT,
+          stediTestAccountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
+          stediTestRouteFingerprint: stediRouteFingerprint,
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    expect(partiesFor).toHaveBeenCalledWith(
+      expect.objectContaining({ routeKey: "stedi", payerId: CONTEXT.payerId }),
+    );
+    if (!result.ok) throw new Error("Stedi staging preview should render using its bound route");
+    expect(result.sourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
+
+    const changed = await renderClaim837iPreview(
+      { ...deps().value, previewIntegrityKey: KEY },
+      {
+        ...args,
+        actorUserId: ACTOR,
+        context: {
+          ...CONTEXT,
+          stediTestAccountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
+          stediTestRouteFingerprint: "c".repeat(64),
+        },
+      },
+    );
+    expect(changed.ok && changed.sourceFingerprint).not.toBe(result.sourceFingerprint);
+  });
 });

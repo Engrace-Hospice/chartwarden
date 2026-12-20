@@ -9,6 +9,8 @@ import { type ClearinghouseContext, clearinghouseUsageFromEnv } from "@chartward
 import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { tenantClaimMdAccountReference } from "../claimmd-evidence/store";
 import { resolveMedicareProviderRouting } from "../services/medicare-provider-routing";
+import type { StediTestPayerRouteProof } from "../services/stedi-test-payer-route";
+import type { StediTestStagingRuntime } from "../services/stedi-test-staging-runtime";
 import type { ClearinghouseContextPort } from "./clearinghouse-submission";
 
 export const CLEARINGHOUSE_PAYER_ID_ENV = "CLEARINGHOUSE_PAYER_ID";
@@ -80,6 +82,16 @@ export interface ClearinghouseContextDeps {
     tx: DbClient,
     payerId: string,
   ) => Promise<{ id: string; x12PayerId: string | null; name: string; updatedAt: Date } | null>;
+  /** Fixed server-composition capability for the one pinned, dispatch-disabled staging claim. */
+  readonly stediTestStaging?: StediTestStagingRuntime | null;
+  readonly stediTestPayerRouteResolver?: {
+    resolve(input: {
+      readonly target: NonNullable<StediTestStagingRuntime["target"]>;
+    }): Promise<Pick<
+      StediTestPayerRouteProof,
+      "payerId" | "canonicalPayerId" | "routeFingerprint" | "accountReference"
+    > | null>;
+  };
 }
 
 async function resolveDurableClaimMdRoute(
@@ -139,8 +151,7 @@ async function resolveDurableClaimMdRoute(
         patientPayerId: claim.patientPayerId,
       });
       if (
-        !coverage ||
-        coverage.coverageKind !== "medicare_ffs" ||
+        coverage?.coverageKind !== "medicare_ffs" ||
         coverage.effectiveFrom > claim.serviceFrom ||
         (coverage.effectiveTo !== null && coverage.effectiveTo < claim.serviceFrom)
       ) {
@@ -469,6 +480,46 @@ export function buildClearinghouseContextPort(
       }
       if (!billingNpi) {
         throw new Error("clearinghouse context: provider entity has no NPI on file");
+      }
+      const stagingTarget = deps.stediTestStaging?.target;
+      const isPinnedStagingClaim = Boolean(
+        stagingTarget &&
+          claimId === stagingTarget.claimId &&
+          organizationId === stagingTarget.organizationId &&
+          providerEntityId === stagingTarget.providerEntityId,
+      );
+      if (isPinnedStagingClaim) {
+        if (
+          deps.stediTestStaging?.deployment !== "staging" ||
+          deps.stediTestStaging.dispatchEnabled ||
+          !deps.stediTestPayerRouteResolver
+        ) {
+          throw new ChartWardenError(
+            "STEDI_TEST_ROUTE_STAGING_UNAVAILABLE",
+            "The approved Stedi Test payer route could not be verified",
+            503,
+          );
+        }
+        const route = await deps.stediTestPayerRouteResolver.resolve({ target: stagingTarget! });
+        if (!route) {
+          throw new ChartWardenError(
+            "STEDI_TEST_ROUTE_NOT_CONFIGURED",
+            "The approved Stedi Test payer route could not be verified",
+            422,
+          );
+        }
+        return {
+          organizationId,
+          providerEntityId,
+          payerId: route.payerId,
+          canonicalPayerId: route.canonicalPayerId,
+          correlationId: randomUUID(),
+          usage: "test",
+          billingNpi,
+          jurisdiction: routing.macJurisdiction,
+          stediTestRouteFingerprint: route.routeFingerprint,
+          stediTestAccountReference: route.accountReference,
+        };
       }
       let payerId = payerOverride || routing.macJurisdiction;
       let claimMdRouteFingerprint: string | undefined;
