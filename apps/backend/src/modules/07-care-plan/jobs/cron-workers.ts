@@ -16,6 +16,7 @@
 import { type DbClient, organizationTimezone } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   applyReviewGateMarkers,
   carePlanGateSnapshotsForOrg,
@@ -151,7 +152,8 @@ export function registerM7CronWorkers(deps: M7WorkerDeps): Worker[] {
  */
 export async function scheduleM7Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M7_QUEUES.gates, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {
