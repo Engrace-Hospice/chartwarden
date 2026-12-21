@@ -310,6 +310,6 @@ No PR was merged, closed, retargeted, or marked Ready for Review. No issue was c
 Only task-created containers, the internal network, host proxy, app/web processes, and private UAT config/credential files were removed. No broad Docker cleanup or protected-resource operation was run. The task-owned database and Redis had no production data and were removed after evidence capture. The six existing stashes and unrelated worktrees/branches were preserved.
 
 - Starting SHA: `822064872b9b6c95de4167b7976cca270b86c3f5`.
-- Final SHA: recorded after the scoped commit.
+- Implementation commit: `b570b286f887c5a731842ab176699c37c745fb53` on `feat/billing-test-journey-20261221`; the subsequent evidence-only report commit and final PR head are recorded in the PR description.
 - PR #1409 remains open and Draft; no deployment or merge occurred.
 - Genuine vendor requests: **0**. Genuine claim POSTs: **0**.
