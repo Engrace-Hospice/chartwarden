@@ -16421,6 +16421,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mdm/license/evidence/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Append a revocation revision to genuine physician-license evidence */
+        post: operations["postApiV1MdmLicenseEvidenceByIdRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mdm/license/manual": {
         parameters: {
             query?: never;
@@ -16432,6 +16449,23 @@ export interface paths {
         put?: never;
         /** Enter/update a license + expiration — Phase-1 manual (§4.2) */
         post: operations["postApiV1MdmLicenseManual"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mdm/license/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record human-reviewed, date-bounded genuine physician-license evidence */
+        post: operations["postApiV1MdmLicenseVerification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -82318,6 +82352,39 @@ export interface operations {
             "5XX": components["responses"]["Error"];
         };
     };
+    postApiV1MdmLicenseEvidenceByIdRevoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sourceReference: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
     postApiV1MdmLicenseManual: {
         parameters: {
             query?: never;
@@ -82347,6 +82414,46 @@ export interface operations {
                     "application/json": {
                         /** @constant */
                         recorded: true;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1MdmLicenseVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    canonicalPhysicianId: string;
+                    jurisdiction: string;
+                    licenseIdentifier?: string;
+                    /** Format: date */
+                    validFrom: string;
+                    /** Format: date */
+                    validThrough: string;
+                    evidenceSourceType: "manual_state_board_review" | "documented_license_copy";
+                    sourceReference: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
                     };
                 };
             };

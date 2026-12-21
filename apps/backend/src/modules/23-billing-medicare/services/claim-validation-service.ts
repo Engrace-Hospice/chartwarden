@@ -17,6 +17,7 @@ import {
   summarizeRuleRun,
 } from "@chartwarden/billing";
 import type * as schema from "@chartwarden/db/schema";
+import { m23StagingSyntheticValidationBinding } from "@chartwarden/db/schema";
 // apps/backend/src/modules/23-billing-medicare/services/claim-validation-service.ts — the M23 §11.A
 // pre-submission validation SERVICE (spec §10 task 28 / §4.5, D1 / D5).
 //
@@ -60,6 +61,11 @@ export interface MaterializedValidationInputs {
    * stored SIA snapshot and the claim's expected payment current. Absent on a port that does not materialise it.
    */
   readonly siaRefresh?: SiaRefreshInputs;
+  /** Present only when an isolated staging reader verified a durable M23 provenance row. */
+  readonly stagingSyntheticEvidence?: {
+    readonly provenanceId: string;
+    readonly contentFingerprint: string;
+  };
 }
 
 /**
@@ -298,6 +304,10 @@ export function buildClaimValidationService(
       claimId: claim.id,
       trigger: input.trigger,
       outcome,
+      evidenceProvenance:
+        built.stagingSyntheticEvidence || built.context.noe?.syntheticTestProvenance
+          ? "synthetic_test"
+          : "ordinary",
       runInputHash,
       rulesExecuted: results.length,
       rulesPassed: summary.passedCount,
@@ -358,6 +368,27 @@ export function buildClaimValidationService(
         extra: { validationRunId: run.id, failedRuleKeys },
       });
       claimState = failed.toState;
+    }
+
+    if (
+      built.stagingSyntheticEvidence &&
+      summary.blockingFailures === 0 &&
+      claimState === "ready"
+    ) {
+      const readyClaim = await claimRepo.findById(claim.id);
+      if (!readyClaim || readyClaim.latestValidationRunId !== run.id) {
+        throw new ConflictError("staging synthetic validation binding no longer matches the claim");
+      }
+      await tx.insert(m23StagingSyntheticValidationBinding).values({
+        organizationId: actor.organizationId,
+        provenanceId: built.stagingSyntheticEvidence.provenanceId,
+        claimId: claim.id,
+        validationRunId: run.id,
+        sourceClaimVersion: claim.version,
+        readyClaimVersion: readyClaim.version,
+        runInputHash,
+        contentFingerprint: built.stagingSyntheticEvidence.contentFingerprint,
+      });
     }
 
     return {

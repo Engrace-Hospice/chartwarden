@@ -48,7 +48,7 @@ import {
 } from "@chartwarden/shared/route-kit";
 import { ChartWardenError, NotFoundError } from "@chartwarden/types";
 import { Type } from "@sinclair/typebox";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { ORG_WIDE_BILLING_SCOPE_ROLES } from "../abac-predicates";
 import type { Synthetic837iPreviewInspection } from "../services/claim-837i-synthetic-preview";
 import type { ClaimAssemblyService } from "../services/claim-assembly";
@@ -58,6 +58,15 @@ import {
   verifyClaimPreviewToken,
 } from "../services/claim-preview-integrity";
 import type { SensitiveValue } from "../services/sensitive-value";
+import type {
+  StagingSyntheticReadinessInput,
+  StagingSyntheticReadinessResult,
+} from "../services/staging-synthetic-provenance";
+import {
+  type StediTestStagingRuntime,
+  matchesStediTestStagingClaim,
+  matchesStediTestStagingTarget,
+} from "../services/stedi-test-staging-runtime";
 import { type M23WriteActor, writeActorOf } from "./actor";
 import {
   ClaimIdParamsSchema,
@@ -139,6 +148,17 @@ export interface ClaimsRouteDeps {
     userId: string,
   ) => Promise<boolean>;
   readonly previewIntegrityKey?: string;
+  /** Server-owned staging authority. Omitted outside the explicitly configured staging deployment. */
+  readonly stediTestStaging?: StediTestStagingRuntime | null;
+  /** Server-composed durable evidence reader; never populated from HTTP or queue data. */
+  readonly readStagingSyntheticReadiness?: (
+    input: StagingSyntheticReadinessInput & { readonly userId: string },
+  ) => Promise<StagingSyntheticReadinessResult>;
+  /** Required by a staging composition; fail-closed shared-store limiter for outbound Test authorization. */
+  readonly stediTestSubmitRateLimit?: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
   readonly now?: () => number;
 }
 
@@ -311,6 +331,10 @@ const PageQuerySchema = Type.Object({
 /** Register the §4.1 claims-core routes (#1–#13) over the read / write / assembly services. */
 export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps): void {
   const { readService, writeService, assemblyService, payerRouteStatus } = deps;
+  const stagingDispatchEnabled = deps.stediTestStaging?.dispatchEnabled === true;
+  if (stagingDispatchEnabled && !deps.stediTestSubmitRateLimit) {
+    throw new Error("Stedi Test staging requires its fail-closed shared request limiter");
+  }
 
   // #1 POST /claims/assemble — server-authoritative DRAFT assembly (PE scope + idempotency + AI-block). §4.1.
   app.post(
@@ -434,6 +458,14 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
       const actor = actorOf(request);
       const { id } = parse(ClaimIdParamsSchema, request.params);
       const claim = await readService.getClaim(actor, id);
+      const currentValidationRun =
+        claim.latestValidationRunId && claim.latestValidation?.rulesFailed
+          ? await readService.getValidationRun(actor, id, claim.latestValidationRunId)
+          : null;
+      const blockingFindings =
+        currentValidationRun?.results
+          .filter((result) => result.outcome === "fail" && !result.overridden)
+          .map((result) => ({ ruleKey: result.ruleKey, severity: result.severity })) ?? [];
       const route = await payerRouteStatus(
         actor.organizationId,
         claim.providerEntityId,
@@ -441,6 +473,18 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         claim.claimId,
       );
       const now = (deps.now ?? Date.now)();
+      const staging =
+        deps.stediTestStaging?.deployment === "staging" ? deps.stediTestStaging : null;
+      const stageIdentityMatches =
+        staging !== null &&
+        matchesStediTestStagingTarget(staging, {
+          organizationId: actor.organizationId,
+          providerEntityId: claim.providerEntityId,
+          claimId: claim.claimId,
+          patientId: claim.patientId,
+          admissionId: claim.admissionId,
+          userId: actor.userId,
+        });
       const boundRouteFingerprint = routeFingerprintFor(
         route,
         actor.organizationId,
@@ -462,12 +506,42 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
                 ...(boundRouteFingerprint ? { routeFingerprint: boundRouteFingerprint } : {}),
               })
             : { status: "blocked" as const, gaps: [] as readonly ClaimGap[] };
+      const stagingEvidenceReadiness: StagingSyntheticReadinessResult = !staging
+        ? { evidenceReady: false, dispatchEnabled: false, reason: "staging_runtime_unavailable" }
+        : !stageIdentityMatches || rendered.status !== "rendered" || !boundRouteFingerprint
+          ? { evidenceReady: false, dispatchEnabled: false, reason: "target_scope_mismatch" }
+          : deps.readStagingSyntheticReadiness
+            ? await deps.readStagingSyntheticReadiness({
+                organizationId: actor.organizationId,
+                providerEntityId: claim.providerEntityId,
+                patientId: claim.patientId,
+                admissionId: claim.admissionId,
+                electionEffectiveDate: staging.target?.electionEffectiveDate ?? "",
+                claimId: claim.claimId,
+                claimVersion: claim.version,
+                accountReference: rendered.accountReference,
+                routeFingerprint: boundRouteFingerprint,
+                now: new Date(now),
+                userId: actor.userId,
+              })
+            : { evidenceReady: false, dispatchEnabled: false, reason: "provenance_missing" };
       const submissionEligible =
         claim.state === "ready" &&
         route.status !== "not_configured" &&
         rendered.status === "rendered" &&
+        claim.latestValidationRunId !== null &&
+        claim.latestValidation?.validationRunId === claim.latestValidationRunId &&
         (claim.latestValidation?.outcome === "all_pass" ||
-          claim.latestValidation?.outcome === "ready_for_submission");
+          claim.latestValidation?.outcome === "ready_for_submission") &&
+        blockingFindings.length === 0 &&
+        (!staging ||
+          (stageIdentityMatches &&
+            staging.dispatchEnabled &&
+            rendered.status === "rendered" &&
+            rendered.clearinghouseVendor === "stedi" &&
+            rendered.usage === "test" &&
+            stagingEvidenceReadiness.evidenceReady &&
+            rendered.clearinghouseCredentialFingerprint === staging.target?.credentialFingerprint));
       const confirmationExpiresAt = now + 10 * 60 * 1000;
       const previewConfirmation =
         deps.previewIntegrityKey &&
@@ -483,6 +557,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
                 providerEntityId: claim.providerEntityId,
                 actorUserId: actor.userId,
                 claimVersion: claim.version,
+                validationRunId: claim.latestValidationRunId,
                 sourceFingerprint: rendered.sourceFingerprint,
                 routeFingerprint: boundRouteFingerprint,
                 accountReference: rendered.accountReference,
@@ -515,6 +590,65 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
           ? new Date(confirmationExpiresAt).toISOString()
           : null,
         previewConfirmationToken: previewConfirmation,
+        ...(staging
+          ? {
+              stediTest: {
+                testOnly: true as const,
+                runtimeStatus: staging.status,
+                dispatchEnabled: staging.dispatchEnabled,
+                reasonCode: staging.reasonCode,
+                accountReference: staging.target?.accountReference ?? null,
+                claimVersion: claim.version,
+                validationRunId: claim.latestValidationRunId,
+                validationStatus: claim.latestValidation?.outcome ?? "missing",
+                validationCurrent:
+                  claim.latestValidationRunId !== null &&
+                  claim.latestValidation?.validationRunId === claim.latestValidationRunId,
+                blockingFindings,
+                missingPrerequisites: [
+                  ...(claim.state !== "ready" ? ["claim_not_ready"] : []),
+                  ...(claim.latestValidationRunId === null ? ["validation_missing"] : []),
+                  ...(claim.latestValidationRunId !== null &&
+                  claim.latestValidation?.validationRunId !== claim.latestValidationRunId
+                    ? ["validation_not_current"]
+                    : []),
+                  ...(claim.latestValidation?.outcome !== "all_pass" &&
+                  claim.latestValidation?.outcome !== "ready_for_submission"
+                    ? ["validation_not_eligible"]
+                    : []),
+                  ...(blockingFindings.length > 0 ? ["blocking_validation_findings"] : []),
+                  ...(route.status === "not_configured" ? ["test_route_not_configured"] : []),
+                  ...(rendered.status !== "rendered" ? ["837i_artifact_unavailable"] : []),
+                  ...(!stageIdentityMatches ? ["staging_claim_binding_mismatch"] : []),
+                  ...(!stagingEvidenceReadiness.evidenceReady
+                    ? [`synthetic_provenance_${stagingEvidenceReadiness.reason}`]
+                    : []),
+                  ...(!staging.dispatchEnabled ? ["staging_dispatch_disabled"] : []),
+                  ...(rendered.status === "rendered" &&
+                  (rendered.clearinghouseVendor !== "stedi" ||
+                    rendered.usage !== "test" ||
+                    rendered.accountReference !== staging.target?.accountReference ||
+                    rendered.clearinghouseCredentialFingerprint !==
+                      staging.target?.credentialFingerprint)
+                    ? ["stedi_test_route_mismatch"]
+                    : []),
+                ],
+                artifactReady:
+                  rendered.status === "rendered" && Boolean(rendered.sourceFingerprint),
+                syntheticEvidence: {
+                  evidenceReady: stagingEvidenceReadiness.evidenceReady,
+                  dispatchEnabled: false as const,
+                  reason: stagingEvidenceReadiness.reason,
+                },
+                identityBound: stageIdentityMatches,
+                operatorRequirements: {
+                  requiredPermission: "billing.claim.submit",
+                  stepUpRequired: true,
+                  explicitTestConfirmationRequired: true,
+                },
+              },
+            }
+          : {}),
         rendererStatus: rendered.status,
         ...(rendered.status === "rendered"
           ? {
@@ -659,7 +793,19 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
   // #7 POST /claims/:id/submit — READY → SUBMITTED; emits m23.claim.submit_requested (PE scope + step-up). §4.1.
   app.post(
     "/api/v1/billing/claims/:id/submit",
-    { preHandler: [AI_REJECT, SUBMIT, SUBMIT_ABAC, SUBMIT_STEPUP, IDEMPOTENT, IF_MATCH] },
+    {
+      preHandler: [
+        AI_REJECT,
+        SUBMIT,
+        SUBMIT_ABAC,
+        SUBMIT_STEPUP,
+        ...(stagingDispatchEnabled && deps.stediTestSubmitRateLimit
+          ? [deps.stediTestSubmitRateLimit]
+          : []),
+        IDEMPOTENT,
+        IF_MATCH,
+      ],
+    },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const { id } = parse(ClaimIdParamsSchema, request.params);
@@ -683,6 +829,42 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         );
       }
       const claim = await readService.getClaim(actor, id);
+      const staging =
+        deps.stediTestStaging?.deployment === "staging" ? deps.stediTestStaging : null;
+      if (staging) {
+        if (!staging.dispatchEnabled) {
+          throw new ChartWardenError(
+            "STEDI_TEST_STAGING_DISABLED",
+            "Stedi Test submissions are disabled for this staging deployment",
+            503,
+          );
+        }
+        if (
+          !matchesStediTestStagingClaim(staging, {
+            organizationId: actor.organizationId,
+            providerEntityId: claim.providerEntityId,
+            claimId: id,
+            patientId: claim.patientId,
+            admissionId: claim.admissionId,
+            userId: actor.userId,
+          })
+        ) {
+          throw new NotFoundError("Stedi Test claim not found");
+        }
+        if (body.testOnlyConfirmation !== true) {
+          throw new ChartWardenError(
+            "STEDI_TEST_CONFIRMATION_REQUIRED",
+            "explicit confirmation that this claim will be sent to the Stedi Test account is required",
+            422,
+          );
+        }
+      } else if (body.testOnlyConfirmation === true) {
+        throw new ChartWardenError(
+          "STEDI_TEST_STAGING_UNAVAILABLE",
+          "the server has no Stedi Test staging authority",
+          503,
+        );
+      }
       const route = await payerRouteStatus(
         actor.organizationId,
         claim.providerEntityId,
@@ -724,7 +906,8 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         !reviewed ||
         reviewed.claimVersion !== claim.version ||
         reviewed.claimVersion !== expectedVersion ||
-        reviewed.routeFingerprint !== currentRouteFingerprint
+        reviewed.routeFingerprint !== currentRouteFingerprint ||
+        (staging !== null && reviewed.validationRunId !== claim.latestValidationRunId)
       ) {
         throw new ChartWardenError(
           "CLAIM_PREVIEW_STALE",
@@ -756,8 +939,34 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
           409,
         );
       }
+      if (
+        staging &&
+        (reviewed.usage !== "test" ||
+          reviewed.clearinghouseVendor !== "stedi" ||
+          reviewed.accountReference !== staging.target?.accountReference ||
+          reviewed.clearinghouseCredentialFingerprint !== staging.target?.credentialFingerprint)
+      ) {
+        throw new ChartWardenError(
+          "STEDI_TEST_ROUTE_MISMATCH",
+          "the reviewed route is not the configured Stedi Test account",
+          409,
+        );
+      }
+      const stagedValidationRun =
+        staging && claim.latestValidationRunId && claim.latestValidation?.rulesFailed
+          ? await readService.getValidationRun(actor, id, claim.latestValidationRunId)
+          : null;
+      const stagedHasBlockingFindings = Boolean(
+        stagedValidationRun?.results.some(
+          (result) => result.outcome === "fail" && !result.overridden,
+        ),
+      );
       const eligible =
         claim.state === "ready" &&
+        (!staging ||
+          (claim.latestValidationRunId !== null &&
+            claim.latestValidation?.validationRunId === claim.latestValidationRunId &&
+            !stagedHasBlockingFindings)) &&
         (claim.latestValidation?.outcome === "all_pass" ||
           claim.latestValidation?.outcome === "ready_for_submission");
       if (!eligible)

@@ -31,6 +31,11 @@ export const validationRun = pgTable(
 
     trigger: m23ValidationRunTrigger("trigger").notNull(),
     outcome: m23ValidationRunOutcome("outcome").notNull(),
+    /** Distinguishes isolated Test validations from ordinary billing evidence. */
+    evidenceProvenance: text("evidence_provenance")
+      .$type<"ordinary" | "synthetic_test">()
+      .notNull()
+      .default("ordinary"),
 
     // Idempotency: identical (organization_id, claim_id, trigger, run_input_hash) collapses to one row.
     runInputHash: text("run_input_hash").notNull(), // sha256 of claim version + upstream-reader fingerprints

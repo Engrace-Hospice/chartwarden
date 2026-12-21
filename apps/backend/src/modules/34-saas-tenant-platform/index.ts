@@ -308,6 +308,7 @@ const SLICE_M34_SIGNUP_SERVICE: _SignupIntentRouteService = {
  * prod shape). The §4.6 ABAC predicates are registered separately at boot via
  * `registerTenantPlatformAbacPredicates`.
  */
+import type { StediTestRouteAdministrationPort } from "../../bootstrap/stedi-test-route-administration-port";
 import type { HelpRequestService } from "./help/help-request-contract";
 import { createUnboundHelpRequestService } from "./help/help-request-factory";
 import { type OnboardingWizard, createOnboardingWizard } from "./onboarding/wizard-service";
@@ -326,6 +327,7 @@ import {
   type PlatformOpsService,
   createInMemoryPlatformOpsService,
 } from "./routes/platform/ops-service";
+import { registerStediTestRouteAdminRoutes } from "./routes/platform/stedi-test-route-admin-routes";
 import {
   type SupportLedgerHookDeps,
   registerSupportLedgerHook,
@@ -377,6 +379,8 @@ export function mountTenantPlatformRoutes(
       /** Per-operator (across tenants) cap on the BAA revoke, a kill switch; fail-open in production (the audit row and alerts still fire). */
       clearinghouseRevokeBaaRateLimit?: (request: never, reply: never) => Promise<void>;
     };
+    /** Staging-only, platform_ops-only administration of the server-pinned Stedi Test payer route. */
+    stediTestRouteAdministration?: StediTestRouteAdministrationPort;
     public?: {
       service?: _SignupIntentRouteService;
       /** AC-05 — §22.1's 5/IP/hour limiter. Absent ⇒ `createAllowAllRateLimiter()`, i.e. UNLIMITED,
@@ -460,6 +464,9 @@ export function mountTenantPlatformRoutes(
         ? { verifyRateLimit: services.onboardingData.dosespotVerifyRateLimit as never }
         : {}),
     });
+  }
+  if (services?.stediTestRouteAdministration) {
+    registerStediTestRouteAdminRoutes(app, { service: services.stediTestRouteAdministration });
   }
 
   // ── tenant-scoped surface (withOrgContext; the tenant's own org) ──

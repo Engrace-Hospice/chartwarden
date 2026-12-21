@@ -382,6 +382,49 @@ export {
   priorElectionClosureForOrg,
 } from "./services/prior-election-closure";
 export {
+  type StagingPreparationReservationFailure,
+  StagingPreparationReservationRefused,
+  type StagingPreparationReservationService,
+  buildStagingPreparationReservationService,
+} from "./services/staging-preparation-reservation";
+export {
+  type StagingSyntheticBootstrapRouteProof,
+  type StagingSyntheticBootstrapRouteResolver,
+  type StagingSyntheticBootstrapService,
+  type StagingSyntheticEvidenceComposition,
+  type StagingSyntheticPreparedClaim,
+  buildStagingSyntheticBootstrapService,
+  buildStagingSyntheticEvidenceComposition,
+} from "./services/staging-synthetic-composition";
+export {
+  type StagingSyntheticM40AssessmentReader,
+  type StagingSyntheticM40ReadPort,
+  type StagingSyntheticProvenanceCandidate,
+  StagingSyntheticProvenanceRefused,
+  type StagingSyntheticReadinessFailure,
+  type StagingSyntheticReadinessInput,
+  type StagingSyntheticReadinessResult,
+  type StagingSyntheticValidationBinding,
+  buildStagingSyntheticM40ReadPort,
+  buildStagingSyntheticProvenanceRecord,
+  loadStagingSyntheticValidationEvidence,
+  persistStagingSyntheticProvenance,
+  readStagingSyntheticReadiness,
+  revokeStagingSyntheticProvenance,
+  stagingSyntheticContentFingerprint,
+  stagingSyntheticLicenseIds,
+  stagingSyntheticNoeSnapshot,
+  verifyStagingSyntheticProvenanceFingerprint,
+} from "./services/staging-synthetic-provenance";
+export {
+  type StediTestPayerRouteProof,
+  type StediTestPayerRouteResolver,
+  type StediTestRouteRefusalCode,
+  buildDrizzleStediTestPayerRouteResolver,
+  stediTestPayerRouteFingerprint,
+} from "./services/stedi-test-payer-route";
+export { buildDrizzleStediTestPayerRouteAdministration } from "./services/stedi-test-payer-route-administration";
+export {
   TRANSFER_NOTICE_SUBMIT_QUEUE,
   type TransferNoticeService,
   type TransferNoticeView,

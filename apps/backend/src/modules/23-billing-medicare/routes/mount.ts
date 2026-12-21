@@ -38,6 +38,7 @@ import { registerPlatformAdminRoutes } from "./platform-admin.routes";
 import { registerRateTableRoutes } from "./rate-table.routes";
 import { registerRuleConfigRoutes } from "./rule-config.routes";
 import { registerSequestrationPolicyRoutes } from "./sequestration-policy.routes";
+import { registerStagingPreparationRoutes } from "./staging-preparation.routes";
 import { registerTransferNoticeRoutes } from "./transfer-notice.routes";
 import { registerValidationRoutes } from "./validation.routes";
 import { registerVisitChargeRoutes } from "./visit-charge.routes";
@@ -103,7 +104,24 @@ export function mountM23Routes(
       ? { isSyntheticBillingPreparation: services.isSyntheticBillingPreparation }
       : {}),
     previewIntegrityKey: services.previewIntegrityKey,
+    stediTestStaging: services.stediTestStaging,
+    ...(services.readStagingSyntheticReadiness
+      ? { readStagingSyntheticReadiness: services.readStagingSyntheticReadiness }
+      : {}),
+    ...(services.stediTestSubmitRateLimit
+      ? { stediTestSubmitRateLimit: services.stediTestSubmitRateLimit }
+      : {}),
   });
+
+  if (services.stagingPreparationReservationService) {
+    if (services.stediTestStaging?.deployment !== "staging") {
+      throw new Error("staging preparation service cannot be mounted outside staging");
+    }
+    registerStagingPreparationRoutes(app, {
+      service: services.stagingPreparationReservationService,
+      runtime: services.stediTestStaging,
+    });
+  }
 
   // Route group B — validation + override (validation-runs read/detail, validate, result override).
   registerValidationRoutes(app, { readService, writeService });

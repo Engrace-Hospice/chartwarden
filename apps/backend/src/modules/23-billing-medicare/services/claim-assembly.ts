@@ -89,6 +89,8 @@ export interface ClaimAssemblyActor {
   readonly membershipId: string;
   /** `'user'|'system'|'consumer'|'worker'` — `ai_*` is rejected fail-closed (D13). */
   readonly actorKind: string;
+  /** Internal server-composition correlation. Route handlers never copy this from request data. */
+  readonly stagingPreparationReservationId?: string;
 }
 
 export interface ClaimAssemblyService {
@@ -478,6 +480,9 @@ export function buildClaimAssemblyService(
           serviceTo,
           // state defaults to DRAFT at the DB; this service never advances the lifecycle (spec response = DRAFT).
           claimControlNumber,
+          ...(actor.stagingPreparationReservationId
+            ? { stagingPreparationReservationId: actor.stagingPreparationReservationId }
+            : {}),
           macJurisdiction: pe.macJurisdiction,
           totalChargeCents,
           totalExpectedPaymentCents: sequestration.netCents,

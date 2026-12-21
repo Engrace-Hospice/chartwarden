@@ -140,13 +140,14 @@ export function buildClaim837iPartiesPortFactory(
   deps: Claim837iPartiesDeps,
 ): (tx: PartiesTx) => Claim837iPartiesPort {
   return (tx) => ({
-    async partiesFor({ organizationId, providerEntityId, payerId, canonicalPayerId }) {
-      const routeKey =
-        typeof deps.routeKey === "function"
+    async partiesFor({ organizationId, providerEntityId, payerId, canonicalPayerId, routeKey }) {
+      const resolvedRouteKey =
+        routeKey ??
+        (typeof deps.routeKey === "function"
           ? await deps.routeKey(tx, organizationId)
-          : deps.routeKey;
-      const profile = routeKey
-        ? await deps.profile(tx, organizationId, providerEntityId, routeKey)
+          : deps.routeKey);
+      const profile = resolvedRouteKey
+        ? await deps.profile(tx, organizationId, providerEntityId, resolvedRouteKey)
         : null;
       const provider = await deps.provider(tx, organizationId, providerEntityId);
       const payerName =

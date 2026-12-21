@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { tenantClaimMdAccountReference } from "../claimmd-evidence/store";
+import type { StediTestStagingRuntime } from "../services/stedi-test-staging-runtime";
 import { ClearinghouseTransportError, transportUpload } from "./clearinghouse-submission";
 
 const x12 = readFileSync(
@@ -358,6 +359,120 @@ describe("M23 vendor-specific claim representations", () => {
         kind: "claim_837i",
         x12,
         controlNumber: "WXHOSP0001",
+      }),
+    ).rejects.toMatchObject({ code: "CH_NOT_WIRED", ambiguous: false });
+    expect(submitClaim).not.toHaveBeenCalled();
+  });
+
+  it("allows only the server-bound Stedi Test claim through the ordinary M23 transport", async () => {
+    const claimId = "00000000-0000-4000-8000-000000000003";
+    const accountReference = `stedi:credential-sha256:${"b".repeat(64)}`;
+    const runtime: StediTestStagingRuntime = {
+      deployment: "staging",
+      status: "ready",
+      reasonCode: null,
+      dispatchEnabled: true,
+      egressApprovalReference: "OPS-TEST-2026-01",
+      target: {
+        deploymentId: "staging-demo-01",
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        claimId,
+        patientId: "00000000-0000-4000-8000-000000000005",
+        admissionId: "00000000-0000-4000-8000-000000000006",
+        operatorUserId: "00000000-0000-4000-8000-000000000007",
+        electionEffectiveDate: "2026-12-01",
+        serviceFrom: "2026-12-01",
+        serviceTo: "2026-12-05",
+        fixtureId: "fixture-stedi-worker-01",
+        accountReference,
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint: "a".repeat(64),
+        credentialFingerprintKeyId: "synthetic-key-01",
+        routeFingerprint: "c".repeat(64),
+        maximumClaimSubmissions: 1,
+      },
+    };
+    const submitClaim = vi.fn(async (_ctx: unknown, submission: unknown) => ({
+      ok: true as const,
+      data: {
+        clearinghouseSubmissionId: "stedi-synthetic-response",
+        idempotencyKey: "staging-synthetic-attempt",
+        controlNumber: "WXHOSP0001",
+        receivedAt: "2026-12-20T00:00:00.000Z",
+        replayed: false,
+      },
+    }));
+    const transport = {
+      binding: {
+        vendor: "stedi",
+        accountReference,
+        transport: { submitClaim },
+      },
+      contexts: { contextFor: async () => context, providerEntitiesFor: async () => [] },
+      stediTestStaging: runtime,
+    };
+    const upload = transportUpload(transport as never);
+    const result = await upload({
+      organizationId: context.organizationId,
+      providerEntityId: context.providerEntityId,
+      kind: "claim_837i",
+      x12,
+      controlNumber: "WXHOSP0001",
+      claimId,
+    });
+    expect(result.accepted).toBe(true);
+    expect(submitClaim).toHaveBeenCalledOnce();
+    expect(submitClaim.mock.calls[0]?.[1]).toMatchObject({
+      payload: { format: "x12", x12 },
+    });
+  });
+
+  it("refuses the ordinary M23 Test path when claim or account binding differs", async () => {
+    const submitClaim = vi.fn();
+    const runtime: StediTestStagingRuntime = {
+      deployment: "staging",
+      status: "ready",
+      reasonCode: null,
+      dispatchEnabled: true,
+      egressApprovalReference: "OPS-TEST-2026-01",
+      target: {
+        deploymentId: "staging-demo-01",
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        claimId: "00000000-0000-4000-8000-000000000003",
+        patientId: "00000000-0000-4000-8000-000000000005",
+        admissionId: "00000000-0000-4000-8000-000000000006",
+        operatorUserId: "00000000-0000-4000-8000-000000000007",
+        electionEffectiveDate: "2026-12-01",
+        serviceFrom: "2026-12-01",
+        serviceTo: "2026-12-05",
+        fixtureId: "fixture-stedi-worker-01",
+        accountReference: `stedi:credential-sha256:${"b".repeat(64)}`,
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint: "a".repeat(64),
+        credentialFingerprintKeyId: "synthetic-key-01",
+        routeFingerprint: "c".repeat(64),
+        maximumClaimSubmissions: 1,
+      },
+    };
+    const transport = {
+      binding: {
+        vendor: "stedi",
+        accountReference: "different-account",
+        transport: { submitClaim },
+      },
+      contexts: { contextFor: async () => context, providerEntitiesFor: async () => [] },
+      stediTestStaging: runtime,
+    };
+    await expect(
+      transportUpload(transport as never)({
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        kind: "claim_837i",
+        x12,
+        controlNumber: "WXHOSP0001",
+        claimId: runtime.target!.claimId,
       }),
     ).rejects.toMatchObject({ code: "CH_NOT_WIRED", ambiguous: false });
     expect(submitClaim).not.toHaveBeenCalled();

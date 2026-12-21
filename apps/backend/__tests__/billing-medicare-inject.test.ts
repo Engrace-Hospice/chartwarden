@@ -58,6 +58,7 @@ import {
   buildM23AbacPredicates,
 } from "../src/modules/23-billing-medicare/abac-predicates";
 import { M23_PERMISSION_KEY_LIST } from "../src/modules/23-billing-medicare/permission-keys";
+import type { ClaimsRouteDeps } from "../src/modules/23-billing-medicare/routes/claims.routes";
 import type { M23InternalSeamProvider } from "../src/modules/23-billing-medicare/routes/mount";
 import { mountM23Routes } from "../src/modules/23-billing-medicare/routes/mount";
 import type {
@@ -974,7 +975,12 @@ function makeServer(
     status: "not_applicable",
   }),
   renderClaimPreview?: NonNullable<Parameters<typeof mountM23Routes>[1]>["renderClaimPreview"],
-  options: { readonly previewIntegrityKey?: string; readonly readyClaim?: boolean } = {},
+  options: {
+    readonly previewIntegrityKey?: string;
+    readonly readyClaim?: boolean;
+    readonly stediTestStaging?: ClaimsRouteDeps["stediTestStaging"];
+    readonly readStagingSyntheticReadiness?: ClaimsRouteDeps["readStagingSyntheticReadiness"];
+  } = {},
 ) {
   const backend = createM23TestBackend();
 
@@ -1051,6 +1057,10 @@ function makeServer(
     payerRouteStatus,
     ...(options.previewIntegrityKey ? { previewIntegrityKey: options.previewIntegrityKey } : {}),
     ...(renderClaimPreview ? { renderClaimPreview } : {}),
+    ...(options.stediTestStaging ? { stediTestStaging: options.stediTestStaging } : {}),
+    ...(options.readStagingSyntheticReadiness
+      ? { readStagingSyntheticReadiness: options.readStagingSyntheticReadiness }
+      : {}),
     internalSeam: backend.internalSeam,
     sequestrationService: backend.sequestrationService,
   });
@@ -1104,6 +1114,113 @@ describe("M23 route smoke — the M1 boundary", () => {
     });
     expect(res.body).not.toContain("rawX12");
     expect(res.body).not.toContain("mbi");
+    await app.close();
+  });
+
+  it("projects durable synthetic readiness for the pinned Test claim while keeping dispatch disabled", async () => {
+    const accountReference = `stedi:credential-sha256:${"a".repeat(64)}`;
+    const credentialFingerprint = "b".repeat(64);
+    const routeFingerprint = "c".repeat(64);
+    const stagingRuntime = {
+      deployment: "staging",
+      status: "disabled",
+      reasonCode: "egress_not_approved",
+      dispatchEnabled: false,
+      egressApprovalReference: null,
+      target: {
+        deploymentId: "staging-inject-01",
+        organizationId: ORG,
+        providerEntityId: PROVIDER_ENTITY,
+        claimId: CLAIM,
+        patientId: PATIENT,
+        admissionId: ADMISSION,
+        operatorUserId: "super_1",
+        electionEffectiveDate: "2026-01-01",
+        fixtureId: "synthetic-claim-01",
+        accountReference,
+        credentialReference: "chartwarden-stedi-api-key",
+        credentialFingerprint,
+        routeFingerprint,
+        maximumClaimSubmissions: 1,
+      },
+    } satisfies NonNullable<ClaimsRouteDeps["stediTestStaging"]>;
+    const readiness = vi.fn(async () => ({
+      evidenceReady: true as const,
+      dispatchEnabled: false as const,
+      reason: "campaign_authorization_required" as const,
+      provenanceId: "44444444-4444-4444-8444-444444444444",
+      validationRunId: VALIDATION_RUN,
+      contentFingerprint: "d".repeat(64),
+    }));
+    const renderer = vi.fn(async () => ({
+      status: "rendered" as const,
+      document: {
+        claimId: CLAIM,
+        claimControlNumber: "CCN-TEST-1",
+        tob: "811",
+        frequency: "1",
+        serviceFrom: "2026-01-01",
+        serviceTo: "2026-01-10",
+        admissionDate: "2025-12-20",
+        dischargeCodes: { patientStatus: "30", conditionCodes: [], occurrenceCodes: [] },
+        occurrenceSpans: [],
+        lines: [],
+        diagnoses: [],
+        totalChargeCents: 100000,
+        nonCoveredChargeCents: 0,
+        attendingPhysician: { npi: "1234567893", firstName: "Ada", lastName: "Vance" },
+        certifyingPhysician: null,
+        payerClaimControlNumber: null,
+      } satisfies ClaimDocument837iDetail,
+      sourceFingerprint: "e".repeat(64),
+      accountReference,
+      usage: "test" as const,
+      clearinghouseVendor: "stedi" as const,
+      clearinghouseCredentialFingerprint: credentialFingerprint,
+    }));
+    const { app } = makeServer(async () => ({ status: "verified", routeFingerprint }), renderer, {
+      readyClaim: true,
+      stediTestStaging: stagingRuntime,
+      readStagingSyntheticReadiness: readiness,
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/billing/claims/${CLAIM}/preparation`,
+      headers: SUPER_HEADERS,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(readiness).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: ORG,
+        providerEntityId: PROVIDER_ENTITY,
+        patientId: PATIENT,
+        admissionId: ADMISSION,
+        claimId: CLAIM,
+        accountReference,
+        routeFingerprint,
+        userId: "super_1",
+      }),
+    );
+    expect(res.json()).toMatchObject({
+      submissionEligible: false,
+      stediTest: {
+        testOnly: true,
+        runtimeStatus: "disabled",
+        dispatchEnabled: false,
+        syntheticEvidence: {
+          evidenceReady: true,
+          dispatchEnabled: false,
+          reason: "campaign_authorization_required",
+        },
+        operatorRequirements: {
+          requiredPermission: "billing.claim.submit",
+          stepUpRequired: true,
+          explicitTestConfirmationRequired: true,
+        },
+      },
+    });
+    expect(res.body).not.toContain(credentialFingerprint);
+    expect(res.body).not.toContain("rawX12");
     await app.close();
   });
 

@@ -104,6 +104,10 @@ export {
   getMdmEntityProvider,
   registerMdmSeams,
 } from "./seams";
+export {
+  type StagingSyntheticPhysicianLicenseInput,
+  provisionStagingSyntheticPhysicianLicenseEvidence,
+} from "./staging-synthetic-license-provisioner";
 export { M40_PLATFORM_JOB_ID, wireM40Tenancy } from "./wiring";
 
 import type { DbClient } from "@chartwarden/db";

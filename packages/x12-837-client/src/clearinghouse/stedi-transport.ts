@@ -156,7 +156,7 @@ function wireIdempotencyKey(scope: string, idempotencyKey: string): string {
 export function createStediTransportFromEnv(
   env: EnvMap,
   attempts: SubmissionAttemptStore,
-  extras: Pick<StediTransportOptions, "onAnomaly" | "now"> = {},
+  extras: Pick<StediTransportOptions, "fetch" | "onAnomaly" | "now"> = {},
 ): StediTransport {
   const apiKey = env[STEDI_API_KEY_ENV]?.trim();
   if (!apiKey) throw new Error(`${STEDI_API_KEY_ENV} is required for CLEARINGHOUSE_VENDOR=stedi`);

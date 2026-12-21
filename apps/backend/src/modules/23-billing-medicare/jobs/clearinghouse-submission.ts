@@ -34,6 +34,10 @@ import {
   claimMdEvidenceFor,
 } from "../claimmd-evidence/store";
 import {
+  type StediTestStagingRuntime,
+  matchesStediTestStagingClaim,
+} from "../services/stedi-test-staging-runtime";
+import {
   type CredentialAlertPort,
   type CredentialGuardDeps,
   withCredentialGuard,
@@ -83,6 +87,8 @@ export interface M23TransportDeps {
   readonly alerts?: CredentialAlertPort;
   readonly logger?: CredentialGuardDeps["logger"];
   readonly now?: () => number;
+  /** Server-composed online staging authority; absent from ordinary application and production workers. */
+  readonly stediTestStaging?: StediTestStagingRuntime | null;
 }
 
 /** The idempotency key {@link transportUpload} files a submission under. */
@@ -252,11 +258,14 @@ function payloadFor(
     readonly x12: string;
     readonly stediJson?: StediClaimJson;
   },
+  allowStediTest = false,
 ): SubmissionPayload {
   if (vendor !== "stedi" || kind !== "claim") {
     return { format: "x12", x12: input.x12 };
   }
   if (usage === "test") {
+    if (vendor === "stedi" && kind === "claim" && allowStediTest)
+      return { format: "x12", x12: input.x12 };
     throw failure(
       kind,
       CH.NOT_WIRED,
@@ -332,6 +341,20 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
         ...(input.claimId ? { claimId: input.claimId } : {}),
       }),
     );
+    const stagingTargetMatches =
+      kind === "claim" &&
+      transport.binding.vendor === "stedi" &&
+      ctx.usage === "test" &&
+      Boolean(
+        transport.stediTestStaging &&
+          transport.binding.accountReference ===
+            transport.stediTestStaging.target?.accountReference &&
+          matchesStediTestStagingClaim(transport.stediTestStaging, {
+            organizationId: input.organizationId,
+            providerEntityId: input.providerEntityId,
+            claimId: input.claimId ?? "",
+          }),
+      );
     // A tenant's own Claim.MD account records under its own stores, the platform account under the platform's (never crossed).
     const evidence = claimMdEvidenceFor(transport, input.organizationId, ctx.usage);
     let evidenceId: string | null = null;
@@ -503,7 +526,7 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
       kind,
       controlNumber: input.controlNumber,
       idempotencyKey: input.idempotencyKey ?? submissionKeyFor(kind, input.controlNumber),
-      payload: payloadFor(transport.binding.vendor, kind, ctx.usage, input),
+      payload: payloadFor(transport.binding.vendor, kind, ctx.usage, input, stagingTargetMatches),
     } as const;
     const result = await withCredentialGuard(transport, ctx, () =>
       kind === "claim"

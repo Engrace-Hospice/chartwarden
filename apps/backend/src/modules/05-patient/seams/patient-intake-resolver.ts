@@ -9,7 +9,7 @@ import {
   isValidMedicareNumber,
   normalizeMedicareNumber,
 } from "@chartwarden/types";
-import { and, eq, gte, isNull, or } from "drizzle-orm";
+import { and, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { ensureAdmittingAssignment } from "../assignments-db";
 import { type MatchCandidate, runMatch } from "../matching/matcher";
 import { normalizeSubject } from "../matching/normalize";
@@ -18,8 +18,11 @@ import { createPatientReader } from "./patient-reader";
 
 const P = schema.patients;
 const ID = schema.patientIdentifiers;
+const CREATE_CORRELATION = schema.patientIntakeCreationCorrelations;
 const SEAM_SYSTEM_USER_ID = "";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const M6_REFERRAL_CORRELATION =
+  /^m6-referral:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:patient$/i;
 
 function splitReceiptName(name: string): { firstName: string; lastName: string } {
   const cleaned = name.trim().replace(/\s+/g, " ");
@@ -195,6 +198,39 @@ export function createDbPatientIntakeResolver(db: DbClient): PatientIntakeResolv
         db,
         { organizationId: input.organizationId, userId: actorUserId },
         async (tx) => {
+          if (input.creationCorrelationKey !== undefined) {
+            if (!M6_REFERRAL_CORRELATION.test(input.creationCorrelationKey)) {
+              throw new Error("patient intake creation correlation is invalid");
+            }
+            // M6 uses its immutable referral ID. Serializing only this opaque
+            // owner-issued key closes the M5-commit/M6-link crash window without storing PHI.
+            await tx.execute(sql`
+              SELECT pg_advisory_xact_lock(
+                hashtextextended(${`${input.organizationId}:${input.creationCorrelationKey}`}, 0)
+              )
+            `);
+            const [existing] = await tx
+              .select({
+                id: P.id,
+                organizationId: P.organizationId,
+                mrn: P.mrn,
+                legalFirstName: P.legalFirstName,
+                legalLastName: P.legalLastName,
+                dob: P.dob,
+                sexAssignedAtBirth: P.sexAssignedAtBirth,
+                providerEntityId: P.providerEntityId,
+              })
+              .from(CREATE_CORRELATION)
+              .innerJoin(P, eq(P.id, CREATE_CORRELATION.patientId))
+              .where(
+                and(
+                  eq(CREATE_CORRELATION.organizationId, input.organizationId),
+                  eq(CREATE_CORRELATION.correlationKey, input.creationCorrelationKey),
+                ),
+              )
+              .limit(1);
+            if (existing) return toIdentity(existing);
+          }
           const mrn = `MRN-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
           const today = new Date().toISOString().slice(0, 10);
           const [row] = await tx
@@ -245,6 +281,13 @@ export function createDbPatientIntakeResolver(db: DbClient): PatientIntakeResolv
               organizationId: input.organizationId,
               patientId: row.id,
               userId: input.createdByUserId,
+            });
+          }
+          if (input.creationCorrelationKey) {
+            await tx.insert(CREATE_CORRELATION).values({
+              organizationId: input.organizationId,
+              correlationKey: input.creationCorrelationKey,
+              patientId: row.id,
             });
           }
           return toIdentity(row);

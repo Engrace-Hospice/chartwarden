@@ -1,6 +1,7 @@
 import type { SubmissionAttemptStore } from "@chartwarden/x12-837-client";
 import type { createStediTestSubmissionResponseStore } from "../services/stedi-test-submission-response";
 import {
+  type IsolatedStediTestRuntimeBinding,
   buildSyntheticClaimMdTestTransport,
   buildSyntheticStediTestTransport,
 } from "../services/synthetic-claim-transport";
@@ -18,7 +19,10 @@ type BaseWorkerDeps = Parameters<typeof buildM23WorkerDeps>[0];
 export function buildApplicationM23WorkerDeps(
   input: Omit<
     BaseWorkerDeps,
-    "syntheticClaimMdTestTransport" | "syntheticStediTestTransport" | "syntheticStediResponseStore"
+    | "syntheticClaimMdTestTransport"
+    | "syntheticStediTestTransport"
+    | "syntheticStediResponseStore"
+    | "isolatedStediTestRuntimeBinding"
   > & {
     readonly env: Env;
     readonly attempts: SubmissionAttemptStore;
@@ -26,9 +30,17 @@ export function buildApplicationM23WorkerDeps(
     readonly syntheticStediResponseStore?: ReturnType<
       typeof createStediTestSubmissionResponseStore
     >;
+    readonly isolatedStediTestRuntimeBinding?: IsolatedStediTestRuntimeBinding;
   },
 ): ReturnType<typeof buildM23WorkerDeps> {
-  const { env, attempts, interceptedFetch, syntheticStediResponseStore, ...baseDeps } = input;
+  const {
+    env,
+    attempts,
+    interceptedFetch,
+    syntheticStediResponseStore,
+    isolatedStediTestRuntimeBinding,
+    ...baseDeps
+  } = input;
   if (env.SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT === "1" && !syntheticStediResponseStore)
     throw new Error("protected Stedi Test response capture is required");
   const syntheticClaimMdTestTransport = buildSyntheticClaimMdTestTransport(env, attempts, {
@@ -36,6 +48,9 @@ export function buildApplicationM23WorkerDeps(
   });
   const syntheticStediTestTransport = buildSyntheticStediTestTransport(env, attempts, {
     ...(interceptedFetch ? { fetch: interceptedFetch } : {}),
+    ...(isolatedStediTestRuntimeBinding
+      ? { isolatedBinding: isolatedStediTestRuntimeBinding }
+      : {}),
     ...(syntheticStediResponseStore
       ? { onTestClaimResponse: (response) => syntheticStediResponseStore.capture(response) }
       : {}),
@@ -45,5 +60,6 @@ export function buildApplicationM23WorkerDeps(
     syntheticClaimMdTestTransport,
     syntheticStediTestTransport,
     syntheticStediResponseStore,
+    isolatedStediTestRuntimeBinding,
   });
 }

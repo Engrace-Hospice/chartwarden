@@ -398,6 +398,7 @@ export const MODULES: ModuleDef[] = [
       "mdm_baa_record",
       "mdm_baa_required",
       "mdm_license_record",
+      "mdm_physician_license_evidence",
       "mdm_provisional",
       "merge_request",
       "nppes_sync_coordination",
@@ -461,6 +462,7 @@ export const MODULES: ModuleDef[] = [
       "patient_amendment_request",
       "patient_match_review",
       "patient_merge",
+      "patient_intake_creation_correlation",
     ], // M07-F02 analogue
   },
   {
@@ -978,6 +980,9 @@ export const MODULES: ModuleDef[] = [
       "synthetic_claim_transport_authorization",
       "stedi_test_submission_artifact",
       "stedi_test_submission_response",
+      "m23_staging_synthetic_provenance",
+      "m23_staging_synthetic_validation_binding",
+      "m23_staging_preparation_reservation",
       "clearinghouse_ack_cursor",
       "claimmd_response_stream",
       "claimmd_response_batch",
@@ -1018,6 +1023,7 @@ export const MODULES: ModuleDef[] = [
       "medicare_provider_routing_backfill_issue",
       "claimmd_medicare_payer_route",
       "claimmd_medicare_payer_enrollment",
+      "m23_stedi_test_payer_route",
       "noe_record",
       "notr_record",
       "sequestration_policy",

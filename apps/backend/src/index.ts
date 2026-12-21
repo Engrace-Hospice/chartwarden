@@ -442,6 +442,7 @@ import {
   M14_PACKET_BUILD_ROUTE_RATE_LIMIT,
   MAC_CREDENTIAL_TEST_ROUTE_RATE_LIMIT,
   MEDICAL_REVIEW_REPORT_ROUTE_RATE_LIMIT,
+  STEDI_TEST_STAGING_SUBMIT_ROUTE_RATE_LIMIT,
   TENANT_SLUG_AVAILABILITY_ROUTE_RATE_LIMIT,
   allRouteRateLimits,
   createRouteRateLimit,
@@ -1310,6 +1311,8 @@ import {
   buildDrizzleRateTableService,
   buildDrizzleRevalidationTargetResolver,
   buildDrizzleSequestrationPolicyService,
+  buildDrizzleStediTestPayerRouteAdministration,
+  buildDrizzleStediTestPayerRouteResolver,
   buildDrizzleVisitChargeService,
   buildDrizzleWageIndexService,
   buildHetsEligibilityPort,
@@ -1407,6 +1410,12 @@ import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
 import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
+import {
+  buildStagingPreparationReservationService,
+  readBoundStediTestStagingTarget,
+} from "./modules/23-billing-medicare/services/staging-preparation-reservation";
+import { buildStagingSyntheticEvidenceComposition } from "./modules/23-billing-medicare/services/staging-synthetic-composition";
+import { stediTestStagingRuntimeFromEnv } from "./modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "./modules/23-billing-medicare/services/stedi-test-submission-artifact";
 import { createStediTestSubmissionResponseStore } from "./modules/23-billing-medicare/services/stedi-test-submission-response";
 import { createBaaExpiryNotifier } from "./modules/23-billing-medicare/tenant-clearinghouse/baa-expiry-notice";
@@ -3979,6 +3988,15 @@ function buildM23AssemblyPorts(db: DbClient): {
       forRange: (orgId, patientId, range) =>
         claimAssemblyRangeContextForOrg(db, orgId, patientId, range),
     },
+    physicianLicenseJurisdiction: {
+      forServicePeriod: (orgId, patientId, range) =>
+        (getSeam("PatientAddressReader") as PatientAddressReader).serviceJurisdictionsBetween?.(
+          orgId,
+          patientId,
+          range.from,
+          range.to,
+        ) ?? Promise.resolve(null),
+    },
     // FY2027 — M6's election addendum facts for the `election_addendum_signed` rule (42 CFR 418.24(c)).
     m6ElectionAddendum: {
       forAdmission: (orgId, admissionId) =>
@@ -4072,6 +4090,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // Set by wireModuleSeams (via buildServer's registerModuleSeams) and read by the M36 EscalationRouter boot probe below.
   let m19RouterBoundOrgCount = 0;
   const role: Exclude<ProcessRole, "listener"> = listenerProcess ? "api" : requestedRole;
+  let stediTestStagingRuntime = stediTestStagingRuntimeFromEnv({
+    ...process.env,
+    PROCESS_ROLE: requestedRole,
+  });
   // audit #M2 — fail closed if a production secret is missing/weak (BETTER_AUTH_SECRET, TRUSTED_ORIGINS,
   // TWO_FACTOR_ENCRYPTION_KEY, DATABASE_URL, BETTER_AUTH_URL). No-op in dev/test. Runs first so a
   // misconfigured production deploy refuses to boot rather than serving with a weak/absent secret.
@@ -4112,6 +4134,45 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  const stagingBootstrapDatabaseUrl = process.env.STEDI_TEST_STAGING_M23_BOOTSTRAP_DATABASE_URL;
+  let stagingBootstrapDbHandle: ReturnType<typeof createDbClient> | undefined;
+  if (stagingBootstrapDatabaseUrl !== undefined) {
+    const identity = stediTestStagingRuntime?.identity;
+    let applicationUrl: URL;
+    let bootstrapUrl: URL;
+    try {
+      applicationUrl = new URL(process.env.DATABASE_URL ?? "");
+      bootstrapUrl = new URL(stagingBootstrapDatabaseUrl);
+    } catch {
+      throw new Error("Stedi Test staging bootstrap database configuration is invalid");
+    }
+    if (
+      stediTestStagingRuntime?.deployment !== "staging" ||
+      !identity ||
+      !process.env.DATABASE_URL ||
+      applicationUrl.protocol !== bootstrapUrl.protocol ||
+      applicationUrl.hostname !== bootstrapUrl.hostname ||
+      applicationUrl.port !== bootstrapUrl.port ||
+      applicationUrl.pathname !== bootstrapUrl.pathname ||
+      applicationUrl.pathname !== `/cw_stedi_test_${identity.deploymentId}` ||
+      bootstrapUrl.username === "chartwarden_app"
+    ) {
+      throw new Error("Stedi Test staging bootstrap database configuration is not isolated");
+    }
+    // This separately provisioned, least-privilege login may SET ROLE to the non-login M23 staging
+    // bootstrap capability. It is never the customer application pool and cannot enable dispatch.
+    stagingBootstrapDbHandle = createDbClient({ connectionString: stagingBootstrapDatabaseUrl });
+  }
+  if (stediTestStagingRuntime?.deployment === "staging" && dbHandle) {
+    const boundTarget = await readBoundStediTestStagingTarget(dbHandle.db, stediTestStagingRuntime);
+    stediTestStagingRuntime = { ...stediTestStagingRuntime, target: boundTarget };
+  }
+  let stediStagingSyntheticComposition: Awaited<
+    ReturnType<typeof buildStagingSyntheticEvidenceComposition>
+  > = null;
+  let stediTestRouteAdministration:
+    | ReturnType<typeof buildDrizzleStediTestPayerRouteAdministration>
+    | undefined;
   // ADR-0049 Phase 4 — where an organization's emailed links point (its own subdomain when TENANT_BASE_DOMAIN is set,
   // else the global origin exactly as before). Undefined without a database: no org to name, global origins apply.
   const tenantAppOrigin = dbHandle ? createDbTenantAppOrigin(dbHandle.db) : undefined;
@@ -4529,6 +4590,17 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const rateLimitStore = rateLimitRedisClient
     ? createRedisRateLimitStore(rateLimitRedisClient)
     : undefined;
+  const stediTestStagingSubmitRateLimit = stediTestStagingRuntime?.dispatchEnabled
+    ? rateLimitStore
+      ? createRouteRateLimit({
+          store: rateLimitStore,
+          limit: STEDI_TEST_STAGING_SUBMIT_ROUTE_RATE_LIMIT,
+          keyPrefix: "m23-stedi-test-staging-submit",
+        })
+      : (() => {
+          throw new Error("Stedi Test staging requires its shared rate-limit store");
+        })()
+    : undefined;
   // ADR-0053 D3 - the platform's clearinghouse binding. Unset keeps every transport call at CH_NOT_WIRED; a vendor
   // named with no adapter in this build throws here, so a misconfigured deploy refuses to boot.
   const platformClearinghouseBinding = bindPlatformClearinghouse(process.env, {
@@ -4557,6 +4629,70 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     process.env,
     m23SecretKeys,
   );
+  if (dbHandle) {
+    const bootstrapRouteResolver =
+      stediTestStagingRuntime?.deployment === "staging" &&
+      stediTestStagingRuntime.target &&
+      clearinghouseSecretCipher
+        ? buildDrizzleStediTestPayerRouteResolver({
+            db: dbHandle.db,
+            runtime: stediTestStagingRuntime,
+            cipher: clearinghouseSecretCipher,
+            coveragePayerFacts: async (input) => {
+              const rows = await getSeam("PatientCoverageReader").coveragesForPatient({
+                organizationId: input.organizationId,
+                patientId: input.patientId,
+              });
+              const row = rows.find((coverage) => coverage.id === input.patientPayerId);
+              return row
+                ? {
+                    payerId: row.payerId,
+                    coverageKind: row.coverageKind,
+                    effectiveFrom: row.effectiveFrom,
+                    effectiveTo: row.effectiveTo,
+                  }
+                : null;
+            },
+            activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+          })
+        : undefined;
+    if (
+      stediTestStagingRuntime?.deployment === "staging" &&
+      stediTestStagingRuntime.target &&
+      clearinghouseSecretCipher &&
+      platformDbHandle
+    ) {
+      stediTestRouteAdministration = buildDrizzleStediTestPayerRouteAdministration({
+        db: dbHandle.db,
+        platformDb: platformDbHandle.db,
+        platformAuditBypass: m34PlatformBypassAuditor,
+        platformJobId: M34_PLATFORM_JOB_ID,
+        runtime: stediTestStagingRuntime,
+        cipher: clearinghouseSecretCipher,
+        coveragePayerFacts: async (input) => {
+          const coverages = await getSeam("PatientCoverageReader").coveragesForPatient({
+            organizationId: input.organizationId,
+            patientId: input.patientId,
+          });
+          const coverage = coverages.find((candidate) => candidate.id === input.patientPayerId);
+          return coverage
+            ? {
+                payerId: coverage.payerId,
+                coverageKind: coverage.coverageKind,
+                effectiveFrom: coverage.effectiveFrom,
+                effectiveTo: coverage.effectiveTo,
+              }
+            : null;
+        },
+        activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+      });
+    }
+    stediStagingSyntheticComposition = await buildStagingSyntheticEvidenceComposition({
+      db: dbHandle.db,
+      runtime: stediTestStagingRuntime,
+      ...(bootstrapRouteResolver ? { bootstrapRouteResolver } : {}),
+    });
+  }
   const clearinghouseFallback = platformFallbackFromEnv(process.env);
   const claimMdNoticeUploadsEnabled = process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true";
   const noticeUploadWarnedOrgs = new Set<string>();
@@ -4720,6 +4856,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         attempts: createDrizzleAttemptStore(dbHandle.db),
         platformBinding: platformClearinghouseBinding,
         fallbackOrgIds: clearinghouseFallback.orgIds,
+        stediTestStaging: stediTestStagingRuntime,
         // a tenant's own account raised it: the warning names the organization
         onAnomaly: (anomaly, context) =>
           app.log.warn({ anomaly, ...context }, "Clearinghouse anomaly"),
@@ -8241,6 +8378,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   ),
               }),
             },
+            ...(stediTestRouteAdministration ? { stediTestRouteAdministration } : {}),
             // AC-05 — SECURITY_HARDENING §22.1's 5/IP/hour on the public signup surface. The route
             // has always composed the preHandler; the composition root never injected a limiter, so
             // `createAllowAllRateLimiter()` stood and the budget was unlimited. Note this is
@@ -8843,6 +8981,29 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 }),
                 medicareNoticeOperationalIssueService: m23NoticeOperationalIssues,
                 previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
+                stediTestStaging: stediTestStagingRuntime,
+                ...(stagingBootstrapDbHandle &&
+                stediTestStagingRuntime?.deployment === "staging" &&
+                stediTestStagingRuntime.identity
+                  ? {
+                      stagingPreparationReservationService:
+                        buildStagingPreparationReservationService({
+                          runtime: stediTestStagingRuntime,
+                          applicationDb: dbHandle.db,
+                          bootstrapDb: stagingBootstrapDbHandle.db,
+                          sessionContextResolver: getSeam("SessionContextResolver"),
+                        }),
+                    }
+                  : {}),
+                ...(stediStagingSyntheticComposition
+                  ? {
+                      readStagingSyntheticReadiness: (readinessInput) =>
+                        stediStagingSyntheticComposition.readReadiness(readinessInput),
+                    }
+                  : {}),
+                ...(stediTestStagingSubmitRateLimit
+                  ? { stediTestSubmitRateLimit: stediTestStagingSubmitRateLimit }
+                  : {}),
                 renderClaimPreview: async ({
                   organizationId,
                   actorUserId,
@@ -8858,13 +9019,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     providerNpi: m25PayeeNpi,
                     coveragePayerFacts: m23CoveragePayerFacts,
                     activeMedicarePayerById: m23ActiveMedicarePayerById,
+                    stediTestStaging: stediTestStagingRuntime,
+                    ...(stediStagingSyntheticComposition?.bootstrapRouteResolver
+                      ? {
+                          stediTestPayerRouteResolver:
+                            stediStagingSyntheticComposition.bootstrapRouteResolver,
+                        }
+                      : {}),
                     ...clearinghouseUsageFor,
                   }).contextFor(organizationId, providerEntityId, { effectiveDate, claimId });
                   // The same resolution the submit worker repeats, so the preview's fingerprint and the worker's keep matching.
-                  const accountReference = await claimAccountReferenceFor(
-                    { binding: clearinghouseBinding, env: process.env },
-                    organizationId,
-                  );
+                  const accountReference =
+                    context.stediTestAccountReference ??
+                    (await claimAccountReferenceFor(
+                      { binding: clearinghouseBinding, env: process.env },
+                      organizationId,
+                    ));
                   const resolvedSubmissionBinding = clearinghouseBinding.forOrg
                     ? await clearinghouseBinding.forOrg(organizationId)
                     : clearinghouseBinding;
@@ -11074,6 +11244,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   }
   // Close the separate M35 platform-ops credential pool on shutdown (when configured).
   if (platformDbHandle) app.addHook("onClose", () => platformDbHandle.close());
+  if (stagingBootstrapDbHandle) {
+    app.addHook("onClose", () => stagingBootstrapDbHandle!.close());
+  }
   if (destructionDbHandle) app.addHook("onClose", () => destructionDbHandle.close());
   if (auditArchiveDbHandle) app.addHook("onClose", () => auditArchiveDbHandle.close());
 
@@ -12509,6 +12682,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       seams: m23AssemblySeams,
       // The §11.A eligibility rules read eligibility_check only when HETS can actually refresh it.
       eligibilityBound: m23HetsConfig !== null,
+      ...(stediStagingSyntheticComposition
+        ? {
+            stagingSyntheticEvidence: stediStagingSyntheticComposition.validateEvidence,
+            stagingSyntheticClinicalParticipants: (input) =>
+              stediStagingSyntheticComposition.resolveClinicalParticipants({
+                ...input,
+                m6ClaimRange: m23ClaimSeamPorts.assemblyPorts.m6ClaimRange!,
+                placeOfService: m23ClaimSeamPorts.assemblyPorts.placeOfService,
+                physicianLicenseJurisdiction:
+                  m23ClaimSeamPorts.assemblyPorts.physicianLicenseJurisdiction,
+              }),
+          }
+        : {}),
     });
     const m23Hets = m23HetsConfig ? buildM23HetsPort(dbHandle.db, m23HetsConfig) : undefined;
     app.log.info(
@@ -12689,6 +12875,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       // The legacy notice/raw-MAC groups receive their separate gateway ports below.
       transport: {
         binding: clearinghouseBinding,
+        ...(stediTestStagingRuntime?.deployment === "staging"
+          ? { stediTestStaging: stediTestStagingRuntime }
+          : {}),
         attempts: m23WorkerAttempts,
         ...(claimMdSubmissionEvidence ? { claimMdEvidence: claimMdSubmissionEvidence } : {}),
         ...(claimMdNoticeEvidence ? { claimMdNoticeEvidence } : {}),
@@ -12719,6 +12908,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               : null;
           },
           activeMedicarePayerById: buildActiveMedicarePayerByIdReader(),
+          stediTestStaging: stediTestStagingRuntime,
+          ...(stediStagingSyntheticComposition?.bootstrapRouteResolver
+            ? {
+                stediTestPayerRouteResolver:
+                  stediStagingSyntheticComposition.bootstrapRouteResolver,
+              }
+            : {}),
           ...clearinghouseUsageFor,
         }),
       },

@@ -136,14 +136,98 @@ const blockingFailRule: Rule = {
   check: () => fail("test.regulatory_block", "error", "missing eligibility"),
 };
 
-function makeService(rules: readonly Rule[], ports: ClaimValidationServicePorts) {
+function makeService(
+  rules: readonly Rule[],
+  ports: ClaimValidationServicePorts,
+  db: unknown = makeFakeDb(),
+) {
   return buildClaimValidationService(
-    makeFakeDb() as never,
+    db as never,
     buildRegistry(rules),
     recordingStateService().service,
     ports,
   );
 }
+
+describe("synthetic validation provenance binding", () => {
+  it("marks simulated evidence and binds a passing staging run to the immutable provenance fingerprint", async () => {
+    seedValidatingClaim();
+    const state = {
+      async applyInTx(
+        _tx: unknown,
+        _actor: unknown,
+        input: { context: { validationRunId: string } },
+      ) {
+        const current = store.claims.get("claim-1");
+        const claim = {
+          ...current,
+          state: "ready",
+          version: current.version + 1,
+          latestValidationRunId: input.context.validationRunId,
+        };
+        store.claims.set(claim.id, claim);
+        return { claim, toState: "ready", fromState: "validating", historyId: "history-1" };
+      },
+    } as unknown as ClaimStateService;
+    const contextPort: ValidationContextPort = {
+      build: async (_tx, _actor, claim) => ({
+        context: {
+          claimId: claim.id,
+          claim: {
+            icd10Sequence: [],
+            dischargeClaimCodes: {
+              patientStatus: "30",
+              conditionCodes: [],
+              occurrenceCodes: [],
+              unresolved: null,
+            },
+          },
+          noe: {
+            state: "ack_accepted",
+            admissionDay: 10,
+            windowBreached: false,
+            electionEffectiveDate: "2026-12-10",
+            acceptedDate: "2026-12-12",
+            acceptedDateSource: null,
+            syntheticTestProvenance: {
+              kind: "synthetic_test",
+              fixtureId: "fixture-1",
+              intendedTransport: "test",
+              simulatedAt: "2026-12-20T12:00:00.000Z",
+              validUntil: "2026-12-20T13:00:00.000Z",
+              eventIds: ["event-1"],
+            },
+          },
+          mdm: NO_PHYSICIANS,
+        } as unknown as ValidationContext,
+        stagingSyntheticEvidence: {
+          provenanceId: "provenance-1",
+          contentFingerprint: "a".repeat(64),
+        },
+      }),
+    };
+    const svc = buildClaimValidationService(
+      makeFakeDb(store) as never,
+      buildRegistry([passRule]),
+      state,
+      { contextPort },
+    );
+
+    await svc.validateClaim(ACTOR, { claimId: "claim-1", trigger: "pre_submission" });
+
+    expect([...store.runs.values()][0]).toMatchObject({ evidenceProvenance: "synthetic_test" });
+    expect(store.stagingBindings).toMatchObject([
+      {
+        organizationId: ORG,
+        provenanceId: "provenance-1",
+        claimId: "claim-1",
+        sourceClaimVersion: 0,
+        readyClaimVersion: 1,
+        contentFingerprint: "a".repeat(64),
+      },
+    ]);
+  });
+});
 
 beforeEach(() => store.reset());
 afterEach(() => vi.clearAllMocks());

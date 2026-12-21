@@ -74,8 +74,11 @@ export const M23_OUTBOX_EVENTS: ModuleEventContribution = [
       submissionId: id,
       claimControlNumber: id,
       attemptIndex: Type.Integer(),
+      externalPatientControlNumber: Type.Optional(Type.String({ pattern: "^[A-Z0-9]{17}$" })),
       reviewedSourceFingerprint: Type.String({ pattern: "^[a-f0-9]{64}$" }),
       expectedRouteFingerprint: Type.Optional(Type.String({ pattern: "^[a-f0-9]{64}$" })),
+      /** Durable synthetic-test grant reference; a queue hint only, checked against isolated runtime composition. */
+      syntheticAuthorizationId: Type.Optional(id),
     }),
     declaredConsumers: [],
     isOutboxOnly: true,

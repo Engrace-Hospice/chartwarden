@@ -55,6 +55,8 @@ const SYNTHETIC_TEST_TRANSPORT_GUARD =
   "packages/db/migrations/1604_m23_synthetic_claimmd_test_transport.sql";
 const STEDI_TEST_TRANSPORT_GUARD =
   "packages/db/migrations/1613_m23_stedi_test_authorization_artifact.sql";
+const S2Q_TEST_TRANSPORT_GUARD =
+  "packages/db/migrations/1626_m23_s2q_disposable_stedi_test_role.sql";
 const LEGACY_SYNTHETIC_GUARD_SHA256 =
   "14f1abb07c3d5e083bf66b858067af17dd76f0c794ae630e4e8257114224ddf2";
 const FORWARD_SYNTHETIC_GUARD_SHA256 =
@@ -63,6 +65,8 @@ const SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256 =
   "c17bd98c97554fb120d29d0d4575fe02465ba0b64a92b77d4d4d990696cb80ce";
 const STEDI_TEST_TRANSPORT_GUARD_SHA256 =
   "c66a3d9a3f9a0b82be0deb451132f1673ac1313d87236cc39ef071321c81d51f";
+const S2Q_TEST_TRANSPORT_GUARD_SHA256 =
+  "6331b08213878ffa6a633697e0bc12562c3b6ed0a1e00f6b90ab04d824c93997";
 
 const CANONICAL_VAR = "app.org_id";
 // Any current_setting('app.*'|'wardenx.*') that is NOT the canonical var is a violation. The
@@ -74,7 +78,7 @@ const SESSION_VAR_RE = /current_setting\(\s*['"]{1,2}((?:app|wardenx)\.[a-z_]+)[
 // stamp WHO/WHICH-correlation/provider/location into the immutable audit_event row. These are NOT
 // RLS predicates — ADR-0010 D2 governs row *visibility*, which still keys ONLY on app.org_id; these
 // only populate audit columns. Permitted exclusively inside the audit-capture path (the audit()
-// helper / write-audit trigger generator, recognized by `audit_phi_write` / `INSERT INTO audit_event`)
+// helper / write-audit trigger generator, recognized by `audit_phi_write` / `INSERT INTO [public.]audit_event`)
 // IN THE SAME STATEMENT, and never inside a policy predicate — this used to be tested against the
 // whole file, which is how it exempted an org-unscoped policy sitting beside an audit trigger (#22).
 const AUDIT_CONTEXT_VARS = new Set<string>([
@@ -82,6 +86,10 @@ const AUDIT_CONTEXT_VARS = new Set<string>([
   "app.correlation_id",
   "app.provider_entity_id",
   "app.location_id",
+  // M23 migration 1630: operator identity and opaque ticket reference are copied only into the
+  // immutable Stedi Test route audit event; they never determine row visibility.
+  "app.stedi_route_operator_membership_id",
+  "app.stedi_route_ticket_reference",
 ]);
 // M34 §3.2/§3.5 (D5/D6): the two SECURITY DEFINER DEK-lifecycle functions take their app-supplied
 // inputs (the KEK-wrapped DEK ciphertext, its KEK id, and the optional destroying membership) as
@@ -117,11 +125,29 @@ const KEY_RING_CONTEXT_VARS = new Set<string>([
 // ADR-0111 D9 (migration 1430): the DoseSpot prescriber-link confirmation guard binds a confirmation to the roster row's own member acting
 // as themself (`app.user_id` = that membership's user), so no operator, administrator or worker transaction can confirm for them. Same rule:
 // that one function head, never a policy.
+// M40-LIC1 (migration 1625): the physician-license evidence guard binds record, verification, revocation, and supersession actors to the
+// transaction's `app.user_id`; row visibility continues to depend only on `app.org_id`.
+// M23-S3P (migration 1627): the staging provenance guard binds creation and revocation to the operator in `app.user_id`;
+// M23-S3C2A (migration 1632): the staging identity reservation guard binds creation and revocation to its operator in
+// `app.user_id`; row visibility remains scoped only by `app.org_id`.
+// M23-S3C2A-R (migration 1634): the claim-correlation guard binds an optional reservation correlation to the exact
+// operator and membership; it does not determine row visibility, which remains scoped only by `app.org_id`.
 const ACK_ACTOR_GUARD_HEAD =
-  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(?:message_ack_request_update_guard|message_ack_event_insert_guard|message_break_glass_read_guard|message_export_download_guard|message_export_job_guard|message_redaction_guard|message_external_share_guard|message_external_share_read_guard|message_ack_broadcast_guard|message_ack_broadcast_recipient_guard|message_emergency_guard|message_emergency_recipient_guard|message_family_setting_guard|message_family_contact_guard|message_family_invitation_guard|dosespot_prescriber_link_confirmation_guard)\s*\(/i;
+  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(?:message_ack_request_update_guard|message_ack_event_insert_guard|message_break_glass_read_guard|message_export_download_guard|message_export_job_guard|message_redaction_guard|message_external_share_guard|message_external_share_read_guard|message_ack_broadcast_guard|message_ack_broadcast_recipient_guard|message_emergency_guard|message_emergency_recipient_guard|message_family_setting_guard|message_family_contact_guard|message_family_invitation_guard|dosespot_prescriber_link_confirmation_guard|guard_mdm_physician_license_evidence|guard_m23_staging_synthetic_provenance|guard_m23_staging_preparation_reservation|guard_m23_staging_claim_creation_correlation)\s*\(/i;
 // ADR-0078: `app.ack_supervisor_reassign` is the transaction-local marker the application sets for a supervisor reassign; the same
 // backstop, the same two functions, never a policy.
 const ACK_ACTOR_VARS = new Set<string>(["app.user_id", "app.ack_supervisor_reassign"]);
+// M23 migration 1630: these transaction-local operator scope values are a database backstop for
+// the append-only Stedi Test route trigger. They are permitted only in that trigger function and
+// never in an RLS policy or any other statement. app.user_id is included here to keep the exception
+// local to this trigger rather than relying on a broader exemption.
+const STEDI_TEST_ROUTE_GUARD_HEAD =
+  /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?guard_m23_stedi_test_payer_route\s*\(/i;
+const STEDI_TEST_ROUTE_GUARD_VARS = new Set<string>([
+  "app.user_id",
+  "app.stedi_route_operator_organization_id",
+  "app.stedi_route_operator_membership_id",
+]);
 // M23 migration 1437 (security review of cfd943e82, L2): `app.clearinghouse_release` is the transaction-local marker the platform-ops
 // credential release sets; the reservation release guard reads it. The same backstop rule: that one function head, never a policy.
 // M23 migration 1468 (BAA revoke): `app.clearinghouse_baa_revocation` is the transaction-local marker only the config store sets for a
@@ -813,6 +839,7 @@ const sqlFiles: string[] = [];
 let forwardSyntheticGuardVerified = false;
 let syntheticTestTransportGuardVerified = false;
 let stediTestTransportGuardVerified = false;
+let s2qTestTransportGuardVerified = false;
 try {
   forwardSyntheticGuardVerified =
     sha256(readFileSync(join(REPO_ROOT, FORWARD_SYNTHETIC_GUARD), "utf8")) ===
@@ -826,6 +853,13 @@ try {
     SYNTHETIC_TEST_TRANSPORT_GUARD_SHA256;
 } catch {
   // A missing or changed migration never permits its worker-actor exception.
+}
+try {
+  s2qTestTransportGuardVerified =
+    sha256(readFileSync(join(REPO_ROOT, S2Q_TEST_TRANSPORT_GUARD), "utf8")) ===
+    S2Q_TEST_TRANSPORT_GUARD_SHA256;
+} catch {
+  // A missing or changed migration never permits its disposable-worker actor exception.
 }
 try {
   stediTestTransportGuardVerified =
@@ -868,7 +902,7 @@ for (const base of allPaths) {
         parsedPolicyStatements++;
         continue;
       }
-      const isAuditCapture = /audit_phi_write|INSERT\s+INTO\s+audit_event/i.test(text);
+      const isAuditCapture = /audit_phi_write|INSERT\s+INTO\s+(?:public\.)?audit_event/i.test(text);
       const isKeyRingDefiner = /m34_provision_tenant_key_ring|m34_destroy_tenant_key_ring/.test(
         text,
       );
@@ -878,6 +912,7 @@ for (const base of allPaths) {
       // SQL only: for TypeScript `text` is the whole file, where this would mean nothing — the
       // tsPolicies windows below are what keeps the exemption out of a policy there.
       const isAckActorGuard = isSql && ACK_ACTOR_GUARD_HEAD.test(statementHead(text));
+      const isStediTestRouteGuard = isSql && STEDI_TEST_ROUTE_GUARD_HEAD.test(statementHead(text));
       const isReleaseGuard = isSql && RELEASE_GUARD_HEAD.test(statementHead(text));
       const isSystemRoleGuard = isSql && SYSTEM_ROLE_GUARD_HEAD.test(statementHead(text));
       const buildsPolicy = isSql && /\b(?:CREATE|ALTER)\s+POLICY\b/i.test(text);
@@ -917,11 +952,24 @@ for (const base of allPaths) {
           )
         )
           continue;
+        // The disposable S2Q Stedi path preserves the same worker-only result check while adding
+        // a non-production database capability. Pin the exact migration bytes and function head.
+        if (
+          s2qTestTransportGuardVerified &&
+          file === S2Q_TEST_TRANSPORT_GUARD &&
+          m[1] === "app.user_id" &&
+          /^\s*CREATE\s+OR\s+REPLACE\s+FUNCTION\s+guard_synthetic_claim_transport_authorization\s*\(/i.test(
+            statementHead(text),
+          )
+        )
+          continue;
         const at = span.start + m.index;
         if (tsPolicies.some((w) => at >= w.start && at < w.end)) continue; // Rule 2a's business
         if (!buildsPolicy && AUDIT_CONTEXT_VARS.has(m[1]!) && isAuditCapture) continue;
         if (!buildsPolicy && KEY_RING_CONTEXT_VARS.has(m[1]!) && isKeyRingDefiner) continue;
         if (!buildsPolicy && ACK_ACTOR_VARS.has(m[1]!) && isAckActorGuard) continue;
+        if (!buildsPolicy && STEDI_TEST_ROUTE_GUARD_VARS.has(m[1]!) && isStediTestRouteGuard)
+          continue;
         if (!buildsPolicy && RELEASE_GUARD_VARS.has(m[1]!) && isReleaseGuard) continue;
         if (!buildsPolicy && SYSTEM_ROLE_GUARD_VARS.has(m[1]!) && isSystemRoleGuard) continue;
         violations.push({
