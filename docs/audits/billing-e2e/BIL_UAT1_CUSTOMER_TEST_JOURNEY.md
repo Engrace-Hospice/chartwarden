@@ -189,4 +189,11 @@ No PR or issue was merged, closed, retargeted, or marked Ready for Review. #1409
 
 ### Resource cleanup and publication
 
-The task-owned PostgreSQL container, Redis container, Docker network, and private task-local environment files were removed after verification. No Docker prune or broad cleanup was used. The published implementation SHA, final branch HEAD, and immediately available PR checks are recorded after publication below.
+The task-owned PostgreSQL container, Redis container, Docker network, and private task-local environment files were removed after verification. No Docker prune or broad cleanup was used. The published implementation SHA and immediately available PR checks are recorded below; the final evidence-report commit is recorded in the task closeout.
+
+### Final publication record
+
+- Implementation commit published normally: `1b6e33b5bb23300366eb72c158a255543cda13fc` on `feat/billing-test-journey-20261221`.
+- PR #1409 remains open and Draft against `main`; its description now records the exact added focused evidence and the unqualified journey requirements.
+- At the first post-push check read, PR gate jobs **Compliance gates**, **Repo-wide lint**, and **Secret and PHI scan** were pending. No global CI was awaited.
+- No issue or unrelated PR was closed, merged, retargeted, or marked Ready for Review. The implementation and this report make no claim of customer-journey qualification.
