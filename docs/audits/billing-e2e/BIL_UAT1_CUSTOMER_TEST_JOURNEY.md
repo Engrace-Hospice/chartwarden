@@ -24,7 +24,7 @@
 | Assemble an institutional hospice claim | **Assemble new** → Claim Assembly Wizard → `POST /api/v1/billing/claims/assemble` | Existing M23 assembly and payer preflight remain authoritative. The wizard collects provider, patient, dates, and bill type. |
 | Review provider, payer, dates, and charges | Claim editor → `GET /api/v1/billing/claims/:id/preparation` | The preparation response now includes only billing-provider and payer display names, vendor/mode, service dates, rendered lines, and amounts. It does not expose credentials, fingerprints, MBI, TIN, or raw X12. |
 | Validate and resolve findings | **Validate claim** → `POST /api/v1/billing/claims/:id/validate`; validation worklist | Existing M23 validation and READY state transitions remain in use. Blocking findings link to the validation worklist. |
-| Confirm the configured Test route | Claim editor preparation section | Shows the server-resolved vendor and Test/Production mode when the protected 837I preview renders. A Test route is described as clearinghouse Test processing, not Medicare adjudication or payment. No route-switch control was added. |
+| Confirm the configured Test route | Claim editor preparation section | The preparation projection now returns the server-resolved vendor and mode independently of successful 837I rendering. A blocked/unidentified route stays explicit and no legacy MAC route is inferred. No route-switch control was added. |
 | Review and confirm submission | Workbench **Review & submit** → Claim editor ceremony → `POST /api/v1/billing/claims/:id/submit` | The workbench's old direct POST omitted the short-lived preview confirmation token. It now routes through the existing review ceremony, which retains the explicit confirmation, If-Match version, step-up, and idempotency controls. |
 | Track dispatch and response | `GET /api/v1/billing/claims/:id/submissions` and `/acknowledgments` | Existing durable history screens are reused. Labels now distinguish pending, dispatching, delivered, uncertain/reconciliation-required, and processing failure. An accepted 277CA is labeled **Technically accepted** and explained as distinct from Medicare adjudication/payment. |
 | Reopen history | Claim editor links to submission and acknowledgment timelines | The existing read APIs and persisted records remain the source of truth. This lot did not demonstrate PostgreSQL persistence in a new customer journey. |
@@ -42,7 +42,7 @@ Steps 1–6 are implemented UI paths. A real browser session through a disposabl
 
 ## API and safety contracts
 
-- `GET /api/v1/billing/claims/:id/preparation` remains a read-only projection. Vendor and mode come from the server-rendered route context; customer request fields cannot select a clearinghouse.
+- `GET /api/v1/billing/claims/:id/preparation` remains a read-only projection. Vendor and mode come from the organization-resolved server route context; customer request fields cannot select a clearinghouse. The projection does not contain credentials, account references, or fingerprints.
 - `POST /api/v1/billing/claims/:id/submit` remains the only customer submit path. The reviewed, short-lived preview token, current claim version, user permission, step-up, route binding, and server idempotency checks remain required.
 - Submission continues through the existing M23 write service, transactional outbox, canonical BullMQ worker, and protected response stores.
 - No UI-facing account identifier, credential, credential fingerprint, raw X12, or raw vendor response was added.
@@ -100,7 +100,7 @@ No issue or existing PR was closed, merged, rebased, or retargeted. The BIL-UAT1
 
 The key gap is a new fully disposable, authenticated browser/API journey with actual PostgreSQL, canonical outbox, BullMQ worker, intercepted Claim.MD transport, protected response persistence, and subsequent authorized history read-back. The direct rehearsal is useful contract evidence but uses fake repositories and cannot meet that bar.
 
-The claim review still cannot show a vendor transaction ID because no such field exists in the submission read contract. Route vendor/mode is projected when the 837I preview renders; when rendering is blocked the read projection does not currently identify mode, so the UI should continue to show a blocker rather than guess.
+The claim review still cannot show a vendor transaction ID because no such field exists in the submission read contract. BIL-UAT1B adds a safe server-resolved vendor/mode projection even when 837I rendering is blocked; it does not make the route ready or enable submission.
 
 Next smallest step: provision a task-owned disposable PostgreSQL/Redis application fixture from the supported synthetic domain setup and run a focused browser/API test through the existing Claim.MD outbox/worker, keeping all vendor HTTP intercepted. Only after that passes should the external account/route and operator prerequisites be addressed separately.
 
@@ -110,3 +110,83 @@ Next smallest step: provision a task-owned disposable PostgreSQL/Redis applicati
 - PR #1409: [Draft](https://github.com/Engrace-Hospice/chartwarden/pull/1409), targets `main`.
 - The PR remains Draft because the disposable PostgreSQL-backed browser/API/outbox/worker journey is unqualified.
 - Genuine vendor requests and claim POSTs: **0**.
+
+## BIL-UAT1B — durable customer journey continuation (2026-12-21)
+
+### Starting state and isolated infrastructure
+
+- Starting branch: `feat/billing-test-journey-20261221`; starting HEAD: `8d096841099c13d6a1fc64c1811295de51cf15fa`.
+- The local checkout was the primary repository checkout and clean before this lot. The six pre-existing stashes and unrelated branches/worktrees were preserved.
+- A fresh task-owned PostgreSQL container/database (`chartwarden-bil-uat1b-pg-20261221` / `chartwarden_biluat1b_20261221`) and Redis container (`chartwarden-bil-uat1b-redis-20261221`) used loopback ports 56841 and 56842 and a task-specific internal Docker network. No volumes were attached. Protected `bilch1t`, other historical databases, and their Redis identities were not accessed.
+- The repository migration runner was run against the fresh database through the current main migration inventory (1624). The focused M23 live suite subsequently reset and applied migrations in its normal test setup. Its PostgreSQL application connection used the restricted `chartwarden_app` role; a database query confirmed `rolsuper = false` and `rolbypassrls = false`.
+- PostgreSQL/RLS regression evidence: `apps/backend/__tests__/m23-claim-assembly-seams.live.test.ts` passed 69/69 against the disposable database. This suite exercises M23 assembly seams and protected database behavior; it is not an authenticated customer submission journey and does not exercise the outbox relay or registered BullMQ worker.
+- A disposable Redis instance was provisioned and identity-checked, but the customer journey did not start a BullMQ worker against it. The API, web server, and protected object storage were not composed into a complete application environment.
+
+### Preparation projection correction
+
+The preparation API now returns a safe `configuredClearinghouse` projection (vendor and optional mode) from the server-resolved organization binding even if route validation or 837I preview rendering is blocked. The Billing editor displays that information without exposing account identifiers, credential references, fingerprints, or X12. Unknown route state remains unknown; the editor no longer describes it as a legacy Medicare MAC route. Submission remains disabled until the existing route, claim, validation, token, permission, and step-up requirements pass.
+
+### Focused results
+
+| Verification | Result |
+| --- | --- |
+| `bunx vitest run apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts --reporter=dot` | Passed: 7 tests; 1 existing test skipped. This exercises authenticated-style HTTP contracts through the existing rehearsal server and fake/in-memory billing repositories, not PostgreSQL or BullMQ. |
+| `bunx vitest run apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.test.ts --reporter=dot` | Passed: 29 tests. |
+| `bunx vitest run apps/web/src/modules/23-billing-medicare/__tests__/discharge-attention.dom.test.tsx --reporter=dot` | Passed: 12 tests. |
+| `CHARTWARDEN_TEST_DATABASE_URL=<task-local disposable URL> bunx vitest run apps/backend/__tests__/m23-claim-assembly-seams.live.test.ts --reporter=dot` | Passed: 69 tests against disposable PostgreSQL. No authenticated submit, outbox relay, BullMQ delivery, or Claim.MD interception is part of this suite. |
+| `CHARTWARDEN_TEST_NO_PGVECTOR=1 bunx vitest run apps/backend/__tests__/m23-clearinghouse-submit.live.test.ts --reporter=dot` | Passed: 18 tests against disposable PostgreSQL, including normal assembly/validation, durable M23 submission/outbox state, and direct processor execution with the in-memory clearinghouse. It does not use BullMQ or HTTP interception at the transport boundary. |
+| `NODE_OPTIONS=--max-old-space-size=5632 node_modules/.bin/tsc -b apps/backend apps/web --pretty false` | Passed. |
+| `bun run arch:architecture-docs` | Passed with three pre-existing warn-only missing `verified-against` stamps in unrelated documents. |
+| `bunx biome check --diagnostic-level=error` with the six changed source/test paths below | Passed on all six files. |
+| `bun run harness:phi-scan` with all seven changed source/test/report paths below | Passed: seven files clean. |
+| `gitleaks dir --no-banner --redact=100` run individually against all seven paths below | Passed: no leaks in all seven files. |
+| `git diff --check` | Passed. |
+
+The exact changed-file commands were:
+
+```sh
+bunx biome check --diagnostic-level=error \
+  apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.ts \
+  apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.test.ts \
+  apps/backend/src/modules/23-billing-medicare/routes/claims.routes.ts \
+  apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts \
+  apps/web/src/modules/23-billing-medicare/claim-editor.tsx \
+  apps/web/src/modules/23-billing-medicare/__tests__/discharge-attention.dom.test.tsx
+
+bun run harness:phi-scan \
+  apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.ts \
+  apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.test.ts \
+  apps/backend/src/modules/23-billing-medicare/routes/claims.routes.ts \
+  apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts \
+  apps/web/src/modules/23-billing-medicare/claim-editor.tsx \
+  apps/web/src/modules/23-billing-medicare/__tests__/discharge-attention.dom.test.tsx \
+  docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md
+
+gitleaks dir --no-banner --redact=100 apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.ts
+gitleaks dir --no-banner --redact=100 apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.test.ts
+gitleaks dir --no-banner --redact=100 apps/backend/src/modules/23-billing-medicare/routes/claims.routes.ts
+gitleaks dir --no-banner --redact=100 apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts
+gitleaks dir --no-banner --redact=100 apps/web/src/modules/23-billing-medicare/claim-editor.tsx
+gitleaks dir --no-banner --redact=100 apps/web/src/modules/23-billing-medicare/__tests__/discharge-attention.dom.test.tsx
+gitleaks dir --no-banner --redact=100 docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md
+```
+
+The first attempt at the clearinghouse live suite used a test URL sourced from the restricted app-role environment; that suite requires its database-administrator URL for disposable schema setup and therefore failed at `chartwarden_app` password authentication before the test body. A separate attempt without the test URL set skipped all 18 cases. Both were on the verified task-owned database. The successful rerun sourced the task-local admin URL, confirmed `postgres@127.0.0.1:56841/chartwarden_biluat1b_20261221`, and then let the suite's fixture establish `chartwarden_app` with NOBYPASSRLS. These setup attempts did not connect to any protected environment.
+
+### Customer journey evidence and remaining gap
+
+The full browser journey did not run. No freshly assembled claim was submitted through the customer endpoint; no transactional outbox event was correlated to a BullMQ job; no registered worker delivery or intercepted Claim.MD HTTP POST occurred; no protected worker response was read back in a fresh authenticated session. The M23 live submission regression does persist submission/outbox state and runs worker processors against an in-memory transport, which is supporting durable evidence only. The count of intercepted Claim.MD HTTP requests in this lot is **0**; genuine vendor requests and genuine claim POSTs are also **0**.
+
+The blocking fixture gap is specific: the available Claim.MD live suite is bound to the protected historical `bilch1t` environment and derives a claim from its existing records, so it cannot be pointed at this disposable database. The portable M23 PostgreSQL suite qualifies assembly seams, while the Claim.MD rehearsal qualifies route/confirmation HTTP behavior over fake repositories. Neither supplies a supported, fresh fictional tenant + authenticated billing membership/session + eligible admission + tenant-owned synthetic Test account fixture composed with the normal API, outbox relay, worker, and protected response store. Reusing either as end-to-end evidence would overstate what ran.
+
+The smallest next implementation step is a task-owned synthetic tenant/session fixture and application composition that creates or prepares the fictional billing scenario through supported services, then runs the existing customer API and canonical Claim.MD outbox/worker with only the vendor HTTP boundary intercepted. It must not reuse or alter `bilch1t` or its Redis identity. A browser journey can then drive the same real API path; until that fixture exists, this PR remains Draft and the BIL-UAT1 acceptance criteria remain incomplete.
+
+### PR and issue disposition refresh
+
+Read-only GitHub checks on 2026-12-21 found: #944, #1050, and #1239 merged; #1298 closed without merge; #1301 open Draft; #1406 open Ready for Review; #1407 open Ready for Review; #1408 open Draft (its head had advanced to `14bc3bd6bec00acc7d2a3839e5c848b2712debb1`); and #1409 open Draft at the starting HEAD. Issues #727, #820, #1075, #1238, #1143, #1145, and #1146 were open on successful reads. Some GitHub requests returned transient TLS handshake timeouts, including one refresh of #1409; a later REST read confirmed #1409 was still open Draft at the starting HEAD before publication. No lifecycle mutation was made.
+
+No PR or issue was merged, closed, retargeted, or marked Ready for Review. #1409 remains Draft because its required authenticated PostgreSQL/outbox/BullMQ journey is not qualified. The broader Stedi, M41, EOCCO, and compliance items remain outside the evidence established here.
+
+### Resource cleanup and publication
+
+The task-owned PostgreSQL container, Redis container, Docker network, and private task-local environment files were removed after verification. No Docker prune or broad cleanup was used. The published implementation SHA, final branch HEAD, and immediately available PR checks are recorded after publication below.

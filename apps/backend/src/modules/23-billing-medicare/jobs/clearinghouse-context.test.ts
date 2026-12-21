@@ -291,24 +291,34 @@ describe("the claim payer-route readiness follows the organization's own binding
 
   it("tenant-owned Claim.MD is verified from its own route, with the platform vendor unset", async () => {
     const result = await status(routesEnv(tenantRoute), perOrg(tenantClaimMd));
-    expect(result.status).toBe("verified");
+    expect(result).toMatchObject({
+      status: "verified",
+      configuredClearinghouse: { vendor: "claimmd", mode: "test" },
+    });
   });
 
   it("tenant-owned Claim.MD with no route is not configured (the route code, never 'changed')", async () => {
     expect(await status(routesEnv(), perOrg(tenantClaimMd))).toEqual({
       status: "not_configured",
       reasonCode: "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE",
+      configuredClearinghouse: { vendor: "claimmd", mode: "test" },
     });
   });
 
   it("a tenant on Stedi under a platform Claim.MD account is not applicable (no route needed)", async () => {
     expect(
       await status({ ...PLATFORM_CLAIMMD, ...routesEnv(platformRoute) }, perOrg(tenantStedi)),
-    ).toEqual({ status: "not_applicable" });
+    ).toEqual({
+      status: "not_applicable",
+      configuredClearinghouse: { vendor: "stedi", mode: "test" },
+    });
   });
 
   it("a Stedi org is not applicable when the platform vendor is unset", async () => {
-    expect(await status({}, perOrg(tenantStedi))).toEqual({ status: "not_applicable" });
+    expect(await status({}, perOrg(tenantStedi))).toEqual({
+      status: "not_applicable",
+      configuredClearinghouse: { vendor: "stedi", mode: "test" },
+    });
   });
 
   it("the platform Claim.MD account keeps its readiness check, including the active-payer gate", async () => {
@@ -317,6 +327,7 @@ describe("the claim payer-route readiness follows the organization's own binding
     expect(await status(env, perOrg(platformAccount), async () => false)).toEqual({
       status: "not_configured",
       reasonCode: "CLAIMMD_PAYER_ROUTE_PAYER_NOT_ACTIVE",
+      configuredClearinghouse: { vendor: "claimmd", mode: "test" },
     });
   });
 

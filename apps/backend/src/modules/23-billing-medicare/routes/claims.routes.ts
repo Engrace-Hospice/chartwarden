@@ -50,6 +50,7 @@ import { ChartWardenError, NotFoundError } from "@chartwarden/types";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { ORG_WIDE_BILLING_SCOPE_ROLES } from "../abac-predicates";
+import type { ClaimPayerRouteStatus } from "../jobs/clearinghouse-context";
 import type { Synthetic837iPreviewInspection } from "../services/claim-837i-synthetic-preview";
 import type { ClaimAssemblyService } from "../services/claim-assembly";
 import {
@@ -90,11 +91,7 @@ export interface ClaimsRouteDeps {
     providerEntityId: string,
     effectiveDate?: string,
     claimId?: string,
-  ) => Promise<
-    | { readonly status: "verified"; readonly routeFingerprint: string }
-    | { readonly status: "not_configured"; readonly reasonCode?: string }
-    | { readonly status: "not_applicable" }
-  >;
+  ) => Promise<ClaimPayerRouteStatus>;
   /** Same authoritative 837I renderer, used only to validate and project a protected preview. */
   readonly renderPreview?: (input: {
     readonly organizationId: string;
@@ -509,6 +506,9 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
           status: route.status,
           ...(route.status === "not_configured" && route.reasonCode
             ? { reasonCode: route.reasonCode }
+            : {}),
+          ...(route.configuredClearinghouse
+            ? { configuredClearinghouse: route.configuredClearinghouse }
             : {}),
         },
         previewVersion: claim.version,

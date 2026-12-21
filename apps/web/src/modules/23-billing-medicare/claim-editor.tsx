@@ -127,6 +127,10 @@ interface ClaimLine {
 interface PayerRoutePreview {
   readonly status: "verified" | "not_configured" | "not_applicable";
   readonly reasonCode?: string;
+  readonly configuredClearinghouse?: {
+    readonly vendor: "claimmd" | "stedi";
+    readonly mode?: "test" | "production";
+  };
   readonly previewVersion: number;
   readonly previewExpiresAt: string | null;
   readonly previewConfirmationToken: string | null;
@@ -165,6 +169,10 @@ interface ClaimPreparationResponse {
   readonly route: {
     readonly status: "verified" | "not_configured" | "not_applicable";
     readonly reasonCode?: string;
+    readonly configuredClearinghouse?: {
+      readonly vendor: "claimmd" | "stedi";
+      readonly mode?: "test" | "production";
+    };
   };
   readonly previewVersion: number;
   readonly previewGeneratedAt: string;
@@ -278,6 +286,9 @@ export function ClaimEditor(): JSX.Element {
                 ? preparation.route.status
                 : "not_configured",
             ...(preparation.route.reasonCode ? { reasonCode: preparation.route.reasonCode } : {}),
+            ...(preparation.route.configuredClearinghouse
+              ? { configuredClearinghouse: preparation.route.configuredClearinghouse }
+              : {}),
             previewVersion: preparation.previewVersion,
             previewExpiresAt: preparation.previewExpiresAt,
             previewConfirmationToken: preparation.previewConfirmationToken,
@@ -405,13 +416,15 @@ export function ClaimEditor(): JSX.Element {
     !!routePreview.previewExpiresAt &&
     Date.parse(routePreview.previewExpiresAt) > clockNow;
   const v = claim.latestValidation;
+  const configuredClearinghouse =
+    routePreview?.configuredClearinghouse ?? routePreview?.clearinghouse;
   const clearinghouseName =
-    routePreview?.clearinghouse?.vendor === "claimmd"
+    configuredClearinghouse?.vendor === "claimmd"
       ? "Claim.MD"
-      : routePreview?.clearinghouse?.vendor === "stedi"
+      : configuredClearinghouse?.vendor === "stedi"
         ? "Stedi"
         : null;
-  const isTestRoute = routePreview?.clearinghouse?.mode === "test";
+  const isTestRoute = configuredClearinghouse?.mode === "test";
   const validationReady = v?.outcome === "all_pass" || v?.outcome === "ready_for_submission";
   const submissionReadiness =
     claim.state === "ready" && canSubmit && isTestRoute
@@ -522,19 +535,45 @@ export function ClaimEditor(): JSX.Element {
               submitting.
             </p>
           ) : routePreview.status === "not_configured" ? (
-            <p role="alert" aria-live="polite">
-              Claim.MD payer route is not verified for this provider and environment. The claim is
-              held until the route is configured.
-              {routePreview.reasonCode ? ` (${routePreview.reasonCode})` : ""}
-            </p>
+            <div>
+              <p role="status" aria-live="polite">
+                {clearinghouseName ? (
+                  <>
+                    Configured clearinghouse: <strong>{clearinghouseName}</strong>
+                    {configuredClearinghouse?.mode ? (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <strong>
+                          {configuredClearinghouse.mode === "test"
+                            ? "Test mode"
+                            : "Production mode"}
+                        </strong>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  "Configured clearinghouse is not identified by the current route configuration."
+                )}
+              </p>
+              <p role="alert" aria-live="polite">
+                The payer route is not verified for this provider and service date. The claim is
+                held until the route is configured.
+                {routePreview.reasonCode ? ` (${routePreview.reasonCode})` : ""}
+              </p>
+            </div>
           ) : (
             <div>
               <p role="status" aria-live="polite">
-                {clearinghouseName && routePreview.clearinghouse ? (
+                {clearinghouseName && configuredClearinghouse ? (
                   <>
                     Configured clearinghouse: <strong>{clearinghouseName}</strong> ·{" "}
                     <strong>
-                      {routePreview.clearinghouse.mode === "test" ? "Test mode" : "Production mode"}
+                      {configuredClearinghouse.mode === "test"
+                        ? "Test mode"
+                        : configuredClearinghouse.mode === "production"
+                          ? "Production mode"
+                          : "mode not available"}
                     </strong>
                   </>
                 ) : routePreview.status === "verified" ? (
@@ -542,7 +581,7 @@ export function ClaimEditor(): JSX.Element {
                 ) : routePreview.rendererStatus === "blocked" ? (
                   "Configured route details are unavailable because the 837I preview is blocked."
                 ) : (
-                  "Configured route: Medicare MAC"
+                  "Configured clearinghouse route is not identified by the current preparation response."
                 )}
               </p>
               {isTestRoute ? (
@@ -559,7 +598,9 @@ export function ClaimEditor(): JSX.Element {
                   ? `${clearinghouseName ?? "Clearinghouse"} route verified for this provider and environment.`
                   : routePreview.rendererStatus === "blocked"
                     ? "837I rendering is blocked; route verification could not complete."
-                    : "Legacy MAC route applies; Claim.MD payer routing is not selected."}
+                    : configuredClearinghouse?.vendor === "stedi"
+                      ? "Stedi is the configured clearinghouse; Test submission requires a server-verified Test mode."
+                      : "The payer route is not identified; submission remains unavailable."}
               </output>
               <p>
                 Preparation check is based on claim version {routePreview.previewVersion}; the final
@@ -673,9 +714,11 @@ export function ClaimEditor(): JSX.Element {
         title={
           isTestRoute && clearinghouseName
             ? `Submit ${clearinghouseName} Test claim`
-            : routePreview?.status === "verified"
-              ? "Submit claim through Claim.MD"
-              : "Submit claim to MAC"
+            : clearinghouseName
+              ? `Submit claim through ${clearinghouseName}`
+              : routePreview?.status === "verified"
+                ? "Submit claim through Claim.MD"
+                : "Submit claim"
         }
         attestation={
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>

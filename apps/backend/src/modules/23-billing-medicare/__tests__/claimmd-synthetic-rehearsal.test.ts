@@ -1110,7 +1110,11 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
           assemblyService: buildClaimAssemblyService(makeFakeDb() as never, assemblySeams()),
           payerRouteStatus: async (orgId, providerEntityId) =>
             orgId === ORG && providerEntityId === PROVIDER
-              ? { status: "verified", routeFingerprint: currentRouteFingerprint }
+              ? {
+                  status: "verified",
+                  routeFingerprint: currentRouteFingerprint,
+                  configuredClearinghouse: { vendor: "claimmd", mode: "test" },
+                }
               : { status: "not_configured", reasonCode: "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE" },
           previewIntegrityKey: "synthetic-http-preview-integrity-key-32-bytes",
           now: () => NOW.getTime(),
@@ -1171,7 +1175,10 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
     expect(prepared.statusCode).toBe(200); // HTTP-01
     const preview = prepared.json();
     expect(preview).toMatchObject({
-      route: { status: "verified" },
+      route: {
+        status: "verified",
+        configuredClearinghouse: { vendor: "claimmd", mode: "test" },
+      },
       clearinghouse: { vendor: "claimmd", mode: "test" },
       billingPreview: {
         billingProviderName: "Fictional Test Hospice",

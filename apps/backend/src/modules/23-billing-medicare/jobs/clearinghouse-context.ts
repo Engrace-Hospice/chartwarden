@@ -528,10 +528,48 @@ export function buildClearinghouseContextPort(
   };
 }
 
+export interface ConfiguredClaimClearinghouse {
+  readonly vendor: "claimmd" | "stedi";
+  readonly mode?: ClearinghouseContext["usage"];
+}
+
 export type ClaimPayerRouteStatus =
-  | { readonly status: "verified"; readonly routeFingerprint: string }
-  | { readonly status: "not_configured"; readonly reasonCode?: string }
-  | { readonly status: "not_applicable" };
+  | {
+      readonly status: "verified";
+      readonly routeFingerprint: string;
+      readonly configuredClearinghouse?: ConfiguredClaimClearinghouse;
+    }
+  | {
+      readonly status: "not_configured";
+      readonly reasonCode?: string;
+      readonly configuredClearinghouse?: ConfiguredClaimClearinghouse;
+    }
+  | {
+      readonly status: "not_applicable";
+      readonly configuredClearinghouse?: ConfiguredClaimClearinghouse;
+    };
+
+async function configuredClaimClearinghouse(
+  deps: Pick<ClearinghouseContextDeps, "binding" | "env" | "usageFor">,
+  organizationId: string,
+): Promise<ConfiguredClaimClearinghouse | undefined> {
+  try {
+    const resolved = deps.binding?.forOrg
+      ? await deps.binding.forOrg(organizationId)
+      : deps.binding;
+    const vendor = resolved ? resolved.vendor : deps.env[CLEARINGHOUSE_VENDOR_ENV]?.trim();
+    if (vendor !== "claimmd" && vendor !== "stedi") return undefined;
+    let mode: ClearinghouseContext["usage"] | undefined;
+    try {
+      mode = (await deps.usageFor?.(organizationId)) ?? clearinghouseUsageFromEnv(deps.env);
+    } catch {
+      // Keep the persisted vendor visible when a stale or invalid mode blocks route resolution.
+    }
+    return { vendor, ...(mode ? { mode } : {}) };
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The claim routes' payer-route readiness (preparation and submit). `not_applicable` for an org whose clearinghouse is not Claim.MD;
@@ -552,20 +590,27 @@ export function buildClaimPayerRouteStatus(
   claimId?: string,
 ) => Promise<ClaimPayerRouteStatus> {
   return async (organizationId, providerEntityId, effectiveDate, claimId) => {
+    const configuredClearinghouse = await configuredClaimClearinghouse(deps, organizationId);
+    const display = configuredClearinghouse ? { configuredClearinghouse } : {};
     try {
-      if (!(await claimMdAccountOf(deps, organizationId))) return { status: "not_applicable" };
+      if (!(await claimMdAccountOf(deps, organizationId)))
+        return { status: "not_applicable", ...display };
       const context = await buildClearinghouseContextPort(deps).contextFor(
         organizationId,
         providerEntityId,
         { ...(effectiveDate ? { effectiveDate } : {}), ...(claimId ? { claimId } : {}) },
       );
       if (!context.claimMdRouteFingerprint) {
-        return { status: "not_configured", reasonCode: "PAYER_ROUTE_NOT_VERIFIED" };
+        return { status: "not_configured", reasonCode: "PAYER_ROUTE_NOT_VERIFIED", ...display };
       }
       if (!claimId && !(await deps.payerIsActive(context.payerId))) {
-        return { status: "not_configured", reasonCode: "CLAIMMD_PAYER_ROUTE_PAYER_NOT_ACTIVE" };
+        return {
+          status: "not_configured",
+          reasonCode: "CLAIMMD_PAYER_ROUTE_PAYER_NOT_ACTIVE",
+          ...display,
+        };
       }
-      return { status: "verified", routeFingerprint: context.claimMdRouteFingerprint };
+      return { status: "verified", routeFingerprint: context.claimMdRouteFingerprint, ...display };
     } catch (error) {
       // A typed refusal keeps its own code (an unreadable credential is not "not verified"); only an untyped throw is generic.
       const code =
@@ -578,7 +623,7 @@ export function buildClaimPayerRouteStatus(
         { organizationId, providerEntityId, code },
         "claim payer-route readiness could not be resolved",
       );
-      return { status: "not_configured", reasonCode: code };
+      return { status: "not_configured", reasonCode: code, ...display };
     }
   };
 }

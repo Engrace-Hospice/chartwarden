@@ -211,6 +211,32 @@ describe("ClaimEditor — type of bill", () => {
     expect(second?.[1].headers["Idempotency-Key"]).not.toBe(first?.[1].headers["Idempotency-Key"]);
   });
 
+  it("shows the server-resolved Test clearinghouse while route or preview readiness is blocked", async () => {
+    editor(detail(), undefined, {
+      route: {
+        status: "not_configured",
+        reasonCode: "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE",
+        configuredClearinghouse: { vendor: "claimmd", mode: "test" },
+      },
+      previewVersion: 3,
+      previewExpiresAt: null,
+      previewConfirmationToken: null,
+      submissionEligible: false,
+      rendererStatus: "blocked",
+      rendererGaps: [{ field: "payerRoute", reason: "missing" }],
+    });
+
+    expect(await screen.findByText("Claim.MD")).toBeTruthy();
+    expect(screen.getByText("Test mode")).toBeTruthy();
+    expect(
+      screen.getByText(/payer route is not verified for this provider and service date/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Configured route: Medicare MAC/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Submit" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
   it("asks for a replacement on a paid claim and opens the TOB-817 ceremony", async () => {
     editor(
       detail({
