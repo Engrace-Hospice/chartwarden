@@ -8919,6 +8919,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                             status: "rendered" as const,
                             document: rendered.document,
                             sourceFingerprint: rendered.sourceFingerprint,
+                            billingProviderName: rendered.billingProviderName,
+                            payerName: rendered.payerName,
                             accountReference,
                             usage: context.usage,
                             ...(clearinghouseVendor === "claimmd" || clearinghouseVendor === "stedi"

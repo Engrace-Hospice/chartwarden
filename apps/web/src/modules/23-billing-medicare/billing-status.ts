@@ -58,10 +58,16 @@ export const ACK_OUTCOME_TONE: Record<string, StatusTone> = {
 /** §3 claim_submission status → tone. */
 export const SUBMISSION_STATUS_TONE: Record<string, StatusTone> = {
   queued: "progress",
+  pending: "progress",
+  sending: "progress",
   transmitted: "progress",
+  submitted: "progress",
   accepted: "success",
   rejected: "error",
   failed: "error",
+  failed_worker: "error",
+  failed_portal: "error",
+  in_doubt: "warning",
   held_stale_source: "warning",
 };
 
@@ -183,9 +189,15 @@ export function submissionStatusTone(status: string): StatusTone {
 
 /** A source-stale attempt needs a fresh review; it was not transmitted. */
 export function submissionStatusLabel(status: string, dispatchState?: string): string {
-  if (dispatchState === "sending") return "Sending — reconciliation protected";
-  if (dispatchState === "in_doubt") return "Outcome uncertain — review required";
-  return status === "held_stale_source" ? "Review required — not sent" : statusLabel(status);
+  if (dispatchState === "pending") return "Submission pending";
+  if (dispatchState === "sending") return "Dispatch in progress";
+  if (dispatchState === "in_doubt") return "Outcome uncertain — reconciliation required";
+  if (status === "held_stale_source") return "Review required — not sent";
+  if (status === "submitted") return "Submitted to clearinghouse";
+  if (status === "generated") return "Artifact generated";
+  if (status === "failed_portal") return "Clearinghouse response failed";
+  if (status === "failed_worker") return "Processing failed";
+  return statusLabel(status);
 }
 
 /** Resolve a validation finding severity to its tone, defaulting to neutral. */

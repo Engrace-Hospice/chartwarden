@@ -112,11 +112,11 @@ export function SubmissionsTable({ rows }: { rows: ClaimSubmission[] }): JSX.Ele
               <StatusPill
                 label={submissionStatusLabel(r.outcome, r.dispatchState)}
                 tone={submissionStatusTone(
-                  r.dispatchState === "in_doubt"
-                    ? "failed_portal"
-                    : r.dispatchState === "sending"
-                      ? "queued"
-                      : r.outcome,
+                  r.dispatchState === "pending" ||
+                    r.dispatchState === "sending" ||
+                    r.dispatchState === "in_doubt"
+                    ? r.dispatchState
+                    : r.outcome,
                 )}
               />
             </td>

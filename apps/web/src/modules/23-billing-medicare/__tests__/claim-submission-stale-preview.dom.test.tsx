@@ -50,9 +50,33 @@ describe("M23 stale preview submission history", () => {
       />,
     );
 
-    expect(screen.getByText("Outcome uncertain — review required")).toBeTruthy();
+    expect(screen.getByText("Outcome uncertain — reconciliation required")).toBeTruthy();
     expect(
       screen.getByText("Transport outcome uncertain. Reconcile this attempt before retrying."),
     ).toBeTruthy();
+  });
+
+  it("labels a persisted vendor submission as delivered to the clearinghouse, not payer adjudication", () => {
+    render(
+      <SubmissionsTable
+        rows={[
+          {
+            submissionId: "00000000-0000-4000-8000-000000000003",
+            kind: "claim_837i",
+            claimControlNumber: "SYNTHETIC-CTRL-03",
+            attemptIndex: 0,
+            outcome: "submitted",
+            dispatchState: "finished",
+            outcomeReason: null,
+            generatedFileUri: null,
+            submittedAt: "2026-11-08T00:00:00.000Z",
+            createdAt: "2026-11-08T00:00:00.000Z",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Submitted to clearinghouse")).toBeTruthy();
+    expect(screen.queryByText(/Medicare accepted|paid by Medicare/i)).toBeNull();
   });
 });

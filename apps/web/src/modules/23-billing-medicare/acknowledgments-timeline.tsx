@@ -40,6 +40,13 @@ function ackKindLabel(kind: string): string {
   return ACK_KIND_LABEL[kind.toLowerCase()] ?? statusLabel(kind);
 }
 
+function ackOutcomeLabel(kind: string, outcomeStatus: string): string {
+  if (kind.toLowerCase() === "277ca" && outcomeStatus.toLowerCase() === "accepted") {
+    return "Technically accepted";
+  }
+  return statusLabel(outcomeStatus);
+}
+
 // :claimId is the second-to-last path segment of /billing/claims/:claimId/acknowledgments.
 function claimIdFromPath(): string {
   const segs = window.location.pathname.split("/").filter(Boolean);
@@ -93,65 +100,75 @@ export function AcknowledgmentsTable({ rows }: { rows: ClaimAcknowledgment[] }):
       description="No 999 / 277CA / 835 acknowledgments have been received for this claim."
     />
   ) : (
-    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem" }}>
-      <thead>
-        <tr style={{ textAlign: "left", color: "var(--color-on-surface-variant)" }}>
-          <th style={thStyle}>Type</th>
-          <th style={thStyle}>Outcome</th>
-          <th style={thStyle}>MAC</th>
-          <th style={thStyle}>Received</th>
-          <th style={thStyle}>Parsed</th>
-          <th style={thStyle}>Payload</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => {
-          const isOpen = expanded === r.acknowledgmentId;
-          return (
-            <Fragment key={r.acknowledgmentId}>
-              <tr style={{ background: i % 2 === 1 ? "var(--color-surface-low)" : "transparent" }}>
-                <td style={tdStyle}>{ackKindLabel(r.kind)}</td>
-                <td style={tdStyle}>
-                  <StatusPill
-                    label={statusLabel(r.outcomeStatus)}
-                    tone={ackOutcomeTone(r.outcomeStatus)}
-                  />
-                </td>
-                <td style={{ ...tdStyle, fontFamily: "var(--font-mono)" }}>{r.macJurisdiction}</td>
-                <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>
-                  {r.ackReceivedAt}
-                </td>
-                <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>{r.parsedAt}</td>
-                <td style={tdStyle}>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={`ack-payload-${r.acknowledgmentId}`}
-                    onClick={() => setExpanded(isOpen ? null : r.acknowledgmentId)}
-                    style={togglePayloadStyle}
-                  >
-                    {isOpen ? "Hide payload" : "View payload"}
-                  </button>
-                </td>
-              </tr>
-              {isOpen ? (
+    <>
+      <p>
+        A 999 or 277CA reports file or claim intake status; it is not a Medicare adjudication or
+        payment decision. An 835 is remittance advice.
+      </p>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem" }}>
+        <thead>
+          <tr style={{ textAlign: "left", color: "var(--color-on-surface-variant)" }}>
+            <th style={thStyle}>Type</th>
+            <th style={thStyle}>Outcome</th>
+            <th style={thStyle}>MAC</th>
+            <th style={thStyle}>Received</th>
+            <th style={thStyle}>Parsed</th>
+            <th style={thStyle}>Payload</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const isOpen = expanded === r.acknowledgmentId;
+            return (
+              <Fragment key={r.acknowledgmentId}>
                 <tr
-                  style={{
-                    background: i % 2 === 1 ? "var(--color-surface-low)" : "transparent",
-                  }}
+                  style={{ background: i % 2 === 1 ? "var(--color-surface-low)" : "transparent" }}
                 >
-                  <td colSpan={6} style={{ padding: "0.25rem 0.75rem 0.75rem" }}>
-                    <pre id={`ack-payload-${r.acknowledgmentId}`} style={payloadStyle}>
-                      {JSON.stringify(r.parsedPayload, null, 2)}
-                    </pre>
+                  <td style={tdStyle}>{ackKindLabel(r.kind)}</td>
+                  <td style={tdStyle}>
+                    <StatusPill
+                      label={ackOutcomeLabel(r.kind, r.outcomeStatus)}
+                      tone={ackOutcomeTone(r.outcomeStatus)}
+                    />
+                  </td>
+                  <td style={{ ...tdStyle, fontFamily: "var(--font-mono)" }}>
+                    {r.macJurisdiction}
+                  </td>
+                  <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>
+                    {r.ackReceivedAt}
+                  </td>
+                  <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>{r.parsedAt}</td>
+                  <td style={tdStyle}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={`ack-payload-${r.acknowledgmentId}`}
+                      onClick={() => setExpanded(isOpen ? null : r.acknowledgmentId)}
+                      style={togglePayloadStyle}
+                    >
+                      {isOpen ? "Hide payload" : "View payload"}
+                    </button>
                   </td>
                 </tr>
-              ) : null}
-            </Fragment>
-          );
-        })}
-      </tbody>
-    </table>
+                {isOpen ? (
+                  <tr
+                    style={{
+                      background: i % 2 === 1 ? "var(--color-surface-low)" : "transparent",
+                    }}
+                  >
+                    <td colSpan={6} style={{ padding: "0.25rem 0.75rem 0.75rem" }}>
+                      <pre id={`ack-payload-${r.acknowledgmentId}`} style={payloadStyle}>
+                        {JSON.stringify(r.parsedPayload, null, 2)}
+                      </pre>
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
   );
 }
 

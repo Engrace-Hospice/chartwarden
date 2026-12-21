@@ -133,8 +133,14 @@ interface PayerRoutePreview {
   readonly submissionEligible: boolean;
   readonly stale: boolean;
   readonly rendererStatus: "rendered" | "blocked";
+  readonly clearinghouse?: {
+    readonly vendor: "claimmd" | "stedi";
+    readonly mode: "test" | "production";
+  };
   readonly rendererGaps: readonly { readonly field: string; readonly reason: string }[];
   readonly billingPreview?: {
+    readonly billingProviderName: string;
+    readonly payerName: string;
     readonly tob: string;
     readonly serviceFrom: string;
     readonly serviceTo: string;
@@ -168,6 +174,7 @@ interface ClaimPreparationResponse {
   readonly payloadDigestStatus: "not_available_from_read_projection";
   readonly submissionEligible: boolean;
   readonly rendererStatus: "rendered" | "blocked";
+  readonly clearinghouse?: PayerRoutePreview["clearinghouse"];
   readonly rendererGaps?: readonly { readonly field: string; readonly reason: string }[];
   readonly billingPreview?: PayerRoutePreview["billingPreview"];
 }
@@ -278,6 +285,7 @@ export function ClaimEditor(): JSX.Element {
               preparation.submissionEligible === true && preparation.rendererStatus === "rendered",
             stale: preparation.previewVersion !== currentClaim.version,
             rendererStatus: preparation.rendererStatus,
+            ...(preparation.clearinghouse ? { clearinghouse: preparation.clearinghouse } : {}),
             rendererGaps: preparation.rendererGaps ?? [],
             ...(preparation.billingPreview ? { billingPreview: preparation.billingPreview } : {}),
           }
@@ -396,9 +404,27 @@ export function ClaimEditor(): JSX.Element {
     !!routePreview.previewConfirmationToken &&
     !!routePreview.previewExpiresAt &&
     Date.parse(routePreview.previewExpiresAt) > clockNow;
+  const v = claim.latestValidation;
+  const clearinghouseName =
+    routePreview?.clearinghouse?.vendor === "claimmd"
+      ? "Claim.MD"
+      : routePreview?.clearinghouse?.vendor === "stedi"
+        ? "Stedi"
+        : null;
+  const isTestRoute = routePreview?.clearinghouse?.mode === "test";
+  const validationReady = v?.outcome === "all_pass" || v?.outcome === "ready_for_submission";
+  const submissionReadiness =
+    claim.state === "ready" && canSubmit && isTestRoute
+      ? "Ready for Test submission"
+      : claim.state === "validating"
+        ? "Validation in progress"
+        : claim.state === "draft" || !validationReady
+          ? "Validation needed"
+          : claim.state === "ready"
+            ? "READY — review submission route"
+            : `Claim ${statusLabel(claim.state)} — submission unavailable`;
   // The server's REPLACEABLE_STATES (write-service-drizzle.ts): accepted, partially accepted, paid.
   const canReplaceVoid = REPLACEABLE.has(claim.state);
-  const v = claim.latestValidation;
 
   return (
     <DetailPageLayout
@@ -503,9 +529,32 @@ export function ClaimEditor(): JSX.Element {
             </p>
           ) : (
             <div>
+              <p role="status" aria-live="polite">
+                {clearinghouseName && routePreview.clearinghouse ? (
+                  <>
+                    Configured clearinghouse: <strong>{clearinghouseName}</strong> ·{" "}
+                    <strong>
+                      {routePreview.clearinghouse.mode === "test" ? "Test mode" : "Production mode"}
+                    </strong>
+                  </>
+                ) : routePreview.status === "verified" ? (
+                  "Configured clearinghouse route is verified; mode is not available in this preview."
+                ) : (
+                  "Configured route: Medicare MAC"
+                )}
+              </p>
+              {isTestRoute ? (
+                <p>
+                  Test-mode processing uses the configured clearinghouse test account. It is not a
+                  Medicare adjudication or payment decision.
+                </p>
+              ) : null}
+              <p aria-live="polite">
+                Submission readiness: <strong>{submissionReadiness}</strong>
+              </p>
               <output>
                 {routePreview.status === "verified"
-                  ? "Claim.MD payer route verified for this provider and environment."
+                  ? `${clearinghouseName ?? "Clearinghouse"} route verified for this provider and environment.`
                   : "Legacy MAC route applies; Claim.MD payer routing is not selected."}
               </output>
               <p>
@@ -515,6 +564,11 @@ export function ClaimEditor(): JSX.Element {
               {routePreview.rendererStatus === "rendered" && routePreview.billingPreview ? (
                 <section aria-label="Rendered claim review">
                   <h3>Billing information in the 837I</h3>
+                  <p>
+                    Billing provider:{" "}
+                    <strong>{routePreview.billingPreview.billingProviderName}</strong>; payer:{" "}
+                    <strong>{routePreview.billingPreview.payerName}</strong>.
+                  </p>
                   <p>
                     Type of bill {routePreview.billingPreview.tob}; service period{" "}
                     {routePreview.billingPreview.serviceFrom} to{" "}
@@ -555,9 +609,28 @@ export function ClaimEditor(): JSX.Element {
                 </div>
               )}
               {!routePreview.submissionEligible ? (
-                <p role="note">
-                  Submission is unavailable until validation passes and the claim remains current.
-                </p>
+                <div role="note">
+                  {claim.state === "validating" ? (
+                    <p>
+                      Validation is still running. Review its result in the validation worklist.
+                    </p>
+                  ) : claim.state === "draft" || !validationReady ? (
+                    <p>
+                      A current successful validation is required before submission.
+                      {v?.rulesFailed ? ` ${v.rulesFailed} blocking finding(s) remain.` : ""}{" "}
+                      <Link to={`/billing/claims/${claim.claimId}/validation`} style={linkStyle}>
+                        Review validation findings →
+                      </Link>
+                    </p>
+                  ) : claim.state !== "ready" ? (
+                    <p>The claim must be READY before it can be submitted.</p>
+                  ) : (
+                    <p>
+                      Submission is unavailable until the current route and rendered claim are
+                      verified.
+                    </p>
+                  )}
+                </div>
               ) : null}
               {routePreview.previewExpiresAt &&
               Date.parse(routePreview.previewExpiresAt) <= clockNow ? (
@@ -594,9 +667,11 @@ export function ClaimEditor(): JSX.Element {
       <CeremonyModal
         open={ceremony === "submit"}
         title={
-          routePreview?.status === "verified"
-            ? "Submit claim through Claim.MD"
-            : "Submit claim to MAC"
+          isTestRoute && clearinghouseName
+            ? `Submit ${clearinghouseName} Test claim`
+            : routePreview?.status === "verified"
+              ? "Submit claim through Claim.MD"
+              : "Submit claim to MAC"
         }
         attestation={
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -605,6 +680,12 @@ export function ClaimEditor(): JSX.Element {
               <strong>Transmit claim {claim.claimControlNumber}</strong>
             </div>
             <Field label="Claim control #" value={claim.claimControlNumber} mono />
+            {clearinghouseName && routePreview?.clearinghouse ? (
+              <Field
+                label="Configured clearinghouse route"
+                value={`${clearinghouseName} · ${routePreview.clearinghouse.mode === "test" ? "Test mode" : "Production mode"}`}
+              />
+            ) : null}
             <Field label="Active MAC jurisdiction" value={claim.macJurisdiction} mono />
             <Field
               label="Latest validation outcome"
@@ -622,11 +703,29 @@ export function ClaimEditor(): JSX.Element {
                 {actionError}
               </p>
             ) : null}
+            {!canSubmit ? (
+              <p role="note">
+                Submission is blocked until the current claim, validation, route, and 837I preview
+                are all ready. Review the preparation details on the claim page.
+              </p>
+            ) : null}
           </div>
         }
-        legalText="I attest this claim is accurate, supported by the record, and ready for transmission to the MAC."
+        legalText={
+          isTestRoute && clearinghouseName
+            ? `I reviewed this claim and confirm it should be sent to the configured ${clearinghouseName} Test account for test processing, not for Medicare adjudication or payment.`
+            : "I attest this claim is accurate, supported by the record, and ready for transmission to the MAC."
+        }
         signer={{ name: "Billing manager", role: "This session" }}
-        commitLabel="Submit to MAC"
+        commitLabel={
+          busy
+            ? "Submitting…"
+            : isTestRoute && clearinghouseName
+              ? `Submit to ${clearinghouseName} Test`
+              : "Submit to MAC"
+        }
+        commitDisabled={busy}
+        commitBlocked={!canSubmit}
         onCommit={() => void runWrite("submit")}
         onCancel={closeCeremony}
       />

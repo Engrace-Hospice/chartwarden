@@ -174,11 +174,17 @@ const detail = (over: Record<string, unknown> = {}) => ({
 describe("ClaimEditor — type of bill", () => {
   afterEach(() => window.history.pushState({}, "", "/"));
 
-  function editor(claim: unknown, POST = vi.fn(async () => ok({ validationRunId: RUN }, 202))) {
+  function editor(
+    claim: unknown,
+    POST = vi.fn(async () => ok({ validationRunId: RUN }, 202)),
+    preparation: unknown = null,
+  ) {
     window.history.pushState({}, "", `/billing/claims/${CLAIM}`);
-    const GET = vi.fn(async (path: string) =>
-      path === "/api/v1/billing/claims/{id}" ? ok(claim) : ok([]),
-    );
+    const GET = vi.fn(async (path: string) => {
+      if (path === "/api/v1/billing/claims/{id}") return ok(claim);
+      if (path === "/api/v1/billing/claims/{id}/preparation" && preparation) return ok(preparation);
+      return ok([]);
+    });
     mount(`/billing/claims/${CLAIM}`, <ClaimEditor />, "/billing/claims/:claimId", { GET, POST });
     return { GET, POST };
   }
@@ -276,6 +282,76 @@ describe("ClaimEditor — type of bill", () => {
       `/admissions/${ADM}/discharge-details?claimId=${CLAIM}`,
     );
   });
+
+  it("reviews the exact Claim.MD Test route and requires explicit confirmation before submission", async () => {
+    const POST = vi.fn(async () => ok({ submissionId: "synthetic-submission" }, 202));
+    editor(
+      detail({
+        latestValidation: {
+          validationRunId: RUN,
+          outcome: "ready_for_submission",
+          rulesExecuted: 12,
+          rulesPassed: 12,
+          rulesFailed: 0,
+          rulesWarn: 0,
+          rulesInfo: 0,
+          completedAt: "2026-11-17T15:00:00.000Z",
+        },
+      }),
+      POST,
+      {
+        route: { status: "verified" },
+        previewVersion: 3,
+        previewGeneratedAt: "2026-11-17T15:00:00.000Z",
+        previewExpiresAt: "2099-11-17T15:10:00.000Z",
+        previewConfirmationToken: "synthetic-preview-token",
+        payloadDigest: null,
+        payloadDigestStatus: "not_available_from_read_projection",
+        submissionEligible: true,
+        rendererStatus: "rendered",
+        clearinghouse: { vendor: "claimmd", mode: "test" },
+        billingPreview: {
+          billingProviderName: "Synthetic Hospice Provider",
+          payerName: "Synthetic Medicare Test Payer",
+          tob: "812",
+          serviceFrom: "2026-03-01",
+          serviceTo: "2026-03-31",
+          admissionDate: "2026-01-01",
+          lines: [],
+          diagnosisCodes: [],
+          totalChargeCents: 100,
+          nonCoveredChargeCents: 0,
+        },
+      },
+    );
+
+    expect(await screen.findByText("Claim.MD")).toBeTruthy();
+    expect(screen.getByText("Test mode")).toBeTruthy();
+    expect(screen.getByText("Ready for Test submission")).toBeTruthy();
+    expect(screen.getByText("Synthetic Hospice Provider")).toBeTruthy();
+    expect(screen.getByText("Synthetic Medicare Test Payer")).toBeTruthy();
+    expect(screen.getByText(/not a Medicare adjudication or payment decision/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByRole("heading", { name: "Submit Claim.MD Test claim" })).toBeTruthy();
+    expect(screen.queryByText(/ready for transmission to the MAC/i)).toBeNull();
+    const confirm = screen.getByRole("button", { name: "Submit to Claim.MD Test" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByLabelText(/I reviewed this claim and confirm it should be sent/));
+    fireEvent.click(screen.getByRole("button", { name: "Submit to Claim.MD Test" }));
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
+    const [, request] = POST.mock.calls[0] as unknown as [
+      string,
+      { body: unknown; params: unknown },
+    ];
+    expect(request).toMatchObject({
+      body: {
+        ifVersion: 3,
+        acknowledgeAllOverrides: false,
+        previewConfirmationToken: "synthetic-preview-token",
+      },
+      params: { path: { id: CLAIM }, header: { "If-Match": "3" } },
+    });
+  });
 });
 
 describe("ClaimWorkbench — needs-attention filter", () => {
@@ -306,5 +382,16 @@ describe("ClaimWorkbench — needs-attention filter", () => {
         params: { query: { limit: 50, attention: "tob_changed" } },
       }),
     );
+  });
+
+  it("routes a READY claim through the reviewed submission ceremony instead of submitting directly", async () => {
+    const POST = vi.fn();
+    const GET = vi.fn(async () => ok({ items: [detail()], nextCursor: null, hasMore: false }));
+    mount("/billing/claims", <ClaimWorkbench />, "/billing/claims", { GET, POST });
+    await screen.findByRole("link", { name: "CCN-1" });
+    fireEvent.click(screen.getAllByRole("row")[1]!);
+    const reviewLink = await screen.findByRole("link", { name: "Review & submit" });
+    expect(reviewLink.getAttribute("href")).toBe(`/billing/claims/${CLAIM}?ceremony=submit`);
+    expect(POST).not.toHaveBeenCalled();
   });
 });

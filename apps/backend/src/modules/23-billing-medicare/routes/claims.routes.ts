@@ -108,6 +108,8 @@ export interface ClaimsRouteDeps {
         readonly status: "rendered";
         readonly document: ClaimDocument837iDetail;
         readonly sourceFingerprint: string | null;
+        readonly billingProviderName: string;
+        readonly payerName: string;
         readonly accountReference: string;
         readonly usage: "test" | "production";
         readonly clearinghouseVendor?: "claimmd" | "stedi";
@@ -518,7 +520,17 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         rendererStatus: rendered.status,
         ...(rendered.status === "rendered"
           ? {
+              ...(rendered.clearinghouseVendor
+                ? {
+                    clearinghouse: {
+                      vendor: rendered.clearinghouseVendor,
+                      mode: rendered.usage,
+                    },
+                  }
+                : {}),
               billingPreview: {
+                billingProviderName: rendered.billingProviderName,
+                payerName: rendered.payerName,
                 tob: rendered.document.tob,
                 serviceFrom: rendered.document.serviceFrom,
                 serviceTo: rendered.document.serviceTo,

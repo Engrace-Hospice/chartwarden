@@ -260,6 +260,7 @@ async function predecessorPayerClaimControlNumber(
 interface LoadedOnce {
   readonly document: ClaimDocument837iDetail;
   readonly input: Claim837iInput;
+  readonly parties: Claim837iParties;
   readonly rendered: Rendered837i;
   readonly sourceFingerprint: string | null;
 }
@@ -315,6 +316,14 @@ async function loadOnce(
   ) {
     return fail(claimGaps);
   }
+  // The guard above establishes that all four EDI parties exist. Keep their successful, complete shape
+  // available to the non-sensitive preview projection without exposing the transient subscriber data.
+  const completeParties: Claim837iParties = {
+    submitter: parties.submitter,
+    receiver: parties.receiver,
+    billingProvider: parties.billingProvider,
+    payer: parties.payer,
+  };
 
   const subscriber = await loadSubscriber(
     deps,
@@ -373,6 +382,7 @@ async function loadOnce(
     ok: true,
     document: documentResult.value,
     input: mapped.value,
+    parties: completeParties,
     rendered: rendered.value,
     sourceFingerprint,
   };
@@ -427,10 +437,12 @@ export async function renderClaim837iPreview(
       readonly ok: true;
       readonly document: ClaimDocument837iDetail;
       readonly sourceFingerprint: string | null;
+      readonly billingProviderName: string;
+      readonly payerName: string;
     }
   | LoadClaim837iFailure
 > {
-  const result = await loadAndRender837i(deps, {
+  const result = await loadOnce(deps, {
     ...args,
     // Prevent callers from accidentally reusing the transmission disclosure purpose for a preview.
     disclosurePurpose: CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
@@ -438,5 +450,11 @@ export async function renderClaim837iPreview(
   if (!result.ok) return result;
   // Do not reveal the SensitiveValue, serialize it, hash it, or return it. Rendering itself is the validation
   // that the authoritative X12 mapping can produce a claim; the structured projection comes from the document.
-  return { ok: true, document: result.document, sourceFingerprint: result.sourceFingerprint };
+  return {
+    ok: true,
+    document: result.document,
+    sourceFingerprint: result.sourceFingerprint,
+    billingProviderName: result.parties.billingProvider.organizationName,
+    payerName: result.parties.payer.name,
+  };
 }

@@ -1136,6 +1136,8 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
               status: "rendered",
               document: result.document,
               sourceFingerprint: result.sourceFingerprint,
+              billingProviderName: result.billingProviderName,
+              payerName: result.payerName,
               accountReference: tenantClaimMdAccountReference(input.organizationId),
               usage: "test",
               ...(currentPreviewVendor
@@ -1170,6 +1172,11 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
     const preview = prepared.json();
     expect(preview).toMatchObject({
       route: { status: "verified" },
+      clearinghouse: { vendor: "claimmd", mode: "test" },
+      billingPreview: {
+        billingProviderName: "Fictional Test Hospice",
+        payerName: "Synthetic Medicare Contractor",
+      },
       rendererStatus: "rendered",
       submissionEligible: true,
     });
