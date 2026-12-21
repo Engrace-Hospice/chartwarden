@@ -406,6 +406,9 @@ that billing validation reaches `READY`.
 
 - Starting HEAD: `31dcc48149807214ec18a020b980a7a584d55cf8` on the PR #1409 published branch. The
   task changes are in the isolated continuation branch `task/bil-uat1e-domain-fixture-20261221`.
+- Fixture implementation commit: `c4d8a27610158c63f17a0c4250f29ef5e13696ae`, pushed normally to
+  `feat/billing-test-journey-20261221` / PR #1409. The final evidence refresh follows in the same
+  PR; its current head is available in GitHub and is reported in the closeout.
 - At the read before this work, #1409 was open/Draft against `main`; its `Compliance gates`,
   `Repo-wide lint`, and `Secret and PHI scan` passed. No review was recorded. It remains Draft.
 - #1406 is open, not merged, targets `main`, head
@@ -469,6 +472,10 @@ exact coverage and admission reference dates. Static validation passed:
 | `gitleaks dir --no-banner --redact=100 scripts/bil-uat1d/runtime.ts scripts/bil-uat1d/domain-fixture.ts docs/runbooks/billing-uat1d-runtime.md docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md` | Passed; no leaks found. Gitleaks scanned the repository working tree. |
 | `bun run arch:compliance`, `bun run arch:tenancy`, `bun run arch:migration-numbering`, `bun run arch:architecture-docs` | Passed on the implementation branch; the architecture-docs check reported the same three pre-existing warn-only missing `verified-against` stamps in unrelated documents. |
 | `git diff --check` | Passed. |
+
+After publication of `c4d8a27610158c63f17a0c4250f29ef5e13696ae`, GitHub reported all three PR-gate
+checks successful for that commit: `Repo-wide lint`, `Compliance gates`, and `Secret and PHI scan`.
+No required GitHub check was pending or failed at that read. #1409 remains open and Draft.
 
 Both task-owned partial Compose projects (`chartwarden-bil-uat1d-e131b28f` and
 `chartwarden-bil-uat1d-18785d45`) were removed through the launcher's identity-checked
