@@ -39,9 +39,9 @@ export function VisitRows({
       </thead>
       <tbody>
         {visits.map((v) => (
+          // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
           <tr
             key={v.id}
-            // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
             role="button"
             tabIndex={0}
             onClick={() => onSelect(v.id)}

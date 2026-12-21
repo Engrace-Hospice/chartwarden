@@ -4,8 +4,8 @@
 // append-only record of every entry, so a call that resumed and waited again is judged from its LATEST wait.
 import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
-import { and, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { MAX_TRIAGE_ITEMS_PER_ORG_PER_TICK } from "./triage-cron-common";
 
 const CALL = schema.triageCall;

@@ -8,8 +8,8 @@ import {
   LoadingSpinner,
   useRequestGuard,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /** What the operator is told when a request got no answer at all (offline, reset): openapi-fetch rethrows rather than resolving an error. */
 export const UNREACHABLE_MESSAGE =
@@ -91,7 +91,10 @@ export function StateLoading({ label }: { label: string }): JSX.Element {
 export function StateError({
   message,
   onRetry,
-}: { message: string; onRetry: () => void }): JSX.Element {
+}: {
+  message: string;
+  onRetry: () => void;
+}): JSX.Element {
   return (
     <div className="wx-list-state">
       <InlineAlert tone="error">{message}</InlineAlert>
@@ -105,7 +108,10 @@ export function StateError({
 export function StateEmpty({
   icon = "check-circle",
   children,
-}: { icon?: GlyphName; children: ReactNode }): JSX.Element {
+}: {
+  icon?: GlyphName;
+  children: ReactNode;
+}): JSX.Element {
   return (
     <div className="wx-list-state">
       <Glyph name={icon} size={24} />

@@ -12,10 +12,10 @@ import { registerPlatformRoutes } from "./platform.routes";
 import { registerPsrRoutes } from "./psr.routes";
 import { registerSettlementRoutes } from "./settlement.routes";
 
-export { registerCapRoutes, type CapRouteDeps } from "./cap.routes";
-export { registerPsrRoutes, type PsrRouteDeps } from "./psr.routes";
-export { registerSettlementRoutes, type SettlementRouteDeps } from "./settlement.routes";
-export { registerPlatformRoutes, type PlatformRouteDeps } from "./platform.routes";
+export { type CapRouteDeps, registerCapRoutes } from "./cap.routes";
+export { type PlatformRouteDeps, registerPlatformRoutes } from "./platform.routes";
+export { type PsrRouteDeps, registerPsrRoutes } from "./psr.routes";
+export { type SettlementRouteDeps, registerSettlementRoutes } from "./settlement.routes";
 
 /** Mount every M26 §4.1 route plugin over the Drizzle-backed (or in-memory) read + write services. */
 export function mountM26Routes(app: FastifyInstance, services: M26RouteServices): void {

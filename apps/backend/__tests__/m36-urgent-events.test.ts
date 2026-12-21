@@ -34,7 +34,7 @@ describe("m36.message.urgent_sent outbox catalog entry", () => {
 
   it("carries no patient, name or text key and rejects extra keys at the schema boundary", () => {
     const keys = Object.keys(
-      (entry?.payloadSchema as unknown as { properties: object }).properties,
+      (entry!.payloadSchema as unknown as { properties: object }).properties,
     );
     for (const forbidden of ["patientId", "patient_id", "text", "body", "displayName", "sbar"]) {
       expect(keys).not.toContain(forbidden);

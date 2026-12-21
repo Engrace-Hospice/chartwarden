@@ -35,6 +35,9 @@ export function buildPlatformOpsNoticeSink(opts?: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...notice, occurredAt: new Date().toISOString() }),
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+      // closed before any answer, which would deliver this notice twice from one attempt.
+      keepalive: false,
     }).catch((err) => {
       log(`platform-ops notice webhook delivery failed: ${safeErrorMessage(err)}`);
     });

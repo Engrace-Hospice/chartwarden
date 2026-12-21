@@ -2,8 +2,8 @@
 // audit trail, so the form says so and the server screens it for patient identifiers. A refusal keeps what was typed; a stale step-up
 // offers Re-verify and carries the form through it in this tab's memory only: free text never goes to Web Storage.
 import { Button, type OpsFailure, TextAreaField, TextField, useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX, RefObject } from "react";
+import { useState } from "react";
 import { FailureNotice } from "./failure-notice";
 import { useOpsWrite } from "./use-ops-write";
 import { useWizardDraft } from "./wizard-drafts";

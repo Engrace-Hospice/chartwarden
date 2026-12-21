@@ -80,6 +80,11 @@ export interface ProviderCcnPort {
 export interface MacSecretContext {
   readonly providerEntityId: string;
   readonly macJurisdiction: string;
+  /**
+   * `mac_submitter_credential.id`: the row the secret is stored in, generated before the insert. The legacy format ignores it; the
+   * ring format (`M23_SECRET_SEAL_SCHEME=ring`) binds it and refuses a context without one.
+   */
+  readonly rowId?: string;
 }
 
 /**

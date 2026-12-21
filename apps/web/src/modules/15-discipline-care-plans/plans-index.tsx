@@ -8,6 +8,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the DISCIPLINE PLANS INDEX (§5.1 #1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CARE_PLAN.md (M07 + M15) — "Use Patient Workspace."
 //
@@ -18,7 +19,6 @@ import {
 // A kind with no row is rendered as a real, named card, not dropped: the volunteer plan is bootstrapped on
 // the FIRST volunteer assignment (§2.2.1), so "not started" is an ordinary state a coordinator must see.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

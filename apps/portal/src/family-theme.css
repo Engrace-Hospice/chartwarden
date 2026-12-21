@@ -192,7 +192,8 @@
   margin: 0 calc(-1 * clamp(var(--space-4), 3vw, var(--space-7)));
   padding: var(--space-8) clamp(var(--space-4), 3vw, var(--space-7)) var(--space-4);
   overflow: hidden;
-  background: var(--family-leaves) right -1rem top -1.5rem / min(26rem, 42vw) auto no-repeat,
+  background:
+    var(--family-leaves) right -1rem top -1.5rem / min(26rem, 42vw) auto no-repeat,
     radial-gradient(60rem 18rem at 100% 0%, var(--family-mint) 0%, transparent 70%);
 }
 .wx-family-hero h1 {
@@ -247,7 +248,10 @@
   box-shadow: var(--family-card-shadow);
   color: var(--family-ink);
   text-decoration: none;
-  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease,
+    border-color 160ms ease;
 }
 .wx-family-action__label {
   flex: 1;
@@ -622,8 +626,12 @@
   }
   .wx-family-hero {
     padding-top: var(--space-6);
-    background-size: 11rem auto, auto;
-    background-position: right -1.5rem top -1.25rem, 0 0;
+    background-size:
+      11rem auto,
+      auto;
+    background-position:
+      right -1.5rem top -1.25rem,
+      0 0;
   }
   .wx-family-hero h1 {
     padding-right: 5rem;

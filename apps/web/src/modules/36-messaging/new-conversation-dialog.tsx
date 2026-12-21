@@ -1,7 +1,7 @@
 import { formatMrn } from "@chartwarden/types";
 import { Button, EmptyState, LoadingSpinner, Modal, useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationType, DmStaffMember, PatientSearchResult } from "./messaging-types";
 import { apiErrorMessage, initialsOf } from "./messaging-utils";
 
@@ -285,7 +285,8 @@ export function NewConversationDialog({
               />
             </label>
             <p>{groupMembers.length} colleagues selected · choose at least 2</p>
-            <div className="wx-group-selected" aria-label="Selected colleagues">
+            {/* biome-ignore lint/a11y/useSemanticElements: a labelled run of remove buttons; <fieldset> would add a border, padding and legend this layout does not have. */}
+            <div className="wx-group-selected" role="group" aria-label="Selected colleagues">
               {groupMembers.map((person) => (
                 <button
                   type="button"

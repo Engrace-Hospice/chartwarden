@@ -38,8 +38,9 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ${CHARTWARDEN_DB_NAME:-chartwarden}
+    # Every host port in this file is published on loopback only: the dev stack is for this machine, not its network.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - chartwarden-compose-pgdata:/var/lib/postgresql
     healthcheck:
@@ -51,7 +52,7 @@ services:
   redis:
     image: valkey/valkey:8-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
@@ -73,8 +74,8 @@ services:
       # The browser PUTs uploads straight to a presigned URL; unlike MinIO, RustFS sends no CORS headers unless told.
       RUSTFS_CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:5174,http://localhost:5175
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - chartwarden-compose-rustfs:/data
     healthcheck:
@@ -89,7 +90,8 @@ services:
   # the first boot downloads it (a minute or two), during which the healthcheck is "starting". api/worker only wait for
   # the container to START, never for it to be healthy: until clamd answers, attachments simply stay `pending`
   # (nothing is delivered), and unrelated boot paths never fail on a signature download. Built from deploy/clamav
-  # (Wolfi, multi-arch so Apple Silicon works): production runs the digest-pinned publication of the same Dockerfile
+  # (official Cisco-Talos ClamAV 1.5.5 Alpine base; the current upstream tag is linux/amd64 only): production runs the
+  # digest-pinned publication of that Dockerfile
   # (deploy/production/compose.yml).
   clamav:
     image: chartwarden-clamav:dev
@@ -158,6 +160,13 @@ services:
     environment:
       PROCESS_ROLE: api
       NODE_ENV: development
+      # Local test-only onboarding exception. Disabled unless an operator binds one synthetic tenant and user in a private
+      # Compose override; the API rechecks the database identity, test-account binding and private database before permitting
+      # exact patient/admission/claim-preparation routes plus physician/payer MDM lookup and proposal only. These variables
+      # are intentionally absent from the worker; production-facing MDM/admin routes remain separately authorized.
+      SYNTHETIC_BILLING_TEST_ORG_ID: ${SYNTHETIC_BILLING_TEST_ORG_ID:-}
+      SYNTHETIC_BILLING_TEST_USER_ID: ${SYNTHETIC_BILLING_TEST_USER_ID:-}
+      SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID: ${SYNTHETIC_BILLING_TEST_CLINICIAN_USER_ID:-}
       MESSAGING_ENCRYPTION_KEY: ${MESSAGING_ENCRYPTION_KEY:-}
       # HOPE iQIES package header (ChartWarden as software vendor). Package generation 422s, naming each
       # missing key, until these are set in .env (see .env.example).
@@ -226,7 +235,7 @@ services:
       APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
       APNS_ENVIRONMENT: ${APNS_ENVIRONMENT:-}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     # M36: clamd is reachable only over the dedicated `scan` network (joined by clamav, api and worker alone), so a
     # compromised sidecar (postgres, rustfs, docling, ...) cannot reach it and clamd cannot reach them.
     networks: [default, scan]
@@ -280,7 +289,7 @@ services:
       DOCLING_WORKER_URL: http://docling-worker:8000
       DOCLING_WORKER_TOKEN: chartwarden-local-docling-dev-token-not-for-production
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     # M36: clamd is reachable only over the dedicated `scan` network (joined by clamav, api and worker alone), so a
     # compromised sidecar (postgres, rustfs, docling, ...) cannot reach it and clamd cannot reach them.
     networks: [default, scan]

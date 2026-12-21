@@ -12,7 +12,6 @@ import { isDataUnavailable, ratioResult, unavailableResult } from "../result";
 import type { HciIndicatorKey, HciThresholdTable } from "./thresholds";
 
 export * from "./availability";
-export * from "./thresholds";
 export * from "./indicator_01_continuous_or_gip";
 export * from "./indicator_02_gaps_in_skilled_nursing";
 export * from "./indicator_03_early_live_discharges";
@@ -24,6 +23,7 @@ export * from "./indicator_08_skilled_nursing_minutes_per_rhc";
 export * from "./indicator_09_skilled_nursing_minutes_weekends";
 export * from "./indicator_10_visits_near_death";
 export * from "./skilled_nursing_minutes";
+export * from "./thresholds";
 
 /**
  * What the composite reports when an indicator could not contribute — see {@link computeHciScore}.

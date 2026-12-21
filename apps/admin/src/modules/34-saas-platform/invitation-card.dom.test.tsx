@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // The first admin's invitation expires (and an email can be lost), and the API's list / issue / revoke routes had no
 // screen, so an expired invitation meant a database edit. The card lists the tenant's invitations and resends or

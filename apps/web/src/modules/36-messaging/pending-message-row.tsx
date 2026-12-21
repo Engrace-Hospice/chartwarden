@@ -1,7 +1,8 @@
 // Queued channel messages (use-outbox): shown after the last server message with a text "Not sent" label, Retry and
 // Discard. Accessible names say only "message" (plus its position) - the body is PHI and stays out of aria labels.
-import { useLayoutEffect, useRef, useState } from "react";
+
 import type { JSX } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { MessageText } from "./message-row";
 import {
   type AnnouncementState,
@@ -141,6 +142,7 @@ export function PendingMessageList({
       <output className="wx-sr-only" aria-live="polite">
         {current.text}
       </output>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a list wrapper that only observes bubbled focus/blur to keep focus on the neighbouring row when one is removed; it is not a control. */}
       <div
         ref={listRef}
         onFocus={(event) => {

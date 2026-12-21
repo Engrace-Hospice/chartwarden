@@ -9,6 +9,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the PRINTABLE PLAN SUMMARY (§5.1 #15, Track B).
 //
 // The survey-friendly single page: every discipline plan's goals and interventions in one document that
@@ -22,7 +23,6 @@ import {
 //
 // §7.3: a declined spiritual plan surfaces as an acknowledged care decision, never as the patient's words.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

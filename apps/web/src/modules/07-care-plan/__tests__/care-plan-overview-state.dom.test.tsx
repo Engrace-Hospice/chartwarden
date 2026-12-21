@@ -3,8 +3,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import type { CarePlan, Goal, Version } from "../care-plan-api";
 import { CarePlanRail, GoalsList, PlanHeader } from "../care-plan-overview";
 

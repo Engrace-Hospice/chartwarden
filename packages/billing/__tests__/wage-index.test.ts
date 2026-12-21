@@ -94,6 +94,39 @@ describe("resolveWageIndex — precedence", () => {
   it("a tenant row still wins over a placeholder", () => {
     expect(resolveWageIndex({ tenant, platform: placeholder })?.source).toBe("tenant");
   });
+  it("does not use a synthetic local row unless the caller explicitly enables the isolated preparation path", () => {
+    const synthetic = {
+      factorDecimal: "1.0000",
+      cbsaCode: null,
+      isSyntheticLocalOnly: true,
+      isFixedSyntheticLocalFixture: true,
+    };
+    expect(resolveWageIndex({ tenant: synthetic, platform: null })).toBeNull();
+    expect(resolveWageIndex({ tenant: synthetic, platform: placeholder })).toBeNull();
+    expect(resolveWageIndex({ tenant: synthetic, platform: platformAuth })).toEqual({
+      factorDecimal: "0.9900",
+      cbsaCode: "22222",
+      source: "platform",
+    });
+    expect(
+      resolveWageIndex({ tenant: synthetic, platform: null }, { allowSyntheticLocalOnly: true }),
+    ).toEqual({ factorDecimal: "1.0000", cbsaCode: null, source: "tenant" });
+    expect(
+      resolveWageIndex(
+        { tenant: synthetic, platform: platformAuth },
+        { allowSyntheticLocalOnly: true },
+      ),
+    ).toMatchObject({ factorDecimal: "0.9900", source: "platform" });
+    expect(
+      resolveWageIndex(
+        {
+          tenant: { ...synthetic, isFixedSyntheticLocalFixture: false },
+          platform: null,
+        },
+        { allowSyntheticLocalOnly: true },
+      ),
+    ).toBeNull();
+  });
   it("returns null when nothing covers", () => {
     expect(resolveWageIndex({ tenant: null, platform: null })).toBeNull();
   });

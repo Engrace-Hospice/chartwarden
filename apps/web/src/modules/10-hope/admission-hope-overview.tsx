@@ -10,8 +10,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { withRequestTimeout } from "./hope-api";
 import { HopeListReadState } from "./hope-read-state";
@@ -487,13 +487,7 @@ function SfvRow({
   );
 }
 
-function Metric({
-  label,
-  value,
-}: {
-  label: string;
-  value: number;
-}): JSX.Element {
+function Metric({ label, value }: { label: string; value: number }): JSX.Element {
   return (
     <div style={metricRow}>
       <span>{label}</span>
@@ -502,13 +496,7 @@ function Metric({
   );
 }
 
-function Field({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}): JSX.Element {
+function Field({ label, value }: { label: string; value: ReactNode }): JSX.Element {
   return (
     <>
       <dt style={smallLabel}>{label}</dt>

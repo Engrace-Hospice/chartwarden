@@ -7,6 +7,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/09-assessments — the §2 scale-capture form (#91).
 //
 // A clinician could look at a PPS timeline and could not record a PPS. The scales are the hospice
@@ -29,7 +30,6 @@ import {
 // interpretation come back from the capture, which is what makes them the same number the significant-
 // change detector keys off.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import {
   type AssessmentView,
   type ScaleDefinition,

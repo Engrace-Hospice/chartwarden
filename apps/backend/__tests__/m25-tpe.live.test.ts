@@ -29,8 +29,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildFoundationSiteReader } from "../src/bootstrap/foundation-site-reader";
 import { buildServer } from "../src/bootstrap/index";
-import { buildDrizzleTpeService } from "../src/modules/25-remittance/routes/tpe-service";
 import { registerTpeRoutes } from "../src/modules/25-remittance/routes/tpe.routes";
+import { buildDrizzleTpeService } from "../src/modules/25-remittance/routes/tpe-service";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -63,7 +63,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     stepUpRecent: true,
     ...(scope ? { providerEntityScope: scope } : {}),
   });
-  const A = () => actorOf();
+  const actorA = () => actorOf();
   const svc = () =>
     buildDrizzleTpeService(handle.db, {
       providerEntityExists: async (tx, organizationId, providerEntityId) =>
@@ -136,7 +136,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
   /** A fresh active program on its own MAC (one active program per provider entity and MAC). */
   async function newProgram(peId = pe1, openedOn = daysAgo(200)) {
     const macName = `MAC-${++macSeq}`;
-    const { id } = await svc().createProgram(A(), {
+    const { id } = await svc().createProgram(actorA(), {
       providerEntityId: peId,
       macName,
       openedOn,
@@ -151,14 +151,14 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     edu: string,
     rate = 30,
   ) {
-    const r = await svc().createRound(A(), programId, noticeOn, await pver(programId));
+    const r = await svc().createRound(actorA(), programId, noticeOn, await pver(programId));
     await svc().setResults(
-      A(),
+      actorA(),
       r.id,
       { resultsOn, macErrorRatePct: rate, macResult: "non_compliant" },
       await rver(r.id),
     );
-    await svc().setEducation(A(), r.id, { educationOn: edu }, await rver(r.id));
+    await svc().setEducation(actorA(), r.id, { educationOn: edu }, await rver(r.id));
     return r;
   }
 
@@ -277,7 +277,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     expect(Number((await admin.query("SELECT count(*) FROM tpe_mac_rule")).rows[0].count)).toBe(0);
     const { id } = await newProgram();
     const r = await completeRound(id, daysAgo(100), daysAgo(80), daysAgo(75), 30);
-    const detail = await svc().getProgram(A(), id);
+    const detail = await svc().getProgram(actorA(), id);
     expect(detail?.threshold).toEqual({ pct: null, source: "none", verified: false });
     expect(detail?.aboveThreshold).toBeNull();
     expect(detail?.latestRound?.macErrorRatePct).toBe(30);
@@ -286,7 +286,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
 
   it("snapshots the threshold when results are first recorded and keeps it after a rule edit", async () => {
     const { id, macName } = await newProgram();
-    await svc().upsertRule(A(), {
+    await svc().upsertRule(actorA(), {
       macName,
       exitErrorRatePct: 20,
       sourceNote: "MAC letter 2026-03",
@@ -296,7 +296,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     expect(Number((await rrow(r.id)).threshold_pct)).toBe(20);
     expect((await rrow(r.id)).threshold_verified).toBe(false);
     // a lower-case spelling edits the same rule; the round keeps what it saw
-    await svc().upsertRule(A(), {
+    await svc().upsertRule(actorA(), {
       macName: macName.toLowerCase(),
       exitErrorRatePct: 10,
       verifiedOn: daysAgo(1),
@@ -311,26 +311,28 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
         ).rows[0].count,
       ),
     ).toBe(1);
-    const detail = await svc().getProgram(A(), id);
+    const detail = await svc().getProgram(actorA(), id);
     expect(detail?.rounds[0]?.threshold).toEqual({ pct: 20, source: "org_rule", verified: false });
     expect(detail?.aboveThreshold).toBe(true);
     // correcting the results does not re-snapshot a round that already holds a rule's threshold
     await svc().setResults(
-      A(),
+      actorA(),
       r.id,
       { resultsOn: daysAgo(80), macErrorRatePct: 15, macResult: "compliant" },
       await rver(r.id),
     );
     expect(Number((await rrow(r.id)).threshold_pct)).toBe(20);
-    expect((await svc().getProgram(A(), id))?.aboveThreshold).toBe(false);
-    const rules = (await svc().listRules(A())).items.filter((x) => x.macName === macName);
+    expect((await svc().getProgram(actorA(), id))?.aboveThreshold).toBe(false);
+    const rules = (await svc().listRules(actorA())).items.filter((x) => x.macName === macName);
     expect(rules).toHaveLength(1);
     expect(rules[0]?.exitErrorRatePct).toBe(10);
     // an update may carry the version it read; a stale one is a 409, and a new rule needs none
     const rule = rules[0] as { version: number };
     const edit = { macName, exitErrorRatePct: 12, effectiveFrom: daysAgo(300) };
-    await svc().upsertRule(A(), edit, rule.version);
-    expect((await refused(svc().upsertRule(A(), edit, rule.version)))?.code).toBe("STALE_VERSION");
+    await svc().upsertRule(actorA(), edit, rule.version);
+    expect((await refused(svc().upsertRule(actorA(), edit, rule.version)))?.code).toBe(
+      "STALE_VERSION",
+    );
   });
 
   it("resolves a re-recorded 'none' threshold as of the letter's date, not today", async () => {
@@ -339,47 +341,47 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     expect((await rrow(r.id)).threshold_source).toBe("none");
     const again = async () =>
       svc().setResults(
-        A(),
+        actorA(),
         r.id,
         { resultsOn: daysAgo(80), macErrorRatePct: 30, macResult: "non_compliant" },
         await rver(r.id),
       );
     // a rule that took effect AFTER the letter does not apply to it
-    await svc().upsertRule(A(), { macName, exitErrorRatePct: 5, effectiveFrom: daysAgo(10) });
+    await svc().upsertRule(actorA(), { macName, exitErrorRatePct: 5, effectiveFrom: daysAgo(10) });
     await again();
     expect((await rrow(r.id)).threshold_source).toBe("none");
     // one in force on the letter's date does
-    await svc().upsertRule(A(), { macName, exitErrorRatePct: 25, effectiveFrom: daysAgo(90) });
+    await svc().upsertRule(actorA(), { macName, exitErrorRatePct: 25, effectiveFrom: daysAgo(90) });
     await again();
     expect(Number((await rrow(r.id)).threshold_pct)).toBe(25);
   });
 
   it("validates round and outcome dates against the program and the previous round", async () => {
     const { id } = await newProgram(pe1, daysAgo(100));
-    expect((await refused(svc().createRound(A(), id, daysAgo(101), await pver(id))))?.code).toBe(
-      "NOTICE_BEFORE_PROGRAM",
-    );
-    const r1 = await svc().createRound(A(), id, daysAgo(60), await pver(id));
+    expect(
+      (await refused(svc().createRound(actorA(), id, daysAgo(101), await pver(id))))?.code,
+    ).toBe("NOTICE_BEFORE_PROGRAM");
+    const r1 = await svc().createRound(actorA(), id, daysAgo(60), await pver(id));
     await svc().setResults(
-      A(),
+      actorA(),
       r1.id,
       { resultsOn: daysAgo(50), macErrorRatePct: 10, macResult: "compliant" },
       await rver(r1.id),
     );
-    expect((await refused(svc().createRound(A(), id, daysAgo(70), await pver(id))))?.code).toBe(
-      "NOTICE_BEFORE_PREVIOUS_ROUND",
-    );
+    expect(
+      (await refused(svc().createRound(actorA(), id, daysAgo(70), await pver(id))))?.code,
+    ).toBe("NOTICE_BEFORE_PREVIOUS_ROUND");
     const out = { kind: "compliant" as const, outcomeOn: daysAgo(101) };
-    expect((await refused(svc().recordOutcome(A(), id, out, await pver(id))))?.code).toBe(
+    expect((await refused(svc().recordOutcome(actorA(), id, out, await pver(id))))?.code).toBe(
       "OUTCOME_BEFORE_PROGRAM",
     );
   });
 
   it("takes no round writes once an outcome is recorded", async () => {
     const { id } = await newProgram();
-    const r = await svc().createRound(A(), id, daysAgo(30), await pver(id));
+    const r = await svc().createRound(actorA(), id, daysAgo(30), await pver(id));
     await svc().recordOutcome(
-      A(),
+      actorA(),
       id,
       { kind: "compliant", outcomeOn: daysAgo(2) },
       await pver(id),
@@ -388,7 +390,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     expect(
       await code(
         svc().setResults(
-          A(),
+          actorA(),
           r.id,
           { resultsOn: daysAgo(1), macErrorRatePct: 1, macResult: "compliant" },
           await rver(r.id),
@@ -396,12 +398,12 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       ),
     ).toBe("TPE_PROGRAM_NOT_ACTIVE");
     expect(
-      await code(svc().setEducation(A(), r.id, { educationOn: daysAgo(1) }, await rver(r.id))),
+      await code(svc().setEducation(actorA(), r.id, { educationOn: daysAgo(1) }, await rver(r.id))),
     ).toBe("TPE_PROGRAM_NOT_ACTIVE");
-    expect(await code(svc().upsertClaim(A(), r.id, claim1, {}, await rver(r.id)))).toBe(
+    expect(await code(svc().upsertClaim(actorA(), r.id, claim1, {}, await rver(r.id)))).toBe(
       "TPE_PROGRAM_NOT_ACTIVE",
     );
-    expect(await code(svc().createRound(A(), id, daysAgo(1), await pver(id)))).toBe(
+    expect(await code(svc().createRound(actorA(), id, daysAgo(1), await pver(id)))).toBe(
       "TPE_PROGRAM_NOT_ACTIVE",
     );
   });
@@ -426,7 +428,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       ),
     ).toMatch(/tpe_program_referred_no_relief/);
     // the rule key is fixed: only the threshold and its provenance are updatable by the app role
-    await svc().upsertRule(A(), { macName: `KEY-${++macSeq}`, exitErrorRatePct: 1 });
+    await svc().upsertRule(actorA(), { macName: `KEY-${++macSeq}`, exitErrorRatePct: 1 });
     expect(
       await dbMessage(asApp((tx) => tx.execute(sql`UPDATE tpe_mac_rule SET mac_name='x'`))),
     ).toMatch(/permission denied/i);
@@ -439,41 +441,41 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
 
   it("walks the rounds: previous round must have results, interval and sample warnings, a 4th round is refused", async () => {
     const { id } = await newProgram();
-    const r1 = await svc().createRound(A(), id, daysAgo(150), await pver(id));
+    const r1 = await svc().createRound(actorA(), id, daysAgo(150), await pver(id));
     expect(r1).toMatchObject({ roundNumber: 1, warnings: [] });
-    const open = await refused(svc().createRound(A(), id, daysAgo(100), await pver(id)));
+    const open = await refused(svc().createRound(actorA(), id, daysAgo(100), await pver(id)));
     expect(open?.code).toBe("TPE_PREVIOUS_ROUND_OPEN");
     await svc().setResults(
-      A(),
+      actorA(),
       r1.id,
       { resultsOn: daysAgo(130), macErrorRatePct: 40, macResult: "non_compliant" },
       await rver(r1.id),
     );
     await svc().setEducation(
-      A(),
+      actorA(),
       r1.id,
       { educationOn: daysAgo(125), note: "call with MAC nurse" },
       await rver(r1.id),
     );
     // 30 days after the education: a warning, not a block
-    const r2 = await svc().createRound(A(), id, daysAgo(95), await pver(id));
+    const r2 = await svc().createRound(actorA(), id, daysAgo(95), await pver(id));
     expect(r2.roundNumber).toBe(2);
     expect(r2.warnings.join(" ")).toMatch(/45 days/);
     await svc().setResults(
-      A(),
+      actorA(),
       r2.id,
       { resultsOn: daysAgo(80), macErrorRatePct: 35, macResult: "non_compliant" },
       await rver(r2.id),
     );
-    const r3 = await svc().createRound(A(), id, daysAgo(40), await pver(id));
+    const r3 = await svc().createRound(actorA(), id, daysAgo(40), await pver(id));
     expect(r3.roundNumber).toBe(3);
     await svc().setResults(
-      A(),
+      actorA(),
       r3.id,
       { resultsOn: daysAgo(20), macErrorRatePct: 33, macResult: "non_compliant" },
       await rver(r3.id),
     );
-    const fourth = await refused(svc().createRound(A(), id, daysAgo(10), await pver(id)));
+    const fourth = await refused(svc().createRound(actorA(), id, daysAgo(10), await pver(id)));
     expect(fourth?.code).toBe("TPE_ROUND_LIMIT");
     // the database refuses a 4th round even around the service
     const msg = await dbMessage(
@@ -483,7 +485,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       ),
     );
     expect(msg).toMatch(/round_number|check/i);
-    const detail = await svc().getProgram(A(), id);
+    const detail = await svc().getProgram(actorA(), id);
     expect(detail).toMatchObject({
       currentRound: 3,
       roundsRecorded: 3,
@@ -499,26 +501,26 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
 
   it("derives the earliest next round from the education date and rejects bad dates", async () => {
     const { id } = await newProgram(pe1, "2025-11-01");
-    const r1 = await svc().createRound(A(), id, "2025-12-01", await pver(id));
+    const r1 = await svc().createRound(actorA(), id, "2025-12-01", await pver(id));
     await svc().setResults(
-      A(),
+      actorA(),
       r1.id,
       { resultsOn: "2025-12-15", macErrorRatePct: null, macResult: "compliant" },
       await rver(r1.id),
     );
-    expect((await svc().getProgram(A(), id))?.nextRoundEarliest).toBeNull();
-    await svc().setEducation(A(), r1.id, { educationOn: "2026-01-01" }, await rver(r1.id));
-    const detail = await svc().getProgram(A(), id);
+    expect((await svc().getProgram(actorA(), id))?.nextRoundEarliest).toBeNull();
+    await svc().setEducation(actorA(), r1.id, { educationOn: "2026-01-01" }, await rver(r1.id));
+    const detail = await svc().getProgram(actorA(), id);
     expect(detail?.nextRoundEarliest).toBe("2026-02-15");
     expect(detail?.risk).toBe("low");
-    expect((await refused(svc().createRound(A(), id, "2026-02-30", await pver(id))))?.code).toBe(
-      "INVALID_NOTICE_DATE",
-    );
+    expect(
+      (await refused(svc().createRound(actorA(), id, "2026-02-30", await pver(id))))?.code,
+    ).toBe("INVALID_NOTICE_DATE");
     expect(
       (
         await refused(
           svc().setResults(
-            A(),
+            actorA(),
             r1.id,
             { resultsOn: "2025-11-01", macErrorRatePct: 5, macResult: "compliant" },
             await rver(r1.id),
@@ -530,7 +532,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       (
         await refused(
           svc().setResults(
-            A(),
+            actorA(),
             r1.id,
             { resultsOn: "2025-12-15", macErrorRatePct: 12.345, macResult: "compliant" },
             await rver(r1.id),
@@ -543,7 +545,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
   it("refuses a second active program for the same provider entity and MAC, case-insensitively", async () => {
     const { macName } = await newProgram();
     const dup = await refused(
-      svc().createProgram(A(), {
+      svc().createProgram(actorA(), {
         providerEntityId: pe1,
         macName: ` ${macName.toLowerCase()} `,
         openedOn: daysAgo(5),
@@ -551,18 +553,18 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     );
     expect(dup?.code).toBe("TPE_PROGRAM_ACTIVE");
     // another provider entity is a separate program
-    await svc().createProgram(A(), { providerEntityId: pe2, macName, openedOn: daysAgo(5) });
+    await svc().createProgram(actorA(), { providerEntityId: pe2, macName, openedOn: daysAgo(5) });
   });
 
   it("links sampled claims and ADRs only inside the tenant, the provider entity and the claim", async () => {
     const { id } = await newProgram();
-    const r = await svc().createRound(A(), id, daysAgo(30), await pver(id));
+    const r = await svc().createRound(actorA(), id, daysAgo(30), await pver(id));
     const adrOk = await mkAdr(ORG, pe1, claim1);
     const adrOtherClaim = await mkAdr(ORG, pe1, claim1b);
     const adrOtherPe = await mkAdr(ORG, pe2, claim2);
     const adrForeign = await mkAdr(ORG_B, peB, claimB);
     const put = async (claimId: string, input: Record<string, unknown>) =>
-      svc().upsertClaim(A(), r.id, claimId, input as never, await rver(r.id));
+      svc().upsertClaim(actorA(), r.id, claimId, input as never, await rver(r.id));
 
     expect((await refused(put(claim2, {})))?.code).toBe("NOT_FOUND"); // another provider entity's claim
     expect((await refused(put(claimB, {})))?.statusCode).toBe(404); // another tenant's claim (RLS)
@@ -580,7 +582,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     await put(claim1, { adrCaseId: adrOk, result: "error" });
     await put(claim1b, { result: "no_error" });
     await put(claim1b, { result: "error" }); // an upsert, not a second row
-    const detail = await svc().getProgram(A(), id);
+    const detail = await svc().getProgram(actorA(), id);
     expect(detail?.rounds[0]?.claims.map((c) => [c.claimId, c.result, c.adrState])).toEqual([
       [claim1, "error", "received"],
       [claim1b, "error", null],
@@ -588,7 +590,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
     expect(detail?.claimCountRate).toEqual({ reviewed: 2, errors: 2, pct: 100 });
     expect(detail?.rounds[0]?.warnings.some((w) => /2 claims sampled/.test(w))).toBe(true);
     await put(claim1, { adrCaseId: null }); // unlink
-    expect((await svc().getProgram(A(), id))?.rounds[0]?.claims[0]?.adrCaseId).toBeNull();
+    expect((await svc().getProgram(actorA(), id))?.rounds[0]?.claims[0]?.adrCaseId).toBeNull();
   });
 
   it("limits a narrowed actor to its provider entities and hides other tenants' programs", async () => {
@@ -637,7 +639,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       (
         await refused(
           svc().recordOutcome(
-            A(),
+            actorA(),
             referred.id,
             { kind: "referred", outcomeOn: daysAgo(2) },
             await pver(referred.id),
@@ -649,7 +651,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       (
         await refused(
           svc().recordOutcome(
-            A(),
+            actorA(),
             referred.id,
             {
               kind: "referred",
@@ -666,7 +668,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       (
         await refused(
           svc().recordOutcome(
-            A(),
+            actorA(),
             referred.id,
             { kind: "compliant", outcomeOn: daysAgo(2), referralKinds: ["rac"] },
             await pver(referred.id),
@@ -675,7 +677,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       )?.code,
     ).toBe("REFERRAL_ON_COMPLIANT");
     await svc().recordOutcome(
-      A(),
+      actorA(),
       referred.id,
       {
         kind: "referred",
@@ -684,7 +686,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       },
       await pver(referred.id),
     );
-    let detail = await svc().getProgram(A(), referred.id);
+    let detail = await svc().getProgram(actorA(), referred.id);
     expect(detail).toMatchObject({
       state: "referred",
       risk: "referred",
@@ -695,7 +697,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       (
         await refused(
           svc().recordOutcome(
-            A(),
+            actorA(),
             referred.id,
             { kind: "compliant", outcomeOn: daysAgo(1) },
             await pver(referred.id),
@@ -716,12 +718,12 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
 
     const relief = await newProgram();
     await svc().recordOutcome(
-      A(),
+      actorA(),
       relief.id,
       { kind: "compliant", outcomeOn: daysAgo(3), reliefUntil: daysAgo(-362) },
       await pver(relief.id),
     );
-    detail = await svc().getProgram(A(), relief.id);
+    detail = await svc().getProgram(actorA(), relief.id);
     expect(detail).toMatchObject({
       state: "compliant",
       risk: "relief",
@@ -746,20 +748,20 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
 
   it("freezes a closed program in the service and in the database", async () => {
     const { id, macName } = await newProgram();
-    const r = await svc().createRound(A(), id, daysAgo(30), await pver(id));
-    await svc().upsertClaim(A(), r.id, claim1, {}, await rver(r.id));
-    await svc().closeProgram(A(), id, await pver(id));
+    const r = await svc().createRound(actorA(), id, daysAgo(30), await pver(id));
+    await svc().upsertClaim(actorA(), r.id, claim1, {}, await rver(r.id));
+    await svc().closeProgram(actorA(), id, await pver(id));
     const closed = (fn: () => Promise<unknown>) => refused(fn());
-    expect((await closed(async () => svc().closeProgram(A(), id, await pver(id))))?.code).toBe(
+    expect((await closed(async () => svc().closeProgram(actorA(), id, await pver(id))))?.code).toBe(
       "TPE_PROGRAM_CLOSED",
     );
     expect(
-      (await closed(async () => svc().createRound(A(), id, daysAgo(2), await pver(id))))?.code,
+      (await closed(async () => svc().createRound(actorA(), id, daysAgo(2), await pver(id))))?.code,
     ).toBe("TPE_PROGRAM_CLOSED");
     expect(
       (
         await closed(async () =>
-          svc().setEducation(A(), r.id, { educationOn: daysAgo(1) }, await rver(r.id)),
+          svc().setEducation(actorA(), r.id, { educationOn: daysAgo(1) }, await rver(r.id)),
         )
       )?.code,
     ).toBe("TPE_PROGRAM_CLOSED");
@@ -767,7 +769,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       (
         await closed(async () =>
           svc().setResults(
-            A(),
+            actorA(),
             r.id,
             { resultsOn: daysAgo(1), macErrorRatePct: 1, macResult: "compliant" },
             await rver(r.id),
@@ -776,13 +778,14 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       )?.code,
     ).toBe("TPE_PROGRAM_CLOSED");
     expect(
-      (await closed(async () => svc().upsertClaim(A(), r.id, claim1b, {}, await rver(r.id))))?.code,
+      (await closed(async () => svc().upsertClaim(actorA(), r.id, claim1b, {}, await rver(r.id))))
+        ?.code,
     ).toBe("TPE_PROGRAM_CLOSED");
     expect(
       (
         await closed(async () =>
           svc().recordOutcome(
-            A(),
+            actorA(),
             id,
             { kind: "compliant", outcomeOn: daysAgo(1) },
             await pver(id),
@@ -819,7 +822,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       ),
     ).toMatch(/M25_TPE_PROGRAM_CLOSED/);
     // a closed program frees its MAC for a new one
-    const next = await svc().createProgram(A(), {
+    const next = await svc().createProgram(actorA(), {
       providerEntityId: pe1,
       macName,
       openedOn: daysAgo(1),
@@ -829,7 +832,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
 
   it("refuses an UPDATE of the anchor columns and a stale If-Match", async () => {
     const { id } = await newProgram();
-    const r = await svc().createRound(A(), id, daysAgo(30), await pver(id));
+    const r = await svc().createRound(actorA(), id, daysAgo(30), await pver(id));
     expect(
       await dbMessage(
         asApp((tx) => tx.execute(sql`UPDATE tpe_program SET mac_name='Other' WHERE id=${id}`)),
@@ -855,26 +858,30 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       ),
     ).toMatch(/permission denied/i);
     const stale = await rver(r.id);
-    await svc().setEducation(A(), r.id, { educationOn: daysAgo(5) }, stale);
+    await svc().setEducation(actorA(), r.id, { educationOn: daysAgo(5) }, stale);
     expect(
-      (await refused(svc().setEducation(A(), r.id, { educationOn: daysAgo(4) }, stale)))?.code,
+      (await refused(svc().setEducation(actorA(), r.id, { educationOn: daysAgo(4) }, stale)))?.code,
     ).toBe("STALE_VERSION");
     const staleProgram = await pver(id);
-    await svc().closeProgram(A(), id, staleProgram);
-    expect((await refused(svc().closeProgram(A(), id, staleProgram)))?.statusCode).toBe(409);
+    await svc().closeProgram(actorA(), id, staleProgram);
+    expect((await refused(svc().closeProgram(actorA(), id, staleProgram)))?.statusCode).toBe(409);
   });
 
   it("writes an audit row for every write and scrubs the free-text notes", async () => {
     const { id, macName } = await newProgram();
-    await svc().upsertRule(A(), { macName, exitErrorRatePct: 18, sourceNote: "SECRET-RULE-NOTE" });
-    const r = await svc().createRound(A(), id, daysAgo(30), await pver(id));
+    await svc().upsertRule(actorA(), {
+      macName,
+      exitErrorRatePct: 18,
+      sourceNote: "SECRET-RULE-NOTE",
+    });
+    const r = await svc().createRound(actorA(), id, daysAgo(30), await pver(id));
     await svc().setEducation(
-      A(),
+      actorA(),
       r.id,
       { educationOn: daysAgo(10), note: "SECRET-EDU-NOTE" },
       await rver(r.id),
     );
-    await svc().upsertClaim(A(), r.id, claim1, { result: "error" }, await rver(r.id));
+    await svc().upsertClaim(actorA(), r.id, claim1, { result: "error" }, await rver(r.id));
     for (const [kind, rid, event] of [
       ["tpe_program", id, "tpe_program.insert"],
       ["tpe_round", r.id, "tpe_round.insert"],
@@ -947,7 +954,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       registerTpeRoutes(app, { tpeService: svc() });
       return app;
     }
-    const WRITE_HEADERS = (version?: number) => ({
+    const writeHeaders = (version?: number) => ({
       "idempotency-key": randomUUID(),
       ...(version === undefined ? {} : { "if-match": String(version) }),
     });
@@ -964,13 +971,13 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       const denied = await reader.inject({
         method: "POST",
         url: `/api/v1/tpe-programs/${id}/close`,
-        headers: WRITE_HEADERS(await pver(id)),
+        headers: writeHeaders(await pver(id)),
       });
       expect(denied.statusCode).toBe(403);
       const rule = await reader.inject({
         method: "PUT",
         url: "/api/v1/tpe-rules",
-        headers: WRITE_HEADERS(),
+        headers: writeHeaders(),
         payload: { macName: "ZZ", exitErrorRatePct: 10 },
       });
       expect(rule.statusCode).toBe(403);
@@ -994,7 +1001,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       const created = await app.inject({
         method: "POST",
         url: "/api/v1/tpe-programs",
-        headers: WRITE_HEADERS(),
+        headers: writeHeaders(),
         payload: { providerEntityId: pe1, macName: `HTTP-${++macSeq}`, openedOn: daysAgo(20) },
       });
       expect(created.statusCode, created.body).toBe(201);
@@ -1008,14 +1015,14 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       const noMatch = await app.inject({
         method: "POST",
         url: `/api/v1/tpe-programs/${id}/rounds`,
-        headers: WRITE_HEADERS(),
+        headers: writeHeaders(),
         payload: { noticeOn: daysAgo(5) },
       });
       expect(noMatch.statusCode).toBe(428);
       const round = await app.inject({
         method: "POST",
         url: `/api/v1/tpe-programs/${id}/rounds`,
-        headers: WRITE_HEADERS(await pver(id)),
+        headers: writeHeaders(await pver(id)),
         payload: { noticeOn: daysAgo(5) },
       });
       expect(round.statusCode).toBe(201);
@@ -1023,28 +1030,28 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       const badClaim = await app.inject({
         method: "PUT",
         url: `/api/v1/tpe-rounds/${round.json().id}/claims/not-a-uuid`,
-        headers: WRITE_HEADERS(1),
+        headers: writeHeaders(1),
         payload: {},
       });
       expect(badClaim.statusCode).toBe(404);
       const badBody = await app.inject({
         method: "PUT",
         url: `/api/v1/tpe-rounds/${round.json().id}/results`,
-        headers: WRITE_HEADERS(1),
+        headers: writeHeaders(1),
         payload: { resultsOn: daysAgo(1), macErrorRatePct: 150, macResult: "compliant" },
       });
       expect(badBody.statusCode).toBe(422);
       const claimPut = await app.inject({
         method: "PUT",
         url: `/api/v1/tpe-rounds/${round.json().id}/claims/${claim1}`,
-        headers: WRITE_HEADERS(1),
+        headers: writeHeaders(1),
         payload: { result: "pending" },
       });
       expect(claimPut.statusCode).toBe(200);
       const stale = await app.inject({
         method: "PUT",
         url: `/api/v1/tpe-rounds/${round.json().id}/claims/${claim1}`,
-        headers: WRITE_HEADERS(1),
+        headers: writeHeaders(1),
         payload: { result: "error" },
       });
       expect(stale.statusCode).toBe(409);
@@ -1056,7 +1063,7 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       const created1 = await app.inject({
         method: "PUT",
         url: "/api/v1/tpe-rules",
-        headers: WRITE_HEADERS(),
+        headers: writeHeaders(),
         payload: ruleBody,
       });
       expect(created1.statusCode, created1.body).toBe(200);
@@ -1064,14 +1071,14 @@ describe.skipIf(!DB_URL)("M25 TPE program tracker - LIVE Postgres", () => {
       const edited = await app.inject({
         method: "PUT",
         url: "/api/v1/tpe-rules",
-        headers: WRITE_HEADERS(v),
+        headers: writeHeaders(v),
         payload: { ...ruleBody, exitErrorRatePct: 8 },
       });
       expect(edited.statusCode).toBe(200);
       const staleRule = await app.inject({
         method: "PUT",
         url: "/api/v1/tpe-rules",
-        headers: WRITE_HEADERS(v),
+        headers: writeHeaders(v),
         payload: { ...ruleBody, exitErrorRatePct: 7 },
       });
       expect(staleRule.statusCode).toBe(409);

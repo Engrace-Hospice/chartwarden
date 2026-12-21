@@ -13,13 +13,13 @@ import {
   toIsoDate,
   unverifiedFixtureEligibilityOutcome,
 } from "./episode-alert-eligibility";
+import type { EpisodeAlertTransportOptions } from "./episode-alert-transport";
 import {
   EPISODE_ALERT_API_KEY_ENV,
   EPISODE_ALERT_BASE_URL_ENV,
   EpisodeAlertTransport,
   createEpisodeAlertTransportFromEnv,
 } from "./episode-alert-transport";
-import type { EpisodeAlertTransportOptions } from "./episode-alert-transport";
 import { CH } from "./types";
 
 // These synthetic fixtures exercise a guessed mapping only. They are not Episode Alert schema or vendor evidence.

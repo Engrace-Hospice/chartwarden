@@ -10,12 +10,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/40-mdm — Master Data Management console (M40, Track A).
 // Spec: docs/design/screens/admin/CHARTWARDEN_UI_MASTER_DATA_MDM.md — "Use Work Queue."
 // Search a kind's canonical set, view a result's detail. Backed by GET /api/v1/mdm/:kind/search via
 // the generated typed client. Imports only leaves (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 // The closed MDM entity kinds (§2.3) — UI owns its copy of the wire enum.
 const KINDS = [
@@ -199,9 +199,9 @@ function ResultsTable({
           {items.map((r) => {
             const id = identifier(r.canonical);
             return (
+              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
               <tr
                 key={r.id}
-                // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                 role="button"
                 tabIndex={0}
                 aria-pressed={r.id === selectedId}
@@ -301,7 +301,11 @@ function EntityDetail({
   entity,
   kind,
   onClose,
-}: { entity: MdmResolvedSummary; kind: Kind; onClose: () => void }): JSX.Element {
+}: {
+  entity: MdmResolvedSummary;
+  kind: Kind;
+  onClose: () => void;
+}): JSX.Element {
   const row = (label: string, value: JSX.Element | string) => (
     <div style={{ marginBottom: "0.5rem" }}>
       <div style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>{label}</div>

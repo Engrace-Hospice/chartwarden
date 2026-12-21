@@ -60,6 +60,12 @@ export interface ProposedRoleAttacher {
      */
     grantedByUserId: string | null;
   }): Promise<ProposedRoleAttachResult>;
+  /** Fixed-role local synthetic setup, independently bound to the configured billing operator. */
+  attachSyntheticClinician?(input: {
+    readonly organizationId: string;
+    readonly membershipId: string;
+    readonly grantedByUserId: string;
+  }): Promise<ProposedRoleAttachResult>;
 }
 
 /**
@@ -82,6 +88,9 @@ export function createDbProposedRoleAttacher(
   effectivePermissions: ActorPermissionResolver,
   /** GAP-010 — `m3.role.assigned` per newly attached role, on the attach's own tx. Omitted → dropped. */
   outbox?: M3OutboxPublisher,
+  /** Optional local synthetic-test authority. It is bound only by the composition root after its
+   * environment and database identity checks; absence keeps this operation unavailable. */
+  syntheticClinicianOperator?: (organizationId: string, userId: string) => Promise<boolean>,
 ): ProposedRoleAttacher {
   const lookup = createDbOrgRoleLookup(db);
   return {
@@ -157,6 +166,67 @@ export function createDbProposedRoleAttacher(
           attached: wanted.filter((key) => byKey.has(key)),
           unresolved: wanted.filter((key) => !byKey.has(key)),
         };
+      });
+    },
+    async attachSyntheticClinician({ organizationId, membershipId, grantedByUserId }) {
+      const roleKey = "medical_director";
+      const refused = { attached: [], unresolved: [roleKey] } as const;
+      if (
+        !syntheticClinicianOperator ||
+        !(await syntheticClinicianOperator(organizationId, grantedByUserId))
+      )
+        return refused;
+
+      const held = await effectivePermissions({ organizationId, userId: grantedByUserId });
+      if (!held.has(ROLE_ASSIGN_PERMISSION)) return refused;
+      const candidates = await lookup(organizationId, [roleKey]);
+      const role = candidates.find((candidate) => candidate.key === roleKey);
+      if (!role || isTenantRoleReserved(role)) return refused;
+
+      return withOrgContext(db, { organizationId, userId: grantedByUserId }, async (tx) => {
+        const current = await tx
+          .select({ id: schema.roles.id, key: schema.roles.key, category: schema.roles.category })
+          .from(schema.roles)
+          .where(
+            and(
+              eq(schema.roles.organizationId, organizationId),
+              eq(schema.roles.id, role.id),
+              eq(schema.roles.key, roleKey),
+              eq(schema.roles.enabled, true),
+            ),
+          )
+          .limit(1);
+        const currentRole = current[0];
+        if (!currentRole || isTenantRoleReserved(currentRole)) return refused;
+
+        const inserted = await tx
+          .insert(schema.membershipRoles)
+          .values({
+            organizationId,
+            membershipId,
+            roleId: currentRole.id,
+            scope: {} as Record<string, unknown>,
+            grantedBy: grantedByUserId,
+            expiresAt: null,
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.membershipRoles.id, roleId: schema.membershipRoles.roleId });
+        for (const grant of inserted) {
+          await outbox?.publish(tx as never, {
+            eventName: "m3.role.assigned",
+            payload: {
+              organizationId,
+              membershipId,
+              roleId: grant.roleId,
+              roleKey,
+              grantedByUserId,
+            },
+            organizationId,
+            aggregateKind: "membership_role",
+            aggregateId: grant.id,
+          });
+        }
+        return { attached: [roleKey], unresolved: [] };
       });
     },
   };

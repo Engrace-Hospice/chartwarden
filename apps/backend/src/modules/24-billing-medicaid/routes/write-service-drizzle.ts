@@ -43,7 +43,9 @@ import {
   type PatientCoverageReader,
 } from "@chartwarden/types";
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { assertTxScopedToOrg } from "../../../bootstrap/onboarding-credential-port";
+import type { MedicaidElectionHistoryReader } from "../../06-admission/seams/medicaid-election-history";
 import {
   type CurrentLocPeriodForClaim,
   hospiceClaimLineSnapshotIssue,
@@ -57,15 +59,30 @@ import {
   inclusiveLocEndDateForAdmission,
   patientLifecycleServiceRangeIssue,
 } from "../claim-range-guards";
-import type { CredentialCipherPort } from "../credential-crypto";
-import { qualifyMedicaidProgramClassification } from "../medicaid-payer-classification";
+import { type CredentialCipherPort, carryCredential } from "../credential-cipher";
 import {
+  type CredentialColumn,
+  CredentialKeyUnavailableError,
+  type CredentialSlot,
+} from "../credential-ring-seal";
+import { qualifyMedicaidProgramClassification } from "../medicaid-payer-classification";
+import type {
+  GipPricingStayReader,
+  InHomeRespiteEvidenceReaderPort,
+  IrcPricingEpisodeReader,
+} from "../pricing/rhc-pricing-snapshot";
+import {
+  type RHCPricePlanResult,
   assertSupportedRhcPricingSnapshotPayload,
   databasePricingSnapshotFingerprint,
   lockHospiceBillingEvidenceScope,
   lockMedicaidRatePolicyScope,
   rateRowAsFact,
+  readMedicaidGipBillingEvidence,
   readMedicaidHospiceBillingEvidence,
+  readMedicaidIrcBillingEvidence,
+  resolveGipDailyPricingPlan,
+  resolveIrcDailyPricingPlan,
   resolveRhcDailyPricingPlan,
   rethrowUnlessDomainError,
   verifyStoredRhcPricingSnapshots,
@@ -673,20 +690,80 @@ export function rbClaimLineIssue(input: {
  * accepted the secret and wrote a sentinel — the caller believed it was saved. Failing loudly is the only
  * honest option when the KEK is absent.
  */
+function unboundCredentialCipher(verb: "stored" | "read"): never {
+  throw new DegradedError(
+    "CREDENTIAL_CRYPTO_UNBOUND",
+    `credential secrets cannot be ${verb} — M24_CREDENTIAL_ENCRYPTION_KEY is not configured`,
+  );
+}
 const UNBOUND_CIPHER: CredentialCipherPort = {
-  seal() {
-    throw new DegradedError(
-      "CREDENTIAL_CRYPTO_UNBOUND",
-      "credential secrets cannot be stored — M24_CREDENTIAL_ENCRYPTION_KEY is not configured",
-    );
-  },
-  open() {
-    throw new DegradedError(
-      "CREDENTIAL_CRYPTO_UNBOUND",
-      "credential secrets cannot be read — M24_CREDENTIAL_ENCRYPTION_KEY is not configured",
-    );
-  },
+  scheme: "legacy",
+  seal: () => unboundCredentialCipher("stored"),
+  open: () => unboundCredentialCipher("read"),
+  reseal: () => unboundCredentialCipher("read"),
+  activeKeyId: () => unboundCredentialCipher("read"),
 };
+
+/** What one credential column should do in a write: take a value, stay as it is, or move onto the tenant ring in the same UPDATE. */
+type CredentialColumnWrite =
+  | { readonly kind: "set"; readonly value: string }
+  | { readonly kind: "keep" }
+  | { readonly kind: "reseal"; readonly value: string; readonly replaces: string };
+
+/**
+ * Decide one secret column of a credential save. A SUBMITTED secret is sealed (under the configured scheme, bound to the row id the
+ * row will carry). An omitted one stays exactly as stored, except that under the ring scheme it is moved onto the tenant's active DEK
+ * (`carryCredential`: never throws, a failed move keeps the stored value). A tenant whose ring cannot supply a key is a 503 for the
+ * submitted case: there is no fallback to the legacy format.
+ */
+async function planCredentialColumn(
+  cipher: CredentialCipherPort,
+  slot: CredentialSlot,
+  submitted: string | null | undefined,
+  stored: string | null | undefined,
+): Promise<CredentialColumnWrite> {
+  if (submitted != null) {
+    try {
+      return { kind: "set", value: await cipher.seal(slot, submitted) };
+    } catch (error) {
+      if (error instanceof CredentialKeyUnavailableError) {
+        throw new DegradedError(
+          "CREDENTIAL_KEY_UNAVAILABLE",
+          "credential secrets cannot be stored — the tenant key ring is not available for this organization",
+        );
+      }
+      throw error;
+    }
+  }
+  const carried = await carryCredential(cipher, slot, stored);
+  return carried.replaces !== undefined && carried.value !== null
+    ? { kind: "reseal", value: carried.value, replaces: carried.replaces }
+    : { kind: "keep" };
+}
+
+/** The UPDATE value for a column: the new value, or the same value only where the column still holds what was read (compare-and-set). */
+function credentialColumnValue(
+  column: AnyPgColumn,
+  write: Exclude<CredentialColumnWrite, { kind: "keep" }>,
+) {
+  return write.kind === "set"
+    ? write.value
+    : sql`CASE WHEN ${column} = ${write.replaces} THEN ${write.value} ELSE ${column} END`;
+}
+
+/** Tell the cipher's observer how a lazy re-seal ended (metadata only). The compare-and-set lost if the column no longer holds our value. */
+function reportCredentialReseal(
+  cipher: CredentialCipherPort,
+  columnName: CredentialColumn,
+  write: CredentialColumnWrite,
+  storedAfter: string | null | undefined,
+): void {
+  if (write.kind !== "reseal") return;
+  cipher.report?.({
+    outcome: storedAfter === write.value ? "resealed" : "conflict",
+    column: columnName,
+  });
+}
 
 /**
  * How the write path resolves a patient's Medicaid and actual primary coverage. Bound at the composition root to M5's §3.4
@@ -931,6 +1008,7 @@ function ratePolicyFactFromRow(
     chargeCeilingMethod: row.chargeCeilingMethod as PayerRatePolicyFact["chargeCeilingMethod"],
     chargeCeilingBoundary:
       row.chargeCeilingBoundary as PayerRatePolicyFact["chargeCeilingBoundary"],
+    electionDayBasis: row.electionDayBasis as PayerRatePolicyFact["electionDayBasis"],
     qualityReportingApplicability:
       row.qualityReportingApplicability as PayerRatePolicyFact["qualityReportingApplicability"],
     qualityReportingStatus:
@@ -981,6 +1059,57 @@ function serviceLocationKindFromResidenceSpans(
   return covering[0]!.kind === "home" || covering[0]!.kind === "facility"
     ? covering[0]!.kind
     : null;
+}
+
+function pricingPreviewLineContext(facts: Record<string, unknown>): {
+  electionDayRange?: {
+    basis: "current_signed_election_calendar_days_v1";
+    dayFrom: number;
+    dayTo: number;
+    rateBucketFrom: number;
+    rateBucketTo: number | null;
+  };
+  ircEpisodeDayRange?: { episodeStartDate: string; dayFrom: number; dayTo: number };
+} {
+  const electionDay = facts.electionDay;
+  if (electionDay && typeof electionDay === "object") {
+    const value = electionDay as Record<string, unknown>;
+    if (
+      value.basis === "current_signed_election_calendar_days_v1" &&
+      Number.isSafeInteger(value.dayFrom) &&
+      Number.isSafeInteger(value.dayTo) &&
+      Number.isSafeInteger(value.rateBucketFrom) &&
+      (value.rateBucketTo === null || Number.isSafeInteger(value.rateBucketTo))
+    ) {
+      return {
+        electionDayRange: {
+          basis: value.basis,
+          dayFrom: value.dayFrom as number,
+          dayTo: value.dayTo as number,
+          rateBucketFrom: value.rateBucketFrom as number,
+          rateBucketTo: value.rateBucketTo as number | null,
+        },
+      };
+    }
+  }
+  const episode = facts.episode;
+  if (episode && typeof episode === "object") {
+    const value = episode as Record<string, unknown>;
+    if (
+      typeof value.episodeStartLocalDate === "string" &&
+      Number.isSafeInteger(value.consecutiveDayFrom) &&
+      Number.isSafeInteger(value.consecutiveDayTo)
+    ) {
+      return {
+        ircEpisodeDayRange: {
+          episodeStartDate: value.episodeStartLocalDate,
+          dayFrom: value.consecutiveDayFrom as number,
+          dayTo: value.consecutiveDayTo as number,
+        },
+      };
+    }
+  }
+  return {};
 }
 
 function pricingPreviewFromAssessment(
@@ -1106,6 +1235,37 @@ function rhcPricingRequiredInputs(reasonCode: string): readonly string[] {
     "Verified locality, quality-reporting, charge, coding and daily RHC evidence",
     "A qualified payer-specific rate covering every service date",
   ];
+}
+
+function ircPricingRequiredInputs(reasonCode: string): readonly string[] {
+  if (reasonCode.includes("FACILITY") || reasonCode.includes("STAY")) {
+    return [
+      "One current M37 arranged admission and hospital stay linked to this M6 IRC period",
+      "Verified hospital identity and a continuous, supported episode service window",
+      "Verified local IRC billing evidence and payer rate covering every service date",
+    ];
+  }
+  if (reasonCode.includes("EPISODE") || reasonCode.includes("SEQUENCE")) {
+    return [
+      "A current M37 IRC episode with complete day sequence and no unsupported transfer or resumption",
+      "Verified local IRC billing evidence and payer rate covering every service date",
+    ];
+  }
+  return [
+    "Verified M37 IRC episode and remote-stay evidence linked to the M6 inpatient-respite period",
+    "Verified hospital facility identity, local coding evidence and payer rate for every service date",
+  ];
+}
+
+function billingEvidenceReasonCode(result: {
+  readonly status: string;
+  readonly reasonCode?: string;
+}): string {
+  if (result.status === "verified") return "VERIFIED";
+  if (result.status === "segmentation_required") {
+    return "BILLING_EVIDENCE_SEGMENTATION_REQUIRED";
+  }
+  return result.reasonCode ?? "BILLING_EVIDENCE_UNRESOLVED";
 }
 
 function unresolvedPricingPreview(input: {
@@ -1501,6 +1661,10 @@ export function buildDrizzleM24WriteService(
   medicareClaimReader?: () => Pick<ClaimReader, "medicareSecondaryContext">,
   canonicalPayerReader?: CanonicalPayerIdentityReader,
   tenantClearinghouseReader?: TenantClearinghouseReadPort,
+  electionHistoryReader?: MedicaidElectionHistoryReader,
+  ircPricingEpisodeReader?: IrcPricingEpisodeReader,
+  gipPricingStayReader?: GipPricingStayReader,
+  inHomeRespiteEvidenceReader?: InHomeRespiteEvidenceReaderPort,
 ): M24WriteService {
   const C = schema.medicaidClaim;
   const SUB = schema.medicaidSubmission;
@@ -1749,33 +1913,50 @@ export function buildDrizzleM24WriteService(
         ),
       )
       .limit(1);
-    // §8.7 envelope encryption under the per-tenant HKDF DEK. A submitted secret is SEALED (never
-    // stored plaintext, never returned by any read); an omitted secret leaves the existing cipher
-    // untouched, so a PATCH-shaped upsert cannot silently blank a credential. With no KEK bound the
-    // seal THROWS — storing a sentinel and reporting success is what the placeholder did wrong.
-    const clientSecretCipher =
-      input.clientSecret != null
-        ? cipher.seal(actor.organizationId, input.clientSecret)
-        : (existing[0]?.clientSecretCipher ?? null);
-    const sftpKeyCipher =
-      input.sftpKey != null
-        ? cipher.seal(actor.organizationId, input.sftpKey)
-        : (existing[0]?.sftpKeyCipher ?? null);
-    let id: string;
+    // §8.7 envelope encryption. A submitted secret is SEALED (never stored plaintext, never returned by any read); an omitted secret
+    // leaves the stored cipher untouched, so a PATCH-shaped upsert cannot silently blank a credential. With no key bound the seal
+    // THROWS — storing a sentinel and reporting success is what the placeholder did wrong. The row id is decided BEFORE sealing
+    // (the application supplies it on insert; the column default is unused) because a ring value is bound to it (credential-
+    // ring-seal.ts); the existing row's id is used on update. Under `M24_CREDENTIAL_SEAL_SCHEME=ring` an omitted secret is also
+    // moved onto the tenant's active DEK in the UPDATE below, as a compare-and-set that cannot overwrite a concurrent save.
+    const existingRow = existing[0];
+    const id = existingRow?.id ?? randomUUID();
+    const slot = (column: CredentialColumn): CredentialSlot => ({
+      organizationId: actor.organizationId,
+      rowId: id,
+      column,
+    });
+    const clientSecretWrite = await planCredentialColumn(
+      cipher,
+      slot("client_secret_cipher"),
+      input.clientSecret,
+      existingRow?.clientSecretCipher,
+    );
+    const sftpKeyWrite = await planCredentialColumn(
+      cipher,
+      slot("sftp_key_cipher"),
+      input.sftpKey,
+      existingRow?.sftpKeyCipher,
+    );
     let version: number;
-    if (existing[0]) {
-      id = existing[0].id;
-      version = existing[0].version + 1;
-      await tx
+    if (existingRow) {
+      version = existingRow.version + 1;
+      const updated = await tx
         .update(TP)
         .set({
           mcoId: input.mcoId ?? null,
           tradingPartnerId: input.tradingPartnerId,
           clientId: input.clientId ?? null,
-          clientSecretCipher,
+          ...(clientSecretWrite.kind === "keep"
+            ? {}
+            : {
+                clientSecretCipher: credentialColumnValue(TP.clientSecretCipher, clientSecretWrite),
+              }),
           sftpHost: input.sftpHost ?? null,
           sftpUser: input.sftpUser ?? null,
-          sftpKeyCipher,
+          ...(sftpKeyWrite.kind === "keep"
+            ? {}
+            : { sftpKeyCipher: credentialColumnValue(TP.sftpKeyCipher, sftpKeyWrite) }),
           portalUrl: input.portalUrl ?? null,
           activeFrom: new Date(input.activeFrom),
           activeTo: input.activeTo ? new Date(input.activeTo) : null,
@@ -1783,9 +1964,16 @@ export function buildDrizzleM24WriteService(
           updatedAt: new Date(),
           updatedByMembershipId: actor.userId,
         })
-        .where(eq(TP.id, id));
+        .where(eq(TP.id, id))
+        .returning({ clientSecretCipher: TP.clientSecretCipher, sftpKeyCipher: TP.sftpKeyCipher });
+      reportCredentialReseal(
+        cipher,
+        "client_secret_cipher",
+        clientSecretWrite,
+        updated[0]?.clientSecretCipher,
+      );
+      reportCredentialReseal(cipher, "sftp_key_cipher", sftpKeyWrite, updated[0]?.sftpKeyCipher);
     } else {
-      id = randomUUID();
       version = 1;
       await tx.insert(TP).values({
         id,
@@ -1796,10 +1984,10 @@ export function buildDrizzleM24WriteService(
         mcoId: input.mcoId ?? null,
         tradingPartnerId: input.tradingPartnerId,
         clientId: input.clientId ?? null,
-        clientSecretCipher,
+        clientSecretCipher: clientSecretWrite.kind === "set" ? clientSecretWrite.value : null,
         sftpHost: input.sftpHost ?? null,
         sftpUser: input.sftpUser ?? null,
-        sftpKeyCipher,
+        sftpKeyCipher: sftpKeyWrite.kind === "set" ? sftpKeyWrite.value : null,
         portalUrl: input.portalUrl ?? null,
         activeFrom: new Date(input.activeFrom),
         activeTo: input.activeTo ? new Date(input.activeTo) : null,
@@ -2349,7 +2537,37 @@ export function buildDrizzleM24WriteService(
                 programResponsibility.programKind === "managed_care"
               ? "managed_care"
               : null;
-        if (
+        const respiteEvidence = inHomeRespiteEvidenceReader
+          ? await withOrgContext(db, actor, (tx) =>
+              inHomeRespiteEvidenceReader.readInTransaction(tx, {
+                organizationId: actor.organizationId,
+                providerEntityId: input.providerEntityId,
+                patientId: input.patientId,
+                admissionId: input.admissionId,
+                serviceFrom: day(input.serviceFrom),
+                serviceTo: day(input.serviceTo),
+              }),
+            )
+          : null;
+        if (respiteEvidence && respiteEvidence.status !== "none") {
+          const ambiguous =
+            respiteEvidence.status === "ambiguous" || respiteEvidence.status === "scope_conflict";
+          pricing = unresolvedPricingPreview({
+            from: input.serviceFrom,
+            to: input.serviceTo,
+            reasonCode:
+              respiteEvidence.status === "current"
+                ? "IN_HOME_RESPITE_POLICY_UNQUALIFIED"
+                : "IN_HOME_RESPITE_EVIDENCE_UNRESOLVED",
+            requiredInputs: [
+              "Resolve how this delivered in-home respite service relates to the claim's other hospice level of care",
+              "Qualified in-home respite reimbursement policy and institutional billing format",
+            ],
+            status: ambiguous ? "ambiguous" : "unresolved",
+            serviceCategory: "IN_HOME_RESPITE",
+            assessedAt,
+          });
+        } else if (
           payerResponsibility !== "medicaid_primary" ||
           programResponsibility.status !== "verified" ||
           !programResponsibility.canonicalPayerId ||
@@ -2404,27 +2622,49 @@ export function buildDrizzleM24WriteService(
                   period.levelOfCare === "routine_home_care"
                 );
               });
+            const ircOverlaps = (rawPeriods ?? []).filter((period) => {
+              const from = day(period.effectiveAt);
+              const to = locClaimEnd(period) ?? input.serviceTo;
+              return from <= input.serviceTo && to >= input.serviceFrom;
+            });
+            const ircOnly =
+              ircOverlaps.length === 1 && ircOverlaps[0]!.levelOfCare === "inpatient_respite_care";
+            const gipOnly =
+              ircOverlaps.length === 1 && ircOverlaps[0]!.levelOfCare === "general_inpatient_care";
+            const supportedDailyOnly = rhcOnly || ircOnly || gipOnly;
             const admissionVersion = previewReads.admissionSnapshot.version;
             if (
               rateProgramKind === "managed_care" &&
-              rhcOnly &&
+              supportedDailyOnly &&
               rawPeriods &&
               admissionVersion !== undefined &&
               programResponsibility.canonicalPayerId
             ) {
               const result = await withOrgContext(db, actor, async (tx) => {
-                // Same order as assembly: the rate and evidence advisory locks come before any M5 row lock
-                // (the residence read takes FOR SHARE on address rows) and before the clock is read, so a
-                // correction that commits while this waits is part of the instant assessed.
-                await lockHospiceBillingEvidenceScope(tx, {
-                  organizationId: actor.organizationId,
-                  providerEntityId: input.providerEntityId,
-                  patientId: input.patientId,
-                  admissionId: input.admissionId,
-                  canonicalPayerId: programResponsibility.canonicalPayerId!,
-                  programKind: "managed_care",
-                  serviceState: recordedEligibility.serviceState!,
-                });
+                // Admission/election rows are read first, then the evidence/rate locks, matching assembly's
+                // admission -> pricing lock order. The clock is read after locks so committed corrections
+                // observed while waiting are part of the assessment instant.
+                const electionHistory = electionHistoryReader
+                  ? await electionHistoryReader.readInTransaction(tx, {
+                      organizationId: actor.organizationId,
+                      providerEntityId: input.providerEntityId,
+                      patientId: input.patientId,
+                      admissionId: input.admissionId,
+                    })
+                  : null;
+                await lockHospiceBillingEvidenceScope(
+                  tx,
+                  {
+                    organizationId: actor.organizationId,
+                    providerEntityId: input.providerEntityId,
+                    patientId: input.patientId,
+                    admissionId: input.admissionId,
+                    canonicalPayerId: programResponsibility.canonicalPayerId!,
+                    programKind: "managed_care",
+                    serviceState: recordedEligibility.serviceState!,
+                  },
+                  gipOnly ? "GIP" : ircOnly ? "IRC" : "RHC",
+                );
                 const assessedAt = new Date().toISOString();
                 const scope = {
                   organizationId: actor.organizationId,
@@ -2454,11 +2694,21 @@ export function buildDrizzleM24WriteService(
                   input.serviceFrom,
                   input.serviceTo,
                 );
-                const evidence = await readMedicaidHospiceBillingEvidence(tx, scope);
-                if (evidence.status !== "verified" && evidence.status !== "segmentation_required") {
+                const evidence = gipOnly
+                  ? await readMedicaidGipBillingEvidence(tx, scope)
+                  : ircOnly
+                    ? await readMedicaidIrcBillingEvidence(tx, scope)
+                    : await readMedicaidHospiceBillingEvidence(tx, scope);
+                if (
+                  evidence.status !== "verified" &&
+                  (ircOnly || gipOnly || evidence.status !== "segmentation_required")
+                ) {
                   return {
-                    plan: { status: "unresolved" as const, reasonCode: evidence.reasonCode },
-                    serviceLocationKind,
+                    plan: {
+                      status: "unresolved" as const,
+                      reasonCode: billingEvidenceReasonCode(evidence),
+                    },
+                    serviceLocationKind: ircOnly || gipOnly ? null : serviceLocationKind,
                     assessedAt,
                   };
                 }
@@ -2471,14 +2721,93 @@ export function buildDrizzleM24WriteService(
                   serviceTo: input.serviceTo,
                   assessedAt,
                 });
+                if (ircOnly) {
+                  const locPeriod = ircOverlaps[0]!;
+                  const episode = ircPricingEpisodeReader
+                    ? await ircPricingEpisodeReader.readInTransaction(tx, {
+                        organizationId: actor.organizationId,
+                        providerEntityId: input.providerEntityId,
+                        patientId: input.patientId,
+                        admissionId: input.admissionId,
+                        locPeriodId: locPeriod.id,
+                        serviceFrom: input.serviceFrom,
+                        serviceTo: input.serviceTo,
+                      })
+                    : null;
+                  const facilityKinds = episode
+                    ? await facilityKindsInTransaction(tx, [{ facilityId: episode.facilityId }])
+                    : new Map<string, PlaceOfServiceFacilityKind>();
+                  const plan =
+                    evidence.status === "verified"
+                      ? resolveIrcDailyPricingPlan({
+                          scope,
+                          evidence: evidence.row,
+                          locPeriods: rawPeriods,
+                          rates: rateRows.map(rateRowAsFact),
+                          episode,
+                          facilityKinds,
+                        })
+                      : {
+                          status: "unresolved" as const,
+                          reasonCode: billingEvidenceReasonCode(evidence),
+                        };
+                  return {
+                    plan,
+                    serviceLocationKind: plan.status === "resolved" ? ("facility" as const) : null,
+                    assessedAt,
+                  };
+                }
+                if (gipOnly) {
+                  const locPeriod = ircOverlaps[0]!;
+                  const stay = gipPricingStayReader
+                    ? await gipPricingStayReader.readInTransaction(tx, {
+                        organizationId: actor.organizationId,
+                        providerEntityId: input.providerEntityId,
+                        patientId: input.patientId,
+                        admissionId: input.admissionId,
+                        locPeriodId: locPeriod.id,
+                        serviceFrom: input.serviceFrom,
+                        serviceTo: input.serviceTo,
+                        assessedAt,
+                      })
+                    : null;
+                  const facilityKinds = stay
+                    ? await facilityKindsInTransaction(tx, [{ facilityId: stay.facilityId }])
+                    : new Map<string, PlaceOfServiceFacilityKind>();
+                  const plan =
+                    evidence.status === "verified"
+                      ? resolveGipDailyPricingPlan({
+                          scope,
+                          evidence: evidence.row,
+                          locPeriods: rawPeriods,
+                          rates: rateRows.map(rateRowAsFact),
+                          stay,
+                          facilityKinds,
+                        })
+                      : {
+                          status: "unresolved" as const,
+                          reasonCode: billingEvidenceReasonCode(evidence),
+                        };
+                  return {
+                    plan,
+                    serviceLocationKind: plan.status === "resolved" ? ("facility" as const) : null,
+                    assessedAt,
+                  };
+                }
                 const facilityKinds = await facilityKindsInTransaction(tx, residenceSpans);
                 const plan = resolveRhcDailyPricingPlan({
                   scope,
-                  evidence: evidence.status === "verified" ? evidence.row : evidence.rows,
+                  evidence:
+                    evidence.status === "verified"
+                      ? evidence.row
+                      : evidence.status === "segmentation_required"
+                        ? evidence.rows
+                        : [],
                   locPeriods: rawPeriods,
                   rates: rateRows.map(rateRowAsFact),
                   residenceSpans,
                   facilityKinds,
+                  electionHistory,
                 });
                 return { plan, serviceLocationKind, assessedAt };
               });
@@ -2486,7 +2815,11 @@ export function buildDrizzleM24WriteService(
                 const segments = result.plan.lines.map((line) => ({
                   serviceFrom: line.serviceFrom,
                   serviceTo: line.serviceTo,
-                  serviceCategory: "RHC" as const,
+                  serviceCategory: gipOnly
+                    ? ("GIP" as const)
+                    : ircOnly
+                      ? ("IRC" as const)
+                      : ("RHC" as const),
                   serviceLocationKind: serviceLocationKindFromPricingFacts(line.integrityFacts),
                   status: "resolved" as const,
                   rateStatus: "qualified" as const,
@@ -2525,6 +2858,7 @@ export function buildDrizzleM24WriteService(
                   actualBilledChargeCents: line.chargesCents,
                   reasonCodes: line.appliedCeilings.length > 0 ? ["CONTRACT_CEILING_APPLIED"] : [],
                   chargeCeilings: line.appliedCeilings,
+                  ...pricingPreviewLineContext(line.integrityFacts),
                 }));
                 pricing = {
                   status: "fully_resolved",
@@ -2551,10 +2885,16 @@ export function buildDrizzleM24WriteService(
                   from: input.serviceFrom,
                   to: input.serviceTo,
                   reasonCode: result.plan.reasonCode,
-                  requiredInputs: rhcPricingRequiredInputs(result.plan.reasonCode),
+                  requiredInputs: ircOnly
+                    ? ircPricingRequiredInputs(result.plan.reasonCode)
+                    : gipOnly
+                      ? [
+                          "Current M37 GIP admission, confirmed own-IPU bed, and daily clinical evidence",
+                        ]
+                      : rhcPricingRequiredInputs(result.plan.reasonCode),
                   serviceLocationKind: result.serviceLocationKind,
                   status: result.plan.status,
-                  serviceCategory: "RHC",
+                  serviceCategory: gipOnly ? "GIP" : ircOnly ? "IRC" : "RHC",
                   assessedAt: result.assessedAt,
                 });
               }
@@ -3291,6 +3631,39 @@ export function buildDrizzleM24WriteService(
               "no supported hospice level-of-care days overlap this claim window",
             );
           }
+          const overlappingLocPeriods = rawPeriods.filter((period) => {
+            const from = day(period.effectiveAt);
+            const to = m6LocClaimEndDate(period.endedAt) ?? day(input.serviceTo);
+            return from <= day(input.serviceTo) && to >= day(input.serviceFrom);
+          });
+          const ircOnly =
+            overlappingLocPeriods.length === 1 &&
+            overlappingLocPeriods[0]!.levelOfCare === "inpatient_respite_care";
+          const gipOnly =
+            overlappingLocPeriods.length === 1 &&
+            overlappingLocPeriods[0]!.levelOfCare === "general_inpatient_care";
+          if (
+            overlappingLocPeriods.some(
+              (period) => period.levelOfCare === "inpatient_respite_care",
+            ) &&
+            (!ircOnly || input.kind !== "hospice_only")
+          ) {
+            throw new DegradedError(
+              "MEDICAID_IRC_MIXED_SERVICE_UNSUPPORTED",
+              "local IRC preparation requires one continuous IRC level of care without another service or Room and Board",
+            );
+          }
+          if (
+            overlappingLocPeriods.some(
+              (period) => period.levelOfCare === "general_inpatient_care",
+            ) &&
+            (!gipOnly || input.kind !== "hospice_only")
+          ) {
+            throw new DegradedError(
+              "MEDICAID_GIP_MIXED_SERVICE_UNSUPPORTED",
+              "local own-IPU GIP preparation requires one continuous GIP level of care without another service or Room and Board",
+            );
+          }
           const encounters = signedEncounters
             ? await signedEncounters.encountersInWindow(
                 actor.organizationId,
@@ -3312,15 +3685,27 @@ export function buildDrizzleM24WriteService(
           // Take the rate and evidence locks BEFORE reading the clock: a rate or evidence correction that commits
           // while this waits is then older than assessedAt, so the engine prices its head and the snapshot insert
           // guard (which refuses a row that has a successor) accepts the result.
-          await lockHospiceBillingEvidenceScope(tx, {
-            organizationId: actor.organizationId,
-            providerEntityId: input.providerEntityId,
-            patientId: input.patientId,
-            admissionId: input.admissionId,
-            canonicalPayerId: programResolution.canonicalPayerId,
-            programKind: "managed_care",
-            serviceState,
-          });
+          await lockHospiceBillingEvidenceScope(
+            tx,
+            {
+              organizationId: actor.organizationId,
+              providerEntityId: input.providerEntityId,
+              patientId: input.patientId,
+              admissionId: input.admissionId,
+              canonicalPayerId: programResolution.canonicalPayerId,
+              programKind: "managed_care",
+              serviceState,
+            },
+            gipOnly ? "GIP" : ircOnly ? "IRC" : "RHC",
+          );
+          const electionHistory = electionHistoryReader
+            ? await electionHistoryReader.readInTransaction(tx, {
+                organizationId: actor.organizationId,
+                providerEntityId: input.providerEntityId,
+                patientId: input.patientId,
+                admissionId: input.admissionId,
+              })
+            : null;
           const assessedAt = new Date().toISOString();
           const priceScope = {
             organizationId: actor.organizationId,
@@ -3336,25 +3721,46 @@ export function buildDrizzleM24WriteService(
             assessedAt,
             inclusiveEndDate: inclusiveLocEndDate,
           };
-          const evidenceResult = await readMedicaidHospiceBillingEvidence(tx, priceScope);
+          if (!inHomeRespiteEvidenceReader) {
+            throw new DegradedError(
+              "MEDICAID_IN_HOME_RESPITE_READER_UNAVAILABLE",
+              "M8 in-home respite evidence must be checked before local hospice pricing",
+            );
+          }
+          const respiteProjection = await inHomeRespiteEvidenceReader.readInTransaction(tx, {
+            organizationId: actor.organizationId,
+            providerEntityId: input.providerEntityId,
+            patientId: input.patientId,
+            admissionId: input.admissionId,
+            serviceFrom: priceScope.serviceFrom,
+            serviceTo: priceScope.serviceTo,
+          });
+          if (respiteProjection.status !== "none") {
+            throw new DegradedError(
+              respiteProjection.status === "current"
+                ? "MEDICAID_IN_HOME_RESPITE_POLICY_UNQUALIFIED"
+                : "MEDICAID_IN_HOME_RESPITE_EVIDENCE_UNRESOLVED",
+              "delivered in-home respite overlaps this claim window; its relationship to the other hospice service and billing policy is unresolved",
+            );
+          }
+          const evidenceResult = gipOnly
+            ? await readMedicaidGipBillingEvidence(tx, priceScope)
+            : ircOnly
+              ? await readMedicaidIrcBillingEvidence(tx, priceScope)
+              : await readMedicaidHospiceBillingEvidence(tx, priceScope);
+          const evidenceReasonCode = billingEvidenceReasonCode(evidenceResult);
           if (
-            evidenceResult.status !== "verified" &&
-            evidenceResult.status !== "segmentation_required"
+            ((ircOnly || gipOnly) && evidenceResult.status !== "verified") ||
+            (!ircOnly &&
+              !gipOnly &&
+              evidenceResult.status !== "verified" &&
+              evidenceResult.status !== "segmentation_required")
           ) {
             throw new DegradedError(
               "MEDICAID_BILLING_EVIDENCE_UNRESOLVED",
-              `source-backed locality, quality, charge, and local coding evidence is ${evidenceResult.reasonCode.toLowerCase().replaceAll("_", " ")}`,
+              `source-backed locality, quality, charge, and local coding evidence is ${evidenceReasonCode.toLowerCase().replaceAll("_", " ")}`,
             );
           }
-          const residenceSpans = residenceReader
-            ? await residenceReader.residencesBetweenInTransaction(
-                tx,
-                actor.organizationId,
-                input.patientId,
-                priceScope.serviceFrom,
-                priceScope.serviceTo,
-              )
-            : [];
           const rateRows = await readMedicaidRatePolicyLineage(tx, {
             organizationId: actor.organizationId,
             providerEntityId: input.providerEntityId,
@@ -3364,20 +3770,98 @@ export function buildDrizzleM24WriteService(
             serviceTo: priceScope.serviceTo,
             assessedAt,
           });
-          const facilityKinds = await facilityKindsInTransaction(tx, residenceSpans);
-          const pricingPlan = resolveRhcDailyPricingPlan({
-            scope: priceScope,
-            evidence:
-              evidenceResult.status === "verified" ? evidenceResult.row : evidenceResult.rows,
-            locPeriods: rawPeriods,
-            rates: rateRows.map(rateRowAsFact),
-            residenceSpans,
-            facilityKinds,
-          });
+          let pricingPlan: RHCPricePlanResult;
+          if (ircOnly) {
+            const locPeriod = overlappingLocPeriods[0]!;
+            const episode = ircPricingEpisodeReader
+              ? await ircPricingEpisodeReader.readInTransaction(tx, {
+                  organizationId: actor.organizationId,
+                  providerEntityId: input.providerEntityId,
+                  patientId: input.patientId,
+                  admissionId: input.admissionId,
+                  locPeriodId: locPeriod.id,
+                  serviceFrom: priceScope.serviceFrom,
+                  serviceTo: priceScope.serviceTo,
+                })
+              : null;
+            const facilityKinds = episode
+              ? await facilityKindsInTransaction(tx, [{ facilityId: episode.facilityId }])
+              : new Map<string, PlaceOfServiceFacilityKind>();
+            pricingPlan =
+              evidenceResult.status === "verified"
+                ? resolveIrcDailyPricingPlan({
+                    scope: priceScope,
+                    evidence: evidenceResult.row,
+                    locPeriods: rawPeriods,
+                    rates: rateRows.map(rateRowAsFact),
+                    episode,
+                    facilityKinds,
+                  })
+                : {
+                    status: "unresolved" as const,
+                    reasonCode: billingEvidenceReasonCode(evidenceResult),
+                  };
+          } else if (gipOnly) {
+            const locPeriod = overlappingLocPeriods[0]!;
+            const stay = gipPricingStayReader
+              ? await gipPricingStayReader.readInTransaction(tx, {
+                  organizationId: actor.organizationId,
+                  providerEntityId: input.providerEntityId,
+                  patientId: input.patientId,
+                  admissionId: input.admissionId,
+                  locPeriodId: locPeriod.id,
+                  serviceFrom: priceScope.serviceFrom,
+                  serviceTo: priceScope.serviceTo,
+                  assessedAt,
+                })
+              : null;
+            const facilityKinds = stay
+              ? await facilityKindsInTransaction(tx, [{ facilityId: stay.facilityId }])
+              : new Map<string, PlaceOfServiceFacilityKind>();
+            pricingPlan =
+              evidenceResult.status === "verified"
+                ? resolveGipDailyPricingPlan({
+                    scope: priceScope,
+                    evidence: evidenceResult.row,
+                    locPeriods: rawPeriods,
+                    rates: rateRows.map(rateRowAsFact),
+                    stay,
+                    facilityKinds,
+                  })
+                : {
+                    status: "unresolved",
+                    reasonCode: billingEvidenceReasonCode(evidenceResult),
+                  };
+          } else {
+            const residenceSpans = residenceReader
+              ? await residenceReader.residencesBetweenInTransaction(
+                  tx,
+                  actor.organizationId,
+                  input.patientId,
+                  priceScope.serviceFrom,
+                  priceScope.serviceTo,
+                )
+              : [];
+            const facilityKinds = await facilityKindsInTransaction(tx, residenceSpans);
+            pricingPlan = resolveRhcDailyPricingPlan({
+              scope: priceScope,
+              evidence:
+                evidenceResult.status === "verified"
+                  ? evidenceResult.row
+                  : evidenceResult.status === "segmentation_required"
+                    ? evidenceResult.rows
+                    : [],
+              locPeriods: rawPeriods,
+              rates: rateRows.map(rateRowAsFact),
+              residenceSpans,
+              facilityKinds,
+              electionHistory,
+            });
+          }
           if (pricingPlan.status !== "resolved") {
             throw new DegradedError(
               "MEDICAID_RATE_POLICY_UNRESOLVED",
-              `the local RHC daily pricing facts are ${pricingPlan.reasonCode.toLowerCase().replaceAll("_", " ")}`,
+              `the local ${gipOnly ? "GIP" : ircOnly ? "IRC" : "RHC"} daily pricing facts are ${pricingPlan.reasonCode.toLowerCase().replaceAll("_", " ")}`,
             );
           }
           if (pricingPlan.lines.length === 0) {
@@ -3398,7 +3882,12 @@ export function buildDrizzleM24WriteService(
                 serviceDateTo: new Date(planLine.serviceTo),
                 revenueCode: planLine.revenueCode,
                 qCode: planLine.hcpcsCode,
-                levelOfCare: "RHC",
+                levelOfCare:
+                  planLine.integrityFacts.levelOfCare === "GIP"
+                    ? "GIP"
+                    : planLine.integrityFacts.levelOfCare === "IRC"
+                      ? "IRC"
+                      : "RHC",
                 locPeriodId: planLine.locPeriodId,
                 units: planLine.units,
                 rateAtAssemblyCents: planLine.rateCents,
@@ -3721,15 +4210,32 @@ export function buildDrizzleM24WriteService(
               // Locks before the clock (as in assembly): a rate or evidence correction that commits while
               // this waits is then part of the instant being assessed, so the stored snapshot is checked
               // against the current head, never a superseded one.
-              await lockHospiceBillingEvidenceScope(tx, {
-                organizationId: actor.organizationId,
-                providerEntityId: claim.providerEntityId,
-                patientId: claim.patientId,
-                admissionId: claim.admissionId,
-                canonicalPayerId: claim.canonicalPayerId,
-                programKind: "managed_care",
-                serviceState: claim.serviceState,
-              });
+              await lockHospiceBillingEvidenceScope(
+                tx,
+                {
+                  organizationId: actor.organizationId,
+                  providerEntityId: claim.providerEntityId,
+                  patientId: claim.patientId,
+                  admissionId: claim.admissionId,
+                  canonicalPayerId: claim.canonicalPayerId,
+                  programKind: "managed_care",
+                  serviceState: claim.serviceState,
+                },
+                hospiceLines.length > 0 && hospiceLines.every((line) => line.levelOfCare === "IRC")
+                  ? "IRC"
+                  : hospiceLines.length > 0 &&
+                      hospiceLines.every((line) => line.levelOfCare === "GIP")
+                    ? "GIP"
+                    : "RHC",
+              );
+              const electionHistory = electionHistoryReader
+                ? await electionHistoryReader.readInTransaction(tx, {
+                    organizationId: actor.organizationId,
+                    providerEntityId: claim.providerEntityId,
+                    patientId: claim.patientId,
+                    admissionId: claim.admissionId,
+                  })
+                : null;
               const assessedAt = new Date().toISOString();
               const rateRows = await readMedicaidRatePolicyLineage(tx, {
                 organizationId: actor.organizationId,
@@ -3755,6 +4261,10 @@ export function buildDrizzleM24WriteService(
                 },
                 residenceReader,
                 facilityKindReader,
+                electionHistory,
+                ircEpisodeReader: ircPricingEpisodeReader,
+                gipPricingStayReader,
+                inHomeRespiteEvidenceReader,
                 assessedAt,
               });
               hospicePricingSnapshotVerified = pricingVerification.pricingSnapshotVerified;

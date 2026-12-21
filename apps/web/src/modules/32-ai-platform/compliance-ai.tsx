@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -9,7 +10,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/32-ai-platform — M32 §5.2 Compliance Officer view (`/compliance/ai`,
 // `ai.invocation.read`). GAP-049.
 //
@@ -20,7 +21,6 @@ import type { operations } from "@chartwarden/ui";
 //     acknowledgments captured at enrolment, plus revocations.
 //   • Hallucination report archive — reports filed inside this org with their triage outcomes.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 
 type InvocationPage =
   operations["getApiV1AiInvocations"]["responses"][200]["content"]["application/json"];

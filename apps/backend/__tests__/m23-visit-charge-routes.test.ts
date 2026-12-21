@@ -17,9 +17,9 @@ import { NotFoundError } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
+import { registerVisitChargeRoutes } from "../src/modules/23-billing-medicare/routes/visit-charge.routes";
 import type { VisitChargeRouteService } from "../src/modules/23-billing-medicare/routes/visit-charge-service";
 import type { VisitChargeView } from "../src/modules/23-billing-medicare/routes/visit-charge-typebox";
-import { registerVisitChargeRoutes } from "../src/modules/23-billing-medicare/routes/visit-charge.routes";
 
 const ORG = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
 const PE = "77777777-7777-4777-8777-777777777777";

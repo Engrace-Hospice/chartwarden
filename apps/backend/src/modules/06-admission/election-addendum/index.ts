@@ -2,10 +2,10 @@
 // (42 CFR 418.24(b)(6), (c), (d); CMS-1851-F). See ./service.ts for the entry points.
 import type { NonCoveredItemSnapshot, NonCoveredItemsReader } from "@chartwarden/types";
 
+export * from "./compliance";
 export * from "./due-dates";
 export * from "./render-payload";
 export * from "./service";
-export * from "./compliance";
 export {
   ADDENDUM_WINDOW_KINDS,
   type AddendumPrefill,

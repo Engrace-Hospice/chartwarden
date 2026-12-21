@@ -1,8 +1,9 @@
 // The Medicaid work queue and the Billing Home strip: claims that need a person plus the validation worklist. What they
 // must never do: report a failed, refused or paged source as a clean zero, list a claim twice, invent a deadline, or open
 // a write path of their own (every action is a link into the claim screen that owns it).
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { JSX } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
@@ -161,6 +162,15 @@ describe("MedicaidNeedsAttention", () => {
   });
 });
 
+function Jump(): JSX.Element {
+  const nav = useNavigate();
+  return (
+    <button type="button" onClick={() => nav("/medicaid/billing/queue")}>
+      jump
+    </button>
+  );
+}
+
 describe("MedicaidWorkQueue", () => {
   it("lists a claim that is in both sources once, ranked stuck first, with no deadline wording", async () => {
     setup(
@@ -196,14 +206,6 @@ describe("MedicaidWorkQueue", () => {
   });
 
   it("follows the URL when it changes while mounted, and writes filter changes back to it", async () => {
-    function Jump(): JSX.Element {
-      const nav = useNavigate();
-      return (
-        <button type="button" onClick={() => nav("/medicaid/billing/queue")}>
-          jump
-        </button>
-      );
-    }
     setup(
       { claims: [claim()] },
       <>

@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/21-supplies — M21 Supplies / DME / Comfort-Kit screen registration
 // (Track B / ADR-0030, §5.1). The read + write surface over the live /api/v1/supplies backend
 // (37 routes, M21-T05).
@@ -25,7 +26,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // PATH SHAPE: §5.1's routes are followed verbatim (`/supplies/...`), which already matches the M15/M16/M17
 // convention of mounting module screens at the shell root.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const ComfortKitDispatchCreate = lazy(() =>
   import("./dispatch-create").then((m) => ({ default: m.ComfortKitDispatchCreate })),
 );

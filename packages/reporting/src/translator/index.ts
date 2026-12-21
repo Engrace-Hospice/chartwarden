@@ -13,8 +13,9 @@
 //   sql-translator  — composes the above into the final SELECT against report_mv.select_<mvKey>(p_org_id),
 //                     or a forward-seam deny-stub for a not-yet-materialized base.
 //   result-shaper   — SQL rows → typed TileReadResponse (aggregate-only, D6).
-export * from "./spec-validator";
+
 export * from "./filter-compiler";
-export * from "./scope-injector";
-export * from "./sql-translator";
 export * from "./result-shaper";
+export * from "./scope-injector";
+export * from "./spec-validator";
+export * from "./sql-translator";

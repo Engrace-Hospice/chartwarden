@@ -41,6 +41,15 @@ describe("visitCodeFor — CMS ch. 11 §30.3 revenue-code / HCPCS table", () => 
     );
   });
 
+  it("does not map video delivery to an in-person claim code", () => {
+    expect(
+      visitCodeFor({ discipline: "rn", encounterType: "routine_visit", modality: "video" }),
+    ).toBe(null);
+    expect(
+      visitCodeFor({ discipline: "msw", encounterType: "msw_followup", modality: "video" }),
+    ).toBe(null);
+  });
+
   it.each([
     ["pt", "telephonic"],
     ["ot", "telephonic"],
@@ -97,6 +106,8 @@ function encounter(overrides: Partial<VisitEncounterInput> = {}): VisitEncounter
     discipline: "rn",
     encounterType: "routine_visit",
     durationMinutes: 45,
+    modality: "in_person",
+    modalityConfirmed: true,
     ...overrides,
   };
 }
@@ -189,6 +200,51 @@ describe("buildVisitLines", () => {
     expect(r.unresolved).toEqual([
       { encounterId: "enc-1", reason: "duration_missing" },
       { encounterId: "n", reason: "duration_missing" },
+    ]);
+  });
+
+  it("withholds video RN and social-work lines with an explicit reporting reason, while retaining phone social work", () => {
+    const r = buildVisitLines({
+      encounters: [
+        encounter({ encounterId: "video-rn", modality: "video" }),
+        encounter({
+          encounterId: "video-msw",
+          discipline: "msw",
+          encounterType: "msw_followup",
+          modality: "video",
+        }),
+        encounter({
+          encounterId: "phone-msw",
+          discipline: "msw",
+          encounterType: "telephonic",
+          modality: "telephonic",
+        }),
+      ],
+      levelOfCarePeriods: [rhcPeriod],
+      inpatientHospiceFacility: false,
+    });
+    expect(
+      r.lines.map((line) => [line.backingEncounterIds[0], line.revenueCode, line.hcpcsCode]),
+    ).toEqual([["phone-msw", "0569", "G0155"]]);
+    expect(r.unresolved).toEqual([
+      { encounterId: "video-msw", reason: "video_reporting_unqualified" },
+      { encounterId: "video-rn", reason: "video_reporting_unqualified" },
+    ]);
+  });
+
+  it("withholds a line when delivery is missing or not confirmed", () => {
+    const r = buildVisitLines({
+      encounters: [
+        encounter({ encounterId: "missing", modality: null, modalityConfirmed: false }),
+        encounter({ encounterId: "unconfirmed", modality: "in_person", modalityConfirmed: false }),
+      ],
+      levelOfCarePeriods: [rhcPeriod],
+      inpatientHospiceFacility: false,
+    });
+    expect(r.lines).toEqual([]);
+    expect(r.unresolved).toEqual([
+      { encounterId: "missing", reason: "modality_unconfirmed" },
+      { encounterId: "unconfirmed", reason: "modality_unconfirmed" },
     ]);
   });
 

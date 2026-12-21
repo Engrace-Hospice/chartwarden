@@ -43,6 +43,7 @@ import type { FhirClientId, FhirClientSessionJti } from "@chartwarden/types";
 import type { FhirBaaStatusView } from "../seams/index";
 import { BAA_NOT_IN_FORCE_CODE, isBaaInForce, isIpAllowed } from "./client-gates";
 import type { FhirClientRateLimiter } from "./client-rate-limiter";
+import { type JwksTransportOptions, fetchJwksJson } from "./jwks-destination";
 import type { FhirGatewayStore, FhirTokenClientView } from "./store";
 
 /** Resolves a registered client's `jwks_uri` to its published key set. */
@@ -120,8 +121,11 @@ export function createRedisFhirReplayGuard(redis: FhirReplayRedis): FhirAssertio
   };
 }
 
-/** JWKS over `fetch`, with a short positive cache. */
-export function createHttpFhirJwksFetcher(opts: { cacheTtlMs?: number } = {}): FhirJwksFetcher {
+/** JWKS over `node:https`, with a short positive cache. The transport (`./jwks-destination.ts`) refuses a
+ *  non-public host, dials only the address it checked and never follows a redirect (#1254, #1255). */
+export function createHttpFhirJwksFetcher(
+  opts: { cacheTtlMs?: number } & JwksTransportOptions = {},
+): FhirJwksFetcher {
   const ttl = opts.cacheTtlMs ?? 5 * 60 * 1000;
   const cache = new Map<string, { keys: readonly FhirJwk[]; expiresAt: number }>();
   return {
@@ -131,19 +135,10 @@ export function createHttpFhirJwksFetcher(opts: { cacheTtlMs?: number } = {}): F
       try {
         // `https` only: a `jwks_uri` is the root of trust for everything this client will ever assert,
         // and fetching it over plaintext would let a network attacker substitute their own key set and
-        // authenticate as the partner. The admin registration surface should refuse a non-https uri too;
-        // this is the belt to that pair of braces.
-        if (!jwksUri.startsWith("https://")) return null;
-        const response = await fetch(jwksUri, {
-          headers: { accept: "application/json" },
-          signal: AbortSignal.timeout(5000),
-          // The https check above covers only the registered uri. A default `fetch` follows a 30x, so a partner host could
-          // re-aim this call at plaintext or an internal address; refuse it.
-          redirect: "error",
-        });
-        if (!response.ok) return null;
-        const body = (await response.json()) as { keys?: unknown };
-        if (!Array.isArray(body.keys)) return null;
+        // authenticate as the partner. The admin registration surface refuses a non-https uri too;
+        // this is the belt to that pair of braces. The same transport refuses a host that is not public.
+        const body = (await fetchJwksJson(jwksUri, opts)) as { keys?: unknown } | null;
+        if (typeof body !== "object" || body === null || !Array.isArray(body.keys)) return null;
         const keys = body.keys.filter(
           (k): k is FhirJwk => typeof k === "object" && k !== null,
         ) as readonly FhirJwk[];

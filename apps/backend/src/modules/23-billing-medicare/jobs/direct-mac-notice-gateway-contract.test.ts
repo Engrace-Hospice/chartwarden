@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MedicareNoticeDispatchIdentity } from "../services/medicare-notice-dispatch";
 import type { RenderedMedicareNotice } from "../services/medicare-notice-renderer";
 import {
@@ -514,6 +514,16 @@ describe("Direct-MAC notice gateway v1 contract", () => {
 });
 
 describe("qualified Direct-MAC notice dispatch adapter", () => {
+  // The adapter re-qualifies the gateway on every dispatch with the real clock, and the fixture
+  // attestation expires on a fixed date. Pin Date to NOW so the suite does not rot with the calendar.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function deps(response?: DirectMacNoticeGatewayResponseV1) {
     const approved = qualification();
     const dispatch = {

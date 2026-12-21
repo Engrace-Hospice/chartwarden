@@ -7,11 +7,13 @@ import {
   OffsetPagination,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   type StatusTone,
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — the patient chart's Claims tab (M23, Track B / ADR-0030;
 // 2026-09-25 redesign, mockup "Billing / Claims" patient variant). Every claim billed for one patient:
 // four headline cards, a payer switch (All · Medicare · Medicaid), and a claims table, with a right rail
@@ -24,7 +26,6 @@ import {
 // payment on paid claims, pending and denied — not remitted dollars. Every read is org-scoped server-side
 // (RLS); the server is the only authz point (ADR-0030).
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import { ChartBanner, PatientSummaryPanel, useChartIdentity } from "../../shell/patient-context";
@@ -336,7 +337,7 @@ export function PatientClaims(): JSX.Element {
               ))}
             </div>
 
-            <div className="wx-stat-grid" aria-label="Claim summary">
+            <StatGrid label="Claim summary">
               <Kpi
                 icon="file-text"
                 color={t.primary}
@@ -383,7 +384,7 @@ export function PatientClaims(): JSX.Element {
                 hint={deniedCount > 0 ? "Worked in Denials" : "No denials"}
                 accent={deniedCount > 0}
               />
-            </div>
+            </StatGrid>
 
             <div className="wx-filter-panel">
               <label className="wx-search-field">

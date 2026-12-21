@@ -341,10 +341,10 @@ export async function startLoopbackTcpRelay(
     };
     client.once("error", destroyPair);
     upstream.once("error", destroyPair);
-    upstream.once("connect", () => {
-      client.pipe(upstream);
-      upstream.pipe(client);
-    });
+    // Pipe at once: a socket buffers writes until it connects, and under Bun 1.3.5 the bytes a client sends
+    // before a deferred pipe starts (a Postgres client sends its startup packet on connect) are dropped.
+    client.pipe(upstream);
+    upstream.pipe(client);
   });
 
   await new Promise<void>((resolve, reject) => {

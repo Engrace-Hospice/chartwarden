@@ -1,4 +1,5 @@
 import type { ScreenRegistry } from "@chartwarden/types";
+import type { ApiClient } from "@chartwarden/ui";
 import {
   ApiClientProvider,
   CorrelationIdProvider,
@@ -8,22 +9,21 @@ import {
   ToastProvider,
   UnstyledList,
 } from "@chartwarden/ui";
-import type { ApiClient } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/admin — the Platform-Ops console SPA shell (M34 §5.1, ADR-0030). The ChartWarden-staff control-plane
 // analogue of apps/web/src/shell + apps/portal's shell: it composes the cross-cutting providers around a
 // react-router router built from the admin screen registry, framed by the console layout (shell/layout.tsx —
 // the clinical app's sidebar + top bar). The shell reads the registry but imports NO module slice
 // directly — slices register at composition (main.tsx), the same discipline the M1 web shell keeps.
 import { Suspense, createElement, useMemo } from "react";
-import type { JSX, ReactNode } from "react";
-import { Link, RouterProvider, createBrowserRouter } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
+import { Link, RouterProvider, createBrowserRouter } from "react-router-dom";
 import { type AdminNavSection, buildAdminNav } from "./shell/admin-nav";
 import { AdminLayout } from "./shell/layout";
 import type { AdminScreen } from "./shell/registry";
 import { RequireChrome } from "./shell/require-chrome";
-import { ActorSessionProvider } from "./shell/session";
 import type { Session } from "./shell/session";
+import { ActorSessionProvider } from "./shell/session";
 
 function newCorrelationId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")

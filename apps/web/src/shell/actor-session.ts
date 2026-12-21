@@ -19,6 +19,16 @@ function organizationStageOf(ctx: ActorContextResponse): Session["organizationSt
   return stage === "onboarding" || stage === "live" ? stage : undefined;
 }
 
+/** The onboarding screen gate uses this only to render the local synthetic claim-preparation screens; APIs still enforce access. */
+function syntheticBillingPreparationOf(ctx: ActorContextResponse): boolean {
+  return (ctx as { syntheticBillingPreparation?: unknown }).syntheticBillingPreparation === true;
+}
+
+/** The clinical preparation hint remains presentation-only; the API rechecks its configured identity and permissions. */
+function syntheticClinicalPreparationOf(ctx: ActorContextResponse): boolean {
+  return (ctx as { syntheticClinicalPreparation?: unknown }).syntheticClinicalPreparation === true;
+}
+
 /** Map the live actor-context response into the shell Session (cookie-auth: no bearer token). */
 export function toSession(ctx: ActorContextResponse): Session {
   return {
@@ -34,6 +44,8 @@ export function toSession(ctx: ActorContextResponse): Session {
     permissions: ctx.permissions,
     isAdmin: ctx.isAdmin,
     organizationStage: organizationStageOf(ctx),
+    syntheticBillingPreparation: syntheticBillingPreparationOf(ctx),
+    syntheticClinicalPreparation: syntheticClinicalPreparationOf(ctx),
   };
 }
 

@@ -6,11 +6,13 @@ import {
   LoadingSpinner,
   Panel,
   PatientWorkspaceLayout,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/12-dosespot — the patient chart's Medications tab (2026-09-25 redesign, mockup
 // "Medications"): KPI cards, status chips with counts, the medication list with a colored class bar,
 // and an inline detail card for the selected order; the right rail carries Patient Summary, the
@@ -19,7 +21,6 @@ import {
 // M5 allergy list (unverified entries shown, labelled) and the outside medication list to reconcile sit
 // above the orders (chart-allergies-outside-meds.tsx); drug-allergy interaction checking is not modeled.
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import {
@@ -354,7 +355,7 @@ export function PatientMedications(): JSX.Element {
             </div>
           ) : null}
           <section className="wx-chart-section" aria-label="Medications" aria-busy={loading}>
-            <div className="wx-stat-grid" aria-label="Medication summary">
+            <StatGrid label="Medication summary">
               <StatCard icon="pill" label="Active Medications" value={kpis.active} />
               <StatCard
                 icon="alert"
@@ -369,7 +370,7 @@ export function PatientMedications(): JSX.Element {
                 value={kpis.recent}
                 hint="in last 7 days"
               />
-            </div>
+            </StatGrid>
 
             <div className="wx-list-toolbar">
               <fieldset className="wx-seg">

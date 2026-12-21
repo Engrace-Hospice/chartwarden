@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/10-hope — M10 screen registration (Track B, ADR-0030).
 // The §5.1 HOPE Engine screens that have a backing M10 read route on the generated client: the org-wide
 // Timepoint Dashboard (§5.2), the per-patient HOPE Timeline (§5.2), the SFV Worklist (§5.2), the HOPE
@@ -51,7 +52,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // Section EDITING of an existing draft (`PUT /hope/assessments/:id`) follows the first of those: this
 // module renders no section editor, so a save-draft from here would send back exactly what it read.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const HopeAssessmentDetail = lazy(() =>
   import("./hope-assessment-detail").then((m) => ({ default: m.HopeAssessmentDetail })),
 );

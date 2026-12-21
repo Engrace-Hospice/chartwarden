@@ -6,6 +6,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX, ReactNode } from "react";
 // apps/web/src/modules/25-remittance — the PAYER APPEAL section of the denial rail (milestone 12a-1): a commercial (or
 // Medicare Advantage plan) payer's own appeal levels, one chain per denial, shown beside the Medicare work and never in
 // place of it. Nothing is built in: the levels come from the path YOUR organization recorded from its contract (a payer
@@ -15,7 +16,6 @@ import {
 // The server owns every rule and its refusal is shown verbatim (ADR-0030). A failed refresh keeps the last good data on
 // screen with a Retry; a conflict reloads and keeps what you typed.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, JSX, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   BlockedReason,

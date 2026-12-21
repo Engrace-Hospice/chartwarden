@@ -7,6 +7,7 @@ import {
   toLocalInput,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the SUBMISSION section of an ADR, appeal or reopening panel (hospice ADR/TPE/QIC
 // PRD, milestone 6a). ChartWarden does not send anything to a MAC, QIC or esMD gateway yet: the filing is made outside
 // ChartWarden through the channel the MAC or QIC instructs, and this section tracks the attempt and keeps the proof. It
@@ -15,7 +16,6 @@ import {
 // filing with no receipt shows "Proof missing", never a blank. "Approve and send" is disabled with its reason: the
 // electronic channels are not configured. The server owns every rule and its refusal is shown verbatim (ADR-0030).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

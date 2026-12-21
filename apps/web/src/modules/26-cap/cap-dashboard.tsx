@@ -11,6 +11,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/26-cap — M26, the CAP WATCH DASHBOARD (R2, §5.1.1). The primary surface for billing
 // managers + compliance officers: the current cap period, the agency-aggregate + inpatient utilization bands,
 // the top patients by utilization, and the recent threshold-event feed. Reads are org-scoped server-side
@@ -18,7 +19,6 @@ import {
 // WorkQueueLayout + KpiStrip + No-Line tables + §6.6 StatusPill via cap-status.ts; CSS-var tokens only. The
 // "what-if" projection is advisory (D14: cap projection NEVER blocks clinical service).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import {
   BAND_TONE,
   PERIOD_STATUS_TONE,

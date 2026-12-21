@@ -12,6 +12,12 @@ export {
   groupInterventionsByDiscipline,
 } from "./discipline";
 export {
+  type AttributableGoal,
+  type GoalAttributionParty,
+  type GoalAttributionView,
+  projectGoalAttribution,
+} from "./goal-attribution";
+export {
   type ProblemAnchored,
   type RedactableCarePlanView,
   type RedactableProblem,
@@ -20,9 +26,3 @@ export {
   redactCarePlanForCaller,
   redactedSudProblemIds,
 } from "./redaction";
-export {
-  type AttributableGoal,
-  type GoalAttributionParty,
-  type GoalAttributionView,
-  projectGoalAttribution,
-} from "./goal-attribution";

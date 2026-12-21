@@ -6,6 +6,19 @@
 // lives in @chartwarden/quality (the `workers/*` subtree); this folder holds ONLY the live `Worker`/`Queue`
 // construction + the port-binding (`m30-jobs.ts`). The composition root imports `registerM30Workers` /
 // `registerM30CronWorkers` / `scheduleM30Jobs` from here at boot. Nothing runs at import.
+
+// GAP-049 - the repeat half of the sentinel / abuse / outbreak / threshold cadences.
+export {
+  M30_ALERT_REPEAT_QUEUE,
+  registerM30AlertRepeatWorker,
+  scheduleM30AlertRepeatJob,
+} from "./alert-repeat-sweeps";
+// GAP-155 - the CAP-overdue producer cron.
+export {
+  M30_CAP_OVERDUE_QUEUE,
+  registerM30CapOverdueWorker,
+  scheduleM30CapOverdueJob,
+} from "./cap-overdue-scan";
 export {
   type M30CronPortBundles,
   type M30CronQueueName,
@@ -19,18 +32,6 @@ export {
   registerM30Workers,
   scheduleM30Jobs,
 } from "./m30-jobs";
-// GAP-155 - the CAP-overdue producer cron.
-export {
-  M30_CAP_OVERDUE_QUEUE,
-  registerM30CapOverdueWorker,
-  scheduleM30CapOverdueJob,
-} from "./cap-overdue-scan";
-// GAP-049 - the repeat half of the sentinel / abuse / outbreak / threshold cadences.
-export {
-  M30_ALERT_REPEAT_QUEUE,
-  registerM30AlertRepeatWorker,
-  scheduleM30AlertRepeatJob,
-} from "./alert-repeat-sweeps";
 // GAP-049 - the mortality-review-overdue and CoP-attestation-cadence sweeps (scheduled §4.9 alerts).
 export {
   M30_REVIEW_OVERDUE_QUEUE,

@@ -5,11 +5,13 @@ import {
   InfoRows,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   t,
   tint,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/14-idg — Minutes (per meeting) (M14 §4.1/§5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_IDG_MEETING.md — "Use Work Queue + Documentation Workspace" (minutes
 // reading surface). The finalized (or in-progress) minutes view for a meeting.
@@ -37,7 +39,6 @@ import {
 // and the idg.amend_minutes permission (ADR-0030 — no frontend authz). Reads
 // GET /api/v1/idg/meetings/:id/minutes via the typed client.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import type { MinutesView } from "./idg-api";
@@ -195,7 +196,7 @@ export function Minutes(): JSX.Element {
           </span>
         </output>
 
-        <div className="wx-stat-grid" aria-label="Minutes summary">
+        <StatGrid label="Minutes summary">
           <FrozenStat icon="users" label="Attendance" value={minutes.attendanceCount} />
           <FrozenStat icon="clipboard-check" label="Decisions" value={minutes.decisionCount} />
           <FrozenStat icon="check-circle" label="Action items" value={minutes.actionItemCount} />
@@ -226,7 +227,7 @@ export function Minutes(): JSX.Element {
               ) : null
             }
           />
-        </div>
+        </StatGrid>
 
         <Panel
           title="Sign-off record"

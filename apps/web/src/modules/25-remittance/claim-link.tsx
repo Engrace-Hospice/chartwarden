@@ -6,7 +6,9 @@ import { Link } from "react-router-dom";
 
 export function ClaimLink({
   claimId,
-}: { claimId: string | null | undefined }): JSX.Element | string {
+}: {
+  claimId: string | null | undefined;
+}): JSX.Element | string {
   if (!claimId) return "None linked";
   return (
     <Link

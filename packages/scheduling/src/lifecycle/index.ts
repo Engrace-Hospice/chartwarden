@@ -6,12 +6,13 @@
 // materializer + discontinuation planner, and the §2.2.4 / §7.7 D5 frequency-driven proposal builder +
 // proposal status machine (M17-T04). No DB, no Fastify, no cross-module schema import — `@chartwarden/types` +
 // the local `@chartwarden/scheduling` policy/rrule/frequency constants only.
-export * from "./errors";
-export * from "./effects";
-export * from "./time";
-export * from "./reason-floors";
-export * from "./visit-machine";
-export * from "./time-off-machine";
+
 export * from "./availability";
-export * from "./recurrence";
+export * from "./effects";
+export * from "./errors";
 export * from "./proposals";
+export * from "./reason-floors";
+export * from "./recurrence";
+export * from "./time";
+export * from "./time-off-machine";
+export * from "./visit-machine";

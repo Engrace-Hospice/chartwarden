@@ -9,7 +9,7 @@
 // so M23 (Medicare) and M24 (Medicaid) share one rule-result vocabulary (D10). M24 adds its own aggregate
 // CONTEXT (Medicaid-specific facts) and the `applicableStates` gate. PURE DOMAIN: types/pure fns, no PHI,
 // never the Recipient ID (D12 / §3.6).
-import { fail, isSkipped, pass, skip } from "@chartwarden/billing";
+
 import type {
   RuleParameters,
   RuleRemediation,
@@ -17,6 +17,7 @@ import type {
   RuleSeverity,
   RuleSkipReason,
 } from "@chartwarden/billing";
+import { fail, isSkipped, pass, skip } from "@chartwarden/billing";
 import type {
   AdmissionId,
   Cents,
@@ -40,8 +41,8 @@ import type {
   StateCode,
 } from "../contracts";
 
-export { fail, isSkipped, pass, skip };
 export type { RuleParameters, RuleRemediation, RuleResult, RuleSeverity, RuleSkipReason };
+export { fail, isSkipped, pass, skip };
 
 /** The §4.6 Medicaid rule category — the validation-worklist UI grouping. */
 export type MedicaidRuleCategory =

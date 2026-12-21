@@ -3,12 +3,12 @@
 // The DB-backed `TerminologyProvider` (T05) composes these over per-system Drizzle queries.
 
 export {
-  toIsoDate,
-  normalizeAsOf,
+  type ConceptCandidate,
   includesAsOf,
+  normalizeAsOf,
   resolveAsOf,
   resolveBatchAsOf,
-  type ConceptCandidate,
+  toIsoDate,
 } from "./as-of";
 
 export { isUsableStatus, toValidateResult } from "./validate";

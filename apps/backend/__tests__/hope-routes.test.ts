@@ -1981,6 +1981,18 @@ describe("GAP-124 — draft writes apply the discipline floor and regenerate is 
     expect(res.statusCode).toBe(404);
     await app.close();
   });
+
+  it("regenerate-schedules hides an admission the M6 resolver cannot resolve", async () => {
+    const { app } = makeServer({ resolveAdmissionPatient: async () => null });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/hope/admin/regenerate-schedules",
+      headers: RN,
+      payload: { admissionId: ADMISSION },
+    });
+    expect(res.statusCode).toBe(404);
+    await app.close();
+  });
 });
 
 describe("GAP-182 — the org-wide HOPE worklists are narrowed to the caller's caseload", () => {
@@ -2193,7 +2205,7 @@ describe("R-01 — recordSfv is bound to the URL admission", () => {
 
 // ── R-05 — signing is an attested, step-up-gated, AI-blocked act (POST /sign AND the SFV route) ───────────
 describe("R-05 — HOPE record signature needs an attestation, a fresh step-up and a human", () => {
-  const STALE = (headers: Record<string, string>) => ({ ...headers, "x-test-step-up": "false" });
+  const staleOf = (headers: Record<string, string>) => ({ ...headers, "x-test-step-up": "false" });
   const codeOf = (res: { json(): { error?: { code?: string } } }) => res.json().error?.code;
   const draftOf = async (ctx: ReturnType<typeof makeServer>) => {
     const rec = await ctx.app.inject({
@@ -2264,7 +2276,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       const ctx = makeServer();
       const draft = await draftOf(ctx);
       const payload = { ifVersion: draft.version, attestationConfirmed: true };
-      const stale = await sign(ctx, draft.id, STALE(RN), payload);
+      const stale = await sign(ctx, draft.id, staleOf(RN), payload);
       expect(stale.statusCode).toBe(403);
       expect(codeOf(stale)).toBe("STEP_UP_REQUIRED");
       expect((await ctx.backend.getAssessment(ORG, draft.id)).status).toBe("draft");
@@ -2276,7 +2288,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       const ctx = makeServer();
       const draft = await draftOf(ctx);
       setBreakGlassChecker(() => ({ eventId: "bg-1" }));
-      const res = await sign(ctx, draft.id, STALE(RN), {
+      const res = await sign(ctx, draft.id, staleOf(RN), {
         ifVersion: draft.version,
         attestationConfirmed: true,
       });
@@ -2289,7 +2301,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
     it("a caller denied by discipline is never told to step up", async () => {
       const ctx = makeServer();
       const draft = await draftOf(ctx);
-      const wrongDiscipline = await sign(ctx, draft.id, STALE(LPN), {
+      const wrongDiscipline = await sign(ctx, draft.id, staleOf(LPN), {
         ifVersion: draft.version,
         attestationConfirmed: true,
       });
@@ -2303,7 +2315,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
       const ctx = makeServer({ isInCaseload: async () => inCaseload });
       const draft = await draftOf(ctx);
       inCaseload = false;
-      const res = await sign(ctx, draft.id, STALE(RN), {
+      const res = await sign(ctx, draft.id, staleOf(RN), {
         ifVersion: draft.version,
         attestationConfirmed: true,
       });
@@ -2358,7 +2370,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
         const first = await sign(ctx, draft.id, RN, unattested(draft));
         const second = await sign(ctx, draft.id, RN, unattested(draft));
         // The limiter is spent by a STALE step-up too: it sits before the step-up, so a refused caller cannot probe past it.
-        const refused = await sign(ctx, draft.id, STALE(RN), signed(draft));
+        const refused = await sign(ctx, draft.id, staleOf(RN), signed(draft));
 
         expect([first.statusCode, second.statusCode]).toEqual([422, 422]);
         expect(refused.statusCode).toBe(429);
@@ -2462,7 +2474,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
 
     it("a stale step-up is 403 STEP_UP_REQUIRED and the SFV stays open; a fresh step-up completes", async () => {
       const ctx = sfvServer();
-      const stale = await postSfv(ctx, STALE(RN), sfvBody());
+      const stale = await postSfv(ctx, staleOf(RN), sfvBody());
       expect(stale.statusCode).toBe(403);
       expect(codeOf(stale)).toBe("STEP_UP_REQUIRED");
       expect((await ctx.backend.getSfv(ORG, SFV_OPEN_P1)).status).toBe("open");
@@ -2473,7 +2485,7 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
     it("an active break-glass grant does not satisfy the step-up", async () => {
       const ctx = sfvServer();
       setBreakGlassChecker(() => ({ eventId: "bg-1" }));
-      const res = await postSfv(ctx, STALE(RN), sfvBody());
+      const res = await postSfv(ctx, staleOf(RN), sfvBody());
       expect(res.statusCode).toBe(403);
       expect(codeOf(res)).toBe("STEP_UP_REQUIRED");
       expect((await ctx.backend.getSfv(ORG, SFV_OPEN_P1)).status).toBe("open");
@@ -2482,12 +2494,12 @@ describe("R-05 — HOPE record signature needs an attestation, a fresh step-up a
 
     it("a caller denied by discipline or by caseload is never told to step up", async () => {
       const ctx = sfvServer();
-      const wrongDiscipline = await postSfv(ctx, STALE(MEDICAL_DIRECTOR), sfvBody());
+      const wrongDiscipline = await postSfv(ctx, staleOf(MEDICAL_DIRECTOR), sfvBody());
       expect(wrongDiscipline.statusCode).toBe(403);
       expect(codeOf(wrongDiscipline)).not.toBe("STEP_UP_REQUIRED");
       await ctx.app.close();
       const outside = makeServer({ openSfvForPatientOne: true, isInCaseload: async () => false });
-      const outOfScope = await postSfv(outside, STALE(RN), sfvBody());
+      const outOfScope = await postSfv(outside, staleOf(RN), sfvBody());
       expect(outOfScope.statusCode).toBe(404);
       expect(codeOf(outOfScope)).not.toBe("STEP_UP_REQUIRED");
       await outside.app.close();

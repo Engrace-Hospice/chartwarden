@@ -5,7 +5,6 @@
 // publication). The workers drive the package's pure services (DunningStateMachineService,
 // SubscriptionLifecycleService, InvoiceMirrorService, RevenueRecognitionService) over these.
 import { type DbClient, schema } from "@chartwarden/db";
-import { contributesToMrr, normalizeMonthlyCents } from "@chartwarden/subscription-billing";
 import type {
   DunningStateRecord,
   DunningStore,
@@ -18,6 +17,7 @@ import type {
   SubscriptionRecord,
   SubscriptionStore,
 } from "@chartwarden/subscription-billing";
+import { contributesToMrr, normalizeMonthlyCents } from "@chartwarden/subscription-billing";
 import type {
   BillingCadence,
   BillingYearMonth,

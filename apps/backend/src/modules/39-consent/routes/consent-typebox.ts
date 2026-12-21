@@ -1,4 +1,3 @@
-import { CONSENT_TYPE_KEYS } from "@chartwarden/consent";
 import type {
   CascadeRetryView,
   ConsentCatalogView,
@@ -14,6 +13,7 @@ import type {
   PostMortemEligibilityView,
   ReRenderReceiptView,
 } from "@chartwarden/consent";
+import { CONSENT_TYPE_KEYS } from "@chartwarden/consent";
 import { pageLimit, pageQuery, parse } from "@chartwarden/shared/route-kit";
 // apps/backend/src/modules/39-consent/routes/consent-typebox.ts — M39-T07 TypeBox route schemas
 // (M39 spec §4.2). Named `consent-typebox` (not `*schema*`) so the table-ownership import heuristic

@@ -13,6 +13,7 @@ import type {
   VerifyPlan,
 } from "../../../bootstrap/onboarding-clearinghouse-port";
 import { assertTxScopedToOrg } from "../../../bootstrap/onboarding-credential-port";
+import type { ClearinghouseAuditPort } from "./audit-port";
 import { createDrizzleConfigStore } from "./config-store";
 import type {
   ClearinghouseActor,
@@ -48,6 +49,8 @@ export interface ClearinghouseOutboxPort {
 export function buildTenantClearinghouseOnboardingPort(deps: {
   readonly db: DbClient;
   readonly service: TenantClearinghouseService;
+  /** Optional sanitized audit-history projection; when bound, operators see whether this document previously lapsed. */
+  readonly baaHistory?: Pick<ClearinghouseAuditPort, "findPreviousLapsedBaa">;
   /** Required for a revoke: a fact the tenant must be told of is not written without its announcement (typed 503 when absent). */
   readonly outbox?: ClearinghouseOutboxPort;
 }): OnboardingClearinghousePort {
@@ -77,13 +80,38 @@ export function buildTenantClearinghouseOnboardingPort(deps: {
   });
 
   return {
-    get: (scope) =>
-      withOrgContext<DbClient, object>(
-        db,
-        { organizationId: scope.organizationId, userId: scope.operatorUserId },
-        (tx) =>
-          service.view(createDrizzleConfigStore(tx), scope.organizationId, { operator: true }),
-      ),
+    async get(scope) {
+      const loaded = await withOrgContext<
+        DbClient,
+        {
+          readonly view: ClearinghouseConfigView;
+          readonly resourceId: string | null;
+        }
+      >(db, { organizationId: scope.organizationId, userId: scope.operatorUserId }, async (tx) => {
+        const store = createDrizzleConfigStore(tx);
+        const [view, row] = await Promise.all([
+          service.view(store, scope.organizationId, { operator: true }),
+          store.find(scope.organizationId),
+        ]);
+        return { view, resourceId: row?.id ?? null };
+      });
+      if (!loaded.view.baa || !loaded.resourceId || !deps.baaHistory?.findPreviousLapsedBaa)
+        return loaded.view;
+      const previousLapse = await deps.baaHistory.findPreviousLapsedBaa({
+        organizationId: scope.organizationId,
+        resourceId: loaded.resourceId,
+        documentRef: loaded.view.baa.documentRef,
+      });
+      return previousLapse
+        ? {
+            ...loaded.view,
+            baa: {
+              ...loaded.view.baa,
+              previousLapse: { ...previousLapse, sameDocument: true },
+            },
+          }
+        : loaded.view;
+    },
 
     async validatePut(scope, body, expectedVersion) {
       const input = parse(PutClearinghouseBodySchema, body);

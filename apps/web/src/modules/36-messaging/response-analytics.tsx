@@ -4,8 +4,8 @@
 // (the table is the chart's twin); nothing is conveyed by colour alone. There is no view of an individual.
 import type { AnalyticsGroupBy, ResponseAnalyticsReport } from "@chartwarden/types";
 import { Button, KpiCard, KpiStrip, PageHeader } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useState } from "react";
 import * as W from "./response-analytics-wording";
 import { SkeletonRows } from "./skeleton-rows";
 import { useResponseAnalytics } from "./use-response-analytics";

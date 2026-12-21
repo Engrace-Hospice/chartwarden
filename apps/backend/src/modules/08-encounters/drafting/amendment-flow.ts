@@ -12,7 +12,7 @@
 // An addendum that names nothing is untouched by all of it: `prepare` is `null` and it signs as a free addendum always did.
 import type { DbClient } from "@chartwarden/db";
 import { NotFoundError } from "@chartwarden/types";
-import type { HearthnoteEnvelopeCipher } from "../hearthnote-crypto";
+import type { HearthnoteEnvelopeCipher, HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import { EncounterStateError } from "../lifecycle/errors";
 import { type AmendedSection, amendedSectionsOf, restrictToNamed } from "./amendment-note";
 import { assertMayAmendPart2 } from "./amendment-part2";
@@ -42,7 +42,11 @@ export interface AmendmentFlowDeps {
   /** Opens the clinician's sealed prose, as the note's own draft does. */
   readonly freeTextCipher?: HearthnoteEnvelopeCipher;
   /** Seals one text with the narrative envelope under the tenant DEK, mapping a key failure to the service's 503. */
-  readonly seal: (organizationId: string, plaintext: string) => Promise<string>;
+  readonly seal: (
+    organizationId: string,
+    plaintext: string,
+    column: HearthnoteNarrativeColumn,
+  ) => Promise<string>;
 }
 
 /** What the sign writes for an amending addendum: the restricted draft it was decided over and the sections to seal. */
@@ -200,7 +204,7 @@ export function createAmendmentFlow(deps: AmendmentFlowDeps): AmendmentFlow {
       return writeAmendmentRows(tx, {
         addendum,
         sections: prepared.sections,
-        seal: (plaintext) => deps.seal(addendum.organizationId, plaintext),
+        seal: (plaintext, column) => deps.seal(addendum.organizationId, plaintext, column),
       });
     },
   };

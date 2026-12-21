@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -105,7 +106,7 @@ describe.skipIf(!DB_URL)("BIL-5.5 central Claim.MD HTTP/PostgreSQL boundary", ()
       const principal = request.headers["x-test-principal"];
       if (principal !== "platform" && principal !== "tenant-admin") return;
       request.context = {
-        correlationId: crypto.randomUUID(),
+        correlationId: randomUUID(),
         userId: principal === "platform" ? OPERATOR : TENANT_USER,
         organizationId: "30000000-0000-4000-8000-000000005501",
         providerEntityIds: [],

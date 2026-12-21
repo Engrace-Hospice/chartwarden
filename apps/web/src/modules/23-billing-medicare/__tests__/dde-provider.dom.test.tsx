@@ -2,8 +2,9 @@
 // actions (one Idempotency-Key per attempt, one POST per click, step-up round trip, manual keying always kept), the
 // plain-language refusals (not wired, not enrolled, in doubt: no retry), verified-vs-attested evidence, the
 // platform provider status for administrators, and the hospice eligibility panel. Deterministic: waitFor/findBy only.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { JSX } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";

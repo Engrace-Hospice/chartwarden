@@ -66,7 +66,10 @@ function identityStore() {
     reserve: async ({
       identity: source,
       fingerprint,
-    }: { identity: MedicareNoticeRenderIdentity; fingerprint: string }) => {
+    }: {
+      identity: MedicareNoticeRenderIdentity;
+      fingerprint: string;
+    }) => {
       const old = rows.get(source.submissionId);
       if (old) return old;
       const row = {

@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // The auditor link page: the one-time token is read from the URL FRAGMENT, scrubbed from the address bar, and
 // redeemed only when the auditor presses the button (so a mail scanner following the link cannot burn it).

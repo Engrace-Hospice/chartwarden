@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SYNTHETIC_MBI } from "../clearinghouse/conformance";
 import { LocalFakeHttpClient, type LocalFakeHttpResponse } from "../testing/local-fake-http-client";
+import type { EpisodeAlertDdeOptions } from "./episode-alert-dde-provider";
 import {
   EPISODE_ALERT_DDE_API_KEY_ENV,
   EPISODE_ALERT_DDE_BASE_URL_ENV,
@@ -8,9 +9,8 @@ import {
   assertSafeBaseUrl,
   createEpisodeAlertDdeProviderFromEnv,
 } from "./episode-alert-dde-provider";
-import type { EpisodeAlertDdeOptions } from "./episode-alert-dde-provider";
-import { EA_DDE_FACTS, EA_DDE_WIRE, WIRE_UNVERIFIED } from "./episode-alert-dde-wire";
 import type { EpisodeAlertDdeWire } from "./episode-alert-dde-wire";
+import { EA_DDE_FACTS, EA_DDE_WIRE, WIRE_UNVERIFIED } from "./episode-alert-dde-wire";
 import { DDE_PROVIDER_ENV, bindDdeProvider } from "./provider-registry";
 import { DDE, type DdeContext, type DdeOperation } from "./types";
 

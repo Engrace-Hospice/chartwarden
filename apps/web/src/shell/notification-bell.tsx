@@ -1,202 +1,243 @@
-import { Glyph } from "@chartwarden/ui";
+import { Glyph, StatusPill, type StatusTone, humanizeIdentifier } from "@chartwarden/ui";
+import type { JSX } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAlertInbox } from "./alert-inbox";
+import { type AttentionInboxItem, useAlertInbox } from "./alert-inbox";
+import "./notification-bell.css";
+
+const severityLabel: Record<AttentionInboxItem["severity"], string> = {
+  critical: "Critical",
+  warn: "Warning",
+  info: "Information",
+};
+const severityTone: Record<AttentionInboxItem["severity"], StatusTone> = {
+  critical: "error",
+  warn: "warning",
+  info: "neutral",
+};
 
 function relativeTime(value: string): string {
-  const then = new Date(value).getTime();
-  if (Number.isNaN(then)) return "";
-
-  const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
-
-  if (seconds < 60) return "Just now";
-
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-
+  const timestamp = new Date(value).getTime();
+  if (Number.isNaN(timestamp)) return "Time unavailable";
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  if (hours < 24) return `${hours} hr ago`;
+  return `${Math.floor(hours / 24)} days ago`;
 }
 
-function categoryLabel(value: string): string {
-  return value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+function occurrenceLabel(item: AttentionInboxItem): string | null {
+  if (item.presentationKind !== "group") return null;
+  const count = item.occurrenceCount.toLocaleString();
+  return `${count} recorded ${item.occurrenceCount === 1 ? "notification" : "notifications"}`;
+}
+
+function lifecycleLabel(item: AttentionInboxItem): string | null {
+  switch (item.lifecycle.state) {
+    case "unavailable":
+      return "Current status unavailable";
+    case "unknown":
+      return "Current status unknown";
+    case "active":
+      return "Current status: Active";
+    case "resolved":
+      return "Current status: Resolved";
+    case "completed":
+      return "Current status: Completed";
+    case "cancelled":
+      return "Current status: Cancelled";
+    case "expired":
+      return "Current status: Expired";
+    case "missed":
+      return "Current status: Missed";
+    default:
+      return null;
+  }
 }
 
 export function NotificationBell(): JSX.Element {
   const navigate = useNavigate();
-  const { alerts, unreadCount, loading, loadFailed, load, activateAlert } = useAlertInbox();
-
+  const { feeds, unreadCount, counterLoadFailed, load, activateAttention } = useAlertInbox();
   const [open, setOpen] = useState(false);
-
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const feed = feeds.all;
+  const previews = useMemo(() => (feed.items ?? []).slice(0, 4), [feed.items]);
 
   useEffect(() => {
     if (!open) return;
-
     function handlePointerDown(event: PointerEvent): void {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     }
-
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === "Escape") {
         setOpen(false);
+        triggerRef.current?.focus();
       }
     }
-
     document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
-
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [open]);
 
-  const recentAlerts = useMemo(() => (alerts ?? []).slice(0, 5), [alerts]);
-
   function openAllNotifications(): void {
     setOpen(false);
     navigate("/notifications");
   }
 
-  return (
-    <div ref={rootRef} style={rootStyle}>
-      <button
-        type="button"
-        className="wx-icon-btn"
-        onClick={() => {
-          setOpen((value) => !value);
+  function closePopover(): void {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
 
-          if (!open) {
-            void load();
-          }
+  const countLabel =
+    unreadCount === null
+      ? "Unread count unavailable"
+      : counterLoadFailed
+        ? `Last known count: ${unreadCount.toLocaleString()} unread ${unreadCount === 1 ? "item" : "items"}`
+        : `${unreadCount.toLocaleString()} unread ${unreadCount === 1 ? "item" : "items"}`;
+
+  return (
+    <div className="wx-notification-bell" ref={rootRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="wx-icon-btn wx-notification-bell-trigger"
+        onClick={() => {
+          setOpen((current) => !current);
+          if (!open) void load("all");
         }}
-        aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
+        aria-label={
+          unreadCount === null
+            ? "Notifications, unread count unavailable"
+            : `${unreadCount} unread ${unreadCount === 1 ? "notification" : "notifications"}`
+        }
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls="wx-notification-popover"
         title="Notifications"
-        style={triggerStyle}
       >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          style={{
-            display: "block",
-            flexShrink: 0,
-            color: "var(--color-on-surface-variant)",
-          }}
-        >
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-          <path d="M10 21h4" />
-        </svg>
-
-        {unreadCount > 0 ? (
-          <span style={badgeStyle}>{unreadCount > 99 ? "99+" : unreadCount}</span>
+        <Glyph name="bell" size={20} strokeWidth={1.75} />
+        {unreadCount !== null && unreadCount > 0 ? (
+          <span className="wx-notification-badge" aria-hidden="true">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        ) : unreadCount === null ? (
+          <span className="wx-notification-badge is-unavailable" aria-hidden="true">
+            !
+          </span>
         ) : null}
       </button>
 
       {open ? (
-        // biome-ignore lint/a11y/useSemanticElements: non-modal anchored popover; <dialog> adds top-layer/backdrop semantics.
-        <div role="dialog" aria-label="Notifications" style={popoverStyle}>
-          <div style={headerStyle}>
+        <div
+          id="wx-notification-popover"
+          className="wx-notification-popover"
+          role="dialog"
+          aria-label="Notifications"
+        >
+          <div className="wx-notification-popover-header">
             <div>
-              <div style={titleStyle}>Notifications</div>
-
-              <div style={subtitleStyle}>
-                {unreadCount > 0 ? `${unreadCount} unread` : "You're all caught up"}
-              </div>
+              <h2>Notifications</h2>
+              <p className={unreadCount === null || counterLoadFailed ? "is-unavailable" : ""}>
+                {counterLoadFailed && unreadCount === null
+                  ? "Unread count could not be loaded"
+                  : countLabel}
+              </p>
             </div>
-
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              className="wx-notification-close"
               aria-label="Close notifications"
-              style={closeButtonStyle}
+              onClick={closePopover}
             >
               <Glyph name="close" size={16} />
             </button>
           </div>
 
-          <div style={bodyStyle}>
-            {loading && recentAlerts.length === 0 ? (
-              <div style={stateStyle}>Loading notifications…</div>
-            ) : loadFailed && recentAlerts.length === 0 ? (
-              <div style={stateStyle}>Notifications could not be loaded.</div>
-            ) : recentAlerts.length === 0 ? (
-              <div style={emptyStyle}>
-                <div style={emptyIconStyle}>
-                  <Glyph name="bell" size={20} strokeWidth={1.75} />
-                </div>
-
-                <strong>No notifications</strong>
-
-                <span style={emptyDescriptionStyle}>
-                  New clinical and operational alerts will appear here.
+          <div className="wx-notification-popover-body">
+            {feed.items === null && feed.loading ? (
+              <div className="wx-notification-popover-state" role="status">
+                Loading notifications…
+              </div>
+            ) : feed.items === null && feed.loadFailed ? (
+              <div className="wx-notification-popover-state" role="alert">
+                Notifications could not be loaded.
+              </div>
+            ) : feed.items === null ? (
+              <div className="wx-notification-popover-state" role="status">
+                Notifications are not available for this session.
+              </div>
+            ) : feed.loadFailed ? (
+              <div className="wx-notification-popover-refresh-error" role="status">
+                Refresh failed. Showing the last loaded notifications.
+              </div>
+            ) : previews.length === 0 ? (
+              <div className="wx-notification-popover-empty">
+                <span className="wx-notification-empty-icon">
+                  <Glyph name="bell" size={18} />
                 </span>
+                <strong>No notifications yet</strong>
+                <span>New alerts and activity will appear here.</span>
               </div>
             ) : (
-              recentAlerts.map((alert) => {
-                const unread = alert.readAt === null;
-
-                return (
-                  <button
-                    key={alert.alertId}
-                    type="button"
-                    onClick={() => activateAlert(alert, navigate)}
-                    style={{
-                      ...alertRowStyle,
-                      ...(unread ? unreadRowStyle : {}),
-                    }}
-                  >
-                    <span
-                      style={{
-                        ...severityMarkerStyle,
-                        ...(alert.severity === "critical" || alert.severity === "warn"
-                          ? severityMarkerWarningStyle
-                          : {}),
+              <ul className="wx-notification-preview-list">
+                {previews.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={`wx-notification-preview${item.isUnread ? " is-unread" : ""}`}
+                      onClick={() => {
+                        setOpen(false);
+                        activateAttention(item, navigate);
                       }}
                     >
-                      <Glyph name={alert.severity === "info" ? "info" : "alert"} size={16} />
-                    </span>
-
-                    <span style={alertContentStyle}>
-                      <span style={alertTitleLineStyle}>
-                        <strong style={alertSummaryStyle}>{alert.summary}</strong>
-
-                        {unread ? (
-                          <span aria-label="Unread" title="Unread" style={unreadDotStyle} />
+                      <span
+                        className={`wx-notification-preview-icon is-${item.severity}`}
+                        aria-hidden="true"
+                      >
+                        <Glyph name={item.severity === "info" ? "info" : "alert"} size={16} />
+                      </span>
+                      <span className="wx-notification-preview-copy">
+                        <span className="wx-notification-preview-title-row">
+                          <strong>{item.summary}</strong>
+                          {item.isUnread ? (
+                            <span className="wx-notification-preview-unread">Unread</span>
+                          ) : null}
+                        </span>
+                        {occurrenceLabel(item) ? (
+                          <span className="wx-notification-preview-count">
+                            {occurrenceLabel(item)}
+                          </span>
                         ) : null}
+                        {item.presentationKind === "group" && lifecycleLabel(item) ? (
+                          <span className="wx-notification-preview-count">
+                            {lifecycleLabel(item)}
+                          </span>
+                        ) : null}
+                        <span className="wx-notification-preview-meta">
+                          {humanizeIdentifier(item.category)} <span aria-hidden="true">·</span>{" "}
+                          {relativeTime(item.lastOccurredAt)}
+                        </span>
                       </span>
-
-                      <span style={alertMetadataStyle}>
-                        {categoryLabel(alert.category)}
-                        <span aria-hidden> · </span>
-                        {relativeTime(alert.createdAt)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })
+                      <StatusPill
+                        label={severityLabel[item.severity]}
+                        tone={severityTone[item.severity]}
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 
-          <div style={footerStyle}>
-            <button type="button" onClick={openAllNotifications} style={viewAllButtonStyle}>
-              View all notifications
-              <Glyph name="arrow-right" size={15} />
+          <div className="wx-notification-popover-footer">
+            <button type="button" onClick={openAllNotifications}>
+              View all notifications <Glyph name="arrow-right" size={15} />
             </button>
           </div>
         </div>
@@ -204,221 +245,3 @@ export function NotificationBell(): JSX.Element {
     </div>
   );
 }
-
-const rootStyle: CSSProperties = {
-  position: "relative",
-  display: "inline-flex",
-  alignItems: "center",
-  flexShrink: 0,
-};
-
-const triggerStyle: CSSProperties = {
-  position: "relative",
-  width: "2.25rem",
-  height: "2.25rem",
-  minWidth: "2.25rem",
-  padding: 0,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  color: "var(--color-on-surface-variant)",
-};
-
-const badgeStyle: CSSProperties = {
-  position: "absolute",
-  top: "-0.3rem",
-  right: "-0.35rem",
-  minWidth: "1rem",
-  height: "1rem",
-  padding: "0 0.25rem",
-  borderRadius: "9999px",
-  background: "var(--color-error)",
-  color: "white",
-  border: "2px solid var(--color-surface-lowest)",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  fontSize: "0.58rem",
-  lineHeight: 1,
-  fontWeight: 700,
-  fontVariantNumeric: "tabular-nums",
-};
-
-const popoverStyle: CSSProperties = {
-  position: "absolute",
-  top: "calc(100% + 0.65rem)",
-  right: 0,
-  zIndex: 1000,
-  width: "22rem",
-  maxWidth: "calc(100vw - 2rem)",
-  borderRadius: "var(--radius-lg)",
-  background: "var(--color-surface-lowest)",
-  border: "1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent)",
-  boxShadow: "var(--shadow-elevated)",
-  overflow: "hidden",
-};
-
-const headerStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "flex-start",
-  justifyContent: "space-between",
-  gap: "1rem",
-  padding: "1rem",
-  borderBottom: "1px solid color-mix(in srgb, var(--color-outline-variant) 35%, transparent)",
-};
-
-const titleStyle: CSSProperties = {
-  color: "var(--color-on-surface)",
-  fontSize: "0.95rem",
-  fontWeight: 700,
-};
-
-const subtitleStyle: CSSProperties = {
-  marginTop: "0.15rem",
-  color: "var(--color-on-surface-variant)",
-  fontSize: "0.72rem",
-};
-
-const closeButtonStyle: CSSProperties = {
-  width: "1.75rem",
-  height: "1.75rem",
-  border: 0,
-  borderRadius: "var(--radius-md)",
-  background: "transparent",
-  color: "var(--color-on-surface-variant)",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-};
-
-const bodyStyle: CSSProperties = {
-  maxHeight: "24rem",
-  overflowY: "auto",
-};
-
-const stateStyle: CSSProperties = {
-  padding: "1.5rem",
-  textAlign: "center",
-  color: "var(--color-on-surface-variant)",
-  fontSize: "0.8rem",
-};
-
-const emptyStyle: CSSProperties = {
-  padding: "2rem 1.25rem",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "0.4rem",
-  textAlign: "center",
-  color: "var(--color-on-surface)",
-};
-
-const emptyIconStyle: CSSProperties = {
-  width: "2.25rem",
-  height: "2.25rem",
-  borderRadius: "9999px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  background: "var(--color-surface-container)",
-  color: "var(--color-on-surface-variant)",
-  marginBottom: "0.25rem",
-};
-
-const emptyDescriptionStyle: CSSProperties = {
-  color: "var(--color-on-surface-variant)",
-  fontSize: "0.75rem",
-  lineHeight: 1.45,
-};
-
-const alertRowStyle: CSSProperties = {
-  width: "100%",
-  border: 0,
-  borderBottom: "1px solid color-mix(in srgb, var(--color-outline-variant) 25%, transparent)",
-  background: "transparent",
-  padding: "0.8rem 1rem",
-  display: "flex",
-  alignItems: "flex-start",
-  gap: "0.7rem",
-  textAlign: "left",
-  cursor: "pointer",
-  color: "inherit",
-};
-
-const unreadRowStyle: CSSProperties = {
-  background: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
-};
-
-const severityMarkerStyle: CSSProperties = {
-  width: "1.8rem",
-  height: "1.8rem",
-  flexShrink: 0,
-  borderRadius: "9999px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  background: "var(--color-surface-container)",
-  color: "var(--color-on-surface-variant)",
-};
-
-const severityMarkerWarningStyle: CSSProperties = {
-  background: "color-mix(in srgb, var(--color-error) 10%, transparent)",
-  color: "var(--color-error)",
-};
-
-const alertContentStyle: CSSProperties = {
-  minWidth: 0,
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  gap: "0.2rem",
-};
-
-const alertTitleLineStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "0.5rem",
-};
-
-const alertSummaryStyle: CSSProperties = {
-  minWidth: 0,
-  color: "var(--color-on-surface)",
-  fontSize: "0.8rem",
-  lineHeight: 1.35,
-};
-
-const unreadDotStyle: CSSProperties = {
-  width: "0.45rem",
-  height: "0.45rem",
-  flexShrink: 0,
-  borderRadius: "9999px",
-  background: "var(--color-primary)",
-};
-
-const alertMetadataStyle: CSSProperties = {
-  color: "var(--color-on-surface-variant)",
-  fontSize: "0.68rem",
-};
-
-const footerStyle: CSSProperties = {
-  padding: "0.65rem",
-  background: "var(--color-surface-low)",
-};
-
-const viewAllButtonStyle: CSSProperties = {
-  width: "100%",
-  border: 0,
-  borderRadius: "var(--radius-md)",
-  background: "transparent",
-  color: "var(--color-primary)",
-  minHeight: "2.25rem",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "0.4rem",
-  cursor: "pointer",
-  fontWeight: 650,
-  fontSize: "0.75rem",
-};

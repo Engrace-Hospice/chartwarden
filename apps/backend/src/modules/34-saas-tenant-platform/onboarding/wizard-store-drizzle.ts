@@ -22,7 +22,6 @@ import {
   lockTenantOnboardingShared,
 } from "../routes/platform/tenant-onboarding-lock";
 import { voidPendingGoLiveForDataChange as voidPendingGoLive } from "./go-live-void";
-import { skipActorKindOf } from "./model";
 import type {
   CompletionMode,
   GoLiveAttestation,
@@ -34,6 +33,7 @@ import type {
   TenantRef,
   WizardMember,
 } from "./model";
+import { skipActorKindOf } from "./model";
 import type { OrgProfilePort } from "./org-profile";
 import { readIsPlatformStaff } from "./platform-staff-reader";
 import type { TaskPatch, WizardRunner, WizardStore } from "./wizard-store";

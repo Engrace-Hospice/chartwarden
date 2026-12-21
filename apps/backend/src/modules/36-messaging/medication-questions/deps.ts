@@ -6,8 +6,8 @@ import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { and, eq } from "drizzle-orm";
 import { createMentionActorNameResolver } from "../mention-non-member-service-db";
 import { isActiveMessagingUser } from "../messaging-route-service-db";
-import { createSeamPart2ChannelGate } from "../part2-channel-gate";
 import type { Part2ChannelGate } from "../part2-channel-gate";
+import { createSeamPart2ChannelGate } from "../part2-channel-gate";
 import { createDbTaskStore } from "../tasks/task-store-db";
 import {
   type MedicationQuestionBinding,

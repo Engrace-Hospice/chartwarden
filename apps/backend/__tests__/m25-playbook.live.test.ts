@@ -34,8 +34,8 @@ import type { FastifyRequest } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { buildM25AbacPredicates } from "../src/modules/25-remittance/abac-predicates";
-import { buildDrizzlePlaybookService } from "../src/modules/25-remittance/routes/playbook-service";
 import { registerPlaybookRoutes } from "../src/modules/25-remittance/routes/playbook.routes";
+import { buildDrizzlePlaybookService } from "../src/modules/25-remittance/routes/playbook-service";
 import { type M7Fixture, ORG, ORG_B, setupM7Fixture } from "./_m25-m7-fixture";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,10 +60,10 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
   let memberA2: string;
   let userA2: string;
   const svc = () => buildDrizzlePlaybookService(fx.handle.db);
-  const A = () => fx.actor();
+  const a = () => fx.actor();
   /** Tick a step on the version now in force for the denial (what the panel does). */
   async function tick(
-    actor: ReturnType<typeof A>,
+    actor: ReturnType<typeof a>,
     denial: string,
     key: string,
     status: "open" | "done" | "not_applicable",
@@ -80,21 +80,21 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
   }
   let memberA3: string;
   let userA3: string;
-  const A3 = () => ({ ...fx.actor(), userId: userA3, membershipId: memberA3 });
-  const A2 = () => ({ ...fx.actor(), userId: userA2, membershipId: memberA2 });
-  const B = () => fx.actor(ORG_B);
+  const a3 = () => ({ ...fx.actor(), userId: userA3, membershipId: memberA3 });
+  const a2 = () => ({ ...fx.actor(), userId: userA2, membershipId: memberA2 });
+  const b = () => fx.actor(ORG_B);
 
   /** A playbook with its first draft, published by the second person. Returns ids. */
   async function published(
     key: { codeKind: "carc" | "rarc" | "mac_reason"; code: string; macName?: string },
     over: Record<string, unknown> = {},
   ) {
-    const created = await svc().createPlaybook(A(), {
+    const created = await svc().createPlaybook(a(), {
       ...key,
       title: `Playbook ${key.code}`,
       ...content(over),
     } as never);
-    const v = await svc().publishVersion(A2(), created.versionId, 1);
+    const v = await svc().publishVersion(a2(), created.versionId, 1);
     return { ...created, effectiveFrom: v.effectiveFrom };
   }
 
@@ -167,7 +167,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
     registerPlaybookRoutes(app, { playbookService: svc() });
     return app;
   }
-  const WRITE = (extra: Record<string, string> = {}) => ({
+  const write = (extra: Record<string, string> = {}) => ({
     "idempotency-key": randomUUID(),
     ...extra,
   });
@@ -206,22 +206,22 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const n = (await fx.admin.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
       expect(n, table).toBe(0);
     }
-    const list = await svc().listPlaybooks(A());
+    const list = await svc().listPlaybooks(a());
     expect(list.items).toEqual([]);
     const denial = await denialWith({ carc: "45" });
-    const view = await svc().getDenialPlaybook(A(), denial);
+    const view = await svc().getDenialPlaybook(a(), denial);
     expect(view).toMatchObject({ playbook: null, codeKind: "carc", code: "45" });
   });
 
   it("names the most specific code when nothing is written: MAC reason, then RARC, then CARC", async () => {
     const mac = await denialWith({ carc: "45", rarc: "N1", mac: "56900" });
-    expect(await svc().getDenialPlaybook(A(), mac)).toMatchObject({
+    expect(await svc().getDenialPlaybook(a(), mac)).toMatchObject({
       playbook: null,
       codeKind: "mac_reason",
       code: "56900",
     });
     const rarc = await denialWith({ carc: "45", rarc: "N1" });
-    expect(await svc().getDenialPlaybook(A(), rarc)).toMatchObject({
+    expect(await svc().getDenialPlaybook(a(), rarc)).toMatchObject({
       codeKind: "rarc",
       code: "N1",
     });
@@ -256,7 +256,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
   describe("authoring and review", () => {
     it("requires a source note and a valid shape, and the first version is a draft", async () => {
       const blank = await fx.refused(
-        svc().createPlaybook(A(), {
+        svc().createPlaybook(a(), {
           codeKind: "carc",
           code: "97",
           title: "t",
@@ -265,7 +265,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       );
       expect(blank).toMatchObject({ code: "PLAYBOOK_INVALID", statusCode: 422 });
       const dupSteps = await fx.refused(
-        svc().createPlaybook(A(), {
+        svc().createPlaybook(a(), {
           codeKind: "carc",
           code: "97",
           title: "t",
@@ -279,7 +279,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       );
       expect(dupSteps).toMatchObject({ code: "PLAYBOOK_INVALID" });
       const badCode = await fx.refused(
-        svc().createPlaybook(A(), {
+        svc().createPlaybook(a(), {
           codeKind: "carc",
           code: "9-7",
           title: "t",
@@ -288,13 +288,13 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       );
       expect(badCode).toMatchObject({ code: "PLAYBOOK_CODE_INVALID", statusCode: 422 });
 
-      const created = await svc().createPlaybook(A(), {
+      const created = await svc().createPlaybook(a(), {
         codeKind: "carc",
         code: "97",
         title: "CARC 97",
         ...content(),
       } as never);
-      const detail = await svc().getPlaybook(A(), created.id);
+      const detail = await svc().getPlaybook(a(), created.id);
       expect(detail?.versions).toHaveLength(1);
       expect(detail?.versions[0]).toMatchObject({
         versionNo: 1,
@@ -303,7 +303,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       });
       // The same key (case-insensitively) is one playbook.
       const twin = await fx.refused(
-        svc().createPlaybook(A(), {
+        svc().createPlaybook(a(), {
           codeKind: "carc",
           code: "97",
           title: "again",
@@ -314,13 +314,13 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
     });
 
     it("refuses the author publishing their own draft, in the service and in the database", async () => {
-      const created = await svc().createPlaybook(A(), {
+      const created = await svc().createPlaybook(a(), {
         codeKind: "carc",
         code: "98",
         title: "CARC 98",
         ...content(),
       } as never);
-      const self = await fx.refused(svc().publishVersion(A(), created.versionId, 1));
+      const self = await fx.refused(svc().publishVersion(a(), created.versionId, 1));
       expect(self).toMatchObject({ code: "PLAYBOOK_REVIEWER_IS_AUTHOR", statusCode: 409 });
       // Forced past the service: the CHECK refuses a published row whose reviewer is its author.
       const msg = await fx.dbMessage(
@@ -340,14 +340,14 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
     });
 
     it("refuses the last editor approving: someone who rewrote the draft cannot publish it, even retrying", async () => {
-      const created = await svc().createPlaybook(A(), {
+      const created = await svc().createPlaybook(a(), {
         codeKind: "carc",
         code: "102",
         title: "CARC 102",
         ...content(),
       } as never);
       const edited = await svc().updateDraft(
-        A2(),
+        a2(),
         created.versionId,
         content({ summary: "Rewritten by member 2" }),
         1,
@@ -361,13 +361,13 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       expect(row).toEqual({ a: fx.memberA, e: memberA2 });
       for (let attempt = 0; attempt < 2; attempt++) {
         expect(
-          await fx.refused(svc().publishVersion(A2(), created.versionId, edited.rowVersion)),
+          await fx.refused(svc().publishVersion(a2(), created.versionId, edited.rowVersion)),
         ).toMatchObject({
           code: "PLAYBOOK_REVIEWER_IS_AUTHOR",
           statusCode: 409,
         });
         expect(
-          await fx.refused(svc().publishVersion(A(), created.versionId, edited.rowVersion)),
+          await fx.refused(svc().publishVersion(a(), created.versionId, edited.rowVersion)),
         ).toMatchObject({
           code: "PLAYBOOK_REVIEWER_IS_AUTHOR",
         });
@@ -391,7 +391,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           ),
         ),
       ).toMatch(/permission denied/i);
-      const ok = await svc().publishVersion(A3(), created.versionId, edited.rowVersion);
+      const ok = await svc().publishVersion(a3(), created.versionId, edited.rowVersion);
       expect(ok.rowVersion).toBe(edited.rowVersion + 1);
       expect(
         await fx.dbMessage(
@@ -404,7 +404,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
     });
 
     it("refuses a publish that also changes content: the app role cannot smuggle an edit into the approval", async () => {
-      const created = await svc().createPlaybook(A(), {
+      const created = await svc().createPlaybook(a(), {
         codeKind: "carc",
         code: "103",
         title: "CARC 103",
@@ -445,14 +445,14 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           [fx.userA, ORG],
         )
       ).rows[0].id as string;
-      const created = await svc().createPlaybook(A(), {
+      const created = await svc().createPlaybook(a(), {
         codeKind: "carc",
         code: "104",
         title: "CARC 104",
         ...content(),
       } as never);
       const again = await fx.refused(
-        svc().publishVersion({ ...A(), membershipId: reinvited }, created.versionId, 1),
+        svc().publishVersion({ ...a(), membershipId: reinvited }, created.versionId, 1),
       );
       expect(again).toMatchObject({ code: "PLAYBOOK_REVIEWER_IS_AUTHOR", statusCode: 409 });
       const msg = await fx.dbMessage(
@@ -478,7 +478,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       });
       const guarded = buildDrizzlePlaybookService(fx.handle.db, { documents: documents as never });
       const bad = await fx.refused(
-        guarded.createPlaybook(A(), {
+        guarded.createPlaybook(a(), {
           codeKind: "carc",
           code: "105",
           title: "CARC 105",
@@ -487,7 +487,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       );
       expect(bad).toMatchObject({ code: "PLAYBOOK_SOURCE_DOCUMENT_NOT_FOUND", statusCode: 422 });
       const old = await fx.refused(
-        guarded.createPlaybook(A(), {
+        guarded.createPlaybook(a(), {
           codeKind: "carc",
           code: "105",
           title: "CARC 105",
@@ -495,7 +495,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
         } as never),
       );
       expect(old).toMatchObject({ code: "PLAYBOOK_SOURCE_DOCUMENT_NOT_FOUND", statusCode: 422 });
-      const ok = await guarded.createPlaybook(A(), {
+      const ok = await guarded.createPlaybook(a(), {
         codeKind: "carc",
         code: "105",
         title: "CARC 105",
@@ -506,13 +506,13 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
 
     it("lets a different person publish; the published version is frozen and cannot be edited", async () => {
       const p = await published({ codeKind: "carc", code: "99" });
-      const detail = await svc().getPlaybook(A(), p.id);
+      const detail = await svc().getPlaybook(a(), p.id);
       expect(detail?.versions[0]).toMatchObject({
         status: "published",
         reviewedByMembershipId: memberA2,
         authoredByMembershipId: fx.memberA,
       });
-      const edit = await fx.refused(svc().updateDraft(A(), p.versionId, content(), 2));
+      const edit = await fx.refused(svc().updateDraft(a(), p.versionId, content(), 2));
       expect(edit).toMatchObject({ code: "PLAYBOOK_NOT_A_DRAFT", statusCode: 409 });
       // Forced past the service (as the table owner): the trigger freezes content.
       for (const set of [
@@ -540,27 +540,27 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
     it("keeps exactly one published version: publishing the next retires the old one, a retired one is terminal", async () => {
       const p = await published({ codeKind: "carc", code: "100" });
       const second = await svc().createDraftVersion(
-        A(),
+        a(),
         p.id,
         content({ summary: "Second version" }),
       );
       expect(second.versionNo).toBe(2);
-      const dupDraft = await fx.refused(svc().createDraftVersion(A(), p.id, content()));
+      const dupDraft = await fx.refused(svc().createDraftVersion(a(), p.id, content()));
       expect(dupDraft).toMatchObject({ code: "PLAYBOOK_DRAFT_EXISTS", statusCode: 409 });
       const edited = await svc().updateDraft(
-        A(),
+        a(),
         second.id,
         content({ summary: "Second version, edited" }),
         second.rowVersion,
       );
       expect(edited.rowVersion).toBe(second.rowVersion + 1);
       const stale = await fx.refused(
-        svc().updateDraft(A(), second.id, content(), second.rowVersion),
+        svc().updateDraft(a(), second.id, content(), second.rowVersion),
       );
       expect(stale).toMatchObject({ code: "STALE_VERSION", statusCode: 409 });
 
-      await svc().publishVersion(A2(), second.id, edited.rowVersion);
-      const detail = await svc().getPlaybook(A(), p.id);
+      await svc().publishVersion(a2(), second.id, edited.rowVersion);
+      const detail = await svc().getPlaybook(a(), p.id);
       expect(detail?.versions.map((v) => [v.versionNo, v.status])).toEqual([
         [2, "published"],
         [1, "retired"],
@@ -595,15 +595,15 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
 
     it("retires a published version on request; only a published one can be retired", async () => {
       const p = await published({ codeKind: "carc", code: "101" });
-      const detail = await svc().getPlaybook(A(), p.id);
+      const detail = await svc().getPlaybook(a(), p.id);
       const rv = detail?.versions[0]?.rowVersion as number;
-      const stale = await fx.refused(svc().retireVersion(A2(), p.versionId, rv - 1));
+      const stale = await fx.refused(svc().retireVersion(a2(), p.versionId, rv - 1));
       expect(stale).toMatchObject({ code: "STALE_VERSION" });
-      await svc().retireVersion(A2(), p.versionId, rv);
-      const again = await fx.refused(svc().retireVersion(A2(), p.versionId, rv + 1));
+      await svc().retireVersion(a2(), p.versionId, rv);
+      const again = await fx.refused(svc().retireVersion(a2(), p.versionId, rv + 1));
       expect(again).toMatchObject({ code: "PLAYBOOK_NOT_PUBLISHED", statusCode: 409 });
       const denial = await denialWith({ carc: "101" });
-      expect((await svc().getDenialPlaybook(A(), denial)).playbook).toBeNull();
+      expect((await svc().getDenialPlaybook(a(), denial)).playbook).toBeNull();
     });
   });
 
@@ -627,7 +627,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       void macReason;
 
       const plain = await denialWith({ carc: "200" });
-      expect((await svc().getDenialPlaybook(A(), plain)).playbook?.summary).toBe("any-MAC carc");
+      expect((await svc().getDenialPlaybook(a(), plain)).playbook?.summary).toBe("any-MAC carc");
 
       const onCgs = await denialWith({ carc: "200" });
       await fx.admin.query(
@@ -636,21 +636,21 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
          VALUES ($1,$2,$3,$4,'cgs','adr','in_assembly',CURRENT_DATE,30,'platform_default', now() + interval '20 days')`,
         [ORG, fx.pe1, fx.claim1, onCgs],
       );
-      const cgsView = await svc().getDenialPlaybook(A(), onCgs);
+      const cgsView = await svc().getDenialPlaybook(a(), onCgs);
       expect(cgsView.playbook).toMatchObject({ summary: "CGS carc", macName: "CGS" });
       expect(cgsView.macName).toBe("cgs");
 
       const wrongMac = await denialWith({ carc: "201" });
-      expect((await svc().getDenialPlaybook(A(), wrongMac)).playbook).toBeNull();
+      expect((await svc().getDenialPlaybook(a(), wrongMac)).playbook).toBeNull();
 
       const both = await denialWith({ carc: "200", mac: "56900" });
-      expect((await svc().getDenialPlaybook(A(), both)).playbook?.summary).toBe("mac reason");
+      expect((await svc().getDenialPlaybook(a(), both)).playbook?.summary).toBe("mac reason");
     });
 
     it("shows source note, reviewer, version, and publish date; a version not yet in effect does not apply", async () => {
       const p = await published({ codeKind: "rarc", code: "N99" });
       const denial = await denialWith({ carc: "45", rarc: "n99" });
-      const view = await svc().getDenialPlaybook(A(), denial);
+      const view = await svc().getDenialPlaybook(a(), denial);
       expect(view.playbook).toMatchObject({
         playbookId: p.id,
         versionNo: 1,
@@ -670,7 +670,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       await fx.admin.query(
         "ALTER TABLE denial_playbook_version ENABLE TRIGGER trg_denial_playbook_version_guard",
       );
-      expect((await svc().getDenialPlaybook(A(), denial)).playbook).toBeNull();
+      expect((await svc().getDenialPlaybook(a(), denial)).playbook).toBeNull();
     });
 
     it("refuses a denial outside the actor's provider-entity scope as absent", async () => {
@@ -693,12 +693,12 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
         [ORG, fx.pe1, fx.claim1, denial],
       );
       const before = await humanRecord(denial);
-      await tick(A(), denial, "first", "done");
-      await tick(A(), denial, "second", "not_applicable");
-      await tick(A(), denial, "first", "open");
-      await tick(A(), denial, "first", "done");
+      await tick(a(), denial, "first", "done");
+      await tick(a(), denial, "second", "not_applicable");
+      await tick(a(), denial, "first", "open");
+      await tick(a(), denial, "first", "done");
       expect(await humanRecord(denial)).toBe(before);
-      const view = await svc().getDenialPlaybook(A(), denial);
+      const view = await svc().getDenialPlaybook(a(), denial);
       expect(view.playbook?.steps).toMatchObject([
         { key: "first", status: "done", markedByMembershipId: fx.memberA },
         { key: "second", status: "not_applicable" },
@@ -715,10 +715,10 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
     it("refuses a tick bound to a version that is no longer the one in force (409) and writes nothing", async () => {
       const p = await published({ codeKind: "carc", code: "302" });
       const denial = await denialWith({ carc: "302" });
-      const before = (await svc().getDenialPlaybook(A(), denial)).playbook?.versionId as string;
-      const next = await svc().createDraftVersion(A(), p.id, content({ summary: "v2" }));
-      await svc().publishVersion(A2(), next.id, next.rowVersion);
-      const stale = await fx.refused(tick(A(), denial, "first", "done", before));
+      const before = (await svc().getDenialPlaybook(a(), denial)).playbook?.versionId as string;
+      const next = await svc().createDraftVersion(a(), p.id, content({ summary: "v2" }));
+      await svc().publishVersion(a2(), next.id, next.rowVersion);
+      const stale = await fx.refused(tick(a(), denial, "first", "done", before));
       expect(stale).toMatchObject({ code: "PLAYBOOK_VERSION_CHANGED", statusCode: 409 });
       const n = (
         await fx.admin.query(
@@ -727,24 +727,24 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
         )
       ).rows[0].n;
       expect(n).toBe(0);
-      await tick(A(), denial, "first", "done"); // the version now in force is accepted
+      await tick(a(), denial, "first", "done"); // the version now in force is accepted
     });
 
     it("a tick racing a publish either lands or is a clean 409, never a server error", async () => {
       const p = await published({ codeKind: "carc", code: "303" });
-      let current = (await svc().getDenialPlaybook(A(), await denialWith({ carc: "303" }))).playbook
+      let current = (await svc().getDenialPlaybook(a(), await denialWith({ carc: "303" }))).playbook
         ?.versionId as string;
       for (let round = 0; round < 4; round++) {
         const denial = await denialWith({ carc: "303" });
         const next = await svc().createDraftVersion(
-          A(),
+          a(),
           p.id,
           content({ summary: `race ${round}` }),
         );
         const outcomes = await Promise.all(
           [
-            fx.refused(svc().setStepStatus(A(), denial, "first", current, "done")),
-            svc().publishVersion(A2(), next.id, next.rowVersion),
+            fx.refused(svc().setStepStatus(a(), denial, "first", current, "done")),
+            svc().publishVersion(a2(), next.id, next.rowVersion),
           ].map((x) =>
             Promise.resolve(x).catch((e) => ({ statusCode: e.statusCode, code: e.code })),
           ),
@@ -754,22 +754,22 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           tickResult === null ||
             (tickResult.statusCode === 409 && tickResult.code === "PLAYBOOK_VERSION_CHANGED"),
         ).toBe(true);
-        current = (await svc().getDenialPlaybook(A(), denial)).playbook?.versionId as string;
+        current = (await svc().getDenialPlaybook(a(), denial)).playbook?.versionId as string;
       }
     });
 
     it("refuses an unknown step, a denial with no playbook, and a tick on a version that is not published", async () => {
       const p = await published({ codeKind: "carc", code: "301" });
       const denial = await denialWith({ carc: "301" });
-      expect(await fx.refused(tick(A(), denial, "nope", "done"))).toMatchObject({
+      expect(await fx.refused(tick(a(), denial, "nope", "done"))).toMatchObject({
         statusCode: 404,
       });
       const bare = await denialWith({ carc: "399" });
-      expect(await fx.refused(tick(A(), bare, "first", "done"))).toMatchObject({
+      expect(await fx.refused(tick(a(), bare, "first", "done"))).toMatchObject({
         statusCode: 404,
       });
       // Past the service, a draft or retired version is refused by the trigger.
-      const draft = await svc().createDraftVersion(A(), p.id, content());
+      const draft = await svc().createDraftVersion(a(), p.id, content());
       const msg = await fx.dbMessage(
         fx.admin.query(
           `INSERT INTO denial_playbook_case_step (organization_id, denial_case_id, playbook_version_id, step_key, status, marked_by_membership_id)
@@ -807,8 +807,8 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           table,
         ).toHaveLength(0);
       }
-      expect(await svc().listPlaybooks(B())).toEqual({ items: [] });
-      expect(await svc().getPlaybook(B(), p.id)).toBeNull();
+      expect(await svc().listPlaybooks(b())).toEqual({ items: [] });
+      expect(await svc().getPlaybook(b(), p.id)).toBeNull();
       const crossVersion = await fx.dbMessage(
         fx.asApp(
           (tx) =>
@@ -840,7 +840,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
         { summary: SECRET, sourceNote: SECRET, steps: [{ key: "first", text: SECRET }] },
       );
       const denial = await denialWith({ carc: "401" });
-      await tick(A(), denial, "first", "done");
+      await tick(a(), denial, "first", "done");
       const kinds = (
         await fx.admin.query(
           "SELECT DISTINCT resource_kind FROM audit_event WHERE organization_id=$1 AND resource_kind LIKE 'denial_playbook%'",
@@ -873,7 +873,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const created = await author.inject({
         method: "POST",
         url: "/api/v1/playbooks",
-        headers: WRITE(),
+        headers: write(),
         payload: { codeKind: "carc", code: "500", title: "CARC 500", ...content() },
       });
       expect(created.statusCode).toBe(201);
@@ -888,20 +888,20 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const noPublish = await author.inject({
         method: "POST",
         url: `/api/v1/playbook-versions/${versionId}/publish`,
-        headers: WRITE({ "if-match": "1" }),
+        headers: write({ "if-match": "1" }),
       });
       expect(noPublish.statusCode).toBe(403);
       const noMatch = await author.inject({
         method: "PATCH",
         url: `/api/v1/playbook-versions/${versionId}`,
-        headers: WRITE(),
+        headers: write(),
         payload: content(),
       });
       expect(noMatch.statusCode).toBe(428); // If-Match required
       const patched = await author.inject({
         method: "PATCH",
         url: `/api/v1/playbook-versions/${versionId}`,
-        headers: WRITE({ "if-match": "1" }),
+        headers: write({ "if-match": "1" }),
         payload: content({ summary: "Edited" }),
       });
       expect(patched.statusCode).toBe(200);
@@ -917,7 +917,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           await reader.inject({
             method: "POST",
             url: "/api/v1/playbooks",
-            headers: WRITE(),
+            headers: write(),
             payload: { codeKind: "carc", code: "501", title: "x", ...content() },
           })
         ).statusCode,
@@ -932,7 +932,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const selfPublish = await self.inject({
         method: "POST",
         url: `/api/v1/playbook-versions/${versionId}/publish`,
-        headers: WRITE({ "if-match": "2" }),
+        headers: write({ "if-match": "2" }),
       });
       expect(selfPublish.statusCode).toBe(409);
       expect(selfPublish.json().error?.code ?? selfPublish.json().code).toBe(
@@ -946,7 +946,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const ok = await publisher.inject({
         method: "POST",
         url: `/api/v1/playbook-versions/${versionId}/publish`,
-        headers: WRITE({ "if-match": "2" }),
+        headers: write({ "if-match": "2" }),
       });
       expect(ok.statusCode).toBe(200);
       expect(ok.json().effectiveFrom).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -968,7 +968,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const ticked = await app.inject({
         method: "PUT",
         url: `/api/v1/denials/${denial}/playbook-steps/first`,
-        headers: WRITE(),
+        headers: write(),
         payload: { status: "done", versionId },
       });
       expect(ticked.statusCode).toBe(200);
@@ -976,7 +976,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
       const stale = await app.inject({
         method: "PUT",
         url: `/api/v1/denials/${denial}/playbook-steps/first`,
-        headers: WRITE(),
+        headers: write(),
         payload: { status: "done", versionId: randomUUID() },
       });
       expect(stale.statusCode).toBe(409);
@@ -988,7 +988,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           await readOnly.inject({
             method: "PUT",
             url: `/api/v1/denials/${denial}/playbook-steps/first`,
-            headers: WRITE(),
+            headers: write(),
             payload: { status: "done", versionId },
           })
         ).statusCode,
@@ -1000,7 +1000,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           await app2.inject({
             method: "PUT",
             url: `/api/v1/denials/${denial}/playbook-steps/nope`,
-            headers: WRITE(),
+            headers: write(),
             payload: { status: "done", versionId },
           })
         ).statusCode,
@@ -1010,7 +1010,7 @@ describe.skipIf(!DB_URL)("M25 denial playbooks (milestone 9a-1) - LIVE Postgres"
           await app2.inject({
             method: "PUT",
             url: `/api/v1/denials/${denial}/playbook-steps/first`,
-            headers: WRITE(),
+            headers: write(),
             payload: { status: "bogus", versionId },
           })
         ).statusCode,

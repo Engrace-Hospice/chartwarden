@@ -452,6 +452,10 @@ describe.skipIf(!DB_URL)("M36 WP 2.7a in-conversation search - LIVE Postgres", (
         "2020-01-01T00:00:00Z",
       );
 
+      // Production's autovacuum has analyzed a table this size long before it is searched; the seeded corpus above was inserted
+      // seconds ago, so refresh the statistics of every table the scan statement and the access check read before measuring.
+      await admin.query('ANALYZE message, message_redaction, "user", channel, channel_member');
+
       const midNoMatch = await measure(mid, "zzzabsent");
       const bigNoMatch = await measure(big, "zzzabsent");
       const bigCommon = await measure(big, "morphine");

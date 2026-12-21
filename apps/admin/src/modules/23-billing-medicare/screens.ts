@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/admin/src/modules/23-billing-medicare — M23's platform-admin slice (§4.1 #42, GAP-144), registered into the
 // M34 admin shell (the same pattern as 35-subscription-billing). `billing.rule_config.platform_admin` is the REAL key
 // the route gates on (the platform administrator's; a tenant org_admin never holds it) — the server stays the
@@ -6,7 +7,6 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // Lazy, like the M32 slice: the console's initial bundle is already over its 350 kB budget (WX-PR-022), and an
 // operator who never runs the annual load never downloads it.
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 const NpiVerifications = lazy(() =>
   import("./npi-verifications").then((m) => ({ default: m.NpiVerifications })),

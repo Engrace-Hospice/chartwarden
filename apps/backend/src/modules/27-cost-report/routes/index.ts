@@ -11,16 +11,11 @@ import type { M27ReadRouteService } from "./read-service";
 import type { M27WriteRouteService } from "./write-service";
 
 export type { M27ReadRouteService } from "./read-service";
-export type { M27WriteRouteService } from "./write-service";
-export type {
-  RecomputeEnqueuePort,
-  WriteOutboxPort,
-} from "./write-service";
-
 export {
   type M27ReadServicePorts,
   buildDrizzleM27ReadService,
 } from "./read-service-drizzle";
+export type { M27WriteRouteService, RecomputeEnqueuePort, WriteOutboxPort } from "./write-service";
 export {
   type M27WriteServicePorts,
   type ProviderEntityPort,

@@ -1,10 +1,10 @@
 import { Button, LoadingSpinner, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the BENEFICIARY-FILED APPEALS section of a claim (milestone 13a): appeals the
 // beneficiary or their representative filed, as the hospice recorded them, shown beside (never in place of) the hospice's
 // own appeal chain. Nothing is computed or filed from here. The latest read wins, a failed reload keeps the list with a
 // Retry, and the drawer is keyed on the appeal it shows.
 import { useCallback, useState } from "react";
-import type { JSX } from "react";
 import { ActionRail, ButtonRow, Hint, RetryAlert } from "./action-ui";
 import { loadBeneficiaryAppeals } from "./beneficiary-api";
 import { NO_BENEFICIARY_APPEALS, RECORDS_NOT_FILES } from "./beneficiary-copy";

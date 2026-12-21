@@ -78,7 +78,10 @@
   color: var(--color-on-surface);
   background: var(--color-surface-lowest);
   text-decoration: none;
-  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
 }
 .mer-review-row:hover {
   border-color: var(--color-primary-dim);

@@ -1,8 +1,9 @@
 // WP 2.2: which thread panel is open, where focus goes when it closes, the per-thread drafts, and the narrow-screen
 // slide-over rules. The panel itself (thread-panel.tsx) is keyed by the root id, so it holds no state across threads;
 // anything that must survive a switch (the drafts) lives here.
-import { useCallback, useEffect, useRef, useState } from "react";
+
 import type { RefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NARROW_MESSAGING_QUERY } from "./messaging-utils";
 
 function isNarrowScreen(): boolean {

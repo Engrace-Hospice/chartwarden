@@ -33,9 +33,9 @@
 // once in M2's contract registry, where the tenant opt-in already validates it (W4.1). Adding a column
 // is a schema change, not an adapter change, and it belongs to whoever decides the per-invocation ref
 // is worth a migration.
-import { ChartWardenError } from "@chartwarden/types";
 
 import type { AiBackendHealthStatus } from "@chartwarden/types";
+import { ChartWardenError } from "@chartwarden/types";
 import type {
   ModelBackend,
   ModelBackendCapabilities,

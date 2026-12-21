@@ -20,7 +20,11 @@ import {
 } from "./test-support";
 
 const LIST = "/api/v1/provider-entities";
+const UPDATE = "/api/v1/provider-entities/{id}";
 const view = wizardView([wizardStep("ccn_registered", 1, { owner: "either" })]);
+const lockedView = wizardView([
+  wizardStep("ccn_registered", 1, { owner: "either", locked: true, lockedBy: "organisation" }),
+]);
 const ENTITY = {
   id: "pe-1",
   legalName: "Cedar Ridge Hospice LLC",
@@ -43,6 +47,7 @@ function mount(
   session = ORG_ADMIN,
   at: Parameters<typeof renderAt>[0] = "/x",
   onChanged = vi.fn(async () => undefined),
+  panelView = view,
 ) {
   const rendered = renderAt(
     at,
@@ -50,7 +55,7 @@ function mount(
       {
         path: "/x",
         element: (
-          <ProviderEntityPanel {...panelProps(view, "ccn_registered", session, onChanged)} />
+          <ProviderEntityPanel {...panelProps(panelView, "ccn_registered", session, onChanged)} />
         ),
       },
     ],
@@ -87,6 +92,47 @@ describe("ProviderEntityPanel", () => {
       screen.getByText(/cannot be changed here\. to change one, ask chartwarden/i),
     ).toBeTruthy();
     expect(screen.getByText(/cannot be changed after saving/i)).toBeTruthy();
+  });
+
+  it("offers local-only activation to the configured synthetic billing administrator even while M34 verification is locked", async () => {
+    const client = stubClient({
+      GET: { [LIST]: () => page({ ...ENTITY, status: "created" }) },
+      PATCH: { [UPDATE]: () => ok({ ...ENTITY, status: "active" }) },
+    });
+    const onChanged = vi.fn(async () => undefined);
+    mount(client, { ...ORG_ADMIN, syntheticBillingPreparation: true }, "/x", onChanged, lockedView);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Activate synthetic provider" }));
+    await waitFor(() => expect(client.PATCH).toHaveBeenCalledTimes(1));
+    expect(client.PATCH.mock.calls[0]).toEqual([
+      UPDATE,
+      expect.objectContaining({
+        params: { path: { id: "pe-1" } },
+        body: { status: "active" },
+      }),
+    ]);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("does not show the local-only activation to an ordinary tenant administrator", async () => {
+    mount(stubClient({ GET: { [LIST]: () => page({ ...ENTITY, status: "created" }) } }));
+    await screen.findByText("Cedar Ridge Hospice LLC");
+    expect(screen.queryByRole("button", { name: "Activate synthetic provider" })).toBeNull();
+  });
+
+  it("does not offer synthetic activation after the organization leaves onboarding", async () => {
+    const activeOrgView = wizardView([wizardStep("ccn_registered", 1, { owner: "either" })], {
+      tenantStatus: "active",
+    });
+    mount(
+      stubClient({ GET: { [LIST]: () => page({ ...ENTITY, status: "created" }) } }),
+      { ...ORG_ADMIN, syntheticBillingPreparation: true },
+      "/x",
+      vi.fn(async () => undefined),
+      activeOrgView,
+    );
+    await screen.findByText("Cedar Ridge Hospice LLC");
+    expect(screen.queryByRole("button", { name: "Activate synthetic provider" })).toBeNull();
   });
 
   it("creates the entity with an Idempotency-Key and reloads the list and the wizard", async () => {

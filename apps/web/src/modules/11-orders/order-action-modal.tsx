@@ -7,6 +7,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/11-orders — the five §2.2/§2.3/§2.5/§2.6 write ceremonies (#91).
 //
 // M11's web surface issued no mutation at all. Four of its seven screens are QUEUES whose whole reason to
@@ -31,7 +32,6 @@ import {
 // authority-derivation input (M3's role keys) and three modules already answer this question identically;
 // inventing a fourth mapping here is exactly the drift `discipline-derivation.test.ts` pins against.
 import { useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useSession } from "../../shell/session";
 import {
   type CosignerRole,

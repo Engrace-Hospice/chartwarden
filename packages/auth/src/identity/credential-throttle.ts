@@ -100,11 +100,7 @@ export interface CredentialThrottle {
   /** Refuse (throw) when either budget is already spent. Call BEFORE the credential is checked. */
   assertUnderBudget(input: { username: string | null; ip: string }): Promise<void>;
   /** Record the outcome of a credential check. Success clears the username's counter. */
-  record(input: {
-    username: string | null;
-    ip: string;
-    outcome: CredentialOutcome;
-  }): Promise<void>;
+  record(input: { username: string | null; ip: string; outcome: CredentialOutcome }): Promise<void>;
 }
 
 /**

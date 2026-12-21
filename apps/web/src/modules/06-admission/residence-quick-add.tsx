@@ -3,8 +3,8 @@
 // patient chart's address form (POST /patients/:id/addresses, `patient.edit`); the dialog re-reads
 // the addresses afterwards via `onSaved`.
 import { useApiClient } from "@chartwarden/ui";
-import { useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useState } from "react";
 
 const inputStyle: CSSProperties = {
   padding: "0.5rem 0.625rem",
@@ -24,7 +24,10 @@ const EMPTY = { line1: "", line2: "", city: "", state: "", postalCode: "" };
 export function ResidenceQuickAdd({
   patientId,
   onSaved,
-}: { patientId: string; onSaved: () => void }): JSX.Element {
+}: {
+  patientId: string;
+  onSaved: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);

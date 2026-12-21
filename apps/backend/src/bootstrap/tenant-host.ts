@@ -8,9 +8,10 @@
 // Unset `TENANT_BASE_DOMAIN` is single-host mode (today's behaviour, and the demo): no guard is built.
 import { ChartWardenError, classifyTenantHost } from "@chartwarden/types";
 
+export type { TenantHostClass } from "@chartwarden/types";
 // The classifier lives in @chartwarden/types so packages/auth can share it; re-exported for this module's callers.
 export { classifyTenantHost };
-export type { TenantHostClass } from "@chartwarden/types";
+
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 type EnvLike = Record<string, string | undefined>;

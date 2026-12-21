@@ -25,8 +25,10 @@ import {
   ddeProviderCapability,
   ddeProviderCapabilityView,
 } from "../src/modules/23-billing-medicare/services/dde-provider-capability";
-import type { DdeItemView } from "../src/modules/23-billing-medicare/services/dde-queue-service";
-import type { DdeQueueService } from "../src/modules/23-billing-medicare/services/dde-queue-service";
+import type {
+  DdeItemView,
+  DdeQueueService,
+} from "../src/modules/23-billing-medicare/services/dde-queue-service";
 
 const ORG = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
 const ITEM = "12121212-1212-4212-8212-121212121212";

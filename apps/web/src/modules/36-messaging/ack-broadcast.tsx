@@ -73,7 +73,10 @@ const when = (iso: string | null): string => {
 function Problem({
   text,
   retry,
-}: { readonly text: string; readonly retry?: () => void }): JSX.Element {
+}: {
+  readonly text: string;
+  readonly retry?: () => void;
+}): JSX.Element {
   return (
     <div className="wx-bc-problem" role="alert">
       <p>{text}</p>

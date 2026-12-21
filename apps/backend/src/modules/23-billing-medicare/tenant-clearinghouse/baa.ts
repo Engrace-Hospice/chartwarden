@@ -77,6 +77,12 @@ export interface BaaView {
    * an operator verifying it must acknowledge that. The tenant's view never has it.
    */
   readonly previousRevocation?: { readonly at: string; readonly sameDocument: boolean };
+  /** Platform lane only: the same document was re-recorded after its previous stated end date had passed. */
+  readonly previousLapse?: {
+    readonly expiresOn: string;
+    readonly reRecordedAt: string;
+    readonly sameDocument: true;
+  };
 }
 
 /** The record an operator verifies: named by the `recordedAt` the view showed (the verify route's `If-Match`). */

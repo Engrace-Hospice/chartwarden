@@ -179,7 +179,7 @@ describe("POST /channels/:id/messages/:messageId/chart-promotions", () => {
         suggestedTargetRef: U,
       },
     ]);
-    expect((calls[1]?.args[1] as { suggestedTargetRef: unknown }).suggestedTargetRef).toBeNull();
+    expect((calls[1]!.args[1] as { suggestedTargetRef: unknown }).suggestedTargetRef).toBeNull();
     await app.close();
   });
 

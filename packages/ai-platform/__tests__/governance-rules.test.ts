@@ -6,7 +6,12 @@
 // (the fast track, the conditional BAA gate, the DEPRECATED re-opt-in), the opposite is asserted too.
 
 import { describe, expect, it } from "vitest";
-
+import type {
+  AiLifecycleCapabilitySnapshot,
+  AiOptInCapabilitySnapshot,
+  AiOptInResolvedEvidence,
+  AiTenantOptInRequest,
+} from "../src/index";
 import {
   AI_REAPPROVAL_INTERVAL_MONTHS,
   aiCloudReachableUnder,
@@ -23,12 +28,6 @@ import {
   evaluateAiTenantOptIn,
   evaluateAiTenantOptInPause,
   evaluateAiTenantOptInWithdrawal,
-} from "../src/index";
-import type {
-  AiLifecycleCapabilitySnapshot,
-  AiOptInCapabilitySnapshot,
-  AiOptInResolvedEvidence,
-  AiTenantOptInRequest,
 } from "../src/index";
 
 const T0 = "2026-01-15T12:00:00.000Z";

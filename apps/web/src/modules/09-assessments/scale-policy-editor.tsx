@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/09-assessments — Scale-policy editor, admin (M9 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CLINICAL_ASSESSMENTS_SUITE.md — "Use Patient Workspace + Documentation Workspace."
 // Per-scale enable/disable state. The threshold/cadence tuners (platform floor read-only · tenant override
@@ -16,7 +17,6 @@ import {
 // the enabled state per scale. Reads GET /api/v1/admin/scales/policies via the typed client; the server enforces
 // org-admin scope and the floor (ADR-0030 — no authz on the frontend). Imports only leaves (@chartwarden/ui).
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 
 interface PolicyRow {
   scaleType: string;

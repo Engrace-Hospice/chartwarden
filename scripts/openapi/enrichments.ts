@@ -112,6 +112,137 @@ import {
   FindMyOrganizationResponseSchema as M2FindMyOrganizationResponseSchema,
   PublicTenantResponseSchema as M2PublicTenantResponseSchema,
 } from "../../apps/backend/src/modules/02-identity/routes/public-tenant-routes";
+// M3 Authorization (§4.3–4.4) — request bodies + response DTOs the route handlers parse/return.
+// Every symbol M3-aliased. Response DTOs mirror ../authz-ports views (RoleView, MembershipRoleView,
+// BreakGlassView, EngagementView, EngagementSummary) + the @chartwarden/auth permission mirror, each pinned
+// by a compile-time `Conforms` alias in the source file.
+import {
+  // request bodies
+  AssignRoleBody as M3AssignRoleBody,
+  // response DTOs
+  AuditorEnrolledResponseSchema as M3AuditorEnrolledResponseSchema,
+  BreakGlassInvokedResponseSchema as M3BreakGlassInvokedResponseSchema,
+  BreakGlassListResponseSchema as M3BreakGlassListResponseSchema,
+  BreakGlassPolicyResponseSchema as M3BreakGlassPolicyResponseSchema,
+  BreakGlassStatusResponseSchema as M3BreakGlassStatusResponseSchema,
+  CreateEngagementBody as M3CreateEngagementBody,
+  CreateRoleBody as M3CreateRoleBody,
+  EngagementResponseSchema as M3EngagementResponseSchema,
+  EngagementSummaryResponseSchema as M3EngagementSummaryResponseSchema,
+  EnrollAuditorBody as M3EnrollAuditorBody,
+  InvokeBreakGlassBody as M3InvokeBreakGlassBody,
+  MePermissionsResponseSchema as M3MePermissionsResponseSchema,
+  MembershipRoleListResponseSchema as M3MembershipRoleListResponseSchema,
+  MembershipRoleResponseSchema as M3MembershipRoleResponseSchema,
+  PermissionsResponseSchema as M3PermissionsResponseSchema,
+  PutBreakGlassPolicyBody as M3PutBreakGlassPolicyBody,
+  RoleDeletedResponseSchema as M3RoleDeletedResponseSchema,
+  RoleGrantRevokedResponseSchema as M3RoleGrantRevokedResponseSchema,
+  RoleListResponseSchema as M3RoleListResponseSchema,
+  RoleResponseSchema as M3RoleResponseSchema,
+  UpdateEngagementBody as M3UpdateEngagementBody,
+  UpdateRoleBody as M3UpdateRoleBody,
+} from "../../apps/backend/src/modules/03-authorization/routes/authz-typebox";
+import {
+  AccountingQuerySchema as M4EAccountingQuerySchema,
+  AccountingResponseSchema as M4EAccountingResponseSchema,
+  ApproveDestructionCertificateResponseSchema as M4EApproveDestructionCertificateResponseSchema,
+  AuditEventSchema as M4EAuditEventSchema,
+  AuditEventsQuerySchema as M4EAuditEventsQuerySchema,
+  AuditEventsResponseSchema as M4EAuditEventsResponseSchema,
+  AuditExportResponseSchema as M4EAuditExportResponseSchema,
+  CreateAuditExportBodySchema as M4ECreateAuditExportBodySchema,
+  CreateAuditExportResponseSchema as M4ECreateAuditExportResponseSchema,
+  CreateLegalHoldBodySchema as M4ECreateLegalHoldBodySchema,
+  CreateLegalHoldResponseSchema as M4ECreateLegalHoldResponseSchema,
+  DestructionCertificateListQuerySchema as M4EDestructionCertificateListQuerySchema,
+  DestructionCertificateListResponseSchema as M4EDestructionCertificateListResponseSchema,
+  HoldDestructionCertificateBodySchema as M4EHoldDestructionCertificateBodySchema,
+  HoldDestructionCertificateResponseSchema as M4EHoldDestructionCertificateResponseSchema,
+  IntegrityReportResponseSchema as M4EIntegrityReportResponseSchema,
+  LegalHoldListQuerySchema as M4ELegalHoldListQuerySchema,
+  LegalHoldListResponseSchema as M4ELegalHoldListResponseSchema,
+  PatientAccessQuerySchema as M4EPatientAccessQuerySchema,
+  PatientAccessResponseSchema as M4EPatientAccessResponseSchema,
+  ReleaseLegalHoldBodySchema as M4EReleaseLegalHoldBodySchema,
+  ReleaseLegalHoldResponseSchema as M4EReleaseLegalHoldResponseSchema,
+} from "../../apps/backend/src/modules/04-audit/routes/audit-typebox";
+import {
+  EnteredInErrorAllergyBodySchema as M5EEnteredInErrorAllergyBodySchema,
+  PatientAllergyListResponseSchema as M5EPatientAllergyListResponseSchema,
+  PatientAllergyViewSchema as M5EPatientAllergyViewSchema,
+  VerifyAllergyBodySchema as M5EVerifyAllergyBodySchema,
+} from "../../apps/backend/src/modules/05-patient/routes/allergy-typebox";
+import {
+  AssignClinicianBodySchema as M5EAssignClinicianBodySchema,
+  EndAssignmentBodySchema as M5EEndAssignmentBodySchema,
+  PatientAssignmentListResponseSchema as M5EPatientAssignmentListResponseSchema,
+  PatientAssignmentViewSchema as M5EPatientAssignmentViewSchema,
+} from "../../apps/backend/src/modules/05-patient/routes/assignment-typebox";
+import {
+  CareTeamStaffListResponseSchema as M5ECareTeamStaffListResponseSchema,
+  CareTeamStaffQuerySchema as M5ECareTeamStaffQuerySchema,
+} from "../../apps/backend/src/modules/05-patient/routes/care-team-staff-typebox";
+import {
+  CodeStatusListResponseSchema as M5ECodeStatusListResponseSchema,
+  CodeStatusViewSchema as M5ECodeStatusViewSchema,
+  EnteredInErrorCodeStatusBodySchema as M5EEnteredInErrorCodeStatusBodySchema,
+  SetCodeStatusBodySchema as M5ESetCodeStatusBodySchema,
+} from "../../apps/backend/src/modules/05-patient/routes/code-status-typebox";
+import {
+  CaregiverBodySchema as M5EWCaregiverBodySchema,
+  DeceasedBodySchema as M5EWDeceasedBodySchema,
+  IdentifierBodySchema as M5EWIdentifierBodySchema,
+  MatchMergeBodySchema as M5EWMatchMergeBodySchema,
+  NotAMatchBodySchema as M5EWNotAMatchBodySchema,
+  PatchPatientBodySchema as M5EWPatchPatientBodySchema,
+  StatementBodySchema as M5EWStatementBodySchema,
+  StatusBodySchema as M5EWStatusBodySchema,
+  UnmergeBodySchema as M5EWUnmergeBodySchema,
+} from "../../apps/backend/src/modules/05-patient/routes/lifecycle-typebox";
+// M05 Patient & Demographics — OpenAPI enrichment imports. EVERY symbol is M5E-aliased because the
+// M5 patient schemas are ALREADY imported un-aliased in scripts/openapi/enrichments.ts; the M5E prefix
+// avoids a redeclaration collision when this block is merged in via a later Object.assign.
+import {
+  AddAddressResponseSchema as M5EAddAddressResponseSchema,
+  AddPatientPayerBodySchema as M5EAddPatientPayerBodySchema,
+  AddPatientPayerResponseSchema as M5EAddPatientPayerResponseSchema,
+  AddressBodySchema as M5EAddressBodySchema,
+  AdmitBodySchema as M5EAdmitBodySchema,
+  AdmitResultResponseSchema as M5EAdmitResultResponseSchema,
+  AmendmentBodySchema as M5EAmendmentBodySchema,
+  AmendmentResponseSchema as M5EAmendmentResponseSchema,
+  CensusMetricsResponseSchema as M5ECensusMetricsResponseSchema,
+  DenyBodySchema as M5EDenyBodySchema,
+  MergeBodySchema as M5EMergeBodySchema,
+  MergeResponseSchema as M5EMergeResponseSchema,
+  MessagingPatientSearchQuerySchema as M5EMessagingPatientSearchQuerySchema,
+  MessagingPatientSearchResponseSchema as M5EMessagingPatientSearchResponseSchema,
+  PatientAddressesResponseSchema as M5EPatientAddressesResponseSchema,
+  PatientCareTeamResponseSchema as M5EPatientCareTeamResponseSchema,
+  PatientDemographicsSchema as M5EPatientDemographicsSchema,
+  PatientIdentifiersResponseSchema as M5EPatientIdentifiersResponseSchema,
+  PatientListQuerySchema as M5EPatientListQuerySchema,
+  PatientListResponseSchema as M5EPatientListResponseSchema,
+  PatientPayersResponseSchema as M5EPatientPayersResponseSchema,
+  PatientPrivacyFlagsResponseSchema as M5EPatientPrivacyFlagsResponseSchema,
+  PatientSummarySchema as M5EPatientSummarySchema,
+  VoidPatientPayerBodySchema as M5EVoidPatientPayerBodySchema,
+  VoidPatientPayerResponseSchema as M5EVoidPatientPayerResponseSchema,
+} from "../../apps/backend/src/modules/05-patient/routes/patient-typebox";
+import {
+  PatientPrivacyViewSchema as M5EPatientPrivacyViewSchema,
+  PrivacyResyncResponseSchema as M5EPrivacyResyncResponseSchema,
+  PrivacySnapshotRebuildResponseSchema as M5EPrivacySnapshotRebuildResponseSchema,
+  RestrictedPatientsQuerySchema as M5ERestrictedPatientsQuerySchema,
+  RestrictedPatientsResponseSchema as M5ERestrictedPatientsResponseSchema,
+} from "../../apps/backend/src/modules/05-patient/routes/privacy-typebox";
+import {
+  IssueWristbandBodySchema as M5IssueWristbandBodySchema,
+  IssuedWristbandSchema as M5IssuedWristbandSchema,
+  VoidWristbandBodySchema as M5VoidWristbandBodySchema,
+  WristbandStatusSchema as M5WristbandStatusSchema,
+} from "../../apps/backend/src/modules/05-patient/routes/wristband-typebox";
 // M6 Admission — the §4.2 request bodies/queries the handlers `parse(...)` + the §4.2 response DTOs
 // (pinned to the service read views by compile-time `Conforms` aliases in admission-typebox.ts).
 import {
@@ -160,7 +291,6 @@ import {
   PatientAdmissionsResponseSchema as M6PatientAdmissionsResponseSchema,
   ReferralListResponseSchema as M6ReferralListResponseSchema,
   SummaryItemsResponseSchema as M6SummaryItemsResponseSchema,
-  SummaryPageResponseSchema as M6SummaryPageResponseSchema,
   SummaryRowResponseSchema as M6SummaryRowResponseSchema,
   NorAcknowledgeSchema,
   NorDetailResponseSchema,
@@ -240,8 +370,18 @@ import { PatientIdgHistoryResponseSchema as IdgPatientHistoryResponseSchema } fr
 // M15 Discipline Care Plans — the §4.2 request bodies + list queries the route handlers `parse(...)` /
 // `parseQuery(...)`. Same exported schemas, so the contract cannot drift from the validator; the M15-T07
 // web screens call the surface these type.
+// M15 Discipline Care Plans — request schemas (§4.2) + response DTOs (§4.1 views, pinned by `Conforms`
+// in m15-typebox.ts). Every symbol M15-aliased. Merge into the existing top-of-file import in
+// scripts/openapi/enrichments.ts (this REPLACES the current M15 import block — it now also pulls the
+// response DTOs). The later `Object.assign` (m15-block.ts) wins over the earlier M15 entries.
 import {
+  // response DTOs (§4.2)
+  AideAssignmentResponseSchema as M15AideAssignmentResponseSchema,
+  AideSupervisionRosterResponseSchema as M15AideSupervisionRosterResponseSchema,
+  AideSupervisoryVisitViewResponseSchema as M15AideSupervisoryVisitViewResponseSchema,
   AmendAssessmentBody as M15AmendAssessmentBody,
+  // request bodies / list queries
+  AssignAideTeamBody as M15AssignAideTeamBody,
   CreateAssessmentBody as M15CreateAssessmentBody,
   CreateGoalBody as M15CreateGoalBody,
   CreateHourEntryBody as M15CreateHourEntryBody,
@@ -249,21 +389,39 @@ import {
   CreateSupervisoryVisitBody as M15CreateSupervisoryVisitBody,
   CreateVolunteerAssignmentBody as M15CreateVolunteerAssignmentBody,
   CreateVolunteerGateBody as M15CreateVolunteerGateBody,
+  DisciplineAssessmentViewResponseSchema as M15DisciplineAssessmentViewResponseSchema,
+  DisciplineGoalViewResponseSchema as M15DisciplineGoalViewResponseSchema,
+  DisciplineInterventionViewResponseSchema as M15DisciplineInterventionViewResponseSchema,
+  DisciplinePlanDetailResponseSchema as M15DisciplinePlanDetailResponseSchema,
+  DisciplinePlanListPageResponseSchema as M15DisciplinePlanListPageResponseSchema,
+  DisciplinePlanSummaryResponseSchema as M15DisciplinePlanSummaryResponseSchema,
+  DisciplinePlanVersionDetailResponseSchema as M15DisciplinePlanVersionDetailResponseSchema,
+  DisciplinePlanVersionListPageResponseSchema as M15DisciplinePlanVersionListPageResponseSchema,
   FinalizeVersionBody as M15FinalizeVersionBody,
   GateListQuerySchema as M15GateListQuerySchema,
   HourRatioQuerySchema as M15HourRatioQuerySchema,
+  MswRiskFactorPageResponseSchema as M15MswRiskFactorPageResponseSchema,
+  OpenDisciplinePlanVersionResponseSchema as M15OpenDisciplinePlanVersionResponseSchema,
   OpenVersionBody as M15OpenVersionBody,
   PlanListQuerySchema as M15PlanListQuerySchema,
+  RelevantElementsPageResponseSchema as M15RelevantElementsPageResponseSchema,
   RelevantElementsQuerySchema as M15RelevantElementsQuerySchema,
   RevokeVolunteerGateBody as M15RevokeVolunteerGateBody,
   RiskFactorQuerySchema as M15RiskFactorQuerySchema,
   SignVersionBody as M15SignVersionBody,
+  SupervisoryCadencePageResponseSchema as M15SupervisoryCadencePageResponseSchema,
   SupervisoryCadenceQuerySchema as M15SupervisoryCadenceQuerySchema,
   UpdateGoalBody as M15UpdateGoalBody,
   UpdateInterventionBody as M15UpdateInterventionBody,
   UpdateVolunteerAssignmentBody as M15UpdateVolunteerAssignmentBody,
   UpdateVolunteerGateBody as M15UpdateVolunteerGateBody,
   VersionListQuerySchema as M15VersionListQuerySchema,
+  VolunteerAssignmentViewResponseSchema as M15VolunteerAssignmentViewResponseSchema,
+  VolunteerComplianceGateListPageResponseSchema as M15VolunteerComplianceGateListPageResponseSchema,
+  VolunteerComplianceGateViewResponseSchema as M15VolunteerComplianceGateViewResponseSchema,
+  VolunteerEffectiveStatusViewResponseSchema as M15VolunteerEffectiveStatusViewResponseSchema,
+  VolunteerHourEntryViewResponseSchema as M15VolunteerHourEntryViewResponseSchema,
+  VolunteerHourRatioViewResponseSchema as M15VolunteerHourRatioViewResponseSchema,
   VolunteerStatusQuerySchema as M15VolunteerStatusQuerySchema,
 } from "../../apps/backend/src/modules/15-discipline-care-plans/routes/m15-typebox";
 // ADR-0109 D10 (PR 3) — the M16 support groups (routes 53-66).
@@ -299,17 +457,26 @@ import {
 // M16 Bereavement — the §4.2 request bodies + list queries the §4.1 route handlers `parse(...)` /
 // `parseQuery(...)`. Same exported schemas, so the contract cannot drift from the validator; the M16-T07
 // web screens call the surface these type.
+// M16 Bereavement — enrichment imports. Request schemas (already imported in enrichments.ts under these
+// same M16* aliases — dedupe on merge) + the new §4.1 RESPONSE DTOs. Every symbol M16-aliased.
 import {
   ApproveLetterBody as M16ApproveLetterBody,
+  // ── request bodies + list queries (§4.2) ──
+  BereavementAssessmentTaskListResponseSchema as M16AssessmentTaskListResponse,
   AssignCounselorBody as M16AssignCounselorBody,
   AssignVolunteerBody as M16AssignVolunteerBody,
   CancelOutreachBody as M16CancelOutreachBody,
   CareGoalsBody as M16CareGoalsBody,
   CloseEarlyBody as M16CloseEarlyBody,
+  BereavementClosureViewResponseSchema as M16ClosureResponse,
   CompleteOutreachBody as M16CompleteOutreachBody,
   ConfirmContactBody as M16ConfirmContactBody,
+  BereavementContactLogViewResponseSchema as M16ContactLogResponse,
+  // ── §4.1 response DTOs (F0 enrichment; pinned to the read/write service views by Conforms) ──
+  BereavedContactRowViewResponseSchema as M16ContactRowResponse,
   CosignCloseBody as M16CosignCloseBody,
   CounselorDashboardQuerySchema as M16CounselorDashboardQuerySchema,
+  CounselorDashboardViewResponseSchema as M16CounselorDashboardResponse,
   CreateContactBody as M16CreateContactBody,
   DeclineLetterBody as M16DeclineLetterBody,
   DismissUnreachableProposalBody as M16DismissUnreachableProposalBody,
@@ -322,19 +489,31 @@ import {
   OptOutBody as M16OptOutBody,
   OutreachListQuerySchema as M16OutreachListQuerySchema,
   OutreachOutcomeBody as M16OutreachOutcomeBody,
+  BereavementOutreachPageResponseSchema as M16OutreachPageResponse,
+  BereavementOutreachRowViewResponseSchema as M16OutreachRowResponse,
   PausePlanBody as M16PausePlanBody,
   PhysicianLetterListQuerySchema as M16PhysicianLetterListQuerySchema,
+  PhysicianLetterPageResponseSchema as M16PhysicianLetterPageResponse,
+  PhysicianLetterViewResponseSchema as M16PhysicianLetterResponse,
+  PlanActivationViewResponseSchema as M16PlanActivationResponse,
+  BereavementPlanDetailResponseSchema as M16PlanDetailResponse,
   PlanListQuerySchema as M16PlanListQuerySchema,
+  BereavementPlanPageResponseSchema as M16PlanPageResponse,
   PreDeathDraftBody as M16PreDeathDraftBody,
+  PreDeathDraftViewResponseSchema as M16PreDeathDraftResponse,
   RecomputeRiskBody as M16RecomputeRiskBody,
   ReferExternalBody as M16ReferExternalBody,
   RegenerateScheduleBody as M16RegenerateScheduleBody,
   RescindOptOutBody as M16RescindOptOutBody,
   ResumePlanBody as M16ResumePlanBody,
   RiskScoreListQuerySchema as M16RiskScoreListQuerySchema,
+  BereavementRiskScorePageResponseSchema as M16RiskScorePageResponse,
+  BereavementRiskScoreViewResponseSchema as M16RiskScoreResponse,
+  ScheduleRegenerationViewResponseSchema as M16ScheduleRegenResponse,
   SeedRosterAndScheduleBody as M16SeedRosterAndScheduleBody,
   StartOutreachBody as M16StartOutreachBody,
   SupervisorDashboardQuerySchema as M16SupervisorDashboardQuerySchema,
+  SupervisorDashboardViewResponseSchema as M16SupervisorDashboardResponse,
   UpdateContactBody as M16UpdateContactBody,
 } from "../../apps/backend/src/modules/16-bereavement/routes/m16-typebox";
 // ADR-0109 D10 — the M16 mailing program (routes 42-51) and the contact timeline (route 52).
@@ -372,9 +551,14 @@ import {
 // from the published contract: no organization, no acting membership, no vendor identity, no
 // `red_flag_hit`, no `onCallShiftId` and no `policySnapshot` — each is server-derived, and their absence
 // from the schema is the structural half of §8.3's spoofing controls.
+// M19 On-Call Triage — enrichment imports. Replaces the existing M19 import block in
+// scripts/openapi/enrichments.ts: it re-exports every §4.2 request schema PLUS the new §4.2 response DTOs
+// (pinned to the read/write-service views by `Conforms` in m19-typebox), every symbol M19-aliased.
 import {
   AbandonCallBody as M19AbandonCallBody,
   AcknowledgeEscalationBody as M19AcknowledgeEscalationBody,
+  // request bodies / queries (unchanged — same exported schemas the route handlers parse())
+  AnswerWriteResultResponse as M19AnswerWriteResultResponse,
   ApplyProtocolBody as M19ApplyProtocolBody,
   AwaitingCallbackBody as M19AwaitingCallbackBody,
   CancelShiftBody as M19CancelShiftBody,
@@ -383,20 +567,29 @@ import {
   CreateShiftBody as M19CreateShiftBody,
   CreateVendorBindingBody as M19CreateVendorBindingBody,
   CurrentOnCallQuery as M19CurrentOnCallQuery,
+  CurrentOnCallResponse as M19CurrentOnCallResponse,
   DocumentCallBody as M19DocumentCallBody,
   EscalateBody as M19EscalateBody,
+  EscalationInboxItemResponse as M19EscalationInboxItemResponse,
+  EscalationInboxPageResponse as M19EscalationInboxPageResponse,
   IdentifyPatientBody as M19IdentifyPatientBody,
   ListEscalationsQuery as M19ListEscalationsQuery,
   ListProtocolsQuery as M19ListProtocolsQuery,
   ListShiftsQuery as M19ListShiftsQuery,
   ListTriageCallsQuery as M19ListTriageCallsQuery,
+  OnCallShiftPageResponse as M19OnCallShiftPageResponse,
+  OnCallShiftViewResponse as M19OnCallShiftViewResponse,
+  OncallPolicyResponse as M19OncallPolicyResponse,
   OpenTriageCallBody as M19OpenTriageCallBody,
+  OpenTriageCallResultResponse as M19OpenTriageCallResultResponse,
   PaperReentryBody as M19PaperReentryBody,
+  PaperReentryWorklistResponse as M19PaperReentryWorklistResponse,
   PatchOncallPolicyBody as M19PatchOncallPolicyBody,
   PatchProtocolBody as M19PatchProtocolBody,
   PatchProtocolQuestionBody as M19PatchProtocolQuestionBody,
   PatchVendorBindingBody as M19PatchVendorBindingBody,
   PolicyQuery as M19PolicyQuery,
+  PortalRecentPageResponse as M19PortalRecentPageResponse,
   PortalRecentQuery as M19PortalRecentQuery,
   ProtocolQuestionBody as M19ProtocolQuestionBody,
   RecordAnswerBody as M19RecordAnswerBody,
@@ -405,22 +598,38 @@ import {
   ResolveEscalationBody as M19ResolveEscalationBody,
   SelectDispositionBody as M19SelectDispositionBody,
   ShiftTransitionBody as M19ShiftTransitionBody,
+  TriageCallListPageResponse as M19TriageCallListPageResponse,
+  TriageCallResponse as M19TriageCallResponse,
+  TriageProtocolPageResponse as M19TriageProtocolPageResponse,
+  TriageProtocolViewResponse as M19TriageProtocolViewResponse,
+  TriageTranscriptResponse as M19TriageTranscriptResponse,
+  VendorBindingListResponse as M19VendorBindingListResponse,
+  VendorBindingViewResponse as M19VendorBindingViewResponse,
 } from "../../apps/backend/src/modules/19-oncall/routes/m19-typebox";
 // M20 Field Safety — the §4.2 request bodies + list queries the §4.1 handlers `parse(...)` /
 // `parseQuery(...)`. Same exported schemas as the validator, so the published contract cannot drift
 // from what the boundary actually enforces. Only the 25 routes that take a body or a query appear
 // below; the five that carry neither (the by-id reads and `/sos/active`) are path-params only and
 // the emitter derives those from the path.
+// M20 Field Safety — the §4.1 request bodies/queries the route handlers `parse(...)`/`parseQuery(...)`
+// plus the §4.2 response DTOs (pinned to the read/write service views by `Conforms`). All symbols
+// M20-aliased. Path is relative to scripts/openapi/enrichments.ts.
 import {
   AcknowledgeSosBody as M20AcknowledgeSosBody,
+  // request bodies
+  // response DTOs
+  ActiveSosResponse as M20ActiveSosResponse,
   AmendCheckInBody as M20AmendCheckInBody,
   CancelSosBody as M20CancelSosBody,
+  CancelSosResponse as M20CancelSosResponse,
   CheckInListQuery as M20CheckInListQuery,
   ConsentQuery as M20ConsentQuery,
   CreateHighRiskAreaBody as M20CreateHighRiskAreaBody,
   CreateIncidentBody as M20CreateIncidentBody,
   CreateSubscriptionBody as M20CreateSubscriptionBody,
   DashboardQuery as M20DashboardQuery,
+  // list queries
+  DeleteSubscriptionResponse as M20DeleteSubscriptionResponse,
   GrantConsentBody as M20GrantConsentBody,
   HighRiskAreaListQuery as M20HighRiskAreaListQuery,
   IncidentListQuery as M20IncidentListQuery,
@@ -431,9 +640,25 @@ import {
   PatchPolicyBody as M20PatchPolicyBody,
   PolicyQuery as M20PolicyQuery,
   RaiseSosBody as M20RaiseSosBody,
+  RaiseSosResponse as M20RaiseSosResponse,
   RecordCheckInBody as M20RecordCheckInBody,
+  RecordCheckInResponse as M20RecordCheckInResponse,
   ResolveSosBody as M20ResolveSosBody,
   RevokeConsentBody as M20RevokeConsentBody,
+  SafetyCheckInResponse as M20SafetyCheckInResponse,
+  SafetyConsentResponse as M20SafetyConsentResponse,
+  SafetyConsentSurfaceResponse as M20SafetyConsentSurfaceResponse,
+  SafetyDashboardResponse as M20SafetyDashboardResponse,
+  SafetyHighRiskAreaPageResponse as M20SafetyHighRiskAreaPageResponse,
+  SafetyHighRiskAreaResponse as M20SafetyHighRiskAreaResponse,
+  SafetyIncidentPageResponse as M20SafetyIncidentPageResponse,
+  SafetyIncidentResponse as M20SafetyIncidentResponse,
+  SafetyMyDayResponse as M20SafetyMyDayResponse,
+  SafetyPolicyEffectiveResponse as M20SafetyPolicyEffectiveResponse,
+  SafetySosAlertResponse as M20SafetySosAlertResponse,
+  SafetySubscriptionPageResponse as M20SafetySubscriptionPageResponse,
+  SafetySubscriptionResponse as M20SafetySubscriptionResponse,
+  SosLocationStreamResponse as M20SosLocationStreamResponse,
   SubmitIncidentBody as M20SubmitIncidentBody,
   SubscriptionListQuery as M20SubscriptionListQuery,
   TransitionIncidentBody as M20TransitionIncidentBody,
@@ -443,19 +668,29 @@ import {
 // the M21-T06 web screens call the surface these type. Note the decimal-STRING quantities: §4.2.2's sketch
 // types them as numbers, the `numeric` columns win, and the enrichment publishes what the validator
 // enforces rather than what the prose proposed.
+// M21 Supplies, DME & Comfort Kits — OpenAPI enrichment imports (paste into scripts/openapi/enrichments.ts).
+// All request schemas + the §4.2 response DTOs live in the module's TypeBox file; every symbol is M21-aliased.
 import {
   AssignRetrieverBody as M21AssignRetrieverBody,
   AssignVendorBody as M21AssignVendorBody,
   CancelRequestBody as M21CancelRequestBody,
   CaptureCaregiverSignatureBody as M21CaptureCaregiverSignatureBody,
+  // request bodies (§4.2)
+  ComfortKitReturnDetailSchema as M21ComfortKitReturnDetailSchema,
+  ComfortKitReturnListResponseSchema as M21ComfortKitReturnListResponseSchema,
+  ComfortKitTemplateListResponseSchema as M21ComfortKitTemplateListResponseSchema,
+  ComfortKitTemplateViewSchema as M21ComfortKitTemplateViewSchema,
   ConfirmReceivedBody as M21ConfirmReceivedBody,
   CreateDispatchBody as M21CreateDispatchBody,
   CreateReturnBody as M21CreateReturnBody,
   CreateSupplyItemBody as M21CreateSupplyItemBody,
   CreateSupplyRequestBody as M21CreateSupplyRequestBody,
+  CreateSupplyRequestResultSchema as M21CreateSupplyRequestResultSchema,
   CreateTemplateBody as M21CreateTemplateBody,
   DeclareUnreturnableBody as M21DeclareUnreturnableBody,
   DeployAtPatientBody as M21DeployAtPatientBody,
+  DispatchDetailSchema as M21DispatchDetailSchema,
+  DispatchListResponseSchema as M21DispatchListResponseSchema,
   ListDispatchesQuery as M21ListDispatchesQuery,
   ListParStockQuery as M21ListParStockQuery,
   ListReturnsQuery as M21ListReturnsQuery,
@@ -467,14 +702,25 @@ import {
   MarkInTransitBody as M21MarkInTransitBody,
   MarkOrderedBody as M21MarkOrderedBody,
   ObserveParStockBody as M21ObserveParStockBody,
+  ParStockListResponseSchema as M21ParStockListResponseSchema,
+  ParStockViewSchema as M21ParStockViewSchema,
+  PerpetualLogViewSchema as M21PerpetualLogViewSchema,
   ReconcileReturnBody as M21ReconcileReturnBody,
+  ReconcileReturnResultSchema as M21ReconcileReturnResultSchema,
   RecordVendorInvoiceBody as M21RecordVendorInvoiceBody,
   RetireSupplyItemBody as M21RetireSupplyItemBody,
   ReturnRequestBody as M21ReturnRequestBody,
+  SetCoverageDeterminationBody as M21SetCoverageDeterminationBody,
   SupersedeTemplateBody as M21SupersedeTemplateBody,
+  SupplyItemListResponseSchema as M21SupplyItemListResponseSchema,
+  SupplyItemViewSchema as M21SupplyItemViewSchema,
+  SupplyRequestDetailSchema as M21SupplyRequestDetailSchema,
+  SupplyRequestListResponseSchema as M21SupplyRequestListResponseSchema,
   UpdateParStockBody as M21UpdateParStockBody,
   UpsertRoutingRuleBody as M21UpsertRoutingRuleBody,
   UpsertTenantSupplyItemBody as M21UpsertTenantSupplyItemBody,
+  VendorRoutingRuleListResponseSchema as M21VendorRoutingRuleListResponseSchema,
+  VendorRoutingRuleViewSchema as M21VendorRoutingRuleViewSchema,
 } from "../../apps/backend/src/modules/21-supplies/routes/m21-typebox";
 import {
   CompleteReviewResponseSchema as M22CompleteReviewResponseSchema,
@@ -701,12 +947,6 @@ import {
   VoidClaimBody as M24VoidClaimBody,
 } from "../../apps/backend/src/modules/24-billing-medicaid/routes/m24-typebox";
 import {
-  AdrReadinessDispositionRequestSchema as M25AdrReadinessDispositionRequestSchema,
-  AdrReadinessDispositionResultSchema as M25AdrReadinessDispositionResultSchema,
-  AdrReadinessRequestResultSchema as M25AdrReadinessRequestResultSchema,
-  AdrReadinessViewSchema as M25AdrReadinessViewSchema,
-} from "../../apps/backend/src/modules/25-remittance/routes/adr-readiness.routes";
-import {
   AdrAttachDocumentRequestSchema as M25AdrAttachDocumentRequestSchema,
   AdrChecklistRequestSchema as M25AdrChecklistRequestSchema,
   AdrCreateRequestSchema as M25AdrCreateRequestSchema,
@@ -718,6 +958,12 @@ import {
   MacRulePageSchema as M25MacRulePageSchema,
   MacRuleRequestSchema as M25MacRuleRequestSchema,
 } from "../../apps/backend/src/modules/25-remittance/routes/adr.routes";
+import {
+  AdrReadinessDispositionRequestSchema as M25AdrReadinessDispositionRequestSchema,
+  AdrReadinessDispositionResultSchema as M25AdrReadinessDispositionResultSchema,
+  AdrReadinessRequestResultSchema as M25AdrReadinessRequestResultSchema,
+  AdrReadinessViewSchema as M25AdrReadinessViewSchema,
+} from "../../apps/backend/src/modules/25-remittance/routes/adr-readiness.routes";
 import {
   AuditClaimRequestSchema as M25AuditClaimRequestSchema,
   AuditCreateRequestSchema as M25AuditCreateRequestSchema,
@@ -756,8 +1002,10 @@ import {
   BillingOperationsInvestigatorQuerySchema as M25BillingOperationsInvestigatorQuerySchema,
   BillingOperationsInvestigatorsSchema as M25BillingOperationsInvestigatorsSchema,
 } from "../../apps/backend/src/modules/25-remittance/routes/billing-operations-investigations";
-import { CaseViewSchema as M25CaseViewSchema } from "../../apps/backend/src/modules/25-remittance/routes/case-view.routes";
-import { DenialCaseViewSchema as M25DenialCaseViewSchema } from "../../apps/backend/src/modules/25-remittance/routes/case-view.routes";
+import {
+  CaseViewSchema as M25CaseViewSchema,
+  DenialCaseViewSchema as M25DenialCaseViewSchema,
+} from "../../apps/backend/src/modules/25-remittance/routes/case-view.routes";
 import {
   ClaimMdEraFinancialReviewDecisionRequestSchema as M25ClaimMdEraFinancialReviewDecisionRequestSchema,
   ClaimMdEraFinancialReviewDecisionResultSchema as M25ClaimMdEraFinancialReviewDecisionResultSchema,
@@ -787,7 +1035,49 @@ import {
   RecordedDeadlineSatisfyRequestSchema as M25RecordedDeadlineSatisfyRequestSchema,
   TierDetailRequestSchema as M25TierDetailRequestSchema,
 } from "../../apps/backend/src/modules/25-remittance/routes/later-tier.routes";
-import { M25ListQuerySchema } from "../../apps/backend/src/modules/25-remittance/routes/m25-typebox";
+// M25 Remittance & Denials — OpenAPI enrichment imports (every symbol M25-aliased).
+// Append to scripts/openapi/enrichments.ts's import section.
+import {
+  // request bodies
+  AdjustmentOverrideRequestSchema as M25AdjustmentOverrideRequestSchema,
+  // mutation / seam / ad-hoc responses
+  AdjustmentOverrideResponseSchema as M25AdjustmentOverrideResponseSchema,
+  AppealAttachRequestSchema as M25AppealAttachRequestSchema,
+  AppealCreateRequestSchema as M25AppealCreateRequestSchema,
+  AppealDecideRequestSchema as M25AppealDecideRequestSchema,
+  // detail responses
+  AppealDetailSchema as M25AppealDetailSchema,
+  AppealOverrideRequestSchema as M25AppealOverrideRequestSchema,
+  AppealSubmitLateGoodCauseRequestSchema as M25AppealSubmitLateGoodCauseRequestSchema,
+  AppealSubmitRequestSchema as M25AppealSubmitRequestSchema,
+  // list/page responses
+  AppealSummaryPageSchema as M25AppealSummaryPageSchema,
+  AppealWithdrawRequestSchema as M25AppealWithdrawRequestSchema,
+  DenialAssignRequestSchema as M25DenialAssignRequestSchema,
+  DenialCloseWriteOffRequestSchema as M25DenialCloseWriteOffRequestSchema,
+  DenialEscalateRequestSchema as M25DenialEscalateRequestSchema,
+  DenialMetricsViewSchema as M25DenialMetricsViewSchema,
+  DenialReopenRequestSchema as M25DenialReopenRequestSchema,
+  DenialResolveRequestSchema as M25DenialResolveRequestSchema,
+  DenialWorklistItemSchema as M25DenialWorklistItemSchema,
+  DenialWorklistPageSchema as M25DenialWorklistPageSchema,
+  M25ListQuerySchema,
+  // list query
+  ManualMatchRequestSchema as M25ManualMatchRequestSchema,
+  ManualMatchResponseSchema as M25ManualMatchResponseSchema,
+  PrLedgerItemsResponseSchema as M25PrLedgerItemsResponseSchema,
+  ReceiveAdviceRequestSchema as M25ReceiveAdviceRequestSchema,
+  ReceiveAdviceResponseSchema as M25ReceiveAdviceResponseSchema,
+  RemittanceAdviceReaderResponseSchema as M25RemittanceAdviceReaderResponseSchema,
+  RemittanceAdviceSummaryPageSchema as M25RemittanceAdviceSummaryPageSchema,
+  RemittanceAdviceSummarySchema as M25RemittanceAdviceSummarySchema,
+  RemittanceLineSummaryPageSchema as M25RemittanceLineSummaryPageSchema,
+  RemittanceLineSummarySchema as M25RemittanceLineSummarySchema,
+  ReplayQueuedResponseSchema as M25ReplayQueuedResponseSchema,
+  TaxonomyMergedViewSchema as M25TaxonomyMergedViewSchema,
+  TaxonomyOverlayPatchSchema as M25TaxonomyOverlayPatchSchema,
+  VersionedResultSchema as M25VersionedResultSchema,
+} from "../../apps/backend/src/modules/25-remittance/routes/m25-typebox";
 import {
   MedicaidEraDispositionResultSchema as M25MedicaidEraDispositionResultSchema,
   MedicaidEraDispositionSchema as M25MedicaidEraDispositionSchema,
@@ -803,13 +1093,6 @@ import {
   MedicalReviewReportSchema as M25MedicalReviewReportSchema,
 } from "../../apps/backend/src/modules/25-remittance/routes/medical-review-report.routes";
 import {
-  PayerAppealPathListQuerySchema as M25PayerAppealPathListQuerySchema,
-  PayerAppealPathPageSchema as M25PayerAppealPathPageSchema,
-  PayerAppealPathRequestSchema as M25PayerAppealPathRequestSchema,
-  PayerAppealVersionedResultSchema as M25PayerAppealPathVersionedResultSchema,
-  PayerAppealPathViewSchema as M25PayerAppealPathViewSchema,
-} from "../../apps/backend/src/modules/25-remittance/routes/payer-appeal-path.routes";
-import {
   PayerAppealCaseViewSchema as M25PayerAppealCaseViewSchema,
   PayerAppealDenialViewSchema as M25PayerAppealDenialViewSchema,
   PayerAppealMoveRequestSchema as M25PayerAppealMoveRequestSchema,
@@ -818,6 +1101,13 @@ import {
   PayerAppealOpenedSchema as M25PayerAppealOpenedSchema,
   PayerAppealVersionedSchema as M25PayerAppealVersionedSchema,
 } from "../../apps/backend/src/modules/25-remittance/routes/payer-appeal.routes";
+import {
+  PayerAppealPathListQuerySchema as M25PayerAppealPathListQuerySchema,
+  PayerAppealPathPageSchema as M25PayerAppealPathPageSchema,
+  PayerAppealPathRequestSchema as M25PayerAppealPathRequestSchema,
+  PayerAppealVersionedResultSchema as M25PayerAppealPathVersionedResultSchema,
+  PayerAppealPathViewSchema as M25PayerAppealPathViewSchema,
+} from "../../apps/backend/src/modules/25-remittance/routes/payer-appeal-path.routes";
 import {
   DenialPlaybookViewSchema as M25DenialPlaybookViewSchema,
   PlaybookContentRequestSchema as M25PlaybookContentRequestSchema,
@@ -893,6 +1183,90 @@ import {
   TpeRuleRequestSchema as M25TpeRuleRequestSchema,
   TpeVersionedResultSchema as M25TpeVersionedResultSchema,
 } from "../../apps/backend/src/modules/25-remittance/routes/tpe.routes";
+// M26 Cap Management — §4.2 request/response schemas. Bodies are the @chartwarden/cap-management contracts;
+// responses mirror the read/write-service VIEW interfaces (the shapes the handlers actually return),
+// pinned by Conforms in m26-typebox.ts. Every symbol is M26-aliased.
+import {
+  // response DTOs (service views)
+  CapAccrualLinePageResponse as M26AccrualLinePageResponse,
+  AccrualLinesQuery as M26AccrualLinesQuery,
+  // request bodies
+  AcknowledgeEventRequest as M26AcknowledgeEventRequest,
+  AmendConstantRequest as M26AmendConstantRequest,
+  CapDashboardViewDto as M26DashboardViewDto,
+  FinalizeSettlementRequest as M26FinalizeSettlementRequest,
+  CapInpatientAccrualViewDto as M26InpatientAccrualViewDto,
+  LockMethodologyRequest as M26LockMethodologyRequest,
+  OpenCapPeriodRequest as M26OpenCapPeriodRequest,
+  CapPatientAccrualViewDto as M26PatientAccrualViewDto,
+  CapPeriodViewDto as M26PeriodViewDto,
+  CapPeriodViewListResponse as M26PeriodViewListResponse,
+  CapPlatformConstantViewListResponse as M26PlatformConstantViewListResponse,
+  CapProjectionViewDto as M26ProjectionViewDto,
+  CapProjectionViewListResponse as M26ProjectionViewListResponse,
+  CapPsrImportQueuedResponse as M26PsrImportQueuedResponse,
+  PsrImportRequest as M26PsrImportRequest,
+  CapPsrImportViewDto as M26PsrImportViewDto,
+  CapPsrVarianceViewListResponse as M26PsrVarianceViewListResponse,
+  CapPublishConstantAckResponse as M26PublishConstantAckResponse,
+  PublishConstantRequest as M26PublishConstantRequest,
+  ReopenCapPeriodRequest as M26ReopenCapPeriodRequest,
+  ResolveVarianceRequest as M26ResolveVarianceRequest,
+  CapSettlementViewDto as M26SettlementViewDto,
+  CapThresholdEventViewListResponse as M26ThresholdEventViewListResponse,
+} from "../../apps/backend/src/modules/26-cap/routes/m26-typebox";
+// M27 Cost Report (Form CMS-1984-14; §4.1) — request bodies/queries + §4.2 response DTOs.
+// Paste into scripts/openapi/enrichments.ts (replaces/extends the existing partial M27 import block).
+import {
+  AddBadDebtBodySchema as M27AddBadDebtBodySchema,
+  AllocationAcceptedResponseSchema as M27AllocationAcceptedResponseSchema,
+  ApplyMappingBodySchema as M27ApplyMappingBodySchema,
+  ApproveForSubmitBodySchema as M27ApproveForSubmitBodySchema,
+  BadDebtRecordListResponseSchema as M27BadDebtRecordListResponseSchema,
+  BadDebtRecordResponseSchema as M27BadDebtRecordResponseSchema,
+  ComplianceWindowOrNullResponseSchema as M27ComplianceWindowOrNullResponseSchema,
+  ComplianceWindowResponseSchema as M27ComplianceWindowResponseSchema,
+  CostCenterMappingListResponseSchema as M27CostCenterMappingListResponseSchema,
+  CostReportDetailResponseSchema as M27CostReportDetailResponseSchema,
+  CostReportListQuerySchema as M27CostReportListQuerySchema,
+  CostReportPageResponseSchema as M27CostReportPageResponseSchema,
+  CreateCostReportBodySchema as M27CreateCostReportBodySchema,
+  CreateValidationRuleBodySchema as M27CreateValidationRuleBodySchema,
+  DeadlineExtensionBodySchema as M27DeadlineExtensionBodySchema,
+  EcrSubmissionListResponseSchema as M27EcrSubmissionListResponseSchema,
+  EcrSubmissionResponseSchema as M27EcrSubmissionResponseSchema,
+  ImportJobAcceptedResponseSchema as M27ImportJobAcceptedResponseSchema,
+  ManualTrialBalanceBodySchema as M27ManualTrialBalanceBodySchema,
+  ManualWageDataBodySchema as M27ManualWageDataBodySchema,
+  MappingPreviewResponseSchema as M27MappingPreviewResponseSchema,
+  OverrideValidationResultBodySchema as M27OverrideValidationResultBodySchema,
+  PatchCostReportBodySchema as M27PatchCostReportBodySchema,
+  PreviewMappingBodySchema as M27PreviewMappingBodySchema,
+  PutWorksheetBodySchema as M27PutWorksheetBodySchema,
+  RecordAcknowledgmentBodySchema as M27RecordAcknowledgmentBodySchema,
+  RefreshInputsAcceptedResponseSchema as M27RefreshInputsAcceptedResponseSchema,
+  ReopenBodySchema as M27ReopenBodySchema,
+  ResetMappingBodySchema as M27ResetMappingBodySchema,
+  SnapshotDetailResponseSchema as M27SnapshotDetailResponseSchema,
+  SnapshotSummaryListResponseSchema as M27SnapshotSummaryListResponseSchema,
+  StatisticDataOrNullResponseSchema as M27StatisticDataOrNullResponseSchema,
+  StatisticsRefreshAcceptedResponseSchema as M27StatisticsRefreshAcceptedResponseSchema,
+  SubmitBodySchema as M27SubmitBodySchema,
+  SubmitPastDeadlineBodySchema as M27SubmitPastDeadlineBodySchema,
+  TrialBalanceImportListResponseSchema as M27TrialBalanceImportListResponseSchema,
+  TrialBalanceImportResponseSchema as M27TrialBalanceImportResponseSchema,
+  UpdateBadDebtBodySchema as M27UpdateBadDebtBodySchema,
+  UpdateValidationRuleBodySchema as M27UpdateValidationRuleBodySchema,
+  ValidationJobAcceptedResponseSchema as M27ValidationJobAcceptedResponseSchema,
+  ValidationOverrideResponseSchema as M27ValidationOverrideResponseSchema,
+  ValidationRuleListResponseSchema as M27ValidationRuleListResponseSchema,
+  ValidationRuleResponseSchema as M27ValidationRuleResponseSchema,
+  ValidationRunDetailResponseSchema as M27ValidationRunDetailResponseSchema,
+  ValidationRunSummaryListResponseSchema as M27ValidationRunSummaryListResponseSchema,
+  WageDataImportListResponseSchema as M27WageDataImportListResponseSchema,
+  WageDataImportResponseSchema as M27WageDataImportResponseSchema,
+  WorksheetResponseSchema as M27WorksheetResponseSchema,
+} from "../../apps/backend/src/modules/27-cost-report/routes/cost-report-typebox";
 // M28 FHIR Gateway — the §4.2 request bodies + list queries the §4.1 route handlers validate against.
 import {
   AcceptProposalBody as M28AcceptProposalBody,
@@ -1085,9 +1459,11 @@ import {
   AckQuarantineAbandonForeignResponseSchema as M41AckAbandonForeignResponseSchema,
   AckQuarantineListQuerySchema as M41AckQuarantineListQuerySchema,
   AckQuarantineListResponseSchema as M41AckQuarantineListResponseSchema,
+  AckQuarantineReplayBodySchema as M41AckReplayBodySchema,
   AckQuarantineReplayResponseSchema as M41AckReplayResponseSchema,
+  AckQuarantineResolveBodySchema as M41AckResolveBodySchema,
+  AckQuarantineResolveParamsSchema as M41AckResolveParamsSchema,
   AckQuarantineResolveResponseSchema as M41AckResolveResponseSchema,
-  AckQuarantineScopeBodySchema as M41AckScopeBodySchema,
   AssembleCommercialClaimBodySchema as M41AssembleBodySchema,
   AssembleCommercialClaimResponseSchema as M41AssembleResponseSchema,
   AuthorizationListQuerySchema as M41AuthorizationListQuerySchema,
@@ -1095,6 +1471,10 @@ import {
   AuthorizationViewSchema as M41AuthorizationViewSchema,
   ClaimListQuerySchema as M41ClaimListQuerySchema,
   ClaimListResponseSchema as M41ClaimListResponseSchema,
+  CommercialClaimStatusRequestBodySchema as M41ClaimStatusBodySchema,
+  CommercialClaimStatusCapabilityResponseSchema as M41ClaimStatusCapabilitySchema,
+  CommercialClaimStatusParamsSchema as M41ClaimStatusParamsSchema,
+  CommercialClaimStatusResponseSchema as M41ClaimStatusResponseSchema,
   CommercialClaimViewSchema as M41ClaimViewSchema,
   InDoubtSubmissionListQuerySchema as M41InDoubtSubmissionListQuerySchema,
   InDoubtSubmissionListResponseSchema as M41InDoubtSubmissionListResponseSchema,
@@ -1115,400 +1495,6 @@ import {
   ValidationRunViewSchema as M41ValidationRunViewSchema,
   VoidResponseSchema as M41VoidResponseSchema,
 } from "../../apps/backend/src/modules/41-billing-commercial/routes/commercial-typebox";
-
-// M3 Authorization (§4.3–4.4) — request bodies + response DTOs the route handlers parse/return.
-// Every symbol M3-aliased. Response DTOs mirror ../authz-ports views (RoleView, MembershipRoleView,
-// BreakGlassView, EngagementView, EngagementSummary) + the @chartwarden/auth permission mirror, each pinned
-// by a compile-time `Conforms` alias in the source file.
-import {
-  // request bodies
-  AssignRoleBody as M3AssignRoleBody,
-  // response DTOs
-  AuditorEnrolledResponseSchema as M3AuditorEnrolledResponseSchema,
-  BreakGlassInvokedResponseSchema as M3BreakGlassInvokedResponseSchema,
-  BreakGlassListResponseSchema as M3BreakGlassListResponseSchema,
-  BreakGlassPolicyResponseSchema as M3BreakGlassPolicyResponseSchema,
-  BreakGlassStatusResponseSchema as M3BreakGlassStatusResponseSchema,
-  CreateEngagementBody as M3CreateEngagementBody,
-  CreateRoleBody as M3CreateRoleBody,
-  EngagementResponseSchema as M3EngagementResponseSchema,
-  EngagementSummaryResponseSchema as M3EngagementSummaryResponseSchema,
-  EnrollAuditorBody as M3EnrollAuditorBody,
-  InvokeBreakGlassBody as M3InvokeBreakGlassBody,
-  MePermissionsResponseSchema as M3MePermissionsResponseSchema,
-  MembershipRoleListResponseSchema as M3MembershipRoleListResponseSchema,
-  MembershipRoleResponseSchema as M3MembershipRoleResponseSchema,
-  PermissionsResponseSchema as M3PermissionsResponseSchema,
-  PutBreakGlassPolicyBody as M3PutBreakGlassPolicyBody,
-  RoleDeletedResponseSchema as M3RoleDeletedResponseSchema,
-  RoleGrantRevokedResponseSchema as M3RoleGrantRevokedResponseSchema,
-  RoleListResponseSchema as M3RoleListResponseSchema,
-  RoleResponseSchema as M3RoleResponseSchema,
-  UpdateEngagementBody as M3UpdateEngagementBody,
-  UpdateRoleBody as M3UpdateRoleBody,
-} from "../../apps/backend/src/modules/03-authorization/routes/authz-typebox";
-
-import {
-  AccountingQuerySchema as M4EAccountingQuerySchema,
-  AccountingResponseSchema as M4EAccountingResponseSchema,
-  ApproveDestructionCertificateResponseSchema as M4EApproveDestructionCertificateResponseSchema,
-  AuditEventSchema as M4EAuditEventSchema,
-  AuditEventsQuerySchema as M4EAuditEventsQuerySchema,
-  AuditEventsResponseSchema as M4EAuditEventsResponseSchema,
-  AuditExportResponseSchema as M4EAuditExportResponseSchema,
-  CreateAuditExportBodySchema as M4ECreateAuditExportBodySchema,
-  CreateAuditExportResponseSchema as M4ECreateAuditExportResponseSchema,
-  CreateLegalHoldBodySchema as M4ECreateLegalHoldBodySchema,
-  CreateLegalHoldResponseSchema as M4ECreateLegalHoldResponseSchema,
-  DestructionCertificateListQuerySchema as M4EDestructionCertificateListQuerySchema,
-  DestructionCertificateListResponseSchema as M4EDestructionCertificateListResponseSchema,
-  HoldDestructionCertificateBodySchema as M4EHoldDestructionCertificateBodySchema,
-  HoldDestructionCertificateResponseSchema as M4EHoldDestructionCertificateResponseSchema,
-  IntegrityReportResponseSchema as M4EIntegrityReportResponseSchema,
-  LegalHoldListQuerySchema as M4ELegalHoldListQuerySchema,
-  LegalHoldListResponseSchema as M4ELegalHoldListResponseSchema,
-  PatientAccessQuerySchema as M4EPatientAccessQuerySchema,
-  PatientAccessResponseSchema as M4EPatientAccessResponseSchema,
-  ReleaseLegalHoldBodySchema as M4EReleaseLegalHoldBodySchema,
-  ReleaseLegalHoldResponseSchema as M4EReleaseLegalHoldResponseSchema,
-} from "../../apps/backend/src/modules/04-audit/routes/audit-typebox";
-
-import {
-  EnteredInErrorAllergyBodySchema as M5EEnteredInErrorAllergyBodySchema,
-  PatientAllergyListResponseSchema as M5EPatientAllergyListResponseSchema,
-  PatientAllergyViewSchema as M5EPatientAllergyViewSchema,
-  VerifyAllergyBodySchema as M5EVerifyAllergyBodySchema,
-} from "../../apps/backend/src/modules/05-patient/routes/allergy-typebox";
-import {
-  AssignClinicianBodySchema as M5EAssignClinicianBodySchema,
-  EndAssignmentBodySchema as M5EEndAssignmentBodySchema,
-  PatientAssignmentListResponseSchema as M5EPatientAssignmentListResponseSchema,
-  PatientAssignmentViewSchema as M5EPatientAssignmentViewSchema,
-} from "../../apps/backend/src/modules/05-patient/routes/assignment-typebox";
-import {
-  CareTeamStaffListResponseSchema as M5ECareTeamStaffListResponseSchema,
-  CareTeamStaffQuerySchema as M5ECareTeamStaffQuerySchema,
-} from "../../apps/backend/src/modules/05-patient/routes/care-team-staff-typebox";
-import {
-  CodeStatusListResponseSchema as M5ECodeStatusListResponseSchema,
-  CodeStatusViewSchema as M5ECodeStatusViewSchema,
-  EnteredInErrorCodeStatusBodySchema as M5EEnteredInErrorCodeStatusBodySchema,
-  SetCodeStatusBodySchema as M5ESetCodeStatusBodySchema,
-} from "../../apps/backend/src/modules/05-patient/routes/code-status-typebox";
-import {
-  CaregiverBodySchema as M5EWCaregiverBodySchema,
-  DeceasedBodySchema as M5EWDeceasedBodySchema,
-  IdentifierBodySchema as M5EWIdentifierBodySchema,
-  MatchMergeBodySchema as M5EWMatchMergeBodySchema,
-  NotAMatchBodySchema as M5EWNotAMatchBodySchema,
-  PatchPatientBodySchema as M5EWPatchPatientBodySchema,
-  StatementBodySchema as M5EWStatementBodySchema,
-  StatusBodySchema as M5EWStatusBodySchema,
-  UnmergeBodySchema as M5EWUnmergeBodySchema,
-} from "../../apps/backend/src/modules/05-patient/routes/lifecycle-typebox";
-// M05 Patient & Demographics — OpenAPI enrichment imports. EVERY symbol is M5E-aliased because the
-// M5 patient schemas are ALREADY imported un-aliased in scripts/openapi/enrichments.ts; the M5E prefix
-// avoids a redeclaration collision when this block is merged in via a later Object.assign.
-import {
-  AddAddressResponseSchema as M5EAddAddressResponseSchema,
-  AddPatientPayerBodySchema as M5EAddPatientPayerBodySchema,
-  AddPatientPayerResponseSchema as M5EAddPatientPayerResponseSchema,
-  AddressBodySchema as M5EAddressBodySchema,
-  AdmitBodySchema as M5EAdmitBodySchema,
-  AdmitResultResponseSchema as M5EAdmitResultResponseSchema,
-  AmendmentBodySchema as M5EAmendmentBodySchema,
-  AmendmentResponseSchema as M5EAmendmentResponseSchema,
-  CensusMetricsResponseSchema as M5ECensusMetricsResponseSchema,
-  DenyBodySchema as M5EDenyBodySchema,
-  MergeBodySchema as M5EMergeBodySchema,
-  MergeResponseSchema as M5EMergeResponseSchema,
-  MessagingPatientSearchQuerySchema as M5EMessagingPatientSearchQuerySchema,
-  MessagingPatientSearchResponseSchema as M5EMessagingPatientSearchResponseSchema,
-  PatientAddressesResponseSchema as M5EPatientAddressesResponseSchema,
-  PatientCareTeamResponseSchema as M5EPatientCareTeamResponseSchema,
-  PatientDemographicsSchema as M5EPatientDemographicsSchema,
-  PatientIdentifiersResponseSchema as M5EPatientIdentifiersResponseSchema,
-  PatientListQuerySchema as M5EPatientListQuerySchema,
-  PatientListResponseSchema as M5EPatientListResponseSchema,
-  PatientPayersResponseSchema as M5EPatientPayersResponseSchema,
-  PatientPrivacyFlagsResponseSchema as M5EPatientPrivacyFlagsResponseSchema,
-  PatientSummarySchema as M5EPatientSummarySchema,
-  VoidPatientPayerBodySchema as M5EVoidPatientPayerBodySchema,
-  VoidPatientPayerResponseSchema as M5EVoidPatientPayerResponseSchema,
-} from "../../apps/backend/src/modules/05-patient/routes/patient-typebox";
-import {
-  PatientPrivacyViewSchema as M5EPatientPrivacyViewSchema,
-  PrivacyResyncResponseSchema as M5EPrivacyResyncResponseSchema,
-  PrivacySnapshotRebuildResponseSchema as M5EPrivacySnapshotRebuildResponseSchema,
-  RestrictedPatientsQuerySchema as M5ERestrictedPatientsQuerySchema,
-  RestrictedPatientsResponseSchema as M5ERestrictedPatientsResponseSchema,
-} from "../../apps/backend/src/modules/05-patient/routes/privacy-typebox";
-import {
-  IssueWristbandBodySchema as M5IssueWristbandBodySchema,
-  IssuedWristbandSchema as M5IssuedWristbandSchema,
-  VoidWristbandBodySchema as M5VoidWristbandBodySchema,
-  WristbandStatusSchema as M5WristbandStatusSchema,
-} from "../../apps/backend/src/modules/05-patient/routes/wristband-typebox";
-
-// M15 Discipline Care Plans — request schemas (§4.2) + response DTOs (§4.1 views, pinned by `Conforms`
-// in m15-typebox.ts). Every symbol M15-aliased. Merge into the existing top-of-file import in
-// scripts/openapi/enrichments.ts (this REPLACES the current M15 import block — it now also pulls the
-// response DTOs). The later `Object.assign` (m15-block.ts) wins over the earlier M15 entries.
-import {
-  // response DTOs (§4.2)
-  AideAssignmentResponseSchema as M15AideAssignmentResponseSchema,
-  AideSupervisionRosterResponseSchema as M15AideSupervisionRosterResponseSchema,
-  AideSupervisoryVisitViewResponseSchema as M15AideSupervisoryVisitViewResponseSchema,
-  // request bodies / list queries
-  AssignAideTeamBody as M15AssignAideTeamBody,
-  DisciplineAssessmentViewResponseSchema as M15DisciplineAssessmentViewResponseSchema,
-  DisciplineGoalViewResponseSchema as M15DisciplineGoalViewResponseSchema,
-  DisciplineInterventionViewResponseSchema as M15DisciplineInterventionViewResponseSchema,
-  DisciplinePlanDetailResponseSchema as M15DisciplinePlanDetailResponseSchema,
-  DisciplinePlanListPageResponseSchema as M15DisciplinePlanListPageResponseSchema,
-  DisciplinePlanSummaryResponseSchema as M15DisciplinePlanSummaryResponseSchema,
-  DisciplinePlanVersionDetailResponseSchema as M15DisciplinePlanVersionDetailResponseSchema,
-  DisciplinePlanVersionListPageResponseSchema as M15DisciplinePlanVersionListPageResponseSchema,
-  MswRiskFactorPageResponseSchema as M15MswRiskFactorPageResponseSchema,
-  OpenDisciplinePlanVersionResponseSchema as M15OpenDisciplinePlanVersionResponseSchema,
-  RelevantElementsPageResponseSchema as M15RelevantElementsPageResponseSchema,
-  SupervisoryCadencePageResponseSchema as M15SupervisoryCadencePageResponseSchema,
-  VolunteerAssignmentViewResponseSchema as M15VolunteerAssignmentViewResponseSchema,
-  VolunteerComplianceGateListPageResponseSchema as M15VolunteerComplianceGateListPageResponseSchema,
-  VolunteerComplianceGateViewResponseSchema as M15VolunteerComplianceGateViewResponseSchema,
-  VolunteerEffectiveStatusViewResponseSchema as M15VolunteerEffectiveStatusViewResponseSchema,
-  VolunteerHourEntryViewResponseSchema as M15VolunteerHourEntryViewResponseSchema,
-  VolunteerHourRatioViewResponseSchema as M15VolunteerHourRatioViewResponseSchema,
-} from "../../apps/backend/src/modules/15-discipline-care-plans/routes/m15-typebox";
-
-// M16 Bereavement — enrichment imports. Request schemas (already imported in enrichments.ts under these
-// same M16* aliases — dedupe on merge) + the new §4.1 RESPONSE DTOs. Every symbol M16-aliased.
-import {
-  // ── request bodies + list queries (§4.2) ──
-  BereavementAssessmentTaskListResponseSchema as M16AssessmentTaskListResponse,
-  BereavementClosureViewResponseSchema as M16ClosureResponse,
-  BereavementContactLogViewResponseSchema as M16ContactLogResponse,
-  // ── §4.1 response DTOs (F0 enrichment; pinned to the read/write service views by Conforms) ──
-  BereavedContactRowViewResponseSchema as M16ContactRowResponse,
-  CounselorDashboardViewResponseSchema as M16CounselorDashboardResponse,
-  BereavementOutreachPageResponseSchema as M16OutreachPageResponse,
-  BereavementOutreachRowViewResponseSchema as M16OutreachRowResponse,
-  PhysicianLetterPageResponseSchema as M16PhysicianLetterPageResponse,
-  PhysicianLetterViewResponseSchema as M16PhysicianLetterResponse,
-  PlanActivationViewResponseSchema as M16PlanActivationResponse,
-  BereavementPlanDetailResponseSchema as M16PlanDetailResponse,
-  BereavementPlanPageResponseSchema as M16PlanPageResponse,
-  PreDeathDraftViewResponseSchema as M16PreDeathDraftResponse,
-  BereavementRiskScorePageResponseSchema as M16RiskScorePageResponse,
-  BereavementRiskScoreViewResponseSchema as M16RiskScoreResponse,
-  ScheduleRegenerationViewResponseSchema as M16ScheduleRegenResponse,
-  SupervisorDashboardViewResponseSchema as M16SupervisorDashboardResponse,
-} from "../../apps/backend/src/modules/16-bereavement/routes/m16-typebox";
-
-// M19 On-Call Triage — enrichment imports. Replaces the existing M19 import block in
-// scripts/openapi/enrichments.ts: it re-exports every §4.2 request schema PLUS the new §4.2 response DTOs
-// (pinned to the read/write-service views by `Conforms` in m19-typebox), every symbol M19-aliased.
-import {
-  // request bodies / queries (unchanged — same exported schemas the route handlers parse())
-  AnswerWriteResultResponse as M19AnswerWriteResultResponse,
-  CurrentOnCallResponse as M19CurrentOnCallResponse,
-  EscalationInboxItemResponse as M19EscalationInboxItemResponse,
-  EscalationInboxPageResponse as M19EscalationInboxPageResponse,
-  OnCallShiftPageResponse as M19OnCallShiftPageResponse,
-  OnCallShiftViewResponse as M19OnCallShiftViewResponse,
-  OncallPolicyResponse as M19OncallPolicyResponse,
-  OpenTriageCallResultResponse as M19OpenTriageCallResultResponse,
-  PaperReentryWorklistResponse as M19PaperReentryWorklistResponse,
-  PortalRecentPageResponse as M19PortalRecentPageResponse,
-  TriageCallListPageResponse as M19TriageCallListPageResponse,
-  TriageCallResponse as M19TriageCallResponse,
-  TriageProtocolPageResponse as M19TriageProtocolPageResponse,
-  TriageProtocolViewResponse as M19TriageProtocolViewResponse,
-  TriageTranscriptResponse as M19TriageTranscriptResponse,
-  VendorBindingListResponse as M19VendorBindingListResponse,
-  VendorBindingViewResponse as M19VendorBindingViewResponse,
-} from "../../apps/backend/src/modules/19-oncall/routes/m19-typebox";
-
-// M20 Field Safety — the §4.1 request bodies/queries the route handlers `parse(...)`/`parseQuery(...)`
-// plus the §4.2 response DTOs (pinned to the read/write service views by `Conforms`). All symbols
-// M20-aliased. Path is relative to scripts/openapi/enrichments.ts.
-import {
-  // request bodies
-  // response DTOs
-  ActiveSosResponse as M20ActiveSosResponse,
-  CancelSosResponse as M20CancelSosResponse,
-  // list queries
-  DeleteSubscriptionResponse as M20DeleteSubscriptionResponse,
-  RaiseSosResponse as M20RaiseSosResponse,
-  RecordCheckInResponse as M20RecordCheckInResponse,
-  SafetyCheckInResponse as M20SafetyCheckInResponse,
-  SafetyConsentResponse as M20SafetyConsentResponse,
-  SafetyConsentSurfaceResponse as M20SafetyConsentSurfaceResponse,
-  SafetyDashboardResponse as M20SafetyDashboardResponse,
-  SafetyHighRiskAreaPageResponse as M20SafetyHighRiskAreaPageResponse,
-  SafetyHighRiskAreaResponse as M20SafetyHighRiskAreaResponse,
-  SafetyIncidentPageResponse as M20SafetyIncidentPageResponse,
-  SafetyIncidentResponse as M20SafetyIncidentResponse,
-  SafetyMyDayResponse as M20SafetyMyDayResponse,
-  SafetyPolicyEffectiveResponse as M20SafetyPolicyEffectiveResponse,
-  SafetySosAlertResponse as M20SafetySosAlertResponse,
-  SafetySubscriptionPageResponse as M20SafetySubscriptionPageResponse,
-  SafetySubscriptionResponse as M20SafetySubscriptionResponse,
-  SosLocationStreamResponse as M20SosLocationStreamResponse,
-} from "../../apps/backend/src/modules/20-field-safety/routes/m20-typebox";
-
-// M21 Supplies, DME & Comfort Kits — OpenAPI enrichment imports (paste into scripts/openapi/enrichments.ts).
-// All request schemas + the §4.2 response DTOs live in the module's TypeBox file; every symbol is M21-aliased.
-import {
-  // request bodies (§4.2)
-  ComfortKitReturnDetailSchema as M21ComfortKitReturnDetailSchema,
-  ComfortKitReturnListResponseSchema as M21ComfortKitReturnListResponseSchema,
-  ComfortKitTemplateListResponseSchema as M21ComfortKitTemplateListResponseSchema,
-  ComfortKitTemplateViewSchema as M21ComfortKitTemplateViewSchema,
-  CreateSupplyRequestResultSchema as M21CreateSupplyRequestResultSchema,
-  DispatchDetailSchema as M21DispatchDetailSchema,
-  DispatchListResponseSchema as M21DispatchListResponseSchema,
-  ParStockListResponseSchema as M21ParStockListResponseSchema,
-  ParStockViewSchema as M21ParStockViewSchema,
-  PerpetualLogViewSchema as M21PerpetualLogViewSchema,
-  ReconcileReturnResultSchema as M21ReconcileReturnResultSchema,
-  SetCoverageDeterminationBody as M21SetCoverageDeterminationBody,
-  SupplyItemListResponseSchema as M21SupplyItemListResponseSchema,
-  SupplyItemViewSchema as M21SupplyItemViewSchema,
-  SupplyRequestDetailSchema as M21SupplyRequestDetailSchema,
-  SupplyRequestListResponseSchema as M21SupplyRequestListResponseSchema,
-  VendorRoutingRuleListResponseSchema as M21VendorRoutingRuleListResponseSchema,
-  VendorRoutingRuleViewSchema as M21VendorRoutingRuleViewSchema,
-} from "../../apps/backend/src/modules/21-supplies/routes/m21-typebox";
-
-// M25 Remittance & Denials — OpenAPI enrichment imports (every symbol M25-aliased).
-// Append to scripts/openapi/enrichments.ts's import section.
-import {
-  // request bodies
-  AdjustmentOverrideRequestSchema as M25AdjustmentOverrideRequestSchema,
-  // mutation / seam / ad-hoc responses
-  AdjustmentOverrideResponseSchema as M25AdjustmentOverrideResponseSchema,
-  AppealAttachRequestSchema as M25AppealAttachRequestSchema,
-  AppealCreateRequestSchema as M25AppealCreateRequestSchema,
-  AppealDecideRequestSchema as M25AppealDecideRequestSchema,
-  // detail responses
-  AppealDetailSchema as M25AppealDetailSchema,
-  AppealOverrideRequestSchema as M25AppealOverrideRequestSchema,
-  AppealSubmitLateGoodCauseRequestSchema as M25AppealSubmitLateGoodCauseRequestSchema,
-  AppealSubmitRequestSchema as M25AppealSubmitRequestSchema,
-  // list/page responses
-  AppealSummaryPageSchema as M25AppealSummaryPageSchema,
-  AppealWithdrawRequestSchema as M25AppealWithdrawRequestSchema,
-  DenialAssignRequestSchema as M25DenialAssignRequestSchema,
-  DenialCloseWriteOffRequestSchema as M25DenialCloseWriteOffRequestSchema,
-  DenialEscalateRequestSchema as M25DenialEscalateRequestSchema,
-  DenialMetricsViewSchema as M25DenialMetricsViewSchema,
-  DenialReopenRequestSchema as M25DenialReopenRequestSchema,
-  DenialResolveRequestSchema as M25DenialResolveRequestSchema,
-  DenialWorklistItemSchema as M25DenialWorklistItemSchema,
-  DenialWorklistPageSchema as M25DenialWorklistPageSchema,
-  // list query
-  ManualMatchRequestSchema as M25ManualMatchRequestSchema,
-  ManualMatchResponseSchema as M25ManualMatchResponseSchema,
-  PrLedgerItemsResponseSchema as M25PrLedgerItemsResponseSchema,
-  ReceiveAdviceRequestSchema as M25ReceiveAdviceRequestSchema,
-  ReceiveAdviceResponseSchema as M25ReceiveAdviceResponseSchema,
-  RemittanceAdviceReaderResponseSchema as M25RemittanceAdviceReaderResponseSchema,
-  RemittanceAdviceSummaryPageSchema as M25RemittanceAdviceSummaryPageSchema,
-  RemittanceAdviceSummarySchema as M25RemittanceAdviceSummarySchema,
-  RemittanceLineSummaryPageSchema as M25RemittanceLineSummaryPageSchema,
-  RemittanceLineSummarySchema as M25RemittanceLineSummarySchema,
-  ReplayQueuedResponseSchema as M25ReplayQueuedResponseSchema,
-  TaxonomyMergedViewSchema as M25TaxonomyMergedViewSchema,
-  TaxonomyOverlayPatchSchema as M25TaxonomyOverlayPatchSchema,
-  VersionedResultSchema as M25VersionedResultSchema,
-} from "../../apps/backend/src/modules/25-remittance/routes/m25-typebox";
-
-// M26 Cap Management — §4.2 request/response schemas. Bodies are the @chartwarden/cap-management contracts;
-// responses mirror the read/write-service VIEW interfaces (the shapes the handlers actually return),
-// pinned by Conforms in m26-typebox.ts. Every symbol is M26-aliased.
-import {
-  // response DTOs (service views)
-  CapAccrualLinePageResponse as M26AccrualLinePageResponse,
-  AccrualLinesQuery as M26AccrualLinesQuery,
-  // request bodies
-  AcknowledgeEventRequest as M26AcknowledgeEventRequest,
-  AmendConstantRequest as M26AmendConstantRequest,
-  CapDashboardViewDto as M26DashboardViewDto,
-  FinalizeSettlementRequest as M26FinalizeSettlementRequest,
-  CapInpatientAccrualViewDto as M26InpatientAccrualViewDto,
-  LockMethodologyRequest as M26LockMethodologyRequest,
-  OpenCapPeriodRequest as M26OpenCapPeriodRequest,
-  CapPatientAccrualViewDto as M26PatientAccrualViewDto,
-  CapPeriodViewDto as M26PeriodViewDto,
-  CapPeriodViewListResponse as M26PeriodViewListResponse,
-  CapPlatformConstantViewListResponse as M26PlatformConstantViewListResponse,
-  CapProjectionViewDto as M26ProjectionViewDto,
-  CapProjectionViewListResponse as M26ProjectionViewListResponse,
-  CapPsrImportQueuedResponse as M26PsrImportQueuedResponse,
-  PsrImportRequest as M26PsrImportRequest,
-  CapPsrImportViewDto as M26PsrImportViewDto,
-  CapPsrVarianceViewListResponse as M26PsrVarianceViewListResponse,
-  CapPublishConstantAckResponse as M26PublishConstantAckResponse,
-  PublishConstantRequest as M26PublishConstantRequest,
-  ReopenCapPeriodRequest as M26ReopenCapPeriodRequest,
-  ResolveVarianceRequest as M26ResolveVarianceRequest,
-  CapSettlementViewDto as M26SettlementViewDto,
-  CapThresholdEventViewListResponse as M26ThresholdEventViewListResponse,
-} from "../../apps/backend/src/modules/26-cap/routes/m26-typebox";
-
-// M27 Cost Report (Form CMS-1984-14; §4.1) — request bodies/queries + §4.2 response DTOs.
-// Paste into scripts/openapi/enrichments.ts (replaces/extends the existing partial M27 import block).
-import {
-  AddBadDebtBodySchema as M27AddBadDebtBodySchema,
-  AllocationAcceptedResponseSchema as M27AllocationAcceptedResponseSchema,
-  ApplyMappingBodySchema as M27ApplyMappingBodySchema,
-  ApproveForSubmitBodySchema as M27ApproveForSubmitBodySchema,
-  BadDebtRecordListResponseSchema as M27BadDebtRecordListResponseSchema,
-  BadDebtRecordResponseSchema as M27BadDebtRecordResponseSchema,
-  ComplianceWindowOrNullResponseSchema as M27ComplianceWindowOrNullResponseSchema,
-  ComplianceWindowResponseSchema as M27ComplianceWindowResponseSchema,
-  CostCenterMappingListResponseSchema as M27CostCenterMappingListResponseSchema,
-  CostReportDetailResponseSchema as M27CostReportDetailResponseSchema,
-  CostReportListQuerySchema as M27CostReportListQuerySchema,
-  CostReportPageResponseSchema as M27CostReportPageResponseSchema,
-  CreateCostReportBodySchema as M27CreateCostReportBodySchema,
-  CreateValidationRuleBodySchema as M27CreateValidationRuleBodySchema,
-  DeadlineExtensionBodySchema as M27DeadlineExtensionBodySchema,
-  EcrSubmissionListResponseSchema as M27EcrSubmissionListResponseSchema,
-  EcrSubmissionResponseSchema as M27EcrSubmissionResponseSchema,
-  ImportJobAcceptedResponseSchema as M27ImportJobAcceptedResponseSchema,
-  ManualTrialBalanceBodySchema as M27ManualTrialBalanceBodySchema,
-  ManualWageDataBodySchema as M27ManualWageDataBodySchema,
-  MappingPreviewResponseSchema as M27MappingPreviewResponseSchema,
-  OverrideValidationResultBodySchema as M27OverrideValidationResultBodySchema,
-  PatchCostReportBodySchema as M27PatchCostReportBodySchema,
-  PreviewMappingBodySchema as M27PreviewMappingBodySchema,
-  PutWorksheetBodySchema as M27PutWorksheetBodySchema,
-  RecordAcknowledgmentBodySchema as M27RecordAcknowledgmentBodySchema,
-  RefreshInputsAcceptedResponseSchema as M27RefreshInputsAcceptedResponseSchema,
-  ReopenBodySchema as M27ReopenBodySchema,
-  ResetMappingBodySchema as M27ResetMappingBodySchema,
-  SnapshotDetailResponseSchema as M27SnapshotDetailResponseSchema,
-  SnapshotSummaryListResponseSchema as M27SnapshotSummaryListResponseSchema,
-  StatisticDataOrNullResponseSchema as M27StatisticDataOrNullResponseSchema,
-  StatisticsRefreshAcceptedResponseSchema as M27StatisticsRefreshAcceptedResponseSchema,
-  SubmitBodySchema as M27SubmitBodySchema,
-  SubmitPastDeadlineBodySchema as M27SubmitPastDeadlineBodySchema,
-  TrialBalanceImportListResponseSchema as M27TrialBalanceImportListResponseSchema,
-  TrialBalanceImportResponseSchema as M27TrialBalanceImportResponseSchema,
-  UpdateBadDebtBodySchema as M27UpdateBadDebtBodySchema,
-  UpdateValidationRuleBodySchema as M27UpdateValidationRuleBodySchema,
-  ValidationJobAcceptedResponseSchema as M27ValidationJobAcceptedResponseSchema,
-  ValidationOverrideResponseSchema as M27ValidationOverrideResponseSchema,
-  ValidationRuleListResponseSchema as M27ValidationRuleListResponseSchema,
-  ValidationRuleResponseSchema as M27ValidationRuleResponseSchema,
-  ValidationRunDetailResponseSchema as M27ValidationRunDetailResponseSchema,
-  ValidationRunSummaryListResponseSchema as M27ValidationRunSummaryListResponseSchema,
-  WageDataImportListResponseSchema as M27WageDataImportListResponseSchema,
-  WageDataImportResponseSchema as M27WageDataImportResponseSchema,
-  WorksheetResponseSchema as M27WorksheetResponseSchema,
-} from "../../apps/backend/src/modules/27-cost-report/routes/cost-report-typebox";
 
 // M33 Reporting & Dashboards — OpenAPI enrichment imports (paste into scripts/openapi/enrichments.ts).
 // NOTE: existing M33 imports already pull DashboardListQuerySchema/MvListQuerySchema (reporting-typebox)
@@ -1577,570 +1563,6 @@ import {
 // colliding with the pre-existing partial M34 import block (which this block supersedes — later
 // Object.assign wins). Response DTOs mirror the service views and are Conforms-pinned in the
 // respective *-typebox.ts files.
-
-// ── platform-ops surface (routes/platform/platform-typebox.ts) ──────────────────────────────────────
-import {
-  // queries
-  ApproveOversizedExportAckSchema as M34ApproveOversizedExportAckSchema,
-  ApproveOversizedExportRequest as M34ApproveOversizedExportRequest,
-  BaaRegisterListQuerySchema as M34BaaRegisterListQuerySchema,
-  BaaRegisterListResponseSchema as M34BaaRegisterListResponseSchema,
-  CloseSessionAckSchema as M34CloseSessionAckSchema,
-  CloseSessionRequest as M34CloseSessionRequest,
-  // bodies
-  CreateBaaRequest as M34CreateBaaRequest,
-  DekRotateRequest as M34DekRotateRequest,
-  ElevateSessionAckSchema as M34ElevateSessionAckSchema,
-  FeatureFlagListQuerySchema as M34FeatureFlagListQuerySchema,
-  FeatureFlagListResponseSchema as M34FeatureFlagListResponseSchema,
-  FeatureFlagViewSchema as M34FeatureFlagViewSchema,
-  InvitationListQuerySchema as M34InvitationListQuerySchema,
-  InvitationListResponseSchema as M34InvitationListResponseSchema,
-  IssueInvitationRequest as M34IssueInvitationRequest,
-  KeyRingMetadataViewSchema as M34KeyRingMetadataViewSchema,
-  KillSwitchRequest as M34KillSwitchRequest,
-  OffboardTenantRequest as M34OffboardTenantRequest,
-  OnboardingTemplateListQuerySchema as M34OnboardingTemplateListQuerySchema,
-  OnboardingTemplateListResponseSchema as M34OnboardingTemplateListResponseSchema,
-  OnboardingTemplateViewSchema as M34OnboardingTemplateViewSchema,
-  // responses
-  BaaRecordViewSchema as M34PlatformBaaRecordViewSchema,
-  PlatformSupportConsentGrantListQuerySchema as M34PlatformSupportConsentGrantListQuerySchema,
-  PlatformSupportConsentGrantListResponseSchema as M34PlatformSupportConsentGrantListResponseSchema,
-  TenantExportJobListResponseSchema as M34PlatformTenantExportJobListResponseSchema,
-  ProvisionRetryAckSchema as M34ProvisionRetryAckSchema,
-  ProvisionStatusViewSchema as M34ProvisionStatusViewSchema,
-  ProvisionTenantRequest as M34ProvisionTenantRequest,
-  QualifyIntentAckSchema as M34QualifyIntentAckSchema,
-  QualifyIntentRequest as M34QualifyIntentRequest,
-  RejectIntentAckSchema as M34RejectIntentAckSchema,
-  RejectIntentRequest as M34RejectIntentRequest,
-  RevokeInvitationAckSchema as M34RevokeInvitationAckSchema,
-  SessionEventListQuerySchema as M34SessionEventListQuerySchema,
-  ShredTenantRequest as M34ShredTenantRequest,
-  SignupIntentListQuerySchema as M34SignupIntentListQuerySchema,
-  SignupIntentListResponseSchema as M34SignupIntentListResponseSchema,
-  StartSessionAckSchema as M34StartSessionAckSchema,
-  StartSessionRequest as M34StartSessionRequest,
-  StatusTransitionRequest as M34StatusTransitionRequest,
-  SupportSessionEventListResponseSchema as M34SupportSessionEventListResponseSchema,
-  SupportSessionListQuerySchema as M34SupportSessionListQuerySchema,
-  SupportSessionListResponseSchema as M34SupportSessionListResponseSchema,
-  TenantExportJobListQuerySchema as M34TenantExportJobListQuerySchema,
-  TenantInvitationViewSchema as M34TenantInvitationViewSchema,
-  TenantJobAckSchema as M34TenantJobAckSchema,
-  TenantListQuerySchema as M34TenantListQuerySchema,
-  TenantListResponseSchema as M34TenantListResponseSchema,
-  TenantOverviewViewSchema as M34TenantOverviewViewSchema,
-  TenantSlugAvailabilitySchema as M34TenantSlugAvailabilitySchema,
-  TenantStatusAckSchema as M34TenantStatusAckSchema,
-  UpdateBaaRequest as M34UpdateBaaRequest,
-  UpsertFeatureFlagRequest as M34UpsertFeatureFlagRequest,
-  UpsertOnboardingTemplateRequest as M34UpsertOnboardingTemplateRequest,
-} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/platform/platform-typebox";
-
-// ── tenant-scoped surface (routes/tenant/tenant-typebox.ts) ─────────────────────────────────────────
-import {
-  // bodies
-  BaaAttestRequest as M34BaaAttestRequest,
-  // queries
-  BaaListQuerySchema as M34BaaListQuerySchema,
-  // responses
-  BaaRecordListResponseSchema as M34BaaRecordListResponseSchema,
-  DownloadUrlViewSchema as M34DownloadUrlViewSchema,
-  DsarDenyRequest as M34DsarDenyRequest,
-  DsarExportJobListResponseSchema as M34DsarExportJobListResponseSchema,
-  DsarExportJobViewSchema as M34DsarExportJobViewSchema,
-  DsarExportRequest as M34DsarExportRequest,
-  DsarExtendRequest as M34DsarExtendRequest,
-  DsarListQuerySchema as M34DsarListQuerySchema,
-  GrantListQuerySchema as M34GrantListQuerySchema,
-  OnboardingBlockRequest as M34OnboardingBlockRequest,
-  OnboardingListQuerySchema as M34OnboardingListQuerySchema,
-  RevokeConsentGrantRequest as M34RevokeConsentGrantRequest,
-  TenantExportJobListResponseSchema as M34ScopedTenantExportJobListResponseSchema,
-  SupportConsentGrantListResponseSchema as M34SupportConsentGrantListResponseSchema,
-  SupportConsentGrantViewSchema as M34SupportConsentGrantViewSchema,
-  BaaRecordViewSchema as M34TenantBaaRecordViewSchema,
-  TenantExportJobViewSchema as M34TenantExportJobViewSchema,
-  TenantExportListQuerySchema as M34TenantExportListQuerySchema,
-  TenantExportRequest as M34TenantExportRequest,
-  SupportConsentGrantRequest as M34TenantSupportConsentGrantRequest,
-  TenantSupportSessionEventListResponseSchema as M34TenantSupportSessionEventListResponseSchema,
-  TenantSupportSessionListQuerySchema as M34TenantSupportSessionListQuerySchema,
-  TenantSupportSessionListResponseSchema as M34TenantSupportSessionListResponseSchema,
-} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/tenant/tenant-typebox";
-
-import {
-  ApproveHelpRequestRequest as M34ApproveHelpRequestRequest,
-  CloseHelpRequestRequest as M34CloseHelpRequestRequest,
-  FileHelpRequestRequest as M34FileHelpRequestRequest,
-  HelpRequestViewSchema as M34HelpRequestViewSchema,
-  PlatformHelpRequestListQuerySchema as M34PlatformHelpRequestListQuerySchema,
-  PlatformHelpRequestListResponseSchema as M34PlatformHelpRequestListResponseSchema,
-  PlatformHelpRequestViewSchema as M34PlatformHelpRequestViewSchema,
-  ResolveHelpRequestRequest as M34ResolveHelpRequestRequest,
-  TenantHelpRequestListQuerySchema as M34TenantHelpRequestListQuerySchema,
-  TenantHelpRequestListResponseSchema as M34TenantHelpRequestListResponseSchema,
-} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/help-request-typebox";
-
-import {
-  ComplianceOfficerResponseSchema as M34ComplianceOfficerResponseSchema,
-  GoLiveAttestRequest as M34GoLiveAttestRequest,
-  GoLiveResponseSchema as M34GoLiveResponseSchema,
-  OrgProfileRequest as M34OrgProfileRequest,
-  OrgProfileViewSchema as M34OrgProfileViewSchema,
-  PlatformAttestStepRequest as M34PlatformAttestStepRequest,
-  PlatformReasonRequest as M34PlatformReasonRequest,
-  PlatformWizardResponseSchema as M34PlatformWizardResponseSchema,
-  SetComplianceOfficerPlatformRequest as M34SetComplianceOfficerPlatformRequest,
-  SetComplianceOfficerRequest as M34SetComplianceOfficerRequest,
-  TenantAttestStepRequest as M34TenantAttestStepRequest,
-  TenantCompleteStepRequest as M34TenantCompleteStepRequest,
-  TenantReopenStepRequest as M34TenantReopenStepRequest,
-  TenantWizardResponseSchema as M34TenantWizardResponseSchema,
-  WizardStepViewSchema as M34WizardStepViewSchema,
-} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/onboarding-wizard-typebox";
-
-// ── public self-serve surface (routes/typebox.ts) ───────────────────────────────────────────────────
-import {
-  AcceptInvitationAckSchema as M34AcceptInvitationAckSchema,
-  AcceptInvitationRequest as M34AcceptInvitationRequest,
-  PublicSignupIntentAckSchema as M34PublicSignupIntentAckSchema,
-  PublicSignupIntentRequest as M34PublicSignupIntentRequest,
-  VerifyEmailAckSchema as M34VerifyEmailAckSchema,
-} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/typebox";
-
-import { AckBroadcastAcknowledgedSchema as M36AckBroadcastAcknowledgedSchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastCreateBodySchema as M36AckBroadcastCreateBodySchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastCreatedSchema as M36AckBroadcastCreatedSchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastWithdrawnSchema as M36AckBroadcastWithdrawnSchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastDetailQuerySchema as M36AckBroadcastDetailQuerySchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastDetailSchema as M36AckBroadcastDetailSchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastListSchema as M36AckBroadcastListSchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-import { AckBroadcastMineSchema as M36AckBroadcastMineSchema } from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
-// M36 WP 4.2 acknowledgment requests.
-import {
-  AckChannelListResponseSchema as M36AckChannelListResponseSchema,
-  AckCreateResponseSchema as M36AckCreateResponseSchema,
-  AckDetailResponseSchema as M36AckDetailResponseSchema,
-  AckReassignCandidatesResponseSchema as M36AckReassignCandidatesResponseSchema,
-  AckRequestResponseSchema as M36AckRequestResponseSchema,
-  AckSupervisorReassignResponseSchema as M36AckSupervisorReassignResponseSchema,
-  CreateAckBodySchema as M36CreateAckBodySchema,
-  EmptyAckBodySchema as M36EmptyAckBodySchema,
-  ReassignAckBodySchema as M36ReassignAckBodySchema,
-  SupervisorReassignBodySchema as M36SupervisorReassignBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/ack-typebox";
-import {
-  AlertDeliveriesQuerySchema as M36AlertDeliveriesQuerySchema,
-  AlertDeliveriesResponseSchema as M36AlertDeliveriesResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/admin-alert-deliveries-routes";
-// M36 WP 6.5 AI summaries and reply drafts (ADR-0095, PROPOSED).
-import {
-  AiDraftResponseSchema as M36AiDraftResponseSchema,
-  AiOutcomeBodySchema as M36AiOutcomeBodySchema,
-  AiRequestBodySchema as M36AiRequestBodySchema,
-  AiStatusResponseSchema as M36AiStatusResponseSchema,
-  AiSummaryResponseSchema as M36AiSummaryResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/ai-typebox";
-// M36 WP 6.10 alarm ingest, watch only (ADR-0102, PROPOSED).
-import {
-  AlarmIngestAcceptedResponseSchema as M36AlarmAcceptedResponseSchema,
-  CreateAlarmSourceBodySchema as M36AlarmCreateBodySchema,
-  AlarmSourceCredentialResponseSchema as M36AlarmCredentialResponseSchema,
-  AlarmEventBodySchema as M36AlarmEventBodySchema,
-  AlarmSourceListResponseSchema as M36AlarmSourceListResponseSchema,
-  AlarmSourceResponseSchema as M36AlarmSourceResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/alarm-ingest-typebox";
-// M36 WP 5.8 break-glass (ADR-0087, PROPOSED).
-import {
-  CompleteReviewBodySchema as M36BreakGlassCompleteBodySchema,
-  CreateBreakGlassBodySchema as M36BreakGlassCreateBodySchema,
-  GrantListResponseSchema as M36BreakGlassGrantListResponseSchema,
-  GrantResponseSchema as M36BreakGlassGrantResponseSchema,
-  ReviewDetailResponseSchema as M36BreakGlassReviewDetailResponseSchema,
-  ReviewListResponseSchema as M36BreakGlassReviewListResponseSchema,
-  ListReviewsQuerySchema as M36BreakGlassReviewsQuerySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/break-glass-typebox";
-import { ClinicalLinkResolveResponseSchema as M36ClinicalLinkResolveResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/clinical-link-typebox";
-// M36 WP 6.9 death-event coordination board (ADR-0098, PROPOSED).
-import {
-  DeathBoardHistoryResponseSchema as M36DeathBoardHistoryResponseSchema,
-  DeathBoardItemResponseSchema as M36DeathBoardItemResponseSchema,
-  DeathBoardListResponseSchema as M36DeathBoardListResponseSchema,
-  DeathBoardResponseSchema as M36DeathBoardResponseSchema,
-  ListDeathBoardsQuerySchema as M36ListDeathBoardsQuerySchema,
-  ReassignDeathBoardItemBodySchema as M36ReassignDeathBoardItemBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/death-board-typebox";
-// M36 WP 4.8 deep-link resolver.
-import { DeliveryTargetResponseSchema as M36DeliveryTargetResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/delivery-target-typebox";
-import {
-  DraftQuerySchema as M36DraftQuerySchema,
-  DraftResponseSchema as M36DraftResponseSchema,
-  SaveDraftBodySchema as M36SaveDraftBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/draft-typebox";
-import { EmergencyAcknowledgedSchema as M36EmergencyAcknowledgedSchema } from "../../apps/backend/src/modules/36-messaging/routes/emergency-typebox";
-import { EmergencyCreatedSchema as M36EmergencyCreatedSchema } from "../../apps/backend/src/modules/36-messaging/routes/emergency-typebox";
-import { EmergencyDetailSchema as M36EmergencyDetailSchema } from "../../apps/backend/src/modules/36-messaging/routes/emergency-typebox";
-import { EmergencyListSchema as M36EmergencyListSchema } from "../../apps/backend/src/modules/36-messaging/routes/emergency-typebox";
-import { EmergencyMineSchema as M36EmergencyMineSchema } from "../../apps/backend/src/modules/36-messaging/routes/emergency-typebox";
-// M36 WP 5.7 restricted messaging export (ADR-0089, PROPOSED).
-import {
-  CreateExportBodySchema as M36ExportCreateBodySchema,
-  DecideExportBodySchema as M36ExportDecideBodySchema,
-  ExportDetailResponseSchema as M36ExportDetailResponseSchema,
-  ExportListResponseSchema as M36ExportListResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/export-typebox";
-// M36 WP 6.6 external partner share (ADR-0096, PROPOSED).
-import {
-  CreateExternalShareBodySchema as M36ExtShareCreateBodySchema,
-  CreatedExternalShareResponseSchema as M36ExtShareCreatedResponseSchema,
-  ExternalShareListResponseSchema as M36ExtShareListResponseSchema,
-  ExternalShareResponseSchema as M36ExtShareResponseSchema,
-  PartnerMessagesResponseSchema as M36PartnerMessagesResponseSchema,
-  PartnerRedeemBodySchema as M36PartnerRedeemBodySchema,
-  PartnerRedeemResponseSchema as M36PartnerRedeemResponseSchema,
-  PartnerStateResponseSchema as M36PartnerStateResponseSchema,
-  PartnerVerifiedResponseSchema as M36PartnerVerifiedResponseSchema,
-  PartnerVerifyBodySchema as M36PartnerVerifyBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/external-share-typebox";
-// M36 WP 6.7 family / caregiver messaging (ADR-0099, PROPOSED).
-import {
-  FamilyCaregiversResponseSchema as M36FamilyCaregiversResponseSchema,
-  FamilyContactListResponseSchema as M36FamilyContactListResponseSchema,
-  FamilyContactMessagesResponseSchema as M36FamilyContactMessagesResponseSchema,
-  FamilyContactStateResponseSchema as M36FamilyContactStateResponseSchema,
-  FamilyContactSummarySchema as M36FamilyContactSummarySchema,
-  FamilyContactVerifiedResponseSchema as M36FamilyContactVerifiedResponseSchema,
-  CreateFamilyInvitationBodySchema as M36FamilyInviteBodySchema,
-  CreatedFamilyInvitationResponseSchema as M36FamilyInviteResponseSchema,
-  FamilyRedeemBodySchema as M36FamilyRedeemBodySchema,
-  FamilyRedeemResponseSchema as M36FamilyRedeemResponseSchema,
-  FamilyReplyBodySchema as M36FamilyReplyBodySchema,
-  FamilyReplyResponseSchema as M36FamilyReplyResponseSchema,
-  FamilySendBodySchema as M36FamilySendBodySchema,
-  FamilySendResponseSchema as M36FamilySendResponseSchema,
-  FamilySettingsBodySchema as M36FamilySettingsBodySchema,
-  FamilySettingsResponseSchema as M36FamilySettingsResponseSchema,
-  FamilyThreadResponseSchema as M36FamilyThreadResponseSchema,
-  FamilyVerifyBodySchema as M36FamilyVerifyBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/family-typebox";
-// M36 WP 2.7b C4 tenant global search switch.
-import {
-  GlobalSearchSettingsViewSchema as M36GlobalSearchSettingsViewSchema,
-  PutGlobalSearchSettingsBodySchema as M36PutGlobalSearchSettingsBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/global-search-settings-typebox";
-import {
-  GlobalSearchQuerySchema as M36GlobalSearchQuerySchema,
-  GlobalSearchResponseSchema as M36GlobalSearchResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/global-search-typebox";
-// M36 WP 3.5 clinical handoffs.
-import {
-  AcceptHandoffBodySchema as M36AcceptHandoffBodySchema,
-  DeclineHandoffBodySchema as M36DeclineHandoffBodySchema,
-  CaseloadResponseSchema as M36HandoffCaseloadResponseSchema,
-  HandoffListResponseSchema as M36HandoffListResponseSchema,
-  HandoffPolicyViewSchema as M36HandoffPolicyViewSchema,
-  PrefillBodySchema as M36HandoffPrefillBodySchema,
-  PrefillResponseSchema as M36HandoffPrefillResponseSchema,
-  HandoffResponseSchema as M36HandoffResponseSchema,
-  ListHandoffsQuerySchema as M36ListHandoffsQuerySchema,
-  OfferHandoffBodySchema as M36OfferHandoffBodySchema,
-  OfferHandoffResponseSchema as M36OfferHandoffResponseSchema,
-  PutHandoffPolicyBodySchema as M36PutHandoffPolicyBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/handoff-typebox";
-// M36 WP 3.6 IDG discussions.
-import {
-  IdgDiscussionListResponseSchema as M36IdgDiscussionListResponseSchema,
-  IdgDiscussionQuerySchema as M36IdgDiscussionQuerySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/idg-discussion-typebox";
-// M36 WP 6.1 smart work inbox.
-import {
-  InboxQuerySchema as M36InboxQuerySchema,
-  InboxResponseSchema as M36InboxResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/inbox-typebox";
-// M36 WP 3.10 medication questions.
-import {
-  AskMedicationQuestionBodySchema as M36AskMedicationQuestionBodySchema,
-  MedicationQuestionOptionsResponseSchema as M36MedicationQuestionOptionsResponseSchema,
-  MedicationQuestionResponseSchema as M36MedicationQuestionResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/medication-question-typebox";
-// ── M36 Secure Messaging & Alerts — request + response schema imports (all M36-aliased) ──
-import {
-  // request schemas (query / body) — reused as-is
-  AddMemberBodySchema as M36AddMemberBodySchema,
-  // §4.2 response DTOs (added this task, pinned by Conforms to the route-service views)
-  AlertInboxResponseSchema as M36AlertInboxResponseSchema,
-  AlertRuleListResponseSchema as M36AlertRuleListResponseSchema,
-  AlertRulePatchSchema as M36AlertRulePatchSchema,
-  AlertRuleResponseSchema as M36AlertRuleResponseSchema,
-  AnnounceBodySchema as M36AnnounceBodySchema,
-  AttachmentAccessResponseSchema as M36AttachmentAccessResponseSchema,
-  AttachmentStatusResponseSchema as M36AttachmentStatusResponseSchema,
-  AuthorizeAttachmentBodySchema as M36AuthorizeAttachmentBodySchema,
-  AuthorizeAttachmentResponseSchema as M36AuthorizeAttachmentResponseSchema,
-  ChannelDetailResponseSchema as M36ChannelDetailResponseSchema,
-  ChannelListResponseSchema as M36ChannelListResponseSchema,
-  ChannelMembersResponseSchema as M36ChannelMembersResponseSchema,
-  CreateGroupBodySchema as M36CreateGroupBodySchema,
-  DeliveryEndpointResponseSchema as M36DeliveryEndpointResponseSchema,
-  DmStaffSearchQuerySchema as M36DmStaffSearchQuerySchema,
-  DmStaffSearchResponseSchema as M36DmStaffSearchResponseSchema,
-  EditMessageBodySchema as M36EditMessageBodySchema,
-  EditMessageResponseSchema as M36EditMessageResponseSchema,
-  EndpointListResponseSchema as M36EndpointListResponseSchema,
-  ListMessagesQuerySchema as M36ListMessagesQuerySchema,
-  ListThreadQuerySchema as M36ListThreadQuerySchema,
-  MentionCandidateQuerySchema as M36MentionCandidateQuerySchema,
-  MentionCandidateResponseSchema as M36MentionCandidateResponseSchema,
-  MentionNonMemberQuerySchema as M36MentionNonMemberQuerySchema,
-  MentionNonMemberResponseSchema as M36MentionNonMemberResponseSchema,
-  MessageListResponseSchema as M36MessageListResponseSchema,
-  NotificationPreferencesResponseSchema as M36NotificationPreferencesResponseSchema,
-  OpenCareTeamConversationResponseSchema as M36OpenCareTeamConversationResponseSchema,
-  OpenDmBodySchema as M36OpenDmBodySchema,
-  OpenDmResponseSchema as M36OpenDmResponseSchema,
-  PreferencesBodySchema as M36PreferencesBodySchema,
-  PutPreferencesResponseSchema as M36PutPreferencesResponseSchema,
-  ReadBodySchema as M36ReadBodySchema,
-  RegisterEndpointBodySchema as M36RegisterEndpointBodySchema,
-  SendMessageBodySchema as M36SendMessageBodySchema,
-  SendMessageResponseSchema as M36SendMessageResponseSchema,
-  ThreadResponseSchema as M36ThreadResponseSchema,
-  VerifyEndpointBodySchema as M36VerifyEndpointBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/messaging-typebox";
-// M36 WP 5.9 workforce offboarding (ADR-0084, PROPOSED).
-import { OffboardingResponseSchema as M36OffboardingResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/offboarding-typebox";
-// M36 WP 4.12 on-call directory.
-import {
-  OnCallCoverageQuerySchema as M36OnCallCoverageQuerySchema,
-  OnCallCoverageResponseSchema as M36OnCallCoverageResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/oncall-typebox";
-import { PatientContextResponseSchema as M36PatientContextResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/patient-context-typebox";
-import {
-  CreatePollBodySchema as M36CreatePollBodySchema,
-  CreatePollResponseSchema as M36CreatePollResponseSchema,
-  PollDetailViewSchema as M36PollDetailViewSchema,
-  PollResultResponseSchema as M36PollResultResponseSchema,
-  VotePollBodySchema as M36VotePollBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/poll-typebox";
-// M36 WP 3.7 chart promotion.
-import {
-  ListPromotionsQuerySchema as M36ListPromotionsQuerySchema,
-  MessagePromotionsResponseSchema as M36MessagePromotionsResponseSchema,
-  PromotionListResponseSchema as M36PromotionListResponseSchema,
-  PromotionResponseSchema as M36PromotionResponseSchema,
-  RequestPromotionBodySchema as M36RequestPromotionBodySchema,
-  RequestPromotionResponseSchema as M36RequestPromotionResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/promotion-typebox";
-import {
-  PinListResponseSchema as M36PinListResponseSchema,
-  PinResponseSchema as M36PinResponseSchema,
-  SetReactionResponseSchema as M36SetReactionResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/reaction-pin-typebox";
-// M36 WP 5.6 retention and legal-hold governance (ADR-0086, PROPOSED).
-import {
-  ApplyHoldBodySchema as M36ApplyHoldBodySchema,
-  HoldListResponseSchema as M36HoldListResponseSchema,
-  HoldResponseSchema as M36HoldResponseSchema,
-  RedactionListResponseSchema as M36RedactionListResponseSchema,
-  RedactionResponseSchema as M36RedactionResponseSchema,
-  ReleaseHoldBodySchema as M36ReleaseHoldBodySchema,
-  ReleasePreviewResponseSchema as M36ReleasePreviewResponseSchema,
-  RequestRedactionBodySchema as M36RequestRedactionBodySchema,
-  RetentionOverviewResponseSchema as M36RetentionOverviewResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/retention-governance-typebox";
-// M36 WP 3.8 lifecycle review queue.
-import {
-  CloseReviewBodySchema as M36CloseReviewBodySchema,
-  ListReviewItemsQuerySchema as M36ListReviewItemsQuerySchema,
-  ReassignReviewBodySchema as M36ReassignReviewBodySchema,
-  ReviewItemResponseSchema as M36ReviewItemResponseSchema,
-  ReviewListResponseSchema as M36ReviewListResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/review-typebox";
-// M36 role-based send (ADR-0081, PROPOSED).
-import {
-  AfterHoursLinesQuerySchema as M36AfterHoursLinesQuerySchema,
-  AfterHoursLinesResponseSchema as M36AfterHoursLinesResponseSchema,
-  RoleSendResolutionQuerySchema as M36RoleSendResolutionQuerySchema,
-  RoleSendResolutionResponseSchema as M36RoleSendResolutionResponseSchema,
-  RoleSendResponseSchema as M36RoleSendResponseSchema,
-  SendRoleMessageBodySchema as M36SendRoleMessageBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/role-send-typebox";
-// M36 WP 3.3 SBAR policy.
-import {
-  PutSbarPolicyBodySchema as M36PutSbarPolicyBodySchema,
-  SbarPolicyResponseSchema as M36SbarPolicyResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/sbar-typebox";
-import {
-  CancelScheduledResponseSchema as M36CancelScheduledResponseSchema,
-  CreateScheduledBodySchema as M36CreateScheduledBodySchema,
-  RescheduleBodySchema as M36RescheduleBodySchema,
-  ScheduledListQuerySchema as M36ScheduledListQuerySchema,
-  ScheduledListResponseSchema as M36ScheduledListResponseSchema,
-  ScheduledMessageViewSchema as M36ScheduledMessageViewSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/scheduled-send-typebox";
-import {
-  SearchMessagesQuerySchema as M36SearchMessagesQuerySchema,
-  SearchMessagesResponseSchema as M36SearchMessagesResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/search-typebox";
-// M36 WP 5.5 device and session manager (ADR-0083, PROPOSED).
-import {
-  DeviceListResponseSchema as M36DeviceListResponseSchema,
-  DeviceRevokeResponseSchema as M36DeviceRevokeResponseSchema,
-  SessionAdminListQuerySchema as M36SessionAdminListQuerySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/session-device-typebox";
-// M36 WP 4.10 snooze and reminders.
-import {
-  ClearedResponseSchema as M36ClearedResponseSchema,
-  ReminderBodySchema as M36ReminderBodySchema,
-  ReminderListResponseSchema as M36ReminderListResponseSchema,
-  ReminderResponseSchema as M36ReminderResponseSchema,
-  SnoozeBodySchema as M36SnoozeBodySchema,
-  SnoozeResponseSchema as M36SnoozeResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/snooze-reminder-typebox";
-// M36 WP 3.4 communication tasks.
-import {
-  CloseTaskBodySchema as M36CloseTaskBodySchema,
-  ConvertTaskBodySchema as M36ConvertTaskBodySchema,
-  ConvertTaskResponseSchema as M36ConvertTaskResponseSchema,
-  ListTasksQuerySchema as M36ListTasksQuerySchema,
-  ReassignTaskBodySchema as M36ReassignTaskBodySchema,
-  TaskDetailResponseSchema as M36TaskDetailResponseSchema,
-  TaskListResponseSchema as M36TaskListResponseSchema,
-  TaskResponseSchema as M36TaskResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/task-typebox";
-// M36 WP 2.8 message templates & saved replies.
-import {
-  CreateTemplateBodySchema as M36CreateTemplateBodySchema,
-  PutOverlayBodySchema as M36PutOverlayBodySchema,
-  TemplateAdminResponseSchema as M36TemplateAdminResponseSchema,
-  TemplateListResponseSchema as M36TemplateListResponseSchema,
-  TemplateViewSchema as M36TemplateViewSchema,
-  UpdateTemplateBodySchema as M36UpdateTemplateBodySchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/template-typebox";
-// M36 WP 4.9 supervisor unacknowledged queue.
-import {
-  UnacknowledgedQuerySchema as M36UnacknowledgedQuerySchema,
-  UnacknowledgedResponseSchema as M36UnacknowledgedResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/unacknowledged-typebox";
-// M36 WP 4.1 urgent clinical message.
-import {
-  SendUrgentMessageBodySchema as M36SendUrgentMessageBodySchema,
-  UrgentMessageOptionsResponseSchema as M36UrgentMessageOptionsResponseSchema,
-  UrgentMessageResponseSchema as M36UrgentMessageResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/urgent-typebox";
-
-// M36 WP 2.9 — announcement receipts + department channels.
-import {
-  AnnouncementReceiptsResponseSchema as M36AnnouncementReceiptsResponseSchema,
-  CreateDepartmentChannelBodySchema as M36CreateDepartmentChannelBodySchema,
-  CreateDepartmentChannelResponseSchema as M36CreateDepartmentChannelResponseSchema,
-} from "../../apps/backend/src/modules/36-messaging/routes/announcement-typebox";
-
-// M38 Clinical Terminology Service — response DTOs (all M38-aliased).
-// Merge these named imports into scripts/openapi/enrichments.ts. NOTE: an existing import already
-// brings in `SearchQuerySchema as TerminologySearchQuerySchema` (line ~585) — keep that one; these
-// are the added response/echo schemas. Request query/param schemas are reused from source.
-import {
-  AdminAttestationBodySchema as M38AdminAttestationBodySchema,
-  AdminAttestationCreatedResponseSchema as M38AdminAttestationCreatedResponseSchema,
-  AdminAttestationRevokedResponseSchema as M38AdminAttestationRevokedResponseSchema,
-  AdminAttestationsQuerySchema as M38AdminAttestationsQuerySchema,
-  AdminAttestationsResponseSchema as M38AdminAttestationsResponseSchema,
-  AdminExtensionsQuerySchema as M38AdminExtensionsQuerySchema,
-  AdminExtensionsResponseSchema as M38AdminExtensionsResponseSchema,
-  AdminLoadBodySchema as M38AdminLoadBodySchema,
-  AdminLoadResponseSchema as M38AdminLoadResponseSchema,
-  AdminRefreshEmbeddingsResponseSchema as M38AdminRefreshEmbeddingsResponseSchema,
-  AdminUploadBodySchema as M38AdminUploadBodySchema,
-  AdminUploadResponseSchema as M38AdminUploadResponseSchema,
-  AdminVersionsQuerySchema as M38AdminVersionsQuerySchema,
-  AdminVersionsResponseSchema as M38AdminVersionsResponseSchema,
-  AttributionsResponseSchema as M38AttributionsResponseSchema,
-  ConceptResponseSchema as M38ConceptResponseSchema,
-  DeprecationLookupResponseSchema as M38DeprecationLookupResponseSchema,
-  ExpandQuerySchema as M38ExpandQuerySchema,
-  ExpandResponseSchema as M38ExpandResponseSchema,
-  ExtensionBodySchema as M38ExtensionBodySchema,
-  ExtensionCreatedResponseSchema as M38ExtensionCreatedResponseSchema,
-  IsMemberQuerySchema as M38IsMemberQuerySchema,
-  LookupQuerySchema as M38LookupQuerySchema,
-  MembershipResponseSchema as M38MembershipResponseSchema,
-  RemediationQuerySchema as M38RemediationQuerySchema,
-  RemediationResponseSchema as M38RemediationResponseSchema,
-  ValidateQuerySchema as M38ValidateQuerySchema,
-  ValidateResponseSchema as M38ValidateResponseSchema,
-  ValueSetCatalogQuerySchema as M38ValueSetCatalogQuerySchema,
-  ValueSetCatalogResponseSchema as M38ValueSetCatalogResponseSchema,
-} from "../../apps/backend/src/modules/38-terminology/routes/terminology-typebox";
-
-// M39 Consent & Authorization Management — OpenAPI enrichment import.
-// Paste into scripts/openapi/enrichments.ts. Every symbol is M39-aliased. A LATER Object.assign block
-// (m39-block.ts) re-covers ALL 27 M39 routes, so it wins over the existing partial M39 entries.
-import {
-  // ── response DTOs (mirror service.ts views, pinned by Conforms) ──
-  ActivePrimaryDpoaResponseSchema as M39ActivePrimaryDpoaResponse,
-  // ── request bodies + queries (the module's own validators) ──
-  AddDpoaAgentBodySchema as M39AddDpoaAgentBody,
-  AddRecipientBodySchema as M39AddRecipientBody,
-  BereavementOutreachBodySchema as M39BereavementOutreachBody,
-  CascadeRetryResponseSchema as M39CascadeRetryResponse,
-  ConsentCatalogListResponseSchema as M39ConsentCatalogListResponse,
-  ConsentDpoaAgentListResponseSchema as M39ConsentDpoaAgentListResponse,
-  ConsentDpoaAgentResponseSchema as M39ConsentDpoaAgentResponse,
-  ConsentEvalAuditQuerySchema as M39ConsentEvalAuditQuery,
-  ConsentListResponseSchema as M39ConsentListResponse,
-  ConsentRecipientListResponseSchema as M39ConsentRecipientListResponse,
-  ConsentRecipientResponseSchema as M39ConsentRecipientResponse,
-  ConsentRecordResponseSchema as M39ConsentRecordResponse,
-  ConsentRenewalCycleListResponseSchema as M39ConsentRenewalCycleListResponse,
-  ConsentTypeOverlayResponseSchema as M39ConsentTypeOverlayResponse,
-  ConsentVersionChainResponseSchema as M39ConsentVersionChainResponse,
-  CreateDraftBodySchema as M39CreateDraftBody,
-  DelegatedAccessListResponseSchema as M39DelegatedAccessListResponse,
-  EvalAuditQuerySchema as M39EvalAuditByPatientQuery,
-  EvalAuditPageResponseSchema as M39EvalAuditPageResponse,
-  ExpiringConsentsQuerySchema as M39ExpiringConsentsQuery,
-  ExpiringConsentsResponseSchema as M39ExpiringConsentsResponse,
-  PostMortemEligibilityListResponseSchema as M39PostMortemEligibilityListResponse,
-  ReRenderReceiptResponseSchema as M39ReRenderReceiptResponse,
-  RemoveRecipientBodySchema as M39RemoveRecipientBody,
-  RenewBodySchema as M39RenewBody,
-  RevokeBodySchema as M39RevokeBody,
-  SignConsentBodySchema as M39SignConsentBody,
-  SupersedeBodySchema as M39SupersedeBody,
-  UpdateDpoaAgentBodySchema as M39UpdateDpoaAgentBody,
-  UpdateDraftBodySchema as M39UpdateDraftBody,
-  UpsertOverlayBodySchema as M39UpsertOverlayBody,
-} from "../../apps/backend/src/modules/39-consent/routes/consent-typebox";
-
-// M40 MDM response/request enrichment imports — every symbol M40-aliased to avoid colliding with
-// the existing local `MdmSearchResponseSchema` / `MdmResolvedSummarySchema` consts in enrichments.ts.
-// NOTE: `SearchQuerySchema as MdmSearchQuerySchema` is ALREADY imported near line 586 — reuse it,
-// do not re-import.
-import {
-  BaaBodySchema as M40BaaBodySchema,
-  MdmBaaCreatedResponseSchema as M40BaaCreatedResponseSchema,
-  MdmBaaListResponseSchema as M40BaaListResponseSchema,
-  GetOrCreateBodySchema as M40GetOrCreateBodySchema,
-  MdmGetOrCreateResponseSchema as M40GetOrCreateResponseSchema,
-  LicenseBodySchema as M40LicenseBodySchema,
-  MdmLicenseRecordedResponseSchema as M40LicenseRecordedResponseSchema,
-  MdmMergeApprovedResponseSchema as M40MergeApprovedResponseSchema,
-  MdmMergeRequestsResponseSchema as M40MergeRequestsResponseSchema,
-  NppesLookupBodySchema as M40NppesLookupBodySchema,
-  MdmNppesLookupResponseSchema as M40NppesLookupResponseSchema,
-  MdmNppesSyncLogResponseSchema as M40NppesSyncLogResponseSchema,
-  MdmOverlayAppliedResponseSchema as M40OverlayAppliedResponseSchema,
-  OverlayBodySchema as M40OverlayBodySchema,
-  MdmProvisionalPromotedResponseSchema as M40ProvisionalPromotedResponseSchema,
-  RejectBodySchema as M40RejectBodySchema,
-  MdmRelationshipsResponseSchema as M40RelationshipsResponseSchema,
-  MdmResolvedResponseSchema as M40ResolvedResponseSchema,
-  MdmSearchResponseSchema as M40SearchResponseSchema,
-} from "../../apps/backend/src/modules/40-mdm/routes/mdm-typebox";
 
 import {
   BootstrapCarePlanSchema as M7BootstrapCarePlanSchema,
@@ -2225,6 +1647,7 @@ import {
   DraftPolicyResponseSchema as M8DraftPolicyResponseSchema,
   PutDraftPolicySchema as M8PutDraftPolicySchema,
 } from "../../apps/backend/src/modules/08-encounters/routes/drafting-typebox";
+// WP 3.7 chart promotion, owner side (M8 + M14) - S3.
 import {
   AddendumFinalizeResponseSchema as M8AddendumFinalizeResponseSchema,
   AddendumSelectionsResponseSchema as M8AddendumSelectionsResponseSchema,
@@ -2238,6 +1661,7 @@ import {
   CarePlanLinkListResponseSchema as M8CarePlanLinkListResponseSchema,
   CarePlanLinkResponseSchema as M8CarePlanLinkResponseSchema,
   CarePlanLinkSchema as M8CarePlanLinkSchema,
+  ChartPromotionListResponseSchema as M8ChartPromotionListResponseSchema,
   ConfirmVisitModalityResponseSchema as M8ConfirmVisitModalityResponseSchema,
   ConfirmVisitModalitySchema as M8ConfirmVisitModalitySchema,
   CosignSignResponseSchema as M8CosignSignResponseSchema,
@@ -2266,6 +1690,8 @@ import {
   ModificationDecisionSchema as M8ModificationDecisionSchema,
   ModificationResponseSchema as M8ModificationResponseSchema,
   MyNotesResponseSchema as M8MyNotesResponseSchema,
+  RejectChartPromotionResponseSchema as M8RejectChartPromotionResponseSchema,
+  RejectChartPromotionSchema as M8RejectChartPromotionSchema,
   RenderPayloadResponseSchema as M8RenderPayloadResponseSchema,
   SelectionsUpdateResponseSchema as M8SelectionsUpdateResponseSchema,
   SelectionsViewResponseSchema as M8SelectionsViewResponseSchema,
@@ -2281,12 +1707,11 @@ import {
   VoidEncounterSchema as M8VoidEncounterSchema,
   VoidResponseSchema as M8VoidResponseSchema,
 } from "../../apps/backend/src/modules/08-encounters/routes/encounters-typebox";
-// WP 3.7 chart promotion, owner side (M8 + M14) - S3.
 import {
-  ChartPromotionListResponseSchema as M8ChartPromotionListResponseSchema,
-  RejectChartPromotionResponseSchema as M8RejectChartPromotionResponseSchema,
-  RejectChartPromotionSchema as M8RejectChartPromotionSchema,
-} from "../../apps/backend/src/modules/08-encounters/routes/encounters-typebox";
+  InHomeRespiteCorrectionBodySchema as M8InHomeRespiteCorrectionBodySchema,
+  InHomeRespiteEvidenceListSchema as M8InHomeRespiteEvidenceListSchema,
+  InHomeRespiteEvidenceViewSchema as M8InHomeRespiteEvidenceViewSchema,
+} from "../../apps/backend/src/modules/08-encounters/routes/in-home-respite-routes";
 import {
   AcknowledgeChangeSchema as M9AcknowledgeChangeSchema,
   AssessmentDetailResponseSchema as M9AssessmentDetailResponseSchema,
@@ -2496,6 +1921,7 @@ import {
   ActionItemListQuerySchema as M14ActionItemListQuerySchema,
   ActionItemListResponseSchema as M14ActionItemListResponseSchema,
   ActionItemViewSchema as M14ActionItemViewSchema,
+  AddAgendaItemFromPromotionRequest as M14AddAgendaItemFromPromotionRequest,
   AddAgendaItemRequest as M14AddAgendaItemRequest,
   AdjournMeetingRequest as M14AdjournMeetingRequest,
   AgendaItemViewSchema as M14AgendaItemViewSchema,
@@ -2506,6 +1932,7 @@ import {
   AttendanceListResponseSchema as M14AttendanceListResponseSchema,
   AttendanceViewSchema as M14AttendanceViewSchema,
   CancelMeetingRequest as M14CancelMeetingRequest,
+  ChartPromotionListResponseSchema as M14ChartPromotionListResponseSchema,
   CreateActionItemRequest as M14CreateActionItemRequest,
   CreateDisciplineNoteRequest as M14CreateDisciplineNoteRequest,
   DecisionListResponseSchema as M14DecisionListResponseSchema,
@@ -2522,6 +1949,8 @@ import {
   RecordDecisionRequest as M14RecordDecisionRequest,
   RecurringPolicyRequest as M14RecurringPolicyRequest,
   RecurringPolicyViewSchema as M14RecurringPolicyViewSchema,
+  RejectChartPromotionRequest as M14RejectChartPromotionRequest,
+  RejectChartPromotionResponseSchema as M14RejectChartPromotionResponseSchema,
   RemovedResponseSchema as M14RemovedResponseSchema,
   RescheduleMeetingRequest as M14RescheduleMeetingRequest,
   ScheduleListResponseSchema as M14ScheduleListResponseSchema,
@@ -2534,12 +1963,6 @@ import {
   UpdateAttendanceRequest as M14UpdateAttendanceRequest,
   UpdateDecisionRequest as M14UpdateDecisionRequest,
   UpdateDisciplineNoteRequest as M14UpdateDisciplineNoteRequest,
-} from "../../apps/backend/src/modules/14-idg/routes/idg-typebox";
-import {
-  AddAgendaItemFromPromotionRequest as M14AddAgendaItemFromPromotionRequest,
-  ChartPromotionListResponseSchema as M14ChartPromotionListResponseSchema,
-  RejectChartPromotionRequest as M14RejectChartPromotionRequest,
-  RejectChartPromotionResponseSchema as M14RejectChartPromotionResponseSchema,
 } from "../../apps/backend/src/modules/14-idg/routes/idg-typebox";
 import {
   ApproveTimeOffRequest as M17ApproveTimeOffRequest,
@@ -2748,7 +2171,134 @@ import {
   WebhookAckResponse as M31WebhookAckResponse,
   WithinQuery as M31WithinQuery,
 } from "../../apps/backend/src/modules/31-portal/routes/portal-typebox";
-
+import {
+  ApproveHelpRequestRequest as M34ApproveHelpRequestRequest,
+  CloseHelpRequestRequest as M34CloseHelpRequestRequest,
+  FileHelpRequestRequest as M34FileHelpRequestRequest,
+  HelpRequestViewSchema as M34HelpRequestViewSchema,
+  PlatformHelpRequestListQuerySchema as M34PlatformHelpRequestListQuerySchema,
+  PlatformHelpRequestListResponseSchema as M34PlatformHelpRequestListResponseSchema,
+  PlatformHelpRequestViewSchema as M34PlatformHelpRequestViewSchema,
+  ResolveHelpRequestRequest as M34ResolveHelpRequestRequest,
+  TenantHelpRequestListQuerySchema as M34TenantHelpRequestListQuerySchema,
+  TenantHelpRequestListResponseSchema as M34TenantHelpRequestListResponseSchema,
+} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/help-request-typebox";
+import {
+  ComplianceOfficerResponseSchema as M34ComplianceOfficerResponseSchema,
+  GoLiveAttestRequest as M34GoLiveAttestRequest,
+  GoLiveResponseSchema as M34GoLiveResponseSchema,
+  OrgProfileRequest as M34OrgProfileRequest,
+  OrgProfileViewSchema as M34OrgProfileViewSchema,
+  PlatformAttestStepRequest as M34PlatformAttestStepRequest,
+  PlatformReasonRequest as M34PlatformReasonRequest,
+  PlatformWizardResponseSchema as M34PlatformWizardResponseSchema,
+  SetComplianceOfficerPlatformRequest as M34SetComplianceOfficerPlatformRequest,
+  SetComplianceOfficerRequest as M34SetComplianceOfficerRequest,
+  TenantAttestStepRequest as M34TenantAttestStepRequest,
+  TenantCompleteStepRequest as M34TenantCompleteStepRequest,
+  TenantReopenStepRequest as M34TenantReopenStepRequest,
+  TenantWizardResponseSchema as M34TenantWizardResponseSchema,
+  WizardStepViewSchema as M34WizardStepViewSchema,
+} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/onboarding-wizard-typebox";
+// ── platform-ops surface (routes/platform/platform-typebox.ts) ──────────────────────────────────────
+import {
+  // queries
+  ApproveOversizedExportAckSchema as M34ApproveOversizedExportAckSchema,
+  ApproveOversizedExportRequest as M34ApproveOversizedExportRequest,
+  BaaRegisterListQuerySchema as M34BaaRegisterListQuerySchema,
+  BaaRegisterListResponseSchema as M34BaaRegisterListResponseSchema,
+  CloseSessionAckSchema as M34CloseSessionAckSchema,
+  CloseSessionRequest as M34CloseSessionRequest,
+  // bodies
+  CreateBaaRequest as M34CreateBaaRequest,
+  DekRotateRequest as M34DekRotateRequest,
+  ElevateSessionAckSchema as M34ElevateSessionAckSchema,
+  FeatureFlagListQuerySchema as M34FeatureFlagListQuerySchema,
+  FeatureFlagListResponseSchema as M34FeatureFlagListResponseSchema,
+  FeatureFlagViewSchema as M34FeatureFlagViewSchema,
+  InvitationListQuerySchema as M34InvitationListQuerySchema,
+  InvitationListResponseSchema as M34InvitationListResponseSchema,
+  IssueInvitationRequest as M34IssueInvitationRequest,
+  KeyRingMetadataViewSchema as M34KeyRingMetadataViewSchema,
+  KillSwitchRequest as M34KillSwitchRequest,
+  OffboardTenantRequest as M34OffboardTenantRequest,
+  OnboardingTemplateListQuerySchema as M34OnboardingTemplateListQuerySchema,
+  OnboardingTemplateListResponseSchema as M34OnboardingTemplateListResponseSchema,
+  OnboardingTemplateViewSchema as M34OnboardingTemplateViewSchema,
+  // responses
+  BaaRecordViewSchema as M34PlatformBaaRecordViewSchema,
+  PlatformSupportConsentGrantListQuerySchema as M34PlatformSupportConsentGrantListQuerySchema,
+  PlatformSupportConsentGrantListResponseSchema as M34PlatformSupportConsentGrantListResponseSchema,
+  TenantExportJobListResponseSchema as M34PlatformTenantExportJobListResponseSchema,
+  ProvisionRetryAckSchema as M34ProvisionRetryAckSchema,
+  ProvisionStatusViewSchema as M34ProvisionStatusViewSchema,
+  ProvisionTenantRequest as M34ProvisionTenantRequest,
+  QualifyIntentAckSchema as M34QualifyIntentAckSchema,
+  QualifyIntentRequest as M34QualifyIntentRequest,
+  RejectIntentAckSchema as M34RejectIntentAckSchema,
+  RejectIntentRequest as M34RejectIntentRequest,
+  RevokeInvitationAckSchema as M34RevokeInvitationAckSchema,
+  SessionEventListQuerySchema as M34SessionEventListQuerySchema,
+  ShredTenantRequest as M34ShredTenantRequest,
+  SignupIntentListQuerySchema as M34SignupIntentListQuerySchema,
+  SignupIntentListResponseSchema as M34SignupIntentListResponseSchema,
+  StartSessionAckSchema as M34StartSessionAckSchema,
+  StartSessionRequest as M34StartSessionRequest,
+  StatusTransitionRequest as M34StatusTransitionRequest,
+  SupportSessionEventListResponseSchema as M34SupportSessionEventListResponseSchema,
+  SupportSessionListQuerySchema as M34SupportSessionListQuerySchema,
+  SupportSessionListResponseSchema as M34SupportSessionListResponseSchema,
+  TenantExportJobListQuerySchema as M34TenantExportJobListQuerySchema,
+  TenantInvitationViewSchema as M34TenantInvitationViewSchema,
+  TenantJobAckSchema as M34TenantJobAckSchema,
+  TenantListQuerySchema as M34TenantListQuerySchema,
+  TenantListResponseSchema as M34TenantListResponseSchema,
+  TenantOverviewViewSchema as M34TenantOverviewViewSchema,
+  TenantSlugAvailabilitySchema as M34TenantSlugAvailabilitySchema,
+  TenantStatusAckSchema as M34TenantStatusAckSchema,
+  UpdateBaaRequest as M34UpdateBaaRequest,
+  UpsertFeatureFlagRequest as M34UpsertFeatureFlagRequest,
+  UpsertOnboardingTemplateRequest as M34UpsertOnboardingTemplateRequest,
+} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/platform/platform-typebox";
+// ── tenant-scoped surface (routes/tenant/tenant-typebox.ts) ─────────────────────────────────────────
+import {
+  // bodies
+  BaaAttestRequest as M34BaaAttestRequest,
+  // queries
+  BaaListQuerySchema as M34BaaListQuerySchema,
+  // responses
+  BaaRecordListResponseSchema as M34BaaRecordListResponseSchema,
+  DownloadUrlViewSchema as M34DownloadUrlViewSchema,
+  DsarDenyRequest as M34DsarDenyRequest,
+  DsarExportJobListResponseSchema as M34DsarExportJobListResponseSchema,
+  DsarExportJobViewSchema as M34DsarExportJobViewSchema,
+  DsarExportRequest as M34DsarExportRequest,
+  DsarExtendRequest as M34DsarExtendRequest,
+  DsarListQuerySchema as M34DsarListQuerySchema,
+  GrantListQuerySchema as M34GrantListQuerySchema,
+  OnboardingBlockRequest as M34OnboardingBlockRequest,
+  OnboardingListQuerySchema as M34OnboardingListQuerySchema,
+  RevokeConsentGrantRequest as M34RevokeConsentGrantRequest,
+  TenantExportJobListResponseSchema as M34ScopedTenantExportJobListResponseSchema,
+  SupportConsentGrantListResponseSchema as M34SupportConsentGrantListResponseSchema,
+  SupportConsentGrantViewSchema as M34SupportConsentGrantViewSchema,
+  BaaRecordViewSchema as M34TenantBaaRecordViewSchema,
+  TenantExportJobViewSchema as M34TenantExportJobViewSchema,
+  TenantExportListQuerySchema as M34TenantExportListQuerySchema,
+  TenantExportRequest as M34TenantExportRequest,
+  SupportConsentGrantRequest as M34TenantSupportConsentGrantRequest,
+  TenantSupportSessionEventListResponseSchema as M34TenantSupportSessionEventListResponseSchema,
+  TenantSupportSessionListQuerySchema as M34TenantSupportSessionListQuerySchema,
+  TenantSupportSessionListResponseSchema as M34TenantSupportSessionListResponseSchema,
+} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/tenant/tenant-typebox";
+// ── public self-serve surface (routes/typebox.ts) ───────────────────────────────────────────────────
+import {
+  AcceptInvitationAckSchema as M34AcceptInvitationAckSchema,
+  AcceptInvitationRequest as M34AcceptInvitationRequest,
+  PublicSignupIntentAckSchema as M34PublicSignupIntentAckSchema,
+  PublicSignupIntentRequest as M34PublicSignupIntentRequest,
+  VerifyEmailAckSchema as M34VerifyEmailAckSchema,
+} from "../../apps/backend/src/modules/34-saas-tenant-platform/routes/typebox";
 // Slice 2 (tenant pricing) — the plan editor, the onboarding contract and the tenant's own pricing read (pricing-typebox.ts).
 import {
   CreatePricingPlanBody as M35CreatePricingPlanBody,
@@ -2821,6 +2371,443 @@ import {
   UsageHistoryResponseDto as M35UsageHistoryResponseDto,
   WebhookReceiptListResponseDto as M35WebhookReceiptListResponseDto,
 } from "../../apps/backend/src/modules/35-subscription/routes/subscription-typebox";
+import {
+  AckBroadcastAcknowledgedSchema as M36AckBroadcastAcknowledgedSchema,
+  AckBroadcastCreateBodySchema as M36AckBroadcastCreateBodySchema,
+  AckBroadcastCreatedSchema as M36AckBroadcastCreatedSchema,
+  AckBroadcastDetailQuerySchema as M36AckBroadcastDetailQuerySchema,
+  AckBroadcastDetailSchema as M36AckBroadcastDetailSchema,
+  AckBroadcastListSchema as M36AckBroadcastListSchema,
+  AckBroadcastMineSchema as M36AckBroadcastMineSchema,
+  AckBroadcastWithdrawnSchema as M36AckBroadcastWithdrawnSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/ack-broadcast-typebox";
+// M36 WP 4.2 acknowledgment requests.
+import {
+  AckChannelListResponseSchema as M36AckChannelListResponseSchema,
+  AckCreateResponseSchema as M36AckCreateResponseSchema,
+  AckDetailResponseSchema as M36AckDetailResponseSchema,
+  AckReassignCandidatesResponseSchema as M36AckReassignCandidatesResponseSchema,
+  AckRequestResponseSchema as M36AckRequestResponseSchema,
+  AckSupervisorReassignResponseSchema as M36AckSupervisorReassignResponseSchema,
+  CreateAckBodySchema as M36CreateAckBodySchema,
+  EmptyAckBodySchema as M36EmptyAckBodySchema,
+  ReassignAckBodySchema as M36ReassignAckBodySchema,
+  SupervisorReassignBodySchema as M36SupervisorReassignBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/ack-typebox";
+import {
+  AlertDeliveriesQuerySchema as M36AlertDeliveriesQuerySchema,
+  AlertDeliveriesResponseSchema as M36AlertDeliveriesResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/admin-alert-deliveries-routes";
+// M36 WP 6.5 AI summaries and reply drafts (ADR-0095, PROPOSED).
+import {
+  AiDraftResponseSchema as M36AiDraftResponseSchema,
+  AiOutcomeBodySchema as M36AiOutcomeBodySchema,
+  AiRequestBodySchema as M36AiRequestBodySchema,
+  AiStatusResponseSchema as M36AiStatusResponseSchema,
+  AiSummaryResponseSchema as M36AiSummaryResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/ai-typebox";
+// M36 WP 6.10 alarm ingest, watch only (ADR-0102, PROPOSED).
+import {
+  AlarmIngestAcceptedResponseSchema as M36AlarmAcceptedResponseSchema,
+  CreateAlarmSourceBodySchema as M36AlarmCreateBodySchema,
+  AlarmSourceCredentialResponseSchema as M36AlarmCredentialResponseSchema,
+  AlarmEventBodySchema as M36AlarmEventBodySchema,
+  AlarmSourceListResponseSchema as M36AlarmSourceListResponseSchema,
+  AlarmSourceResponseSchema as M36AlarmSourceResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/alarm-ingest-typebox";
+// M36 WP 2.9 — announcement receipts + department channels.
+import {
+  AnnouncementReceiptsResponseSchema as M36AnnouncementReceiptsResponseSchema,
+  CreateDepartmentChannelBodySchema as M36CreateDepartmentChannelBodySchema,
+  CreateDepartmentChannelResponseSchema as M36CreateDepartmentChannelResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/announcement-typebox";
+// M36 WP 5.8 break-glass (ADR-0087, PROPOSED).
+import {
+  CompleteReviewBodySchema as M36BreakGlassCompleteBodySchema,
+  CreateBreakGlassBodySchema as M36BreakGlassCreateBodySchema,
+  GrantListResponseSchema as M36BreakGlassGrantListResponseSchema,
+  GrantResponseSchema as M36BreakGlassGrantResponseSchema,
+  ReviewDetailResponseSchema as M36BreakGlassReviewDetailResponseSchema,
+  ReviewListResponseSchema as M36BreakGlassReviewListResponseSchema,
+  ListReviewsQuerySchema as M36BreakGlassReviewsQuerySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/break-glass-typebox";
+import { ClinicalLinkResolveResponseSchema as M36ClinicalLinkResolveResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/clinical-link-typebox";
+// M36 WP 6.9 death-event coordination board (ADR-0098, PROPOSED).
+import {
+  DeathBoardHistoryResponseSchema as M36DeathBoardHistoryResponseSchema,
+  DeathBoardItemResponseSchema as M36DeathBoardItemResponseSchema,
+  DeathBoardListResponseSchema as M36DeathBoardListResponseSchema,
+  DeathBoardResponseSchema as M36DeathBoardResponseSchema,
+  ListDeathBoardsQuerySchema as M36ListDeathBoardsQuerySchema,
+  ReassignDeathBoardItemBodySchema as M36ReassignDeathBoardItemBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/death-board-typebox";
+// M36 WP 4.8 deep-link resolver.
+import { DeliveryTargetResponseSchema as M36DeliveryTargetResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/delivery-target-typebox";
+import {
+  DraftQuerySchema as M36DraftQuerySchema,
+  DraftResponseSchema as M36DraftResponseSchema,
+  SaveDraftBodySchema as M36SaveDraftBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/draft-typebox";
+import {
+  EmergencyAcknowledgedSchema as M36EmergencyAcknowledgedSchema,
+  EmergencyCreatedSchema as M36EmergencyCreatedSchema,
+  EmergencyDetailSchema as M36EmergencyDetailSchema,
+  EmergencyListSchema as M36EmergencyListSchema,
+  EmergencyMineSchema as M36EmergencyMineSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/emergency-typebox";
+// M36 WP 5.7 restricted messaging export (ADR-0089, PROPOSED).
+import {
+  CreateExportBodySchema as M36ExportCreateBodySchema,
+  DecideExportBodySchema as M36ExportDecideBodySchema,
+  ExportDetailResponseSchema as M36ExportDetailResponseSchema,
+  ExportListResponseSchema as M36ExportListResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/export-typebox";
+// M36 WP 6.6 external partner share (ADR-0096, PROPOSED).
+import {
+  CreateExternalShareBodySchema as M36ExtShareCreateBodySchema,
+  CreatedExternalShareResponseSchema as M36ExtShareCreatedResponseSchema,
+  ExternalShareListResponseSchema as M36ExtShareListResponseSchema,
+  ExternalShareResponseSchema as M36ExtShareResponseSchema,
+  PartnerMessagesResponseSchema as M36PartnerMessagesResponseSchema,
+  PartnerRedeemBodySchema as M36PartnerRedeemBodySchema,
+  PartnerRedeemResponseSchema as M36PartnerRedeemResponseSchema,
+  PartnerStateResponseSchema as M36PartnerStateResponseSchema,
+  PartnerVerifiedResponseSchema as M36PartnerVerifiedResponseSchema,
+  PartnerVerifyBodySchema as M36PartnerVerifyBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/external-share-typebox";
+// M36 WP 6.7 family / caregiver messaging (ADR-0099, PROPOSED).
+import {
+  FamilyCaregiversResponseSchema as M36FamilyCaregiversResponseSchema,
+  FamilyContactListResponseSchema as M36FamilyContactListResponseSchema,
+  FamilyContactMessagesResponseSchema as M36FamilyContactMessagesResponseSchema,
+  FamilyContactStateResponseSchema as M36FamilyContactStateResponseSchema,
+  FamilyContactSummarySchema as M36FamilyContactSummarySchema,
+  FamilyContactVerifiedResponseSchema as M36FamilyContactVerifiedResponseSchema,
+  CreateFamilyInvitationBodySchema as M36FamilyInviteBodySchema,
+  CreatedFamilyInvitationResponseSchema as M36FamilyInviteResponseSchema,
+  FamilyRedeemBodySchema as M36FamilyRedeemBodySchema,
+  FamilyRedeemResponseSchema as M36FamilyRedeemResponseSchema,
+  FamilyReplyBodySchema as M36FamilyReplyBodySchema,
+  FamilyReplyResponseSchema as M36FamilyReplyResponseSchema,
+  FamilySendBodySchema as M36FamilySendBodySchema,
+  FamilySendResponseSchema as M36FamilySendResponseSchema,
+  FamilySettingsBodySchema as M36FamilySettingsBodySchema,
+  FamilySettingsResponseSchema as M36FamilySettingsResponseSchema,
+  FamilyThreadResponseSchema as M36FamilyThreadResponseSchema,
+  FamilyVerifyBodySchema as M36FamilyVerifyBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/family-typebox";
+// M36 WP 2.7b C4 tenant global search switch.
+import {
+  GlobalSearchSettingsViewSchema as M36GlobalSearchSettingsViewSchema,
+  PutGlobalSearchSettingsBodySchema as M36PutGlobalSearchSettingsBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/global-search-settings-typebox";
+import {
+  GlobalSearchQuerySchema as M36GlobalSearchQuerySchema,
+  GlobalSearchResponseSchema as M36GlobalSearchResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/global-search-typebox";
+// M36 WP 3.5 clinical handoffs.
+import {
+  AcceptHandoffBodySchema as M36AcceptHandoffBodySchema,
+  DeclineHandoffBodySchema as M36DeclineHandoffBodySchema,
+  CaseloadResponseSchema as M36HandoffCaseloadResponseSchema,
+  HandoffListResponseSchema as M36HandoffListResponseSchema,
+  HandoffPolicyViewSchema as M36HandoffPolicyViewSchema,
+  PrefillBodySchema as M36HandoffPrefillBodySchema,
+  PrefillResponseSchema as M36HandoffPrefillResponseSchema,
+  HandoffResponseSchema as M36HandoffResponseSchema,
+  ListHandoffsQuerySchema as M36ListHandoffsQuerySchema,
+  OfferHandoffBodySchema as M36OfferHandoffBodySchema,
+  OfferHandoffResponseSchema as M36OfferHandoffResponseSchema,
+  PutHandoffPolicyBodySchema as M36PutHandoffPolicyBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/handoff-typebox";
+// M36 WP 3.6 IDG discussions.
+import {
+  IdgDiscussionListResponseSchema as M36IdgDiscussionListResponseSchema,
+  IdgDiscussionQuerySchema as M36IdgDiscussionQuerySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/idg-discussion-typebox";
+// M36 WP 6.1 smart work inbox.
+import {
+  InboxQuerySchema as M36InboxQuerySchema,
+  InboxResponseSchema as M36InboxResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/inbox-typebox";
+// M36 WP 3.10 medication questions.
+import {
+  AskMedicationQuestionBodySchema as M36AskMedicationQuestionBodySchema,
+  MedicationQuestionOptionsResponseSchema as M36MedicationQuestionOptionsResponseSchema,
+  MedicationQuestionResponseSchema as M36MedicationQuestionResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/medication-question-typebox";
+// ── M36 Secure Messaging & Alerts — request + response schema imports (all M36-aliased) ──
+import {
+  // request schemas (query / body) — reused as-is
+  AddMemberBodySchema as M36AddMemberBodySchema,
+  // §4.2 response DTOs (added this task, pinned by Conforms to the route-service views)
+  AlertInboxResponseSchema as M36AlertInboxResponseSchema,
+  AlertRuleListResponseSchema as M36AlertRuleListResponseSchema,
+  AlertRulePatchSchema as M36AlertRulePatchSchema,
+  AlertRuleResponseSchema as M36AlertRuleResponseSchema,
+  AnnounceBodySchema as M36AnnounceBodySchema,
+  AttachmentAccessResponseSchema as M36AttachmentAccessResponseSchema,
+  AttachmentStatusResponseSchema as M36AttachmentStatusResponseSchema,
+  AttentionCountersResponseSchema as M36AttentionCountersResponseSchema,
+  AttentionDetailResponseSchema as M36AttentionDetailResponseSchema,
+  AttentionHistoryQuerySchema as M36AttentionHistoryQuerySchema,
+  AttentionHistoryResponseSchema as M36AttentionHistoryResponseSchema,
+  AttentionInboxQuerySchema as M36AttentionInboxQuerySchema,
+  AttentionInboxResponseSchema as M36AttentionInboxResponseSchema,
+  AttentionParamsSchema as M36AttentionParamsSchema,
+  AuthorizeAttachmentBodySchema as M36AuthorizeAttachmentBodySchema,
+  AuthorizeAttachmentResponseSchema as M36AuthorizeAttachmentResponseSchema,
+  ChannelDetailResponseSchema as M36ChannelDetailResponseSchema,
+  ChannelListResponseSchema as M36ChannelListResponseSchema,
+  ChannelMembersResponseSchema as M36ChannelMembersResponseSchema,
+  CreateGroupBodySchema as M36CreateGroupBodySchema,
+  DeliveryEndpointResponseSchema as M36DeliveryEndpointResponseSchema,
+  DmStaffSearchQuerySchema as M36DmStaffSearchQuerySchema,
+  DmStaffSearchResponseSchema as M36DmStaffSearchResponseSchema,
+  EditMessageBodySchema as M36EditMessageBodySchema,
+  EditMessageResponseSchema as M36EditMessageResponseSchema,
+  EndpointListResponseSchema as M36EndpointListResponseSchema,
+  ListMessagesQuerySchema as M36ListMessagesQuerySchema,
+  ListThreadQuerySchema as M36ListThreadQuerySchema,
+  MentionCandidateQuerySchema as M36MentionCandidateQuerySchema,
+  MentionCandidateResponseSchema as M36MentionCandidateResponseSchema,
+  MentionNonMemberQuerySchema as M36MentionNonMemberQuerySchema,
+  MentionNonMemberResponseSchema as M36MentionNonMemberResponseSchema,
+  MessageListResponseSchema as M36MessageListResponseSchema,
+  NotificationPreferencesResponseSchema as M36NotificationPreferencesResponseSchema,
+  OpenCareTeamConversationResponseSchema as M36OpenCareTeamConversationResponseSchema,
+  OpenDmBodySchema as M36OpenDmBodySchema,
+  OpenDmResponseSchema as M36OpenDmResponseSchema,
+  PreferencesBodySchema as M36PreferencesBodySchema,
+  PutPreferencesResponseSchema as M36PutPreferencesResponseSchema,
+  ReadBodySchema as M36ReadBodySchema,
+  RegisterEndpointBodySchema as M36RegisterEndpointBodySchema,
+  SendMessageBodySchema as M36SendMessageBodySchema,
+  SendMessageResponseSchema as M36SendMessageResponseSchema,
+  ThreadResponseSchema as M36ThreadResponseSchema,
+  VerifyEndpointBodySchema as M36VerifyEndpointBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/messaging-typebox";
+// M36 WP 5.9 workforce offboarding (ADR-0084, PROPOSED).
+import { OffboardingResponseSchema as M36OffboardingResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/offboarding-typebox";
+// M36 WP 4.12 on-call directory.
+import {
+  OnCallCoverageQuerySchema as M36OnCallCoverageQuerySchema,
+  OnCallCoverageResponseSchema as M36OnCallCoverageResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/oncall-typebox";
+import { PatientContextResponseSchema as M36PatientContextResponseSchema } from "../../apps/backend/src/modules/36-messaging/routes/patient-context-typebox";
+import {
+  CreatePollBodySchema as M36CreatePollBodySchema,
+  CreatePollResponseSchema as M36CreatePollResponseSchema,
+  PollDetailViewSchema as M36PollDetailViewSchema,
+  PollResultResponseSchema as M36PollResultResponseSchema,
+  VotePollBodySchema as M36VotePollBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/poll-typebox";
+// M36 WP 3.7 chart promotion.
+import {
+  ListPromotionsQuerySchema as M36ListPromotionsQuerySchema,
+  MessagePromotionsResponseSchema as M36MessagePromotionsResponseSchema,
+  PromotionListResponseSchema as M36PromotionListResponseSchema,
+  PromotionResponseSchema as M36PromotionResponseSchema,
+  RequestPromotionBodySchema as M36RequestPromotionBodySchema,
+  RequestPromotionResponseSchema as M36RequestPromotionResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/promotion-typebox";
+import {
+  PinListResponseSchema as M36PinListResponseSchema,
+  PinResponseSchema as M36PinResponseSchema,
+  SetReactionResponseSchema as M36SetReactionResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/reaction-pin-typebox";
+// M36 WP 5.6 retention and legal-hold governance (ADR-0086, PROPOSED).
+import {
+  ApplyHoldBodySchema as M36ApplyHoldBodySchema,
+  HoldListResponseSchema as M36HoldListResponseSchema,
+  HoldResponseSchema as M36HoldResponseSchema,
+  RedactionListResponseSchema as M36RedactionListResponseSchema,
+  RedactionResponseSchema as M36RedactionResponseSchema,
+  ReleaseHoldBodySchema as M36ReleaseHoldBodySchema,
+  ReleasePreviewResponseSchema as M36ReleasePreviewResponseSchema,
+  RequestRedactionBodySchema as M36RequestRedactionBodySchema,
+  RetentionOverviewResponseSchema as M36RetentionOverviewResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/retention-governance-typebox";
+// M36 WP 3.8 lifecycle review queue.
+import {
+  CloseReviewBodySchema as M36CloseReviewBodySchema,
+  ListReviewItemsQuerySchema as M36ListReviewItemsQuerySchema,
+  ReassignReviewBodySchema as M36ReassignReviewBodySchema,
+  ReviewItemResponseSchema as M36ReviewItemResponseSchema,
+  ReviewListResponseSchema as M36ReviewListResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/review-typebox";
+// M36 role-based send (ADR-0081, PROPOSED).
+import {
+  AfterHoursLinesQuerySchema as M36AfterHoursLinesQuerySchema,
+  AfterHoursLinesResponseSchema as M36AfterHoursLinesResponseSchema,
+  RoleSendResolutionQuerySchema as M36RoleSendResolutionQuerySchema,
+  RoleSendResolutionResponseSchema as M36RoleSendResolutionResponseSchema,
+  RoleSendResponseSchema as M36RoleSendResponseSchema,
+  SendRoleMessageBodySchema as M36SendRoleMessageBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/role-send-typebox";
+// M36 WP 3.3 SBAR policy.
+import {
+  PutSbarPolicyBodySchema as M36PutSbarPolicyBodySchema,
+  SbarPolicyResponseSchema as M36SbarPolicyResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/sbar-typebox";
+import {
+  CancelScheduledResponseSchema as M36CancelScheduledResponseSchema,
+  CreateScheduledBodySchema as M36CreateScheduledBodySchema,
+  RescheduleBodySchema as M36RescheduleBodySchema,
+  ScheduledListQuerySchema as M36ScheduledListQuerySchema,
+  ScheduledListResponseSchema as M36ScheduledListResponseSchema,
+  ScheduledMessageViewSchema as M36ScheduledMessageViewSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/scheduled-send-typebox";
+import {
+  SearchMessagesQuerySchema as M36SearchMessagesQuerySchema,
+  SearchMessagesResponseSchema as M36SearchMessagesResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/search-typebox";
+// M36 WP 5.5 device and session manager (ADR-0083, PROPOSED).
+import {
+  DeviceListResponseSchema as M36DeviceListResponseSchema,
+  DeviceRevokeResponseSchema as M36DeviceRevokeResponseSchema,
+  SessionAdminListQuerySchema as M36SessionAdminListQuerySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/session-device-typebox";
+// M36 WP 4.10 snooze and reminders.
+import {
+  ClearedResponseSchema as M36ClearedResponseSchema,
+  ReminderBodySchema as M36ReminderBodySchema,
+  ReminderListResponseSchema as M36ReminderListResponseSchema,
+  ReminderResponseSchema as M36ReminderResponseSchema,
+  SnoozeBodySchema as M36SnoozeBodySchema,
+  SnoozeResponseSchema as M36SnoozeResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/snooze-reminder-typebox";
+// M36 WP 3.4 communication tasks.
+import {
+  CloseTaskBodySchema as M36CloseTaskBodySchema,
+  ConvertTaskBodySchema as M36ConvertTaskBodySchema,
+  ConvertTaskResponseSchema as M36ConvertTaskResponseSchema,
+  ListTasksQuerySchema as M36ListTasksQuerySchema,
+  ReassignTaskBodySchema as M36ReassignTaskBodySchema,
+  TaskDetailResponseSchema as M36TaskDetailResponseSchema,
+  TaskListResponseSchema as M36TaskListResponseSchema,
+  TaskResponseSchema as M36TaskResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/task-typebox";
+// M36 WP 2.8 message templates & saved replies.
+import {
+  CreateTemplateBodySchema as M36CreateTemplateBodySchema,
+  PutOverlayBodySchema as M36PutOverlayBodySchema,
+  TemplateAdminResponseSchema as M36TemplateAdminResponseSchema,
+  TemplateListResponseSchema as M36TemplateListResponseSchema,
+  TemplateViewSchema as M36TemplateViewSchema,
+  UpdateTemplateBodySchema as M36UpdateTemplateBodySchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/template-typebox";
+// M36 WP 4.9 supervisor unacknowledged queue.
+import {
+  UnacknowledgedQuerySchema as M36UnacknowledgedQuerySchema,
+  UnacknowledgedResponseSchema as M36UnacknowledgedResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/unacknowledged-typebox";
+// M36 WP 4.1 urgent clinical message.
+import {
+  SendUrgentMessageBodySchema as M36SendUrgentMessageBodySchema,
+  UrgentMessageOptionsResponseSchema as M36UrgentMessageOptionsResponseSchema,
+  UrgentMessageResponseSchema as M36UrgentMessageResponseSchema,
+} from "../../apps/backend/src/modules/36-messaging/routes/urgent-typebox";
+// M38 Clinical Terminology Service — response DTOs (all M38-aliased).
+// Merge these named imports into scripts/openapi/enrichments.ts. NOTE: an existing import already
+// brings in `SearchQuerySchema as TerminologySearchQuerySchema` (line ~585) — keep that one; these
+// are the added response/echo schemas. Request query/param schemas are reused from source.
+import {
+  AdminAttestationBodySchema as M38AdminAttestationBodySchema,
+  AdminAttestationCreatedResponseSchema as M38AdminAttestationCreatedResponseSchema,
+  AdminAttestationRevokedResponseSchema as M38AdminAttestationRevokedResponseSchema,
+  AdminAttestationsQuerySchema as M38AdminAttestationsQuerySchema,
+  AdminAttestationsResponseSchema as M38AdminAttestationsResponseSchema,
+  AdminExtensionsQuerySchema as M38AdminExtensionsQuerySchema,
+  AdminExtensionsResponseSchema as M38AdminExtensionsResponseSchema,
+  AdminLoadBodySchema as M38AdminLoadBodySchema,
+  AdminLoadResponseSchema as M38AdminLoadResponseSchema,
+  AdminRefreshEmbeddingsResponseSchema as M38AdminRefreshEmbeddingsResponseSchema,
+  AdminUploadBodySchema as M38AdminUploadBodySchema,
+  AdminUploadResponseSchema as M38AdminUploadResponseSchema,
+  AdminVersionsQuerySchema as M38AdminVersionsQuerySchema,
+  AdminVersionsResponseSchema as M38AdminVersionsResponseSchema,
+  AttributionsResponseSchema as M38AttributionsResponseSchema,
+  ConceptResponseSchema as M38ConceptResponseSchema,
+  DeprecationLookupResponseSchema as M38DeprecationLookupResponseSchema,
+  ExpandQuerySchema as M38ExpandQuerySchema,
+  ExpandResponseSchema as M38ExpandResponseSchema,
+  ExtensionBodySchema as M38ExtensionBodySchema,
+  ExtensionCreatedResponseSchema as M38ExtensionCreatedResponseSchema,
+  IsMemberQuerySchema as M38IsMemberQuerySchema,
+  LookupQuerySchema as M38LookupQuerySchema,
+  MembershipResponseSchema as M38MembershipResponseSchema,
+  RemediationQuerySchema as M38RemediationQuerySchema,
+  RemediationResponseSchema as M38RemediationResponseSchema,
+  ValidateQuerySchema as M38ValidateQuerySchema,
+  ValidateResponseSchema as M38ValidateResponseSchema,
+  ValueSetCatalogQuerySchema as M38ValueSetCatalogQuerySchema,
+  ValueSetCatalogResponseSchema as M38ValueSetCatalogResponseSchema,
+} from "../../apps/backend/src/modules/38-terminology/routes/terminology-typebox";
+// M39 Consent & Authorization Management — OpenAPI enrichment import.
+// Paste into scripts/openapi/enrichments.ts. Every symbol is M39-aliased. A LATER Object.assign block
+// (m39-block.ts) re-covers ALL 27 M39 routes, so it wins over the existing partial M39 entries.
+import {
+  // ── response DTOs (mirror service.ts views, pinned by Conforms) ──
+  ActivePrimaryDpoaResponseSchema as M39ActivePrimaryDpoaResponse,
+  // ── request bodies + queries (the module's own validators) ──
+  AddDpoaAgentBodySchema as M39AddDpoaAgentBody,
+  AddRecipientBodySchema as M39AddRecipientBody,
+  BereavementOutreachBodySchema as M39BereavementOutreachBody,
+  CascadeRetryResponseSchema as M39CascadeRetryResponse,
+  ConsentCatalogListResponseSchema as M39ConsentCatalogListResponse,
+  ConsentDpoaAgentListResponseSchema as M39ConsentDpoaAgentListResponse,
+  ConsentDpoaAgentResponseSchema as M39ConsentDpoaAgentResponse,
+  ConsentEvalAuditQuerySchema as M39ConsentEvalAuditQuery,
+  ConsentListResponseSchema as M39ConsentListResponse,
+  ConsentRecipientListResponseSchema as M39ConsentRecipientListResponse,
+  ConsentRecipientResponseSchema as M39ConsentRecipientResponse,
+  ConsentRecordResponseSchema as M39ConsentRecordResponse,
+  ConsentRenewalCycleListResponseSchema as M39ConsentRenewalCycleListResponse,
+  ConsentTypeOverlayResponseSchema as M39ConsentTypeOverlayResponse,
+  ConsentVersionChainResponseSchema as M39ConsentVersionChainResponse,
+  CreateDraftBodySchema as M39CreateDraftBody,
+  DelegatedAccessListResponseSchema as M39DelegatedAccessListResponse,
+  EvalAuditQuerySchema as M39EvalAuditByPatientQuery,
+  EvalAuditPageResponseSchema as M39EvalAuditPageResponse,
+  ExpiringConsentsQuerySchema as M39ExpiringConsentsQuery,
+  ExpiringConsentsResponseSchema as M39ExpiringConsentsResponse,
+  PostMortemEligibilityListResponseSchema as M39PostMortemEligibilityListResponse,
+  ReRenderReceiptResponseSchema as M39ReRenderReceiptResponse,
+  RemoveRecipientBodySchema as M39RemoveRecipientBody,
+  RenewBodySchema as M39RenewBody,
+  RevokeBodySchema as M39RevokeBody,
+  SignConsentBodySchema as M39SignConsentBody,
+  SupersedeBodySchema as M39SupersedeBody,
+  UpdateDpoaAgentBodySchema as M39UpdateDpoaAgentBody,
+  UpdateDraftBodySchema as M39UpdateDraftBody,
+  UpsertOverlayBodySchema as M39UpsertOverlayBody,
+} from "../../apps/backend/src/modules/39-consent/routes/consent-typebox";
+// M40 MDM response/request enrichment imports — every symbol M40-aliased to avoid colliding with
+// the existing local `MdmSearchResponseSchema` / `MdmResolvedSummarySchema` consts in enrichments.ts.
+// NOTE: `SearchQuerySchema as MdmSearchQuerySchema` is ALREADY imported near line 586 — reuse it,
+// do not re-import.
+import {
+  BaaBodySchema as M40BaaBodySchema,
+  MdmBaaCreatedResponseSchema as M40BaaCreatedResponseSchema,
+  MdmBaaListResponseSchema as M40BaaListResponseSchema,
+  GetOrCreateBodySchema as M40GetOrCreateBodySchema,
+  MdmGetOrCreateResponseSchema as M40GetOrCreateResponseSchema,
+  LicenseBodySchema as M40LicenseBodySchema,
+  MdmLicenseRecordedResponseSchema as M40LicenseRecordedResponseSchema,
+  MdmMergeApprovedResponseSchema as M40MergeApprovedResponseSchema,
+  MdmMergeRequestsResponseSchema as M40MergeRequestsResponseSchema,
+  NppesLookupBodySchema as M40NppesLookupBodySchema,
+  MdmNppesLookupResponseSchema as M40NppesLookupResponseSchema,
+  MdmNppesSyncLogResponseSchema as M40NppesSyncLogResponseSchema,
+  MdmOverlayAppliedResponseSchema as M40OverlayAppliedResponseSchema,
+  OverlayBodySchema as M40OverlayBodySchema,
+  MdmProvisionalPromotedResponseSchema as M40ProvisionalPromotedResponseSchema,
+  RejectBodySchema as M40RejectBodySchema,
+  MdmRelationshipsResponseSchema as M40RelationshipsResponseSchema,
+  MdmResolvedResponseSchema as M40ResolvedResponseSchema,
+  MdmSearchResponseSchema as M40SearchResponseSchema,
+} from "../../apps/backend/src/modules/40-mdm/routes/mdm-typebox";
 
 // Claim.MD's webhook delivery (https://api.claim.md/, Webhook Events, read 2026-11-05). Documentation of the VENDOR's
 // shape only: the route HMACs the raw bytes and stores every signed body, valid or not (M23 claimmd-webhook/routes.ts).
@@ -3347,6 +3334,8 @@ export interface RouteEnrichment {
   query?: TSchema;
   /** Typed 2xx response body schema, when known. */
   response?: TSchema;
+  /** Actual success response media type; defaults to application/json. */
+  responseContentType?: string;
   /**
    * Request headers the route's pre-handlers require or read (e.g. `Idempotency-Key`,
    * `If-Match`) — each becomes an `in: header` OpenAPI parameter. Reused literally by
@@ -5174,6 +5163,25 @@ Object.assign(ROUTE_ENRICHMENTS, {
     headers: { "Idempotency-Key": { required: true } },
     body: M25MedicaidEraNoteSchema,
     response: M25MedicaidEraDispositionResultSchema,
+  },
+});
+
+Object.assign(ROUTE_ENRICHMENTS, {
+  "GET /api/v1/encounters/:encounterId/in-home-respite": {
+    summary:
+      "Read delivered in-home respite evidence derived from a signed encounter; this is clinical evidence only and does not establish pricing or institutional billing qualification",
+    response: M8InHomeRespiteEvidenceListSchema,
+  },
+  "POST /api/v1/encounters/:encounterId/in-home-respite": {
+    summary:
+      "Record delivered in-home respite evidence from a signed encounter after an authorized clinician attests to the documented service; no reimbursement or billing code is inferred",
+    response: M8InHomeRespiteEvidenceViewSchema,
+  },
+  "POST /api/v1/encounters/:encounterId/in-home-respite/corrections": {
+    summary:
+      "Correct an in-home respite service observation from its signed source encounter using an expected evidence version; the prior observation remains auditable",
+    body: M8InHomeRespiteCorrectionBodySchema,
+    response: M8InHomeRespiteEvidenceViewSchema,
   },
 });
 
@@ -7770,6 +7778,7 @@ import {
   SudReviewRequest as M22SudReviewRequest,
   SudReviewResponseSchema as M22SudReviewResponseSchema,
 } from "../../apps/backend/src/modules/22-documents/extraction/review-workspace-routes";
+
 // F-237 — the DocLens review screen's server half.
 Object.assign(ROUTE_ENRICHMENTS, {
   "GET /api/v1/intake/uploads": {
@@ -7853,6 +7862,7 @@ import {
   SendRecordsRequestFaxRequest as M22SendRecordsRequestFaxRequest,
   SendRecordsRequestFaxResponseSchema as M22SendRecordsRequestFaxResponseSchema,
 } from "../../apps/backend/src/modules/22-documents/records-request/records-request-typebox";
+
 // F-238 step 4 — requesting a prospect's older records (cover sheet + code the intake job recognises).
 Object.assign(ROUTE_ENRICHMENTS, {
   "POST /api/v1/referrals/:id/records-requests": {
@@ -8207,6 +8217,7 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Grant a role onto a membership (§6 anti-escalation applies)",
     body: M3AssignRoleBody,
     response: M3MembershipRoleResponseSchema,
+    status: 201,
   },
   "DELETE /api/v1/memberships/:id/roles/:rid": {
     summary: "Revoke a role grant from a membership (§6)",
@@ -11418,7 +11429,8 @@ Object.assign(ROUTE_ENRICHMENTS, {
 
   // ── drilldown (#35–#36) ── (#36 bulk export streams the response → summary-only)
   "POST /api/v1/reporting/drilldown/emit": {
-    summary: "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201)",
+    summary:
+      "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event",
     body: M33DrilldownEmitRequest,
     response: M33DrilldownEmitResponseSchema,
   },
@@ -12994,6 +13006,37 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "The actor's recent alerts with delivery status",
     response: M36AlertInboxResponseSchema,
   },
+  "GET /api/v1/attention": {
+    summary:
+      "A bounded, actor-scoped attention projection with conservative individual fallback and signed keyset pagination",
+    query: M36AttentionInboxQuerySchema,
+    response: M36AttentionInboxResponseSchema,
+  },
+  "GET /api/v1/attention/counters": {
+    summary:
+      "Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked",
+    response: M36AttentionCountersResponseSchema,
+  },
+  "GET /api/v1/attention/:id": {
+    summary: "Return one recipient-authorized attention item or persistent episode summary",
+    params: M36AttentionParamsSchema,
+    response: M36AttentionDetailResponseSchema,
+  },
+  "GET /api/v1/attention/:id/history": {
+    summary: "Return a recipient-authorized, keyset-paginated history of notification occurrences",
+    params: M36AttentionParamsSchema,
+    query: M36AttentionHistoryQuerySchema,
+    response: M36AttentionHistoryResponseSchema,
+  },
+  "POST /api/v1/attention/:id/read": {
+    summary: "Mark the caller's delivered occurrence receipts for one attention item as read",
+    params: M36AttentionParamsSchema,
+    status: 204,
+  },
+  "POST /api/v1/attention/read-all": {
+    summary: "Mark the caller's delivered alert occurrences read in one database snapshot",
+    status: 204,
+  },
   "GET /api/v1/alert-rules": {
     summary: "Tenant + inherited platform alert rules",
     response: M36AlertRuleListResponseSchema,
@@ -13523,8 +13566,16 @@ Object.assign(ROUTE_ENRICHMENTS, {
   // §4.1.4 NPPES administration
   "POST /api/admin/external-interfaces/nppes/sync-runs": {
     summary:
-      "Trigger a manual NPPES sync — platform-only (`nppes_platform_job_caller`, W-XI-12; step-up). A tenant session is refused; the real sync runs under the platform scheduler (§4.1.4)",
+      "Trigger a manual NPPES sync — platform-only (`nppes_platform_job_caller`, W-XI-12; step-up) and requires an Idempotency-Key. An ambiguous enqueue returns IDEMPOTENCY_KEY_STUCK and keeps the claim pending; reconcile queue/worker state before using a new key because a missing run row does not prove enqueue failed (§4.1.4)",
+    headers: {
+      "Idempotency-Key": {
+        required: true,
+        description:
+          "Client-generated key (1-128 chars) that prevents a duplicate NPPES queue effect. If enqueue acknowledgement is lost, the response is 409 IDEMPOTENCY_KEY_STUCK and the key remains pending; do not retry with this key. Inspect sync-run history and reconcile queue/worker state. A missing run row does not prove the job was not accepted; use a new key only after confirming no job can run.",
+      },
+    },
     body: M29NppesSyncTriggerBody,
+    status: 202,
   },
   // §4.2 clinician lab surface
   "POST /api/clinical/labs/observations/:observationId/attach-patient": {
@@ -16647,6 +16698,20 @@ Object.assign(ROUTE_ENRICHMENTS, {
       "Every reason a commercial claim cannot be sent right now, before the user clicks (commercial_billing.read; provider entity and caseload scope; read-audited). Fixed order: claim state, submission already in flight, validation, authorization, eligibility, transport bound (CH_NOT_WIRED), payer route, enrollment. Each reason has a stable code, a fixed message that says what to do next, and for rule-backed reasons the rule keys. Judged on the claim's current facts, not the stored validation run",
     response: M41SendGateViewSchema,
   },
+  "GET /api/v1/billing/commercial/claims/:id/status-capability": {
+    summary:
+      "Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped",
+    params: M41ClaimStatusParamsSchema,
+    response: M41ClaimStatusCapabilitySchema,
+  },
+  "POST /api/v1/billing/commercial/claims/:id/status-inquiry": {
+    summary:
+      "Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required",
+    params: M41ClaimStatusParamsSchema,
+    body: M41ClaimStatusBodySchema,
+    response: M41ClaimStatusResponseSchema,
+    headers: IDEMPOTENCY_KEY_HEADER,
+  },
   "GET /api/v1/billing/commercial/claims/:id/timeline": {
     summary:
       "A commercial claim's history in order: state changes (from, to, actor kind), submissions (status, control number, attempts, failure code, sent time) and acknowledgments (stage clearinghouse or payer, disposition, reason codes, payer claim number). Ids, dates and codes only; bounded (200 state changes, 50 submissions and 100 acknowledgments, newest kept; `truncated` says when older rows were cut). Read-audited (commercial_billing.read; caseload scope)",
@@ -16661,21 +16726,22 @@ Object.assign(ROUTE_ENRICHMENTS, {
   },
   "GET /api/v1/billing/commercial/ack-quarantine": {
     summary:
-      "The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none",
+      "Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none",
     query: M41AckQuarantineListQuerySchema,
     response: M41AckQuarantineListResponseSchema,
   },
   "POST /api/v1/billing/commercial/ack-quarantine/replay": {
     summary:
       "Run the held-acknowledgment replay for ONE provider entity now instead of waiting for the next pull: each unresolved no_receipt, scope_mismatch or vendor_mismatch row is re-applied if its blocking condition has cleared, otherwise it stays held (past 45 days it is asked about once, then abandoned with an m41.claim.ack_abandoned event). Idempotent. commercial_billing.submit + provider scope + a FRESH step-up, never an AI actor, Idempotency-Key required",
-    body: M41AckScopeBodySchema,
+    body: M41AckReplayBodySchema,
     response: M41AckReplayResponseSchema,
     headers: IDEMPOTENCY_KEY_HEADER,
   },
   "POST /api/v1/billing/commercial/ack-quarantine/:id/resolve": {
     summary:
       "Close ONE unresolved quarantine row (the only exit for a `malformed` row, which keeps nothing to replay) with the resolution abandoned_operator and an m41.claim.ack_abandoned event naming the acting user. 404 for a row that is not this provider entity's; an already-closed row answers outcome already_resolved and publishes nothing. commercial_billing.submit + provider scope + a FRESH step-up, never an AI actor, Idempotency-Key required",
-    body: M41AckScopeBodySchema,
+    params: M41AckResolveParamsSchema,
+    body: M41AckResolveBodySchema,
     response: M41AckResolveResponseSchema,
     headers: IDEMPOTENCY_KEY_HEADER,
   },
@@ -17266,5 +17332,14 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Read the M25 source-backed revenue-cycle summary",
     query: M25RevenueCycleSummaryQuerySchema,
     response: M25RevenueCycleSummaryResponseSchema,
+  },
+});
+
+Object.assign(ROUTE_ENRICHMENTS, {
+  "GET /api/v1/billing/claims/:id/837i/synthetic-preview": {
+    summary:
+      "Download a local synthetic institutional 837I preview for an isolated billing-preparation claim; this route never queues or transmits a claim",
+    response: Type.String(),
+    responseContentType: "application/edi-x12",
   },
 });

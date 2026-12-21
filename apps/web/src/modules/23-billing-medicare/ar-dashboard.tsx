@@ -5,10 +5,12 @@ import {
   KpiCard,
   LoadingSpinner,
   Panel,
+  StatGrid,
   StatusPill,
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — Billing landing (M23 §5.1 #1, Track B / ADR-0030; 2026-09-25
 // redesign, mockup "Billing / Claims"). Claim-state cards, the organization's claims table, and a right rail
 // with the claim pipeline by state and NOE/NOTR filing-window posture. No authoritative A/R ledger is present.
@@ -20,7 +22,6 @@ import {
 // card or panel saying so rather than blanking the page. Every read is org-scoped server-side (RLS); the
 // server is the only authz point (ADR-0030).
 import { useEffect, useMemo, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { useSession } from "../../shell/session";
@@ -273,7 +274,7 @@ export function ArDashboard(): JSX.Element {
 
         <BillingNeedsAttention />
 
-        <div className="wx-stat-grid" aria-label="Billing summary">
+        <StatGrid label="Billing summary">
           <Kpi
             icon="send"
             label="Submitted"
@@ -306,7 +307,7 @@ export function ArDashboard(): JSX.Element {
             value="Unavailable"
             hint="No canonical receivable ledger or aging basis"
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">

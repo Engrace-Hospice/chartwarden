@@ -5,8 +5,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { PanelStatus } from "../../../shell/panel-status";
 import { VisitWoundsPanel } from "./visit-wounds-panel";

@@ -35,8 +35,8 @@ import * as schema from "@chartwarden/db/schema";
 // `replaceClaim` / `voidClaim` assemble the NEW TOB-817/818 claim; the ORIGINAL transitions to
 // REPLACED/VOIDED only when the 277CA acceptance arrives (the ack consumer/worker), never at this surface.
 //
-// IMPORT BOUNDARY (M23 dependsOn = [6,8,22,38,40], NOT M1): the `@chartwarden/db` ROOT barrel is forbidden; the
-// universal `@chartwarden/db/schema` leaf supplies the `claim_line` / `claim` table objects the internal-write
+// IMPORT BOUNDARY: the `@chartwarden/db` runtime root barrel is forbidden in this route adapter; the
+// `@chartwarden/db/schema` leaf supplies the `claim_line` / `claim` table objects the internal-write
 // re-assembly delete needs, and `withOrgContext` comes from the always-importable `@chartwarden/tenancy`
 // foundation. AI-BLOCK (D13): no `@chartwarden/ai-platform` import here; the per-route `actor_kind='ai_*'` reject
 // is composed at the route (see ./actor `rejectAiActor`).
@@ -46,6 +46,7 @@ import { ChartWardenError, ConflictError, DegradedError, NotFoundError } from "@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { assertTxScopedToOrg } from "../../../bootstrap/onboarding-credential-port";
 import { M23_QUEUES } from "../jobs/queues";
+import { sealOrDegrade } from "../secret-ring";
 import {
   UNPARK_PATCH,
   appendQueuedNoticeAttempt,
@@ -503,14 +504,19 @@ export function buildDrizzleM23WriteService(
         "this provider entity's MAC credential is for a different MAC jurisdiction",
       );
     }
-    const { cipher, dekVersion } = await secretCipher.encrypt(
-      actor.organizationId,
-      args.clientSecret,
-      // The database stores uuids lowercase; bind the same spelling the worker will read back.
-      {
-        providerEntityId: args.providerEntityId.toLowerCase(),
-        macJurisdiction: args.macJurisdiction,
-      },
+    // The row id exists before the secret is sealed (the ring format binds it): the existing row's, or the one the insert will use.
+    const rowId = existing?.id ?? randomUUID();
+    const { cipher, dekVersion } = await sealOrDegrade(() =>
+      secretCipher.encrypt(
+        actor.organizationId,
+        args.clientSecret,
+        // The database stores uuids lowercase; bind the same spelling the worker will read back.
+        {
+          providerEntityId: args.providerEntityId.toLowerCase(),
+          macJurisdiction: args.macJurisdiction,
+          rowId,
+        },
+      ),
     );
     let row: repositories.MacSubmitterCredentialSafeRecord;
     if (existing) {
@@ -541,6 +547,7 @@ export function buildDrizzleM23WriteService(
       row = res.row;
     } else {
       row = await repo.create({
+        id: rowId,
         organizationId: actor.organizationId,
         providerEntityId: args.providerEntityId,
         macJurisdiction:

@@ -47,6 +47,12 @@ import {
 } from "./published";
 
 export {
+  AiBootValidationError,
+  type AiBootValidatorDeps,
+  type AiBootValidators,
+  createAiBootValidators,
+} from "./boot-validators";
+export {
   type AiAlertBusView,
   type AiTerminologyView,
   getAiAlertBus,
@@ -57,12 +63,6 @@ export {
   getScaleSeriesProvider,
   getSessionContextResolver,
 } from "./consumed";
-export {
-  AiBootValidationError,
-  type AiBootValidatorDeps,
-  type AiBootValidators,
-  createAiBootValidators,
-} from "./boot-validators";
 export {
   type AiPublishedSeamDeps,
   type AiSeamActorContext,

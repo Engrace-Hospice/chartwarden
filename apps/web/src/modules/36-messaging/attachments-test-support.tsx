@@ -3,7 +3,7 @@ import { type ApiClient, ApiClientProvider } from "@chartwarden/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, vi } from "vitest";
+import { type Mock, afterEach, beforeEach, vi } from "vitest";
 import { ConversationThread } from "./conversation-thread";
 import type { ChannelSummary } from "./messaging-types";
 
@@ -82,7 +82,7 @@ export const envelope = (code: string, message = "detail", httpStatus = 400) => 
 });
 
 /** A stand-in for the tab window.open returns. */
-export function fakeTab() {
+export function fakeTab(): { opener: unknown; location: { replace: Mock }; close: Mock } {
   return { opener: "unset" as unknown, location: { replace: vi.fn() }, close: vi.fn() };
 }
 export const completed = (availability: string) => ({

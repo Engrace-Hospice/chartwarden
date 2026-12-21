@@ -5,6 +5,7 @@ import { useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { keyedByText } from "../../shell/keyed-items";
 
 interface TileBase {
   link: string;
@@ -96,12 +97,14 @@ export function PatientContextTiles({ patientId }: { patientId: string }): JSX.E
             <p>No allergies recorded</p>
           ) : (
             <ul>
-              {d.entries.map((a, i) => (
-                <li key={`${i}-${a.allergen}`}>
-                  {a.allergen}
-                  {a.severity && a.severity !== "unknown" ? ` (${a.severity})` : ""}
-                </li>
-              ))}
+              {keyedByText(d.entries, (a) => `${a.allergen}|${a.severity ?? ""}`).map(
+                ({ key, item: a }) => (
+                  <li key={key}>
+                    {a.allergen}
+                    {a.severity && a.severity !== "unknown" ? ` (${a.severity})` : ""}
+                  </li>
+                ),
+              )}
             </ul>
           )
         }

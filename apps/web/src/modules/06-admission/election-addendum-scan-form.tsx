@@ -7,8 +7,8 @@
 // that the scan will stand as the addendum's content (the server records `contentSource: scanned_paper`).
 // Kit controls only (the shared scanned-upload kit); the server re-checks every rule, its message shown verbatim.
 import { Button, InlineAlert, SelectField, TextAreaField, TextField } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import type { UploadStage } from "../../shell/document-workflows";
 import type { AddendumVersion, ElectionAddendumApi } from "./election-addendum-api";
 import {

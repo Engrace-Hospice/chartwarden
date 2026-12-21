@@ -4,7 +4,7 @@ import { type ApiClient, ApiClientProvider } from "@chartwarden/ui";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { vi } from "vitest";
+import { type Mock, vi } from "vitest";
 import { SessionProvider } from "../../shell/session";
 
 export const PROMOTION_FIXTURE: ChartPromotionDto = {
@@ -42,8 +42,8 @@ export function mountWithClient(
     permissions?: string[];
   } = {},
 ) {
-  const GET = vi.fn().mockResolvedValue(options.list ?? listAnswer([]));
-  const POST = (options.post as ReturnType<typeof vi.fn> | undefined) ?? vi.fn();
+  const GET: Mock = vi.fn().mockResolvedValue(options.list ?? listAnswer([]));
+  const POST: Mock = (options.post as Mock | undefined) ?? vi.fn();
   const client = { GET, POST } as unknown as ApiClient;
   const session = {
     userId: "u1",

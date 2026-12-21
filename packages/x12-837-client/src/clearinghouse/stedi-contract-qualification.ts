@@ -1,6 +1,6 @@
 import type { X12WorkerResult } from "../types";
-import { CH, isCredentialRejection } from "./types";
 import type { SubmissionReceipt } from "./types";
+import { CH, isCredentialRejection } from "./types";
 
 export type ContractState = "PASS" | "FAIL" | "BLOCKED" | "NOT_RUN";
 export type ContractEvidenceKind = "local" | "vendor";

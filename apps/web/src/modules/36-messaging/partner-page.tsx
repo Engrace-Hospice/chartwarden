@@ -8,11 +8,12 @@
 //     strings; the page logs nothing;
 //   - EVERY refusal (revoked, expired, locked, flag off, never existed, wrong stage, bad link) is the ONE neutral state, uniform with the server's 404;
 //   - idle and absolute limits are enforced here too: polling touches the server's idle clock, so the page counts only the partner's own input.
-import { EXTERNAL_SESSION_IDLE_MINUTES, EXTERNAL_SESSION_MAX_HOURS } from "@chartwarden/types";
+
 import type { PartnerMessageDto } from "@chartwarden/types";
+import { EXTERNAL_SESSION_IDLE_MINUTES, EXTERNAL_SESSION_MAX_HOURS } from "@chartwarden/types";
 import { Button, CenteredCardLayout, InlineAlert, TextField, t } from "@chartwarden/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandLockup } from "../02-identity/brand-lockup";
 import {
   type PartnerResult,
@@ -21,8 +22,8 @@ import {
   verifyPartnerCode,
 } from "./partner-api";
 import { PartnerConversationView } from "./partner-conversation-view";
-import { parsePartnerFragment } from "./partner-link";
 import type { PartnerInvitation } from "./partner-link";
+import { parsePartnerFragment } from "./partner-link";
 
 export const PARTNER_IDLE_MS = EXTERNAL_SESSION_IDLE_MINUTES * 60_000;
 export const PARTNER_ABSOLUTE_MS = EXTERNAL_SESSION_MAX_HOURS * 3_600_000;

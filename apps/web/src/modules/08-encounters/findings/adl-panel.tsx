@@ -9,8 +9,8 @@
 // clinician, derived from the form and never saved or read by the note gate.
 import { statesAdlItemLevel } from "@chartwarden/types";
 import { SelectField } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { type PanelStatusListener, useReportPanelStatus } from "../../../shell/panel-status";
 import { AdlDependenceSummary } from "./adl-dependence-summary";
 import { type AdlBody, type AdlView, loadAdl, saveAdl } from "./findings-api";

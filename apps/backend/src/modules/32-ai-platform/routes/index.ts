@@ -9,6 +9,31 @@
 // write service wrapping them would be a layer whose only content is argument forwarding, and it would put
 // a second place where a §2.2 gate could be forgotten. What T07 adds is the READ port for the six §4.1
 // surfaces no command service owns (read-service.ts).
+
+export {
+  type M32WriteActor,
+  PHI_FULL_READ_GRANT,
+  actorOf,
+  killSwitchScopeOf,
+  locationOf,
+  providerEntityOf,
+  writeActorOf,
+} from "./actor";
+export {
+  ABAC_ANY,
+  ABAC_INVOCATION_ROW,
+  ABAC_INVOCATION_SEARCH,
+  ABAC_IN_ORG,
+  ABAC_KILL_SWITCH_INACTIVE,
+  ABAC_KILL_SWITCH_SCOPE,
+  ABAC_SAFETY_OWNER,
+  ABAC_SAFETY_OWNER_OR_IN_ORG,
+  ABAC_TENANT_CONSENT,
+  ABAC_TENANT_OPTED_IN,
+  P,
+  STEP_UP,
+} from "./guards";
+export { parse, parseQuery } from "./m32-typebox";
 export type {
   AiBackendHealthView,
   AiDriftFindingView,
@@ -36,30 +61,6 @@ export {
   buildDrizzleM32ReadService,
   calendarMonthWindow,
 } from "./read-service-drizzle";
-export {
-  type M32WriteActor,
-  PHI_FULL_READ_GRANT,
-  actorOf,
-  killSwitchScopeOf,
-  locationOf,
-  providerEntityOf,
-  writeActorOf,
-} from "./actor";
-export {
-  ABAC_ANY,
-  ABAC_INVOCATION_ROW,
-  ABAC_INVOCATION_SEARCH,
-  ABAC_IN_ORG,
-  ABAC_KILL_SWITCH_INACTIVE,
-  ABAC_KILL_SWITCH_SCOPE,
-  ABAC_SAFETY_OWNER,
-  ABAC_SAFETY_OWNER_OR_IN_ORG,
-  ABAC_TENANT_CONSENT,
-  ABAC_TENANT_OPTED_IN,
-  P,
-  STEP_UP,
-} from "./guards";
-export { parse, parseQuery } from "./m32-typebox";
 
 import type { AIPromptRegistry } from "@chartwarden/ai-platform";
 

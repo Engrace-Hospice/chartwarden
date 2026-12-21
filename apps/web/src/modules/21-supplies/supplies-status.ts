@@ -22,7 +22,7 @@ import {
   toneOf,
 } from "../../shell/wire-format";
 
-export { toneOf, humanize, shortDate, dateTime, shortId, daysUntil, dueLabel };
+export { dateTime, daysUntil, dueLabel, humanize, shortDate, shortId, toneOf };
 
 /** `m21_supply_request_status` (§2.2 / D2) — the fulfillment machine. `cancellation_pending` is `progress`,
  *  not `neutral`: the vendor has been ASKED and has not answered, so the row is still in flight — reading it

@@ -1,7 +1,8 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/36-messaging — M36 screen registration (Track A, ADR-0030).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const NotificationsInbox = lazy(() =>
   import("./notifications-inbox").then((m) => ({ default: m.NotificationsInbox })),
 );

@@ -13,8 +13,8 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import { useCallback, useId, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { errorMessage, isStaleWrite } from "./bereavement-api";

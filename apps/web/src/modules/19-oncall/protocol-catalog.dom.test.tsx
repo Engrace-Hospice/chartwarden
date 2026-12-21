@@ -131,7 +131,7 @@ describe("triage protocol catalog — author a protocol", () => {
     fireEvent.click(createButton(drawer));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]?.[0]).toBe("/api/v1/triage-protocols");
-    const { body } = post.mock.calls[0]?.[1] as { body: Record<string, unknown> };
+    const { body } = post.mock.calls[0]![1] as { body: Record<string, unknown> };
     expect(body).toMatchObject({
       key: "pain_flare_check",
       chiefComplaintLabel: "Pain flare check",
@@ -226,7 +226,7 @@ describe("triage protocol catalog — author a protocol", () => {
       fireEvent.click(input(drawer, "This protocol always escalates"));
       fireEvent.click(createButton(drawer));
       await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-      expect((post.mock.calls[0]?.[1] as { body: unknown }).body).toMatchObject({
+      expect((post.mock.calls[0]![1] as { body: unknown }).body).toMatchObject({
         requiresMandatoryEscalation: true,
         mandatoryEscalationTier: "tier_1_rn_supervisor",
       });

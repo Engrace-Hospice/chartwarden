@@ -167,17 +167,54 @@ function makeServer(): { app: ReturnType<typeof buildServer>; service: Messaging
             readAt: null,
           },
         },
+        {
+          orgId: ORG,
+          userId: "rn_1",
+          item: {
+            alertId: "al_2",
+            eventType: "m10.hope.sfv_created",
+            category: "clinical_urgent",
+            severity: "info",
+            summary: "Second synthetic alert",
+            deepLink: null,
+            createdAt: "2026-06-13T00:00:00Z",
+            deliveryStatus: "delivered",
+            readAt: null,
+          },
+        },
+        {
+          orgId: "org_b",
+          userId: "rn_1",
+          item: {
+            alertId: "al_b",
+            eventType: "m10.hope.sfv_created",
+            category: "clinical_urgent",
+            severity: "warn",
+            summary: "Another tenant synthetic alert",
+            deepLink: null,
+            createdAt: "2026-06-14T00:00:00Z",
+            deliveryStatus: "delivered",
+            readAt: null,
+          },
+        },
       ],
     },
   });
 
-  const grantStore = createInMemoryEffectivePermissionStore(
-    PERMISSION_SEED.map((s) => ({
+  const grantStore = createInMemoryEffectivePermissionStore([
+    ...PERMISSION_SEED.map((s) => ({
       orgId: ORG,
       userId: s.userId,
       grants: [{ roleKey: "seed", enabled: true, expiresAt: null, permissionKeys: s.permissions }],
     })),
-  );
+    {
+      orgId: "org_b",
+      userId: "rn_1",
+      grants: [
+        { roleKey: "seed", enabled: true, expiresAt: null, permissionKeys: ["messaging.read"] },
+      ],
+    },
+  ]);
   registerEffectivePermissionResolver(grantStore.store);
 
   // Register the channel_visibility predicate (wired to the service) into a fresh registry, then
@@ -207,6 +244,7 @@ const withKey = (headers: Record<string, string>): Record<string, string> => ({
   "idempotency-key": crypto.randomUUID(),
 });
 const RN1 = { "x-test-user": "rn_1", "x-test-org": ORG, "x-test-roles": "clinical_rn" };
+const RN1_ORG_B = { ...RN1, "x-test-org": "org_b" };
 const RN2 = { "x-test-user": "rn_2", "x-test-org": ORG, "x-test-roles": "clinical_rn" };
 const ADMIN = { "x-test-user": "admin_1", "x-test-org": ORG, "x-test-roles": "org_admin" };
 const LEAD = { "x-test-user": "lead_1", "x-test-org": ORG, "x-test-roles": "org_admin" };
@@ -1218,6 +1256,55 @@ describe("M36-T07 messaging route inventory", () => {
         (await register({ channel: "push", target: "https://push.example.test/x" })).statusCode,
       ).toBe(201);
     });
+
+    describe("a web push endpoint must be an https address on a public host", () => {
+      const subscription = (endpoint: string): string =>
+        JSON.stringify({ endpoint, keys: { p256dh: "AAAA", auth: "BBBB" } });
+
+      it.each([
+        "https://127.0.0.1/x",
+        "https://localhost/x",
+        "https://10.1.2.3/x",
+        "https://192.168.0.9/x",
+        "https://169.254.169.254/x",
+        "https://[::1]/x",
+        "https://metadata.google.internal/x",
+        "http://push.example.test/x",
+        "https://user:pw@push.example.test/x",
+        "ftp://push.example.test/x",
+        "not-a-url",
+      ])("refuses %s, as a bare url and as a subscription", async (endpoint) => {
+        for (const target of [endpoint, subscription(endpoint)]) {
+          const res = await register({ channel: "push", target });
+          expect(res.statusCode, target).toBe(422);
+          expect(res.json().error.code).toBe("VALIDATION_FAILED");
+        }
+      });
+
+      it("refuses a subscription without an endpoint", async () => {
+        const res = await register({ channel: "push", target: JSON.stringify({ keys: {} }) });
+        expect(res.statusCode).toBe(422);
+      });
+
+      it("accepts a public https endpoint in either shape", async () => {
+        for (const target of [
+          "https://push.example.test/x",
+          subscription("https://updates.push.example.test/wpush/v2/abc"),
+        ]) {
+          expect((await register({ channel: "push", target })).statusCode, target).toBe(201);
+        }
+      });
+
+      it("does not apply to a native token", async () => {
+        const res = await register({
+          channel: "push",
+          provider: "apns",
+          target: "ab".repeat(32),
+        });
+        // Still refused for lacking a session link, but never for its shape: the host rule is web-only.
+        expect(res.json().error.message).not.toMatch(/public host/);
+      });
+    });
   });
 
   describe("ADR-0107 portal sessions register only a phone's native push token", () => {
@@ -1264,6 +1351,103 @@ describe("M36-T07 messaging route inventory", () => {
         readAt: null,
       });
       expect(alert).not.toHaveProperty("payload");
+      await app.close();
+    });
+
+    it("serves a bounded attention projection and authoritative actor-scoped counters", async () => {
+      const { app } = makeServer();
+      const page = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention?limit=1",
+        headers: RN1,
+      });
+      expect(page.statusCode).toBe(200);
+      expect(page.json()).toMatchObject({
+        has_more: true,
+        items: [
+          {
+            id: "al_1",
+            technicalEventId: "al_1",
+            presentationKind: "individual",
+            qualification: "conservative_default",
+            semantics: null,
+            occurrenceCount: 1,
+            unreadOccurrenceCount: 1,
+            lifecycle: { state: "unavailable" },
+            acknowledgment: "unknown",
+            category: "clinical_urgent",
+            deliveryStatus: "delivered",
+          },
+        ],
+      });
+      expect(typeof page.json().next_cursor).toBe("string");
+
+      const nextPage = await app.inject({
+        method: "GET",
+        url: `/api/v1/attention?limit=1&cursor=${encodeURIComponent(page.json().next_cursor)}`,
+        headers: RN1,
+      });
+      expect(nextPage.statusCode).toBe(200);
+      expect(nextPage.json()).toMatchObject({
+        has_more: false,
+        items: [{ id: "al_2", technicalEventId: "al_2" }],
+      });
+
+      const counters = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention/counters",
+        headers: RN1,
+      });
+      expect(counters.statusCode).toBe(200);
+      expect(counters.json()).toMatchObject({
+        unreadPresentationItems: { status: "available", value: 2 },
+        unreadOccurrences: { status: "available", value: 2 },
+        activePersistentConditions: { status: "unsupported", value: null },
+        activeCriticalConditions: { status: "unsupported", value: null },
+        outstandingAcknowledgments: { status: "unsupported", value: null },
+        actionableWork: { status: "unsupported", value: null },
+      });
+
+      const anotherUser = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention/counters",
+        headers: RN2,
+      });
+      expect(anotherUser.json().unreadOccurrences).toMatchObject({ status: "available", value: 0 });
+
+      const anotherTenant = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention",
+        headers: RN1_ORG_B,
+      });
+      expect(anotherTenant.json().items).toMatchObject([{ id: "al_b", technicalEventId: "al_b" }]);
+      const anotherTenantCounters = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention/counters",
+        headers: RN1_ORG_B,
+      });
+      expect(anotherTenantCounters.json().unreadOccurrences).toMatchObject({
+        status: "available",
+        value: 1,
+      });
+
+      await app.inject({ method: "POST", url: "/api/v1/alerts/al_1/read", headers: RN1 });
+      const afterRead = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention/counters",
+        headers: RN1,
+      });
+      expect(afterRead.json().unreadPresentationItems).toMatchObject({
+        status: "available",
+        value: 1,
+      });
+
+      const denied = await app.inject({
+        method: "GET",
+        url: "/api/v1/attention?offset=0",
+        headers: RN1,
+      });
+      expect(denied.statusCode).toBe(400);
       await app.close();
     });
 

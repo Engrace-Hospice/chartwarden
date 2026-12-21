@@ -6,7 +6,9 @@ import type { WoundObservation } from "./wounds-api";
 
 export function WoundObservationFacts({
   observation,
-}: { readonly observation: WoundObservation }): JSX.Element {
+}: {
+  readonly observation: WoundObservation;
+}): JSX.Element {
   const rows = observationRows(observation);
   if (rows.length === 0) {
     return <span className="wx-text-muted">Nothing was recorded in this observation.</span>;

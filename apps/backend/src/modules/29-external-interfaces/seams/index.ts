@@ -4,12 +4,6 @@
 // `wireModuleSeams()` and therefore before `validateSeams()`. Without a store it is a NO-OP and the M1
 // fail-closed deny-stubs stand (the M28/M19/M20 "no store ⇒ register nothing" posture).
 export {
-  createExternalFeedReader,
-  createExternalInterfaceMetricsProvider,
-  createHl7InboundProposalReader,
-  createLabObservationReader,
-  createNppesProviderReader,
-  registerM29PublishedSeams,
   type ExternalFeedReader,
   type FeedHealthSeamDTO,
   type FeedSeamSummary,
@@ -21,5 +15,11 @@ export {
   type M29PublishedSeamStore,
   type NppesProviderReader,
   type NppesProviderSeamDTO,
+  createExternalFeedReader,
+  createExternalInterfaceMetricsProvider,
+  createHl7InboundProposalReader,
+  createLabObservationReader,
+  createNppesProviderReader,
+  registerM29PublishedSeams,
 } from "./published";
 export { createDrizzleM29PublishedSeamStore } from "./published-store-drizzle";

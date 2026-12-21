@@ -11,6 +11,7 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/17-scheduling — My Visits (M17 §5.1 `/app/me/visits`, Track B / ADR-0030).
 // Spec: docs/design/screens — "Use Work Queue". The clinician's own visits today + upcoming 7 days, mobile-
 // optimized. Caseload scoping is the SERVER's job (the §4.7 `within_caseload_or_unassigned_pool` ABAC + RLS;
@@ -18,12 +19,12 @@ import {
 // fills in as that write path hardens. Reads GET /api/v1/visits (date-window filtered) via the typed client.
 // Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { NameLabel, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";
 import { stashStepUpDraft, stepUpRedirectFor, takeStepUpDraft } from "../../shell/step-up-redirect";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { mapSchedulingApiError } from "./scheduling-errors";
 import { VISIT_TONE, purposeLabel, stateLabel } from "./scheduling-status";
 import {
@@ -64,6 +65,7 @@ export function MyVisits(): JSX.Element {
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "next48">("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [attention, setAttention] = useSearchParamState("attention");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -72,10 +74,11 @@ export function MyVisits(): JSX.Element {
   const sessionPermissions = useSession()?.permissions;
 
   const window = useMemo(() => {
-    const from = new Date();
-    const to = new Date(from.getTime() + 7 * 24 * 60 * 60 * 1000); // today + upcoming 7 days
+    const now = new Date();
+    const from = attention === "missed" ? new Date(now.getTime() - 7 * 86_400_000) : now;
+    const to = attention === "missed" ? now : new Date(now.getTime() + 7 * 86_400_000);
     return { from: from.toISOString(), to: to.toISOString() };
-  }, []);
+  }, [attention]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -110,6 +113,10 @@ export function MyVisits(): JSX.Element {
   const rows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const visible = visits.filter((v) => {
+      const missed =
+        v.status === "no_show" ||
+        ((v.status === "proposed" || v.status === "published") &&
+          Date.parse(v.scheduledEndedAt) < Date.now());
       const matchesDate =
         dateFilter === "all" ||
         (dateFilter === "today" && isToday(v.scheduledStartedAt)) ||
@@ -125,18 +132,25 @@ export function MyVisits(): JSX.Element {
         v.visitPurpose.toLowerCase().includes(q) ||
         purposeLabel(v.visitPurpose).toLowerCase().includes(q) ||
         v.status.toLowerCase().includes(q);
-      return matchesDate && matchesStatus && matchesPurpose && matchesSearch;
+      return (
+        (attention !== "missed" || missed) &&
+        matchesDate &&
+        matchesStatus &&
+        matchesPurpose &&
+        matchesSearch
+      );
     });
     return [...visible].sort(
       (a, b) => Date.parse(a.scheduledStartedAt) - Date.parse(b.scheduledStartedAt),
     );
-  }, [visits, dateFilter, purpose, searchQuery, status, patientNames]);
+  }, [attention, visits, dateFilter, purpose, searchQuery, status, patientNames]);
 
   const activeFilters = [
     searchQuery.trim() !== "",
     status !== "",
     purpose !== "",
     dateFilter !== "all",
+    attention !== "",
   ].filter(Boolean).length;
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const activePage = Math.min(page, pageCount);
@@ -147,6 +161,7 @@ export function MyVisits(): JSX.Element {
     setStatus("");
     setPurpose("");
     setDateFilter("all");
+    setAttention("");
     setPage(1);
   };
 
@@ -212,14 +227,16 @@ export function MyVisits(): JSX.Element {
         header={
           <>
             <SchedulingWorkspaceNav />
-            <PageHeader title="My Visits">
+            <PageHeader title={attention === "missed" ? "Missed Visits" : "My Visits"}>
               <div
                 style={{
                   color: "var(--color-on-surface-variant)",
                   fontSize: "0.875rem",
                 }}
               >
-                Review your scheduled visits for today and the upcoming week.
+                {attention === "missed"
+                  ? "Visits missed in the last 7 days, oldest first."
+                  : "Review your scheduled visits for today and the upcoming week."}
               </div>
             </PageHeader>
           </>
@@ -317,11 +334,19 @@ export function MyVisits(): JSX.Element {
           ) : rows.length === 0 ? (
             <div style={{ padding: "2rem 1.5rem" }}>
               <EmptyState
-                title={activeFilters > 0 ? "No matching visits" : "No upcoming visits"}
+                title={
+                  attention === "missed"
+                    ? "No missed visits"
+                    : activeFilters > 0
+                      ? "No matching visits"
+                      : "No upcoming visits"
+                }
                 description={
-                  activeFilters > 0
-                    ? "Try adjusting the schedule filters."
-                    : "You have no visits scheduled in the next 7 days."
+                  attention === "missed"
+                    ? "You have no missed visits in the last 7 days."
+                    : activeFilters > 0
+                      ? "Try adjusting the schedule filters."
+                      : "You have no visits scheduled in the next 7 days."
                 }
                 action={
                   activeFilters > 0 ? (

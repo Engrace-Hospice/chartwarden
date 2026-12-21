@@ -13,8 +13,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BrandLockup } from "./brand-lockup";
 
@@ -337,7 +337,7 @@ function FactorStep(props: {
             Add ChartWarden to your authenticator app with this key, then enter the 6-digit code it
             shows.
           </p>
-          <code style={keyStyle} aria-label="Authenticator setup key">
+          <code style={keyStyle} role="note" aria-label="Authenticator setup key">
             {setup.manualEntryKey}
           </code>
           <a href={setup.otpauthUri} style={linkStyle}>
@@ -377,10 +377,7 @@ function FactorStep(props: {
   );
 }
 
-function RecoveryCodesPanel(props: {
-  codes: readonly string[];
-  onDone: () => void;
-}): JSX.Element {
+function RecoveryCodesPanel(props: { codes: readonly string[]; onDone: () => void }): JSX.Element {
   const { codes, onDone } = props;
   const [acknowledged, setAcknowledged] = useState(false);
   return (

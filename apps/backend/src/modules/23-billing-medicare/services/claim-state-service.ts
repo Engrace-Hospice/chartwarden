@@ -37,9 +37,8 @@ import { ChartWardenError, ConflictError, NotFoundError } from "@chartwarden/typ
 
 /**
  * The Drizzle handle the M23 services write through — the package-kernel `BillingDb`
- * (`NodePgDatabase<typeof @chartwarden/db/schema>`). Re-used from `@chartwarden/billing` (rather than importing the
- * `@chartwarden/db/schema` leaf here) so the apps/backend M23 module — whose `dependsOn` excludes M1 — never
- * imports the M1-owned `@chartwarden/db` root client. Structurally identical to the M1 `DbClient`, so the
+ * (`NodePgDatabase<typeof @chartwarden/db/schema>`). Re-used from `@chartwarden/billing` so this domain-facing
+ * service does not import the M1-owned `@chartwarden/db` runtime client. Structurally identical to the M1 `DbClient`, so the
  * composition root passes its `DbClient` (and `withOrgContext`'s tx handle satisfies it) without a cast.
  */
 export type BillingDb = repositories.BillingDb;

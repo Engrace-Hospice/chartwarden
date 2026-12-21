@@ -219,7 +219,7 @@ describe.skipIf(!DB_URL)("M34 lifecycle outbox — LIVE Postgres", () => {
     expect(alertCalls).toContainEqual(
       expect.objectContaining({
         orgId: ORG_A,
-        eventType: "tenant.suspension_initiated",
+        eventType: "m34.tenant.suspension_initiated",
         severity: "critical",
       }),
     );
@@ -255,7 +255,7 @@ describe.skipIf(!DB_URL)("M34 lifecycle outbox — LIVE Postgres", () => {
     );
     expect(outbox.rows).toHaveLength(1);
     expect(alertCalls).toContainEqual(
-      expect.objectContaining({ eventType: "tenant.at_risk_flagged", severity: "warn" }),
+      expect.objectContaining({ eventType: "m34.tenant.at_risk", severity: "warn" }),
     );
   });
 
@@ -296,7 +296,7 @@ describe.skipIf(!DB_URL)("M34 lifecycle outbox — LIVE Postgres", () => {
     );
     const insertedSession = await admin.query<{ id: string }>(
       `INSERT INTO support_session (organization_id,support_consent_grant_id,actor_membership_id,expires_at)
-       VALUES ($1,$2,$3, now() + interval '1 hour') RETURNING id`,
+       VALUES ($1,$2,$3, now() + interval '30 minutes') RETURNING id`,
       [ORG_A, grantId, operator],
     );
     const sessionId = insertedSession.rows[0]!.id;
@@ -325,9 +325,13 @@ describe.skipIf(!DB_URL)("M34 lifecycle outbox — LIVE Postgres", () => {
       }),
     ).toBe(false);
 
-    await admin.query("UPDATE support_consent_grant SET revoked_at = now() WHERE id = $1", [
-      grantId,
-    ]);
+    // Migration 1486 only lets a grant move to a COMPLETE revocation: who, why and a timestamp within five minutes of now.
+    await admin.query(
+      `UPDATE support_consent_grant
+          SET revoked_at = now(), revoked_by_membership_id = $2, revocation_reason = 'abac live revoke'
+        WHERE id = $1`,
+      [grantId, grantor],
+    );
     expect((await resolver.loadConsentGrant(platformOrg, grantId))?.active).toBe(false);
     expect(
       await resolver.hasActiveConsentedSupportSession({

@@ -1,5 +1,28 @@
 import { createHash, randomUUID } from "node:crypto";
+import { type DbClient, schema } from "@chartwarden/db";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
+import { withOrgContext } from "@chartwarden/tenancy";
+import {
+  ConflictError,
+  DegradedError,
+  ForbiddenError,
+  type Hl7InboundProposalKind,
+  NotFoundError,
+  ValidationError,
+} from "@chartwarden/types";
+import { and, desc, eq, exists, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  canExternalFeedTransition,
+  decideFeedRevokeStep,
+  externalFeedCoApprovalSatisfied,
+} from "../feed/lifecycle";
+import type { InboundCipher } from "../inbound/inbound-crypto";
+import {
+  type UnmatchedLabQueueItem,
+  planUnmatchedBind,
+  planUnmatchedDiscard,
+} from "../inbound/unmatched-lab-review";
+import { CredentialLoadError, parseCredentialBundle } from "../listener/credential-loader";
 // apps/backend/src/modules/29-external-interfaces/routes/store-drizzle.ts — M29-T08 the PRODUCTION M29Store.
 //
 // The Drizzle-backed repo the §4.1/§4.2 routes run against. Every org-scoped statement opens `withOrgContext`
@@ -13,38 +36,12 @@ import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit"
 // hex; the plaintext is never persisted in the clear and never returned (the M28 posture). The compliance
 // decrypt route (§4.1.3) therefore fails closed with a typed 501 until the platform cipher lands.
 import { type QuietWindow, parseQuietWindows } from "../listener/quiet-window";
-
-import { type DbClient, schema } from "@chartwarden/db";
-import { withOrgContext } from "@chartwarden/tenancy";
-import {
-  ConflictError,
-  DegradedError,
-  ForbiddenError,
-  type Hl7InboundProposalKind,
-  NotFoundError,
-  ValidationError,
-} from "@chartwarden/types";
-import { and, desc, eq, exists, inArray, isNull, lt, or, sql } from "drizzle-orm";
-
-import {
-  canExternalFeedTransition,
-  decideFeedRevokeStep,
-  externalFeedCoApprovalSatisfied,
-} from "../feed/lifecycle";
-import type { InboundCipher } from "../inbound/inbound-crypto";
-import {
-  type UnmatchedLabQueueItem,
-  planUnmatchedBind,
-  planUnmatchedDiscard,
-} from "../inbound/unmatched-lab-review";
-import { CredentialLoadError, parseCredentialBundle } from "../listener/credential-loader";
 import {
   ProposalAlreadyDecidedError,
   ProposalRejectRationaleRequiredError,
   type ProposalSnapshot,
   decideProposal,
 } from "../proposals/decision";
-import { throwReviewRefusal } from "./store";
 import type {
   CredentialSummary,
   FeedDetail,
@@ -64,6 +61,7 @@ import type {
   UnmatchedLabView,
   UnmatchedReviewResult,
 } from "./store";
+import { throwReviewRefusal } from "./store";
 
 type Tx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
 
@@ -589,6 +587,8 @@ export function createDrizzleM29Store(db: DbClient, storeDeps: DrizzleM29StoreDe
             typeof storeDeps.credentialCipher === "function"
               ? storeDeps.credentialCipher()
               : storeDeps.credentialCipher;
+          // The row id is generated here, before the insert, so the sealed bundle can be bound to the row it is stored in.
+          const credentialId = randomUUID();
           let secretCipher = digest;
           if (cipher && args.kind === "mllp_client_cert") {
             try {
@@ -604,11 +604,13 @@ export function createDrizzleM29Store(db: DbClient, storeDeps: DrizzleM29StoreDe
               orgId,
               "external_feed_credential.secret",
               args.secret,
+              credentialId,
             );
           }
           const [row] = await tx
             .insert(CRED)
             .values({
+              id: credentialId,
               feedId,
               organizationId: orgId,
               kind: args.kind,

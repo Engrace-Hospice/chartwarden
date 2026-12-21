@@ -12,8 +12,8 @@
 // conflict reloads the request but keeps the person's unsaved checklist edits on screen; the step-up draft is restored
 // only on a genuine return from the step-up page and never restores the late-filing acknowledgement.
 import { Button, SelectField, TextField, nowLocalInput, useApiClient } from "@chartwarden/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { DemoAccount } from "../fixtures/credentials";
 import { signInAs } from "../fixtures/helpers";
 

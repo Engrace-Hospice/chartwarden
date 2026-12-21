@@ -459,7 +459,7 @@ export interface paths {
         /** List NPPES sync-run history (§4.1.4) */
         get: operations["getApiAdminExternalinterfacesNppesSyncruns"];
         put?: never;
-        /** Trigger a manual NPPES sync — platform-only (`nppes_platform_job_caller`, W-XI-12; step-up). A tenant session is refused; the real sync runs under the platform scheduler (§4.1.4) */
+        /** Trigger a manual NPPES sync — platform-only (`nppes_platform_job_caller`, W-XI-12; step-up) and requires an Idempotency-Key. An ambiguous enqueue returns IDEMPOTENCY_KEY_STUCK and keeps the claim pending; reconcile queue/worker state before using a new key because a missing run row does not prove enqueue failed (§4.1.4) */
         post: operations["postApiAdminExternalinterfacesNppesSyncruns"];
         delete?: never;
         options?: never;
@@ -4205,6 +4205,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bounded, actor-scoped attention projection with conservative individual fallback and signed keyset pagination */
+        get: operations["getApiV1Attention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return one recipient-authorized attention item or persistent episode summary */
+        get: operations["getApiV1AttentionById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return a recipient-authorized, keyset-paginated history of notification occurrences */
+        get: operations["getApiV1AttentionByIdHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the caller's delivered occurrence receipts for one attention item as read */
+        post: operations["postApiV1AttentionByIdRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention/counters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked */
+        get: operations["getApiV1AttentionCounters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the caller's delivered alert occurrences read in one database snapshot */
+        post: operations["postApiV1AttentionReadall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-requests": {
         parameters: {
             query?: never;
@@ -6412,6 +6514,23 @@ export interface paths {
         patch: operations["patchApiV1BillingClaimsById"];
         trace?: never;
     };
+    "/api/v1/billing/claims/{id}/837i/synthetic-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a local synthetic institutional 837I preview for an isolated billing-preparation claim; this route never queues or transmits a claim */
+        get: operations["getApiV1BillingClaimsById837iSyntheticpreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/claims/{id}/acknowledgments": {
         parameters: {
             query?: never;
@@ -6623,7 +6742,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none */
+        /** Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none */
         get: operations["getApiV1BillingCommercialAckquarantine"];
         put?: never;
         post?: never;
@@ -6815,6 +6934,40 @@ export interface paths {
         get: operations["getApiV1BillingCommercialClaimsByIdSendgate"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/commercial/claims/{id}/status-capability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped */
+        get: operations["getApiV1BillingCommercialClaimsByIdStatuscapability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/commercial/claims/{id}/status-inquiry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required */
+        post: operations["postApiV1BillingCommercialClaimsByIdStatusinquiry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12245,6 +12398,41 @@ export interface paths {
         get: operations["getApiV1EncountersByEncounterIdIdgactionitems"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/encounters/{encounterId}/in-home-respite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read delivered in-home respite evidence derived from a signed encounter; this is clinical evidence only and does not establish pricing or institutional billing qualification */
+        get: operations["getApiV1EncountersByEncounterIdInhomerespite"];
+        put?: never;
+        /** Record delivered in-home respite evidence from a signed encounter after an authorized clinician attests to the documented service; no reimbursement or billing code is inferred */
+        post: operations["postApiV1EncountersByEncounterIdInhomerespite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/encounters/{encounterId}/in-home-respite/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct an in-home respite service observation from its signed source encounter using an expected evidence version; the prior observation remains auditable */
+        post: operations["postApiV1EncountersByEncounterIdInhomerespiteCorrections"];
         delete?: never;
         options?: never;
         head?: never;
@@ -27874,7 +28062,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201) */
+        /** Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event */
         post: operations["postApiV1ReportingDrilldownEmit"];
         delete?: never;
         options?: never;
@@ -33471,7 +33659,10 @@ export interface operations {
     postApiAdminExternalinterfacesNppesSyncruns: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Client-generated key (1-128 chars) that prevents a duplicate NPPES queue effect. If enqueue acknowledgement is lost, the response is 409 IDEMPOTENCY_KEY_STUCK and the key remains pending; do not retry with this key. Inspect sync-run history and reconcile queue/worker state. A missing run row does not prove the job was not accepted; use a new key only after confirming no job can run. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -33484,7 +33675,7 @@ export interface operations {
         };
         responses: {
             /** @description OK */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -44691,6 +44882,312 @@ export interface operations {
             "5XX": components["responses"]["Error"];
         };
     };
+    getApiV1Attention: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                filter?: "all" | "unread" | "important" | "mentions";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            /** @constant */
+                            kind: "alert";
+                            presentationKind: "individual" | "group";
+                            eventType: string;
+                            qualification: "qualified" | "conservative_default";
+                            semantics: ("informational" | "persistent_condition" | "action_required" | "communication_activity" | "acknowledgment_required" | "emergency" | "operational_summary" | "security_audit_event")[] | null;
+                            summary: string;
+                            deepLink: string | null;
+                            severity: "info" | "warn" | "critical";
+                            priority: {
+                                /** @constant */
+                                kind: "unassigned";
+                            } | {
+                                /** @constant */
+                                kind: "fixed";
+                                value: "low" | "normal" | "high" | "critical";
+                            };
+                            firstOccurredAt: string;
+                            lastOccurredAt: string;
+                            occurrenceCount: number;
+                            unreadOccurrenceCount: number;
+                            isUnread: boolean;
+                            lifecycle: {
+                                state: "not_applicable" | "unknown" | "active" | "resolved" | "completed" | "cancelled" | "expired" | "missed" | "unavailable";
+                                owner: string | null;
+                            };
+                            acknowledgment: "unknown" | "not_required" | "required";
+                            actionOwnership: {
+                                /** @constant */
+                                kind: "none";
+                            } | {
+                                /** @constant */
+                                kind: "domain";
+                                owner: string;
+                            };
+                            safety: {
+                                protectedWorkflow: boolean;
+                                groupingAllowed: boolean;
+                            };
+                            technicalEventId: string | null;
+                            category: "clinical_urgent" | "clinical_routine" | "operational" | "field_safety" | "administrative" | "system";
+                            deliveryStatus: "delivered" | "partial" | "failed" | "pending";
+                            createdAt: string;
+                        }[];
+                        next_cursor: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1AttentionById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: {
+                            id: string;
+                            /** @constant */
+                            kind: "alert";
+                            presentationKind: "individual" | "group";
+                            eventType: string;
+                            qualification: "qualified" | "conservative_default";
+                            semantics: ("informational" | "persistent_condition" | "action_required" | "communication_activity" | "acknowledgment_required" | "emergency" | "operational_summary" | "security_audit_event")[] | null;
+                            summary: string;
+                            deepLink: string | null;
+                            severity: "info" | "warn" | "critical";
+                            priority: {
+                                /** @constant */
+                                kind: "unassigned";
+                            } | {
+                                /** @constant */
+                                kind: "fixed";
+                                value: "low" | "normal" | "high" | "critical";
+                            };
+                            firstOccurredAt: string;
+                            lastOccurredAt: string;
+                            occurrenceCount: number;
+                            unreadOccurrenceCount: number;
+                            isUnread: boolean;
+                            lifecycle: {
+                                state: "not_applicable" | "unknown" | "active" | "resolved" | "completed" | "cancelled" | "expired" | "missed" | "unavailable";
+                                owner: string | null;
+                            };
+                            acknowledgment: "unknown" | "not_required" | "required";
+                            actionOwnership: {
+                                /** @constant */
+                                kind: "none";
+                            } | {
+                                /** @constant */
+                                kind: "domain";
+                                owner: string;
+                            };
+                            safety: {
+                                protectedWorkflow: boolean;
+                                groupingAllowed: boolean;
+                            };
+                            technicalEventId: string | null;
+                            category: "clinical_urgent" | "clinical_routine" | "operational" | "field_safety" | "administrative" | "system";
+                            deliveryStatus: "delivered" | "partial" | "failed" | "pending";
+                            createdAt: string;
+                        };
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1AttentionByIdHistory: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        occurrences: {
+                            alertId: string;
+                            eventType: string;
+                            severity: "info" | "warn" | "critical";
+                            occurredAt: string;
+                            readAt: string | null;
+                            summary: string;
+                            deepLink: string | null;
+                            /** @constant */
+                            occurrenceKind: "notification";
+                        }[];
+                        next_cursor: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1AttentionByIdRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1AttentionCounters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        unreadPresentationItems: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        unreadOccurrences: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        activePersistentConditions: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        activeCriticalConditions: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        outstandingAcknowledgments: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                        actionableWork: {
+                            /** @constant */
+                            status: "available";
+                            value: number;
+                        } | {
+                            status: "unsupported" | "unavailable";
+                            value: null;
+                            reason: "no_qualified_source" | "source_unavailable";
+                        };
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1AttentionReadall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
     getApiV1Auditrequests: {
         parameters: {
             query?: {
@@ -46071,6 +46568,8 @@ export interface operations {
                         isAdmin: boolean;
                         permissions: string[];
                         organizationStage: "onboarding" | "live";
+                        syntheticBillingPreparation: boolean;
+                        syntheticClinicalPreparation: boolean;
                     };
                 };
             };
@@ -51774,6 +52273,30 @@ export interface operations {
             "5XX": components["responses"]["Error"];
         };
     };
+    getApiV1BillingClaimsById837iSyntheticpreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/edi-x12": string;
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
     getApiV1BillingClaimsByIdAcknowledgments: {
         parameters: {
             query?: never;
@@ -52293,8 +52816,9 @@ export interface operations {
     };
     getApiV1BillingCommercialAckquarantine: {
         parameters: {
-            query: {
-                providerEntityId: string;
+            query?: {
+                providerEntityId?: string;
+                includeResolved?: boolean;
             };
             header?: never;
             path?: never;
@@ -52311,11 +52835,15 @@ export interface operations {
                     "application/json": {
                         items: {
                             id: string;
+                            /** Format: uuid */
+                            providerEntityId: string;
                             reason: string;
                             controlNumber: string | null;
                             clearinghouseKey: string;
                             hasEvent: boolean;
                             createdAt: string;
+                            resolvedAt: string | null;
+                            resolution: string | null;
                         }[];
                     };
                 };
@@ -52341,6 +52869,9 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     providerEntityId: string;
+                    reasonCode: "malformed_event_reviewed" | "reconciled_outside_chartwarden";
+                    /** @constant */
+                    confirmation: "RESOLVE_HELD_ACKNOWLEDGMENT";
                 };
             };
         };
@@ -52373,7 +52904,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @constant */
+                    reasonCode: "foreign_stream_not_current_binding";
+                    /** @constant */
+                    confirmation: "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS";
+                };
             };
         };
         responses: {
@@ -52407,6 +52943,8 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     providerEntityId: string;
+                    /** @constant */
+                    confirmation: "REPLAY_HELD_ACKNOWLEDGMENTS";
                 };
             };
         };
@@ -52869,6 +53407,90 @@ export interface operations {
                             message: string;
                             ruleKeys?: string[];
                         }[];
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BillingCommercialClaimsByIdStatuscapability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        claimId: string;
+                        available: boolean;
+                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "submission_source_unavailable" | "submission_account_changed" | "submission_mode_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
+                        message: string;
+                        clearinghouseKey: string | null;
+                        payerId: string | null;
+                        submissionId: string | null;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1BillingCommercialClaimsByIdStatusinquiry: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (1-128 chars). A retried request with the same key + body returns the cached result instead of re-executing (§4.1.1). The same key with a different body is 409 IDEMPOTENCY_CONFLICT. A duplicate that arrives while the first request is still running is 409 IDEMPOTENCY_IN_FLIGHT: keep the key and retry with the SAME key for at most 15 minutes (renewing it would start a second write). A claim still pending after 15 minutes answers 409 IDEMPOTENCY_KEY_STUCK: the first request's outcome is unknown, so do not retry with this key and do not assume it failed; read the resource to see whether the change was applied, and use a new key only if it was not. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    confirmation: "CHECK_PAYER_CLAIM_STATUS";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        claimId: string;
+                        available: boolean;
+                        reasonCode: ("claim_not_received" | "payer_not_accepted" | "clearinghouse_unbound" | "submission_route_changed" | "submission_source_unavailable" | "submission_account_changed" | "submission_mode_changed" | "status_unsupported" | "production_only" | "payer_context_unavailable" | "claim_information_incomplete" | "status_identity_mismatch" | "status_ambiguous" | "status_unrecognized" | "clearinghouse_unavailable" | "payer_enrollment_required" | "account_not_provisioned" | "credential_rejected" | "status_request_invalid") | null;
+                        message: string;
+                        clearinghouseKey: string | null;
+                        payerId: string | null;
+                        submissionId: string | null;
+                        /** Format: date-time */
+                        requestedAt: string;
+                        result: "matched" | "no_match" | "unavailable" | "unsupported";
+                        state: string | null;
+                        categoryCode: string | null;
+                        statusCode: string | null;
+                        payerClaimNumber: string | null;
+                        transactionControlNumber: string | null;
                     };
                 };
             };
@@ -69639,6 +70261,152 @@ export interface operations {
             "5XX": components["responses"]["Error"];
         };
     };
+    getApiV1EncountersByEncounterIdInhomerespite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        serviceId: string;
+                        version: number;
+                        /** Format: uuid */
+                        sourceEncounterId: string;
+                        sourceEncounterVersion: number;
+                        /** Format: date */
+                        serviceDate: string;
+                        /** Format: date-time */
+                        serviceStartedAt: string;
+                        /** Format: date-time */
+                        serviceEndedAt: string;
+                        observedDurationSeconds: number;
+                        timeSource: "evv" | "clinician";
+                        supersedesId: string | null;
+                        /** Format: uuid */
+                        recordedByMembershipId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                    }[];
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1EncountersByEncounterIdInhomerespite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        serviceId: string;
+                        version: number;
+                        /** Format: uuid */
+                        sourceEncounterId: string;
+                        sourceEncounterVersion: number;
+                        /** Format: date */
+                        serviceDate: string;
+                        /** Format: date-time */
+                        serviceStartedAt: string;
+                        /** Format: date-time */
+                        serviceEndedAt: string;
+                        observedDurationSeconds: number;
+                        timeSource: "evv" | "clinician";
+                        supersedesId: string | null;
+                        /** Format: uuid */
+                        recordedByMembershipId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1EncountersByEncounterIdInhomerespiteCorrections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    serviceId: string;
+                    expectedVersion: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        serviceId: string;
+                        version: number;
+                        /** Format: uuid */
+                        sourceEncounterId: string;
+                        sourceEncounterVersion: number;
+                        /** Format: date */
+                        serviceDate: string;
+                        /** Format: date-time */
+                        serviceStartedAt: string;
+                        /** Format: date-time */
+                        serviceEndedAt: string;
+                        observedDurationSeconds: number;
+                        timeSource: "evv" | "clinician";
+                        supersedesId: string | null;
+                        /** Format: uuid */
+                        recordedByMembershipId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
     postApiV1EncountersByEncounterIdLateentryoverride: {
         parameters: {
             query?: never;
@@ -81162,6 +81930,22 @@ export interface operations {
                     identifierType: "npi" | "ccn" | "x12_payer_id" | "ncpdp";
                     identifierValue: string;
                     displayName?: string;
+                    proposed?: {
+                        /** @constant */
+                        entityKind: "physician";
+                        firstName: string;
+                        lastName: string;
+                        credentials?: string;
+                        isNp?: boolean;
+                        specialtyTaxonomy?: string;
+                        licenseStates?: string[];
+                    } | {
+                        /** @constant */
+                        entityKind: "payer";
+                        displayName: string;
+                        payerKind: "medicare" | "medicaid" | "medicare_advantage" | "commercial" | "other";
+                        stateCode?: string;
+                    };
                 };
             };
         };
@@ -83267,6 +84051,20 @@ export interface operations {
                                 baseReimbursementCents: number | null;
                                 reimbursementEstimateCents: number | null;
                                 actualBilledChargeCents: number | null;
+                                electionDayRange?: {
+                                    /** @constant */
+                                    basis: "current_signed_election_calendar_days_v1";
+                                    dayFrom: number;
+                                    dayTo: number;
+                                    rateBucketFrom: number;
+                                    rateBucketTo: number | null;
+                                };
+                                ircEpisodeDayRange?: {
+                                    /** Format: date */
+                                    episodeStartDate: string;
+                                    dayFrom: number;
+                                    dayTo: number;
+                                };
                                 reasonCodes: string[];
                             }[];
                             reimbursementEstimateTotalCents: number | null;
@@ -84940,7 +85738,7 @@ export interface operations {
         };
         responses: {
             /** @description OK */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -104888,6 +105686,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -104985,6 +105794,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105080,6 +105900,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105171,6 +106002,17 @@ export interface operations {
                                 /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                 sameDocument: boolean;
                             };
+                            previousLapse?: {
+                                /**
+                                 * Format: date
+                                 * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                 */
+                                expiresOn: string;
+                                /** Format: date-time */
+                                reRecordedAt: string;
+                                /** @constant */
+                                sameDocument: true;
+                            };
                         } | null;
                         activatedAt: string | null;
                         version: number | null;
@@ -105260,6 +106102,17 @@ export interface operations {
                                     at: string;
                                     /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                     sameDocument: boolean;
+                                };
+                                previousLapse?: {
+                                    /**
+                                     * Format: date
+                                     * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                     */
+                                    expiresOn: string;
+                                    /** Format: date-time */
+                                    reRecordedAt: string;
+                                    /** @constant */
+                                    sameDocument: true;
                                 };
                             } | null;
                             activatedAt: string | null;
@@ -105353,6 +106206,17 @@ export interface operations {
                                     at: string;
                                     /** @description True when this record's document is the one that revoked BAA named: verifying it needs acknowledgePreviousRevocation. */
                                     sameDocument: boolean;
+                                };
+                                previousLapse?: {
+                                    /**
+                                     * Format: date
+                                     * @description The previous recorded end date, which had passed before this same document was re-recorded.
+                                     */
+                                    expiresOn: string;
+                                    /** Format: date-time */
+                                    reRecordedAt: string;
+                                    /** @constant */
+                                    sameDocument: true;
                                 };
                             } | null;
                             activatedAt: string | null;

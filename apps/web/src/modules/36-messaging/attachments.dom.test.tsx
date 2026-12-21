@@ -24,12 +24,13 @@ import {
 describe("WP 1.5 composer attachments", () => {
   it("hashes, authorizes, PUTs with exactly the returned headers, completes, then sends the attachment id", async () => {
     const { api } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorized
           : path === STORE_PATHS.complete
             ? completed("available")
-            : undefined,
+            : undefined;
+      },
     });
     const file = pdf();
     await attach([file]);
@@ -93,7 +94,7 @@ describe("WP 1.5 composer attachments", () => {
   it("reuses the Idempotency-Key after a lost reply and rotates it after an answered 5xx", async () => {
     let attempt = 0;
     const { api } = mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path !== STORE_PATHS.uploads)
           return path === STORE_PATHS.complete ? completed("available") : undefined;
         attempt += 1;
@@ -125,12 +126,13 @@ describe("WP 1.5 composer attachments", () => {
   it("shows a retryable failure when the PUT network request rejects, then resumes at the PUT", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const { api } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorized
           : path === STORE_PATHS.complete
             ? completed("available")
-            : undefined,
+            : undefined;
+      },
     });
     await attach([pdf()]);
     await screen.findByText("Failed");
@@ -146,12 +148,13 @@ describe("WP 1.5 composer attachments", () => {
       release = resolve;
     });
     const { api } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? gate.then(() => authorized)
           : path === STORE_PATHS.complete
             ? completed("scanning")
-            : undefined,
+            : undefined;
+      },
     });
     fireEvent.change(await screen.findByRole("textbox", { name: "Message" }), {
       target: { value: "note" },
@@ -178,14 +181,15 @@ describe("WP 1.5 composer attachments", () => {
 
   it("keeps the draft and chips, and says so plainly, when the send is refused as not bindable", async () => {
     const { api } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads
+      POST(path) {
+        return path === STORE_PATHS.uploads
           ? authorized
           : path === STORE_PATHS.complete
             ? completed("available")
             : path === STORE_PATHS.messages
               ? envelope("ATTACHMENT_NOT_BINDABLE", "internal detail", 422)
-              : undefined,
+              : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(within(chipList()!).getByText("Ready")).toBeTruthy());
@@ -207,7 +211,9 @@ describe("WP 1.5 composer attachments", () => {
       release = resolve;
     });
     const { api, view, tree } = mountThread({
-      POST: (path) => (path === STORE_PATHS.uploads ? gate.then(() => authorized) : undefined),
+      POST(path) {
+        return path === STORE_PATHS.uploads ? gate.then(() => authorized) : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(chipList()).not.toBeNull());
@@ -226,13 +232,14 @@ describe("WP 1.5 composer attachments", () => {
     try {
       let polls = 0;
       mountThread({
-        POST: (path) =>
-          path === STORE_PATHS.uploads
+        POST(path) {
+          return path === STORE_PATHS.uploads
             ? authorized
             : path === STORE_PATHS.complete
               ? completed("scanning")
-              : undefined,
-        GET: (path) => {
+              : undefined;
+        },
+        GET(path) {
           if (path !== STORE_PATHS.status) return undefined;
           polls += 1;
           return { data: status(polls < 2 ? "scanning" : "available"), error: undefined };
@@ -299,10 +306,11 @@ describe("WP 1.5 message attachments", () => {
       release = resolve;
     });
     const { api, view } = mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.access
+      GET(path) {
+        return path === STORE_PATHS.access
           ? gate.then(() => accessReply(SIGNED_URL))
-          : listWith([FILE_ROW])(path),
+          : listWith([FILE_ROW])(path);
+      },
     });
     const button = await screen.findByRole("button", { name: "Open plan.pdf in a new tab" });
     expect(screen.getByText(/2\.5 MB/)).toBeTruthy();
@@ -334,10 +342,11 @@ describe("WP 1.5 message attachments", () => {
       release = resolve;
     });
     const { api } = mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.access
+      GET(path) {
+        return path === STORE_PATHS.access
           ? gate.then(() => accessReply(SIGNED_URL))
-          : listWith([FILE_ROW])(path),
+          : listWith([FILE_ROW])(path);
+      },
     });
     const button = await screen.findByRole("button", { name: "Open plan.pdf in a new tab" });
     button.focus();
@@ -368,7 +377,7 @@ describe("WP 1.5 message attachments", () => {
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     let mode: "404" | "throw" = "404";
     mountThread({
-      GET: (path) => {
+      GET(path) {
         if (path !== STORE_PATHS.access) return listWith([FILE_ROW])(path);
         if (mode === "throw") throw new TypeError("Failed to fetch");
         return envelope("NOT_FOUND", "no such thing", 404);
@@ -392,8 +401,9 @@ describe("WP 1.5 message attachments", () => {
       const tab = fakeTab();
       vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
       mountThread({
-        GET: (path) =>
-          path === STORE_PATHS.access ? accessReply(url) : listWith([FILE_ROW])(path),
+        GET(path) {
+          return path === STORE_PATHS.access ? accessReply(url) : listWith([FILE_ROW])(path);
+        },
       });
       fireEvent.click(await screen.findByRole("button", { name: "Open plan.pdf in a new tab" }));
       expect(await screen.findByText("File unavailable")).toBeTruthy();
@@ -406,10 +416,11 @@ describe("WP 1.5 message attachments", () => {
     const tab = fakeTab();
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.access
+      GET(path) {
+        return path === STORE_PATHS.access
           ? accessReply("http://localhost:9000/bucket/key?sig=1")
-          : listWith([FILE_ROW])(path),
+          : listWith([FILE_ROW])(path);
+      },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Open plan.pdf in a new tab" }));
     await waitFor(() =>
@@ -425,10 +436,11 @@ describe("WP 1.5 message attachments", () => {
       release = resolve;
     });
     const { view } = mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.access
+      GET(path) {
+        return path === STORE_PATHS.access
           ? gate.then(() => accessReply(SIGNED_URL))
-          : listWith([FILE_ROW])(path),
+          : listWith([FILE_ROW])(path);
+      },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Open plan.pdf in a new tab" }));
     view.unmount();

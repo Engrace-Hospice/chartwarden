@@ -1,4 +1,5 @@
 import { Button, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the DOCUMENTATION READINESS section of the ADR work panel (hospice ADR/TPE/QIC PRD,
 // milestone 8a-1). ADVISORY: it shows which checklist items have no document attached (computed by the server from the
 // packet, no model), and, only when an assistant has answered, its findings under a persistent "AI-generated, advisory,
@@ -8,7 +9,6 @@ import { Button, StatusPill, useApiClient } from "@chartwarden/ui";
 // is complete or sufficient. None of these routes is step-up gated (the server needs only the three readiness keys).
 // The parent mounts this with `key={adrId}`, so switching ADRs resets every piece of state.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import { ButtonRow, ErrorAlert, Hint, WarningAlert } from "./action-ui";
 import {

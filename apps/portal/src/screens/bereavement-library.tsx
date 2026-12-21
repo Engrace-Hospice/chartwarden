@@ -1,4 +1,5 @@
 import { Button, Glyph, linkLifetimeMs, safeMintedUrl, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // M31 bereavement support — the grief library the hospice team published (ADR-0109 D10, PR 3). M16 decides what is published; this section
 // lists it and, when the family chooses an item, asks for a short-lived link (`/url`) and opens it: a reading in a new tab, a video in a
 // player on the page. A transcript link is offered when the item has one. The link is held in memory only, never stored, and dropped when
@@ -6,7 +7,6 @@ import { Button, Glyph, linkLifetimeMs, safeMintedUrl, useApiClient } from "@cha
 // and seeks back to where it was. Focus moves to the new link or player; a renewal leaves focus where it is.
 // A route this account may not use shows nothing; a failure is said with a retry.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { SectionError, SectionLoading } from "./bereavement-section";
 import { humanize, readError } from "./portal-format";
 

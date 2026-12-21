@@ -1,6 +1,6 @@
 import { BACKGROUND_REQUEST_HEADERS, EmptyState, PageHeader, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useSession } from "../../shell";
 import { AccessEndedNotice } from "./access-ended-notice";

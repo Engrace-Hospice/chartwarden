@@ -393,7 +393,7 @@ chartwarden/
 ### Runtime & language
 
 - Bun 1.x — runtime, package manager, test runner where Vitest doesn’t fit
-- TypeScript 5.x — strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`
+- TypeScript 7.x (native compiler; `tsc -b`) — strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`. 7.x has no stable JS API, so the AST-scanning scripts and tests import `@typescript/typescript6`
 - Python 3.12 for sidecar services
 
 ### Frontend
@@ -2528,8 +2528,8 @@ Strict dependency-ordered. Each module is “done with tests + UI + audit + RBAC
 |20|Field Safety                                                                 |17, 36                                                                                      |
 |21|Supplies, DME & Comfort Kits                                                 |11, 40                                                                                      |
 |22|Document Management                                                          |1, 5, 6                                                                                    |
-|23|Billing — Medicare                                                           |6, 8, 22, 38, 40                                                                            |
-|24|Billing — Medicaid                                                           |23, 40                                                                                      |
+|23|Billing — Medicare                                                           |1, 6, 8, 22, 34, 38, 40                                                                     |
+|24|Billing — Medicaid                                                           |6, 23, 40                                                                                    |
 |25|Remittance & Denials                                                         |23, 36                                                                                      |
 |26|Cap Management                                                               |23, 36                                                                                      |
 |27|Cost Report                                                                  |23, 26, 38                                                                                  |

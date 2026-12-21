@@ -16,6 +16,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/34-saas-platform — onboarding-template catalog (M34 SaaS Tenant Platform, R2 Phase-3).
 // Route: /onboarding/templates. The platform-ops onboarding-step floor — the 11 canonical platform-seed
 // templates plus tenant additions (SD-036 pattern-2). Backed by GET /api/v1/platform/onboarding-templates
@@ -24,7 +25,6 @@ import {
 // edit/add form for non-canonical ones in the right drawer (`?template=<id>` or `?template=new`), POSTing /api/v1/platform/onboarding-templates (step-up gated
 // server-side). requiredPermission: `onboarding_template.list`. Mirrors the M40/M36 R1 exemplars.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX } from "react";
 import { FailureNotice } from "./onboarding/failure-notice";
 import { RecordSaveDialog } from "./onboarding/record-save-dialog";
 import { useOpsWrite } from "./onboarding/use-ops-write";

@@ -5,26 +5,8 @@
 // (`createUnboundIqiesAdapter`). There is no `transport.ts` to write: iQIES has no submission API (CMS HOPE
 // Implementation FAQs Q30), so submission is a manual portal upload of the package M10 generates. No HTTP
 // client is imported here — the contract is kept for a future CMS API.
-export { DegradedError, isDegradedError, type IqiesOperation } from "./errors";
+
 export {
-  IQIES_CIRCUIT_BREAKER_CONFIG,
-  INITIAL_BREAKER_SNAPSHOT,
-  applyOutcome,
-  evaluateBreaker,
-  openCircuitError,
-  type BreakerSnapshot,
-  type BreakerState,
-  type IqiesCircuitBreakerConfig,
-} from "./circuit-breaker";
-export {
-  assembleEnvelopeCanonical,
-  envelopeSha256,
-  type HopeEnvelopeItem,
-  type HopeSubmissionEnvelope,
-} from "./envelope";
-export { IQIES_ENVELOPE_OBJECT_LOCK, buildEnvelopeStorageUri } from "./storage";
-export {
-  createUnboundIqiesAdapter,
   type AcceptanceItemOutcome,
   type AcceptanceReport,
   type IqiesAdapter,
@@ -32,4 +14,23 @@ export {
   type SubmitBatchResult,
   type SubmitCorrectionRequest,
   type SubmitCorrectionResult,
+  createUnboundIqiesAdapter,
 } from "./adapter";
+export {
+  type BreakerSnapshot,
+  type BreakerState,
+  INITIAL_BREAKER_SNAPSHOT,
+  IQIES_CIRCUIT_BREAKER_CONFIG,
+  type IqiesCircuitBreakerConfig,
+  applyOutcome,
+  evaluateBreaker,
+  openCircuitError,
+} from "./circuit-breaker";
+export {
+  type HopeEnvelopeItem,
+  type HopeSubmissionEnvelope,
+  assembleEnvelopeCanonical,
+  envelopeSha256,
+} from "./envelope";
+export { DegradedError, type IqiesOperation, isDegradedError } from "./errors";
+export { IQIES_ENVELOPE_OBJECT_LOCK, buildEnvelopeStorageUri } from "./storage";

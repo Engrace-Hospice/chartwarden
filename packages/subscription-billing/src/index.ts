@@ -33,16 +33,16 @@
 // this task too (leaf interfaces in `@chartwarden/types`, deny-stubs in the bootstrap; M34↔M35 no-edge per
 // ADR-0025). Still deferred: the Fastify routes + the live transport/store/mirror wiring + eraser (T06).
 
-// §3.3 enum value tuples (pgEnum seeds + §2 domain iteration source of truth).
-export * from "./enums";
 // §2 pure lifecycle/validation kernels + §3.5/§3.6 table catalogs.
 export * from "./domain";
+// §3.3 enum value tuples (pgEnum seeds + §2 domain iteration source of truth).
+export * from "./enums";
+// Slice 2 — the contracted census-banded pricing math (pure).
+export * from "./pricing";
 // §D6 HMAC pseudonym computation (M35-T03).
 export * from "./pseudonym/hasher";
 // §3.3/D6/D15 `patient_pseudonym_key` platform-singleton KEK envelope (F-172, #248).
 export * from "./pseudonym/key-envelope";
-// Slice 2 — the contracted census-banded pricing math (pure).
-export * from "./pricing";
 // §2 pure lifecycle SERVICES over injected ports (M35-T03).
 export * from "./service";
 // §4.13/§4.14/§8.7 outbox-only Stripe adapter — SDK-free client, redactor, idempotency, HMAC webhook

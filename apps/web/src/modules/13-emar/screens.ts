@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/13-emar — M13 eMAR screen registration (Track B, ADR-0030, M13-T10).
 // The §6.1 administration (eMAR) screens: the Patient eMAR (§6.1 #1, the bedside MAR-grid projection), the
 // Administration Detail (§6.1 #11), the IV Continuous Session (§6.1 #5), the patient Missed-Dose inbox
@@ -27,7 +28,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // The M22 eMAR PDF (apps/admin) and M28 FHIR MedicationAdministration projection remain deferred (Wave F/H
 // deny-stubs).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AdministrationDetail = lazy(() =>
   import("./administration-detail").then((m) => ({ default: m.AdministrationDetail })),
 );

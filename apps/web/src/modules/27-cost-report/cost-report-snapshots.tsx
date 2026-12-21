@@ -1,3 +1,4 @@
+import type { StatusTone } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -11,12 +12,11 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { StatusTone } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/27-cost-report — the SNAPSHOTS & ECR surface (R2, §5 / D10). Pick a report → its
 // content-hashed submit/reopen snapshot chain (the lockdown that survives reopens). Read-only; the server
 // is the only authz point (ADR-0030). The snapshot detail read is itself audit-logged at the route.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import {
   ReportPicker,
   cellStyle,

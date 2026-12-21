@@ -1,14 +1,16 @@
 // #858 (CW-QA-0014): a step-up draft can carry clinical free text, so it must live in process memory only.
 // The step-up redirect is a react-router navigation (same document), so memory survives the round trip.
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAllDrafts } from "./ceremony-drafts";
 import {
+  clearStepUpDraft,
   discardStepUpDrafts,
   findStepUpDraftResourceId,
   markStepUpReturn,
   peekStepUpDraft,
   stashStepUpDraft,
   stepUpDraftKey,
+  stepUpDraftKeys,
   takeStepUpDraft,
 } from "./step-up-redirect";
 
@@ -27,6 +29,11 @@ beforeEach(() => {
   clearAllDrafts();
   window.sessionStorage.clear();
   window.localStorage.clear();
+});
+
+afterEach(() => {
+  clearAllDrafts();
+  vi.useRealTimers();
 });
 
 describe("step-up drafts stay out of Web Storage", () => {
@@ -53,6 +60,28 @@ describe("step-up drafts stay out of Web Storage", () => {
     } finally {
       Date.now = real;
     }
+  });
+
+  it("actively removes abandoned drafts when the TTL elapses", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    stashStepUpDraft(key, { note: SECRET });
+    expect(stepUpDraftKeys()).toEqual([key]);
+
+    vi.advanceTimersByTime(15 * 60_000);
+
+    // Date.now stayed fixed, so this can only pass if the expiry timer removed the map entry itself.
+    expect(stepUpDraftKeys()).toEqual([]);
+  });
+
+  it("cancels expiry and releases the draft when it is cleared early", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    stashStepUpDraft(key, { note: SECRET });
+    expect(vi.getTimerCount()).toBe(1);
+
+    clearStepUpDraft(key);
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(stepUpDraftKeys()).toEqual([]);
   });
 
   it("is scoped to its owner: another user never sees it", () => {

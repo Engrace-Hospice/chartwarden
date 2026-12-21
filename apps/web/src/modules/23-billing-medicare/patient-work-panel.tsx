@@ -3,8 +3,8 @@
 // one patient. Read-only links into the existing screens. A source that could not be read is said so, never shown as
 // "nothing waiting"; a patient switch drops the previous patient's rows before the new ones load.
 import { LoadingSpinner, Panel, StatusPill, useApiClient } from "@chartwarden/ui";
-import { useMemo } from "react";
 import type { JSX } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { fmtDay } from "./dde-queue-model";
 import { useWorkQueueSources } from "./use-work-queue-sources";

@@ -3,7 +3,8 @@
 // (`pi-renderer`), and the snapshot → artifacts adapter (`snapshot-to-ecr`) the `ecr-generation` worker
 // drives. PURE DOMAIN throughout — no Fastify, no Drizzle/DB, no BullMQ, no `@chartwarden/db`, no `getSeam`,
 // no MinIO/M22 code (that storage hop is the outbox/worker layer in P3); no PHI (D18).
-export * from "./records";
-export * from "./writer";
+
 export * from "./pi-renderer";
+export * from "./records";
 export * from "./snapshot-to-ecr";
+export * from "./writer";

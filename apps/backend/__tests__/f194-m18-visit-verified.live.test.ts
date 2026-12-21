@@ -31,6 +31,7 @@ import {
 // GAP-055 — these fixtures drive M18 state through the service, not the capture guards (covered in
 // evv-capture-guards.test.ts / evv-inject.test.ts); the explicit typed system marker says so.
 const SYSTEM_FIXTURE = systemCapture("live-suite fixture");
+
 import { evvVisitProviderEntityForOrg } from "../src/modules/18-evv/seams/evv-visit-provider-entity-for-org";
 import { buildM30VisitVerifiedConsumer } from "../src/modules/30-quality/index";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";

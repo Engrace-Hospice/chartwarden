@@ -1,4 +1,5 @@
 import { X509Certificate, createPrivateKey } from "node:crypto";
+import { type DbClient, schema } from "@chartwarden/db";
 // apps/backend/src/modules/29-external-interfaces/listener/credential-loader.ts — GAP-086. Loads + decrypts the ACTIVE
 // `mllp_client_cert` credential of a feed into the `TlsCredentialMaterial` the §4.11.2 TLS listener binds with.
 //
@@ -12,8 +13,6 @@ import { X509Certificate, createPrivateKey } from "node:crypto";
 // error — the supervisor treats a thrown `loadCredential` as "this feed cannot bind" and alerts; nothing falls back to
 // plain TCP or to an unpinned listener.
 import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
-
-import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, desc, eq } from "drizzle-orm";
 
@@ -114,7 +113,7 @@ export function createCredentialLoader(
       { organizationId: feed.organizationId, userId: CONSUMER_USER_ID },
       (tx) =>
         (tx as DbClient)
-          .select({ secretCipher: CRED.secretCipher })
+          .select({ id: CRED.id, secretCipher: CRED.secretCipher })
           .from(CRED)
           .where(
             and(
@@ -145,6 +144,7 @@ export function createCredentialLoader(
         feed.organizationId,
         "external_feed_credential.secret",
         row.secretCipher,
+        row.id,
       );
     } catch {
       throw new CredentialLoadError(

@@ -8,6 +8,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/14-idg — the §2.6 decision recorder (#91).
 //
 // This is the write the IDG exists to make. 42 CFR 418.56(b) puts the interdisciplinary group at the
@@ -31,7 +32,6 @@ import {
 // form asking a coordinator to paste a uuid is not a working control (the F-007 rule), so it is not
 // offered and the modal says so rather than leaving the reader to wonder.
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { type DecisionView, recordDecision } from "./idg-api";
 
 /** The §2.6 taxonomy, in the order a coordinator reaches for them. */

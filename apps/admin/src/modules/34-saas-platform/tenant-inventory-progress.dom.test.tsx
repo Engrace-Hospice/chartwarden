@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // The tenant list shows where each tenant is in onboarding (the retired plan tier is gone: the plan is a contract signed at step 2),
 // and a tenant waiting for this operator's approval says so. The drawer's primary action is the next thing to do.
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";

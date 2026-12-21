@@ -3,8 +3,8 @@
 // page); an unblock by the same person who blocked is refused by the backend with a plain sentence, which is shown as it is. None of these depends on the flag.
 import type { FamilyContactSummaryDto } from "@chartwarden/types";
 import { Button, ConfirmDialog } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { useFamilyFailureText } from "./family-failure";
 import { type FamilyKey, ft } from "./family-text";
 import { useOnlineStatus } from "./offline-banner";

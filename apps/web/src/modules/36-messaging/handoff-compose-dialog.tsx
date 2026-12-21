@@ -3,8 +3,8 @@
 // stored or visible to the receiver until Offer. No free text anywhere: the narrative belongs in the care-team thread.
 import type { HandoffDto, HandoffItemKind } from "@chartwarden/types";
 import { Button, Modal } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HandoffRecipientPicker, type Recipient } from "./handoff-recipient-picker";
 import {
   CALLBACKS_NOT_INCLUDED,

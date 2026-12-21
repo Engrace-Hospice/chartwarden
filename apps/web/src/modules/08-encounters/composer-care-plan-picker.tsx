@@ -19,8 +19,8 @@
 //
 // NO EMPTY FRAME: a visit with no care plan, no linkable goals or interventions, or a viewer who may not read them shows nothing.
 import { Button, InlineAlert, Panel, useApiClient } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type CarePlanLink,
   type LinkTarget,

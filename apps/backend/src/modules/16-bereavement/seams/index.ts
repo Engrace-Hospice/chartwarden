@@ -60,21 +60,6 @@ export {
 } from "./consumed";
 export { createDrizzleBereavementSeamStore } from "./drizzle-store";
 export {
-  type BereavementAugmentedScoreDraft,
-  type BereavementClosureFacts,
-  type BereavementPlanFacts,
-  type BereavementRiskScoreFacts,
-  type BereavementSeamSeed,
-  type BereavementSeamStore,
-  type BereavedPortalRow,
-  COP_DENOMINATOR_STATUSES,
-  COP_NUMERATOR_STATUSES,
-  EMPTY_CLOSURE_COUNTS,
-  EMPTY_OUTREACH_STATUS_COUNTS,
-  EMPTY_TIER_DISTRIBUTION,
-  createInMemoryBereavementSeamStore,
-} from "./store";
-export {
   type BereavementSeamClock,
   applyOutreachFilters,
   createBereavedPortalScopeProvider,
@@ -87,6 +72,21 @@ export {
   isPlanInWindow,
   planViewOf,
 } from "./providers";
+export {
+  type BereavedPortalRow,
+  type BereavementAugmentedScoreDraft,
+  type BereavementClosureFacts,
+  type BereavementPlanFacts,
+  type BereavementRiskScoreFacts,
+  type BereavementSeamSeed,
+  type BereavementSeamStore,
+  COP_DENOMINATOR_STATUSES,
+  COP_NUMERATOR_STATUSES,
+  EMPTY_CLOSURE_COUNTS,
+  EMPTY_OUTREACH_STATUS_COUNTS,
+  EMPTY_TIER_DISTRIBUTION,
+  createInMemoryBereavementSeamStore,
+} from "./store";
 
 /** Deps for M16's owned-seam registration (slice defaults to the in-memory store + the real clock). */
 export interface BereavementSeamDeps {

@@ -8,14 +8,36 @@ import { type RouteClassRule, exemptByRouteId } from "../../../bootstrap/claims-
 
 /** Reads whether the org's claim is a void (TOB 818) — bound at the composition root over the database. */
 export type IsVoidClaim = (organizationId: string, claimId: string) => Promise<boolean>;
+/** Server-side test-lane identity check; only the assembly route may use it as a local preparation exception. */
+export type IsSyntheticBillingPreparation = (
+  organizationId: string,
+  userId: string,
+) => Promise<boolean>;
 
 /**
  * The rules. With `isVoidClaim`, submitting a VOID claim is exempt from the gate (a void retracts a claim already sent;
  * the owner keeps voids available without the add-on). Replacements (817) stay new work.
  */
-export function m23RouteClasses(isVoidClaim?: IsVoidClaim): readonly RouteClassRule[] {
+export function m23RouteClasses(
+  isVoidClaim?: IsVoidClaim,
+  isSyntheticBillingPreparation?: IsSyntheticBillingPreparation,
+): readonly RouteClassRule[] {
   return [
-    { cls: "new_work", method: "POST", path: "/api/v1/billing/claims/assemble" },
+    {
+      cls: "new_work",
+      method: "POST",
+      path: "/api/v1/billing/claims/assemble",
+      ...(isSyntheticBillingPreparation
+        ? {
+            exempt: async (request) => {
+              const organizationId = request.context?.organizationId;
+              const userId = request.context?.userId;
+              if (typeof organizationId !== "string" || typeof userId !== "string") return false;
+              return isSyntheticBillingPreparation(organizationId, userId);
+            },
+          }
+        : {}),
+    },
     {
       cls: "new_work",
       method: "POST",

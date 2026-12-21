@@ -25,8 +25,8 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import {
   type DocLensDiagnosisOutcome,
   type ExtractionDiagnosisCommitRequestedPayload,
-  M7_PROBLEM_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   M22_EXTRACTION_DIAGNOSIS_COMMIT_REQUESTED_EVENT,
+  M7_PROBLEM_DRAFT_CREATED_FROM_EXTRACTION_EVENT,
   type ProblemDraftCreatedFromExtractionPayload,
   type ProblemProposalIcd10Validation,
   diagnosisDedupeKey,

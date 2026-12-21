@@ -696,8 +696,10 @@ describe.skipIf(!DB_URL)("M36 ADR-0087 break-glass tables - LIVE Postgres", () =
         allowedUserIds: async ({
           userIds,
           patientId,
-        }: { userIds: readonly string[]; patientId: string }) =>
-          new Set(userIds.filter((u) => !part2Denied.has(`${u}:${patientId}`))),
+        }: {
+          userIds: readonly string[];
+          patientId: string;
+        }) => new Set(userIds.filter((u) => !part2Denied.has(`${u}:${patientId}`))),
       };
       const route = createDbMessagingRouteService(kit.handle.db, {
         kek: KEK,

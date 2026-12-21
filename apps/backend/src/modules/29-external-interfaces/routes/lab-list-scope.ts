@@ -14,10 +14,7 @@ export interface LabListActor {
 }
 
 export interface CaseloadLookup {
-  caseloadPatientIds(args: {
-    organizationId: string;
-    userId: string;
-  }): Promise<readonly string[]>;
+  caseloadPatientIds(args: { organizationId: string; userId: string }): Promise<readonly string[]>;
 }
 
 export interface LabListScope {

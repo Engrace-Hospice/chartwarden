@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   InlineAlert,
@@ -15,7 +16,7 @@ import {
   useStaleSelection,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — tenant price plans (`/admin/pricing-plans`, plan.admin.read): the plans the
 // onboarding wizard's plan step signs a tenant to. A plan is a platform fee (the greater of per-user x staff and the census-band fee),
 // the billing-service rates in basis points and an implementation fee. Lifecycle over /api/admin/pricing/plans (plan-service.ts): a draft
@@ -24,7 +25,6 @@ import type { operations } from "@chartwarden/ui";
 // reason and, on an existing version, If-Match: the updatedAt read, enforced server-side); the write buttons show only to an operator
 // who holds it (read from the actor context the shell reads too: this module may not import the shell, which M34 owns).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 import { PlanEditor, WriteFailure } from "./pricing-plan-form";
 import {

@@ -2,8 +2,9 @@
 // when the flag is off, so that is the signal (useFeatureFlag is never loaded in the real app). Read ONCE per API client
 // and fail closed on any error (a failure is not cached, so a later mount tries again; an "off" answer is). The server
 // stays the authority: with the flag off its handoff routes answer 404.
-import { type ApiClient, useApiClient } from "@chartwarden/ui";
+import type { ApiClient } from "@chartwarden/ui";
 import { useEffect, useState } from "react";
+import { useOptionalApiClient } from "./use-optional-context";
 
 const sharedReads = new WeakMap<ApiClient, Promise<boolean>>();
 
@@ -26,14 +27,8 @@ function readHandoffsEnabled(client: ApiClient): Promise<boolean> {
   return read;
 }
 
-/** No client mounted reads as OFF. */
-export function useOptionalApiClient(): ApiClient | null {
-  try {
-    return useApiClient();
-  } catch {
-    return null;
-  }
-}
+/** No client mounted reads as OFF. Other hooks import it from here. */
+export { useOptionalApiClient };
 
 export function useHandoffsEnabled(): boolean {
   const client = useOptionalApiClient();

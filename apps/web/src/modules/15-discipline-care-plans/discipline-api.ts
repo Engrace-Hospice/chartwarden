@@ -12,8 +12,9 @@
 // `Idempotency-Key`, and a PATCH / state transition requires `If-Match` carrying the row `version` the
 // caller READ (a 409 STALE_VERSION means the row moved under you — reload, never retry blind). The server stays the only
 // authorization point: nothing here decides what a caller may see.
-import { envelopeErrorMessage } from "@chartwarden/ui";
+
 import type { ApiClient, operations } from "@chartwarden/ui";
+import { envelopeErrorMessage } from "@chartwarden/ui";
 
 // ── wire shapes (mirror of the §4.1 response DTOs) ─────────────────────────────────────────────────────
 

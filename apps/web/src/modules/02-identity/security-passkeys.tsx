@@ -10,14 +10,18 @@ import {
   WorkQueueLayout,
   safeReturnTo,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/02-identity — Passkey enrollment & management (M2 Auth, ADR-0034 follow-up).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "passkey enrollment". An authenticated user registers a
 // WebAuthn passkey (authClient.passkey.addPasskey) and lists/removes them. The WebAuthn ceremony is
 // browser-only (a real authenticator) — not CI-testable — so this is build-/e2e-verified.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { markPasskeyEnrolledDuringPage } from "../../shell/passkey-prompt-state";
+import { useSession } from "../../shell/session";
+import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 import { authClient } from "./auth-client";
+import { PASSKEY_REGISTERED_STATE } from "./auth-continuation";
 
 const PASSKEY_PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 
@@ -32,23 +36,36 @@ export function SecurityPasskeys(): JSX.Element {
   >("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  // Sent here from the step-up page (no passkey yet): after registering, offer the way back. Same guard as step-up.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const session = useSession();
+  // The same-origin path to resume after successful registration, validated like the step-up return target.
   const [params] = useSearchParams();
   const rawReturnTo = params.get("returnTo");
   const returnTo = rawReturnTo === null ? null : safeReturnTo(rawReturnTo);
   const [registered, setRegistered] = useState(false);
+  const [awaitingPasskeyProof, setAwaitingPasskeyProof] = useState(false);
+  // Set only by organization select when the server refused to bind an org for want of a passkey.
+  const sentByRefusal = params.get("enrolment") === "required";
+  const enrollmentRequirement =
+    params.get("requirement") === "second_factor" ? "second_factor" : "passkey";
 
   const load = useCallback(async () => {
-    const { data, error: err } = await authClient.passkey.listUserPasskeys();
-    if (err) {
+    try {
+      const { data, error: err } = await authClient.passkey.listUserPasskeys();
+      if (err) {
+        setError("Could not load your passkeys.");
+        // `passkeys === null` is the "still loading" state (drives the spinner below) — leaving it
+        // null on a load error kept the spinner spinning forever alongside the error message instead
+        // of settling into the empty state.
+        setPasskeys([]);
+        return;
+      }
+      setPasskeys(data ?? []);
+    } catch {
       setError("Could not load your passkeys.");
-      // `passkeys === null` is the "still loading" state (drives the spinner below) — leaving it
-      // null on a load error kept the spinner spinning forever alongside the error message instead
-      // of settling into the empty state.
       setPasskeys([]);
-      return;
     }
-    setPasskeys(data ?? []);
   }, []);
 
   useEffect(() => {
@@ -58,22 +75,82 @@ export function SecurityPasskeys(): JSX.Element {
   async function register(): Promise<void> {
     setBusy(true);
     setError(null);
-    const { error: err } = await authClient.passkey.addPasskey(
-      name.trim() ? { name: name.trim() } : undefined,
-    );
+    let err: Awaited<ReturnType<typeof authClient.passkey.addPasskey>>["error"];
+    try {
+      ({ error: err } = await authClient.passkey.addPasskey(
+        name.trim() ? { name: name.trim() } : undefined,
+      ));
+    } catch {
+      setBusy(false);
+      setError("Passkey setup could not connect. Check your connection and try again.");
+      return;
+    }
     setBusy(false);
     if (err) {
+      // Changing a sign-in factor needs a fresh second-factor check: send the user to prove it, then back here.
+      const toStepUp = stepUpRedirectFor(err, `${location.pathname}${location.search}`);
+      if (toStepUp !== null) {
+        navigate(sentByRefusal && !session?.organizationId ? "/login" : toStepUp);
+        return;
+      }
       setError("Passkey registration failed or was cancelled.");
       return;
     }
     setName("");
-    setRegistered(true);
+    if (session?.userId) markPasskeyEnrolledDuringPage(session.userId);
     void load();
+    if (sentByRefusal) setAwaitingPasskeyProof(true);
+    else if (returnTo) navigate(returnTo, { replace: true, state: PASSKEY_REGISTERED_STATE });
+    else setRegistered(true);
+  }
+
+  async function verifyNewPasskey(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    let err: Awaited<ReturnType<typeof authClient.signIn.passkey>>["error"];
+    try {
+      ({ error: err } = await authClient.signIn.passkey());
+    } catch {
+      setBusy(false);
+      setError("Passkey sign-in could not connect. Check your connection and try again.");
+      return;
+    }
+    setBusy(false);
+    if (err) {
+      setError(
+        "Your passkey was added. Sign in with it now to finish setup; if it is on another device, choose that device in the browser prompt.",
+      );
+      return;
+    }
+    navigate(returnTo ?? "/login/organization", {
+      replace: true,
+      state: PASSKEY_REGISTERED_STATE,
+    });
+  }
+
+  async function signOut(): Promise<void> {
+    try {
+      await authClient.signOut();
+    } catch {
+      // The session may already be unusable; the sign-in page is where this ends either way.
+    }
+    navigate("/login", { replace: true });
   }
 
   async function remove(id: string): Promise<void> {
-    const { error: err } = await authClient.passkey.deletePasskey({ id });
+    let err: Awaited<ReturnType<typeof authClient.passkey.deletePasskey>>["error"];
+    try {
+      ({ error: err } = await authClient.passkey.deletePasskey({ id }));
+    } catch {
+      setError("Passkey removal could not connect. Check your connection and try again.");
+      return;
+    }
     if (err) {
+      const toStepUp = stepUpRedirectFor(err, `${location.pathname}${location.search}`);
+      if (toStepUp !== null) {
+        navigate(toStepUp);
+        return;
+      }
       setError("Could not remove that passkey.");
       return;
     }
@@ -108,25 +185,51 @@ export function SecurityPasskeys(): JSX.Element {
   return (
     <WorkQueueLayout
       header={
-        <PageHeader title="Passkeys">
+        <PageHeader title="Sign-in security">
           <div
             style={{
               color: "var(--color-on-surface-variant)",
               fontSize: "0.875rem",
             }}
           >
-            Manage device biometrics and security keys used for passwordless sign-in.
+            Manage passkeys and your authenticator app. A passkey can be synced to your devices or
+            used from another device during sign-in.
           </div>
         </PageHeader>
       }
       filters={
         <div style={filterShellStyle}>
-          {registered && returnTo ? (
+          {sentByRefusal && !registered ? (
+            <div role="alert" style={noticeBannerStyle}>
+              <Glyph name="alert" size={16} />
+              <span>
+                {enrollmentRequirement === "passkey"
+                  ? "Your role requires a passkey. Add one here, then sign in with it to continue."
+                  : "Your role requires a second factor. A passkey can meet this requirement; you can also set up an authenticator app."}
+              </span>
+            </div>
+          ) : null}
+          {awaitingPasskeyProof ? (
+            <section aria-labelledby="passkey-proof-title" style={proofCardStyle}>
+              <h2 id="passkey-proof-title" style={proofTitleStyle}>
+                Passkey added
+              </h2>
+              <p style={proofTextStyle}>
+                For security, confirm that it works before we open your organization. The browser
+                may offer this device, a security key, or another device such as your phone.
+              </p>
+              <Button tone="primary" disabled={busy} onClick={() => void verifyNewPasskey()}>
+                {busy ? "Waiting for passkey…" : "Continue with this passkey"}
+              </Button>
+              <button type="button" onClick={() => void signOut()} style={proofLinkStyle}>
+                Sign out
+              </button>
+            </section>
+          ) : null}
+          {registered ? (
             <output style={inlineClusterStyle}>
               <Glyph name="check" size={16} />
-              <span>
-                Passkey registered. <Link to={returnTo}>Continue where you left off</Link>
-              </span>
+              <span>Passkey registered successfully.</span>
             </output>
           ) : null}
           {error ? (
@@ -142,33 +245,50 @@ export function SecurityPasskeys(): JSX.Element {
           ) : null}
 
           <div style={toolbarStyle}>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void register();
-              }}
-              style={registerFormStyle}
-            >
-              <div style={passkeyNameFieldStyle}>
-                <label htmlFor="passkey-name" style={fieldLabelStyle}>
-                  Passkey name <span style={optionalLabelStyle}>(optional)</span>
-                </label>
+            {!awaitingPasskeyProof ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void register();
+                }}
+                style={registerFormStyle}
+              >
+                <div style={passkeyNameFieldStyle}>
+                  <label htmlFor="passkey-name" style={fieldLabelStyle}>
+                    Passkey name <span style={optionalLabelStyle}>(optional)</span>
+                  </label>
 
-                <input
-                  id="passkey-name"
-                  placeholder="e.g. Work laptop"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={busy}
-                  autoComplete="off"
-                  maxLength={100}
-                  style={searchInputStyle}
-                />
-              </div>
-              <Button type="submit" tone="primary" disabled={busy}>
-                {busy ? "Registering..." : "Register passkey"}
-              </Button>
-            </form>
+                  <input
+                    id="passkey-name"
+                    placeholder="e.g. Work laptop"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={busy}
+                    autoComplete="off"
+                    maxLength={100}
+                    style={searchInputStyle}
+                  />
+                </div>
+                <Button type="submit" tone="primary" disabled={busy}>
+                  {busy ? "Registering..." : "Register passkey"}
+                </Button>
+              </form>
+            ) : null}
+
+            {!awaitingPasskeyProof &&
+            (!sentByRefusal || enrollmentRequirement === "second_factor") ? (
+              <p style={authenticatorLinkStyle}>
+                <Link
+                  to={
+                    sentByRefusal
+                      ? `/login/security?returnTo=${encodeURIComponent(returnTo ?? "/login/organization")}&enrolment=required&requirement=second_factor`
+                      : "/security/authenticator"
+                  }
+                >
+                  Set up or manage your authenticator app
+                </Link>
+              </p>
+            ) : null}
 
             <div style={controlGroupStyle}>
               <div style={searchBoxStyle}>
@@ -385,6 +505,14 @@ const errorBannerStyle: CSSProperties = {
   justifyContent: "space-between",
   gap: "0.75rem",
 };
+const noticeBannerStyle: CSSProperties = {
+  ...inlineClusterStyle,
+  padding: "0.625rem 1rem",
+  borderRadius: "var(--radius-md)",
+  background: "var(--color-primary-tint)",
+  color: "var(--color-on-surface)",
+  fontSize: "0.85rem",
+};
 const searchInputStyle: CSSProperties = {
   // flex: 1,
   width: "100%",
@@ -489,4 +617,40 @@ const fieldLabelStyle: CSSProperties = {
 const optionalLabelStyle: CSSProperties = {
   fontWeight: 400,
   color: "var(--color-on-surface-variant)",
+};
+const proofCardStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "0.65rem",
+  padding: "1rem",
+  borderRadius: "var(--radius-md)",
+  border: "1px solid color-mix(in srgb, var(--color-success) 35%, transparent)",
+  background: "color-mix(in srgb, var(--color-success) 8%, transparent)",
+};
+const proofTitleStyle: CSSProperties = {
+  margin: 0,
+  color: "var(--color-on-surface)",
+  fontSize: "1rem",
+};
+const proofTextStyle: CSSProperties = {
+  margin: 0,
+  color: "var(--color-on-surface-variant)",
+  fontSize: "0.85rem",
+  lineHeight: 1.5,
+};
+const proofLinkStyle: CSSProperties = {
+  alignSelf: "flex-start",
+  border: 0,
+  background: "none",
+  color: "var(--color-primary)",
+  cursor: "pointer",
+  fontFamily: "inherit",
+  fontSize: "0.85rem",
+  padding: 0,
+  textDecoration: "none",
+};
+const authenticatorLinkStyle: CSSProperties = {
+  margin: 0,
+  fontSize: "0.85rem",
 };

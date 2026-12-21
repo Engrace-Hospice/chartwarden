@@ -1,11 +1,11 @@
 import { Button, Glyph, InlineAlert, StatusPill, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // @chartwarden/portal — §5.1 Telehealth waiting room (`/p/:patientId/visits/:visitId/telehealth`). Pre-visit
 // checklist (consent reaffirm, audio test), then "Join" calls POST /portal/telehealth/visits/:id/join, which
 // the backend telehealth adapter (M31-T05) answers with a short-lived vendor token + join URL. Two-party
 // recording consent is surfaced before the token is used; the audio-only fallback (Tier-3, §7.3) is always
 // offered. We wrap the vendor — we never navigate the caregiver to a raw Daily.co surface.
 import { useRef, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import { readError } from "./portal-format";
 import { PortalCard, PortalPage } from "./portal-page";

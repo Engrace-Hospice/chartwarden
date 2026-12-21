@@ -3,8 +3,9 @@
 // gets Escape-to-close, a real focus trap, and focus restore for free instead of each caller
 // re-inventing an arm-then-confirm two-click pattern (see the M2 staff-management containment this
 // replaces).
-import { useId } from "react";
+
 import type { JSX, ReactNode } from "react";
+import { useId } from "react";
 import { t } from "../theme/tokens";
 import { Modal } from "./modal";
 

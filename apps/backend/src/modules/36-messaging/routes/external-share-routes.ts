@@ -86,7 +86,7 @@ export function registerExternalShareRoutes(
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
 
   /** Off => the uniform 404, before the step-up is asked for. */
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOn: PreHandler = async (request) => {
     if (!(await service.isEnabled(staffOf(request).organizationId)))
       throw new NotFoundError("conversation");
   };
@@ -94,7 +94,7 @@ export function registerExternalShareRoutes(
   app.post(
     "/api/v1/messaging/external-shares",
     {
-      preHandler: [MANAGE, FLAG_ON, MANAGE_STEP_UP],
+      preHandler: [MANAGE, flagOn, MANAGE_STEP_UP],
       schema: { response: { 201: CreatedExternalShareResponseSchema } },
       // The 201 holds the invitation token AND the code: the shared idempotency capture would store and replay both together (ADR-0099 review).
       config: { noIdempotencyCapture: true },
@@ -136,8 +136,10 @@ export function registerExternalShareRoutes(
   app.post(
     "/api/v1/messaging/external-shares/:id/reissue",
     {
-      preHandler: [requireUuidParams("id"), MANAGE, FLAG_ON, MANAGE_STEP_UP],
+      preHandler: [requireUuidParams("id"), MANAGE, flagOn, MANAGE_STEP_UP],
       schema: { response: { 200: CreatedExternalShareResponseSchema } },
+      // The 200 holds the new invitation token AND the code (as the create above): keep the double-submit fence, never store or replay the body.
+      config: { idempotencyReplayMode: "conflict" },
     },
     async (request, reply) => {
       const { id } = parse(ExternalShareIdParamsSchema, request.params);

@@ -226,7 +226,7 @@ export function ChartReconcileDialog(props: {
     else setError(failure.message);
   }
 
-  async function useChart(): Promise<void> {
+  async function adoptChartNumber(): Promise<void> {
     if (!props.chart) return;
     setBusy("hope");
     setError(null);
@@ -371,7 +371,11 @@ export function ChartReconcileDialog(props: {
                   </p>
                 ) : null}
                 {props.canEditHope ? (
-                  <Button tone="secondary" disabled={busy !== null} onClick={() => void useChart()}>
+                  <Button
+                    tone="secondary"
+                    disabled={busy !== null}
+                    onClick={() => void adoptChartNumber()}
+                  >
                     {busy === "hope" ? "Saving…" : "Use the chart's number in HOPE"}
                   </Button>
                 ) : (

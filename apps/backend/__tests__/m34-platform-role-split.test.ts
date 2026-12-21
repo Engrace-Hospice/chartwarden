@@ -2,13 +2,14 @@
 // register write, go-live approval, tenant pricing) has a role of its own and a predicate that admits THAT role alone, so a key on
 // platform_ops (a grant that outlived migration 1559) or on a billing role opens nothing. The reader predicate admits the four
 // onboarding roles. Superadmin, which stands for every role by design, passes all of them through the role expansion.
+
+import type { AbacContext, AbacTarget } from "@chartwarden/auth";
 import {
   PLATFORM_DUTY_ROLE_KEYS,
   PLATFORM_ONBOARDING_ROLE_KEYS,
   PLATFORM_OPS_ROLE_KEYS,
   expandSuperadminRoles,
 } from "@chartwarden/auth";
-import type { AbacContext, AbacTarget } from "@chartwarden/auth";
 import { describe, expect, it } from "vitest";
 import {
   M34_ABAC_PREDICATES,

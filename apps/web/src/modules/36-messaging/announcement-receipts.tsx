@@ -2,8 +2,8 @@
 // by a holder of messaging.announce; the server refuses everyone else (403), so a client that shows the button to the
 // wrong person still learns nothing.
 import { Button, LoadingSpinner, Modal, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   DEADLINE_FIELD,
   DEADLINE_HINT,

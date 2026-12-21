@@ -14,6 +14,7 @@ import {
   interactiveRowProps,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX, ReactNode } from "react";
 // apps/web/src/modules/23-billing-medicare — shared NOE / NOTR filing-window surface (R2, §5.1 #11–14,
 // §10 PR-J). NOE (Notice of Election) and NOTR (Notice of Termination/Revocation) are structurally identical:
 // a state-grouped Work Queue of records, each racing a CMS 5-day filing window (the `windowTargetAt`
@@ -30,9 +31,9 @@ import {
 //
 // §5.4 accessibility: server deadline posture is announced through a visually-hidden aria-live region.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
+import { keyedByText } from "../../shell/keyed-items";
 import { dollars, noeNotrStateTone, statusLabel } from "./billing-status";
 import { DdeFileAction, noticeDdeOptions } from "./dde-file-action";
 import {
@@ -656,7 +657,7 @@ function NoticeTable({
                 </td>
                 <td style={tdStyle}>
                   {r.deadline?.dueDate && isActive(r) ? (
-                    <span aria-label={`${riskLabel(r)}; due ${r.deadline.dueDate}`}>
+                    <span role="img" aria-label={`${riskLabel(r)}; due ${r.deadline.dueDate}`}>
                       {r.deadline.dueDate}
                     </span>
                   ) : (
@@ -1032,16 +1033,18 @@ function NoticeEvidenceTimeline({ record }: { record: NoticeRecord }): JSX.Eleme
         <p>No timestamped lifecycle evidence is available from the current read model.</p>
       ) : (
         <ol style={{ margin: 0, paddingLeft: "1.25rem" }}>
-          {events.map((event, index) => (
-            <li key={`${event.kind}:${event.at}:${index}`} style={{ marginBottom: "0.5rem" }}>
-              <strong>{event.safeSummary}</strong>
-              <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.8rem" }}>
-                {new Date(event.at).toLocaleString()} ·{" "}
-                {event.verification === "verified" ? "Verified evidence" : "Recorded event"}
-                {event.submissionId ? ` · Submission ${event.submissionId}` : ""}
-              </div>
-            </li>
-          ))}
+          {keyedByText(events, (event) => `${event.kind}|${event.at}`).map(
+            ({ key, item: event }) => (
+              <li key={key} style={{ marginBottom: "0.5rem" }}>
+                <strong>{event.safeSummary}</strong>
+                <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.8rem" }}>
+                  {new Date(event.at).toLocaleString()} ·{" "}
+                  {event.verification === "verified" ? "Verified evidence" : "Recorded event"}
+                  {event.submissionId ? ` · Submission ${event.submissionId}` : ""}
+                </div>
+              </li>
+            ),
+          )}
         </ol>
       )}
     </section>
@@ -1116,7 +1119,11 @@ function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: "var(--color-on-surface-variant)" }}>{label}</span>
@@ -1137,7 +1144,10 @@ function Field({
 function VisuallyHiddenLive({
   tone,
   message,
-}: { tone: "assertive" | "polite"; message: string }): JSX.Element {
+}: {
+  tone: "assertive" | "polite";
+  message: string;
+}): JSX.Element {
   return (
     <output
       aria-live={tone}

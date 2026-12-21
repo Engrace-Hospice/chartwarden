@@ -9,8 +9,8 @@
 import { type CodeKeyedEntry, type DenialRouteInput, pickCodeKeyed } from "./denial-route";
 
 export {
-  type RouteCodeKind as PlaybookCodeKind,
   ROUTE_CODE_KINDS as PLAYBOOK_CODE_KINDS,
+  type RouteCodeKind as PlaybookCodeKind,
 } from "./denial-route";
 
 export const PLAYBOOK_VERSION_STATUSES = ["draft", "published", "retired"] as const;

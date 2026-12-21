@@ -12,6 +12,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/08-encounters — Cosignature Queue (M8 §5.5, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ENCOUNTER_VISIT_DOCUMENTATION.md — "Use Work Queue."
 // The RN / Clinical Supervisor cosignature work queue: one row per NOTE awaiting cosignature and one per AMENDMENT of a signed note awaiting its own
@@ -21,7 +22,6 @@ import {
 // GET /api/v1/encounters/cosignature-queue via the typed client; the server enforces every scope
 // (ADR-0030 — no authz on the frontend). Imports only leaves (@chartwarden/ui).
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   type QueueEntryRef,

@@ -15,13 +15,11 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type BlockerFunction, useBlocker, useNavigate, useParams } from "react-router-dom";
 import { type PanelStatus, withPanelStatus } from "../../shell/panel-status";
 import { PlanOfCareStep } from "../07-care-plan/change-proposals";
-import type { UiFeedback } from "./compose-feedback";
-import { humanize } from "./compose-text";
 import { ComposeHeaderActions } from "./compose/compose-header-actions";
 import {
   type ComposeOperation,
@@ -57,6 +55,8 @@ import { SectionRail } from "./compose/section-rail";
 import { StatementMenu } from "./compose/statement-menu";
 import { usePreviewSync } from "./compose/use-preview-sync";
 import { useVisitPurposeSuggestion } from "./compose/use-visit-purpose-suggestion";
+import type { UiFeedback } from "./compose-feedback";
+import { humanize } from "./compose-text";
 import { ComposerDraftRail, ComposerDraftStrip } from "./composer-draft-chrome";
 import { confirmedSectionIds, isDisciplinePlanSection } from "./draft-model";
 import { DraftSectionPanel } from "./draft-section-panel";

@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolveBoundedNodeOptions } from "./node-heap-policy";
+import { resolveTscBin } from "./tsc-bin";
 
 interface BuildResult {
   readonly error?: Error;
@@ -38,7 +39,7 @@ export function runProjectBuild(
   const childEnv = { ...env, NODE_OPTIONS: resolveBoundedNodeOptions(env, "BUILD_NODE_OPTIONS") };
   for (const [index, batch] of batches.entries()) {
     log(`TypeScript batch ${index + 1}/${batches.length}: ${batch.join(", ")}`);
-    const result = spawn("tsc", ["-b", ...batch], { stdio: "inherit", env: childEnv });
+    const result = spawn(resolveTscBin(), ["-b", ...batch], { stdio: "inherit", env: childEnv });
     if (result.error) throw result.error;
     if (result.signal) console.error(`TypeScript batch ${index + 1} received ${result.signal}`);
     if (result.status !== 0) return result.status ?? 1;

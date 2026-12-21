@@ -18,12 +18,12 @@ import type { M20RouteServices } from "./index";
 import { registerSosRoutes } from "./sos.routes";
 import { registerTerminusRoutes } from "./terminus.routes";
 
-export { registerCheckInRoutes, type CheckInRouteDeps } from "./check-ins.routes";
-export { registerSosRoutes, type SosRouteDeps } from "./sos.routes";
-export { registerIncidentRoutes, type IncidentRouteDeps } from "./incidents.routes";
-export { registerAdminRoutes, type AdminRouteDeps } from "./admin.routes";
-export { registerDashboardRoutes, type DashboardRouteDeps } from "./dashboard.routes";
-export { registerTerminusRoutes, type TerminusRouteDeps } from "./terminus.routes";
+export { type AdminRouteDeps, registerAdminRoutes } from "./admin.routes";
+export { type CheckInRouteDeps, registerCheckInRoutes } from "./check-ins.routes";
+export { type DashboardRouteDeps, registerDashboardRoutes } from "./dashboard.routes";
+export { type IncidentRouteDeps, registerIncidentRoutes } from "./incidents.routes";
+export { type SosRouteDeps, registerSosRoutes } from "./sos.routes";
+export { type TerminusRouteDeps, registerTerminusRoutes } from "./terminus.routes";
 
 /** Mount every M20 §4.1 route plugin over the Drizzle-backed READ + WRITE services. */
 export function mountM20Routes(app: FastifyInstance, services: M20RouteServices): void {

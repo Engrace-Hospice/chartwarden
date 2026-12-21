@@ -6,8 +6,9 @@
 // Evidence and the manual screen-reader scripts: docs/messaging-hub/evidence/phase-5-accessibility.md.
 //
 // Needs the full local stack with seeded demo data (see playwright.config.ts). NOT part of the default `bun run test`.
-import { expect, test } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { RN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 
@@ -48,7 +49,7 @@ async function targetTable(page: Page): Promise<TargetRow[]> {
   return page.evaluate(() => {
     const selector =
       "a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=menuitem], [tabindex='0']";
-    const describe = (el: Element): string => {
+    const describeElement = (el: Element): string => {
       const label = el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 24) ?? "";
       return `${el.tagName.toLowerCase()}${el.className ? `.${String(el.className).split(" ")[0]}` : ""}[${label}]`;
     };
@@ -70,7 +71,7 @@ async function targetTable(page: Page): Promise<TargetRow[]> {
         style.display === "none";
       if (!hidden)
         rows.push({
-          selector: describe(el),
+          selector: describeElement(el),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
         });

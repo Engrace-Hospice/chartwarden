@@ -1,12 +1,12 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { RoleHome } from "./role-home";
 import type { WebScreenDescriptor } from "./screen-registry";
-import { SessionProvider } from "./session";
 import type { Session } from "./session";
+import { SessionProvider } from "./session";
 
 const screens: WebScreenDescriptor[] = [
   {
@@ -83,13 +83,16 @@ function errorResponse(message = "nope") {
   };
 }
 
+type RequestQuery = Record<string, unknown> | undefined;
+
+// A map value is the response body, or a function of the request's query when the widget filters by it.
 function clientFor(map: Record<string, unknown>, failures: readonly string[] = []): ApiClient {
   return {
-    GET: vi.fn(async (path: string) =>
-      failures.includes(path)
-        ? errorResponse()
-        : response(map[path] ?? { items: [], nextCursor: null }),
-    ),
+    GET: vi.fn(async (path: string, init?: { params?: { query?: RequestQuery } }) => {
+      if (failures.includes(path)) return errorResponse();
+      const answer = map[path] ?? { items: [], nextCursor: null };
+      return response(typeof answer === "function" ? answer(init?.params?.query) : answer);
+    }),
   } as unknown as ApiClient;
 }
 
@@ -110,20 +113,20 @@ describe("RoleHome operational dashboard", () => {
     renderHome(
       adminSession,
       clientFor({
-        "/api/v1/referrals": {
+        "/api/v1/referrals": (query: RequestQuery) => ({
           items: [
             { id: "r1", state: "received" },
             { id: "r2", state: "triaged" },
-          ],
+          ].filter((item) => query?.status === undefined || item.state === query.status),
           nextCursor: null,
-        },
-        "/api/v1/admissions": {
+        }),
+        "/api/v1/admissions": (query: RequestQuery) => ({
           items: [
             { id: "a1", state: "pending" },
             { id: "a2", state: "active" },
-          ],
+          ].filter((item) => query?.state === undefined || item.state === query.state),
           nextCursor: null,
-        },
+        }),
         "/api/v1/safety/dashboard": {
           clinicians: [
             {
@@ -167,7 +170,11 @@ describe("RoleHome operational dashboard", () => {
     renderHome({ ...adminSession, permissions: ["referral.read"], roles: ["intake"] }, client);
 
     await waitFor(() => expect(screen.getByText(/referral awaiting triage/i)).toBeTruthy());
-    expect(client.GET).toHaveBeenCalledTimes(1);
+    // The referrals widget reads the list twice: the page, and the received referrals alone.
+    expect((client.GET as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual([
+      "/api/v1/referrals",
+      "/api/v1/referrals",
+    ]);
     expect(screen.queryByText("Safety board")).toBeNull();
     expect(screen.queryByText("Staff Management")).toBeNull();
   });

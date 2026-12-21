@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/19-oncall — M19 On-Call Triage screen registration (Track B / ADR-0030, §5.1).
 // The read + write surface over the live /api/v1 triage backend (38 routes, M19-T07).
 //
@@ -33,7 +34,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // PATH SHAPE: mounted at the shell root (`/triage/...`, `/me/oncall`) per the M15/M16/M17/M18/M21
 // convention, rather than under §5.1's sketched `/app/` prefix.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const EscalationInboxScreen = lazy(() =>
   import("./escalation-inbox").then((m) => ({ default: m.EscalationInboxScreen })),
 );

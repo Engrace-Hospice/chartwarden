@@ -28,12 +28,6 @@ import type {
   QualityMeasureProvider,
   SecurityRiskAssessmentReader,
 } from "./seams";
-import {
-  denyStubQualityBereavementConsumer,
-  denyStubQualityBillingConsumer,
-  denyStubQualityCostReportConsumer,
-  denyStubQualityDisciplineConsumer,
-} from "./seams/consumed";
 import type {
   QualityAdmissionConsumer,
   QualityAssessmentConsumer,
@@ -52,6 +46,12 @@ import type {
   QualityOrderConsumer,
   QualityPatientConsumer,
   QualitySchedulingConsumer,
+} from "./seams/consumed";
+import {
+  denyStubQualityBereavementConsumer,
+  denyStubQualityBillingConsumer,
+  denyStubQualityCostReportConsumer,
+  denyStubQualityDisciplineConsumer,
 } from "./seams/consumed";
 
 // ── injected ports (the composition root binds these to the real M1 SeamRegistry at boot, P2C) ───────

@@ -215,7 +215,7 @@ export function registerOrderRoutes(app: FastifyInstance, deps: OrderRouteDeps):
   // `caseload_or_scope` predicate runs over `{ patientId }`. An absent / cross-tenant order resolves to a
   // patient nobody covers → 404, never an allow.
   const resolvedPatient = new WeakMap<object, string>();
-  const RESOLVE_ORDER_PATIENT: PreHandler = async (request) => {
+  const resolveOrderPatient: PreHandler = async (request) => {
     const { organizationId } = membershipActorOf(request);
     const { id } = parse(OrderParamsSchema, request.params);
     const facts = await service.loadOrder(organizationId, id);
@@ -225,7 +225,7 @@ export function registerOrderRoutes(app: FastifyInstance, deps: OrderRouteDeps):
   type Access = "read" | "write";
   const bypass = (access: Access) => (access === "write" ? WRITE_ONLY : {});
   const orderScope = (action: string, access: Access = "write"): PreHandler[] => [
-    RESOLVE_ORDER_PATIENT,
+    resolveOrderPatient,
     requireAbac(action, "caseload_or_scope", {
       getTarget: (request) => ({
         patientId: resolvedPatient.get(request) ?? UNRESOLVED_PATIENT,
@@ -263,14 +263,14 @@ export function registerOrderRoutes(app: FastifyInstance, deps: OrderRouteDeps):
     };
   };
   // Standing orders: resolve the template's patient (an unknown / cross-tenant id is the service's 404).
-  const RESOLVE_STANDING_PATIENT: PreHandler = async (request) => {
+  const resolveStandingPatient: PreHandler = async (request) => {
     const { organizationId } = membershipActorOf(request);
     const { id } = parse(StandingOrderParamsSchema, request.params);
     const view = await service.getStandingOrder(organizationId, id);
     resolvedPatient.set(request, view.patientId);
   };
   const standingScope = (action: string, access: Access = "write"): PreHandler[] => [
-    RESOLVE_STANDING_PATIENT,
+    resolveStandingPatient,
     requireAbac(action, "caseload_or_scope", {
       getTarget: (request) => ({
         patientId: resolvedPatient.get(request) ?? UNRESOLVED_PATIENT,

@@ -11,8 +11,8 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { PatientLookupField } from "../../shell/entity-lookups";
 
 interface Disclosure {

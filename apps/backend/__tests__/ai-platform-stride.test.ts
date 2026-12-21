@@ -24,8 +24,6 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-
 import {
   type ModelBackend,
   ZdrContractMissingError,
@@ -40,7 +38,18 @@ import {
   M32_IMMUTABLE_COLUMNS,
   M32_TABLE_NAMES,
 } from "@chartwarden/types";
-
+import { describe, expect, it, vi } from "vitest";
+import type {
+  AiCapabilityGovernanceRow,
+  AiGovernanceServiceDeps,
+  AiInvocationCapabilityRow,
+  AiOptInEvidenceQuery,
+  AiPayloadCipher,
+  AiPlatformAbacResolver,
+  AiPromptTemplateRowProjection,
+  AiSafetyServiceDeps,
+  AiTenantOptInRow,
+} from "../src/modules/32-ai-platform/index";
 import {
   AiPromptArtifactError,
   activateAiKillSwitch,
@@ -62,17 +71,6 @@ import {
   recordAiClinicianOptOut,
   recordAiTenantOptIn,
   verifyActiveAiPromptArtifacts,
-} from "../src/modules/32-ai-platform/index";
-import type {
-  AiCapabilityGovernanceRow,
-  AiGovernanceServiceDeps,
-  AiInvocationCapabilityRow,
-  AiOptInEvidenceQuery,
-  AiPayloadCipher,
-  AiPlatformAbacResolver,
-  AiPromptTemplateRowProjection,
-  AiSafetyServiceDeps,
-  AiTenantOptInRow,
 } from "../src/modules/32-ai-platform/index";
 
 const MIGRATIONS = join(__dirname, "..", "..", "..", "packages", "db", "migrations");

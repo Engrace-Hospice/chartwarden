@@ -552,145 +552,151 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
       expect(second).toBe(first);
     });
 
-    it("idg.packets-cron builds a REAL packet for an included active-caseload patient from real M5/M6/M7 " +
-      "facts, transitions the meeting, and emits the §4.4 events", async () => {
-      const patientId = await seedPatient(ORG_A, "Ann", "Smith");
-      const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
-      await seedLocPeriod(ORG_A, admissionId);
-      await seedActiveBenefitPeriod(ORG_A, admissionId, 10);
-      await seedSignedCarePlan(ORG_A, patientId, admissionId);
-      const meetingId = await seedMeeting(ORG_A, "scheduled", 12); // 12h from now — inside the 24h window
+    it(
+      "idg.packets-cron builds a REAL packet for an included active-caseload patient from real M5/M6/M7 " +
+        "facts, transitions the meeting, and emits the §4.4 events",
+      async () => {
+        const patientId = await seedPatient(ORG_A, "Ann", "Smith");
+        const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
+        await seedLocPeriod(ORG_A, admissionId);
+        await seedActiveBenefitPeriod(ORG_A, admissionId, 10);
+        await seedSignedCarePlan(ORG_A, patientId, admissionId);
+        const meetingId = await seedMeeting(ORG_A, "scheduled", 12); // 12h from now — inside the 24h window
 
-      const deps = {
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-      };
-      await runPacketBuildCron(deps);
+        const deps = {
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+        };
+        await runPacketBuildCron(deps);
 
-      expect(await meetingStatus(meetingId)).toBe("packets_ready");
-      expect(await eventsFor(meetingId)).toEqual(
-        expect.arrayContaining(["m14.packets.build_started", "m14.packets.ready"]),
-      );
-
-      const pkt = await packetFor(meetingId, patientId);
-      expect(pkt).not.toBeNull();
-      const snapshot = pkt.built_snapshot as Record<string, unknown>;
-      expect(snapshot.schemaVersion).toBe("2026-01-v1");
-      const meta = snapshot.meta as Record<string, unknown>;
-      expect(meta.sinceContext).toBe("first_idg"); // no prior IDG for this patient
-      const cover = snapshot.patientCover as Record<string, unknown>;
-      expect(cover.fullNameRedacted).toBe("Ann S.");
-      expect(cover.primaryDiagnosisIcd10).toBe("C34.90");
-      expect(cover.levelOfCare).toBe("routine");
-      expect(cover.activeSudFlag).toBe(false);
-      // §2.4 recert/F2F cover facts, snapshotted at freeze from M6's own window math via the real seam:
-      // period 2 ends in 10 days ⇒ next period (3) starts in 11 days, F2F required, window already open.
-      expect(cover.f2fWindowState).toBe("window_open");
-      expect(cover.nextRecertDueAt).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/);
-      const carePlanSummary = snapshot.carePlanSummary as Record<string, unknown>;
-      expect(carePlanSummary.activeProblemCount).toBe(1);
-      expect(carePlanSummary.activeGoalCount).toBe(1);
-      expect(carePlanSummary.activeInterventionCount).toBe(1);
-      expect(carePlanSummary.isReviewOverdue).toBe(false);
-      expect(pkt.cover_summary_layer1).toEqual(expect.any(String));
-      expect((pkt.cover_summary_layer1 as string).length).toBeGreaterThan(0);
-
-      // The M22 render handshake carries the built content, not an empty shell.
-      const { rows: renderRows } = await admin.query(
-        "SELECT payload FROM outbox_event WHERE event_type='m14.packet.render_requested' AND payload->>'patientId'=$1 AND payload->>'meetingId'=$2",
-        [patientId, meetingId],
-      );
-      expect(renderRows).toHaveLength(1);
-      expect(renderRows[0].payload.renderPayload.snapshot.meta.patientId).toBe(patientId);
-    });
-
-    it("F-230: the packet's `medicationHistory` slot carries M12's REAL ingest state — " +
-      "available / none_available / not_pulled — and is `null` (not captured) when the seam is unbound", async () => {
-      const withHistory = await seedPatient(ORG_A, "Hist", "Available");
-      const zeroEntries = await seedPatient(ORG_A, "Zero", "Entries");
-      const neverPulled = await seedPatient(ORG_A, "Never", "Pulled");
-      for (const p of [withHistory, zeroEntries, neverPulled]) {
-        const adm = await seedAdmission(ORG_A, p, "active", 40);
-        await seedLocPeriod(ORG_A, adm);
-        await seedActiveBenefitPeriod(ORG_A, adm, 10);
-        await seedSignedCarePlan(ORG_A, p, adm);
-      }
-      // Real M12 ingests (the vendor-side result is the only input; persistence + publisher are real).
-      const m12Publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M12_OUTBOX_EVENTS]));
-      const m12Outbox = {
-        publish: (tx: unknown, e: Record<string, unknown>) =>
-          m12Publisher.publish(tx as never, { ...(e as object), callerModule: "m12" } as never),
-      } as never;
-      const ingest = (patientId: string, n: number) =>
-        withOrgContext(handle.db, { organizationId: ORG_A, userId: "" }, (tx) =>
-          ingestMedicationHistoryPull(tx as never, m12Outbox, {
-            organizationId: ORG_A,
-            patientId,
-            dosespotPatientId: "ds-x",
-            sourceJobId: randomUUID(),
-            result: {
-              pulledAt: "2026-09-29T12:00:00.000Z",
-              items: Array.from({ length: n }, (_, i) => ({
-                rxnormRxcui: String(i),
-                drugName: `Drug ${i}`,
-                lastFillDate: null,
-                sourcePharmacy: null,
-              })),
-            },
-          }),
+        expect(await meetingStatus(meetingId)).toBe("packets_ready");
+        expect(await eventsFor(meetingId)).toEqual(
+          expect.arrayContaining(["m14.packets.build_started", "m14.packets.ready"]),
         );
-      await ingest(withHistory, 3);
-      await ingest(zeroEntries, 0);
 
-      const meetingId = await seedMeeting(ORG_A, "scheduled", 12);
-      await runPacketBuildCron({
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-        // exactly how apps/backend/src/index.ts binds it
-        medicationHistory: {
-          medicationHistoryForOrg: (organizationId, patientIds) =>
-            idgMedicationHistoryForOrg(handle.db, organizationId, patientIds),
-        },
-      });
-      const slot = async (pid: string) =>
-        ((await packetFor(meetingId, pid))?.built_snapshot as Record<string, unknown>)
-          ?.medicationHistory;
-      expect(await slot(withHistory)).toEqual({
-        state: "available",
-        recordCount: 3,
-        lastPulledAt: "2026-09-29T12:00:00.000Z",
-      });
-      expect(await slot(zeroEntries)).toEqual({
-        state: "none_available",
-        recordCount: 0,
-        lastPulledAt: "2026-09-29T12:00:00.000Z",
-      });
-      // never pulled is NOT "no external history" — that claim needs a pull that actually returned zero.
-      expect(await slot(neverPulled)).toEqual({
-        state: "not_pulled",
-        recordCount: 0,
-        lastPulledAt: null,
-      });
+        const pkt = await packetFor(meetingId, patientId);
+        expect(pkt).not.toBeNull();
+        const snapshot = pkt.built_snapshot as Record<string, unknown>;
+        expect(snapshot.schemaVersion).toBe("2026-01-v1");
+        const meta = snapshot.meta as Record<string, unknown>;
+        expect(meta.sinceContext).toBe("first_idg"); // no prior IDG for this patient
+        const cover = snapshot.patientCover as Record<string, unknown>;
+        expect(cover.fullNameRedacted).toBe("Ann S.");
+        expect(cover.primaryDiagnosisIcd10).toBe("C34.90");
+        expect(cover.levelOfCare).toBe("routine");
+        expect(cover.activeSudFlag).toBe(false);
+        // §2.4 recert/F2F cover facts, snapshotted at freeze from M6's own window math via the real seam:
+        // period 2 ends in 10 days ⇒ next period (3) starts in 11 days, F2F required, window already open.
+        expect(cover.f2fWindowState).toBe("window_open");
+        expect(cover.nextRecertDueAt).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/);
+        const carePlanSummary = snapshot.carePlanSummary as Record<string, unknown>;
+        expect(carePlanSummary.activeProblemCount).toBe(1);
+        expect(carePlanSummary.activeGoalCount).toBe(1);
+        expect(carePlanSummary.activeInterventionCount).toBe(1);
+        expect(carePlanSummary.isReviewOverdue).toBe(false);
+        expect(pkt.cover_summary_layer1).toEqual(expect.any(String));
+        expect((pkt.cover_summary_layer1 as string).length).toBeGreaterThan(0);
 
-      // A second meeting built WITHOUT the port: the slot is `null` (not captured), never a fabricated state.
-      const meeting2 = await seedMeeting(ORG_A, "scheduled", 13);
-      await runPacketBuildCron({
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-      });
-      const pkt2 = await packetFor(meeting2, withHistory);
-      expect(pkt2).not.toBeNull();
-      expect((pkt2.built_snapshot as Record<string, unknown>).medicationHistory).toBeNull();
-    });
+        // The M22 render handshake carries the built content, not an empty shell.
+        const { rows: renderRows } = await admin.query(
+          "SELECT payload FROM outbox_event WHERE event_type='m14.packet.render_requested' AND payload->>'patientId'=$1 AND payload->>'meetingId'=$2",
+          [patientId, meetingId],
+        );
+        expect(renderRows).toHaveLength(1);
+        expect(renderRows[0].payload.renderPayload.snapshot.meta.patientId).toBe(patientId);
+      },
+    );
+
+    it(
+      "F-230: the packet's `medicationHistory` slot carries M12's REAL ingest state — " +
+        "available / none_available / not_pulled — and is `null` (not captured) when the seam is unbound",
+      async () => {
+        const withHistory = await seedPatient(ORG_A, "Hist", "Available");
+        const zeroEntries = await seedPatient(ORG_A, "Zero", "Entries");
+        const neverPulled = await seedPatient(ORG_A, "Never", "Pulled");
+        for (const p of [withHistory, zeroEntries, neverPulled]) {
+          const adm = await seedAdmission(ORG_A, p, "active", 40);
+          await seedLocPeriod(ORG_A, adm);
+          await seedActiveBenefitPeriod(ORG_A, adm, 10);
+          await seedSignedCarePlan(ORG_A, p, adm);
+        }
+        // Real M12 ingests (the vendor-side result is the only input; persistence + publisher are real).
+        const m12Publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M12_OUTBOX_EVENTS]));
+        const m12Outbox = {
+          publish: (tx: unknown, e: Record<string, unknown>) =>
+            m12Publisher.publish(tx as never, { ...(e as object), callerModule: "m12" } as never),
+        } as never;
+        const ingest = (patientId: string, n: number) =>
+          withOrgContext(handle.db, { organizationId: ORG_A, userId: "" }, (tx) =>
+            ingestMedicationHistoryPull(tx as never, m12Outbox, {
+              organizationId: ORG_A,
+              patientId,
+              dosespotPatientId: "ds-x",
+              sourceJobId: randomUUID(),
+              result: {
+                pulledAt: "2026-09-29T12:00:00.000Z",
+                items: Array.from({ length: n }, (_, i) => ({
+                  rxnormRxcui: String(i),
+                  drugName: `Drug ${i}`,
+                  lastFillDate: null,
+                  sourcePharmacy: null,
+                })),
+              },
+            }),
+          );
+        await ingest(withHistory, 3);
+        await ingest(zeroEntries, 0);
+
+        const meetingId = await seedMeeting(ORG_A, "scheduled", 12);
+        await runPacketBuildCron({
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+          // exactly how apps/backend/src/index.ts binds it
+          medicationHistory: {
+            medicationHistoryForOrg: (organizationId, patientIds) =>
+              idgMedicationHistoryForOrg(handle.db, organizationId, patientIds),
+          },
+        });
+        const slot = async (pid: string) =>
+          ((await packetFor(meetingId, pid))?.built_snapshot as Record<string, unknown>)
+            ?.medicationHistory;
+        expect(await slot(withHistory)).toEqual({
+          state: "available",
+          recordCount: 3,
+          lastPulledAt: "2026-09-29T12:00:00.000Z",
+        });
+        expect(await slot(zeroEntries)).toEqual({
+          state: "none_available",
+          recordCount: 0,
+          lastPulledAt: "2026-09-29T12:00:00.000Z",
+        });
+        // never pulled is NOT "no external history" — that claim needs a pull that actually returned zero.
+        expect(await slot(neverPulled)).toEqual({
+          state: "not_pulled",
+          recordCount: 0,
+          lastPulledAt: null,
+        });
+
+        // A second meeting built WITHOUT the port: the slot is `null` (not captured), never a fabricated state.
+        const meeting2 = await seedMeeting(ORG_A, "scheduled", 13);
+        await runPacketBuildCron({
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+        });
+        const pkt2 = await packetFor(meeting2, withHistory);
+        expect(pkt2).not.toBeNull();
+        expect((pkt2.built_snapshot as Record<string, unknown>).medicationHistory).toBeNull();
+      },
+    );
 
     it("§2.3 D9: a patient discharged within the 7-day wrap-up is included; one discharged 10 days ago is not", async () => {
       const wrappedPatient = await seedPatient(ORG_A, "Wrap", "Included");
@@ -717,308 +723,323 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
       expect(await packetFor(meetingId, staleePatient)).toBeNull();
     });
 
-    it("per-patient failure isolation: a patient with no signed care plan is skipped with " +
-      "build_failed_for_patient while a sibling patient's packet still builds", async () => {
-      const goodPatient = await seedPatient(ORG_A, "Good", "Plan");
-      const goodAdmission = await seedAdmission(ORG_A, goodPatient, "active", 20);
-      await seedLocPeriod(ORG_A, goodAdmission);
-      await seedSignedCarePlan(ORG_A, goodPatient, goodAdmission);
+    it(
+      "per-patient failure isolation: a patient with no signed care plan is skipped with " +
+        "build_failed_for_patient while a sibling patient's packet still builds",
+      async () => {
+        const goodPatient = await seedPatient(ORG_A, "Good", "Plan");
+        const goodAdmission = await seedAdmission(ORG_A, goodPatient, "active", 20);
+        await seedLocPeriod(ORG_A, goodAdmission);
+        await seedSignedCarePlan(ORG_A, goodPatient, goodAdmission);
 
-      const badPatient = await seedPatient(ORG_A, "No", "Plan");
-      await seedAdmission(ORG_A, badPatient, "active", 20); // no care plan at all
+        const badPatient = await seedPatient(ORG_A, "No", "Plan");
+        await seedAdmission(ORG_A, badPatient, "active", 20); // no care plan at all
 
-      const meetingId = await seedMeeting(ORG_A, "scheduled", 3);
-      const deps = {
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-      };
-      await runPacketBuildCron(deps);
+        const meetingId = await seedMeeting(ORG_A, "scheduled", 3);
+        const deps = {
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+        };
+        await runPacketBuildCron(deps);
 
-      expect(await packetFor(meetingId, goodPatient)).not.toBeNull();
-      expect(await packetFor(meetingId, badPatient)).toBeNull();
-      expect(await meetingStatus(meetingId)).toBe("packets_ready");
+        expect(await packetFor(meetingId, goodPatient)).not.toBeNull();
+        expect(await packetFor(meetingId, badPatient)).toBeNull();
+        expect(await meetingStatus(meetingId)).toBe("packets_ready");
 
-      const { rows } = await admin.query(
-        "SELECT payload FROM outbox_event WHERE event_type='m14.packets.build_failed_for_patient' AND payload->>'patientId'=$1",
-        [badPatient],
-      );
-      expect(rows).toHaveLength(1);
-      expect(rows[0].payload).toMatchObject({
-        meetingId,
-        patientId: badPatient,
-        reason: "no_care_plan",
-        // The meeting flips to packets_ready anyway, so the next tick does NOT retry — recovery is the coordinator's
-        // on-demand rebuild. `willRetry: true` here was a false claim (it fed M36/M33 a promise nobody keeps).
-        willRetry: false,
-      });
+        const { rows } = await admin.query(
+          "SELECT payload FROM outbox_event WHERE event_type='m14.packets.build_failed_for_patient' AND payload->>'patientId'=$1",
+          [badPatient],
+        );
+        expect(rows).toHaveLength(1);
+        expect(rows[0].payload).toMatchObject({
+          meetingId,
+          patientId: badPatient,
+          reason: "no_care_plan",
+          // The meeting flips to packets_ready anyway, so the next tick does NOT retry — recovery is the coordinator's
+          // on-demand rebuild. `willRetry: true` here was a false claim (it fed M36/M33 a promise nobody keeps).
+          willRetry: false,
+        });
 
-      // Not asserted as exactly 1: ORG_A's shared location accumulates other active/wrap-up-included
-      // admissions from EARLIER `it` blocks in this suite (real §2.3 D9 behavior, not a fixture bug —
-      // each prior test's patient genuinely is still "active" at this location) — the meaningful,
-      // isolated proof is the presence/absence assertions above (bad patient excluded, good included)
-      // plus the failure event itself.
-      const { rows: readyRows } = await admin.query(
-        "SELECT payload FROM outbox_event WHERE event_type='m14.packets.ready' AND aggregate_id=$1",
-        [meetingId],
-      );
-      expect(readyRows[0].payload.builtPacketCount).toBeGreaterThanOrEqual(1);
-      // the M36 T-24h reminder consumer's inputs (it derives the expected attendees from the location itself)
-      expect(readyRows[0].payload.locationId).toEqual(expect.any(String));
-      expect(readyRows[0].payload.scheduledStart).toEqual(expect.any(String));
-      expect(readyRows[0].payload.coordinatorMembershipId).toEqual(expect.any(String));
-    });
+        // Not asserted as exactly 1: ORG_A's shared location accumulates other active/wrap-up-included
+        // admissions from EARLIER `it` blocks in this suite (real §2.3 D9 behavior, not a fixture bug —
+        // each prior test's patient genuinely is still "active" at this location) — the meaningful,
+        // isolated proof is the presence/absence assertions above (bad patient excluded, good included)
+        // plus the failure event itself.
+        const { rows: readyRows } = await admin.query(
+          "SELECT payload FROM outbox_event WHERE event_type='m14.packets.ready' AND aggregate_id=$1",
+          [meetingId],
+        );
+        expect(readyRows[0].payload.builtPacketCount).toBeGreaterThanOrEqual(1);
+        // the M36 T-24h reminder consumer's inputs (it derives the expected attendees from the location itself)
+        expect(readyRows[0].payload.locationId).toEqual(expect.any(String));
+        expect(readyRows[0].payload.scheduledStart).toEqual(expect.any(String));
+        expect(readyRows[0].payload.coordinatorMembershipId).toEqual(expect.any(String));
+      },
+    );
 
-    it("active-org enumeration: the TENANT pool (chartwarden_app) sees ZERO orgs under `organization` RLS; the PLATFORM pool " +
-      "sees them — and the cron fed by the platform-bound enumerator actually builds", async () => {
-      // A BYPASSRLS login with SELECT on `organization` only — the shape of `chartwarden_platform_login` (the real role
-      // is created out-of-band by ops, so the suite stands up its own stand-in of the same privilege class).
-      await admin.query(
-        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='chartwarden_platform_live_test') THEN
+    it(
+      "active-org enumeration: the TENANT pool (chartwarden_app) sees ZERO orgs under `organization` RLS; the PLATFORM pool " +
+        "sees them — and the cron fed by the platform-bound enumerator actually builds",
+      async () => {
+        // A BYPASSRLS login with SELECT on `organization` only — the shape of `chartwarden_platform_login` (the real role
+        // is created out-of-band by ops, so the suite stands up its own stand-in of the same privilege class).
+        await admin.query(
+          `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='chartwarden_platform_live_test') THEN
            CREATE ROLE chartwarden_platform_live_test LOGIN BYPASSRLS PASSWORD 'platform_live_test'; END IF; END $$;`,
-      );
-      await admin.query("GRANT USAGE ON SCHEMA public TO chartwarden_platform_live_test");
-      await admin.query("GRANT SELECT ON organization TO chartwarden_platform_live_test");
-      await admin.query("UPDATE organization SET status='active' WHERE id IN ($1,$2)", [
-        ORG_A,
-        ORG_B,
-      ]);
-      const platformUrl = new URL(DB_URL as string);
-      platformUrl.username = "chartwarden_platform_live_test";
-      platformUrl.password = "platform_live_test";
-      const platformHandle = createDbClient({ connectionString: platformUrl.toString() });
-      try {
-        registerPlatformJob(M14_PLATFORM_JOB_ID);
-        const enumeratorOn = (db: typeof handle.db | undefined) =>
-          buildActiveOrgEnumerator({
-            platformDb: db,
-            auditBypass: async () => {}, // audit_event write is covered by platform-bypass-auditor.test.ts
-            jobId: M14_PLATFORM_JOB_ID,
-            reason: "live: m14 enumerator pool proof",
+        );
+        await admin.query("GRANT USAGE ON SCHEMA public TO chartwarden_platform_live_test");
+        await admin.query("GRANT SELECT ON organization TO chartwarden_platform_live_test");
+        await admin.query("UPDATE organization SET status='active' WHERE id IN ($1,$2)", [
+          ORG_A,
+          ORG_B,
+        ]);
+        const platformUrl = new URL(DB_URL as string);
+        platformUrl.username = "chartwarden_platform_live_test";
+        platformUrl.password = "platform_live_test";
+        const platformHandle = createDbClient({ connectionString: platformUrl.toString() });
+        try {
+          registerPlatformJob(M14_PLATFORM_JOB_ID);
+          const enumeratorOn = (db: typeof handle.db | undefined) =>
+            buildActiveOrgEnumerator({
+              platformDb: db,
+              auditBypass: async () => {}, // audit_event write is covered by platform-bypass-auditor.test.ts
+              jobId: M14_PLATFORM_JOB_ID,
+              reason: "live: m14 enumerator pool proof",
+            });
+
+          // The defect: bound to the tenant pool, `organization` RLS hides every row -> zero orgs, cron builds nothing.
+          expect(await enumeratorOn(handle.db).listActiveOrgs()).toEqual([]);
+          // The fix: the platform pool enumerates both seeded active orgs.
+          const ids = (await enumeratorOn(platformHandle.db).listActiveOrgs()).map(
+            (o) => o.organizationId,
+          );
+          expect(ids).toEqual(expect.arrayContaining([ORG_A, ORG_B]));
+          // Not bound at all -> loud, never a silent empty list.
+          await expect(enumeratorOn(undefined).listActiveOrgs()).rejects.toThrow(
+            /DATABASE_PLATFORM_URL/,
+          );
+
+          // End-to-end: the cron with the REAL platform-bound enumerator (tenant pool for the org-scoped work).
+          const patient = await seedPatient(ORG_A, "Enum", "Proof");
+          const admission = await seedAdmission(ORG_A, patient, "active", 10);
+          await seedLocPeriod(ORG_A, admission);
+          await seedSignedCarePlan(ORG_A, patient, admission);
+          const meetingId = await seedMeeting(ORG_A, "scheduled", 1);
+          await runPacketBuildCron({
+            db: handle.db,
+            outbox,
+            activeOrgs: enumeratorOn(platformHandle.db),
+            redis,
+            ...m6m7Ports(),
           });
+          expect(await packetFor(meetingId, patient)).not.toBeNull();
+          expect(await meetingStatus(meetingId)).toBe("packets_ready");
+        } finally {
+          await platformHandle.close();
+        }
+      },
+    );
 
-        // The defect: bound to the tenant pool, `organization` RLS hides every row -> zero orgs, cron builds nothing.
-        expect(await enumeratorOn(handle.db).listActiveOrgs()).toEqual([]);
-        // The fix: the platform pool enumerates both seeded active orgs.
-        const ids = (await enumeratorOn(platformHandle.db).listActiveOrgs()).map(
-          (o) => o.organizationId,
-        );
-        expect(ids).toEqual(expect.arrayContaining([ORG_A, ORG_B]));
-        // Not bound at all -> loud, never a silent empty list.
-        await expect(enumeratorOn(undefined).listActiveOrgs()).rejects.toThrow(
-          /DATABASE_PLATFORM_URL/,
-        );
+    it(
+      "builds flaggedEvents (M6/M13/M30), hopeContext (M10) and carryForwardActionItems (M14) from REAL rows, " +
+        "under RLS, with the cursor + status filters applied",
+      async () => {
+        const patientId = await seedPatient(ORG_A, "Sec", "Tions");
+        const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
+        await seedLocPeriod(ORG_A, admissionId);
+        await seedSignedCarePlan(ORG_A, patientId, admissionId);
+        const otherMeetingId = await seedMeeting(ORG_A, "scheduled", 900); // outside the 24h lookahead: never built here
+        const meetingId = await seedMeeting(ORG_A, "scheduled", 2);
+        await seedSectionSources(ORG_A, patientId, admissionId, otherMeetingId, meetingId);
 
-        // End-to-end: the cron with the REAL platform-bound enumerator (tenant pool for the org-scoped work).
-        const patient = await seedPatient(ORG_A, "Enum", "Proof");
-        const admission = await seedAdmission(ORG_A, patient, "active", 10);
-        await seedLocPeriod(ORG_A, admission);
-        await seedSignedCarePlan(ORG_A, patient, admission);
-        const meetingId = await seedMeeting(ORG_A, "scheduled", 1);
         await runPacketBuildCron({
           db: handle.db,
           outbox,
-          activeOrgs: enumeratorOn(platformHandle.db),
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
           redis,
           ...m6m7Ports(),
+          ...sectionPorts(),
         });
-        expect(await packetFor(meetingId, patient)).not.toBeNull();
-        expect(await meetingStatus(meetingId)).toBe("packets_ready");
-      } finally {
-        await platformHandle.close();
-      }
-    });
 
-    it("builds flaggedEvents (M6/M13/M30), hopeContext (M10) and carryForwardActionItems (M14) from REAL rows, " +
-      "under RLS, with the cursor + status filters applied", async () => {
-      const patientId = await seedPatient(ORG_A, "Sec", "Tions");
-      const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
-      await seedLocPeriod(ORG_A, admissionId);
-      await seedSignedCarePlan(ORG_A, patientId, admissionId);
-      const otherMeetingId = await seedMeeting(ORG_A, "scheduled", 900); // outside the 24h lookahead: never built here
-      const meetingId = await seedMeeting(ORG_A, "scheduled", 2);
-      await seedSectionSources(ORG_A, patientId, admissionId, otherMeetingId, meetingId);
+        const pkt = await packetFor(meetingId, patientId);
+        expect(pkt).not.toBeNull();
+        const snap = pkt.built_snapshot as {
+          sinceLastIdg: { flaggedEvents: { kind: string; severity: string; sourceId: string }[] };
+          hopeContext: {
+            upcomingTimepoints: { timepoint: string; dueAt: string }[];
+            openSfvCount: number;
+          } | null;
+          carryForwardActionItems: {
+            actionItemId: string;
+            carryForwardCount: number;
+            assignedToMembershipId: string;
+          }[];
+          flagsForDiscussion: { kind: string }[];
+        };
 
-      await runPacketBuildCron({
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-        ...sectionPorts(),
-      });
+        // flaggedEvents: hospitalisation (I), er_visit (E, closed window still counts), 2 missed doses (the 120-day-old
+        // one predates the admission cursor), the severe fall (the 100-day-old one and the complaint are out), infection.
+        // The outpatient (`O`) window is not a hospitalisation.
+        const flagged = snap.sinceLastIdg.flaggedEvents;
+        expect(flagged.map((f) => f.kind).sort()).toEqual(
+          [
+            "er_visit",
+            "fall",
+            "hospitalisation",
+            "infection",
+            "missed_dose",
+            "missed_dose",
+            "triage_care_plan_change",
+          ].sort(),
+        );
+        const bySev = (k: string) =>
+          flagged
+            .filter((f) => f.kind === k)
+            .map((f) => f.severity)
+            .sort();
+        expect(bySev("missed_dose")).toEqual(["info", "urgent"]);
+        expect(bySev("fall")).toEqual(["urgent"]);
+        expect(bySev("infection")).toEqual(["attention"]);
+        expect(bySev("triage_care_plan_change")).toEqual(["attention"]); // only the in-window GIP proposal
+        expect(JSON.stringify(snap)).not.toContain("free text must not cross");
+        expect(JSON.stringify(snap)).not.toContain("triage free text must not cross");
+        // The hospital event derives the §2.4 level-of-care-candidate discussion flag.
+        expect(snap.flagsForDiscussion.map((f) => f.kind)).toContain("level_of_care_candidate");
 
-      const pkt = await packetFor(meetingId, patientId);
-      expect(pkt).not.toBeNull();
-      const snap = pkt.built_snapshot as {
-        sinceLastIdg: { flaggedEvents: { kind: string; severity: string; sourceId: string }[] };
-        hopeContext: {
-          upcomingTimepoints: { timepoint: string; dueAt: string }[];
-          openSfvCount: number;
-        } | null;
-        carryForwardActionItems: {
-          actionItemId: string;
-          carryForwardCount: number;
-          assignedToMembershipId: string;
-        }[];
-        flagsForDiscussion: { kind: string }[];
-      };
+        // hopeContext: open windows only (sorted by due), the completed RFA absent; SFV count = open + overdue.
+        expect(snap.hopeContext?.upcomingTimepoints.map((t) => t.timepoint)).toEqual([
+          "02_huv1",
+          "03_huv2",
+        ]);
+        expect(snap.hopeContext?.openSfvCount).toBe(2);
 
-      // flaggedEvents: hospitalisation (I), er_visit (E, closed window still counts), 2 missed doses (the 120-day-old
-      // one predates the admission cursor), the severe fall (the 100-day-old one and the complaint are out), infection.
-      // The outpatient (`O`) window is not a hospitalisation.
-      const flagged = snap.sinceLastIdg.flaggedEvents;
-      expect(flagged.map((f) => f.kind).sort()).toEqual(
-        [
-          "er_visit",
-          "fall",
-          "hospitalisation",
-          "infection",
-          "missed_dose",
-          "missed_dose",
-          "triage_care_plan_change",
-        ].sort(),
-      );
-      const bySev = (k: string) =>
-        flagged
-          .filter((f) => f.kind === k)
-          .map((f) => f.severity)
-          .sort();
-      expect(bySev("missed_dose")).toEqual(["info", "urgent"]);
-      expect(bySev("fall")).toEqual(["urgent"]);
-      expect(bySev("infection")).toEqual(["attention"]);
-      expect(bySev("triage_care_plan_change")).toEqual(["attention"]); // only the in-window GIP proposal
-      expect(JSON.stringify(snap)).not.toContain("free text must not cross");
-      expect(JSON.stringify(snap)).not.toContain("triage free text must not cross");
-      // The hospital event derives the §2.4 level-of-care-candidate discussion flag.
-      expect(snap.flagsForDiscussion.map((f) => f.kind)).toContain("level_of_care_candidate");
+        // carry-forward: only the two overdue, open/in_progress items from the OTHER meeting; stored counts.
+        expect(snap.carryForwardActionItems.map((c) => c.carryForwardCount).sort()).toEqual([0, 2]);
+        expect(snap.carryForwardActionItems.every((c) => c.assignedToMembershipId === MEMBER)).toBe(
+          true,
+        );
+        expect(pkt.cover_summary_layer1).toContain("2 carried-forward action item(s)");
+      },
+    );
 
-      // hopeContext: open windows only (sorted by due), the completed RFA absent; SFV count = open + overdue.
-      expect(snap.hopeContext?.upcomingTimepoints.map((t) => t.timepoint)).toEqual([
-        "02_huv1",
-        "03_huv2",
-      ]);
-      expect(snap.hopeContext?.openSfvCount).toBe(2);
+    it(
+      "render payload NAMES: org/location header + named carry-forward assignees come from the REAL org-explicit " +
+        "seams (as chartwarden_app), ride the render payload ONLY (never built_snapshot), are tenant-scoped, and degrade",
+      async () => {
+        const assignee = "5a5a5a5a-0000-4000-8000-0000000000a1";
+        const assigneeB = "5a5a5a5a-0000-4000-8000-0000000000b1";
+        await admin.query(
+          `INSERT INTO "user" (id,email,name) VALUES ($1,'dana@x.test','Dana Reyes'),($2,'bee@x.test','Bee Tenant')`,
+          ["6b6b6b6b-0000-4000-8000-0000000000a1", "6b6b6b6b-0000-4000-8000-0000000000b1"],
+        );
+        await admin.query(
+          `INSERT INTO membership (id,user_id,organization_id,status) VALUES ($1,$2,$3,'active'),($4,$5,$6,'active')`,
+          [
+            assignee,
+            "6b6b6b6b-0000-4000-8000-0000000000a1",
+            ORG_A,
+            assigneeB,
+            "6b6b6b6b-0000-4000-8000-0000000000b1",
+            ORG_B,
+          ],
+        );
+        const patientId = await seedPatient(ORG_A, "Nam", "Ed");
+        const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
+        await seedLocPeriod(ORG_A, admissionId);
+        await seedSignedCarePlan(ORG_A, patientId, admissionId);
+        const otherMeetingId = await seedMeeting(ORG_A, "scheduled", 902);
+        const meetingId = await seedMeeting(ORG_A, "scheduled", 2);
+        await seedSectionSources(ORG_A, patientId, admissionId, otherMeetingId, meetingId);
+        await admin.query(
+          "UPDATE idg_action_item SET assigned_to_membership_id=$1 WHERE idg_meeting_id=$2",
+          [assignee, otherMeetingId],
+        );
 
-      // carry-forward: only the two overdue, open/in_progress items from the OTHER meeting; stored counts.
-      expect(snap.carryForwardActionItems.map((c) => c.carryForwardCount).sort()).toEqual([0, 2]);
-      expect(snap.carryForwardActionItems.every((c) => c.assignedToMembershipId === MEMBER)).toBe(
-        true,
-      );
-      expect(pkt.cover_summary_layer1).toContain("2 carried-forward action item(s)");
-    });
-
-    it("render payload NAMES: org/location header + named carry-forward assignees come from the REAL org-explicit " +
-      "seams (as chartwarden_app), ride the render payload ONLY (never built_snapshot), are tenant-scoped, and degrade", async () => {
-      const assignee = "5a5a5a5a-0000-4000-8000-0000000000a1";
-      const assigneeB = "5a5a5a5a-0000-4000-8000-0000000000b1";
-      await admin.query(
-        `INSERT INTO "user" (id,email,name) VALUES ($1,'dana@x.test','Dana Reyes'),($2,'bee@x.test','Bee Tenant')`,
-        ["6b6b6b6b-0000-4000-8000-0000000000a1", "6b6b6b6b-0000-4000-8000-0000000000b1"],
-      );
-      await admin.query(
-        `INSERT INTO membership (id,user_id,organization_id,status) VALUES ($1,$2,$3,'active'),($4,$5,$6,'active')`,
-        [
-          assignee,
-          "6b6b6b6b-0000-4000-8000-0000000000a1",
-          ORG_A,
-          assigneeB,
-          "6b6b6b6b-0000-4000-8000-0000000000b1",
-          ORG_B,
-        ],
-      );
-      const patientId = await seedPatient(ORG_A, "Nam", "Ed");
-      const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
-      await seedLocPeriod(ORG_A, admissionId);
-      await seedSignedCarePlan(ORG_A, patientId, admissionId);
-      const otherMeetingId = await seedMeeting(ORG_A, "scheduled", 902);
-      const meetingId = await seedMeeting(ORG_A, "scheduled", 2);
-      await seedSectionSources(ORG_A, patientId, admissionId, otherMeetingId, meetingId);
-      await admin.query(
-        "UPDATE idg_action_item SET assigned_to_membership_id=$1 WHERE idg_meeting_id=$2",
-        [assignee, otherMeetingId],
-      );
-
-      const namePorts = {
-        siteDisplay: {
-          displayForSite: (o: string, ids: readonly string[]) =>
-            siteDisplayForOrg(handle.db, o, ids),
-        },
-        membershipDisplay: {
-          displayForMemberships: (o: string, ids: readonly string[]) =>
-            membershipDisplayForOrg(handle.db, o, ids),
-        },
-      };
-      await runPacketBuildCron({
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-        ...sectionPorts(),
-        ...namePorts,
-      });
-      const { rows } = await admin.query(
-        "SELECT payload FROM outbox_event WHERE event_type='m14.packet.render_requested' AND payload->>'patientId'=$1 AND payload->>'meetingId'=$2",
-        [patientId, meetingId],
-      );
-      expect(rows).toHaveLength(1);
-      const rp = rows[0].payload.renderPayload;
-      expect(rp.meeting).toEqual({
-        meetingId,
-        locationId: locationOf[ORG_A],
-        organizationName: "org-a",
-        locationName: "Loc",
-      });
-      expect(rp.memberNames).toEqual({ [assignee]: "Dana Reyes" });
-      expect(rp.snapshot.carryForwardActionItems).toHaveLength(2);
-      // names are render-context only: the frozen built_snapshot never carries them.
-      const pkt = await packetFor(meetingId, patientId);
-      expect(JSON.stringify(pkt.built_snapshot)).not.toContain("Dana Reyes");
-      expect(JSON.stringify(pkt.built_snapshot)).not.toContain("org-a");
-
-      // names ONLY, tenant-scoped, batched: org A cannot resolve org B's membership or location.
-      const site = await siteDisplayForOrg(handle.db, ORG_A, [
-        locationOf[ORG_A],
-        locationOf[ORG_B],
-      ]);
-      expect(site.organizationName).toBe("org-a");
-      expect([...site.locationNames]).toEqual([[locationOf[ORG_A], "Loc"]]);
-      const who = await membershipDisplayForOrg(handle.db, ORG_A, [assignee, assigneeB]);
-      expect([...who.keys()]).toEqual([assignee]);
-      expect(Object.keys(who.get(assignee) ?? {}).sort()).toEqual(["displayName", "membershipId"]);
-
-      // degrade: throwing ports still build + emit the packet, just without names.
-      const meeting2 = await seedMeeting(ORG_A, "scheduled", 3);
-      await runPacketBuildCron({
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-        ...sectionPorts(),
-        siteDisplay: {
-          displayForSite: async () => {
-            throw new Error("site port down");
+        const namePorts = {
+          siteDisplay: {
+            displayForSite: (o: string, ids: readonly string[]) =>
+              siteDisplayForOrg(handle.db, o, ids),
           },
-        },
-        membershipDisplay: {
-          displayForMemberships: async () => {
-            throw new Error("member port down");
+          membershipDisplay: {
+            displayForMemberships: (o: string, ids: readonly string[]) =>
+              membershipDisplayForOrg(handle.db, o, ids),
           },
-        },
-        warn: () => undefined,
-      });
-      const { rows: rows2 } = await admin.query(
-        "SELECT payload FROM outbox_event WHERE event_type='m14.packet.render_requested' AND payload->>'meetingId'=$1",
-        [meeting2],
-      );
-      expect(rows2.length).toBeGreaterThanOrEqual(1);
-      expect(rows2[0].payload.renderPayload.memberNames).toEqual({});
-      expect(rows2[0].payload.renderPayload.meeting.organizationName).toBeUndefined();
-    });
+        };
+        await runPacketBuildCron({
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+          ...sectionPorts(),
+          ...namePorts,
+        });
+        const { rows } = await admin.query(
+          "SELECT payload FROM outbox_event WHERE event_type='m14.packet.render_requested' AND payload->>'patientId'=$1 AND payload->>'meetingId'=$2",
+          [patientId, meetingId],
+        );
+        expect(rows).toHaveLength(1);
+        const rp = rows[0].payload.renderPayload;
+        expect(rp.meeting).toEqual({
+          meetingId,
+          locationId: locationOf[ORG_A],
+          organizationName: "org-a",
+          locationName: "Loc",
+        });
+        expect(rp.memberNames).toEqual({ [assignee]: "Dana Reyes" });
+        expect(rp.snapshot.carryForwardActionItems).toHaveLength(2);
+        // names are render-context only: the frozen built_snapshot never carries them.
+        const pkt = await packetFor(meetingId, patientId);
+        expect(JSON.stringify(pkt.built_snapshot)).not.toContain("Dana Reyes");
+        expect(JSON.stringify(pkt.built_snapshot)).not.toContain("org-a");
+
+        // names ONLY, tenant-scoped, batched: org A cannot resolve org B's membership or location.
+        const site = await siteDisplayForOrg(handle.db, ORG_A, [
+          locationOf[ORG_A],
+          locationOf[ORG_B],
+        ]);
+        expect(site.organizationName).toBe("org-a");
+        expect([...site.locationNames]).toEqual([[locationOf[ORG_A], "Loc"]]);
+        const who = await membershipDisplayForOrg(handle.db, ORG_A, [assignee, assigneeB]);
+        expect([...who.keys()]).toEqual([assignee]);
+        expect(Object.keys(who.get(assignee) ?? {}).sort()).toEqual([
+          "displayName",
+          "membershipId",
+        ]);
+
+        // degrade: throwing ports still build + emit the packet, just without names.
+        const meeting2 = await seedMeeting(ORG_A, "scheduled", 3);
+        await runPacketBuildCron({
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+          ...sectionPorts(),
+          siteDisplay: {
+            displayForSite: async () => {
+              throw new Error("site port down");
+            },
+          },
+          membershipDisplay: {
+            displayForMemberships: async () => {
+              throw new Error("member port down");
+            },
+          },
+          warn: () => undefined,
+        });
+        const { rows: rows2 } = await admin.query(
+          "SELECT payload FROM outbox_event WHERE event_type='m14.packet.render_requested' AND payload->>'meetingId'=$1",
+          [meeting2],
+        );
+        expect(rows2.length).toBeGreaterThanOrEqual(1);
+        expect(rows2[0].payload.renderPayload.memberNames).toEqual({});
+        expect(rows2[0].payload.renderPayload.meeting.organizationName).toBeUndefined();
+      },
+    );
 
     it("the section seams are tenant-scoped under the real NOBYPASSRLS role: org A cannot read org B's rows", async () => {
       const bPatient = await seedPatient(ORG_B, "Bee", "Tenant");
@@ -1053,32 +1074,35 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
       });
     });
 
-    it("fail-honest: with the section ports UNBOUND flaggedEvents is [] and hopeContext is null (never a guess), " +
-      "while carry-forward (M14's own table) still populates", async () => {
-      const patientId = await seedPatient(ORG_A, "Un", "Bound");
-      const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
-      await seedLocPeriod(ORG_A, admissionId);
-      await seedSignedCarePlan(ORG_A, patientId, admissionId);
-      const otherMeetingId = await seedMeeting(ORG_A, "scheduled", 901);
-      const meetingId = await seedMeeting(ORG_A, "scheduled", 2);
-      await seedSectionSources(ORG_A, patientId, admissionId, otherMeetingId, meetingId);
+    it(
+      "fail-honest: with the section ports UNBOUND flaggedEvents is [] and hopeContext is null (never a guess), " +
+        "while carry-forward (M14's own table) still populates",
+      async () => {
+        const patientId = await seedPatient(ORG_A, "Un", "Bound");
+        const admissionId = await seedAdmission(ORG_A, patientId, "active", 40);
+        await seedLocPeriod(ORG_A, admissionId);
+        await seedSignedCarePlan(ORG_A, patientId, admissionId);
+        const otherMeetingId = await seedMeeting(ORG_A, "scheduled", 901);
+        const meetingId = await seedMeeting(ORG_A, "scheduled", 2);
+        await seedSectionSources(ORG_A, patientId, admissionId, otherMeetingId, meetingId);
 
-      await runPacketBuildCron({
-        db: handle.db,
-        outbox,
-        activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
-        redis,
-        ...m6m7Ports(),
-      });
-      const snap = (await packetFor(meetingId, patientId)).built_snapshot as {
-        sinceLastIdg: { flaggedEvents: unknown[] };
-        hopeContext: unknown;
-        carryForwardActionItems: unknown[];
-      };
-      expect(snap.sinceLastIdg.flaggedEvents).toEqual([]);
-      expect(snap.hopeContext).toBeNull();
-      expect(snap.carryForwardActionItems).toHaveLength(2);
-    });
+        await runPacketBuildCron({
+          db: handle.db,
+          outbox,
+          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+          redis,
+          ...m6m7Ports(),
+        });
+        const snap = (await packetFor(meetingId, patientId)).built_snapshot as {
+          sinceLastIdg: { flaggedEvents: unknown[] };
+          hopeContext: unknown;
+          carryForwardActionItems: unknown[];
+        };
+        expect(snap.sinceLastIdg.flaggedEvents).toEqual([]);
+        expect(snap.hopeContext).toBeNull();
+        expect(snap.carryForwardActionItems).toHaveLength(2);
+      },
+    );
 
     it("cross-tenant: org B's admission never appears in org A's meeting build", async () => {
       const orgBPatient = await seedPatient(ORG_B, "Other", "Tenant");
@@ -1194,129 +1218,140 @@ describe.skipIf(!DB_URL || !REDIS_URL)(
         return rows.map((r) => r.payload as Record<string, unknown>);
       }
 
-      it("carries overdue open/in_progress items onto the next meeting ONCE, is idempotent under re-runs, " +
-        "concurrent ticks and packet rebuilds, and the packet shows the real count", async () => {
-        await seedOrgProviderLocation(ORG_C, "org-c");
-        const patientId = await seedPatient(ORG_C, "Carry", "Fwd");
-        const admissionId = await seedAdmission(ORG_C, patientId, "active", 60);
-        await seedLocPeriod(ORG_C, admissionId);
-        await seedSignedCarePlan(ORG_C, patientId, admissionId);
-        const oldMeeting = await seedMeeting(ORG_C, "adjourned", -24 * 14);
-        await seedMeeting(ORG_C, "cancelled", 10); // ignored: cancelled
-        const target = await seedMeeting(ORG_C, "scheduled", 20); // inside BOTH the 36h carry and 24h build windows
-        const later = await seedMeeting(ORG_C, "scheduled", 20 + 24 * 14); // beyond lookahead
-        const open = await seedItem(
-          ORG_C,
-          oldMeeting,
-          patientId,
-          "call family",
-          "now() - interval '8 days'",
-          "open",
-          0,
-        );
-        const inProg = await seedItem(
-          ORG_C,
-          oldMeeting,
-          patientId,
-          "get order",
-          "now() - interval '2 days'",
-          "in_progress",
-          1,
-        );
-        const done = await seedItem(
-          ORG_C,
-          oldMeeting,
-          patientId,
-          "done",
-          "now() - interval '8 days'",
-          "completed",
-          0,
-        );
-        const notDue = await seedItem(
-          ORG_C,
-          oldMeeting,
-          patientId,
-          "future",
-          "now() + interval '5 days'",
-          "open",
-          0,
-        );
-        const undated = await seedItem(ORG_C, oldMeeting, patientId, "undated", "NULL", "open", 0);
+      it(
+        "carries overdue open/in_progress items onto the next meeting ONCE, is idempotent under re-runs, " +
+          "concurrent ticks and packet rebuilds, and the packet shows the real count",
+        async () => {
+          await seedOrgProviderLocation(ORG_C, "org-c");
+          const patientId = await seedPatient(ORG_C, "Carry", "Fwd");
+          const admissionId = await seedAdmission(ORG_C, patientId, "active", 60);
+          await seedLocPeriod(ORG_C, admissionId);
+          await seedSignedCarePlan(ORG_C, patientId, admissionId);
+          const oldMeeting = await seedMeeting(ORG_C, "adjourned", -24 * 14);
+          await seedMeeting(ORG_C, "cancelled", 10); // ignored: cancelled
+          const target = await seedMeeting(ORG_C, "scheduled", 20); // inside BOTH the 36h carry and 24h build windows
+          const later = await seedMeeting(ORG_C, "scheduled", 20 + 24 * 14); // beyond lookahead
+          const open = await seedItem(
+            ORG_C,
+            oldMeeting,
+            patientId,
+            "call family",
+            "now() - interval '8 days'",
+            "open",
+            0,
+          );
+          const inProg = await seedItem(
+            ORG_C,
+            oldMeeting,
+            patientId,
+            "get order",
+            "now() - interval '2 days'",
+            "in_progress",
+            1,
+          );
+          const done = await seedItem(
+            ORG_C,
+            oldMeeting,
+            patientId,
+            "done",
+            "now() - interval '8 days'",
+            "completed",
+            0,
+          );
+          const notDue = await seedItem(
+            ORG_C,
+            oldMeeting,
+            patientId,
+            "future",
+            "now() + interval '5 days'",
+            "open",
+            0,
+          );
+          const undated = await seedItem(
+            ORG_C,
+            oldMeeting,
+            patientId,
+            "undated",
+            "NULL",
+            "open",
+            0,
+          );
 
-        // Cross-tenant: an overdue item in ORG_A is untouched by a tick for ORG_C only.
-        const aBefore = (
-          await admin.query(
-            "SELECT coalesce(sum(meeting_carry_forward_count),0)::int AS n FROM idg_action_item WHERE organization_id=$1",
-            [ORG_A],
-          )
-        ).rows[0].n as number;
+          // Cross-tenant: an overdue item in ORG_A is untouched by a tick for ORG_C only.
+          const aBefore = (
+            await admin.query(
+              "SELECT coalesce(sum(meeting_carry_forward_count),0)::int AS n FROM idg_action_item WHERE organization_id=$1",
+              [ORG_A],
+            )
+          ).rows[0].n as number;
 
-        await runCarryForwardCron(carryDeps([ORG_C]));
+          await runCarryForwardCron(carryDeps([ORG_C]));
 
-        const rows = await carryRows(target);
-        expect(rows.map((r) => r.item).sort()).toEqual([open, inProg].sort());
-        // three-column rule: location from the meeting; patient from the item; kind carry_forward
-        expect(
-          rows.every((r) => r.location_id === locationOf[ORG_C] && r.patient_id === patientId),
-        ).toBe(true);
-        expect(await carryRows(later)).toEqual([]);
-        expect(await countOf(open)).toBe(1);
-        expect(await countOf(inProg)).toBe(2);
-        for (const untouched of [done, notDue, undated]) expect(await countOf(untouched)).toBe(0);
-        const ev = await carryEvents(open);
-        expect(ev).toHaveLength(1);
-        expect(ev[0]).toMatchObject({
-          priorActionItemId: open,
-          carryForwardCount: 1,
-          isComplianceAlert: false,
-        });
-        expect(Object.keys(ev[0] as object).sort()).toEqual([
-          "carryForwardCount",
-          "coordinatorMembershipId",
-          "isComplianceAlert",
-          "newAgendaItemId",
-          "priorActionItemId",
-        ]); // id-only, PHI-free
+          const rows = await carryRows(target);
+          expect(rows.map((r) => r.item).sort()).toEqual([open, inProg].sort());
+          // three-column rule: location from the meeting; patient from the item; kind carry_forward
+          expect(
+            rows.every((r) => r.location_id === locationOf[ORG_C] && r.patient_id === patientId),
+          ).toBe(true);
+          expect(await carryRows(later)).toEqual([]);
+          expect(await countOf(open)).toBe(1);
+          expect(await countOf(inProg)).toBe(2);
+          for (const untouched of [done, notDue, undated]) expect(await countOf(untouched)).toBe(0);
+          const ev = await carryEvents(open);
+          expect(ev).toHaveLength(1);
+          expect(ev[0]).toMatchObject({
+            priorActionItemId: open,
+            carryForwardCount: 1,
+            isComplianceAlert: false,
+          });
+          expect(Object.keys(ev[0] as object).sort()).toEqual([
+            "carryForwardCount",
+            "coordinatorMembershipId",
+            "isComplianceAlert",
+            "newAgendaItemId",
+            "priorActionItemId",
+          ]); // id-only, PHI-free
 
-        // Re-run + two CONCURRENT ticks: nothing changes.
-        await runCarryForwardCron(carryDeps([ORG_C]));
-        await Promise.all([
-          runCarryForwardCron(carryDeps([ORG_C])),
-          runCarryForwardCron(carryDeps([ORG_C])),
-        ]);
-        expect(await countOf(open)).toBe(1);
-        expect(await countOf(inProg)).toBe(2);
-        expect((await carryRows(target)).length).toBe(2);
-        expect(await carryEvents(open)).toHaveLength(1);
+          // Re-run + two CONCURRENT ticks: nothing changes.
+          await runCarryForwardCron(carryDeps([ORG_C]));
+          await Promise.all([
+            runCarryForwardCron(carryDeps([ORG_C])),
+            runCarryForwardCron(carryDeps([ORG_C])),
+          ]);
+          expect(await countOf(open)).toBe(1);
+          expect(await countOf(inProg)).toBe(2);
+          expect((await carryRows(target)).length).toBe(2);
+          expect(await carryEvents(open)).toHaveLength(1);
 
-        // The packet build (the on-demand/T-24h path) READS the count and never increments it.
-        await runPacketBuildCron({
-          db: handle.db,
-          outbox,
-          activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_C }] },
-          redis,
-          ...m6m7Ports(),
-        });
-        const snap = (await packetFor(target, patientId)).built_snapshot as {
-          carryForwardActionItems: { actionItemId: string; carryForwardCount: number }[];
-        };
-        const byId = new Map(
-          snap.carryForwardActionItems.map((c) => [c.actionItemId, c.carryForwardCount]),
-        );
-        expect(byId.get(open)).toBe(1);
-        expect(byId.get(inProg)).toBe(2);
-        await runCarryForwardCron(carryDeps([ORG_C]));
-        expect(await countOf(open)).toBe(1);
+          // The packet build (the on-demand/T-24h path) READS the count and never increments it.
+          await runPacketBuildCron({
+            db: handle.db,
+            outbox,
+            activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_C }] },
+            redis,
+            ...m6m7Ports(),
+          });
+          const snap = (await packetFor(target, patientId)).built_snapshot as {
+            carryForwardActionItems: { actionItemId: string; carryForwardCount: number }[];
+          };
+          const byId = new Map(
+            snap.carryForwardActionItems.map((c) => [c.actionItemId, c.carryForwardCount]),
+          );
+          expect(byId.get(open)).toBe(1);
+          expect(byId.get(inProg)).toBe(2);
+          await runCarryForwardCron(carryDeps([ORG_C]));
+          expect(await countOf(open)).toBe(1);
 
-        // Tenant isolation.
-        const aAfter = (
-          await admin.query(
-            "SELECT coalesce(sum(meeting_carry_forward_count),0)::int AS n FROM idg_action_item WHERE organization_id=$1",
-            [ORG_A],
-          )
-        ).rows[0].n as number;
-        expect(aAfter).toBe(aBefore);
-      });
+          // Tenant isolation.
+          const aAfter = (
+            await admin.query(
+              "SELECT coalesce(sum(meeting_carry_forward_count),0)::int AS n FROM idg_action_item WHERE organization_id=$1",
+              [ORG_A],
+            )
+          ).rows[0].n as number;
+          expect(aAfter).toBe(aBefore);
+        },
+      );
 
       it("fires the compliance flag ONLY on the crossing to 3 — the 4th carry does not re-alert", async () => {
         const patientId = await seedPatient(ORG_C, "Third", "Carry");

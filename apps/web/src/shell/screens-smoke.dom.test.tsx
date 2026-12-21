@@ -12,8 +12,8 @@ import { createApiClient } from "@chartwarden/ui";
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "./app";
-import { createScreenRegistry } from "./screen-registry";
 import type { WebScreen } from "./screen-registry";
+import { createScreenRegistry } from "./screen-registry";
 import type { Session } from "./session";
 import { systemScreens } from "./system-pages";
 

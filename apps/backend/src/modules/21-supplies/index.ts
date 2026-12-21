@@ -30,8 +30,93 @@
 //                            substance ledger rather than deleting it (DEA §1304.04 retention)
 //
 // Still to land: the §5 screens (M21-T06).
-export * from "./lifecycle/index";
+
+export {
+  COMFORT_KIT_RECONCILER_ROLES,
+  CONTROLLED_SUBSTANCE_DISPATCHER_ROLES,
+  CROSS_LOCATION_DISPATCH_ROLES,
+  M21_ABAC_PREDICATES,
+  type SuppliesAbacDeps,
+  type SuppliesAbacResolver,
+  buildSuppliesAbacPredicates,
+  decideDispatcherEligible,
+  decideReconcilerEligible,
+  denyStubSuppliesAbacResolver,
+  registerSuppliesAbacPredicates,
+} from "./abac-predicates";
+export {
+  type SuppliesAbacResolverDeps,
+  buildDrizzleSuppliesAbacResolver,
+} from "./abac-resolver-drizzle";
+// GAP-137 — M21 D15 AI-prohibited-zone boot validator (db-present onReady hook in the composition root).
+export {
+  SUPPLY_PROHIBITED_OUTPUT_ENTITY_PREFIXES,
+  SupplyAIBlockViolation,
+  type SupplyAiPromptRegistryPort,
+  validateSupplyAIBlock,
+} from "./ai-block";
 export * from "./consumers/index";
+export {
+  DEIDENTIFIED_UUID,
+  type SupplyEraseCounts,
+  type SupplyEraseStore,
+  buildDrizzleSupplyEraseStore,
+  eraseSupplyRecord,
+  registerSupplyEraser,
+} from "./erasers/supply-eraser";
+export { M21_OUTBOX_EVENTS, assertM21EventCatalogComplete } from "./events-by-m21";
+export * from "./jobs/index";
+export * from "./lifecycle/index";
+export {
+  type M21OrderCascadeDeps,
+  buildM21OrderDiscontinuedConsumer,
+  buildM21SupplyCancellationConsumer,
+} from "./outbox-consumers/m11-order-cascade";
+// F-232 (#248) — the §7.1 fulfillment intake (`m11.order.supply_fulfillment_requested`), the third M11 decider.
+export {
+  type M21SupplyFulfillmentIntakeDeps,
+  M21_SUPPLY_FULFILLMENT_INTAKE_CONSUMER,
+  type SupplyIntakeOutcome,
+  type SupplyIntakeSettleReason,
+  buildM21SupplyFulfillmentIntakeConsumer,
+  runSupplyFulfillmentIntake,
+} from "./outbox-consumers/m11-supply-fulfillment-intake";
+// F-233 (#248) — `m12.medication_order.dispensed_at_pharmacy` -> `supply_request_pharmacy_dispense` fact
+// (Option B: correlates by `contents[].medicationOrderId`; creates no dispatch).
+export {
+  M12_DISPENSED_AT_PHARMACY_EVENT,
+  type M21PharmacyDispenseDeps,
+  M21_PHARMACY_DISPENSE_CONSUMER_NAME,
+  NO_CORRELATING_REQUEST_REASON,
+  buildM21PharmacyDispenseConsumer,
+} from "./outbox-consumers/m12-pharmacy-dispense";
+// F-153 (#248) — M13's §2.5 deployment-ack link + §2.6 return-required chain-of-custody open.
+// F-172 (#248) — the §4.5.1 controlled-substance re-emit joins them.
+export {
+  type M21ComfortKitCascadeDeps,
+  type M21ComfortKitReemitDeps,
+  buildM21ComfortKitControlledSubstanceReemitConsumer,
+  buildM21ComfortKitDeploymentAckConsumer,
+  buildM21ComfortKitReturnRequiredConsumer,
+} from "./outbox-consumers/m13-comfort-kit-cascade";
+// F-161 (#248) — M13's §2.1 comfort-kit replenishment intake.
+export {
+  type M21ComfortKitReplenishmentDeps,
+  buildM21ComfortKitReplenishmentIntakeConsumer,
+} from "./outbox-consumers/m13-comfort-kit-replenishment";
+export {
+  M21_DOCUMENT_BACKREF_CONSUMER,
+  buildM21DocumentBackrefConsumer,
+} from "./outbox-consumers/m22-document-rendered";
+export {
+  type M21PermissionKey,
+  M21_CONTRIBUTED_PERMISSIONS,
+  M21_CONTROLLED_SUBSTANCE_PERMISSION_KEYS,
+  M21_PERMISSION_KEY_LIST,
+  M21_PLATFORM_ONLY_PERMISSION_KEYS,
+} from "./permission-keys";
+export * from "./routes/index";
+export { mountM21Routes } from "./routes/mount";
 export {
   type SuppliesSeamDeps,
   type SuppliesSeamStore,
@@ -51,88 +136,3 @@ export {
   getSupplyFulfillmentProvider,
   registerSuppliesSeams,
 } from "./seams/index";
-export { M21_OUTBOX_EVENTS, assertM21EventCatalogComplete } from "./events-by-m21";
-export {
-  M21_CONTRIBUTED_PERMISSIONS,
-  M21_CONTROLLED_SUBSTANCE_PERMISSION_KEYS,
-  M21_PERMISSION_KEY_LIST,
-  M21_PLATFORM_ONLY_PERMISSION_KEYS,
-  type M21PermissionKey,
-} from "./permission-keys";
-export {
-  COMFORT_KIT_RECONCILER_ROLES,
-  CONTROLLED_SUBSTANCE_DISPATCHER_ROLES,
-  CROSS_LOCATION_DISPATCH_ROLES,
-  M21_ABAC_PREDICATES,
-  type SuppliesAbacDeps,
-  type SuppliesAbacResolver,
-  buildSuppliesAbacPredicates,
-  decideDispatcherEligible,
-  decideReconcilerEligible,
-  denyStubSuppliesAbacResolver,
-  registerSuppliesAbacPredicates,
-} from "./abac-predicates";
-export {
-  type SuppliesAbacResolverDeps,
-  buildDrizzleSuppliesAbacResolver,
-} from "./abac-resolver-drizzle";
-export * from "./routes/index";
-export * from "./jobs/index";
-export { mountM21Routes } from "./routes/mount";
-export {
-  DEIDENTIFIED_UUID,
-  type SupplyEraseCounts,
-  type SupplyEraseStore,
-  buildDrizzleSupplyEraseStore,
-  eraseSupplyRecord,
-  registerSupplyEraser,
-} from "./erasers/supply-eraser";
-export {
-  M21_DOCUMENT_BACKREF_CONSUMER,
-  buildM21DocumentBackrefConsumer,
-} from "./outbox-consumers/m22-document-rendered";
-export {
-  type M21OrderCascadeDeps,
-  buildM21OrderDiscontinuedConsumer,
-  buildM21SupplyCancellationConsumer,
-} from "./outbox-consumers/m11-order-cascade";
-// F-232 (#248) — the §7.1 fulfillment intake (`m11.order.supply_fulfillment_requested`), the third M11 decider.
-export {
-  M21_SUPPLY_FULFILLMENT_INTAKE_CONSUMER,
-  type M21SupplyFulfillmentIntakeDeps,
-  type SupplyIntakeOutcome,
-  type SupplyIntakeSettleReason,
-  buildM21SupplyFulfillmentIntakeConsumer,
-  runSupplyFulfillmentIntake,
-} from "./outbox-consumers/m11-supply-fulfillment-intake";
-// F-153 (#248) — M13's §2.5 deployment-ack link + §2.6 return-required chain-of-custody open.
-// F-172 (#248) — the §4.5.1 controlled-substance re-emit joins them.
-export {
-  type M21ComfortKitCascadeDeps,
-  type M21ComfortKitReemitDeps,
-  buildM21ComfortKitControlledSubstanceReemitConsumer,
-  buildM21ComfortKitDeploymentAckConsumer,
-  buildM21ComfortKitReturnRequiredConsumer,
-} from "./outbox-consumers/m13-comfort-kit-cascade";
-// F-161 (#248) — M13's §2.1 comfort-kit replenishment intake.
-export {
-  type M21ComfortKitReplenishmentDeps,
-  buildM21ComfortKitReplenishmentIntakeConsumer,
-} from "./outbox-consumers/m13-comfort-kit-replenishment";
-// F-233 (#248) — `m12.medication_order.dispensed_at_pharmacy` -> `supply_request_pharmacy_dispense` fact
-// (Option B: correlates by `contents[].medicationOrderId`; creates no dispatch).
-export {
-  M12_DISPENSED_AT_PHARMACY_EVENT,
-  M21_PHARMACY_DISPENSE_CONSUMER_NAME,
-  NO_CORRELATING_REQUEST_REASON,
-  type M21PharmacyDispenseDeps,
-  buildM21PharmacyDispenseConsumer,
-} from "./outbox-consumers/m12-pharmacy-dispense";
-
-// GAP-137 — M21 D15 AI-prohibited-zone boot validator (db-present onReady hook in the composition root).
-export {
-  SUPPLY_PROHIBITED_OUTPUT_ENTITY_PREFIXES,
-  type SupplyAiPromptRegistryPort,
-  SupplyAIBlockViolation,
-  validateSupplyAIBlock,
-} from "./ai-block";

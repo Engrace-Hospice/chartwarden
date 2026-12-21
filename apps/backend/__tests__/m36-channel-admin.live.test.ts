@@ -236,7 +236,7 @@ describe.skipIf(!DB_URL)("M36 channel admin (members list + archive) — LIVE Po
     const registry = createPredicateRegistry();
     registry.register(CHANNEL_VISIBILITY_PREDICATE, async (ctx, target) => {
       const id = typeof target.id === "string" ? target.id : null;
-      return !!id && !!ctx.organizationId && !!ctx.userId
+      return id && ctx.organizationId && ctx.userId
         ? service.canViewChannel(ctx.organizationId, ctx.userId, id)
         : false;
     });

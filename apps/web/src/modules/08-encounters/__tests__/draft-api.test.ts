@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 import { unlinkCarePlanElement } from "../draft-api";
 
 const clientAnswering = (answer: { error?: unknown; response: { ok: boolean; status: number } }) =>
-  ({ DELETE: async () => answer }) as unknown as ApiClient;
+  ({
+    async DELETE() {
+      return answer;
+    },
+  }) as unknown as ApiClient;
 
 describe("unlinkCarePlanElement", () => {
   it("reports success for an answer with no body (204)", async () => {
@@ -37,7 +41,7 @@ describe("unlinkCarePlanElement", () => {
 
   it("reports no answer when the request throws", async () => {
     const client = {
-      DELETE: async () => {
+      async DELETE() {
         throw new Error("offline");
       },
     } as unknown as ApiClient;

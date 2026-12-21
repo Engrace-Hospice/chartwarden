@@ -11,6 +11,12 @@
 
 **Document Control — 2026-11-11 reconciliation (no version bump):** §3.4 gains an M41 row; §3.6 (M41 submission confinement and its PHI seam), §3.7 (the Bun→Rust bridge trust boundary, control `CW-AC-07`) and §3.8 (four Accepted ADRs this guide did not reflect) are new. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted reconciliation, not a full review.
 
+**Document Control — 2026-12-09 reconciliation (no version bump):** §14.4 (inbound disclosure) now names GitHub private vulnerability reporting, a 3-business-day acknowledgement aim and a 90-day coordinated-disclosure aim, matching the repository's root `SECURITY.md`; the mailbox and the 24-hour acknowledgement are removed, including where §16.2 and Appendix A.1 repeated them. Review cadence and the "Last reviewed" date above are unchanged: this was a targeted edit, not a full review.
+
+**Document Control — 2026-12-10 (no version bump):** §4.3 gains the key-exchange group list (hybrid post-quantum `X25519MLKEM768` first, `X25519` and `prime256v1` as the classical fallback) that the edge TLS snippet now sets and `arch:tls-policy` asserts. "Last reviewed" is unchanged: a targeted change to one hop's policy, not a review.
+
+**Document Control — 2026-12-11 (no version bump):** §4.3's Internet → Edge row becomes **TLS 1.3 only** (owner decision; the TLS 1.2 fallback and its four-suite list are retired, and the "open owner decision" paragraph is closed). The edge TLS snippet and `arch:tls-policy` follow. "Last reviewed" is unchanged: a targeted change to one hop's policy, not a review.
+
 **Scope distinction:** Operations procedures live in CHARTWARDEN_OPS_RUNBOOK; AI-specific governance lives in CHARTWARDEN_AI_GOVERNANCE; vendor security reviews live in CHARTWARDEN_INTEGRATIONS. This document is the threat-and-control layer cutting across all of them.
 
 -----
@@ -459,7 +465,7 @@ Four Accepted ADRs change what this guide describes and were not reflected in it
 |Password hashing        |Argon2id (preferred), bcrypt                                                     |Argon2id m=64MB t=3 p=4 / bcrypt cost 12|
 |HMAC                    |HMAC-SHA-256 or HMAC-SHA-512                                                     |n/a                                     |
 |Random number generation|OS CSPRNG (`/dev/urandom`, `crypto.randomBytes`)                                 |n/a                                     |
-|TLS                     |TLS 1.3 (preferred); TLS 1.2 with strict cipher suites only when interop required|n/a                                     |
+|TLS                     |TLS 1.3 (preferred; the Internet edge is TLS 1.3 only, §4.3); TLS 1.2 with strict cipher suites only when interop required on another hop|n/a                                     |
 
 **Explicitly prohibited:**
 
@@ -488,7 +494,7 @@ Four Accepted ADRs change what this guide describes and were not reflected in it
 
 |Hop                                           |Protocol                                                      |Cert authority     |
 |----------------------------------------------|--------------------------------------------------------------|-------------------|
-|Internet → Edge (Pangolin)                    |TLS 1.3 mandatory; TLS 1.2 fallback with strict cipher suites |Let’s Encrypt      |
+|Internet → Edge (Pangolin)                    |TLS 1.3 only; TLS 1.2 and earlier refused (owner decision)    |Let’s Encrypt      |
 |Edge → Backend                                |mTLS 1.3                                                      |Private CA         |
 |Backend → DB                                  |TLS 1.3 with cert verification                                |Private CA         |
 |Backend → Valkey                              |TLS with `requirepass`                                        |Private CA         |
@@ -503,25 +509,58 @@ Four Accepted ADRs change what this guide describes and were not reflected in it
 - `max-age=31536000; includeSubDomains; preload` *(1 year — `security.ts:52`. This document previously said `63072000`/2 years; the code is the shipped value.)*
 - Submitted to HSTS preload list
 
-**Cipher suite restrictions (TLS 1.2 fallback):**
+**Edge protocol (owner decision, 2026-12-11): TLS 1.3 only.** The Internet → Edge hop offers no TLS 1.2 fallback: a client that speaks nothing
+newer than TLS 1.2 (for example Android 9 and older) cannot connect, and the owner states that none of their clients is such a client. Because only TLS 1.3 is
+offered, no cipher-suite list is configured: the three TLS 1.3 suites (`TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`,
+`TLS_AES_128_GCM_SHA256`) are fixed by OpenSSL, all AEAD with forward secrecy, and `ssl_ciphers` governs only TLS 1.2 and older. The earlier design (TLS 1.2 floor
+with four ECDHE + AEAD suites) is retired; going back to it means changing the snippet, `scripts/check-tls-policy.ts`, `scripts/__tests__/tls-edge.live.test.ts` and this section
+together (`deploy/production/README.md`, "TLS policy", has the one command block that restores it on a host in an emergency).
 
-- ECDHE-ECDSA-AES256-GCM-SHA384
-- ECDHE-RSA-AES256-GCM-SHA384
-- ECDHE-ECDSA-CHACHA20-POLY1305
-- ECDHE-RSA-CHACHA20-POLY1305
+**Key-exchange groups (TLS 1.3):**
 
-All non-PFS, non-AEAD suites disabled.
+- X25519MLKEM768
+- X25519
+- prime256v1
+
+The list is the whole offer: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;`. `X25519MLKEM768` is the hybrid post-quantum key
+agreement (X25519 combined with ML-KEM-768, FIPS 203): the session key stays secret if either half holds, and the classical half still
+carries the assurance if ML-KEM is later weakened. It is **not mandatory**: a client without it negotiates `X25519` or `prime256v1`, which every mainstream browser, `curl`,
+Go and Java client supports, so older clients and monitoring tools keep working. The order is documentation, not enforcement:
+`ssl_prefer_server_ciphers` stays off, so the client's own preference picks among the groups both sides offer. OpenSSL 3.5 and newer already offer the hybrid group in their
+default list (on the pinned test image a client offering only the hybrid group negotiates it with or without this line), so on a
+current host the line pins the offer instead of adding it. What it changes: X448, secp384r1, secp521r1 and the ffdhe groups are no
+longer offered (a client that supports only those is refused), and a host whose nginx runs on an older OpenSSL rejects the unknown
+name at `nginx -t` and will not reload, instead of serving classical unnoticed. The host is therefore checked before the line is
+applied (`deploy/production/README.md`, "TLS policy"). Pangolin/Traefik, which terminates TLS in front of nginx where it is deployed,
+is outside this file and must be checked separately.
+
+**OpenSSL on the host nginx.** The hybrid group needs nginx built with OpenSSL 3.5 or newer, and the Ubuntu 24.04 package is built with
+OpenSSL 3.0. The route for a host that stays on that release is an nginx built from the distribution's own source package
+(its security patch series and configure flags kept) against a privately built OpenSSL 3.5.x, linked statically and installed under
+its own prefix; the system OpenSSL, `apt` and ssh are not replaced. Once a host runs that build, the operator, not the package manager, patches that OpenSSL and that nginx:
+a weekly version check, and a rebuild for each OpenSSL 3.5.x release (the 3.5 line is supported until 2030-04-08) and for each
+distribution nginx security update. Build, swap, rollback and the patching duties are in
+[`docs/runbooks/host-nginx-openssl-35.md`](../runbooks/host-nginx-openssl-35.md). A host on a release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS) uses the packaged nginx and needs none of this.
+
+**Session resumption (`ssl_session_tickets off`).** The setting makes nginx set OpenSSL's `SSL_OP_NO_TICKET`: no *stateless* ticket (one encrypted under
+a server-held ticket key) is issued. It does not turn resumption off and does not stop tickets in TLS 1.3. In TLS 1.2 no ticket is sent and a client resumes by session id; in TLS 1.3
+OpenSSL sends a *stateful* ticket, an opaque handle to a session kept in the server-side cache (`ssl_session_cache shared:cw_tls:10m`) for up to
+`ssl_session_timeout 1d`. A scanner therefore still reports "session tickets: yes" with a lifetime hint of 86400 on a TLS 1.3 host running this snippet; that is the stateful ticket (measured on a private nginx
+with the committed snippet, not probed on the production host), not a ticket key. The consequence is that no long-lived ticket encryption key exists to expose the resumption secrets of earlier sessions, and resumption state lives in server memory for up to one
+day instead (a dump of nginx's memory in that window would expose them). The key exchange of a full handshake, and its forward secrecy, is unchanged; a resumed connection depends on the resumption secret held in that cache. Sources: OpenSSL `SSL_CTX_set_options(3)` (`SSL_OP_NO_TICKET`), the nginx
+source, and a handshake against a private nginx loaded with the committed snippet (`docs/history/edge-tls-1-3-rollout-2026-12.md`).
 
 **Enforcement (CW-TX-01).** The Internet → Edge row above is defined for the host nginx by one committed file,
-`deploy/production/nginx/chartwarden-tls.conf` (TLS 1.3 offered, TLS 1.2 as the fallback with exactly the four suites listed above,
-TLS 1.1 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that file and this list differ, when a committed
+`deploy/production/nginx/chartwarden-tls.conf` (TLS 1.3 only, no `ssl_ciphers`, the three key-exchange groups listed above,
+TLS 1.2 and earlier refused, session tickets off). `bun run arch:tls-policy` fails when that
+file offers TLS 1.2 or sets `ssl_ciphers`, when this row stops saying TLS 1.3 only, when the group list and the file differ (a classical-only group list fails too), when a committed
 TLS server does not include it, when a committed redirect is not a `308` to https, or when either HSTS emitter (the SPA's nginx, the
 API's `security.ts`) carries less than one year of `max-age` or drops `includeSubDomains`. `bun run test:tls-edge:live` handshakes against a
 real nginx loaded with those files. Neither reaches the *live* edge (the host's certbot nginx, or Pangolin/Traefik): applying the snippet
-there and scanning the host is the operator step in `deploy/production/README.md` ("TLS policy"). The gate asserts what the config does: a
-TLS 1.2 floor with TLS 1.3 offered. Whether TLS 1.2 stays, given that the architecture and system-design documents say "TLS 1.3" and this
-row says "TLS 1.3 mandatory; TLS 1.2 fallback", is an open owner decision (register row CW-TX-01); dropping it means changing the snippet,
-the protocol constant in `scripts/check-tls-policy.ts`, the TLS 1.2 cases of `scripts/__tests__/tls-edge.live.test.ts` and this section.
+there and scanning the host is the operator step in `deploy/production/README.md` ("TLS policy"). The gate asserts what the config does: TLS 1.3
+only. That settles the question the earlier text left open (the architecture and system-design documents say "TLS 1.3"; this row used to allow a
+TLS 1.2 fallback): the owner chose TLS 1.3 only. The committed file is the policy; whether a given host already serves it is the operator
+step above and is tracked in register row CW-TX-01.
 
 ### 4.4 Hashing and KDF
 
@@ -589,17 +628,17 @@ Module 2 (Identity & Organization) owns authentication implementation; this sect
 |Password          |Something you know         |All users (with restrictions per role)                 |
 |TOTP (RFC 6238)   |Something you have         |All clinical/admin users                               |
 |WebAuthn / Passkey|Something you have         |Required for platform_ops (and its duty roles), org_admin; available to all |
-|SMS code          |Something you have (weaker)|Fallback only; phasing out per NIST SP 800-63B guidance|
+|SMS code          |Something you have (weaker)|Not offered by the current staff sign-in flow                         |
 |Biometric (mobile)|Something you are          |Local to device; supplements server-side auth          |
 
 #### 5.1.2 Authentication Requirements by Role
 
 |Role                                      |Minimum factors                                    |Required factors                     |
 |------------------------------------------|---------------------------------------------------|-------------------------------------|
-|`platform_ops` (ChartWarden staff)            |Password + Passkey (preferred) or Password + TOTP  |Passkey strongly recommended         |
-|`org_admin`                               |Password + TOTP (Passkey preferred)                |TOTP minimum                         |
-|`clinical_*` (RN, MD, MSW, chaplain, etc.)|Password + TOTP                                    |TOTP required for first sign-in setup|
-|`field_staff` (aides, volunteers)         |Password + TOTP (TOTP can be SMS for accessibility)|Per agency policy                    |
+|`platform_ops` (ChartWarden staff)            |Passkey (WebAuthn)                                  |Passkey required; TOTP does not substitute|
+|`org_admin`                               |Passkey (WebAuthn)                                  |Passkey required; TOTP does not substitute|
+|`clinical_*` (RN, MD, MSW, chaplain, etc.)|Password + TOTP, or passkey                         |TOTP or passkey required             |
+|`field_staff` (aides, volunteers)         |Password + TOTP, or passkey                         |TOTP or passkey required             |
 |`patient_portal_user`                     |Password (optional 2FA)                            |2FA strongly recommended             |
 |`external_collaborator` (magic-link)      |Magic link + email verification                    |Single-use, time-bound               |
 
@@ -646,6 +685,12 @@ Per NIST SP 800-63B current guidance:
 |Login from new geography|Yes                    |Email + may require re-auth|Optional                     |
 |Suspended               |Yes                    |Email + admin              |n/a                          |
 |Reactivated             |Yes                    |Email                      |Re-auth required on first use|
+
+Factor changes require a fresh second-factor check. The first factor can be enrolled during setup after password
+confirmation. Before an organization is bound, a user who has just proved a TOTP-grade factor (authenticator code
+or one-time recovery code) at sign-in may add a required passkey for five minutes; this bootstrap permits passkey
+addition only, never factor removal, TOTP-secret access, or recovery-code regeneration. Once an organization is
+bound, factor changes use its configured step-up policy.
 
 #### 5.1.6 Account Recovery
 
@@ -1183,6 +1228,7 @@ CVE response:
 - Outbound HTTP from app zone restricted by firewall to known vendors
 - No “fetch any URL” features
 - Internal services not reachable from app zone except via service mesh
+- A host the app tier dials that a tenant or partner supplies (the M29 outbound MLLP feed host, the M28 SMART `jwks_uri`) is checked in code against the shared destination policy (`packages/shared/src/net/destination-policy.ts`): link-local / cloud-metadata destinations are always refused; loopback is refused (M28 always, M29 in production); and RFC1918 / CGNAT / ULA ranges are refused for a public partner endpoint (M28; M29 allows them for private-VPN receivers). The name is resolved once, every answer is checked, and the socket dials only a checked address, so a changed DNS answer cannot re-aim it; a JWKS fetch also refuses redirects and caps the response size.
 
 ### 9.6 Frontend / Client Security
 
@@ -1653,14 +1699,14 @@ Exceptions:
 
 ### 14.4 Vulnerability Disclosure (Inbound)
 
-Security contact: `security@wardenx.app` (PGP key published on website).
+Reporting channel: GitHub private vulnerability reporting on the repository (Security tab, "Report a vulnerability"); the public policy is the repository's root `SECURITY.md`. No email address is published for reports.
 
 Process:
 
-1. Acknowledge receipt within 24 hours
+1. Acknowledge receipt within 3 business days (an aim, as stated in `SECURITY.md`)
 1. Assess severity
 1. Assign remediation per SLA
-1. Coordinate disclosure with reporter (responsible disclosure standard 90 days)
+1. Coordinate disclosure with the reporter: we aim to fix or mitigate within 90 days, and ask the reporter to keep details private until then or until a fix is released
 1. Credit reporter (with their consent) in security advisory
 1. Bug bounty (future): financial recognition per Phase 3 program
 
@@ -1729,7 +1775,7 @@ Security incident response complements general incident response (CHARTWARDEN_DR
 |-------------------------------------------------------|---------------------------------------------------|----------------------------------|
 |Internal monitoring (Prometheus, Sentry, audit anomaly)|Alert                                              |Per rule, typically SEV-2 to SEV-1|
 |Customer report                                        |[support@wardenx.app](mailto:support@wardenx.app)  |Investigate; classify             |
-|External researcher / responsible disclosure           |[security@wardenx.app](mailto:security@wardenx.app)|Triage per §14.4                  |
+|External researcher / responsible disclosure           |GitHub private vulnerability reporting             |Triage per §14.4                  |
 |Vendor notification                                    |Email, vendor portal                               |Assess impact                     |
 |Public CVE / advisory                                  |Feeds                                              |Triage per §14.2                  |
 |Threat intelligence                                    |Manual review                                      |Investigate if relevant           |
@@ -2088,7 +2134,7 @@ All thirteen M34-owned tables (seventeen counting helper partitions) are retenti
 
 ### A.1 Security Contact
 
-`security@wardenx.app` (PGP key published)
+Vulnerability reports: GitHub private vulnerability reporting (§14.4; root `SECURITY.md`).
 
 ### A.2 Incident Severity Quick Reference
 

@@ -160,8 +160,8 @@ describe("WP 5.3 camera capture", () => {
 
   it("shows other viewers a neutral note, with no file name or link, while the photo is not clean", async () => {
     mountThread({
-      GET: (path) =>
-        path === STORE_PATHS.messages
+      GET(path) {
+        return path === STORE_PATHS.messages
           ? {
               data: {
                 messages: [
@@ -182,7 +182,8 @@ describe("WP 5.3 camera capture", () => {
               },
               error: undefined,
             }
-          : undefined,
+          : undefined;
+      },
     });
     expect(await screen.findByText("Attachment not available yet")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();

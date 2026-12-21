@@ -9,9 +9,10 @@
 //   - lag-probe.ts        — the singleton replica-lag probe + the two-probe hysteresis + D14 advisory
 //   - nightly-cron.ts     — the NIGHTLY tier: 02:00 tenant-local orchestrator over the nightly-strategy MVs
 //   - ports.ts            — the injected port interfaces + the fail-closed unbound-port idiom
-export * from "./ports";
+
 export * from "./dispatcher";
-export * from "./outbox-subscriber";
-export * from "./refresh-worker";
 export * from "./lag-probe";
 export * from "./nightly-cron";
+export * from "./outbox-subscriber";
+export * from "./ports";
+export * from "./refresh-worker";

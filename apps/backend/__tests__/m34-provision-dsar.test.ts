@@ -218,6 +218,7 @@ const RESOLVED_PATIENT = "pat_survivor";
 function fakeShard(moduleKey: string, n: number): TenantExportShard {
   return {
     moduleKey,
+    coversChartData: true,
     async streamShardForOrg() {
       return { rowCount: 0, tableCount: 0, sha256: "unused" };
     },
@@ -229,7 +230,7 @@ function fakeShard(moduleKey: string, n: number): TenantExportShard {
           subject: patientId,
         });
       }
-      return { resourceCount: n, sha256: `sha-${moduleKey}` };
+      return { resourceCount: n, sha256: `sha-${moduleKey}`, partTwoRedactionApplied: true };
     },
   };
 }
@@ -253,6 +254,7 @@ function makeDsarPorts() {
   }> = [];
   const outbox: Array<{ event: string; payload: Record<string, unknown> }> = [];
   const renderCalls: Array<{ aggregateId: string; bundleObjectKey: string }> = [];
+  const blocked: string[] = [];
   let sealedKey: string | undefined;
 
   const ports: DsarExportWorkerPorts = {
@@ -294,8 +296,20 @@ function makeDsarPorts() {
     async publishOutbox(event, payload) {
       outbox.push({ event, payload });
     },
+    async recordExportBlocked(report) {
+      blocked.push(report.reasonCode);
+    },
   };
-  return { ports, sinkResources, jobPatches, ledger, outbox, renderCalls, sealed: () => sealedKey };
+  return {
+    ports,
+    sinkResources,
+    jobPatches,
+    ledger,
+    outbox,
+    renderCalls,
+    blocked,
+    sealed: () => sealedKey,
+  };
 }
 
 describe("M34 §7.3 — tenant.dsar_export worker (fan-out + lifecycle)", () => {
@@ -389,19 +403,18 @@ describe("M34 §7.3 — tenant.dsar_export worker (fan-out + lifecycle)", () => 
     expect(first.bundleSha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("produces an empty-but-valid bundle when no shard is registered", async () => {
-    const { ports, ledger, outbox } = makeDsarPorts();
-    const result = await runDsarExportJob(DSAR_INPUT, ports);
+  it("refuses the job, leaving it untouched, when no shard is registered", async () => {
+    const { ports, ledger, outbox, jobPatches, renderCalls, blocked } = makeDsarPorts();
 
-    expect(result.shardReceipts).toEqual([]);
-    expect(result.resourceCount).toBe(0);
-    expect(result.status).toBe("review_pending");
-    // Still a full lifecycle: no shard_received rows, but the open/assemble/upload hops + both outbox events.
-    expect(ledger.map((e) => e.eventKind)).toEqual([
-      "generation_started",
-      "bundle_assembled",
-      "bundle_uploaded",
-    ]);
-    expect(outbox.map((o) => o.event)).toEqual([M34_DSAR_EXPORT_COMPLETED]);
+    await expect(runDsarExportJob(DSAR_INPUT, ports)).rejects.toMatchObject({
+      code: "EXPORT_SHARD_COVERAGE_MISSING",
+    });
+
+    // No state change, no ledger hop, no document, no completion event: only the refusal is recorded.
+    expect(jobPatches).toEqual([]);
+    expect(ledger).toEqual([]);
+    expect(renderCalls).toEqual([]);
+    expect(outbox).toEqual([]);
+    expect(blocked).toEqual(["no_chart_data_shard_registered"]);
   });
 });

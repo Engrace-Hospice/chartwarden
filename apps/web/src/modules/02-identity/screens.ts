@@ -40,11 +40,12 @@
 // a missing mechanism — but until it exists, `/security/passkeys` is the platform's only path to a
 // second factor, and a browser or device without WebAuthn has none.
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/02-identity — M2 screen registration (Track A, ADR-0030).
 // Declares this module's screens for the M1 shell registry. Typed against the @chartwarden/types
 // contract (no shell import); the composition root (apps/web/src/main.tsx) registers it.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AcceptInvitation = lazy(() =>
   import("./accept-invitation").then((m) => ({ default: m.AcceptInvitation })),
 );
@@ -74,6 +75,9 @@ const RequiredPasswordChange = lazy(() =>
 );
 const SecurityPasskeys = lazy(() =>
   import("./security-passkeys").then((m) => ({ default: m.SecurityPasskeys })),
+);
+const AuthenticatorApp = lazy(() =>
+  import("./authenticator-app").then((m) => ({ default: m.AuthenticatorApp })),
 );
 const SignIn = lazy(() => import("./sign-in").then((m) => ({ default: m.SignIn })));
 const StaffManagement = lazy(() =>
@@ -174,12 +178,26 @@ export const identityScreens: ScreenRegistryModule<ComponentType> = {
       screen: SecurityPasskeys,
     },
     {
-      // Authenticated settings screen — register/manage WebAuthn passkeys.
+      id: "identity.authenticator-enrolment",
+      path: "/login/security",
+      title: "Set up sign-in security",
+      chrome: false,
+      screen: AuthenticatorApp,
+    },
+    {
+      // Authenticated settings screen — manage passkeys and link to authenticator-app settings.
       id: "identity.security-passkeys",
       path: "/security/passkeys",
-      title: "Passkeys",
+      title: "Sign-in security",
       navGroup: "General",
       screen: SecurityPasskeys,
+    },
+    {
+      id: "identity.authenticator-settings",
+      path: "/security/authenticator",
+      title: "Authenticator app",
+      navGroup: "General",
+      screen: AuthenticatorApp,
     },
     {
       // Admin — org member roster, invitations, and member lifecycle.

@@ -4,8 +4,8 @@
 // console or URL.
 import type { PartnerMessageDto } from "@chartwarden/types";
 import { Button, t } from "@chartwarden/ui";
-import { useId } from "react";
 import type { CSSProperties, JSX, Ref } from "react";
+import { useId } from "react";
 
 export interface PartnerConversationViewProps {
   readonly partnerName: string;

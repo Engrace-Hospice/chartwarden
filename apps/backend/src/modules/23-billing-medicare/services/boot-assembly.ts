@@ -7,6 +7,27 @@ import {
   type repositories,
 } from "@chartwarden/billing";
 import { ChartWardenError } from "@chartwarden/types";
+import type { ProviderCcnPort } from "../routes/write-service";
+import { buildM23CapProjectionAdapter } from "./cap-projection-adapter";
+import { type ClaimAssemblyService, buildClaimAssemblyService } from "./claim-assembly";
+import {
+  type M18ComplianceStatesReader,
+  type M6ClaimRangeReader,
+  type M7ClaimDiagnosesReader,
+  type M8BillableEncountersReader,
+  type M8EncounterVisitIdsReader,
+  type M8SignedEncountersReader,
+  buildM23AdmissionRangeAdapters,
+  buildM23BillableEncountersAdapter,
+  buildM23ClinicalParticipantsAdapter,
+  buildM23DiagnosesAdapter,
+  buildM23EvvComplianceAdapter,
+  buildM23MdmProviderEntityAdapter,
+  buildM23PatientPayerAdapter,
+  buildM23ReferenceDataAdapter,
+  buildM23SignedEncountersAdapter,
+  buildM23TerminologyAdapter,
+} from "./claim-assembly-seam-adapters";
 // apps/backend/src/modules/23-billing-medicare/services/boot-assembly.ts — the boot-time CLAIM-ASSEMBLY
 // service the composition root binds into `mountM23Routes` (route #1 `POST /claims/assemble`).
 //
@@ -110,28 +131,6 @@ import { ChartWardenError } from "@chartwarden/types";
 // (503) only when an assemble request actually reaches it — boot stays green, and the route never
 // silently fabricates a claim from absent clinical facts.
 import { type ClaimZipPorts, buildHospiceCbsaReader } from "./claim-cbsa";
-
-import type { ProviderCcnPort } from "../routes/write-service";
-import { buildM23CapProjectionAdapter } from "./cap-projection-adapter";
-import { type ClaimAssemblyService, buildClaimAssemblyService } from "./claim-assembly";
-import {
-  type M6ClaimRangeReader,
-  type M7ClaimDiagnosesReader,
-  type M8BillableEncountersReader,
-  type M8EncounterVisitIdsReader,
-  type M8SignedEncountersReader,
-  type M18ComplianceStatesReader,
-  buildM23AdmissionRangeAdapters,
-  buildM23BillableEncountersAdapter,
-  buildM23ClinicalParticipantsAdapter,
-  buildM23DiagnosesAdapter,
-  buildM23EvvComplianceAdapter,
-  buildM23MdmProviderEntityAdapter,
-  buildM23PatientPayerAdapter,
-  buildM23ReferenceDataAdapter,
-  buildM23SignedEncountersAdapter,
-  buildM23TerminologyAdapter,
-} from "./claim-assembly-seam-adapters";
 import type { PlaceOfServicePorts } from "./place-of-service-resolver";
 
 type BillingDb = repositories.BillingDb;
@@ -186,6 +185,11 @@ export interface M23BootAssemblyPorts {
   /** The patient / facility ZIPs behind the wage-index value codes 61 / G8 (M5 residence + M40 facility). Absent,
    *  the claim carries no value codes and the `cbsa_value_codes_present` rule SKIPs. */
   readonly claimZips?: ClaimZipPorts;
+  /** Exact local synthetic-preparation identity check; never supplied to worker assembly. */
+  readonly allowSyntheticLocalWageIndexForOrg?: (
+    organizationId: string,
+    userId: string,
+  ) => Promise<boolean>;
 }
 
 /**
@@ -265,7 +269,7 @@ export function buildM23BootAssemblySeams(
     // REAL for all four methods: wageIndexForCcn / activeSequestrationPolicy (#250) and, as of F-210, the
     // TENANT-ENTERED perDiemRateTable / chcHourlyRateCents (M23-owned `hospice_rate_table`, read org-explicitly
     // over `db` — no injected port; `RATE_TABLE_MISSING`/422 when no table covers the service date).
-    referenceData: buildM23ReferenceDataAdapter(db),
+    referenceData: buildM23ReferenceDataAdapter(db, ports.allowSyntheticLocalWageIndexForOrg),
     ...(ports.m6ElectionAddendum ? { electionAddendum: ports.m6ElectionAddendum } : {}),
     ...(ports.claimZips ? { cbsa: buildHospiceCbsaReader(db, ports.claimZips) } : {}),
     ruleRegistry: createDefaultBillingRegistry(),

@@ -408,7 +408,7 @@ describe.skipIf(!DB_URL)(
         (e) => e.type === "m11.order.verbal_expired_unsigned",
       );
       expect(clinicalExpired).toBeDefined();
-      expect((clinicalExpired?.payload as { targetKind: string }).targetKind).toBe("order");
+      expect((clinicalExpired!.payload as { targetKind: string }).targetKind).toBe("order");
 
       // M11 wrote the `m11.order.verbal_expired_unsigned` row for the medication-order target too, but M12's
       // own machine hasn't run yet — that's the dispatcher's job, proving the cross-module handshake is real
@@ -419,7 +419,7 @@ describe.skipIf(!DB_URL)(
         (e) => e.type === "m11.order.verbal_expired_unsigned",
       );
       expect(medExpiredEvent).toBeDefined();
-      expect((medExpiredEvent?.payload as { targetKind: string }).targetKind).toBe(
+      expect((medExpiredEvent!.payload as { targetKind: string }).targetKind).toBe(
         "medication_order",
       );
 

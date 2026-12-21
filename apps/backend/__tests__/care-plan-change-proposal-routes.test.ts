@@ -242,7 +242,7 @@ describe("create", () => {
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ id: PROPOSAL, status: "draft" });
     expect(calls).toHaveLength(1);
-    const [org, planId, input, caller] = calls[0]?.args as [string, string, unknown, unknown];
+    const [org, planId, input, caller] = calls[0]!.args as [string, string, unknown, unknown];
     expect(org).toBe(ORG);
     expect(planId).toBe(PLAN);
     expect(input).toMatchObject({ kind: "problem_add", sourceEncounterId: ENCOUNTER });

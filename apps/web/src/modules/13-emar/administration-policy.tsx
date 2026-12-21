@@ -10,6 +10,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — administration policy admin (M13 §4.1/§6.1 #12, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Work Queue" (administration-policy admin).
 // Tenant configuration for org_admin / compliance_officer: the grace window, the PRN minimum-interval
@@ -18,7 +19,6 @@ import {
 // refusal is shown, rather than the form greying out a range it would have to guess at. Step-up is likewise
 // the server's (§4.1 route 28). Reads GET /api/v1/admin/administration-policy via the typed client.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { stashStepUpDraft, stepUpRedirectFor, takeStepUpDraft } from "../../shell/step-up-redirect";
 import { type AdministrationPolicyView, errorMessage, getPolicy, putPolicy } from "./emar-api";
@@ -344,7 +344,11 @@ function Fact({
   label,
   value,
   detail,
-}: { label: string; value: string; detail: string }): JSX.Element {
+}: {
+  label: string;
+  value: string;
+  detail: string;
+}): JSX.Element {
   return (
     <div style={factStyle}>
       <div style={factLabelStyle}>{label}</div>

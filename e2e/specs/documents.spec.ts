@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 // e2e/specs/documents.spec.ts — critical workflow 5/6: documents (TEST-001).
 // Live-stack coverage for Patient Documents + Referral Documents. Upload paths intentionally use the
 // real M22 verified upload UI: initiate -> presigned PUT -> complete -> signed URL view/open.
@@ -10,7 +11,6 @@ import { join } from "node:path";
 // test that never reloads. The reload in that test is the assertion, not a formality. Tags need no
 // object store, so that test does not depend on a MinIO deployment the way the upload tests do.
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 import { openFirstPatientChart } from "../fixtures/patients";
@@ -134,6 +134,7 @@ test.describe("Documents", () => {
     const row = page.locator("article").filter({ hasText: title });
     await expect(row).toBeVisible();
     await expect(row.getByText(/Fax/)).toBeVisible();
+    await expect(row.getByText(/PDF · v1/)).toBeVisible();
     await row.getByRole("button", { name: "View", exact: true }).click();
     const viewer = page.getByRole("dialog", { name: title });
     await expect(viewer).toBeVisible();

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { resolveTscBin } from "../tsc-bin";
 import { type TypecheckSpawn, runTestTypecheck, shardFiles } from "../typecheck-test-shards";
 
 function fixtureRoot(): string {
@@ -69,7 +70,7 @@ describe("test typecheck shards", () => {
       ]);
       expect(spawn).toHaveBeenCalledTimes(3);
       for (const call of spawn.mock.calls) {
-        expect(call[0]).toBe("tsc");
+        expect(call[0]).toBe(resolveTscBin());
         expect(call[2].env.NODE_OPTIONS).toBe("--max-old-space-size=2048");
       }
       expect(generatedDirectories(root)).toEqual([]);

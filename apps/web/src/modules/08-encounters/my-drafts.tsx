@@ -11,6 +11,7 @@ import {
   WorkQueueLayout,
   interactiveRowProps,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/08-encounters — My notes (M8 §5.1, Track B / ADR-0030; the screen id stays `encounter.my-drafts`, route /work/drafts).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_ENCOUNTER_VISIT_DOCUMENTATION.md — "Use Work Queue."
 // The author's OPEN visit notes: one row per note not yet signed (a finalized note still counts), with its type · discipline · service
@@ -22,7 +23,6 @@ import {
 // are the generated contract's, not a hand-written copy); the server scopes to the calling author (ADR-0030 — no authz on the frontend).
 // Imports only leaves (@chartwarden/ui).
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { NameLabel, patientNameOf } from "../../shell/name-display";
 import { useNoteClosure } from "../../shell/note-closure";

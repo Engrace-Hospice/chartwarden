@@ -4,8 +4,9 @@
 // (`noteClaimsBillingRefusal`, fed from the app's response hook or a screen's error path) flips every reader to
 // blocked at once. `blocked` is what disables create / submit actions: only when the server enforces the add-on.
 // In-flight work, voids and NOE/NOTR are never disabled by this; a replacement (TOB 817) is new work and is.
-import { useSyncExternalStore } from "react";
+
 import type { JSX } from "react";
+import { useSyncExternalStore } from "react";
 import type { ApiClient } from "../../core/api/client";
 import { InlineAlert } from "./inline-alert";
 

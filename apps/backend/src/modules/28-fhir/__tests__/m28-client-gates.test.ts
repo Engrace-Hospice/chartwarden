@@ -1,8 +1,8 @@
 // GAP-083 — request-time client gates: IP allowlist, BAA, per-client token bucket (D12/D16).
-import Fastify from "fastify";
-import { describe, expect, it } from "vitest";
 
 import { createHash } from "node:crypto";
+import Fastify from "fastify";
+import { describe, expect, it } from "vitest";
 import {
   assertBaaInForceForClient,
   parseIpAllowlist,
@@ -13,8 +13,7 @@ import { baaStatusOf, isIpAllowed } from "../routes/client-gates";
 import { createInMemoryFhirClientRateLimiter } from "../routes/client-rate-limiter";
 import { registerFhirR4Routes } from "../routes/fhir-r4.routes";
 import { createInMemoryFhirGatewayStore } from "../routes/store";
-import { mintFhirToken } from "../routes/token-mint";
-import { createInMemoryFhirReplayGuard } from "../routes/token-mint";
+import { createInMemoryFhirReplayGuard, mintFhirToken } from "../routes/token-mint";
 
 const ORG = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "44444444-4444-4444-4444-444444444444";

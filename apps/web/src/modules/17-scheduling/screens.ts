@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/17-scheduling — M17 Scheduling screen registration (Track B, ADR-0030, M17-T08).
 // The §5.1 scheduling read screens that have a backing M17 read route on the generated client: the Day View,
 // the Week View, the Proposal Inbox, the Recurring Policies list, the Time-Off Queue, the single Visit Detail,
@@ -58,7 +59,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 //     Discontinue is wired.
 //   • The OSRM map polyline, the Capacitor mobile Today/Map variants, and the M31 portal view.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const MyVisits = lazy(() => import("./my-visits").then((m) => ({ default: m.MyVisits })));
 const SchedulingDay = lazy(() => import("./day-view").then((m) => ({ default: m.SchedulingDay })));
 const SchedulingMetrics = lazy(() =>

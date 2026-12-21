@@ -290,7 +290,7 @@ describe.skipIf(!DB_URL)(
         closeReason: "furnished",
       });
       const [render] = await events("m6.election_addendum.furnished", admissionId);
-      expect((render?.renderPayload as { title: string }).title).toBe(
+      expect((render!.renderPayload as { title: string }).title).toBe(
         "Patient Notification of Hospice Non-Covered Items, Services, and Drugs",
       );
 

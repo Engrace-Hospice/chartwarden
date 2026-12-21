@@ -33,7 +33,7 @@ describe("m36.medication_question.unrouted outbox catalog entry", () => {
 
   it("carries no patient id and no text key, and rejects extra keys at the schema boundary", () => {
     const keys = Object.keys(
-      (entry?.payloadSchema as unknown as { properties: object }).properties,
+      (entry!.payloadSchema as unknown as { properties: object }).properties,
     );
     for (const forbidden of ["patientId", "patient_id", "text", "body", "medicationId"]) {
       expect(keys).not.toContain(forbidden);

@@ -55,6 +55,7 @@ interface Capture {
 }
 
 function makeServer(scope: QualityPatientScope) {
+  let currentScope = scope;
   const cap: Capture = {
     listScopes: [],
     detailScopes: [],
@@ -92,7 +93,16 @@ function makeServer(scope: QualityPatientScope) {
     },
     async recordInfectionEvent() {
       cap.created += 1;
-      return { eventId: "e1" } as InfectionEventView;
+      return {
+        eventId: "e1",
+        organizationId: ORG,
+        patientId: P_IN,
+        pathogen: "norovirus",
+        bodySite: "gi",
+        observedAt: NOW,
+        filedByMembershipId: "synthetic-membership",
+        outbreakCaseId: null,
+      } as InfectionEventView;
     },
   };
 
@@ -124,10 +134,16 @@ function makeServer(scope: QualityPatientScope) {
     writeService: writeService as M30WriteRouteService,
     resolveScope: async (actor) => {
       cap.resolvedFor.push(actor);
-      return scope;
+      return currentScope;
     },
   });
-  return { app, cap };
+  return {
+    app,
+    cap,
+    setScope(next: QualityPatientScope) {
+      currentScope = next;
+    },
+  };
 }
 
 beforeEach(() => {
@@ -235,5 +251,27 @@ describe("GAP-091 — patient-linked creates are scoped (404, write service neve
     expect((await app.inject(infection(P_OUT))).statusCode).toBe(201);
     expect(cap.created).toBe(1);
     await app.close();
+  });
+
+  it("a cached infection response is withheld after current caseload revocation and replays without a second write when scope returns", async () => {
+    const server = makeServer(CASELOAD);
+    const first = await server.app.inject(infection(P_IN));
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ patientId: P_IN, pathogen: "norovirus" });
+    expect(server.cap.created).toBe(1);
+
+    server.setScope({ kind: "caseload", patientIds: [] });
+    const denied = await server.app.inject(infection(P_IN));
+    expect(denied.statusCode).toBe(404);
+    expect(denied.json()).not.toHaveProperty("patientId");
+    expect(denied.body).not.toContain("norovirus");
+    expect(server.cap.created).toBe(1);
+
+    server.setScope(CASELOAD);
+    const replay = await server.app.inject(infection(P_IN));
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual(first.json());
+    expect(server.cap.created).toBe(1);
+    await server.app.close();
   });
 });

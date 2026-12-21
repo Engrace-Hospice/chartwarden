@@ -1,4 +1,3 @@
-import { MDM_ENTITY_KINDS } from "@chartwarden/mdm";
 import type {
   BaaRegisterEntry as ServiceBaaRegisterEntry,
   MdmEntityKind as ServiceMdmEntityKind,
@@ -6,6 +5,7 @@ import type {
   MergeRequestRow as ServiceMergeRequestRow,
   NppesSyncRun as ServiceNppesSyncRun,
 } from "@chartwarden/mdm";
+import { MDM_ENTITY_KINDS } from "@chartwarden/mdm";
 import { pageLimit, parse } from "@chartwarden/shared/route-kit";
 // apps/backend/src/modules/40-mdm/routes/mdm-typebox.ts — M40-T07 TypeBox route schemas for the
 // MDM API surface (M40 spec §4.1–4.2). Named `mdm-typebox` (not `*schema*`) so the table-ownership
@@ -46,6 +46,39 @@ export const GetOrCreateBodySchema = Type.Object({
   ]),
   identifierValue: Type.String({ minLength: 1, maxLength: 64 }),
   displayName: Type.Optional(Type.String({ maxLength: 200 })),
+  proposed: Type.Optional(
+    Type.Union([
+      Type.Object(
+        {
+          entityKind: Type.Literal("physician"),
+          firstName: Type.String({ minLength: 1, maxLength: 100 }),
+          lastName: Type.String({ minLength: 1, maxLength: 100 }),
+          credentials: Type.Optional(Type.String({ maxLength: 16 })),
+          isNp: Type.Optional(Type.Boolean()),
+          specialtyTaxonomy: Type.Optional(Type.String({ maxLength: 32 })),
+          licenseStates: Type.Optional(
+            Type.Array(Type.String({ minLength: 2, maxLength: 2 }), { maxItems: 20 }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Object(
+        {
+          entityKind: Type.Literal("payer"),
+          displayName: Type.String({ minLength: 1, maxLength: 200 }),
+          payerKind: Type.Union([
+            Type.Literal("medicare"),
+            Type.Literal("medicaid"),
+            Type.Literal("medicare_advantage"),
+            Type.Literal("commercial"),
+            Type.Literal("other"),
+          ]),
+          stateCode: Type.Optional(Type.String({ minLength: 2, maxLength: 2 })),
+        },
+        { additionalProperties: false },
+      ),
+    ]),
+  ),
 });
 
 // --- PATCH /:kind/:id/overlay (§4.2) — Phase-1 physician overlay fields -------------------------

@@ -16,8 +16,8 @@ import {
   useApiClient,
   useLoad,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ONBOARDING_HOME, isOnboardingSession } from "../../../shell/onboarding-stage";
 import { useSession } from "../../../shell/session";

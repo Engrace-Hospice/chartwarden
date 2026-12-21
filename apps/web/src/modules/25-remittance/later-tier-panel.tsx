@@ -7,13 +7,13 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the LATER-TIER section of the appeal panel (milestone 7a-1): ALJ, Council and
 // federal court. A flat section beside the QIC panel. Everything here is typed by the user from a notice or filing:
 // the detail record, the recorded deadlines (each with its source note), and for federal court only the counsel's
 // filing date and docket reference (record-only: no packet, no submit). The disposition kind is a label; a remand or
 // dismissal reads "needs manual review" and nothing is created from it. The amount in controversy is stored only.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { JSX } from "react";
 import {
   BlockedReason,
   ButtonRow,

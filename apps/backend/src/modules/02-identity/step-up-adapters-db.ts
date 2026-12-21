@@ -1,4 +1,5 @@
 import {
+  type TwoFactorResealEvent,
   createDbPasskeyCredentialStore,
   createDbTotpEnrolmentStore,
   createTotpStepUpVerifier,
@@ -21,6 +22,7 @@ import {
 // M27 cost-report submit, M37 IRC cap override + restraint apply) whose guard PASSES and whose domain
 // then refuses on the flag.
 import { type DbClient, schema } from "@chartwarden/db";
+import { STEP_UP_POLICY } from "@chartwarden/types";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import type {
@@ -156,6 +158,31 @@ export function createDbSessionProofReader(
 }
 
 /**
+ * A pre-organization passkey bootstrap proof. A user who just proved a TOTP-grade factor at login may need to add the
+ * passkey required by their selected role before the app will bind that organization. This permits only
+ * adding a passkey, only for the same authenticated session, and only during the platform's five-minute
+ * step-up window. Other factor changes remain organization-scoped through `stepUpFreshFor`.
+ */
+export function createDbRecentTotpProofReader(
+  db: DbClient,
+  now: () => number = Date.now,
+): (input: { userId: string; sessionId: string }) => Promise<boolean> {
+  return async ({ userId, sessionId }) => {
+    const [row] = await db
+      .select({
+        lastStepUpAt: schema.sessions.lastStepUpAt,
+        lastStepUpFactor: schema.sessions.lastStepUpFactor,
+      })
+      .from(schema.sessions)
+      .where(and(eq(schema.sessions.id, sessionId), eq(schema.sessions.userId, userId)))
+      .limit(1);
+    if (!row?.lastStepUpAt || row.lastStepUpFactor !== "totp") return false;
+    const ageMs = now() - row.lastStepUpAt.getTime();
+    return ageMs >= 0 && ageMs <= STEP_UP_POLICY.defaultMaxAgeSec * 1000;
+  };
+}
+
+/**
  * Whether the user has the factor enrolled AND usable.
  *
  * `two_factor.verified` matters: Better Auth writes the row at the START of TOTP enrolment, before the
@@ -192,9 +219,13 @@ export function createDbMfaEnrollmentReader(db: DbClient): MfaEnrollmentReader {
  * the same reason every branch inside the two verifiers is: a throw becomes a 500, and the route's
  * contract turns a false into the 401 the lockout counter is built on.
  */
-export function createDbMfaVerifier(db: DbClient): MfaVerifier {
+export function createDbMfaVerifier(
+  db: DbClient,
+  /** One event per TOTP-secret re-seal attempt (metadata only), so rotation progress is visible in the logs. */
+  options: { readonly onReseal?: (event: TwoFactorResealEvent) => void } = {},
+): MfaVerifier {
   const webauthn = createWebauthnAssertionVerifier(createDbPasskeyCredentialStore(db));
-  const totp = createTotpStepUpVerifier(createDbTotpEnrolmentStore(db));
+  const totp = createTotpStepUpVerifier(createDbTotpEnrolmentStore(db), options);
   return {
     async verify({ userId, factor, webauthnChallenge, assertion, totpCode, requestOrigin }) {
       if (factor === "totp") {

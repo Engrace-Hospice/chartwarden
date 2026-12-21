@@ -13,8 +13,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import { useNoteClosure } from "../../shell/note-closure";
@@ -37,6 +37,7 @@ import {
   readEncounter,
 } from "./encounter-read-load";
 import { COSIGN_TONE, ENCOUNTER_TONE, lateEntryTone, stateLabel } from "./encounter-status";
+import { InHomeRespiteEvidencePanel } from "./in-home-respite-evidence-panel";
 import { NoteViewUnavailable } from "./note-view-unavailable";
 import {
   type FieldErrors,
@@ -978,13 +979,13 @@ export function EncounterRead(): JSX.Element {
                     </span>
                   </div>
 
-                  <div
+                  <ol
                     className="wx-encounter-workflow-steps"
                     style={workflowSteps}
                     aria-label="Visit documentation progress"
                   >
                     {workflowSections.map((section, index) => (
-                      <div key={section.key} style={workflowStep}>
+                      <li key={section.key} style={workflowStep}>
                         <span style={section.started ? workflowDotDone : workflowDot}>
                           {section.started ? "✓" : index + 1}
                         </span>
@@ -997,9 +998,9 @@ export function EncounterRead(): JSX.Element {
                         >
                           {section.label}
                         </span>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ol>
 
                   <p style={workflowDisclaimer}>
                     This guide helps with navigation only. Existing backend rules remain the source
@@ -1083,6 +1084,10 @@ export function EncounterRead(): JSX.Element {
                   </div>
                 )}
               </section>
+
+              {e.status === "signed" || e.status === "cosigned" ? (
+                <InHomeRespiteEvidencePanel encounterId={e.id} encounterStatus={e.status} />
+              ) : null}
 
               {/* ───────────────────────────────────────────────────────
                 2. VITALS
@@ -2269,13 +2274,7 @@ function PickerGroup({
   );
 }
 
-function LinkedRows({
-  rows,
-  empty,
-}: {
-  rows: AssessmentRow[];
-  empty: string;
-}): JSX.Element {
+function LinkedRows({ rows, empty }: { rows: AssessmentRow[]; empty: string }): JSX.Element {
   if (rows.length === 0) {
     return (
       <div style={inlineEmptyState}>
@@ -2318,13 +2317,7 @@ function LinkedRows({
   );
 }
 
-function EmptySection({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}): JSX.Element {
+function EmptySection({ title, description }: { title: string; description: string }): JSX.Element {
   return (
     <div style={emptySection}>
       <div style={emptyIcon}>
@@ -2492,7 +2485,9 @@ const workflowSteps: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
   gap: "0.75rem",
-  marginTop: "1.1rem",
+  margin: "1.1rem 0 0",
+  padding: 0,
+  listStyle: "none",
 };
 
 const workflowStep: CSSProperties = {

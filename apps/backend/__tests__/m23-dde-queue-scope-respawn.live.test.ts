@@ -341,9 +341,7 @@ describe.skipIf(!DB_URL)(
           [0, 1].map(() =>
             withOrgContext(live.handle.db as never, { organizationId: ORG_A, userId: "" }, (tx) =>
               // no catch: an unrelated rejection must FAIL the test, not count as "did not create"
-              watchdog
-                .ensureNoticeItem(tx as never, notice)
-                .then((r) => r.created),
+              watchdog.ensureNoticeItem(tx as never, notice).then((r) => r.created),
             ),
           ),
         );

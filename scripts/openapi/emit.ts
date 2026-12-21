@@ -141,7 +141,11 @@ function build(routes: ScannedRoute[]): BuildResult {
     const successResponse = enrich?.response
       ? {
           description: "OK",
-          content: { "application/json": { schema: toJsonSchema(enrich.response) } },
+          content: {
+            [enrich.responseContentType ?? "application/json"]: {
+              schema: toJsonSchema(enrich.response),
+            },
+          },
         }
       : { description: "OK" };
     const successResponses = Object.fromEntries(

@@ -91,9 +91,9 @@ export function DataTable<T>({
       <tbody>
         {rows.map((r) =>
           onSelect ? (
+            // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
             <tr
               key={rowKey(r)}
-              // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
               role="button"
               tabIndex={0}
               onClick={() => onSelect(r)}

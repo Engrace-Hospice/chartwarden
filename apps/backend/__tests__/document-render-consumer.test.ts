@@ -980,7 +980,7 @@ describe("GAP-023/024/038 — the render consumer executes the decided action", 
       expect(h.rendered[0]?.payload).toMatchObject({ aggregateId: ORDER });
       // The chart target reaches the renderer, including the deliberate nulls (a staff-safety incident,
       // an appeal M25 cannot link to a patient, an org-level cost-report artifact).
-      expect((h.rendered[0]?.payload as { patientId: string | null }).patientId).toBe(c.patientId);
+      expect((h.rendered[0]!.payload as { patientId: string | null }).patientId).toBe(c.patientId);
     }
   });
 

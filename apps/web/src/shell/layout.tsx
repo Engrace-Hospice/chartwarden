@@ -12,6 +12,7 @@ import {
   useOffCanvasNav,
   useTheme,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX, ReactNode } from "react";
 // apps/web/src/shell — app-shell chrome (M1, ADR-0030). Renders the primary nav (built from the
 // registered screens), the degraded-mode banner, a header with the session identity, and the routed
 // <Outlet/>. Imports only @chartwarden/ui + @chartwarden/auth/client (leaves) + react-router — never a
@@ -23,7 +24,6 @@ import {
 // 2026-09-25 redesign: a full-height sidebar (brand + curated nav, primary-nav.ts) beside a column
 // holding the top bar and the routed workspace — the mockups' shell.
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, JSX, ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { canSeeScreen, needsOrgSelection } from "./actor-session";
 import { resolveBreadcrumbs } from "./breadcrumb-navigation";
@@ -165,6 +165,7 @@ export function AppLayout({ screens, overlay }: AppLayoutProps): JSX.Element {
       <SkipLink targetId="wx-main" />
       {navOpen ? (
         // biome-ignore lint/a11y/useKeyWithClickEvents: a dismiss backdrop, not a control.
+        // biome-ignore lint/a11y/noStaticElementInteractions: a dismiss backdrop, not a control.
         <div className="wx-nav-backdrop" onClick={() => setNavOpen(false)} />
       ) : null}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile nav on a bubbled click from

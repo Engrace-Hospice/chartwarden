@@ -173,6 +173,9 @@ export const AuthContextResponseSchema = Type.Object({
    * ORGANIZATION_ONBOARDING). `live`: no such confinement; also what a session with no organization yet reports.
    */
   organizationStage: Type.Union([Type.Literal("onboarding"), Type.Literal("live")]),
+  /** Presentation hints only; business API authorization independently enforces the synthetic test boundary. */
+  syntheticBillingPreparation: Type.Boolean(),
+  syntheticClinicalPreparation: Type.Boolean(),
 });
 
 /** GET /api/v1/auth/csrf — authenticated native double-submit bootstrap. */

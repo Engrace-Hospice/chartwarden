@@ -6,12 +6,12 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/35-subscription — M35 invoice detail (§5.1 `/billing/invoices/:id`).
 // One invoice over GET /api/v1/invoices/:id with its line breakdown (subtotal/tax/paid), plus the
 // "Download PDF" (GET :id/pdf) and "View on Stripe" (GET :id/hosted_url, a signed redirect) CTAs. All
 // amounts are integer cents formatted once. Lantern: Detail pattern, tabular-nums, §6.6 pill.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useParams } from "react-router-dom";
 import { cap, formatCents, formatDate, invoiceTone } from "./billing-status";
 
@@ -194,7 +194,11 @@ function TotalRow({
   label,
   value,
   strong,
-}: { label: string; value: string; strong?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+}): JSX.Element {
   return (
     <tr style={{ borderTop: "1px solid var(--color-outline-variant)" }}>
       <td style={cell} colSpan={3}>

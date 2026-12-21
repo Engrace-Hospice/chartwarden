@@ -5,8 +5,8 @@ name: Release and deploy
 # dispatch alike (dispatch skips only the debounce wait). This sentence described an intention rather
 # than the configuration twice: until #16 (ci.yml had no `push: main` trigger, and a red SHA reached the
 # VPS on 2026-08-25), and again from 2026-10-01 to #846 (`verify` commented out). `arch:release-gate`
-# now pins the topology. The release SHA is baked into both immutable GHCR tags, then the `deploy` job
-# updates the VPS through SSH.
+# now pins the topology. The release SHA is baked into immutable GHCR tags, then separate SSH deploy
+# jobs update the existing VPS and, once enabled, the secondary VPS.
 #
 # STILL OUTSTANDING (owner decision, #16): `main` has no branch protection and the `production`
 # GitHub Environment has no protection rules — both need a paid plan. The gate below is a repo-level
@@ -38,17 +38,19 @@ on:
       - "docs/UI-UX/**"
   workflow_dispatch: {}
 
-concurrency:
-  group: production-deploy
-  cancel-in-progress: true
+# There is deliberately NO workflow-level `concurrency`: a newer push used to cancel the whole older run, including
+# a `deploy` job that was already changing the production host. Supersession is now decided per stage:
+#   - `debounce` and `verify` cancel an older, still-waiting or still-verifying run in favour of the newer one;
+#   - `deploy` has its own group that never cancels a running job: a newer run waits behind it, and of several
+#     waiting deploys only the newest is kept (they would all deploy the same main).
 
 jobs:
   # ── Debounce (#257) ────────────────────────────────────────────────────────────────────────────
   # `verify` below calls the WHOLE CI matrix (~150 jobs, several spinning up their own live-Postgres
   # service container) — expensive, and this is a PRIVATE repo, so Actions minutes are metered, not
   # unlimited the way a public repo's are. Before #257, every push to `main` triggered a full run of
-  # that matrix immediately. `concurrency.cancel-in-progress` above already kills a SUPERSEDED run,
-  # but "kill" happens only after GitHub has scheduled and started billing every one of its ~150
+  # that matrix immediately. Cancelling a SUPERSEDED run kills it only after GitHub has scheduled and
+  # started billing every one of its ~150
   # jobs — so a burst of N pushes in a short window (multiple rounds landing minutes apart, which is
   # the normal shape of this repo's parallel-agent workflow) still spun up N separate 150-job
   # matrices, cancelled or not. On 2026-09-29 that burst pattern exhausted the org's included Actions
@@ -58,7 +60,7 @@ jobs:
   #
   # This job is cheap (one job, no matrix) and runs FIRST: it waits out a quiet window, then checks
   # whether `main`'s HEAD is still the commit that triggered this run. If a newer push landed during
-  # the wait, `concurrency.cancel-in-progress` will have already cancelled THIS (cheap) job before it
+  # the wait, the job-level `concurrency` below will have already cancelled THIS (cheap) job before it
   # reaches that check in the normal case — the check is a belt-and-suspenders backstop for the race
   # where a newer push lands right as the wait ends. Only the run for the LAST settled push ever
   # reaches `verify`, so a burst of pushes costs one matrix run, not one per push. `workflow_dispatch`
@@ -72,7 +74,12 @@ jobs:
   debounce:
     name: Debounce rapid pushes
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 15
     if: github.event_name != 'workflow_dispatch'
+    # The newest push wins the quiet window; an older run's wait is cancelled and its later jobs are skipped.
+    concurrency:
+      group: production-debounce
+      cancel-in-progress: true
     outputs:
       proceed: ${{ steps.check.outputs.proceed }}
     steps:
@@ -140,51 +147,24 @@ jobs:
   # deploying, dispatch ci.yml directly (`gh workflow run ci.yml --ref <branch>`).
   #
   # `!cancelled()` rather than the implicit `success()`: on `workflow_dispatch` `debounce` is SKIPPED,
-  # and a skipped dependency makes the implicit `success()` false, so without it a dispatched deploy
-  # skipped every job (run 36995620625, 2026-10-02). The explicit result checks keep the gate:
-  # dispatch skips the debounce WAIT, never `verify`.
-  # release-gate: ci-waived until 2026-11-29 — owner decision 2026-10-30: deploy without CI while Actions minutes/artifact quota are constrained; restore `verify` (below) and `release` needs to lift this
-  # verify:
-  #   name: Verify (full CI)
-  #   needs: debounce
-  #   if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
-  #   uses: ./.github/workflows/ci.yml
-
-  # While the full CI above is waived, a deploy still has to typecheck (`tsc -b` + the test programs) and
-  # lint. Same toolchain and steps as ci.yml's `build-and-verify`, minus the tests and live suites.
-  quality:
-    name: Typecheck and lint
+  # and a skipped dependency makes the implicit `success()` false. The explicit result check keeps the
+  # gate: dispatch skips only the debounce WAIT, never `verify`.
+  verify:
+    name: Verify (full CI)
     needs: debounce
     if: ${{ !cancelled() && (needs.debounce.result == 'skipped' || needs.debounce.outputs.proceed == 'true') }}
-    # Pinned to the dedicated runner-01 box (4 CPU / 7.8 GB + 4 GB swap, one runner): `tsc -b apps/backend` needs several GB, and on the
-    # shared `hostinger` hosts it was SIGKILLed (OOM) when another job ran alongside — #936's post-merge main run, and 3 earlier runs.
-    runs-on: [self-hosted, Linux, X64, hostinger]
-    env:
-      NODE_OPTIONS: --max-old-space-size=6144
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.3.5"
-      - name: Install dependencies (frozen lockfile)
-        run: bun install --frozen-lockfile
-      - name: Type-check (src + the test tree)
-        run: bun run typecheck
-      - name: Lint
-        run: bun run lint
+    concurrency:
+      group: production-verify
+      cancel-in-progress: true
+    uses: ./.github/workflows/ci.yml
 
   release:
-    # Full CI is waived (see the release-gate line above). Restore with:
-    # needs: [debounce, verify]
-    # if: ${{ !cancelled() && needs.verify.result == 'success' }}
-    needs: [debounce, quality]
-    if: ${{ !cancelled() && needs.quality.result == 'success' }}
+    needs: [debounce, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
 
     name: Build and publish immutable images
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -216,6 +196,8 @@ jobs:
         id: demo_tenant
         env:
           DEMO_TENANT_BASE_DOMAIN: ${{ vars.DEMO_TENANT_BASE_DOMAIN }}
+          PLATFORM_CONSOLE_HOSTS: ${{ vars.PLATFORM_CONSOLE_HOSTS }}
+          SECONDARY_STORAGE_ORIGIN: ${{ vars.SECONDARY_STORAGE_ORIGIN }}
         run: |
           base="$DEMO_TENANT_BASE_DOMAIN"
           storage=""
@@ -225,8 +207,39 @@ jobs:
             *.*) storage="https://storage.${base}" ;;
             *) echo "DEMO_TENANT_BASE_DOMAIN must have at least two labels, e.g. chartwarden.cloud" >&2; exit 1 ;;
           esac
+          platform_hosts="${PLATFORM_CONSOLE_HOSTS:-platform112026.chartwarden.cloud}"
+          case "$platform_hosts" in
+            *[!a-z0-9.,-]* | .* | *. | *..* | *,,* | ,* | *,)
+              echo "PLATFORM_CONSOLE_HOSTS must be comma-separated bare lowercase hostnames" >&2; exit 1 ;;
+          esac
+          IFS=',' read -r -a platform_host_list <<< "$platform_hosts"
+          for host in "${platform_host_list[@]}"; do
+            [[ "$host" == *.* && "$host" != *-.* && "$host" != *.-* ]] || {
+              echo "PLATFORM_CONSOLE_HOSTS contains an invalid hostname: $host" >&2; exit 1;
+            }
+          done
+          storage_origins="https://storage.chartwarden.cloud"
+          if [[ -n "$storage" && " $storage_origins " != *" $storage "* ]]; then
+            storage_origins="$storage_origins $storage"
+          fi
+          secondary_storage="$SECONDARY_STORAGE_ORIGIN"
+          case "$secondary_storage" in
+            "") ;;
+            https://*)
+              storage_host="${secondary_storage#https://}"
+              [[ "$storage_host" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || {
+                echo "SECONDARY_STORAGE_ORIGIN must be https:// followed by a bare lowercase DNS hostname" >&2; exit 1;
+              }
+              if [[ " $storage_origins " != *" $secondary_storage "* ]]; then
+                storage_origins="$storage_origins $secondary_storage"
+              fi
+              ;;
+            *) echo "SECONDARY_STORAGE_ORIGIN must be https:// followed by a bare lowercase DNS hostname" >&2; exit 1 ;;
+          esac
           echo "base_domain=$base" >> "$GITHUB_OUTPUT"
           echo "storage_origin=$storage" >> "$GITHUB_OUTPUT"
+          echo "storage_origins=$storage_origins" >> "$GITHUB_OUTPUT"
+          echo "platform_console_hosts=$platform_hosts" >> "$GITHUB_OUTPUT"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
@@ -261,11 +274,14 @@ jobs:
           push: true
           tags: ghcr.io/engrace-hospice/chartwarden-web:sha-${{ env.RELEASE_SHA }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          # VITE_TENANT_BASE_DOMAIN shows the "find my organization" landing at app.<base>; CSP_STORAGE_ORIGIN pins img-src,
-          # frame-src and connect-src to https://storage.<base> instead of any https: (see Dockerfile.web). Both empty on a single-host demo.
+          # VITE_TENANT_BASE_DOMAIN shows the "find my organization" landing at app.<base>. The shared web image permits the
+          # current and secondary storage origins in CSP so each independent deployment can use its own object store.
+          # CSP_FRAME_ORIGINS keeps the Daily.co telehealth room frames (frame-src only) that the earlier ` https:` allowed.
           build-args: |
             VITE_TENANT_BASE_DOMAIN=${{ steps.demo_tenant.outputs.base_domain }}
-            CSP_STORAGE_ORIGIN=${{ steps.demo_tenant.outputs.storage_origin }}
+            CSP_STORAGE_ORIGINS=${{ steps.demo_tenant.outputs.storage_origins }}
+            CSP_FRAME_ORIGINS=https://*.daily.co
+            PLATFORM_CONSOLE_HOSTS=${{ steps.demo_tenant.outputs.platform_console_hosts }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # GAP-138 — the DocLens docling-worker image. Production compose had no such service, so DOCLING_WORKER_URL
@@ -445,20 +461,33 @@ jobs:
     # Explicit for the same reason as `release`: a skipped `debounce` (dispatch) is an ancestor.
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
     environment: production
+    # Never cancelled by a newer push: a deploy that is already changing the host runs to its end. A newer run's deploy
+    # waits behind it (and replaces any older deploy still waiting, which would only deploy the same main).
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      # The key and the pinned host key live in a per-job directory under RUNNER_TEMP, never in the runner
+      # user's ~/.ssh, and the last step of this job removes them whatever the outcome. Every ssh/scp below
+      # names that key and that known_hosts file explicitly (IdentitiesOnly, StrictHostKeyChecking) and ignores the
+      # runner user's ssh config, the system known_hosts, any agent and any shared connection (-F /dev/null and the
+      # options after it).
       - name: Configure SSH host verification
         env:
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/deploy-ssh.XXXXXX")
+          echo "DEPLOY_SSH_DIR=$ssh_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"
       - name: Preflight (before any upload)
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -466,6 +495,8 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/chartwarden' }}
         run: |
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
           # Read-only, runs BEFORE any upload, mkdir or chmod, so a refused cutover leaves the host untouched.
           # Same preflight.sh that deploy.sh runs (INFRA_RENAME_RUNBOOK.md, "Merge order").
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
@@ -486,6 +517,10 @@ jobs:
           test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
           test -n "$DEPLOY_DIR"
           port="${DEPLOY_PORT:-22}"
+          # Same explicit key and known_hosts as the preflight step; the wrappers keep every call below unchanged.
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
+          scp() { command scp "${ssh_opts[@]}" "$@"; }
           # F-038/#98 — compose.yml and smoke.sh ride along with deploy.sh. compose.yml because the
           # worker and web healthchecks the smoke test waits on live in it, and a server still holding
           # the old copy would report those services healthy the instant they start — exactly the blind
@@ -529,3 +564,103 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/db-replication/"
           ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" \
             "chmod 700 $DEPLOY_DIR/deploy.sh $DEPLOY_DIR/smoke.sh $DEPLOY_DIR/preflight.sh && $DEPLOY_DIR/deploy.sh '$BACKEND_IMAGE' '$WEB_IMAGE' '$DOCLING_IMAGE'"
+      # Runs after success, failure and cancellation alike. A path outside this job's own directory is never removed.
+      - name: Remove the SSH key and known_hosts
+        if: ${{ always() }}
+        run: |
+          case "${DEPLOY_SSH_DIR:-}" in
+            "$RUNNER_TEMP"/deploy-ssh.??????) rm -rf -- "$DEPLOY_SSH_DIR" ;;
+          esac
+
+  # The second production installation is deliberately independent: same signed images and release gate,
+  # separate SSH credentials, environment, host and database. It runs alongside the existing VPS deploy;
+  # a failure on either server does not suppress the other job.
+  deploy-secondary:
+    name: Deploy to secondary VPS
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && vars.SECONDARY_DEPLOY_ENABLED == 'true' }}
+    runs-on: [self-hosted, Linux, X64, hostinger]
+    timeout-minutes: 90
+    environment: production-secondary
+    concurrency:
+      group: production-secondary-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure SSH host verification
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/deploy-ssh.XXXXXX")
+          echo "DEPLOY_SSH_DIR=$ssh_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"
+      - name: Preflight (before any upload)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/chartwarden' }}
+        run: |
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$DEPLOY_DIR"
+          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_DIR' 2>/dev/null || { echo 'PREFLIGHT FAILED: $DEPLOY_DIR does not exist; bootstrap this host first' >&2; exit 67; }; sh -s" \
+            < deploy/production/preflight.sh \
+            || { echo "::error::secondary preflight refused the host; nothing was uploaded or changed"; exit 1; }
+      - name: Upload and run deploy script
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          BACKEND_IMAGE: ${{ needs.release.outputs.backend_image }}
+          WEB_IMAGE: ${{ needs.release.outputs.web_image }}
+          DOCLING_IMAGE: ${{ needs.release.outputs.docling_image }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/chartwarden' }}
+        run: |
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$DEPLOY_DIR"
+          port="${DEPLOY_PORT:-22}"
+          ssh_opts=(-F /dev/null -i "$DEPLOY_SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DEPLOY_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no)
+          ssh() { command ssh "${ssh_opts[@]}" "$@"; }
+          scp() { command scp "${ssh_opts[@]}" "$@"; }
+          scp -P "$port" \
+            deploy/production/deploy.sh \
+            deploy/production/preflight.sh \
+            deploy/production/smoke.sh \
+            deploy/production/maintenance.sh \
+            deploy/production/compose.yml \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/"
+          ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_DIR/clamav"
+          scp -P "$port" deploy/clamav/clamd.conf "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/clamav/clamd.conf"
+          ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_DIR/object-store"
+          scp -P "$port" deploy/production/object-store/audit.json deploy/production/object-store/fluent-bit.yaml \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/object-store/"
+          scp -P "$port" deploy/production/compose.object-copy.yml "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/"
+          ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_DIR/backup/offsite-policies $DEPLOY_DIR/backup/mc"
+          scp -P "$port" deploy/production/compose.backup.yml "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/"
+          scp -P "$port" deploy/production/backup/Dockerfile deploy/production/backup/cw-backup.sh \
+            deploy/production/backup/restore.sh deploy/production/backup/schema-fingerprint.sql \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/backup/"
+          scp -P "$port" deploy/production/backup/mc/go.mod deploy/production/backup/mc/go.sum \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/backup/mc/"
+          scp -P "$port" deploy/production/backup/offsite-policies/*.json \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/backup/offsite-policies/"
+          ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_DIR/db-replication"
+          scp -P "$port" deploy/production/compose.replication.yml "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/"
+          scp -P "$port" deploy/production/db-replication/provision-primary.sh \
+            deploy/production/db-replication/replication-monitor.sh \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/db-replication/"
+          ssh -p "$port" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "chmod 700 $DEPLOY_DIR/deploy.sh $DEPLOY_DIR/smoke.sh $DEPLOY_DIR/preflight.sh && $DEPLOY_DIR/deploy.sh '$BACKEND_IMAGE' '$WEB_IMAGE' '$DOCLING_IMAGE'"
+      - name: Remove the SSH key and known_hosts
+        if: ${{ always() }}
+        run: |
+          case "${DEPLOY_SSH_DIR:-}" in
+            "$RUNNER_TEMP"/deploy-ssh.??????) rm -rf -- "$DEPLOY_SSH_DIR" ;;
+          esac

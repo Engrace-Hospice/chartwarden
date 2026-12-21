@@ -28,12 +28,12 @@ import {
 
 // Re-export the write- + read-capture obligations as the contract surface.
 export {
-  generateAuditTrigger,
-  auditPhiRead,
-  auditListRead,
-  assertReadAuditDeclared,
-  type PhiReadInput,
   type PhiListReadInput,
+  type PhiReadInput,
+  assertReadAuditDeclared,
+  auditListRead,
+  auditPhiRead,
+  generateAuditTrigger,
 };
 
 /**

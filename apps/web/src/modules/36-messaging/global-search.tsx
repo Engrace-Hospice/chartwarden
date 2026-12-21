@@ -5,8 +5,8 @@
 // only truth, and it is shown in the panel as "not turned on" (no reason, no hint about who can enable it).
 // The query lives in this component's state only: no storage, no URL, no analytics.
 import { Button, Glyph } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX, KeyboardEvent, MouseEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { absoluteTime } from "./messaging-utils";
 import {
   GLOBAL_SEARCH_MIN_CHARS,
@@ -132,10 +132,10 @@ export function GlobalSearch({ channelName, onOpenHit }: GlobalSearchProps): JSX
         <span>Search all conversations</span>
       </button>
       {open ? (
+        // biome-ignore lint/a11y/useSemanticElements: a <form role="search"> is the widely supported landmark; the <search> element is not yet announced by every assistive technology in use.
         <form
           id={panelId}
           className="wx-gsearch-panel"
-          // biome-ignore lint/a11y/useSemanticElements: role="search" on the form is the intended, widely-supported pattern.
           role="search"
           aria-label="Search all conversations"
           onKeyDown={onPanelKey}
@@ -170,7 +170,6 @@ export function GlobalSearch({ channelName, onOpenHit }: GlobalSearchProps): JSX
             Searches the conversations you can open now.
           </p>
 
-          {/* biome-ignore lint/a11y/useSemanticElements: <output> allows phrasing content only. */}
           <div className="wx-gsearch-status" role="status" aria-live="polite">
             {statusText(query, state)}
           </div>

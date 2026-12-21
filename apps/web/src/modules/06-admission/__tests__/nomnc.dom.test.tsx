@@ -2,22 +2,23 @@
 // Milestone 10a — the NOMNC / QIO review panel: loud prompts for what is missing, deadlines shown exactly as typed
 // with a minute-accurate countdown, drawer forms with NO prefilled date or time (every mode: readiness line + submit),
 // 409 / failed-reload / stale-response handling, drawer re-key, focus and Escape. Fixtures are synthetic.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { JSX } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import {
   clearAllStepUpDrafts,
   markStepUpReturn,
   peekStepUpDraft,
   stepUpDraftKey,
 } from "../../../shell/step-up-redirect";
-import { NomncApiError } from "../nomnc-api";
 import type { DeadlineView, NomncApi, NomncOverview, NoticeView, ReviewView } from "../nomnc-api";
+import { NomncApiError } from "../nomnc-api";
 import { countdownLabel, formatInZone, nextOpenDeadline, typedEcho } from "../nomnc-format";
 import { NomncPanel, NomncPromptStrip, rebindMode } from "../nomnc-panel";
 

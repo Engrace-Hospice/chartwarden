@@ -42,6 +42,7 @@ export type OpsPageFetch = (
     headers: Record<string, string>;
     body: string;
     signal: AbortSignal;
+    keepalive?: boolean;
   },
 ) => Promise<FetchResponse>;
 
@@ -81,6 +82,9 @@ export function createWebhookOpsPager(options: WebhookOpsPagerOptions): SosTermi
             ...input,
           }),
           signal: AbortSignal.timeout(timeoutMs),
+          // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+          // closed before any answer, which would page ops twice from this one attempt.
+          keepalive: false,
         });
       } catch {
         // Unreachable or timed out. The underlying error text can carry the URL, so it is not propagated.

@@ -16,14 +16,15 @@
 //   MortalityReviewRepository          — mortality_review (partitioned; PHI; cursor-paged)
 //   InfectionRepository                — infection_surveillance_event (partitioned) + infection_outbreak_case
 //   RiskRegisterRepository             — the four risk-register source tables → buildRiskRegister input (D13)
-export type { QualityDb } from "./db";
-export { QualityMeasureValueRepository } from "./measures";
-export { MeasureRecomputeQueueRepository } from "./recompute-queue";
+
 export { CahpsRepository } from "./cahps";
-export { QapiRepository } from "./qapi";
-export { SraRepository } from "./sra";
 export { CopComplianceRepository } from "./cop";
-export { IncidentRepository, type IncidentCursor } from "./incidents";
-export { MortalityReviewRepository, type MortalityCursor } from "./mortality";
-export { InfectionRepository, type InfectionEventCursor } from "./infection";
+export type { QualityDb } from "./db";
+export { type IncidentCursor, IncidentRepository } from "./incidents";
+export { type InfectionEventCursor, InfectionRepository } from "./infection";
+export { QualityMeasureValueRepository } from "./measures";
+export { type MortalityCursor, MortalityReviewRepository } from "./mortality";
+export { QapiRepository } from "./qapi";
+export { MeasureRecomputeQueueRepository } from "./recompute-queue";
 export { RiskRegisterRepository } from "./risk";
+export { SraRepository } from "./sra";

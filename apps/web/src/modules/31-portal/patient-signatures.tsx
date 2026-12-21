@@ -1,3 +1,4 @@
+import type { DataTableColumn } from "@chartwarden/ui";
 import {
   Button,
   DataTable,
@@ -14,12 +15,11 @@ import {
   useApiClient,
   useAttemptKey,
 } from "@chartwarden/ui";
-import type { DataTableColumn } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/31-portal — the patient chart's Signatures tab (ADR-0107). Staff send a patient or their representative an
 // admission document to sign in the portal, see where each request stands, withdraw an open one, and accept or reject a signed
 // paper copy the patient uploaded. The signer's typed name and reasons are never read or shown here (the API does not return them).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail } from "../../shell/chart-module-rail";
 import {

@@ -11,13 +11,17 @@
      of .wx-main/.wx-nav scrolling internally — .wx-main's `overflow: auto` never had a bounded
      box to overflow inside of (live-browser audit #3's real root cause: the route-change
      scroll-reset fix targeted .wx-main's own scrollTop, which this bug meant was always 0).
-     100dvh falls back to 100vh in browsers that don't parse it (the second declaration is
-     simply invalid and dropped, per cascade). */
+     100dvh falls back to 100vh in browsers without dynamic viewport units (the @supports block
+     below is skipped there). */
   .wx-shell {
     display: flex;
     height: 100vh;
-    height: 100dvh;
     background: var(--color-background);
+  }
+  @supports (height: 100dvh) {
+    .wx-shell {
+      height: 100dvh;
+    }
   }
   /* Skip link (SkipLink): off-screen until it takes focus, then a pill over the top-left of the shell. */
   .wx-skip-link {
@@ -140,7 +144,9 @@
     color: var(--color-on-surface-variant);
     font-size: 0.875rem;
     font-weight: 500;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
   }
   .wx-nav-count {
     margin-left: auto;
@@ -414,6 +420,35 @@
     overflow: auto;
   }
 
+  /* The patient identity banner collapses as its workspace scrolls, leaving chart navigation at the top. */
+  .wx-patient-banner-collapse {
+    display: grid;
+    grid-template-rows: 1fr;
+    flex: none;
+    min-height: 0;
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      grid-template-rows 220ms ease,
+      opacity 160ms ease,
+      transform 220ms ease;
+  }
+  .wx-patient-banner-collapse-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .wx-patient-banner-collapse.is-hidden {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-0.5rem);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wx-patient-banner-collapse {
+      transition: none;
+    }
+  }
+
   .wx-route-breadcrumbs {
     flex: none;
     padding: 1.25rem 1.5rem 0;
@@ -592,13 +627,17 @@
       transform: translateX(-100%);
       /* Hidden once off-screen so its links leave the tab order and the accessibility tree; the delay lets the slide finish. */
       visibility: hidden;
-      transition: transform 0.2s ease, visibility 0s linear 0.2s;
+      transition:
+        transform 0.2s ease,
+        visibility 0s linear 0.2s;
       box-shadow: var(--shadow-float);
     }
     .wx-sidebar.wx-nav-open {
       transform: translateX(0);
       visibility: visible;
-      transition: transform 0.2s ease, visibility 0s;
+      transition:
+        transform 0.2s ease,
+        visibility 0s;
     }
     @media (prefers-reduced-motion: reduce) {
       .wx-sidebar,

@@ -3,8 +3,9 @@
 // (migration 1435), whose partial unique index spans organizations; switching to `outside` or rotating keeps the old reservation, and
 // only the platform-ops release frees it. The database index is the enforcement point: RLS hides the other organization's row, the
 // index is checked regardless, and its unique violation becomes one typed 409 that never names the holder.
-import { CLEARINGHOUSE_RELEASE_QUIET_DAYS, ChartWardenError } from "@chartwarden/types";
+
 import type { TenantClearinghouseMode } from "@chartwarden/types";
+import { CLEARINGHOUSE_RELEASE_QUIET_DAYS, ChartWardenError } from "@chartwarden/types";
 import {
   type ConfigPatch,
   type ConfigRow,
@@ -244,7 +245,7 @@ async function openFingerprints(
   try {
     const secret = await cipher.decrypt(
       row.organizationId,
-      { vendor: row.vendor, mode: row.mode as TenantClearinghouseMode },
+      { vendor: row.vendor, mode: row.mode as TenantClearinghouseMode, rowId: row.id },
       row.secretCipher,
     );
     return cipher.fingerprints(row.vendor, secret);

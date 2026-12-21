@@ -539,7 +539,7 @@ function layoutTable(c: Cursor, b: Extract<Block, { kind: "table" }>): void {
       fill: HEAD_FILL,
     });
     headerLines.forEach((lines, i) => {
-      lines.forEach((line, li) =>
+      lines.forEach((line, li) => {
         drawText(
           c,
           line,
@@ -548,8 +548,8 @@ function layoutTable(c: Cursor, b: Extract<Block, { kind: "table" }>): void {
           "F2",
           size,
           INK,
-        ),
-      );
+        );
+      });
     });
     c.y -= headerH;
   };

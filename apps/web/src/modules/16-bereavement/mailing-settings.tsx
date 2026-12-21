@@ -8,8 +8,8 @@
 // `useBlocker` here: a router supports one blocker at a time). The shell's own exits (session expiry, maintenance, an unavailable tenant,
 // sign-in) are never blocked; a navigation held only by a save that then lands goes ahead on its own.
 import { Button, LoadingSpinner, PageHeader, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useId, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { type BlockerFunction, Link, useBlocker } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { type MailingConfig, listMailingConfigs } from "./bereavement-api";

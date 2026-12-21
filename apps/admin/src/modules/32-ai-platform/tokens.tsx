@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   StatGrid,
@@ -6,7 +7,7 @@ import {
   useApiClient,
   useRequestGuard,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/32-ai-platform — §5.1.6 token ledger + forecast
 // (`/admin/ai-platform/tokens`, `ai.tokens.read`).
 //
@@ -26,7 +27,6 @@ import type { operations } from "@chartwarden/ui";
 // dashboards disagreeing about the same month. Per-row cost is rendered verbatim; the window total is a
 // server-side aggregate that does not exist yet.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { forecastStatus } from "./status";
 import {
   EmptyListState,

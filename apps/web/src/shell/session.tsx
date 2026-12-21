@@ -1,4 +1,5 @@
 import { useApiClient } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/shell — session/tenant context (M1, ADR-0030). The authenticated actor + org
 // for the current browser session. F0 ships the context + a null default; FB-T15 self-loads it
 // from the live `GET /api/v1/auth/context` (the M2↔M3 role/membership enrichment) via the typed
@@ -9,12 +10,10 @@ import { useApiClient } from "@chartwarden/ui";
 // Session (audit #6): a loading null and a signed-out null are different, and the chromed-route guard
 // must branch on which one it is (spinner vs. redirect to /login) rather than rendering fail-open.
 import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { toSession } from "./actor-session";
 import type { Session, SessionState } from "./session-types";
 
-export type { Session } from "./session-types";
-export type { SessionState, SessionStatus } from "./session-types";
+export type { Session, SessionState, SessionStatus } from "./session-types";
 
 const SessionContext = createContext<SessionState>({ status: "loading", session: null });
 

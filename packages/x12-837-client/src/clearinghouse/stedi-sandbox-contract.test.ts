@@ -9,16 +9,16 @@ import { tokenizeInterchange } from "../eligibility/x12-envelope";
 import { InMemoryAttemptStore } from "./attempt-store";
 import { compareStediClaimJsonToX12 } from "./stedi-claim-agreement";
 import { buildStediClaimJson } from "./stedi-claim-json";
+import type { ContractScenarioResult } from "./stedi-contract-qualification";
 import {
   classifyVendorSubmission,
   contractRunGates,
   localScenario,
   summarizeQualification,
 } from "./stedi-contract-qualification";
-import type { ContractScenarioResult } from "./stedi-contract-qualification";
 import { StediTransport } from "./stedi-transport";
-import { CH } from "./types";
 import type { ClearinghouseContext, ClearinghouseSubmission } from "./types";
+import { CH } from "./types";
 
 const gates = contractRunGates(process.env);
 const RUN = gates.ready;

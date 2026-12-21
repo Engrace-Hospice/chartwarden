@@ -19,8 +19,9 @@ import {
   type operations,
   useApiClient,
 } from "@chartwarden/ui";
-import { useEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 import "./live-meeting.css";
 
 type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;
@@ -177,8 +178,8 @@ function FlagChips({ flags }: { flags: PacketContent["cover"]["discussionFlags"]
   if (flags.length === 0) return <p className="wx-row-sub">No discussion flags.</p>;
   return (
     <ul className="wx-packet-flags" aria-label="Discussion flags">
-      {flags.map((f, i) => (
-        <li key={`${f.kind}-${i}`}>
+      {keyedByText(flags, (f) => `${f.kind}|${f.detail ?? ""}`).map(({ key, item: f }) => (
+        <li key={key}>
           <StatusPill label={humanize(f.kind)} tone="warning" />
           {f.detail ? <span>{f.detail}</span> : null}
         </li>
@@ -346,8 +347,8 @@ export function DisciplineViews({
                 <p className="wx-row-sub">No open questions.</p>
               ) : (
                 <ul>
-                  {current.openQuestions.map((q, i) => (
-                    <li key={`${i}-${q}`}>{q}</li>
+                  {keyedByText(current.openQuestions, (q) => q).map(({ key, item: q }) => (
+                    <li key={key}>{q}</li>
                   ))}
                 </ul>
               )}

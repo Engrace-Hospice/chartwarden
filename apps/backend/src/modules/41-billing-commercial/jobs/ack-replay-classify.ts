@@ -8,8 +8,8 @@
 // A blocked verdict is a CODE (no record content), safe to print:
 //   no_event                    pre-1279 mismatch row: nothing was kept to re-apply (the sweep closes it as abandoned_no_event)
 //   newer_submission            a later submission reuses the control number: control numbers cycle, it must not inherit an old answer
-//   aged                        past the 45-day window (see ACK_POLL_MAX_AGE_DAYS): the sweep asks the clearinghouse once, then abandons
-//                               it audited. The tool NEVER touches these.
+//   aged                        past the 45-day window (see ACK_POLL_MAX_AGE_DAYS): an automatic sweep abandons it audited. A separate
+//                               claim-status route handles inquiries; the tool NEVER touches aged events.
 //   foreign_stream              held from another clearinghouse's stream than the one the operator named
 //   invalid_event               the stored fields no longer validate (the sweep abandons it as abandoned_invalid)
 //   scope_elsewhere             the control number belongs to another provider entity: never re-routed there

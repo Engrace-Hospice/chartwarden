@@ -2,8 +2,8 @@
 // unmounts the focused thread, so the notice takes focus and is a status region; otherwise keyboard and screen-reader
 // users are dropped on <body> with no announcement.
 import { EmptyState, Glyph } from "@chartwarden/ui";
-import { useEffect, useRef } from "react";
 import type { JSX } from "react";
+import { useEffect, useRef } from "react";
 
 const TITLE = "You no longer have access to this conversation";
 

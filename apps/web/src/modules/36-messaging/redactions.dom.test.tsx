@@ -50,6 +50,10 @@ interface Routes {
   request?: () => Reply;
   decide?: (path: string) => Reply;
 }
+function Where() {
+  return <output data-testid="where">{useLocation().pathname + useLocation().search}</output>;
+}
+
 function mount(routes: Routes) {
   const GET = vi.fn((path: string): Promise<Reply> => {
     if (path.endsWith("/redactions")) return Promise.resolve(routes.list?.() ?? ok(list([])));
@@ -59,9 +63,6 @@ function mount(routes: Routes) {
     if (path.endsWith("/redactions")) return Promise.resolve(routes.request?.() ?? fail(500));
     return Promise.resolve(routes.decide?.(path) ?? fail(500));
   });
-  const Where = () => (
-    <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
-  );
   const view = render(
     <MemoryRouter initialEntries={[PATH]}>
       <ApiClientProvider client={{ GET, POST } as unknown as ApiClient}>

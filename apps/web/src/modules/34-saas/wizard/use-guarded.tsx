@@ -2,8 +2,8 @@
 // follow-up reload, a digest, a bug) would reject silently and leave the screen looking idle. `guard` runs one and, if it throws, says so
 // on screen. The writes themselves report their refusals through `useOpsWrite`; this is only for what escapes it.
 import { InlineAlert } from "@chartwarden/ui";
-import { useCallback, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useState } from "react";
 
 const UNEXPECTED =
   "Something went wrong before this finished. Reload the page to see where things stand, then try again.";

@@ -5,11 +5,11 @@
 // exports the IMPLEMENTATION the M1 registry registers (apps/backend/src/modules/36-messaging).
 
 export {
-  createAlertEmitter,
-  createInMemoryAlertEmitter,
   type AlertEmitterPorts,
   type EmitAlertRule,
+  type InMemoryAlertEmitterOptions,
   type PersistedAlert,
   type RecordedAlert,
-  type InMemoryAlertEmitterOptions,
+  createAlertEmitter,
+  createInMemoryAlertEmitter,
 } from "./alert-emitter-impl";

@@ -348,8 +348,8 @@ export function createInMemoryAiInvocationStores(seed: InMemoryAiInvocationSeed 
 /** Re-exported so a test seeding the registry needs one import. */
 export type {
   AiActiveRoutingOverride,
-  AiBackendRoutingRow,
   AiBackendHealthStatus,
+  AiBackendRoutingRow,
   AiModelBackendKind,
   AiModelModality,
   AiTokenBudget,

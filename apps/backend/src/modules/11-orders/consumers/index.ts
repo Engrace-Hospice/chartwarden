@@ -16,11 +16,7 @@
 // consumed event name is a STRING literal (no cross-module schema import): M11 reads other modules solely
 // through the foundation outbox, never via a `dependsOn` edge (§4 boundary rule), so this task adds NO
 // edge to M11's manifest `dependsOn`.
-export {
-  type OrdersConsumerDeps,
-  M11_DISCHARGE_CASCADE_CONSUMER,
-  buildM11DischargeCascadeConsumer,
-} from "./bindings";
+
 export {
   type AdmissionDischargedPayload,
   type DischargeCascadeAction,
@@ -33,6 +29,11 @@ export {
   type SignificantChangePayload,
   decideAssessmentSuggestion,
 } from "./assessment-trigger";
+export {
+  M11_DISCHARGE_CASCADE_CONSUMER,
+  type OrdersConsumerDeps,
+  buildM11DischargeCascadeConsumer,
+} from "./bindings";
 export {
   type HopeJ2051Severity,
   type HopeJ2051TriggerPayload,

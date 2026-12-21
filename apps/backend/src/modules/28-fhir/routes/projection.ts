@@ -38,6 +38,8 @@
 // `isSudTreatment` explicitly, so this projects from those and the gate gets a real answer. The two
 // payload types are not wrong, they are incomplete for a consent-gated read; adding the flag to them is
 // the producer-side fix that would let this switch over.
+
+import type { MapperContext, OperationOutcome } from "@chartwarden/fhir";
 import {
   type EncounterDomain,
   type MedicationAdministrationDomain,
@@ -49,7 +51,6 @@ import {
   medicationRequestMapper,
   patientMapper,
 } from "@chartwarden/fhir";
-import type { MapperContext, OperationOutcome } from "@chartwarden/fhir";
 import type { AdministrationDto, MedicationOrderDto, PatientIdentity } from "@chartwarden/types";
 
 import {

@@ -20,6 +20,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/34-saas-platform — Support Sessions queue (M34 Phase-3, §4.1 platform-ops; F01/D8/D16).
 // Spec: docs/modules/... §5.1 screen inventory. The tenant-consented break-glass control surface:
 //   • /support/sessions — the active+recent session queue (GET /api/v1/platform/support-sessions),
@@ -29,7 +30,6 @@ import {
 // Live-wired over the generated typed client (useApiClient); imports only @chartwarden/ui leaves + the
 // Foundation tone map. Every cross-tenant read is an audited platform-ops read on the server.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 
 import { SUPPORT_SESSION_TONE, cap } from "./saas-status";
 
@@ -361,7 +361,10 @@ function SessionTable({
 function SessionDrawer({
   session,
   onClose,
-}: { session: SupportSessionView; onClose: () => void }): JSX.Element {
+}: {
+  session: SupportSessionView;
+  onClose: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [events, setEvents] = useState<SupportSessionEventView[] | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -1,6 +1,6 @@
 import { Button, Glyph, InlineAlert, TextAreaField, useApiClient } from "@chartwarden/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePortalPatient } from "../patient-context";
 
 interface Channel {
@@ -213,11 +213,7 @@ export function PortalMessages(): JSX.Element {
   return <PortalMessagesForPatient key={patientId ?? "no-patient"} patientId={patientId} />;
 }
 
-function PortalMessagesForPatient({
-  patientId,
-}: {
-  patientId: string | null;
-}): JSX.Element {
+function PortalMessagesForPatient({ patientId }: { patientId: string | null }): JSX.Element {
   const client = useApiClient();
   // Keep this screen insulated from openapi-fetch's repository-wide path-union recursion limit.
   const portalGet = useMemo(

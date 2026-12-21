@@ -22,10 +22,10 @@ import {
 import { orderRecordForm } from "./order-record-form";
 import { revocationForm } from "./revocation-form";
 
-export { defineForm } from "./compile";
-export type { CompiledForm } from "./compile";
-export { providedFieldIds, COMPILER_PROVIDED_FIELDS } from "./spec";
 export { ABN_PRESCRIBED_TEXT } from "./abn-form";
+export type { CompiledForm } from "./compile";
+export { defineForm } from "./compile";
+export { COMPILER_PROVIDED_FIELDS, providedFieldIds } from "./spec";
 
 /** Every compiled form by M22 template key. Registered in ../registry.ts. */
 export const COMPILED_FORMS = {

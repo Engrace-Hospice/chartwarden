@@ -14,20 +14,12 @@ import type {
   DispatchableOutboxEvent,
   OutboxConsumerBinding,
 } from "../../../bootstrap/outbox-dispatcher";
-import type { WorkerAlertPort } from "../jobs/m23-jobs";
+import type { NoticeOpsSink, WorkerAlertPort } from "../services/alert-ports";
 
 export const M23_NOTICE_FILED_LATE_EVENTS = [
   "m23.noe.filed_externally_late",
   "m23.notr.filed_externally_late",
 ] as const;
-
-/** The shape of the platform-ops notice sink (`bootstrap/platform-ops-notices.ts`), named structurally. */
-export type NoticeOpsSink = (notice: {
-  readonly kind: string;
-  readonly summary: string;
-  readonly details: Readonly<Record<string, unknown>>;
-  readonly correlationId: string;
-}) => void;
 
 export interface M23NoticeFiledLateDeps {
   readonly alerts: WorkerAlertPort;

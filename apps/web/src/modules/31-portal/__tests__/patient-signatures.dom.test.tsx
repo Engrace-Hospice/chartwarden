@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // ADR-0107 staff Signatures tab: list, send, withdraw, accept/reject an uploaded copy, permission hiding, and the refusals.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -165,7 +165,7 @@ describe("PatientSignatures", () => {
     fireEvent.change(select, { target: { value: "election_statement" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
     await waitFor(() => expect(post).toHaveBeenCalled());
-    expect((post.mock.calls[0]?.[1] as { body: unknown }).body).toEqual({
+    expect((post.mock.calls[0]![1] as { body: unknown }).body).toEqual({
       patientId: "p-1",
       docKind: "election_statement",
       targetRef: "es-1",
@@ -231,13 +231,13 @@ describe("PatientSignatures", () => {
     expect(link.getAttribute("href")).toBe("/documents/doc-9/versions");
     await confirmAccept();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect((post.mock.calls[0]?.[1] as { body: unknown }).body).toEqual({
+    expect((post.mock.calls[0]![1] as { body: unknown }).body).toEqual({
       decision: "accepted",
       uploadedDocumentId: "doc-9",
     });
     fireEvent.click(await screen.findByRole("button", { name: /^Reject/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
-    expect((post.mock.calls[1]?.[1] as { body: unknown }).body).toEqual({
+    expect((post.mock.calls[1]![1] as { body: unknown }).body).toEqual({
       decision: "rejected",
       uploadedDocumentId: "doc-9",
     });
@@ -354,7 +354,7 @@ describe("PatientSignatures", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Reject/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     const keyOf = (i: number) =>
-      (post.mock.calls[i]?.[1] as unknown as { headers: Record<string, string> }).headers[
+      (post.mock.calls[i]![1] as unknown as { headers: Record<string, string> }).headers[
         "Idempotency-Key"
       ];
     expect(keyOf(0)).toBeTruthy();
@@ -380,7 +380,7 @@ describe("PatientSignatures", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Reject/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     const keyOf = (i: number) =>
-      (post.mock.calls[i]?.[1] as unknown as { headers: Record<string, string> }).headers[
+      (post.mock.calls[i]![1] as unknown as { headers: Record<string, string> }).headers[
         "Idempotency-Key"
       ];
     expect(keyOf(1)).not.toBe(keyOf(0));

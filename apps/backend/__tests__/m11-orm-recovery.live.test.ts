@@ -2132,9 +2132,9 @@ describe.skipIf(!DB_URL)(
     };
     const ESCALATED = ["orders.transmission.cosign_escalated"];
     // Lazy: `memberD`/`memberA2`/`memberC` are assigned in beforeAll, AFTER this describe body is collected.
-    const PD = (): Person => [memberD, USER_D];
-    const PB = (): Person => [memberA2, USER_B];
-    const PC = (): Person => [memberC, USER_C];
+    const pd = (): Person => [memberD, USER_D];
+    const pb = (): Person => [memberA2, USER_B];
+    const pc = (): Person => [memberC, USER_C];
     const requestOf = async (requestId: string) =>
       (await admin.query("SELECT * FROM order_recovery_request WHERE id=$1", [requestId]))
         .rows[0] as Record<string, unknown>;
@@ -2143,19 +2143,19 @@ describe.skipIf(!DB_URL)(
       const { now } = clockFrom("2031-03-01T00:00:00Z");
       const b = backendWith({ now, escalationThreshold: 3 });
       for (let i = 0; i < 3; i++)
-        expect((await executeOne(b, PD(), PB())).done.outcome).toBe("redispatched");
+        expect((await executeOne(b, pd(), pb())).done.outcome).toBe("redispatched");
 
       const id = await heldOrder();
-      const filed = await fileWith(b, id, PD());
+      const filed = await fileWith(b, id, pd());
       const dispatched = await count(id, "m11.order.hl7_orm_requested");
 
       // The SAME pair is at its pair bound…
-      await expect(cosignWith(b, id, filed.recovery!.id, PB())).rejects.toMatchObject({
+      await expect(cosignWith(b, id, filed.recovery!.id, pb())).rejects.toMatchObject({
         statusCode: 409,
         message: expect.stringContaining("(escalation_required)"),
       });
       // …and a DIFFERENT co-signer is still stopped by the REQUESTER's own bound (the requester cannot shop for a friendlier second person).
-      await expect(cosignWith(b, id, filed.recovery!.id, PC())).rejects.toMatchObject({
+      await expect(cosignWith(b, id, filed.recovery!.id, pc())).rejects.toMatchObject({
         statusCode: 409,
         message: expect.stringContaining("(escalation_required)"),
       });
@@ -2169,7 +2169,7 @@ describe.skipIf(!DB_URL)(
       expect(await attestations(id)).toHaveLength(0);
 
       // A holder of `orders.transmission.cosign_escalated` approves it — and that is on the record.
-      const done = await cosignWith(b, id, filed.recovery!.id, PC(), ESCALATED);
+      const done = await cosignWith(b, id, filed.recovery!.id, pc(), ESCALATED);
       expect(done.outcome).toBe("redispatched");
       expect(await requestOf(filed.recovery!.id)).toMatchObject({
         status: "executed",
@@ -2188,17 +2188,17 @@ describe.skipIf(!DB_URL)(
       const { now } = clockFrom("2032-03-01T00:00:00Z");
       const b = backendWith({ now, escalationThreshold: 3 });
       for (let i = 0; i < 3; i++)
-        expect((await executeOne(b, PC(), PB())).done.outcome).toBe("redispatched");
+        expect((await executeOne(b, pc(), pb())).done.outcome).toBe("redispatched");
 
       // B files, C co-signs: B's own requester count is 0, but the (B, C) PAIR has executed 3 times.
       const id = await heldOrder();
-      const filed = await fileWith(b, id, PB());
-      await expect(cosignWith(b, id, filed.recovery!.id, PC())).rejects.toMatchObject({
+      const filed = await fileWith(b, id, pb());
+      await expect(cosignWith(b, id, filed.recovery!.id, pc())).rejects.toMatchObject({
         statusCode: 409,
         message: expect.stringContaining("this requester and co-signer have already executed 3"),
       });
       // A different second person for the same request is a different pair and a requester with no history: it executes.
-      expect((await cosignWith(b, id, filed.recovery!.id, PD())).outcome).toBe("redispatched");
+      expect((await cosignWith(b, id, filed.recovery!.id, pd())).outcome).toBe("redispatched");
       expect(await requestOf(filed.recovery!.id)).toMatchObject({
         status: "executed",
         cosigned_escalated: false,
@@ -2208,12 +2208,12 @@ describe.skipIf(!DB_URL)(
     it("F-203 COLLUSION BOUND: the window slides — recoveries older than 24 h no longer count, so the same pair is un-bounded again", async () => {
       const { clk, now } = clockFrom("2033-03-01T00:00:00Z");
       const b = backendWith({ now, escalationThreshold: 3 });
-      for (let i = 0; i < 3; i++) await executeOne(b, PD(), PB());
+      for (let i = 0; i < 3; i++) await executeOne(b, pd(), pb());
       // 23 h later the three still count.
       clk.t += 23 * 3_600_000;
       const stillBound = await heldOrder();
-      const f1 = await fileWith(b, stillBound, PD());
-      await expect(cosignWith(b, stillBound, f1.recovery!.id, PB())).rejects.toMatchObject({
+      const f1 = await fileWith(b, stillBound, pd());
+      await expect(cosignWith(b, stillBound, f1.recovery!.id, pb())).rejects.toMatchObject({
         message: expect.stringContaining("(escalation_required)"),
       });
       await svc.cancelLabTransmissionRecovery(
@@ -2226,21 +2226,21 @@ describe.skipIf(!DB_URL)(
       );
       // 25 h after the first three, they have aged out.
       clk.t += 3 * 3_600_000;
-      expect((await executeOne(b, PD(), PB())).done.outcome).toBe("redispatched");
+      expect((await executeOne(b, pd(), pb())).done.outcome).toBe("redispatched");
     });
 
     it("F-203 COLLUSION BOUND (race): two co-signs by the same pair on DIFFERENT orders, in flight together at the bound's edge, cannot BOTH slip under it — the second waits, recounts, and needs the escalated key", async () => {
       const { now } = clockFrom("2036-03-01T00:00:00Z");
       const b = backendWith({ now, escalationThreshold: 2 });
-      await executeOne(b, PD(), PB()); // 1 executed: one more is still allowed, the one after that is not
+      await executeOne(b, pd(), pb()); // 1 executed: one more is still allowed, the one after that is not
       const x = await heldOrder();
       const y = await heldOrder();
-      const fx = await fileWith(b, x, PD());
-      const fy = await fileWith(b, y, PD());
+      const fx = await fileWith(b, x, pd());
+      const fy = await fileWith(b, y, pd());
       // Different orders ⇒ different order-row locks: only the per-person advisory lock serializes them.
       const results = await Promise.allSettled([
-        cosignWith(b, x, fx.recovery!.id, PB()),
-        cosignWith(b, y, fy.recovery!.id, PB()),
+        cosignWith(b, x, fx.recovery!.id, pb()),
+        cosignWith(b, y, fy.recovery!.id, pb()),
       ]);
       const ok = results.filter((r) => r.status === "fulfilled");
       const refused = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
@@ -2254,7 +2254,7 @@ describe.skipIf(!DB_URL)(
       // The bound is out of reach (every execution proceeds — this case is about the SIGNAL); the org-rate threshold is 4.
       // `escalationThreshold` also sets the PAIR signal's threshold, so the pair signal stays silent here.
       const b = backendWith({ now, escalationThreshold: 100_000, orgRateThreshold: 4 });
-      for (let i = 0; i < 5; i++) await executeOne(b, PD(), PB());
+      for (let i = 0; i < 5; i++) await executeOne(b, pd(), pb());
       await settle();
 
       const anomalies = alertLog.filter((a) => a.eventType === "m11.order.recovery_anomaly");
@@ -2285,9 +2285,9 @@ describe.skipIf(!DB_URL)(
     it("F-203 COLLUSION SIGNALS: a pair at its threshold raises exactly one critical `repeat_pair` alert, symmetric under swapping requester/co-signer", async () => {
       const { now } = clockFrom("2035-03-01T00:00:00Z");
       const b = backendWith({ now, escalationThreshold: 3, orgRateThreshold: 100_000 });
-      await executeOne(b, PC(), PB());
-      await executeOne(b, PC(), PB());
-      await executeOne(b, PC(), PB()); // the pair's 3rd — at the threshold
+      await executeOne(b, pc(), pb());
+      await executeOne(b, pc(), pb());
+      await executeOne(b, pc(), pb()); // the pair's 3rd — at the threshold
       await settle();
       wires = []; // settling delivered the three real re-dispatches; the next `heldOrder()` asserts a clean wire
       const pair = alertLog.filter(
@@ -2303,8 +2303,8 @@ describe.skipIf(!DB_URL)(
       // The reversed pair (B files, C co-signs) is the SAME pair — bounded, so it needs the escalated key; when an escalated
       // holder co-signs, the alert it raises carries the SAME correlation id (M36 keeps one alert for the window).
       const id = await heldOrder();
-      const f = await fileWith(b, id, PB());
-      await cosignWith(b, id, f.recovery!.id, PC(), ESCALATED);
+      const f = await fileWith(b, id, pb());
+      await cosignWith(b, id, f.recovery!.id, pc(), ESCALATED);
       await settle();
       const again = alertLog.filter(
         (a) => a.eventType === "m11.order.recovery_anomaly" && a.payload.signal === "repeat_pair",
@@ -2610,7 +2610,7 @@ describe.skipIf(!DB_URL)(
         ormPorts,
         NO_BOUND as never,
       );
-      await expect(cosignWith(broken as never, id, filed.recovery!.id, PB())).rejects.toThrow(
+      await expect(cosignWith(broken as never, id, filed.recovery!.id, pb())).rejects.toThrow(
         "outbox down",
       );
 
@@ -2769,13 +2769,13 @@ describe.skipIf(!DB_URL)(
         },
       });
       const id = await heldOrder();
-      await expect(fileWith(alone, id, PD())).rejects.toThrow(/no_eligible_cosigner/);
+      await expect(fileWith(alone, id, pd())).rejects.toThrow(/no_eligible_cosigner/);
       expect(seen).toEqual([[ORG_A, USER_D]]); // asked about THIS org, excluding the requester
       expect(await requests(id)).toHaveLength(0);
       expect((await orderRow(id)).transmission_status).toBe("failed"); // nothing changed on the order
 
       const two = backendWith({ countEligibleCosigners: async () => 1 });
-      const filed = await fileWith(two, id, PD());
+      const filed = await fileWith(two, id, pd());
       expect(filed.outcome).toBe("pending_cosign");
       expect(await requests(id)).toHaveLength(1);
 
@@ -2783,7 +2783,7 @@ describe.skipIf(!DB_URL)(
       const other = await heldOrder();
       const single = await alone.recoverLabTransmission(
         ORG_A,
-        PD()[0],
+        pd()[0],
         other,
         "received_by_lab",
         EVIDENCE,

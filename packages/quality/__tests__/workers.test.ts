@@ -10,6 +10,7 @@
 //   • the cahps export worker flips rows to `export_failed` + emits only on the §4.8 terminal attempt;
 //   • the pure cron decision cores (`decideSraReminder`, `priorCalendarMonthPeriod`) are total + correct.
 import type { schema } from "@chartwarden/db";
+import type { MeasureRegistration } from "@chartwarden/quality";
 import {
   type CahpsExportPorts,
   type MeasureRecomputePorts,
@@ -24,7 +25,6 @@ import {
   registerMeasure,
   runNightlyRecompute,
 } from "@chartwarden/quality";
-import type { MeasureRegistration } from "@chartwarden/quality";
 import { describe, expect, it } from "vitest";
 
 const snapshot = { note: "test" } as unknown as schema.MeasureComputationSnapshot;

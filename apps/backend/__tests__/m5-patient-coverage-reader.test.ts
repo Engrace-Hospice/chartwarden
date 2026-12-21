@@ -133,7 +133,7 @@ describe("M24 eligibility-check outbox payload", () => {
 
   it("carries no recipient id — only the masked tail is ever persisted (D12 / §3.6)", () => {
     const entry = M24_OUTBOX_EVENTS.find((e) => e.eventName === "m24.medicaid_eligibility.checked");
-    const keys = Object.keys((entry?.payloadSchema as { properties?: object }).properties ?? {});
+    const keys = Object.keys((entry!.payloadSchema as { properties?: object }).properties ?? {});
     expect(keys).not.toContain("subscriberId");
     expect(keys).not.toContain("recipientId");
   });

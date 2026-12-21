@@ -1,5 +1,5 @@
-import { HospiceCoverageSchema } from "@chartwarden/types";
 import type { M21EventName, ModuleEventContribution } from "@chartwarden/types";
+import { HospiceCoverageSchema } from "@chartwarden/types";
 // apps/backend/src/modules/21-supplies/events-by-m21.ts — Module 21's outbox-event contributions
 // (spec §4.5.2). The `m21.*` taxonomy under the `m21.` namespace (M01 D8 / M03 D9 / M04 D9).
 //

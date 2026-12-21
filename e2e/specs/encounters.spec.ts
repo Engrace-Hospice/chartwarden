@@ -41,8 +41,9 @@
 // Signs in as the RN. `admin@` holds every permission key and no clinical role, so the discipline
 // derivation resolves to the empty set for them and the modal correctly offers nothing — the same
 // RBAC/ABAC split `hope.spec.ts` and `emar.spec.ts` sign in around.
-import { expect, test } from "@playwright/test";
+
 import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT, RN_ACCOUNT } from "../fixtures/credentials";
 import {
   enrolPasskey,
@@ -333,6 +334,11 @@ test.describe("Encounters", () => {
     await signButton.click();
     const signDialog = page.getByRole("dialog", { name: "Sign encounter" });
     await expect(signDialog).toBeVisible();
+    // Signing needs the delivery modality answered (816fb6647): the visit above was scheduled telephonic.
+    await signDialog
+      .getByRole("group", { name: "How was this visit delivered?" })
+      .getByRole("radio", { name: "Telephonic" })
+      .check();
     await signDialog.getByRole("checkbox").check();
     await signDialog.getByRole("button", { name: "Sign & commit" }).click();
     await expect(signDialog).toBeHidden({ timeout: 20_000 });

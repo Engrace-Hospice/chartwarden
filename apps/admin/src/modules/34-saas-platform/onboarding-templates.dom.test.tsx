@@ -3,8 +3,8 @@
 // other platform write: behind a reason, one Idempotency-Key per attempt.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { OnboardingTemplates } from "./onboarding-templates";
 import { ok, refused, renderAt, stubClient } from "./onboarding/test-support";
+import { OnboardingTemplates } from "./onboarding-templates";
 
 const LIST = "/api/v1/platform/onboarding-templates";
 const EMPTY_PAGE = { items: [], nextCursor: null, hasMore: false };

@@ -64,6 +64,32 @@ describe.skipIf(!DB_URL)("M23 Claim.MD response inbox — LIVE Postgres", () => 
     expect(flags.rows[0]).toMatchObject({ relrowsecurity: true, relforcerowsecurity: true });
   });
 
+  it("grants the capture role only the additional submitted-PCN column needed by identity matching", async () => {
+    await admin.query("SET ROLE claimmd_capture");
+    try {
+      const grants = await admin.query<{
+        current_user: string;
+        can_read_external_pcn: boolean;
+        can_read_generated_file: boolean;
+      }>(
+        `SELECT current_user,
+                has_column_privilege(current_user,'claim_submission','external_patient_control_number','SELECT') AS can_read_external_pcn,
+                has_column_privilege(current_user,'claim_submission','generated_file_uri','SELECT') AS can_read_generated_file`,
+      );
+      expect(grants.rows[0]).toEqual({
+        current_user: "claimmd_capture",
+        can_read_external_pcn: true,
+        can_read_generated_file: false,
+      });
+      await admin.query("SELECT external_patient_control_number FROM claim_submission LIMIT 0");
+      await expect(
+        admin.query("SELECT generated_file_uri FROM claim_submission LIMIT 0"),
+      ).rejects.toThrow(/permission denied/);
+    } finally {
+      await admin.query("RESET ROLE");
+    }
+  });
+
   it("allows one concurrent capture lease winner and fences the losing worker", async () => {
     const inserted = await admin.query<{ id: string }>(
       `INSERT INTO claimmd_response_stream(account_reference,usage,cursor,lease_owner,lease_until)

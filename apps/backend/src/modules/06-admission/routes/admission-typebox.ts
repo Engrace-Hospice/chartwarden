@@ -575,6 +575,7 @@ export const TransferInSchema = Type.Object({
 // submodule (M6-T09); re-exported here so existing importers keep resolving `DischargeReason` from the
 // TypeBox module and the schema union stays in lock-step with the policy table.
 export { DISCHARGE_REASONS, type DischargeReason } from "../discharge";
+
 import { DISCHARGE_REASONS } from "../discharge";
 import { PHYSICIAN_SIGNER_CAPACITIES } from "../physician-authority";
 

@@ -62,6 +62,8 @@ export interface UserProvisioningResult {
 
 export interface UserProvisioningService {
   provision(input: UserProvisioningInput): Promise<UserProvisioningResult>;
+  /** Fixed-role, local-only clinician provisioning for the configured synthetic billing operator. */
+  provisionSyntheticClinician(input: UserProvisioningInput): Promise<UserProvisioningResult>;
   resetPassword(input: {
     organizationId: string;
     actorUserId: string;
@@ -202,95 +204,121 @@ export function createUserProvisioningService(deps: {
   roleGuard: ProposedRoleGuard;
   roleAttacher: ProposedRoleAttacher;
   audit: AuditExecutor;
+  syntheticBillingPreparationAccess?: (organizationId: string, userId: string) => Promise<boolean>;
 }): UserProvisioningService {
-  return {
-    async provision(input) {
-      if (input.roleIds.length === 0)
-        throw new ChartWardenError("INVALID_ROLE", "at least one role is required", 422);
-      const roleKeys = await deps.roles.resolveKeys(input.organizationId, input.roleIds);
+  const provision = async (
+    input: UserProvisioningInput,
+    syntheticClinician = false,
+  ): Promise<UserProvisioningResult> => {
+    if (input.roleIds.length === 0)
+      throw new ChartWardenError("INVALID_ROLE", "at least one role is required", 422);
+    const roleKeys = await deps.roles.resolveKeys(input.organizationId, input.roleIds);
+    if (syntheticClinician) {
+      if (
+        !deps.syntheticBillingPreparationAccess ||
+        !(await deps.syntheticBillingPreparationAccess(input.organizationId, input.actorUserId))
+      ) {
+        throw new ChartWardenError("NOT_FOUND", "user not found", 404);
+      }
+      if (
+        input.email?.toLowerCase().endsWith("@claimmd-test.example.test") !== true ||
+        roleKeys.length !== 1 ||
+        roleKeys[0] !== "medical_director" ||
+        !deps.roleAttacher.attachSyntheticClinician
+      ) {
+        throw new ChartWardenError(
+          "SYNTHETIC_CLINICIAN_PROVISIONING_REFUSED",
+          "the isolated test lane permits only one reserved synthetic Medical Director account",
+          422,
+        );
+      }
+    } else {
       await deps.roleGuard.assertProposable({
         organizationId: input.organizationId,
         inviterUserId: input.actorUserId,
         roleKeys,
         auditContext: input.auditContext,
       });
-      if (!(await deps.lifecycle.validateLocations(input.organizationId, input.defaultLocationIds)))
-        throw new ChartWardenError(
-          "INVALID_LOCATION",
-          "one or more locations are unavailable",
-          422,
-        );
-      const organizationName = await deps.lifecycle.organizationName(input.organizationId);
-      if (!organizationName) throw new ChartWardenError("NOT_FOUND", "organization not found", 404);
+    }
+    if (!(await deps.lifecycle.validateLocations(input.organizationId, input.defaultLocationIds)))
+      throw new ChartWardenError("INVALID_LOCATION", "one or more locations are unavailable", 422);
+    const organizationName = await deps.lifecycle.organizationName(input.organizationId);
+    if (!organizationName) throw new ChartWardenError("NOT_FOUND", "organization not found", 404);
 
-      let userId: string;
-      try {
-        ({ userId } = await deps.credentials.provision({
-          name: input.name,
-          username: input.username,
-          email: input.email,
-          password: input.temporaryPassword,
-        }));
-      } catch (error) {
-        const policy = asPasswordPolicyError(error);
-        if (policy) throw policy;
-        // Deliberately does not reveal whether a username or email belongs to another tenant.
-        throw new ChartWardenError(
-          "IDENTITY_CONFLICT",
-          "the requested identity is unavailable",
-          409,
-        );
-      }
+    let userId: string;
+    try {
+      ({ userId } = await deps.credentials.provision({
+        name: input.name,
+        username: input.username,
+        email: input.email,
+        password: input.temporaryPassword,
+      }));
+    } catch (error) {
+      const policy = asPasswordPolicyError(error);
+      if (policy) throw policy;
+      // Deliberately does not reveal whether a username or email belongs to another tenant.
+      throw new ChartWardenError("IDENTITY_CONFLICT", "the requested identity is unavailable", 409);
+    }
 
-      let membershipId: string | null = null;
-      try {
-        const membership = await deps.memberships.create({
-          userId,
-          organizationId: input.organizationId,
-          organizationName,
-          defaultLocationIds: [...input.defaultLocationIds],
-        });
-        membershipId = membership.membershipId;
-        const attached = await deps.roleAttacher.attach({
-          organizationId: input.organizationId,
-          membershipId,
-          roleKeys,
-          grantedByUserId: input.actorUserId,
-        });
-        if (attached.unresolved.length > 0 || attached.attached.length !== roleKeys.length)
-          throw new ChartWardenError("ROLE_ASSIGNMENT_FAILED", "roles could not be assigned", 409);
-        await audit(deps.audit, input.auditContext, {
-          eventType: "m2.user.provisioned",
-          resourceKind: "user",
-          resourceId: userId,
-          outcome: "success",
-          retentionClass: "compliance",
-          after: {
+    let membershipId: string | null = null;
+    try {
+      const membership = await deps.memberships.create({
+        userId,
+        organizationId: input.organizationId,
+        organizationName,
+        defaultLocationIds: [...input.defaultLocationIds],
+      });
+      membershipId = membership.membershipId;
+      const attached = syntheticClinician
+        ? await deps.roleAttacher.attachSyntheticClinician!({
             organizationId: input.organizationId,
             membershipId,
-            roleIds: [...input.roleIds],
-            credentialState: "password_change_required",
-          },
-        });
-        return {
-          userId,
+            grantedByUserId: input.actorUserId,
+          })
+        : await deps.roleAttacher.attach({
+            organizationId: input.organizationId,
+            membershipId,
+            roleKeys,
+            grantedByUserId: input.actorUserId,
+          });
+      if (attached.unresolved.length > 0 || attached.attached.length !== roleKeys.length)
+        throw new ChartWardenError("ROLE_ASSIGNMENT_FAILED", "roles could not be assigned", 409);
+      await audit(deps.audit, input.auditContext, {
+        eventType: "m2.user.provisioned",
+        resourceKind: "user",
+        resourceId: userId,
+        outcome: "success",
+        retentionClass: "compliance",
+        after: {
+          organizationId: input.organizationId,
           membershipId,
-          name: input.name,
-          username: input.username,
-          email: input.email,
-          credentialState: "password_change_required",
           roleIds: [...input.roleIds],
-          defaultLocationIds: [...input.defaultLocationIds],
-        };
-      } catch (error) {
-        if (membershipId)
-          await Promise.resolve(deps.memberships.removeProvisioned(membershipId)).catch(
-            () => undefined,
-          );
-        await deps.credentials.deleteProvisionedIdentity(userId).catch(() => undefined);
-        throw error;
-      }
-    },
+          credentialState: "password_change_required",
+        },
+      });
+      return {
+        userId,
+        membershipId,
+        name: input.name,
+        username: input.username,
+        email: input.email,
+        credentialState: "password_change_required",
+        roleIds: [...input.roleIds],
+        defaultLocationIds: [...input.defaultLocationIds],
+      };
+    } catch (error) {
+      if (membershipId)
+        await Promise.resolve(deps.memberships.removeProvisioned(membershipId)).catch(
+          () => undefined,
+        );
+      await deps.credentials.deleteProvisionedIdentity(userId).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  return {
+    provision: (input) => provision(input),
+    provisionSyntheticClinician: (input) => provision(input, true),
 
     async resetPassword(input) {
       const eligibility = await deps.lifecycle.tenantResetEligibility(

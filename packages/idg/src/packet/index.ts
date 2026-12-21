@@ -5,6 +5,7 @@
 // (`freeze.ts`), the BASIC `PacketSnapshot` + discipline-view builder (`builder.ts`), and the W-SUD-01 42 CFR
 // Part 2 read-path redactor (`sud-redactor.ts`). No DB, no Fastify, no cross-module schema import —
 // `@chartwarden/types` + the local `@chartwarden/idg` policy constants only.
-export * from "./freeze";
+
 export * from "./builder";
+export * from "./freeze";
 export * from "./sud-redactor";

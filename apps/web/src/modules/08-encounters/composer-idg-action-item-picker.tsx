@@ -22,8 +22,8 @@
 // can reach without an item to uncheck: no key, M14 not answering, an empty list, and under a list in which no item is linked. The list is read again after a clear
 // because the clear's own answer is not the list; until it answers, the picture is the list with nothing linked (`settle`), so nothing flashes and the focus stays.
 import { Button, InlineAlert, Panel, formatDateOnly, useApiClient } from "@chartwarden/ui";
-import { Fragment, useId, useRef } from "react";
 import type { JSX, KeyboardEvent, ReactNode } from "react";
+import { Fragment, useId, useRef } from "react";
 import {
   type IdgActionItem,
   type IdgActionItemsView,

@@ -1485,8 +1485,8 @@ fixture holds what it saw, and a test that needs no tool fails when the producti
   as flags that print and exit. `pg_restore` reads its archive before it connects, so its roles come from the help's metavariable (`HOSTNAME`, `NAME`); the recorder says so. The test (no tool needed, 2,900 cases) proves that
   every recorded option is read by the production table as the real program reads it (a valued option is never a flag, a flag never valued, the role of a host or connection-string option is kept, an option missing from a table that must
   be complete fails), that every recorded abbreviation resolves as getopt_long resolved it, that every spelling of every recorded option in front of a non-local host leaves the answer a refusal (the monotonicity walk iterates the
-  FIXTURE, not the table), and, when the program is installed (looked up on `PATH`, then in the package manager's directories: the hard-coded Homebrew path of wave 10 is gone), that a live re-recording equals the committed fixture:
-  it fails, it does not skip, when they differ. It skips when the program is not installed, and (silently, in the wave-11 test) when the installed major is not 16; since wave 12 the major-18 re-record
+  FIXTURE, not the table), and, when the program is installed with the recorded platform and version (looked up on `PATH`, then in the package manager's directories: the hard-coded Homebrew path of wave 10 is gone), that a live re-recording equals the committed fixture:
+  it fails when output differs on a matching platform and version. It skips with a named reason when the program is not installed or the installed platform/version differs; since wave 12 the major-18 re-record
   (psql, pg_dump, pg_restore) names the recorded and the installed major in its title and an installed but unrecorded major is a named `skip` in `harness-db-flags-wave12f.test.ts`. The production table is
   NOT built from the fixtures at run time (`db-target-flags.ts` is a static
   literal regenerated from them). The production table `TARGET_CLIENTS` is the hand table of `db-target-clients.ts` UNITED with that literal (`verified()` in `db-target-clients.ts`).

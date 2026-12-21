@@ -19,6 +19,7 @@ import {
   InlineAlert,
   KpiCard,
   LoadingSpinner,
+  StatGrid,
   StatusPill,
   TextField,
   interactiveRowProps,
@@ -26,8 +27,8 @@ import {
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { type PatientNames, usePatientNames } from "../../shell/patient-names";
 import { useSession } from "../../shell/session";
@@ -150,7 +151,7 @@ export function HeldTransmissions(): JSX.Element {
           </Button>
         </header>
 
-        <div className="wx-stat-grid" aria-label="Held transmission summary">
+        <StatGrid label="Held transmission summary">
           <KpiCard
             icon="send"
             label="Held"
@@ -177,7 +178,7 @@ export function HeldTransmissions(): JSX.Element {
             value={items && all.length > 0 ? heldAge(counts.oldest) : "—"}
             detail="Since the order was marked failed"
           />
-        </div>
+        </StatGrid>
 
         {items === null ? (
           <LoadingSpinner />

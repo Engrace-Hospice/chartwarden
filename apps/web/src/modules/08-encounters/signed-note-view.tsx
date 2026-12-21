@@ -83,7 +83,9 @@ function VersionRow({ version }: { readonly version: NoteVersion }): JSX.Element
 
 function VersionHistory({
   versions,
-}: { readonly versions: readonly NoteVersion[] | null }): JSX.Element {
+}: {
+  readonly versions: readonly NoteVersion[] | null;
+}): JSX.Element {
   if (versions === null) {
     return <p className="wx-row-sub">Earlier versions are not available.</p>;
   }

@@ -7,8 +7,6 @@
 // that would ship the drift. The owned-table descriptors are likewise pinned to the manifest, the single
 // source of truth for what M28 owns.
 
-import { describe, expect, it } from "vitest";
-
 import {
   fhirBulkExportRequestKind,
   fhirBulkExportStatus,
@@ -58,6 +56,7 @@ import {
   M28_TABLE_NAMES,
   M28_TABLE_TENANCY,
 } from "@chartwarden/types";
+import { describe, expect, it } from "vitest";
 import { MODULES } from "../../../architecture/module-manifest";
 
 /** Each triple is (SQL type name, the pgEnum's runtime values, the leaf mirror's members). The third

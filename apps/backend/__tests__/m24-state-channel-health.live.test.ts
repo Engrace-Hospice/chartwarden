@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildCredentialCipherPort } from "../src/modules/24-billing-medicaid/credential-crypto";
+import { buildCredentialCipherPort } from "../src/modules/24-billing-medicaid/credential-cipher";
 import {
   type StateChannelBreakerState,
   type StateChannelHealthProbePort,
@@ -41,7 +41,7 @@ describe.skipIf(!DB_URL)(
     let handle: ReturnType<typeof createDbClient>;
     let peA: string;
     let peB: string;
-    const cipher = buildCredentialCipherPort(TEST_KEK);
+    const cipher = buildCredentialCipherPort({ kek: TEST_KEK, scheme: "legacy" });
 
     async function resetSchema() {
       await admin.query("DROP SCHEMA IF EXISTS public CASCADE");
@@ -112,7 +112,10 @@ describe.skipIf(!DB_URL)(
           args.providerEntityId,
           args.serviceState,
           args.channel,
-          cipher.seal(args.orgId, args.clientSecret),
+          await cipher.seal(
+            { organizationId: args.orgId, rowId: id, column: "client_secret_cipher" },
+            args.clientSecret,
+          ),
           args.portalUrl,
           USER,
         ],

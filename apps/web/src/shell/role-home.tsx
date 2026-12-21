@@ -8,16 +8,16 @@
 // viewed" patient list, so the cards show current detail instead and the patient panel lists the
 // patients the open work refers to.
 import { visitPurposeLabel } from "@chartwarden/types";
-import { EmptyState, Glyph, type GlyphName, Panel, t, useApiClient } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { EmptyState, Glyph, type GlyphName, Panel, t, useApiClient } from "@chartwarden/ui";
 import type { JSX, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { canSeeScreen } from "./actor-session";
 import { noteHref } from "./note-href";
 import type { WebScreenDescriptor } from "./screen-registry";
-import { useSession } from "./session";
 import type { Session } from "./session";
+import { useSession } from "./session";
 
 type Tone = "neutral" | "healthy" | "info" | "warning" | "critical";
 type Severity = "critical" | "warning" | "info";
@@ -297,10 +297,17 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
     id: "referrals",
     permission: "referral.read",
     async load(client) {
-      const res = await client.GET("/api/v1/referrals", { params: { query: { limit: 50 } } });
+      const [res, receivedRes] = await Promise.all([
+        client.GET("/api/v1/referrals", { params: { query: { limit: 50 } } }),
+        client.GET("/api/v1/referrals", { params: { query: { status: "received", limit: 50 } } }),
+      ]);
       if (res.error) throw res.error;
+      if (receivedRes.error) throw receivedRes.error;
       const items = pageItems<{ id: string; state: string }>(res.data);
-      const received = countBy(items, (x) => x.state === "received");
+      const receivedItems = pageItems<{ id: string; state: string }>(receivedRes.data);
+      const received = receivedItems.length;
+      const hasMore = Boolean(receivedRes.data?.nextCursor);
+      const receivedLabel = `${received}${hasMore ? "+" : ""}`;
       const triaged = countBy(items, (x) => x.state === "triaged" || x.state === "evaluated");
       return {
         kpis: [
@@ -308,7 +315,7 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
             id: "referrals-open",
             label: "Referrals",
             value: String(received + triaged),
-            detail: `${received} awaiting triage`,
+            detail: `${receivedLabel} awaiting triage`,
             href: "/referrals",
             tone: received > 0 ? "warning" : "healthy",
             icon: "user-plus",
@@ -321,10 +328,13 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                 {
                   id: "referrals-received",
                   type: "DUE",
-                  title: `${received} referral${received === 1 ? "" : "s"} awaiting triage`,
+                  title: `${receivedLabel} referral${received === 1 && !hasMore ? "" : "s"} awaiting triage`,
                   description: "Referral inbox",
                   severity: "warning",
-                  href: "/referrals",
+                  href:
+                    received === 1 && !hasMore
+                      ? `/referrals/${receivedItems[0]!.id}`
+                      : "/referrals?filter=needs_review",
                   module: "Admissions",
                 },
               ]
@@ -336,17 +346,24 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
     id: "admissions",
     permission: "admission.read",
     async load(client) {
-      const res = await client.GET("/api/v1/admissions", { params: { query: { limit: 50 } } });
+      const [res, pendingRes] = await Promise.all([
+        client.GET("/api/v1/admissions", { params: { query: { limit: 50 } } }),
+        client.GET("/api/v1/admissions", { params: { query: { state: "pending", limit: 50 } } }),
+      ]);
       if (res.error) throw res.error;
+      if (pendingRes.error) throw pendingRes.error;
       const items = pageItems<{ id: string; state: string }>(res.data);
-      const pending = countBy(items, (x) => x.state === "pending");
+      const pendingItems = pageItems<{ id: string; state: string }>(pendingRes.data);
+      const pending = pendingItems.length;
+      const hasMore = Boolean(pendingRes.data?.nextCursor);
+      const pendingLabel = `${pending}${hasMore ? "+" : ""}`;
       const active = countBy(items, (x) => x.state === "active" || x.state === "activated");
       return {
         kpis: [
           {
             id: "admissions-pending",
             label: "Pending Admissions",
-            value: String(pending),
+            value: pendingLabel,
             detail: `${active} active`,
             href: "/admissions",
             tone: pending > 0 ? "warning" : "healthy",
@@ -360,10 +377,13 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                 {
                   id: "admissions-pending",
                   type: "DUE",
-                  title: `${pending} admission${pending === 1 ? "" : "s"} pending`,
+                  title: `${pendingLabel} admission${pending === 1 && !hasMore ? "" : "s"} pending`,
                   description: "Admission census",
                   severity: "warning",
-                  href: "/admissions",
+                  href:
+                    pending === 1 && !hasMore
+                      ? `/admissions/${pendingItems[0]!.id}`
+                      : "/admissions?state=pending",
                   module: "Admissions",
                 },
               ]
@@ -385,7 +405,8 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
       const open = [...(res.data?.schedules ?? [])].sort((a, b) =>
         a.windowClosesAt.localeCompare(b.windowClosesAt),
       );
-      const overdue = countBy(open, (s) => daysUntil(s.windowClosesAt) < 0);
+      const overdueSchedules = open.filter((s) => daysUntil(s.windowClosesAt) < 0);
+      const overdue = overdueSchedules.length;
       const href = (s: { admissionId: string }) => `/admissions/${s.admissionId}/hope`;
       return {
         kpis: [
@@ -409,7 +430,10 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                   title: `${overdue} HOPE assessment${overdue === 1 ? "" : "s"} past window`,
                   description: "HOPE compliance",
                   severity: "critical",
-                  href: "/hope",
+                  href:
+                    overdueSchedules.length === 1
+                      ? `/hope?filter=late&focus=${encodeURIComponent(overdueSchedules[0]!.id)}`
+                      : "/hope?filter=late",
                   module: "HOPE",
                 },
               ]
@@ -557,24 +581,28 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
   {
     id: "missed-visits",
     permission: ["visit.read_team", "visit.read"],
-    async load(client) {
+    async load(client, session) {
+      const rangeEnd = new Date();
+      const rangeStart = new Date(rangeEnd.getTime() - MISSED_VISIT_LOOKBACK_DAYS * 86_400_000);
       const res = await client.GET("/api/v1/visits", {
         params: {
           query: {
-            from: startOfDay(-MISSED_VISIT_LOOKBACK_DAYS).toISOString(),
-            to: new Date().toISOString(),
+            from: rangeStart.toISOString(),
+            to: rangeEnd.toISOString(),
           },
         },
       });
       if (res.error) throw res.error;
       // A visit is missed when it was marked no-show, or its window ended without it ever starting.
-      const missed = countBy(
-        res.data ?? [],
+      const missedItems = (res.data ?? []).filter(
         (v) =>
           v.status === "no_show" ||
           ((v.status === "proposed" || v.status === "published") &&
             Date.parse(v.scheduledEndedAt) < Date.now()),
       );
+      const missed = missedItems.length;
+      const canReadTeam = session?.permissions?.includes("visit.read_team") ?? false;
+      const canReadVisit = session?.permissions?.includes("visit.read") ?? false;
       return {
         attention:
           missed > 0
@@ -585,7 +613,12 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                   title: `${missed} missed visit${missed === 1 ? "" : "s"}`,
                   description: `Last ${MISSED_VISIT_LOOKBACK_DAYS} days`,
                   severity: "critical",
-                  href: "/scheduling/week",
+                  href:
+                    missed === 1 && canReadVisit
+                      ? `/scheduling/visits/${missedItems[0]!.id}`
+                      : canReadTeam
+                        ? "/scheduling/week?attention=missed"
+                        : "/me/visits?attention=missed",
                   module: "Scheduling",
                 },
               ]
@@ -604,21 +637,41 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
       const [overdueRes, soonRes] = await Promise.all([read("overdue"), read("closing_soon")]);
       if (overdueRes.error) throw overdueRes.error;
       if (soonRes.error) throw soonRes.error;
-      const overdue = overdueRes.data?.items.length ?? 0;
+      const overdueItems = overdueRes.data?.items ?? [];
+      const overdue = overdueItems.length;
+      const overdueHasMore = Boolean(overdueRes.data?.nextCursor);
       // One page is read, so a full page with a cursor means "at least this many".
-      const overdueLabel = overdueRes.data?.nextCursor ? `${overdue}+` : String(overdue);
-      const certSoon = countBy(soonRes.data?.items ?? [], (w) =>
-        CERT_WINDOW_KINDS.has(w.windowKind ?? ""),
-      );
+      const overdueLabel = overdueHasMore ? `${overdue}+` : String(overdue);
+      let certWindowRows = soonRes.data?.items ?? [];
+      let certWindowCursor = soonRes.data?.nextCursor ?? null;
+      while (
+        certWindowCursor &&
+        !certWindowRows.some((window) => CERT_WINDOW_KINDS.has(window.windowKind ?? ""))
+      ) {
+        const nextPage = await client.GET("/api/v1/compliance-windows", {
+          params: {
+            query: { state: "closing_soon", limit: 200, cursor: certWindowCursor },
+          },
+        });
+        if (nextPage.error) throw nextPage.error;
+        certWindowRows = [...certWindowRows, ...(nextPage.data?.items ?? [])];
+        certWindowCursor = nextPage.data?.nextCursor ?? null;
+      }
+      const certSoonItems = certWindowRows.filter((w) => CERT_WINDOW_KINDS.has(w.windowKind ?? ""));
+      const certSoon = certSoonItems.length;
+      const certSoonHasMore = Boolean(certWindowCursor);
       const attention: AttentionItem[] = [];
       if (overdue > 0) {
         attention.push({
           id: "compliance-overdue",
           type: "HIGH",
-          title: `${overdueLabel} compliance window${overdue === 1 ? "" : "s"} overdue`,
+          title: `${overdueLabel} compliance window${overdue === 1 && !overdueHasMore ? "" : "s"} overdue`,
           description: "Admission compliance",
           severity: "critical",
-          href: "/compliance/admissions",
+          href:
+            overdue === 1 && !overdueHasMore
+              ? `/compliance/admissions?state=overdue&focus=${encodeURIComponent(overdueItems[0]!.id)}`
+              : "/compliance/admissions?state=overdue",
           module: "Admissions",
         });
       }
@@ -626,10 +679,13 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
         attention.push({
           id: "compliance-cert-soon",
           type: "WARNING",
-          title: `${certSoon} certification${certSoon === 1 ? "" : "s"} due soon`,
+          title: `${certSoon}${certSoonHasMore ? "+" : ""} certification${certSoon === 1 && !certSoonHasMore ? "" : "s"} due soon`,
           description: "CTI / recertification",
           severity: "warning",
-          href: "/compliance/admissions",
+          href:
+            certSoon === 1 && !certSoonHasMore
+              ? `/compliance/admissions?attention=certifications&focus=${encodeURIComponent(certSoonItems[0]!.id)}`
+              : "/compliance/admissions?attention=certifications",
           module: "Admissions",
         });
       }
@@ -639,7 +695,7 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
   {
     id: "safety",
     permission: "safety.dashboard.read",
-    async load(client) {
+    async load(client, session) {
       const res = await client.GET("/api/v1/safety/dashboard", {});
       if (res.error) throw res.error;
       const board = (res.data ?? {}) as {
@@ -652,20 +708,28 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
         }[];
       };
       const clinicians = board.clinicians ?? [];
-      const activeSos =
-        board.activeSosCount ?? countBy(clinicians, (x) => x.activeSosAlert !== null);
-      const overdue =
-        board.overdueCheckInCount ??
-        countBy(clinicians, (x) => x.overdueState === "overdue" || x.overdueState === "escalated");
+      const activeSosRows = clinicians.filter((x) => x.activeSosAlert !== null);
+      const activeSos = board.activeSosCount ?? activeSosRows.length;
+      const overdueCheckInRows = clinicians.filter(
+        (x) => x.overdueState === "overdue" || x.overdueState === "escalated",
+      );
+      const overdue = board.overdueCheckInCount ?? overdueCheckInRows.length;
       const attention: AttentionItem[] = [];
+      const canReadSos = session?.permissions?.includes("safety.sos.read") ?? false;
       if (activeSos > 0) {
+        const onlySos = activeSosRows[0]?.activeSosAlert;
         attention.push({
           id: "safety-active-sos",
           type: "HIGH",
           title: `${activeSos} active SOS alert${activeSos === 1 ? "" : "s"}`,
           description: "Field safety board",
           severity: "critical",
-          href: "/safety/sos",
+          href:
+            canReadSos && activeSos === 1 && activeSosRows.length === 1 && onlySos?.id
+              ? `/safety/sos/${encodeURIComponent(onlySos.id)}`
+              : canReadSos
+                ? "/safety/sos"
+                : "/safety?flag=active_sos",
           module: "Field safety",
         });
       }
@@ -676,7 +740,10 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
           title: `${overdue} overdue check-in${overdue === 1 ? "" : "s"}`,
           description: "Check-in status",
           severity: "warning",
-          href: "/safety/check-ins",
+          href:
+            overdue === 1 && overdueCheckInRows.length === 1
+              ? `/safety/check-ins?rung=overdue&membership=${encodeURIComponent(overdueCheckInRows[0]!.membershipId)}`
+              : "/safety/check-ins?rung=overdue",
           module: "Field safety",
         });
       }
@@ -701,23 +768,49 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
     id: "quality-incidents",
     permission: "incident.read",
     async load(client) {
-      const res = await client.GET("/api/v1/quality/incidents", {
-        params: { query: { limit: 50 } },
-      });
-      if (res.error) throw res.error;
-      const items = pageItems<{ id: string; state: string; severity: string }>(res.data);
-      const open = countBy(
-        items,
-        (x) => !["resolved", "closed_followup_complete"].includes(x.state),
+      const openStates: ("submitted" | "triaged" | "under_investigation" | "reopened")[] = [
+        "submitted",
+        "triaged",
+        "under_investigation",
+        "reopened",
+      ];
+      const [openRes, criticalRes] = await Promise.all([
+        client.GET("/api/v1/quality/incidents", {
+          params: { query: { state: openStates, limit: 50 } },
+        }),
+        client.GET("/api/v1/quality/incidents", {
+          params: {
+            query: {
+              state: openStates,
+              severity: ["critical", "severe"],
+              limit: 50,
+            },
+          },
+        }),
+      ]);
+      if (openRes.error) throw openRes.error;
+      if (criticalRes.error) throw criticalRes.error;
+      const openItems = pageItems<{ incidentId: string; state: string; severity: string }>(
+        openRes.data,
       );
-      const critical = countBy(items, (x) => x.severity === "critical" || x.severity === "severe");
+      const criticalItems = pageItems<{
+        incidentId: string;
+        state: string;
+        severity: string;
+      }>(criticalRes.data);
+      const hasMore = Boolean(openRes.data?.nextCursor);
+      const criticalHasMore = Boolean(criticalRes.data?.nextCursor);
+      const open = openItems.length;
+      const critical = criticalItems.length;
+      const criticalLabel = `${critical}${criticalHasMore ? "+" : ""}`;
+      const openLabel = `${open}${hasMore ? "+" : ""}`;
       return {
         kpis: [
           {
             id: "quality-open-incidents",
             label: "Quality Incidents",
             value: String(open),
-            detail: `${critical} severe or critical`,
+            detail: `${criticalLabel} severe or critical`,
             href: "/quality/qapi",
             tone: critical > 0 ? "critical" : open > 0 ? "warning" : "healthy",
             icon: "alert",
@@ -730,10 +823,13 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                 {
                   id: "quality-critical-incidents",
                   type: "HIGH",
-                  title: `${critical} severe quality incident${critical === 1 ? "" : "s"}`,
+                  title: `${criticalLabel} severe quality incident${critical === 1 && !criticalHasMore ? "" : "s"}`,
                   description: "QAPI & incident register",
                   severity: "critical",
-                  href: "/quality/qapi",
+                  href:
+                    critical === 1 && !criticalHasMore
+                      ? `/quality/qapi?attention=severe&incidentId=${encodeURIComponent(criticalItems[0]!.incidentId)}`
+                      : "/quality/qapi?attention=severe",
                   module: "Quality",
                 },
               ]
@@ -742,10 +838,13 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                   {
                     id: "quality-open-incidents",
                     type: "DUE",
-                    title: `${open} quality incident${open === 1 ? "" : "s"} open`,
+                    title: `${openLabel} quality incident${open === 1 && !hasMore ? "" : "s"} open`,
                     description: "QAPI & incident register",
                     severity: "warning",
-                    href: "/quality/qapi",
+                    href:
+                      open === 1 && !hasMore
+                        ? `/quality/qapi?attention=open&incidentId=${encodeURIComponent(openItems[0]!.incidentId)}`
+                        : "/quality/qapi?attention=open",
                     module: "Quality",
                   },
                 ]
@@ -756,7 +855,7 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
   {
     id: "billing",
     permission: "billing.claim.read_ar_dashboard",
-    async load(client) {
+    async load(client, session) {
       const [agingRes, metricsRes] = await Promise.all([
         client.GET("/api/v1/billing/ar-dashboard"),
         client.GET("/api/v1/billing/metrics"),
@@ -767,9 +866,8 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
       const pending = buckets
         .filter((x) => !CLAIM_SETTLED.test(x.key))
         .reduce((sum, x) => sum + x.count, 0);
-      const review = buckets
-        .filter((x) => CLAIM_REVIEW.test(x.key))
-        .reduce((sum, x) => sum + x.count, 0);
+      const reviewBuckets = buckets.filter((x) => CLAIM_REVIEW.test(x.key) && x.count > 0);
+      const review = reviewBuckets.reduce((sum, x) => sum + x.count, 0);
       return {
         kpis: metricsRes.error
           ? []
@@ -785,20 +883,17 @@ const DASHBOARD_SOURCES: readonly WidgetSource[] = [
                 rank: 5,
               },
             ],
-        attention:
-          review > 0
-            ? [
-                {
-                  id: "billing-failed-claims",
-                  type: "DUE",
-                  title: `${review} claim${review === 1 ? "" : "s"} need billing review`,
-                  description: "Claim workbench",
-                  severity: "warning",
-                  href: "/billing/claims",
-                  module: "Billing",
-                },
-              ]
-            : [],
+        attention: session?.permissions?.includes("billing.claim.read")
+          ? reviewBuckets.map((bucket) => ({
+              id: `billing-review-${bucket.key}`,
+              type: "DUE",
+              title: `${bucket.count} ${stateLabel(bucket.key).toLowerCase()} claim${bucket.count === 1 ? "" : "s"} ${bucket.count === 1 ? "needs" : "need"} billing review`,
+              description: "Claim workbench",
+              severity: "warning" as const,
+              href: `/billing/claims?state=${encodeURIComponent(bucket.key)}${bucket.count === 1 ? "&focus=single" : ""}`,
+              module: "Billing",
+            }))
+          : [],
         census: aging
           ? {
               aging: [
@@ -822,9 +917,9 @@ function mergeContributions(
     results.flatMap((x) => [...((x[k] as readonly unknown[] | undefined) ?? [])]);
   return {
     kpis: (all("kpis") as DashboardKpi[]).sort((a, b) => a.rank - b.rank).slice(0, 5),
-    attention: (all("attention") as AttentionItem[])
-      .sort((a, b) => severityRank(b.severity) - severityRank(a.severity))
-      .slice(0, 6),
+    attention: (all("attention") as AttentionItem[]).sort(
+      (a, b) => severityRank(b.severity) - severityRank(a.severity),
+    ),
     tasks: (all("tasks") as TaskItem[]).sort(
       (a, b) =>
         (a.dueAt ? Date.parse(a.dueAt) : Number.MAX_SAFE_INTEGER) -
@@ -1001,6 +1096,38 @@ export function RoleHome({ screens }: { screens: WebScreenDescriptor[] }): JSX.E
     day: "numeric",
     year: "numeric",
   });
+  const urgentAlerts = state.attention.filter((item) => item.severity === "critical");
+  const upcomingAlerts = state.attention.filter((item) => item.severity !== "critical");
+  const renderAttentionItems = (items: readonly AttentionItem[]): JSX.Element => (
+    <ul className="wx-alert-list">
+      {items.map((item) => (
+        <li key={item.id}>
+          <Link to={item.href ?? "/"}>
+            <span
+              className="wx-alert-badge"
+              aria-hidden
+              style={{
+                color: item.severity === "critical" ? t.error : t.warning,
+                background: toneTint(item.severity === "critical" ? t.error : t.warning, 16),
+              }}
+            >
+              <Glyph name={item.severity === "critical" ? "alert-circle" : "clock"} size={16} />
+            </span>
+            <span className="wx-home-list-main">
+              <strong style={{ color: item.severity === "critical" ? t.error : t.onSurface }}>
+                {item.title}
+              </strong>
+              <span className="wx-row-sub">
+                {item.module}
+                {item.description ? ` · ${item.description}` : ""}
+              </span>
+            </span>
+            <Glyph name="chevron-right" size={16} />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="wx-home">
@@ -1215,49 +1342,27 @@ export function RoleHome({ screens }: { screens: WebScreenDescriptor[] }): JSX.E
 
       <aside className="wx-home-rail" aria-label="Today">
         <Panel
-          title="Critical Alerts"
+          title="Needs Attention"
           icon="alert"
           tone={state.attention.some((x) => x.severity === "critical") ? "danger" : "default"}
         >
           {loading && state.attention.length === 0 ? (
             <ListSkeleton rows={2} />
           ) : state.attention.length > 0 ? (
-            <ul className="wx-alert-list">
-              {state.attention.map((item) => (
-                <li key={item.id}>
-                  <Link to={item.href ?? "/"}>
-                    <span
-                      className="wx-alert-badge"
-                      aria-hidden
-                      style={{
-                        color: item.severity === "critical" ? t.error : t.warning,
-                        background: toneTint(
-                          item.severity === "critical" ? t.error : t.warning,
-                          16,
-                        ),
-                      }}
-                    >
-                      <Glyph
-                        name={item.severity === "critical" ? "alert-circle" : "clock"}
-                        size={16}
-                      />
-                    </span>
-                    <span className="wx-home-list-main">
-                      <strong
-                        style={{ color: item.severity === "critical" ? t.error : t.onSurface }}
-                      >
-                        {item.title}
-                      </strong>
-                      <span className="wx-row-sub">
-                        {item.module}
-                        {item.description ? ` · ${item.description}` : ""}
-                      </span>
-                    </span>
-                    <Glyph name="chevron-right" size={16} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="wx-attention-groups">
+              {urgentAlerts.length > 0 ? (
+                <section aria-label="Urgent alerts">
+                  <h3 className="wx-attention-group-title is-urgent">Urgent</h3>
+                  {renderAttentionItems(urgentAlerts)}
+                </section>
+              ) : null}
+              {upcomingAlerts.length > 0 ? (
+                <section aria-label="Items due soon">
+                  <h3 className="wx-attention-group-title is-upcoming">Due soon</h3>
+                  {renderAttentionItems(upcomingAlerts)}
+                </section>
+              ) : null}
+            </div>
           ) : (
             <HealthyState />
           )}

@@ -5,7 +5,8 @@
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./wage-index/synthetic-local-fixture": "./src/wage-index/synthetic-local-fixture.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {

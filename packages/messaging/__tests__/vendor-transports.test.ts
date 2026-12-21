@@ -374,6 +374,7 @@ describe("Web Push transport", () => {
         vapidPublicKey: "abc",
         vapidPrivateKey: "def",
         subject: "mailto:a@b.test",
+        fetch: fakeFetch(() => new Response(null, { status: 201 })).fetch,
       }),
     ).toThrow(/VAPID/);
     expect(() =>

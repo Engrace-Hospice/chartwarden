@@ -26,8 +26,8 @@ import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { __resetSeamsForTest, getSeam, registerSeam } from "../src/bootstrap/seams/registry";
-import { buildEncounterAbacPredicates } from "../src/modules/08-encounters/index";
 import {
+  buildEncounterAbacPredicates,
   createInMemoryEncounterBackend,
   registerEncounterRoutes,
 } from "../src/modules/08-encounters/index";

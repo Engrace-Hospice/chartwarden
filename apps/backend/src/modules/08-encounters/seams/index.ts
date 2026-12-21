@@ -35,18 +35,12 @@ import {
 import { type EncounterReaderStore, createInMemoryEncounterReaderStore } from "./store";
 
 export {
-  type EncounterReaderSeed,
-  type EncounterReaderStore,
-  type StoredEncounterFacts,
-  createInMemoryEncounterReaderStore,
-} from "./store";
-export {
-  createDrizzleEncounterReaderStore,
   billableEncountersInRangeForOrg,
-  signedEncounterSnapshotsInRangeForOrg,
-  signedEncounterNoteForOrg,
-  encounterVisitIdsForOrg,
+  createDrizzleEncounterReaderStore,
   encounterIdsForVisitsForOrg,
+  encounterVisitIdsForOrg,
+  signedEncounterNoteForOrg,
+  signedEncounterSnapshotsInRangeForOrg,
 } from "./drizzle-store";
 export {
   EncounterNotFoundError,
@@ -56,6 +50,12 @@ export {
   createSignedEncountersReader,
   deriveBillability,
 } from "./readers";
+export {
+  type EncounterReaderSeed,
+  type EncounterReaderStore,
+  type StoredEncounterFacts,
+  createInMemoryEncounterReaderStore,
+} from "./store";
 
 /** Deps for M8's owned-seam registration (slice defaults to the in-memory store). */
 export interface EncounterSeamDeps {

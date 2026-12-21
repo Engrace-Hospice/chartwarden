@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -10,9 +11,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DIMENSION_FIELDS,
   DIMENSION_ORDER,
@@ -210,10 +210,10 @@ export function MortalityReview(): JSX.Element {
               </thead>
               <tbody>
                 {rows.map((r) => (
+                  // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                   <tr
                     key={r.reviewId}
                     aria-label={`Open review ${patientLabel(r)}`}
-                    // biome-ignore lint/a11y/useSemanticElements: clickable table row; role="button" makes the <tr> keyboard-actionable.
                     role="button"
                     tabIndex={0}
                     onClick={() => setSelectedId(r.reviewId)}
@@ -302,7 +302,11 @@ function ReviewDrawer({
   reviewId,
   onClose,
   onChanged,
-}: { reviewId: string; onClose: () => void; onChanged: () => void }): JSX.Element {
+}: {
+  reviewId: string;
+  onClose: () => void;
+  onChanged: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);

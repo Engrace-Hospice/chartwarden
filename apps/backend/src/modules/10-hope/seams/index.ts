@@ -25,6 +25,7 @@ import {
   createHopeTimepointProvider,
 } from "./providers";
 import { type HopeSeamStore, createInMemoryHopeSeamStore } from "./store";
+
 export { createDrizzleHopeSeamStore, hopeAssessmentPatientIdForOrg } from "./drizzle-store";
 // M14 IDG packet `hopeContext` — the org-explicit, BATCHED HOPE timepoint/SFV context read.
 export {
@@ -32,17 +33,6 @@ export {
   type IdgHopeContext,
   idgHopeContextForOrg,
 } from "./idg-hope-context-for-org";
-
-export {
-  type HopeSeamSeed,
-  type HopeSeamStore,
-  createInMemoryHopeSeamStore,
-} from "./store";
-export {
-  createHopeJ2051Provider,
-  createHopeSubmissionProvider,
-  createHopeTimepointProvider,
-} from "./providers";
 export { createHopeOrgRollupProvider } from "./org-rollup-provider";
 export {
   type HopeOrgRollupSeed,
@@ -55,6 +45,16 @@ export {
   createDrizzleHopeOrgRollupStore,
   createInMemoryHopeOrgRollupStore,
 } from "./org-rollup-store";
+export {
+  createHopeJ2051Provider,
+  createHopeSubmissionProvider,
+  createHopeTimepointProvider,
+} from "./providers";
+export {
+  type HopeSeamSeed,
+  type HopeSeamStore,
+  createInMemoryHopeSeamStore,
+} from "./store";
 
 /** Deps for M10's owned-seam registration (slice defaults to the in-memory store). */
 export interface HopeSeamDeps {

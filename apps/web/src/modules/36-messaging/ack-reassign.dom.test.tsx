@@ -218,7 +218,7 @@ describe("ack request card - reassign (G-6)", () => {
       fireEvent.click(confirmButton());
       await screen.findByText(REASSIGN_CANNOT_TAKE_TEXT);
       keys.push(
-        (POST.mock.calls.at(-1)?.[1] as Record<string, any>).params.header["Idempotency-Key"],
+        (POST.mock.calls.at(-1)![1] as Record<string, any>).params.header["Idempotency-Key"],
       );
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     }
@@ -310,12 +310,17 @@ describe("ack request card - reassign (G-6)", () => {
     const dialog = await openDialog();
     await choosePat(dialog);
 
+    // A keyboard user activates Confirm with focus on it. Confirm stays focusable while saving (aria-disabled, not disabled); Cancel
+    // does not, and jsdom 31 now models the browser's focus fix-up, which moves focus off a control that becomes disabled.
+    act(() => confirmButton().focus());
     fireEvent.click(confirmButton());
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const fieldset = within(dialog).getByRole("radio", { name: "Pat Nurse" }).closest("fieldset");
     expect(fieldset?.hasAttribute("disabled")).toBe(false);
     expect(fieldset?.getAttribute("aria-busy")).toBe("true");
+    // Focus stays on Confirm (still focusable), so it never falls to the page behind the modal.
+    expect(document.activeElement).toBe(confirmButton());
     expect(dialog.contains(document.activeElement)).toBe(true);
     await act(async () => finish({ data: {}, response: { status: 200 } }));
   });

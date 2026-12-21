@@ -14,16 +14,18 @@ import {
   type GlyphName,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   interactiveRowProps,
   t,
   useApiClient,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useMemo, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { ADMISSION_TONE, stateLabel as enumLabel } from "./admission-status";
 import { AdmissionsTabs, Avatar, Filter, Stat } from "./admissions-chrome";
 
@@ -113,7 +115,7 @@ export function AdmissionCensus(): JSX.Element {
   const [retryKey, setRetryKey] = useState(0);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
 
-  const [state, setState] = useState("");
+  const [state, setState] = useSearchParamState("state");
   const [source, setSource] = useState("");
   const [range, setRange] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -219,7 +221,7 @@ export function AdmissionCensus(): JSX.Element {
 
         <AdmissionsTabs current="/admissions" />
 
-        <div className="wx-stat-grid" aria-label="Admissions summary">
+        <StatGrid label="Admissions summary">
           <Stat
             icon="file-text"
             value={kpis.total}
@@ -246,7 +248,7 @@ export function AdmissionCensus(): JSX.Element {
             hint={`${kpis.onHold} on hold · ${kpis.ended} closed`}
             color={t.success}
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">

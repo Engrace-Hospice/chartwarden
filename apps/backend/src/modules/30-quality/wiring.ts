@@ -15,12 +15,12 @@
 // `Queue.add`, jobId-deduped); without one it FAILS CLOSED (a recompute command cannot silently drop its
 // enqueue — never a no-op). The §4.10 transactional-outbox emitter stays UNBOUND in this phase (the `m30.*`
 // events do not emit; the mutation still lands), the dispatcher binding being a later phase (the M33 precedent).
+
+import { registerPlatformJob } from "@chartwarden/tenancy";
 import { DegradedError } from "@chartwarden/types";
 import type { ConnectionOptions } from "bullmq";
 import { Queue } from "bullmq";
 import { type DedupeQueueLike, addJobCoalescingInFlight } from "../../bootstrap/queue-dedupe";
-
-import { registerPlatformJob } from "@chartwarden/tenancy";
 
 import type { M30WriteQueueName, RecomputeEnqueuePort } from "./routes/write-service";
 

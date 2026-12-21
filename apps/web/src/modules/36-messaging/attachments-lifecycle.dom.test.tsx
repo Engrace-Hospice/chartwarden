@@ -52,7 +52,7 @@ describe("WP 1.5 upload pipeline", () => {
   it("reuses the complete Idempotency-Key after a lost reply and does not PUT again", async () => {
     let completeAttempts = 0;
     const { api } = mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path === STORE_PATHS.uploads) return authorizedWith(ATTACHMENT_ID);
         if (path !== STORE_PATHS.complete) return undefined;
         completeAttempts += 1;
@@ -76,7 +76,7 @@ describe("WP 1.5 upload pipeline", () => {
   it("keeps the same keys across send retries and rotates only the header key after an answered error", async () => {
     let attempts = 0;
     const { api } = mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path !== STORE_PATHS.messages) return happyPath()(path);
         attempts += 1;
         if (attempts === 1) throw new TypeError("Failed to fetch");
@@ -106,7 +106,7 @@ describe("WP 1.5 upload pipeline", () => {
   it("hashes and uploads at most two files at a time", async () => {
     const releases: Array<() => void> = [];
     const { api } = mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path === STORE_PATHS.complete) return completed("available");
         if (path !== STORE_PATHS.uploads) return undefined;
         const id = `id-${releases.length}`;
@@ -144,7 +144,9 @@ describe("WP 1.5 aborts", () => {
 
   it("aborts the in-flight authorize when the chip is removed", async () => {
     const { api } = mountThread({
-      POST: (path) => (path === STORE_PATHS.uploads ? new Promise(() => {}) : undefined),
+      POST(path) {
+        return path === STORE_PATHS.uploads ? new Promise(() => {}) : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(calls(api, STORE_PATHS.uploads)).toHaveLength(1));
@@ -188,8 +190,11 @@ describe("WP 1.5 aborts", () => {
       release = resolve;
     });
     const { api, view } = mountThread({
-      POST: (path) =>
-        path === STORE_PATHS.uploads ? gate.then(() => authorizedWith(ATTACHMENT_ID)) : undefined,
+      POST(path) {
+        return path === STORE_PATHS.uploads
+          ? gate.then(() => authorizedWith(ATTACHMENT_ID))
+          : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(calls(api, STORE_PATHS.uploads)).toHaveLength(1));
@@ -238,8 +243,11 @@ describe("WP 1.5 timers", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api } = mountThread({
       POST: happyPath("scanning"),
-      GET: (path) =>
-        path === STORE_PATHS.status ? { data: status("blocked"), error: undefined } : undefined,
+      GET(path) {
+        return path === STORE_PATHS.status
+          ? { data: status("blocked"), error: undefined }
+          : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(inList().getByText("Scanning…")).toBeTruthy());
@@ -255,7 +263,9 @@ describe("WP 1.5 timers", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api } = mountThread({
       POST: happyPath("scanning"),
-      GET: (path) => (path === STORE_PATHS.status ? envelope("NOT_FOUND", "gone", 404) : undefined),
+      GET(path) {
+        return path === STORE_PATHS.status ? envelope("NOT_FOUND", "gone", 404) : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(inList().getByText("Scanning…")).toBeTruthy());
@@ -271,7 +281,7 @@ describe("WP 1.5 timers", () => {
     let polls = 0;
     const { api } = mountThread({
       POST: happyPath("scanning"),
-      GET: (path) => {
+      GET(path) {
         if (path !== STORE_PATHS.status) return undefined;
         polls += 1;
         return polls === 1
@@ -292,8 +302,11 @@ describe("WP 1.5 timers", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api } = mountThread({
       POST: happyPath("scanning"),
-      GET: (path) =>
-        path === STORE_PATHS.status ? { data: status("scanning"), error: undefined } : undefined,
+      GET(path) {
+        return path === STORE_PATHS.status
+          ? { data: status("scanning"), error: undefined }
+          : undefined;
+      },
     });
     await attach([pdf()]);
     await waitFor(() => expect(inList().getByText("Scanning…")).toBeTruthy());
@@ -358,7 +371,7 @@ describe("WP 1.5 sent message that is still scanning", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let reads = 0;
     const { api } = mountThread({
-      GET: (path) => {
+      GET(path) {
         if (path !== STORE_PATHS.messages) return undefined;
         reads += 1;
         return {
@@ -474,7 +487,9 @@ describe("WP 1.5 composer accessibility", () => {
 
   it("says why Send is held back and ties the reason to the button", async () => {
     mountThread({
-      POST: (path) => (path === STORE_PATHS.uploads ? new Promise(() => {}) : undefined),
+      POST(path) {
+        return path === STORE_PATHS.uploads ? new Promise(() => {}) : undefined;
+      },
     });
     setDraft("hello");
     expect(sendButton().getAttribute("aria-describedby")).toBeNull();

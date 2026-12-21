@@ -8,6 +8,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/22-documents — FORM.TemplateLibrary (M22 §5.1, Track B / ADR-0030).
 // Spec: §5.1 "FORM.TemplateLibrary" — browse the platform-floor form templates with version metadata; the
 // per-template overlay editor (§5.1 FORM.TemplateOverlayEditor, D16 loosen-block) + render preview are admin
@@ -16,7 +17,6 @@ import {
 // under Admin and gated by `documents.read_templates` — but the SERVER stays the only authz point (ADR-0030).
 // Reads GET /api/v1/form-templates (cursor-paginated) via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Mono, ts } from "./lantern";
 
 interface TemplateRow {

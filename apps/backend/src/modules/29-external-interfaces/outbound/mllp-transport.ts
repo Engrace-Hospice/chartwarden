@@ -74,17 +74,12 @@
 // this file itself defines (e.g. `"cert_pin_mismatch"`). Nothing here ever reads or forwards
 // `wireMessage` or the raw ACK bytes into an error path — `rawAckPayload` is returned ONLY on the `ack`
 // outcome, where it is up to the caller (never this file) to decide what of it is safe to log.
-import { lookup as dnsLookup } from "node:dns/promises";
 import { type Socket, isIP, connect as netConnect } from "node:net";
 import { type PeerCertificate, type TLSSocket, connect as tlsConnect } from "node:tls";
+import { type DestinationPolicy, resolveDestination } from "@chartwarden/shared/net";
 import { certPinFromDer } from "../feed/cert-pin";
 import { MllpFrameBuffer, MllpFramingError, encodeMllpFrame } from "../listener/mllp-framing";
-import {
-  type DestinationRefusal,
-  type OutboundDestinationPolicy,
-  classifyAddress,
-  classifyHostname,
-} from "./destination-policy";
+import type { DestinationRefusal } from "./destination-policy";
 
 /** Input to a single outbound MLLP send-and-await-ack attempt. One call == one TCP/TLS connection,
  *  one framed write, one framed read, then the socket is always closed — no connection pooling/reuse
@@ -166,31 +161,6 @@ function classifyError(err: NodeJS.ErrnoException | Error): string {
 function derSha256Hex(cert: PeerCertificate): string | null {
   if (!cert || !cert.raw || cert.raw.length === 0) return null;
   return certPinFromDer(cert.raw);
-}
-
-/** Resolve `host` to ONE address and enforce the destination deny list on EVERY address it resolves to
- *  (a name with one public and one link-local answer is refused, not "mostly fine"). Returns the address to
- *  dial, or a refusal, or the resolver's own error (kept as a connect-stage failure by the caller). */
-async function resolveDestination(
-  host: string,
-  policy: OutboundDestinationPolicy,
-): Promise<{ address: string } | { refused: DestinationRefusal } | { error: Error }> {
-  const byName = classifyHostname(host, policy);
-  if (byName) return { refused: byName };
-  if (isIP(host) !== 0) return { address: host };
-  try {
-    const answers = await dnsLookup(host, { all: true, verbatim: true });
-    if (answers.length === 0) {
-      return { error: Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }) };
-    }
-    for (const a of answers) {
-      const refusal = classifyAddress(a.address, policy);
-      if (refusal) return { refused: refusal };
-    }
-    return { address: answers[0]!.address };
-  } catch (err) {
-    return { error: err as Error };
-  }
 }
 
 /** The manual, synchronous post-`secureConnect` pin check — see the CERT-PIN ENFORCEMENT POINT header
@@ -316,10 +286,9 @@ function sendOverMllp(input: MllpTransportSendInput): Promise<MllpTransportOutco
       settle({ kind: "malformed_response", errorClass: classifyError(err) });
     };
 
-    const policy: OutboundDestinationPolicy = {
-      allowPlain: true,
-      allowLoopback: input.allowLoopback,
-    };
+    // M29 reaches hospital receivers over private VPN addresses, so private ranges stay allowed here
+    // (see `./destination-policy.ts`); link-local / metadata are refused regardless.
+    const policy: DestinationPolicy = { allowLoopback: input.allowLoopback, allowPrivate: true };
     void resolveDestination(input.host, policy).then((resolved) => {
       if (settled) return;
       if ("refused" in resolved) {

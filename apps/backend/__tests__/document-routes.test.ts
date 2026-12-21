@@ -21,7 +21,7 @@ import {
 } from "@chartwarden/auth";
 import type { DbClient } from "@chartwarden/db";
 import type { FastifyRequest } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/seams/registry";
 import {
@@ -193,6 +193,7 @@ const sharedObjectResolver: SignedUrlObjectResolver = {
 const REVIEWERS = ["rn_1", "pa_1", "aide_1", "exporter_1"];
 const isInCaseload = async (q: { userId: string; patientId: string }): Promise<boolean> =>
   REVIEWERS.includes(q.userId) && q.patientId === PATIENT;
+let reviewerCaseloadAvailable = true;
 
 function makeServer(
   service: DocumentRouteService = sharedBackend.service,
@@ -292,13 +293,14 @@ const PLATFORM_OPS_STALE = {
 };
 
 beforeEach(() => {
+  reviewerCaseloadAvailable = true;
   resetAuthorizationContract();
   resetRbacEngine();
   // F-023 — the document list narrows to the actor's caseload through the M5 seam.
   registerSeam("CaseloadProvider", {
     isInCaseload,
     async caseloadPatientIds({ userId }: { userId: string }) {
-      return REVIEWERS.includes(userId) ? [PATIENT] : [];
+      return reviewerCaseloadAvailable && REVIEWERS.includes(userId) ? [PATIENT] : [];
     },
   } as never);
   // #641 — M6's admission → patient read, which /links uses to check the pair agrees.
@@ -377,6 +379,39 @@ describe("M22-T07 — document routes (§4.1, §4.6 RBAC gating)", () => {
     expect(res.statusCode).toBe(201);
     expect(res.json().status).toBe("active");
     expect(res.json().id).toMatch(/^c0000000-/);
+  });
+
+  it("rechecks the uploader caseload before replaying a cached document upload", async () => {
+    const { app } = makeServer();
+    const payload = {
+      ...UPLOAD_CONTENT,
+      retentionClass: "clinical_record",
+      aggregateType: "encounter",
+      title: "Synthetic idempotency replay scope test",
+      patientId: PATIENT,
+    };
+    const upload = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/documents",
+        headers: { ...RN, "idempotency-key": "synthetic-document-upload-replay" },
+        payload,
+      });
+
+    const first = await upload();
+    expect(first.statusCode).toBe(201);
+    const firstDocument = first.json();
+
+    reviewerCaseloadAvailable = false;
+    const refusedReplay = await upload();
+    expect(refusedReplay.statusCode).toBe(404);
+    expect(refusedReplay.json()).not.toHaveProperty("id");
+
+    reviewerCaseloadAvailable = true;
+    const replay = await upload();
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual(firstDocument);
+    await app.close();
   });
 
   describe("#655 — POST /documents scopes the patient and admission it files against", () => {
@@ -1175,6 +1210,49 @@ describe("#641 — /links keeps the admission and the patient consistent", () =>
 
   it("accepts the patient's own admission", async () => {
     expect((await link(fresh(), { admissionId: ADMISSION })).statusCode).toBe(200);
+  });
+});
+
+describe("idempotent document link replay scope", () => {
+  it("rechecks source and target caseload before replaying the linked document", async () => {
+    const backend = createInMemoryDocumentBackend({
+      documents: [
+        {
+          id: DOC_UNLINKED,
+          organizationId: ORG,
+          patientId: null,
+          admissionId: null,
+          aggregateType: "other",
+        },
+      ],
+    });
+    const linkDocument = vi.spyOn(backend.service, "linkDocument");
+    const { app } = makeServer(backend.service);
+    const link = () =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/documents/${DOC_UNLINKED}/links`,
+        headers: { ...RN, "idempotency-key": "synthetic-document-link-replay" },
+        payload: { patientId: PATIENT },
+      });
+
+    const first = await link();
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toHaveProperty("patientId", PATIENT);
+    expect(linkDocument).toHaveBeenCalledTimes(1);
+
+    reviewerCaseloadAvailable = false;
+    const refusedReplay = await link();
+    expect(refusedReplay.statusCode).toBe(404);
+    expect(refusedReplay.json()).not.toHaveProperty("patientId");
+    expect(linkDocument).toHaveBeenCalledTimes(1);
+
+    reviewerCaseloadAvailable = true;
+    const replay = await link();
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual(first.json());
+    expect(linkDocument).toHaveBeenCalledTimes(1);
+    await app.close();
   });
 });
 

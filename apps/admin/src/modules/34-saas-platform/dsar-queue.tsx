@@ -1,3 +1,4 @@
+import type { paths } from "@chartwarden/ui";
 import {
   Button,
   CountdownChip,
@@ -17,7 +18,7 @@ import {
   useSelectionParam,
   useStaleSelection,
 } from "@chartwarden/ui";
-import type { paths } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/34-saas — DSAR queue (M34 SaaS Tenant Platform, R2 Phase-3).
 // Route: /exports/dsar. The HIPAA §164.524 right-of-access queue — one row per data-subject-access
 // export job, with the 30-day fulfillment SLA rendered as a CountdownChip so aging is legible at a
@@ -27,7 +28,6 @@ import type { paths } from "@chartwarden/ui";
 // useApiClient + client.GET, @chartwarden/ui primitives, mono identifiers (wx-data-md), tabular numerics,
 // laid out as the redesign's list + right drawer (outbox is the reference).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { PatientFinder } from "./patient-finder";
 import { DSAR_TONE, cap } from "./saas-status";
 

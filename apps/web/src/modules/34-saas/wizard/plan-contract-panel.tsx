@@ -1,8 +1,9 @@
 // apps/web/src/modules/34-saas/wizard — step 2, Plan and contract: what ChartWarden set up for your organization, read only (GET
 // /api/v1/subscription/pricing: the plan, the terms and the latest statement, never who set them or why). The tenant cannot create or
 // change a contract; to change it, ask ChartWarden. The read is audited per call, so it is made once when the panel opens.
-import { Button, InlineAlert, LoadingSpinner, useApiClient, useLoad } from "@chartwarden/ui";
+
 import type { operations } from "@chartwarden/ui";
+import { Button, InlineAlert, LoadingSpinner, useApiClient, useLoad } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { statusLabel } from "../saas-status";
 import type { StepPanelProps } from "./panel-props";

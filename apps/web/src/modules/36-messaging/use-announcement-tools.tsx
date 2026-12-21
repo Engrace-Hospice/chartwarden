@@ -4,8 +4,9 @@
 //    rule on both send routes); it has no threads;
 //  - a holder of messaging.announce sees "Read receipts" on each announcement;
 //  - a holder of messaging.manage_members sees "Members" on a department (discipline / location) channel.
-import { useState } from "react";
+
 import type { JSX } from "react";
+import { useState } from "react";
 import { useSession } from "../../shell/session";
 import { useAnnouncementReceipts } from "./announcement-receipts";
 import { ChannelMembersDialog } from "./channel-members-dialog";

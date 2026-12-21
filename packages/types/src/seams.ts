@@ -57,6 +57,7 @@ import type {
   EvvVerificationProvider,
 } from "./evv";
 import type {
+  FhirClaimProjectionReader,
   FhirClientReader,
   FhirGatewayMetricsProvider,
   FhirInboundProposalReader,
@@ -118,8 +119,8 @@ import type {
 // each producer module's published seam contract; Phase 0 ships the minimal shape the
 // bootstrap registry needs to compile and self-validate.
 import type { StepUpFactor } from "./policy/step-up-policy";
-import type { EmergencyServiceJurisdictionReader } from "./safety";
 import type {
+  EmergencyServiceJurisdictionReader,
   SafetyCheckInProvider,
   SafetyContextReader,
   SafetyDashboardProvider,
@@ -542,10 +543,7 @@ export interface CaseloadProvider {
     patientId: string;
   }): Promise<boolean>;
   /** Every patient id on `userId`'s caseload right now (for §7.5 list-narrowing). */
-  caseloadPatientIds(input: {
-    organizationId: string;
-    userId: string;
-  }): Promise<readonly string[]>;
+  caseloadPatientIds(input: { organizationId: string; userId: string }): Promise<readonly string[]>;
 }
 
 /**
@@ -689,10 +687,7 @@ export interface SupervisorReader {
  */
 export interface CareTeamProvider {
   /** Every user id with an OPEN patient_assignment for `patientId` right now. */
-  careTeamMembers(input: {
-    organizationId: string;
-    patientId: string;
-  }): Promise<readonly string[]>;
+  careTeamMembers(input: { organizationId: string; patientId: string }): Promise<readonly string[]>;
   /**
    * The patient's RN CASE MANAGER — the user id on the open `primary_rn` assignment, or null when the
    * patient has none (GAP-022). A role-filtered form of {@link careTeamMembers}, not a synonym for it:
@@ -1470,11 +1465,10 @@ export interface SeamContracts {
   FhirGatewayMetricsProvider: FhirGatewayMetricsProvider;
   FhirClientReader: FhirClientReader;
   FhirInboundProposalReader: FhirInboundProposalReader;
-  // M23's `ClaimReader` + M29's `LabObservationReader` are the two §4.4 forward-seams M28 CONSUMES. OPAQUE
-  // rich-seam pattern (interfaces in @chartwarden/billing / @chartwarden/external-interfaces, not importable by this
-  // leaf), so the registry holds each as `unknown` and M28 resolves via `getSeam` + a cast to its own view.
-  // Both stay on the fail-closed deny-stub the whole of Phase 1 (see the SeamName comments above).
-  ClaimReader: unknown;
+  // M23's ClaimReader is a narrow leaf-typed forward seam so M23 and M28 compile against the same projection
+  // method without creating a module dependency. Its M1 deny-stub remains fail-closed through Phase 1.
+  // M29's LabObservationReader remains an opaque rich seam until its owner publishes a leaf contract.
+  ClaimReader: FhirClaimProjectionReader;
   LabObservationReader: unknown;
   // M29's three OTHER §4.4 published read seams (M29-T08). OPAQUE rich-seams (interfaces in the M29 backend
   // module, not importable by this leaf), so the registry holds each as `unknown`; M29 registers the real

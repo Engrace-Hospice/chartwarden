@@ -46,6 +46,7 @@ import type {
   SafetySubscriptionModel,
   SafetySubscriptionScopeKind,
 } from "@chartwarden/types";
+import type { SafetyCipherColumn } from "../safety-cipher-columns";
 import type { M20WriteActor } from "./actor";
 import type {
   SafetyCheckInView,
@@ -100,7 +101,12 @@ export interface AlertPort {
  * what it does without a bound port, and none of them silently persists cleartext.
  */
 export interface SafetyCipherPort {
-  encrypt(input: { readonly organizationId: string; readonly plaintext: string }): Promise<Buffer>;
+  /** `column` names the sealed column the value is destined for; a ring value is bound to it (safety-cipher-columns.ts). */
+  encrypt(input: {
+    readonly organizationId: string;
+    readonly plaintext: string;
+    readonly column: SafetyCipherColumn;
+  }): Promise<Buffer>;
 }
 
 /** Every state-transition command echoes the `If-Match` version it read (§2.5). */

@@ -447,6 +447,8 @@ const REGISTRAR_FILES = [
   "ack-broadcast-typebox.ts", // schemas only
   "death-board-routes.ts", // WP 6.9 death-event board (flag off): a foreign-tenant or non-viewer id is the missing-board 404, byte-identical body, FORCEd RLS hides the rows - m36-death-board.live "3. routes"
   "death-board-typebox.ts", // schemas only
+  "death-notification-routes.ts", // WP 6.9 death notifications (flag off, mounted by registerMessagingRoutes when opts.deathNotifications is set): another tenant's user gets the 404 and no row, FORCEd RLS as chartwarden_app refuses a cross-tenant insert - m36-death-notifications.live "4. tenancy as chartwarden_app" and "3. external funeral-home notice"
+  "death-notification-typebox.ts", // schemas only
   "external-share-routes.ts", // ADR-0096 external partner share (flag off): another org's staff lists/revokes nothing, a bearer or invitation under another org matches nothing, RLS on all three tables - m36-external-share.live "tenancy"
   "external-share-typebox.ts", // schemas only
   "family-routes.ts", // ADR-0099 family messaging (flag off): another org's staff lists/revokes/blocks nothing and gets the byte-identical unknown-id 404, a contact bearer or link under another org matches nothing, contact A cannot reach contact B's thread (no id in any contact URL), FORCEd RLS on all five tables - m36-family-messaging.live "tenancy" and "scope"
@@ -1043,6 +1045,10 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
           : null;
       },
       readBytes: async ({ objectKey }) => blobs.get(objectKey) ?? null,
+      putObject: async ({ objectKey, bytes }) => {
+        blobs.set(objectKey, bytes);
+        return { sha256Hex: sha256Of(bytes) };
+      },
       destroyObject: async ({ objectKey }) => {
         blobs.delete(objectKey);
       },

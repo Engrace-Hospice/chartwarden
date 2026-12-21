@@ -361,7 +361,9 @@ describe("findings", () => {
           event("m2.auth.login_failed", i * 1000, { ipPrefix }),
         ),
       );
-    for (const good of ["192.0.2.0/24", "2001:db8:1::/48"]) expect(fromPrefix(good)).toHaveLength(1);
+    for (const good of ["192.0.2.0/24", "2001:db8:1::/48", "2001::/48", "::/48"]) {
+      expect(fromPrefix(good), good).toHaveLength(1);
+    }
     for (const bad of ["192.0.2.0/8", "192.0.2.0/24\n🔒 fake alert", "<script>/24", "", "::ffff::/16"]) {
       expect(fromPrefix(bad), JSON.stringify(bad)).toEqual([]);
     }

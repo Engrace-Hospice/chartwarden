@@ -15,8 +15,7 @@ import {
   resetAuthorizationContract,
   resetRbacEngine,
 } from "@chartwarden/auth";
-import { ChartWardenError } from "@chartwarden/types";
-import { STEP_UP_POLICY } from "@chartwarden/types";
+import { ChartWardenError, STEP_UP_POLICY } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildServer } from "../src/bootstrap/index";

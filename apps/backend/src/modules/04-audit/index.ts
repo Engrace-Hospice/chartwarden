@@ -7,20 +7,7 @@
 // Contract (`requirePermission("audit.read")`) and emitting the `audit.elevated_access`
 // meta-event on elevated/cross-tenant reads (§2.6). The query primitives + the in-memory adapter
 // the route tests run against ship in @chartwarden/audit (`createInMemoryAuditQuery`).
-export {
-  type AuditReadConfig,
-  assertReadAuditDeclared,
-  auditListRead,
-  auditPhiRead,
-  declarePhiReadRoute,
-  generateAuditTrigger,
-} from "./contract";
-export {
-  AUDIT_META_EVENTS,
-  auditElevatedAccess,
-  isElevatedAuditRead,
-} from "./audit/audit-meta";
-export { type AuditRouteDeps, registerAuditRoutes } from "./routes/audit-routes";
+
 // M4-T09: the §164.528 / §2.13 patient accounting-of-disclosures route (scope differentiation)
 // + the `audit_accounting_scope_allowed` ABAC predicate M4 registers into M3's registry (§7).
 export {
@@ -30,29 +17,24 @@ export {
   createAccountingScopePredicate,
   registerAccountingScopePredicate,
 } from "./abac/audit-accounting-predicate";
+// M4-T10: the action catalog (§4.6) + its D9 namespace/uniqueness boot validation (§4.6.7).
+// `assertAuditActionCatalog()` is the boot gate the composition root runs at startup — it fails
+// closed before the catalog is UPSERTed into `audit_action_catalog`. The catalog primitives
+// (ACTION_CATALOG / actionCatalogRows / isRegisteredAction) ship in @chartwarden/audit.
+export { assertAuditActionCatalog } from "./audit/action-catalog";
 export {
-  type PatientAccountingDeps,
-  computeLookbackForScope,
-  registerPatientAccountingRoute,
-} from "./routes/patient-accounting";
-// GAP-003: the §6/§7/§10.4 compliance surfaces that were coded (domain logic) but never given an
-// HTTP surface — legal holds, destruction certificates, compliance exports, the integrity report.
+  AUDIT_META_EVENTS,
+  auditElevatedAccess,
+  isElevatedAuditRead,
+} from "./audit/audit-meta";
 export {
-  type LegalHoldsRouteDeps,
-  type M4OutboxPort,
-  type M4OutboxEmission,
-  registerLegalHoldsRoutes,
-} from "./routes/legal-holds";
-export {
-  type DestructionCertificatesRouteDeps,
-  registerDestructionCertificatesRoutes,
-} from "./routes/destruction-certificates";
-export { type AuditExportsRouteDeps, registerAuditExportsRoutes } from "./routes/audit-exports";
-export {
-  type AuditIntegrityRouteDeps,
-  registerAuditIntegrityRoutes,
-} from "./routes/audit-integrity";
-export { M4_OUTBOX_EVENTS } from "./events-by-m4";
+  type AuditReadConfig,
+  assertReadAuditDeclared,
+  auditListRead,
+  auditPhiRead,
+  declarePhiReadRoute,
+  generateAuditTrigger,
+} from "./contract";
 // M4-T08: the destruction path — the REAL `audit_event` eraser (registered over the deny-stub by
 // the composition root) enforcing legal-hold supremacy (§10.6) + Part 2 lifetime retention (§6).
 // TASK-003/ARCH-007: the Drizzle store enumerates REAL row-groups via the sanctioned
@@ -70,11 +52,7 @@ export {
   createInMemoryAuditEraserStore,
   registerAuditErasers,
 } from "./erasers/audit-eraser";
-// M4-T10: the action catalog (§4.6) + its D9 namespace/uniqueness boot validation (§4.6.7).
-// `assertAuditActionCatalog()` is the boot gate the composition root runs at startup — it fails
-// closed before the catalog is UPSERTed into `audit_action_catalog`. The catalog primitives
-// (ACTION_CATALOG / actionCatalogRows / isRegisteredAction) ship in @chartwarden/audit.
-export { assertAuditActionCatalog } from "./audit/action-catalog";
+export { M4_OUTBOX_EVENTS } from "./events-by-m4";
 // M4-T11: the BullMQ wiring for the §4.4 audit jobs (retention scan, execute destruction,
 // integrity sample, build export, Phase-2 seal). The job LOGIC + descriptors live in
 // @chartwarden/audit (unit-tested against in-memory ports); this is the thin Worker/Queue construction
@@ -84,6 +62,29 @@ export {
   registerAuditWorkers,
   scheduleAuditJobs,
 } from "./jobs/audit-jobs";
+export { type AuditExportsRouteDeps, registerAuditExportsRoutes } from "./routes/audit-exports";
+export {
+  type AuditIntegrityRouteDeps,
+  registerAuditIntegrityRoutes,
+} from "./routes/audit-integrity";
+export { type AuditRouteDeps, registerAuditRoutes } from "./routes/audit-routes";
+export {
+  type DestructionCertificatesRouteDeps,
+  registerDestructionCertificatesRoutes,
+} from "./routes/destruction-certificates";
+// GAP-003: the §6/§7/§10.4 compliance surfaces that were coded (domain logic) but never given an
+// HTTP surface — legal holds, destruction certificates, compliance exports, the integrity report.
+export {
+  type LegalHoldsRouteDeps,
+  type M4OutboxEmission,
+  type M4OutboxPort,
+  registerLegalHoldsRoutes,
+} from "./routes/legal-holds";
+export {
+  type PatientAccountingDeps,
+  computeLookbackForScope,
+  registerPatientAccountingRoute,
+} from "./routes/patient-accounting";
 
 import { type AuditExecutor, type NewAuditEvent, createDbAuditQuery } from "@chartwarden/audit";
 import type { DbClient } from "@chartwarden/db";

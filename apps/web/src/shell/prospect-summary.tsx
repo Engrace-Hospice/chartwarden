@@ -1,4 +1,5 @@
 import { Panel, StatusPill, type StatusTone, type operations, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/shell — the F-238 PROSPECT SUMMARY render, shared across modules (like goals-progress.tsx): the
 // DocLens review workspace (M22) shows it once a review completes, and the patient chart's Overview (M5) shows
 // every completed intake summary of a patient on service. One clean picture of the person an intake fax
@@ -10,7 +11,6 @@ import { Panel, StatusPill, type StatusTone, type operations, useApiClient } fro
 // inferred; 42 CFR Part 2 content withheld) — this file only renders it, including the coding checks' label
 // and severity. Shapes derive from the generated `operations`, so a contract change is a compile error here.
 import { useEffect, useId, useRef, useState } from "react";
-import type { JSX } from "react";
 import "./prospect-summary.css";
 
 type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;

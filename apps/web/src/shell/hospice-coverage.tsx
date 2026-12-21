@@ -15,8 +15,8 @@ import {
   type StatusTone,
   TextAreaField,
 } from "@chartwarden/ui";
-import { useId, useState } from "react";
 import type { JSX } from "react";
+import { useId, useState } from "react";
 
 export type HospiceCoverage = "covered_related" | "not_covered_unrelated" | "not_covered_other";
 
@@ -143,9 +143,10 @@ export function HospiceCoverageSection({
   readOnlyNote,
 }: {
   current: CoverageDetermination;
-  onSave: (draft: { hospiceCoverage: HospiceCoverage; reason: string | null }) => Promise<
-    string | null
-  >;
+  onSave: (draft: {
+    hospiceCoverage: HospiceCoverage;
+    reason: string | null;
+  }) => Promise<string | null>;
   /** When set, the section is read-only and shows this note instead of the Edit action. */
   readOnlyNote?: string;
 }): JSX.Element {

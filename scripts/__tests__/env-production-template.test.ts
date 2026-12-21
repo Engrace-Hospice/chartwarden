@@ -79,20 +79,23 @@ describe("deploy/production/.env.production.example", () => {
   });
 
   it("satisfies the production env contract except for the operator-supplied gateway hosts", () => {
+    const rendered = render(text);
     const env = {
       NODE_ENV: "production",
       // compose.yml injects these three from the credentials above, not from the template.
       DATABASE_URL: "postgresql://chartwarden_app:x@postgres:5432/chartwarden",
       DATABASE_PLATFORM_URL: "postgresql://chartwarden_platform_login:x@postgres:5432/chartwarden",
-      REDIS_URL: "redis://valkey:6379",
+      REDIS_URL: `redis://:${rendered.VALKEY_PASSWORD}@valkey:6379`,
       // Production compose injects the clamd endpoint into api/worker beside the sidecar.
       CLAMD_HOST: "clamav",
       CLAMD_PORT: "3310",
-      ...render(text),
+      ...rendered,
     };
     const problems = collectEnvProblems(env);
     // The `.example.invalid` gateway URLs are intentionally rejected until the operator edits them.
+    // The in-memory assertion's reason line ships commented out for the same reason: the operator records their own ticket.
     expect(problems.map((p) => p.key).sort()).toEqual([
+      "CHARTWARDEN_INMEM_ASSERT_REASON",
       "M23_MAC_GATEWAY_URL",
       "M23_X12_GATEWAY_URL",
       "M34_PROVISION_GATEWAY_URL",
@@ -115,13 +118,24 @@ describe("deploy/production/.env.production.example", () => {
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://chartwarden_app:x@postgres:5432/chartwarden",
       DATABASE_PLATFORM_URL: "postgresql://chartwarden_platform_login:x@postgres:5432/chartwarden",
-      REDIS_URL: "redis://valkey:6379",
+      REDIS_URL: `redis://:${rendered.VALKEY_PASSWORD}@valkey:6379`,
       ...rendered,
       POSTMARK_SERVER_TOKEN: "pm-token-0123456789abcdef",
       POSTMARK_FROM_ADDRESS: "no-reply@mail.chartwarden.health",
       POSTMARK_SENDER_VERIFIED: "true",
     };
     expect(collectEnvProblems(env).filter((p) => p.key.startsWith("POSTMARK_"))).toEqual([]);
+  });
+
+  // A db boot always has at least one in-memory binding standing (the device-attestation challenge store), so a production boot only
+  // gets past the assertion in `warn` mode: the template documents the variable and the reason that mode requires, and leaves the
+  // reason commented out so nobody records the template's own wording as their change ticket in the audit trail.
+  it("documents CHARTWARDEN_INMEM_ASSERT and leaves the reason its warn mode needs for the operator to write", () => {
+    const rendered = render(text);
+    expect(rendered.CHARTWARDEN_INMEM_ASSERT).toBe("warn");
+    expect(rendered.CHARTWARDEN_INMEM_ASSERT_REASON).toBeUndefined();
+    expect(text).toMatch(/^# CHARTWARDEN_INMEM_ASSERT_REASON=/m);
+    expect(text).toMatch(/enforce.*warn/s);
   });
 
   it("gives independent secrets to each placeholder occurrence", () => {

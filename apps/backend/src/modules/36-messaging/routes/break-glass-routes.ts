@@ -51,7 +51,7 @@ export function registerBreakGlassRoutes(app: FastifyInstance, deps: BreakGlassR
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
 
   /** Off => the uniform 404, before the step-up is asked for. */
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOn: PreHandler = async (request) => {
     const { organizationId } = actorOf(request);
     if (!(await service.isEnabled(organizationId))) {
       // The same body every other refusal to open a grant gets, so the flag is not readable from the answer.
@@ -60,7 +60,7 @@ export function registerBreakGlassRoutes(app: FastifyInstance, deps: BreakGlassR
     }
   };
   /** Ending: the holder (invoke) or a reviewer (review); either key suffices, and the service scopes the grant. */
-  const END: PreHandler = async (request) => {
+  const end: PreHandler = async (request) => {
     const ctx = request.context;
     if (!ctx?.organizationId) throw new UnauthorizedError();
     const granted = await resolveActorPermissions(ctx);
@@ -77,7 +77,7 @@ export function registerBreakGlassRoutes(app: FastifyInstance, deps: BreakGlassR
   app.post(
     "/api/v1/messaging/break-glass",
     {
-      preHandler: [INVOKE, FLAG_ON, INVOKE_STEP_UP],
+      preHandler: [INVOKE, flagOn, INVOKE_STEP_UP],
       schema: { response: { 201: GrantResponseSchema } },
     },
     async (request, reply) => {
@@ -113,7 +113,7 @@ export function registerBreakGlassRoutes(app: FastifyInstance, deps: BreakGlassR
   app.post(
     "/api/v1/messaging/break-glass/:id/end",
     {
-      preHandler: [requireUuidParams("id"), END],
+      preHandler: [requireUuidParams("id"), end],
       schema: { response: { 200: GrantResponseSchema } },
     },
     async (request, reply) => {

@@ -114,6 +114,7 @@ for (const f of screenFiles) {
 // (DESIGN.md, DEFERRED_SCREENS.md, …) were previously entirely ungated. Deliberately NO
 // cited-path rule: screen specs are proposals and legitimately cite planned paths.
 import { dirname, resolve } from "node:path";
+
 const adrNumbers = new Set(
   readdirSync(join(REPO_ROOT, "docs/adr"))
     .filter((f) => /^ADR-\d{4}-/.test(f))

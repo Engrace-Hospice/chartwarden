@@ -13,12 +13,13 @@
 //   • the §7.8 disclosure gate reports the exact `redacted_categories` the response envelope carries, the
 //     RN-Case-Manager Part-2 fast path needs no consent round-trip, and an M39 outage redacts;
 //   • the §4.6.1 cursor envelope is `{data, next_cursor, has_more}` and `?offset=` is refused.
+
+import type { AbacContext } from "@chartwarden/auth";
 import {
   M15_CONTRIBUTED_PERMISSIONS,
   allPermissionMirrorRows,
   resetAbacRegistry,
 } from "@chartwarden/auth";
-import type { AbacContext } from "@chartwarden/auth";
 import {
   InvalidCursorError,
   clampLimit,

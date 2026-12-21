@@ -10,8 +10,8 @@
 // The readings are read per patient and service date; the visit time the draft names only filters what was read. On a same-day visit that time
 // is "now" and differs on every read of the draft, so it must not be what triggers a read (the panel would blink after every link or resolve).
 import { Button, InlineAlert, Panel, useApiClient } from "@chartwarden/ui";
-import { Fragment, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { TREND_SCALES, type TrendScale, loadScaleSeries } from "./draft-api";
 import {
   type ScorePoint,

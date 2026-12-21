@@ -35,7 +35,7 @@ describe("m36.promotion.requested outbox catalog", () => {
 
   it("carries no patient, message, hash or text key", () => {
     const keys = Object.keys(
-      (entry?.payloadSchema as unknown as { properties: object }).properties,
+      (entry!.payloadSchema as unknown as { properties: object }).properties,
     );
     for (const forbidden of [
       "patientId",

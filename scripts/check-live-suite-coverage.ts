@@ -31,8 +31,10 @@
  * its name. A new suite cannot hide behind a naming convention it never had to follow.
  *
  * The ci.yml check stays deliberately textual — it asserts the script NAME appears somewhere in the
- * workflow, without caring which job or how the matrix is shaped. That tolerates re-grouping matrix
- * rows freely while still failing the moment a new live suite ships with no runner.
+ * workflow's non-comment lines, without caring which job or how the matrix is shaped (one script per
+ * row, or several per grouped `lifecycle-live` row). That tolerates re-grouping matrix rows freely
+ * while still failing the moment a new live suite ships with no runner, or a script is dropped from a
+ * group.
  *
  * Usage: `bun run arch:live-suites` (wired into `arch:fitness`).
  */
@@ -94,6 +96,8 @@ const INTERACTIVE_MODES = new Set(["test:e2e:ui"]);
  * you to delete the entry, so a stale deferral cannot quietly outlive its reason.
  */
 const DEFERRED: Readonly<Record<string, string>> = {
+  "test:m23:bilch1t-qualification:live":
+    "Opt-in qualification requires the private bilch1t PostgreSQL and Redis containers, an isolated synthetic tenant and fixture-only intercepted Claim.MD HTTP. CI has none of those private inputs; no external upload is authorized by this script.",
   "test:e2e:intake-operational":
     "Operational-acceptance harness requires an isolated full stack plus an explicitly authorized real M32 provider; CI has neither provider authorization nor the required local Ollama/Docling environment. It remains opt-in and must never substitute mocks for this gate.",
   // `test:e2e` was the entry that motivated this map — the 18-test
@@ -146,7 +150,14 @@ export function liveScripts(scripts: Record<string, string>): LiveScript[] {
  */
 export function invokedInCi(name: string, ci: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`${escaped}(?![\\w:-])`).test(ci);
+  // Whole-line YAML comments are dropped first: a regrouped `lifecycle-live` row sits under comments that
+  // name its members' scripts, so a script removed from `scripts:` but still mentioned in a comment would
+  // otherwise look wired.
+  const code = ci
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  return new RegExp(`${escaped}(?![\\w:-])`).test(code);
 }
 
 export interface CoverageReport {

@@ -1,4 +1,5 @@
 import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — MFA Challenge (M2 Auth, ADR-0034 task 4).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "MFA challenge" (/login/2fa). Matched to the P0
 // Pencil frame (chartwarden-P0-foundation.pen `a1dbhD`, "Card Two-factor verification"): branded card,
@@ -8,7 +9,6 @@ import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
 // session completes → org-select. NB: our 2FA is authenticator-based (TOTP), so the frame's "Resend
 // code" link — which implies SMS/email OTP — is replaced by the functional backup-code toggle.
 import { useRef, useState } from "react";
-import type { CSSProperties, FormEvent, JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { authenticationContinuation, continuationPath } from "./auth-continuation";
@@ -28,26 +28,31 @@ export function MfaChallenge(): JSX.Element {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error: err } = useBackup
-      ? await authClient.twoFactor.verifyBackupCode({ code })
-      : await authClient.twoFactor.verifyTotp({ code });
-    if (err) {
+    try {
+      const { error: err } = useBackup
+        ? await authClient.twoFactor.verifyBackupCode({ code })
+        : await authClient.twoFactor.verifyTotp({ code });
+      if (err) {
+        setBusy(false);
+        setError(
+          useBackup
+            ? "Invalid recovery code. Each code can be used once."
+            : "Invalid code. Check your authenticator and try again.",
+        );
+        return;
+      }
+      const continuation = await authenticationContinuation(client);
       setBusy(false);
-      setError(
-        useBackup
-          ? "Invalid backup code."
-          : "Invalid code. Check your authenticator and try again.",
-      );
-      return;
+      const path = continuationPath(continuation);
+      if (path) navigate(path);
+      else
+        setError(
+          continuation.kind === "error" ? continuation.message : "Verification could not continue.",
+        );
+    } catch {
+      setBusy(false);
+      setError("We could not reach the sign-in service. Check your connection and try again.");
     }
-    const continuation = await authenticationContinuation(client);
-    setBusy(false);
-    const path = continuationPath(continuation);
-    if (path) navigate(path);
-    else
-      setError(
-        continuation.kind === "error" ? continuation.message : "Verification could not continue.",
-      );
   }
 
   return (
@@ -58,8 +63,8 @@ export function MfaChallenge(): JSX.Element {
           <h1 style={titleStyle}>Two-factor verification</h1>
           <p style={subStyle}>
             {useBackup
-              ? "Enter one of your backup codes."
-              : "Enter the 6-digit code from your authenticator."}
+              ? "Enter one saved recovery code. It can only be used once."
+              : "Open your authenticator app and enter its current 6-digit code."}
           </p>
         </div>
 
@@ -104,6 +109,10 @@ export function MfaChallenge(): JSX.Element {
             {useBackup ? "Use authenticator code" : "Use a backup code"}
           </button>
         </div>
+        <p style={helpStyle}>
+          If your phone is unavailable, use a saved recovery code. If you have lost access to both,
+          contact your organization administrator.
+        </p>
       </div>
     </CenteredCardLayout>
   );
@@ -114,7 +123,10 @@ export function MfaChallenge(): JSX.Element {
 function OtpInput({
   value,
   onChange,
-}: { value: string; onChange: (v: string) => void }): JSX.Element {
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}): JSX.Element {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const digits = Array.from({ length: OTP_LEN }, (_, i) => value[i] ?? "");
 
@@ -214,4 +226,11 @@ const linkBtn: CSSProperties = {
   color: t.primary,
   cursor: "pointer",
   fontSize: "0.85rem",
+};
+const helpStyle: CSSProperties = {
+  margin: 0,
+  color: t.onSurfaceVariant,
+  fontSize: "0.72rem",
+  lineHeight: 1.45,
+  textAlign: "center",
 };

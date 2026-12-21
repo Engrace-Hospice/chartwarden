@@ -7,6 +7,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/22-documents — the two small §4.1/§4.2 document ceremonies (#91).
 //
 // EDIT is `PATCH /api/v1/documents/:id` — title and portal visibility. The route returns the patched
@@ -21,7 +22,6 @@ import {
 // opened in a new tab rather than embedded: it points at object storage, and the artifact viewer that
 // would render it inline (DOC.SignedUrlPreview) is a screen this slice does not build.
 import { useEffect, useId, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { MdmEntityLookupField } from "../../shell/entity-lookups";
 import {
   type StepUpDraftOwner,

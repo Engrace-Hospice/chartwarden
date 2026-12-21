@@ -4,8 +4,8 @@
 // The title is an h3: the composer's section heading above it is the h2. A flat section, not a card: the panels sit inside the note composer, which already owns the surface. The status line is the kit's
 // InlineAlert (an error is announced at once, a confirmation politely), so nothing here is a hand-rolled notice.
 import { Button, InlineAlert, LoadingSpinner, useReloadFocus } from "@chartwarden/ui";
-import { useEffect, useId, useRef } from "react";
 import type { JSX, ReactNode } from "react";
+import { useEffect, useId, useRef } from "react";
 import { STALE_MESSAGE } from "./findings-api";
 import type { FindingsLoaded } from "./use-findings-record";
 

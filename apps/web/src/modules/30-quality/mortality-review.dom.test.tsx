@@ -173,7 +173,7 @@ describe("M30 mortality-review worklist", () => {
     const patch = calls.find((c) => c.method === "PATCH");
     expect(patch?.path).toBe(`/api/v1/quality/mortality/${REVIEW}`);
     expect(
-      (patch?.body.dimensions as { clinical: Record<string, unknown> }).clinical
+      (patch!.body.dimensions as { clinical: Record<string, unknown> }).clinical
         .painControlAdequacy,
     ).toBe("partial");
   });

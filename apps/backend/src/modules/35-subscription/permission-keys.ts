@@ -14,7 +14,7 @@
 // ordered key list the route inventory is asserted equal to in test.
 import { type M35ContributedPermissionKey, M35_CONTRIBUTED_PERMISSIONS } from "@chartwarden/auth";
 
-export { M35_CONTRIBUTED_PERMISSIONS, type M35ContributedPermissionKey };
+export { type M35ContributedPermissionKey, M35_CONTRIBUTED_PERMISSIONS };
 
 /** The ordered §4.7 key list (kept in lock-step with the §4.1/§4.2 route inventory — asserted in test). */
 export const M35_PERMISSION_KEY_LIST: readonly M35ContributedPermissionKey[] = Object.keys(

@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // apps/web/src/modules/15-discipline-care-plans — the Discipline plans tab shows the SAME patient header as the
 // other chart tabs (the shared banner with the patient's identity, and the Patient Summary rail), not a bare page
@@ -7,8 +7,8 @@ import type { ApiClient } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { DisciplinePlansIndex } from "../plans-index";
 
 const PATIENT = "patient-1";

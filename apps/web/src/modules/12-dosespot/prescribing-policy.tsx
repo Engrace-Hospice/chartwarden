@@ -9,6 +9,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/12-dosespot — prescribing policy admin (M12 §4.1/§6.1, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_MEDICATIONS_EMAR.md — "Use Work Queue" (refill SLA & controlled-
 // substance policy admin). Two read-only tenant-config panes for org_admin / compliance_officer: the refill-
@@ -18,7 +19,6 @@ import {
 // the SERVER enforces the platform floors. Reads GET /api/v1/admin/refill-inbox-policy and
 // GET /api/v1/admin/controlled-substance-policy via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { EPCS_TONE, stateLabel } from "./medication-status";
 
 interface RefillPolicyView {
@@ -186,7 +186,11 @@ function Fact({
   label,
   value,
   detail,
-}: { label: string; value: string; detail: string }): JSX.Element {
+}: {
+  label: string;
+  value: string;
+  detail: string;
+}): JSX.Element {
   return (
     <div style={factStyle}>
       <div style={factLabelStyle}>{label}</div>

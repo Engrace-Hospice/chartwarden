@@ -7,8 +7,8 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../../core/api/client";
 import { ApiClientProvider } from "../../../core/api/provider";
-import { CodeSearchInput } from "../code-search-input";
 import type { CodeSearchInputProps } from "../code-search-input";
+import { CodeSearchInput } from "../code-search-input";
 import { normalizeCode, rankConcepts } from "../code-search-model";
 
 const ICD_RESULTS = [

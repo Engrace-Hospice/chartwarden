@@ -6,16 +6,9 @@
 // holds BOTH the §4.8 queue catalog (`queues.ts`) AND the live `Worker`/`Queue` construction + processor logic
 // (`m27-jobs.ts`). The composition root imports `registerM27Workers` / `registerM27CronWorkers` /
 // `scheduleM27Jobs` from here at boot. Nothing runs at import.
-export {
-  M27_CRON_QUEUES,
-  type M27CronQueueName,
-  M27_IDEMPOTENCY_KEYS,
-  M27_JOB_SCHEDULES,
-  type M27QueueName,
-  type M27QueueParam,
-  M27_QUEUE_PARAMS,
-  M27_QUEUES,
-} from "./queues";
+
+// The LIVE AllocationInputBuilder (the §4320/§4330 cost-allocation-recompute input shaper).
+export { buildM27AllocationInputs } from "./allocation-input-builder";
 export {
   type ActiveOrgListPort,
   type AllocationInputBuilder,
@@ -49,14 +42,22 @@ export {
   scheduleM27Jobs,
   unboundWorkerPort,
 } from "./m27-jobs";
+export {
+  type M27CronQueueName,
+  type M27QueueName,
+  type M27QueueParam,
+  M27_CRON_QUEUES,
+  M27_IDEMPOTENCY_KEYS,
+  M27_JOB_SCHEDULES,
+  M27_QUEUES,
+  M27_QUEUE_PARAMS,
+} from "./queues";
 // The LIVE ValidationContextBuilder (the §11.B context shaper) + its provider-entity resolver port.
 export {
-  type M27ValidationContextDeps,
-  type ProviderEntityResolver,
-  type PatientDaysSeam,
   type ClaimSettlementSeam,
   type DrugCostSeam,
+  type M27ValidationContextDeps,
+  type PatientDaysSeam,
+  type ProviderEntityResolver,
   buildM27ValidationContext,
 } from "./validation-context-builder";
-// The LIVE AllocationInputBuilder (the §4320/§4330 cost-allocation-recompute input shaper).
-export { buildM27AllocationInputs } from "./allocation-input-builder";

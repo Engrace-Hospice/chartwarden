@@ -34,20 +34,6 @@ export function mountAssessmentRoutes(
   registerWoundRoutes(app, { service: createDbWoundService(db) });
 }
 
-export {
-  type AssessmentReaderSeed,
-  type AssessmentReaderStore,
-  type AssessmentSeamDeps,
-  type SeededSeriesPoint,
-  AssessmentSeamDataGapError,
-  createDrizzleAssessmentReaderStore,
-  createInMemoryAssessmentReaderStore,
-  createLatestAssessmentProvider,
-  createScaleSeriesProvider,
-  getLatestAssessmentProvider,
-  getScaleSeriesProvider,
-  registerAssessmentSeams,
-} from "./seams/index";
 // M9-T05 — the §4.1 route inventory + in-memory backend + the §4.7 ABAC predicates M9 owns.
 export {
   type AssessmentAbacDeps,
@@ -55,6 +41,67 @@ export {
   buildAssessmentAbacPredicates,
   registerAssessmentAbacPredicates,
 } from "./abac-predicates";
+export {
+  type AssessmentWriteOutboxPort,
+  createDbAssessmentAbacResolver,
+  createDbAssessmentRouteService,
+} from "./assessments-route-service-db";
+// §3.3 capture-siting resolution (provider_entity_id via the M6 AdmissionStatusReader seam; see file).
+export {
+  type AssessmentSitingResolver,
+  type ResolvedCaptureSiting,
+  UNSITED_CAPTURE,
+  createSeamAssessmentSitingResolver,
+} from "./capture-siting";
+// M9-T07 — the `clinical_assessment` data eraser (§8.4). registerAssessmentErasers stands the REAL eraser
+// over the Phase-0 deny-stub; invoked from the composition root's wireModuleErasers() before validateErasers().
+export {
+  type AssessmentEraseCounts,
+  type AssessmentEraseStore,
+  type AssessmentEraserDeps,
+  createAssessmentEraser,
+  createDrizzleAssessmentEraseStore,
+  createInMemoryAssessmentEraseStore,
+  eraseAssessmentRecord,
+  registerAssessmentErasers,
+} from "./erasers/assessment-eraser";
+// M9-T06 — the §2.4 outbox contract (the full `m9.*` taxonomy; check-fitness-gaps.ts scans events-by-m9.ts
+// for naming + ownership + declared consumers). `m9.assessment.significant_change` feeds the §4.9 alert.
+export { M9_OUTBOX_EVENTS } from "./events-by-m9";
+// TASK-040D — the LIVE `license`/`changes`/`cadence` BullMQ Worker/Queue construction (the M25/M7
+// precedent) + the platform-tenancy registration their active-org fan-out needs.
+export {
+  type ActiveOrgListPort as M9ActiveOrgListPort,
+  type AssessmentOutboxPublishPort,
+  type M9WorkerDeps,
+  buildM9WorkerDeps,
+  registerM9CronWorkers,
+  scheduleM9Jobs,
+} from "./jobs/cron-workers";
+// M9-T06 — the §4.8 BullMQ queue catalog + the pure license / change-escalation / reassessment scans.
+export {
+  type ChangeEscalation,
+  type ChangeEscalationPlan,
+  ESCALATION_WINDOW_MS,
+  type LicenseScanPlan,
+  type LicenseTransition,
+  type M9QueueName,
+  M9_DLQ,
+  M9_JOB_SCHEDULES,
+  M9_QUEUES,
+  M9_QUEUE_PARAMS,
+  type PlannedAssessmentEvent,
+  REASSESSMENT_CADENCE_DAYS,
+  type ReassessmentDueFlag,
+  type ReassessmentSnapshot,
+  type ScaleLicenseSnapshot,
+  type SignificantChangeSnapshot,
+  effectiveCadenceDays,
+  jobIdempotencyKey,
+  planChangeEscalation,
+  planLicenseStatusScan,
+  planReassessmentDueScan,
+} from "./jobs/index";
 export {
   type AssessmentRouteDeps,
   registerAssessmentRoutes,
@@ -68,67 +115,19 @@ export {
   createInMemoryAssessmentBackend,
 } from "./routes/service";
 export {
-  type AssessmentWriteOutboxPort,
-  createDbAssessmentAbacResolver,
-  createDbAssessmentRouteService,
-} from "./assessments-route-service-db";
-// §3.3 capture-siting resolution (provider_entity_id via the M6 AdmissionStatusReader seam; see file).
-export {
-  type AssessmentSitingResolver,
-  type ResolvedCaptureSiting,
-  UNSITED_CAPTURE,
-  createSeamAssessmentSitingResolver,
-} from "./capture-siting";
-// M9-T06 — the §2.4 outbox contract (the full `m9.*` taxonomy; check-fitness-gaps.ts scans events-by-m9.ts
-// for naming + ownership + declared consumers). `m9.assessment.significant_change` feeds the §4.9 alert.
-export { M9_OUTBOX_EVENTS } from "./events-by-m9";
-// M9-T06 — the §4.8 BullMQ queue catalog + the pure license / change-escalation / reassessment scans.
-export {
-  type ChangeEscalation,
-  type ChangeEscalationPlan,
-  type LicenseScanPlan,
-  type LicenseTransition,
-  type M9QueueName,
-  type PlannedAssessmentEvent,
-  type ReassessmentDueFlag,
-  type ReassessmentSnapshot,
-  type ScaleLicenseSnapshot,
-  type SignificantChangeSnapshot,
-  ESCALATION_WINDOW_MS,
-  M9_DLQ,
-  M9_JOB_SCHEDULES,
-  M9_QUEUES,
-  M9_QUEUE_PARAMS,
-  REASSESSMENT_CADENCE_DAYS,
-  effectiveCadenceDays,
-  jobIdempotencyKey,
-  planChangeEscalation,
-  planLicenseStatusScan,
-  planReassessmentDueScan,
-} from "./jobs/index";
-// TASK-040D — the LIVE `license`/`changes`/`cadence` BullMQ Worker/Queue construction (the M25/M7
-// precedent) + the platform-tenancy registration their active-org fan-out needs.
-export {
-  type ActiveOrgListPort as M9ActiveOrgListPort,
-  type AssessmentOutboxPublishPort,
-  type M9WorkerDeps,
-  buildM9WorkerDeps,
-  registerM9CronWorkers,
-  scheduleM9Jobs,
-} from "./jobs/cron-workers";
-export { M9_PLATFORM_JOB_ID, wireM9Tenancy } from "./wiring";
-// M9-T07 — the `clinical_assessment` data eraser (§8.4). registerAssessmentErasers stands the REAL eraser
-// over the Phase-0 deny-stub; invoked from the composition root's wireModuleErasers() before validateErasers().
-export {
-  type AssessmentEraseCounts,
-  type AssessmentEraseStore,
-  type AssessmentEraserDeps,
-  createAssessmentEraser,
-  createDrizzleAssessmentEraseStore,
-  createInMemoryAssessmentEraseStore,
-  eraseAssessmentRecord,
-  registerAssessmentErasers,
-} from "./erasers/assessment-eraser";
+  type AssessmentReaderSeed,
+  type AssessmentReaderStore,
+  AssessmentSeamDataGapError,
+  type AssessmentSeamDeps,
+  type SeededSeriesPoint,
+  createDrizzleAssessmentReaderStore,
+  createInMemoryAssessmentReaderStore,
+  createLatestAssessmentProvider,
+  createScaleSeriesProvider,
+  getLatestAssessmentProvider,
+  getScaleSeriesProvider,
+  registerAssessmentSeams,
+} from "./seams/index";
 // M9-T07 — the M22 assessment-summary PDF forward seam (DENY-STUB; §12 forward seam). NOT registry-wired and
 // NO `dependsOn` edge — M22 is Wave F; this documents the binding point and fails closed until M22 lands.
 export {
@@ -137,5 +136,6 @@ export {
   type AssessmentSummaryRenderPayload,
   denyStubAssessmentSummaryPdfRenderer,
 } from "./seams/m22-summary-pdf";
+export { M9_PLATFORM_JOB_ID, wireM9Tenancy } from "./wiring";
 // Longitudinal wounds — routes, services, the `WoundProvider` seam the M8 visit note reads, and the patient eraser step.
 export * from "./wounds/index";

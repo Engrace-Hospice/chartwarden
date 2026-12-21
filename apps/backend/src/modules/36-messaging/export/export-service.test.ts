@@ -1,7 +1,8 @@
 // ADR-0089 S2 - the export service's decision matrix over an in-memory store (the SQL half is the live suite): flag, permission, role category,
 // scope, caps, the two-person rule, double decisions, cancel, and the download path's fail-closed behaviour and expiry boundary.
-import type { CreateMessagingExportRequest } from "@chartwarden/types";
+import { type CreateMessagingExportRequest, EXPORT_EXPIRED_CODE } from "@chartwarden/types";
 import { describe, expect, it, vi } from "vitest";
+import { ExportLegacyFormatError } from "./export-crypto";
 import { M36_EXPORT_EVENTS } from "./export-events";
 import type { ExportArtefactReader } from "./export-ports";
 import { createExportService } from "./export-service";
@@ -503,6 +504,15 @@ describe("download", () => {
     expect(reader).toHaveBeenCalledWith(
       expect.objectContaining({ jobId, organizationId: ORG, artefactKey: "k", wrappedDek: "dek" }),
     );
+  });
+
+  it("an artefact in the retired format is refused as expired (409), with no trail row and no bytes", async () => {
+    const reader = vi.fn(async () => {
+      throw new ExportLegacyFormatError();
+    });
+    const { service, world, jobId } = await readyJob({ reader });
+    expect(await codeOf(service.download(asRequester, jobId))).toBe(`${EXPORT_EXPIRED_CODE}:409`);
+    expect(world.downloads).toHaveLength(0);
   });
 
   it("an ineligible requester gets the unknown-id 404: no trail row, reader not called", async () => {

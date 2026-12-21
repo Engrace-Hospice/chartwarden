@@ -4,22 +4,23 @@
 // refuses on a miss; `handoff.ts` is the ONE path a byte reaches a vendor through (resolve → D13 binding
 // gate → minimize → assert → transmit). Nothing outside this directory names a vendor endpoint, and
 // nothing outside `@chartwarden/triage-vendors` may.
-export {
-  type TriageVendorAdapterRegistry,
-  TriageVendorAdapterConflictError,
-  TriageVendorAdapterUnavailableError,
-  createTriageVendorAdapterRegistry,
-  triageVendorAdapters,
-} from "./registry";
+
 export {
   type TriageVendorAccessAudit,
   type TriageVendorHandoffDeps,
   type TriageVendorHandoffOutcome,
   type TriageVendorHandoffRequest,
-  type VendorCredentialPort,
   UnknownVendorMinimizationProfileError,
+  type VendorCredentialPort,
   emptyVendorCredentialPort,
   handOffCallToVendor,
   opaquePatientRefFor,
   toVendorBinding,
 } from "./handoff";
+export {
+  TriageVendorAdapterConflictError,
+  type TriageVendorAdapterRegistry,
+  TriageVendorAdapterUnavailableError,
+  createTriageVendorAdapterRegistry,
+  triageVendorAdapters,
+} from "./registry";

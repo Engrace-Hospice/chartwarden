@@ -72,6 +72,7 @@ const STEDI_SUBMISSION: ClearinghouseSubmission = {
 };
 
 const STEDI_INQUIRY = {
+  patientControlNumber: "CCN-WIRE-1",
   billingProvider: { organizationName: "Synthetic Hospice", npi: NPI },
   subscriber: {
     memberId: "SYN123456",
@@ -139,7 +140,12 @@ const SENDERS: readonly SenderCase[] = [
   {
     name: "Stedi claim status (POST .../claimstatus)",
     host: STEDI_HOST,
-    send: (fetchImpl) => stedi(fetchImpl).fetchClaimStatus(CTX, "CCN-WIRE-1", STEDI_INQUIRY),
+    send: (fetchImpl) =>
+      stedi(fetchImpl).fetchClaimStatus(
+        { ...CTX, usage: "production" },
+        "CCN-WIRE-1",
+        STEDI_INQUIRY,
+      ),
   },
 ];
 

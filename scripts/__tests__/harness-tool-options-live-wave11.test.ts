@@ -69,7 +69,7 @@ for (const target of TARGETS) {
         // proven against: skip with the reason BEFORE any assertion, never fail on a version difference (wave 13, C2). Re-record to compare.
         if (installed !== committed.version)
           ctx.skip(
-            `${target.key} ${installed} is installed and the recording is ${committed.version}: re-record with "bun scripts/__tests__/helpers/record-tool-options.ts --write \"${target.key}\"" to compare`,
+            `${target.key} ${installed} is installed and the recording is ${committed.version}: re-record with "bun scripts/__tests__/helpers/record-tool-options.ts --write "${target.key}"" to compare`,
           );
         // A name the installed tool lists that the recording does not hold is an option nobody has read yet (a newer tool): fail until re-recorded
         const fresh = COMMANDS_ONLY.has(target.key)

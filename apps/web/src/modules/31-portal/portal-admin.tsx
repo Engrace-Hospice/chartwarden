@@ -7,12 +7,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/31-portal - M31 staff portal-admin pane (GAP-054, spec section 5.3): the roster of portal
 // accounts with suspend / reinstate, over GET /api/v1/admin/portal-accounts and the two step-up POSTs. A
 // suspend or reinstate carries the operator's reason (sealed server-side, never shown back) and rides the
 // shared step-up redirect when the session is not fresh. Telehealth lives on its own screen (telehealth-room).
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { stepUpRedirectFor } from "../../shell/step-up-redirect";
 import { accountTone, statusLabel } from "./portal-status";

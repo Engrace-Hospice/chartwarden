@@ -3,6 +3,7 @@ import {
   Glyph,
   LoadingSpinner,
   OffsetPagination,
+  StatGrid,
   StatusPill,
   formatDateOnly,
   interactiveRowProps,
@@ -12,6 +13,7 @@ import {
 import type { CSSProperties, JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import {
   PATIENT_RESOLUTION_LABEL,
   PATIENT_RESOLUTION_TONE,
@@ -43,7 +45,7 @@ export function ReferralInbox(): JSX.Element {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useSearchParamState("filter");
   const [search, setSearch] = useState("");
   const [priority, setPriority] = useState("");
   const [resolution, setResolution] = useState("");
@@ -100,10 +102,12 @@ export function ReferralInbox(): JSX.Element {
     }),
     [items],
   );
-  const visibleItems = useMemo(
-    () => (filter === "closed" ? items.filter((item) => isClosed(item.status)) : items),
-    [filter, items],
-  );
+  const visibleItems = useMemo(() => {
+    const visible = filter === "closed" ? items.filter((item) => isClosed(item.status)) : items;
+    return filter === "needs_review"
+      ? [...visible].sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt))
+      : visible;
+  }, [filter, items]);
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / pageSize));
   const activePage = Math.min(page, pageCount);
   const paged = visibleItems.slice((activePage - 1) * pageSize, activePage * pageSize);
@@ -137,7 +141,7 @@ export function ReferralInbox(): JSX.Element {
         <p className="wx-row-sub" style={{ margin: "0 0 0.5rem" }}>
           Counts reflect referrals currently loaded in this view.
         </p>
-        <div className="wx-stat-grid wx-stat-grid-5" aria-label="Loaded intake summary">
+        <StatGrid label="Loaded intake summary" className="wx-stat-grid wx-stat-grid-5">
           <Stat
             icon="file-text"
             value={counts.needsReview}
@@ -171,7 +175,7 @@ export function ReferralInbox(): JSX.Element {
             label="Completed / closed"
             hint="In loaded results"
           />
-        </div>
+        </StatGrid>
 
         <div className="wx-filter-panel">
           <label className="wx-search-field">
@@ -306,7 +310,10 @@ export function ReferralInbox(): JSX.Element {
 function ReferralTable({
   items,
   onOpen,
-}: { items: ReferralView[]; onOpen: (id: string) => void }): JSX.Element {
+}: {
+  items: ReferralView[];
+  onOpen: (id: string) => void;
+}): JSX.Element {
   return (
     <table className="wx-list-table" style={{ minWidth: "64rem" }}>
       <caption className="wx-sr-only">Referrals</caption>

@@ -1,13 +1,14 @@
 // #851 — the claim assembly screen checks the patient's payer coverage as soon as a patient is chosen, shows the
 // outcome (role=status / role=alert), blocks assemble where the server would refuse, never reads payers for a
 // malformed patient id (the route is an audited PHI read), offers a retry, and ignores a stale response.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PAYER_CHECK_TIMEOUT_MS, classifyPayerCoverage } from "../payer-preflight";
 import type { PayerCoverageRow } from "../payer-preflight";
+import { PAYER_CHECK_TIMEOUT_MS, classifyPayerCoverage } from "../payer-preflight";
 import { clearAllDrafts } from "../write-workflow";
 
 vi.mock("../../../shell/entity-lookups", () => {
@@ -17,9 +18,11 @@ vi.mock("../../../shell/entity-lookups", () => {
       label,
       value,
       onChange,
-    }: { label: string; value: string; onChange: (v: string) => void }) => (
-      <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
-    );
+    }: {
+      label: string;
+      value: string;
+      onChange: (v: string) => void;
+    }) => <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />;
   return { ProviderEntityLookupField: field(), PatientLookupField: field() };
 });
 

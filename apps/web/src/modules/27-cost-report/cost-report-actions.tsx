@@ -6,6 +6,7 @@ import {
   TextAreaField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/27-cost-report — GAP-082: the workspace action bar + its one confirm/entry modal
 // (import, compute, validate, approve-for-submit, submit). Every action is a server call; nothing here
 // decides who may act (ADR-0030). Buttons are enabled by what the SERVER returned about the report (its
@@ -15,7 +16,6 @@ import {
 // Two-person control (GAP-081): approve-for-submit and submit are two separate sign-offs by two people. The
 // approver and the submitter are derived by the server from the session, so this UI sends no membership id.
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

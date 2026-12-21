@@ -14,6 +14,7 @@ import {
   useAttemptKey,
   useClaimsBilling,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/23-billing-medicare — M23 Billing — Medicare, the ELIGIBILITY CENTER (R2, §5.1
 // admin / §4.1 #22-23). The HETS 270/271 surface, per patient: enter a patient, read the eligibility-check
 // HISTORY (GET /billing/eligibility?patientId=) with a STALENESS highlight on each row (a check older than
@@ -24,7 +25,6 @@ import {
 // refresh aside), No-Line table (§6.7), §6.6 StatusPills via billing-status.ts, CSS-var tokens only. openapi
 // emits no billing schemas, so reads are cast and the query/mutation inits go through `as never`.
 import { useCallback, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
 import {
@@ -279,7 +279,10 @@ function EligibilityTable({ checks }: { checks: EligibilityCheckView[] }): JSX.E
 function RefreshPanel({
   patientId,
   onChecked,
-}: { patientId: string | null; onChecked: () => void }): JSX.Element {
+}: {
+  patientId: string | null;
+  onChecked: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [providerEntityId, setProviderEntityId] = useState("");
   const attempt = useAttemptKey();

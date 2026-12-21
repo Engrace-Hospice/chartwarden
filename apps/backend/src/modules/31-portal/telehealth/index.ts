@@ -6,8 +6,8 @@
 // pairs with lives in `@chartwarden/telehealth-client` (M31-T05); the route + webhook wiring that executes these
 // decisions inside a transaction lands in M31-T06/T07.
 export * from "./errors";
-export * from "./state-matrix";
-export * from "./recording-consent";
-export * from "./visit-lifecycle";
 export * from "./fallback";
+export * from "./recording-consent";
 export * from "./room-mint";
+export * from "./state-matrix";
+export * from "./visit-lifecycle";

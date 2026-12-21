@@ -31,10 +31,10 @@ describe("psql, pgcli and usql: \\c and \\connect", () => {
     "select 1 \\\\ \\c host={H}",
   ];
   // usql takes a DSN URL, not a libpq connection string.
-  const URI_ONLY = (command: string): boolean =>
+  const uriOnly = (command: string): boolean =>
     command.includes("{PG}") || /\\c(?:onnect)? (?:- - |db u )?\{H\}/.test(command);
   for (const client of ["psql", "pgcli", "usql"]) {
-    it.each(COMMANDS.filter((c) => client !== "usql" || URI_ONLY(c)))(
+    it.each(COMMANDS.filter((c) => client !== "usql" || uriOnly(c)))(
       `${client}: %s is refused in -c, a here-string, a heredoc and a pipe`,
       (command) => {
         const text = fill(command);

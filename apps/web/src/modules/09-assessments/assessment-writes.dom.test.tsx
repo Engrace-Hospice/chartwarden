@@ -245,7 +245,7 @@ describe("#91 — a scale can be recorded", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Record" }));
     await waitFor(() => expect(writes()).toContain(`POST /api/v1/patients/${PATIENT}/assessments`));
-    expect((bodies[0]?.data as Record<string, unknown>).pain).toBe(7);
+    expect((bodies[0]!.data as Record<string, unknown>).pain).toBe(7);
   });
 
   it("Record is absent when the patient has no open admission (F-065)", async () => {

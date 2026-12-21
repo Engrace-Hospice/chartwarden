@@ -15,6 +15,7 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/10-hope — SFV worklist (M10 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_HOPE_ENGINE.md — "Use Work Queue."
 // Open / overdue / missed Symptom Follow-Up Visits across the org, sorted by due-at; each row shows the
@@ -29,7 +30,6 @@ import {
 // answers, so this queue never records one itself. A missed or completed row offers nothing: `planSfvCompletion`
 // refuses both, and offering a refused control is the F-007 rule.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import { withRequestTimeout } from "./hope-api";
 import { formatInstantDateTime } from "./hope-format";
@@ -244,10 +244,10 @@ export function SfvWorklist(): JSX.Element {
         </div>
       }
       table={
+        // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
         <div
           ref={focusRef}
           tabIndex={-1}
-          // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
           role="group"
           aria-label="SFV worklist results"
           aria-busy={loading}

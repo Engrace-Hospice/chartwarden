@@ -14,6 +14,7 @@
 //  • m22.document.rendered → the back-ref write, with the §4.4 `kind → table.column` mapping + every off-path
 //    no-op (foreign source module / unknown kind / the no-column denial-appeal kind).
 import { describe, expect, it, vi } from "vitest";
+import type { M23ConsumerPorts } from "../consumers";
 import {
   ForwardSeamNotLandedError,
   M23_DENY_STUB_SUBSCRIPTION_TOPICS,
@@ -31,7 +32,6 @@ import {
   handleTransferCreated,
   resolveDocumentBackRefTarget,
 } from "../consumers";
-import type { M23ConsumerPorts } from "../consumers";
 
 const ORG = "org-1";
 

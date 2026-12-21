@@ -1,4 +1,5 @@
 import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, FormEvent, JSX } from "react";
 // apps/web/src/modules/02-identity — Sign In (M2 Auth, AUTH-T07, ADR-0033 §4).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_AUTH.md "Sign in" (/login). Matched to the P0 Pencil frame
 // (chartwarden-P0-foundation.pen `a1dbhD`, "Card Sign in"): a single centered card — gold hearth mark +
@@ -7,7 +8,6 @@ import { CenteredCardLayout, t, useApiClient } from "@chartwarden/ui";
 // (@chartwarden/auth/client — NOT the generated REST client); on success the session cookie is set and we
 // hand off to organization-select. Imports its own M2 package (codePath) + leaves only.
 import { useEffect, useState } from "react";
-import type { CSSProperties, FormEvent, JSX } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { authenticationContinuation, continuationPath } from "./auth-continuation";
@@ -40,46 +40,58 @@ export function SignIn(): JSX.Element {
     setBusy(true);
     setError(null);
     const value = identifier.trim();
-    const { data, error: err } = value.includes("@")
-      ? await authClient.signIn.email({ email: value, password })
-      : await authClient.signIn.username({ username: value, password });
-    if (err) {
+    try {
+      const { data, error: err } = value.includes("@")
+        ? await authClient.signIn.email({ email: value, password })
+        : await authClient.signIn.username({ username: value, password });
+      if (err) {
+        setBusy(false);
+        setError("Invalid username/email or password.");
+        return;
+      }
+      if (data?.twoFactorRedirect) {
+        setBusy(false);
+        navigate("/login/2fa"); // a second factor is required before the session is fully established
+        return;
+      }
+      const continuation = await authenticationContinuation(client);
       setBusy(false);
-      setError("Invalid username/email or password.");
-      return;
-    }
-    if (data?.twoFactorRedirect) {
+      const path = continuationPath(continuation);
+      if (path) navigate(path);
+      else
+        setError(
+          continuation.kind === "error" ? continuation.message : "Sign-in could not continue.",
+        );
+    } catch {
       setBusy(false);
-      navigate("/login/2fa"); // a second factor is required before the session is fully established
-      return;
+      setError("We could not reach the sign-in service. Check your connection and try again.");
     }
-    const continuation = await authenticationContinuation(client);
-    setBusy(false);
-    const path = continuationPath(continuation);
-    if (path) navigate(path);
-    else
-      setError(
-        continuation.kind === "error" ? continuation.message : "Sign-in could not continue.",
-      );
   }
 
   async function signInWithPasskey(): Promise<void> {
     setBusy(true);
     setError(null);
-    const { error: err } = await authClient.signIn.passkey();
-    if (err) {
+    try {
+      const { error: err } = await authClient.signIn.passkey();
+      if (err) {
+        setBusy(false);
+        setError(
+          "Passkey sign-in was not completed. Try again, or use your password and authenticator code.",
+        );
+        return;
+      }
+      const continuation = await authenticationContinuation(client);
       setBusy(false);
-      setError("Passkey sign-in failed or was cancelled.");
-      return;
+      const path = continuationPath(continuation);
+      if (path) navigate(path);
+      else
+        setError(
+          continuation.kind === "error" ? continuation.message : "Sign-in could not continue.",
+        );
+    } catch {
+      setBusy(false);
+      setError("Passkey sign-in could not connect. Check your connection and try again.");
     }
-    const continuation = await authenticationContinuation(client);
-    setBusy(false);
-    const path = continuationPath(continuation);
-    if (path) navigate(path);
-    else
-      setError(
-        continuation.kind === "error" ? continuation.message : "Sign-in could not continue.",
-      );
   }
 
   return (
@@ -100,6 +112,18 @@ export function SignIn(): JSX.Element {
           </output>
         ) : null}
 
+        {searchParams.get("factor") === "passkey" ? (
+          <output style={guidanceStyle}>
+            This organization requires a passkey. Choose “Use a passkey” below; if it is on another
+            device, follow the browser prompt to use that device.
+          </output>
+        ) : searchParams.get("factor") === "second_factor" ? (
+          <output style={guidanceStyle}>
+            This organization requires a second sign-in factor. Use your password to receive an
+            authenticator-code prompt, or sign in with a passkey.
+          </output>
+        ) : null}
+
         <form
           onSubmit={submit}
           style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}
@@ -116,9 +140,12 @@ export function SignIn(): JSX.Element {
               style={inputStyle}
             />
           </label>
-          <label style={fieldWrap}>
-            <span style={labelStyle}>Password</span>
+          <div style={fieldWrap}>
+            <label htmlFor="login-password" style={labelStyle}>
+              Password
+            </label>
             <input
+              id="login-password"
               type="password"
               autoComplete="current-password"
               placeholder="••••••••••"
@@ -127,7 +154,10 @@ export function SignIn(): JSX.Element {
               onChange={(ev) => setPassword(ev.target.value)}
               style={inputStyle}
             />
-          </label>
+            <span style={helperStyle}>
+              If you use an authenticator app, we’ll ask for its 6-digit code next.
+            </span>
+          </div>
           {error ? (
             <p role="alert" style={errorStyle}>
               {error}
@@ -146,10 +176,19 @@ export function SignIn(): JSX.Element {
           <a href="/forgot" style={linkStyle}>
             Forgot password?
           </a>
-          <button type="button" onClick={signInWithPasskey} disabled={busy} style={linkBtn}>
-            Use a passkey
-          </button>
+          <div style={passkeyHelpStyle}>
+            <button type="button" onClick={signInWithPasskey} disabled={busy} style={linkBtn}>
+              Use a passkey
+            </button>
+            <span style={helperStyle}>
+              You can use this device, a security key, or a nearby phone.
+            </span>
+          </div>
         </div>
+        <p style={recoveryHelpStyle}>
+          Lost your password? Reset it above. If you also cannot use your passkey, authenticator
+          app, or saved recovery codes, contact your organization administrator.
+        </p>
       </div>
     </CenteredCardLayout>
   );
@@ -206,4 +245,30 @@ const linkBtn: CSSProperties = {
   fontSize: "0.85rem",
   cursor: "pointer",
   padding: 0,
+};
+const helperStyle: CSSProperties = {
+  color: t.onSurfaceVariant,
+  fontSize: "0.72rem",
+  lineHeight: 1.4,
+};
+const passkeyHelpStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-end",
+  gap: "0.25rem",
+};
+const recoveryHelpStyle: CSSProperties = {
+  margin: 0,
+  color: t.onSurfaceVariant,
+  fontSize: "0.72rem",
+  lineHeight: 1.45,
+};
+const guidanceStyle: CSSProperties = {
+  color: t.onSurface,
+  background: "var(--color-primary-tint)",
+  borderRadius: t.radiusMd,
+  padding: "0.65rem 0.75rem",
+  margin: 0,
+  fontSize: "0.8rem",
+  lineHeight: 1.45,
 };

@@ -12,6 +12,7 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/15-discipline-care-plans — the DISCIPLINE ASSESSMENT EDITOR (§5.1 #7, Track B).
 //
 // Capture, sign and amend one discipline assessment (routes 12 / 13 / 14). The lifecycle it renders is
@@ -27,7 +28,6 @@ import {
 // The two confidentiality flags are captured at the point of authorship because they drive the §7.8/§7.9
 // SQL filter for every subsequent reader — a flag set later cannot un-disclose what was already read.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChartModuleRail, PatientChartBail } from "../../shell/chart-module-rail";
 import {

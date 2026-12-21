@@ -15,12 +15,13 @@
 //   ReportCatalogRepository          — report_base_catalog + report_metric_catalog + materialized_view_metadata
 //   ReportDrilldownAuditRepository   — report_drilldown_audit (insert-only; compliance, destruction-blocked)
 //   DashboardTileCacheRepository     — dashboard_tile_cache (transient sha256-keyed tile cache + TTL)
+
+export { ReportCatalogRepository } from "./catalogs";
 export type { ReportingDb } from "./db";
 export { ReportDefinitionRepository } from "./definitions";
-export { ReportViewRepository } from "./views";
-export { ReportShareRepository } from "./shares";
-export { ReportScheduleRepository } from "./schedules";
-export { ReportRunRepository } from "./runs";
-export { ReportCatalogRepository } from "./catalogs";
 export { ReportDrilldownAuditRepository } from "./drilldown-audit";
+export { ReportRunRepository } from "./runs";
+export { ReportScheduleRepository } from "./schedules";
+export { ReportShareRepository } from "./shares";
 export { DashboardTileCacheRepository } from "./tile-cache";
+export { ReportViewRepository } from "./views";

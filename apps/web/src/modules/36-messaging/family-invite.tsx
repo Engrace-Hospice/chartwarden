@@ -9,8 +9,8 @@ import {
   type FamilyEligibleCaregiverDto,
 } from "@chartwarden/types";
 import { Button, Modal, TextField } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { FamilyEligibilityList } from "./family-eligibility";
 import { useFamilyFailureText } from "./family-failure";
 import { ft } from "./family-text";

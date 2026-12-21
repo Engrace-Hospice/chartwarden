@@ -9,11 +9,11 @@ import {
   useRestoreFocus,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Pause subscription (`/admin/subscriptions/:id/pause`,
 // subscription.admin.write). A gated action: an optional until-date over POST /api/admin/subscriptions/:id/pause
 // (step-up + Idempotency-Key, enforced server-side). A stale step-up surfaces as a first-class error outcome.
 import { useCallback, useState } from "react";
-import type { JSX } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { type Outcome, OutcomeBanner, StateError, StateLoading, writeFailure } from "./ui";
 import { useSubscriptionGate } from "./use-subscription-gate";

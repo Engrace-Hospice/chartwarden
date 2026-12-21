@@ -82,6 +82,7 @@ interface SeamState {
   throws: boolean;
   reviewerUserIds: string[];
   withText: unknown[];
+  caseloadPatientIds: string[];
 }
 
 function makeServer(seam: SeamState, status: "scheduled" | "live" | "adjourned" = "live") {
@@ -141,7 +142,10 @@ function makeServer(seam: SeamState, status: "scheduled" | "live" | "adjourned" 
   }
   registerAbacRegistry(registry);
   const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
-  registerIdgRoutes(app, { service: backend, caseload: async () => [PATIENT] });
+  registerIdgRoutes(app, {
+    service: backend,
+    caseload: async () => seam.caseloadPatientIds,
+  });
   return { app, backend };
 }
 
@@ -158,6 +162,7 @@ beforeEach(() => {
     throws: false,
     reviewerUserIds: [],
     withText: [],
+    caseloadPatientIds: [PATIENT],
   };
 });
 afterEach(() => {
@@ -320,9 +325,29 @@ describe("WP 3.7 M14 - POST /idg/meetings/:id/agenda/from-promotion", () => {
   it("refuses a second item for the same proposal with 409", async () => {
     const { app } = makeServer(seam);
     expect((await fromPromotion(app, REQ)).statusCode).toBe(201);
-    // A different Idempotency-Key: the SAME key would replay the stored 201, which is the middleware's job, not the rule.
+    // A different Idempotency-Key exercises the owner service's duplicate constraint independently.
     const again = await fromPromotion(app, REQ, postHeaders("coordinator", undefined, "k-2"));
     expect(again.statusCode).toBe(409);
+  });
+
+  it("does not replay patient display after caseload revocation and keeps duplicate promotion guarded", async () => {
+    const { app, backend } = makeServer(seam);
+    const first = await fromPromotion(app, REQ);
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toHaveProperty("patientId", PATIENT);
+    expect(decided(backend)).toHaveLength(1);
+
+    seam.caseloadPatientIds = [];
+    const revokedRetry = await fromPromotion(app, REQ);
+    expect(revokedRetry.statusCode).toBe(422);
+    expect(revokedRetry.json()).not.toHaveProperty("patientId");
+    expect(decided(backend)).toHaveLength(0);
+
+    seam.caseloadPatientIds = [PATIENT];
+    const duplicate = await fromPromotion(app, REQ);
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).not.toHaveProperty("patientId");
+    expect(decided(backend)).toHaveLength(0);
   });
 
   it.each([

@@ -4,8 +4,8 @@ import {
   type MedicaidEraReviewReaders,
   createMedicaidEraReviewService,
 } from "../src/modules/25-remittance/domain/medicaid-era-review-service";
-import { consistentMedicaidEraReviewAttribution } from "../src/modules/25-remittance/domain/medicaid-era-trusted-review";
 import type { MedicaidEraAccountEvidence } from "../src/modules/25-remittance/domain/medicaid-era-trusted-review";
+import { consistentMedicaidEraReviewAttribution } from "../src/modules/25-remittance/domain/medicaid-era-trusted-review";
 import {
   isTrustedAssessmentReplay,
   sameImmutableIdentity,

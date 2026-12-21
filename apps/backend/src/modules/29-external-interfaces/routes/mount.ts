@@ -14,16 +14,16 @@ import { registerOpsRoutes } from "./ops.routes";
 import { registerProposalRoutes } from "./proposal.routes";
 import type { M29Store } from "./store";
 
-export { registerFeedRoutes, type FeedRouteDeps } from "./feed.routes";
-export { registerProposalRoutes, type ProposalRouteDeps } from "./proposal.routes";
-export { registerMessageRoutes, type MessageRouteDeps } from "./message.routes";
+export { type FeedRouteDeps, registerFeedRoutes } from "./feed.routes";
+export { type LabRouteDeps, registerLabRoutes } from "./labs.routes";
+export { type MessageRouteDeps, registerMessageRoutes } from "./message.routes";
 export {
-  registerNppesRoutes,
   type NppesRouteDeps,
   type NppesSyncTriggerPort,
+  registerNppesRoutes,
 } from "./nppes.routes";
-export { registerOpsRoutes, type OpsRouteDeps } from "./ops.routes";
-export { registerLabRoutes, type LabRouteDeps } from "./labs.routes";
+export { type OpsRouteDeps, registerOpsRoutes } from "./ops.routes";
+export { type ProposalRouteDeps, registerProposalRoutes } from "./proposal.routes";
 
 /** The service surface every M29 route plugin composes over (bound at the composition root). */
 export interface M29RouteServices {

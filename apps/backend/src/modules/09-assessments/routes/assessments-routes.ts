@@ -33,8 +33,8 @@ import {
   orgOf,
   requireIfMatch,
 } from "@chartwarden/shared/route-kit";
-import { ForbiddenError, UnauthorizedError } from "@chartwarden/types";
 import type { ScaleType } from "@chartwarden/types";
+import { ForbiddenError, UnauthorizedError } from "@chartwarden/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AcknowledgeChangeSchema,

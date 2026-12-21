@@ -1,8 +1,9 @@
 // apps/admin/src/modules/36-messaging/settings — M36 settings screens (alert rules, notification preferences,
 // delivery endpoints). `settingsScreens` is spread into the module's `screens` array at registration.
 import type { ScreenDescriptor } from "@chartwarden/types";
-import { lazy } from "react";
 import type { ComponentType } from "react";
+import { lazy } from "react";
+
 const AlertRules = lazy(() => import("./alert-rules").then((m) => ({ default: m.AlertRules })));
 const DeliveryEndpoints = lazy(() =>
   import("./delivery-endpoints").then((m) => ({ default: m.DeliveryEndpoints })),

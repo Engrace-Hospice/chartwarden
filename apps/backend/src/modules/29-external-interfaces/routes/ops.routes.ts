@@ -4,9 +4,9 @@
 // Both are org-scoped reads gated on `external_interfaces.feed.read` (the §4.7 read authority). No PHI —
 // segment counts and listener up/down only (the §8.4 PHI-minimization posture: only segment presence and
 // byte counts reach ops).
-import type { FastifyInstance } from "fastify";
 
 import { actorOf } from "@chartwarden/shared/route-kit";
+import type { FastifyInstance } from "fastify";
 import { ABAC_IN_ORG, P } from "./guards";
 import { FEED_HEALTH_NO_PHI } from "./read-audit-configs";
 import type { M29Store } from "./store";

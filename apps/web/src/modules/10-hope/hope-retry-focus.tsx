@@ -4,8 +4,8 @@
 // focusable itself, so it sits in a focusable, labelled region), and if the load fails again the error takes it back, so
 // that the Try again button is the next Tab stop. (The error is announced by its own alert role; this only keeps the place.)
 import { LoadingSpinner } from "@chartwarden/ui";
-import { type RefObject, useEffect, useRef } from "react";
 import type { JSX } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 export function useRetryFocus(
   loading: boolean,

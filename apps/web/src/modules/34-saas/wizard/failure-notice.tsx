@@ -2,8 +2,8 @@
 // (Re-verify, go to the step to finish first, a reference to quote when it is not their doing). A server error (5xx) without a sentence
 // of our own is never shown as the server wrote it (it can name internals): the tenant gets a plain line and the reference to quote.
 import { InlineAlert, type OpsFailure, ReverifyLink, UnstyledList } from "@chartwarden/ui";
-import { createContext, useContext } from "react";
 import type { JSX } from "react";
+import { createContext, useContext } from "react";
 import { Link } from "react-router-dom";
 import { WIZARD_ERROR_COPY, guardLabel } from "./wizard-errors";
 

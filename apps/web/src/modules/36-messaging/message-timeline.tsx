@@ -59,7 +59,7 @@ export function MessageTimeline({
   // leaves it a script-only focus target.
   const holdsFocusable = loadError !== null;
   return (
-    <div
+    <section
       ref={timelineRef}
       className="wx-message-timeline"
       aria-label="Message history"
@@ -114,6 +114,6 @@ export function MessageTimeline({
         </>
       ) : null}
       {pending}
-    </div>
+    </section>
   );
 }

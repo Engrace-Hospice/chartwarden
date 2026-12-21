@@ -3,8 +3,8 @@
 // only renders what it is given.
 import type { RichBody, SbarIssue } from "@chartwarden/types";
 import { Button, Glyph } from "@chartwarden/ui";
-import { useEffect, useRef } from "react";
 import type { FormEvent, JSX, KeyboardEvent, RefObject } from "react";
+import { useEffect, useRef } from "react";
 import { AttachButton, AttachmentChips, CameraButton } from "./attachment-composer";
 import { voiceNoteNeedsText } from "./attachment-utils";
 import type { ClinicalLinkCandidateSource, DraftClinicalLink } from "./clinical-link-kinds";

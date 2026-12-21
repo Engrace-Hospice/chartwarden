@@ -19,9 +19,9 @@ import {
   type DeathNotificationInternalKind,
   type DeathNotificationKind,
   type DeathNotificationSendOutcome,
+  FuneralLinkIssueError,
   NotFoundError,
 } from "@chartwarden/types";
-import { FuneralLinkIssueError } from "@chartwarden/types";
 import type { DeathBoardActor } from "../death-board/death-board-service";
 import type { HintOutboxPort } from "../message-hint-events";
 import type { Tx } from "../messaging-write-core";

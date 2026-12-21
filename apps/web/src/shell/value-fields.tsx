@@ -7,8 +7,8 @@ import {
   TextField as KitTextField,
   t,
 } from "@chartwarden/ui";
-import { useId } from "react";
 import type { JSX, ReactNode } from "react";
+import { useId } from "react";
 
 export type TextFieldType =
   | "text"

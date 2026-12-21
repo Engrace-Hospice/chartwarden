@@ -40,7 +40,7 @@ const FHIR_RESULT_PARAMETERS: ReadonlySet<string> = new Set([
 
 /** True when `resourceType` is a searchable Phase-1 resource. */
 export function isSearchableResource(resourceType: string): boolean {
-  return Object.prototype.hasOwnProperty.call(US_CORE_SEARCH_PARAMETERS, resourceType);
+  return Object.hasOwn(US_CORE_SEARCH_PARAMETERS, resourceType);
 }
 
 /** True when `name` is a mandatory search parameter for `resourceType` (or a legal result parameter). */

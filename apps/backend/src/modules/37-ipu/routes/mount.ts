@@ -6,7 +6,7 @@ import type { FastifyInstance } from "fastify";
 import { type IpuRouteDeps, registerIpuRoutes } from "./ipu.routes";
 import type { IpuRouteService } from "./service";
 
-export { registerIpuRoutes, type IpuRouteDeps } from "./ipu.routes";
+export { type IpuRouteDeps, registerIpuRoutes } from "./ipu.routes";
 
 export interface M37MountDeps {
   readonly service: IpuRouteService;

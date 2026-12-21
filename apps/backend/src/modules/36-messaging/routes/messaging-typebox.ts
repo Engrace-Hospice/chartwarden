@@ -1,7 +1,9 @@
-import { CHANNEL_KINDS } from "@chartwarden/messaging";
 import type {
   AlertInboxItem as ServiceAlertInboxItem,
   AlertRuleView as ServiceAlertRuleView,
+  AttentionCounters as ServiceAttentionCounters,
+  AttentionHistoryOccurrence as ServiceAttentionHistoryOccurrence,
+  AttentionInboxItem as ServiceAttentionInboxItem,
   CareTeamConversation as ServiceCareTeamConversation,
   ChannelDetail as ServiceChannelDetail,
   ChannelMemberView as ServiceChannelMemberView,
@@ -10,6 +12,7 @@ import type {
   NotificationPreferencesView as ServiceNotificationPreferencesView,
   ResolvedMessage as ServiceResolvedMessage,
 } from "@chartwarden/messaging";
+import { CHANNEL_KINDS } from "@chartwarden/messaging";
 import { Uuid, pageQuery, parse } from "@chartwarden/shared/route-kit";
 import { MENTION_KINDS, MESSAGE_REACTION_KEYS } from "@chartwarden/types";
 // apps/backend/src/modules/36-messaging/routes/messaging-typebox.ts — M36-T07 complete TypeBox
@@ -551,6 +554,125 @@ const AlertInboxItemSchema = Type.Object({
 export const AlertInboxResponseSchema = Type.Object({
   alerts: Type.Array(AlertInboxItemSchema),
 });
+const AttentionSemanticsSchema = Type.Union([
+  Type.Literal("informational"),
+  Type.Literal("persistent_condition"),
+  Type.Literal("action_required"),
+  Type.Literal("communication_activity"),
+  Type.Literal("acknowledgment_required"),
+  Type.Literal("emergency"),
+  Type.Literal("operational_summary"),
+  Type.Literal("security_audit_event"),
+]);
+const AttentionPrioritySchema = Type.Union([
+  Type.Object({ kind: Type.Literal("unassigned") }),
+  Type.Object({
+    kind: Type.Literal("fixed"),
+    value: Type.Union([
+      Type.Literal("low"),
+      Type.Literal("normal"),
+      Type.Literal("high"),
+      Type.Literal("critical"),
+    ]),
+  }),
+]);
+const AttentionCounterSchema = Type.Union([
+  Type.Object({ status: Type.Literal("available"), value: Type.Integer({ minimum: 0 }) }),
+  Type.Object({
+    status: Type.Union([Type.Literal("unsupported"), Type.Literal("unavailable")]),
+    value: Type.Null(),
+    reason: Type.Union([Type.Literal("no_qualified_source"), Type.Literal("source_unavailable")]),
+  }),
+]);
+export const AttentionInboxQuerySchema = Type.Object({
+  ...pageQuery({ max: 100, defaultSize: 25 }),
+  filter: Type.Optional(
+    Type.Union([
+      Type.Literal("all"),
+      Type.Literal("unread"),
+      Type.Literal("important"),
+      Type.Literal("mentions"),
+    ]),
+  ),
+});
+export const AttentionInboxItemSchema = Type.Object({
+  id: Type.String(),
+  kind: Type.Literal("alert"),
+  presentationKind: Type.Union([Type.Literal("individual"), Type.Literal("group")]),
+  eventType: Type.String(),
+  qualification: Type.Union([Type.Literal("qualified"), Type.Literal("conservative_default")]),
+  semantics: Type.Union([Type.Array(AttentionSemanticsSchema), Type.Null()]),
+  summary: Type.String(),
+  deepLink: NullableString(),
+  severity: SeveritySchema,
+  priority: AttentionPrioritySchema,
+  firstOccurredAt: Type.String(),
+  lastOccurredAt: Type.String(),
+  occurrenceCount: Type.Integer({ minimum: 1 }),
+  unreadOccurrenceCount: Type.Integer({ minimum: 0 }),
+  isUnread: Type.Boolean(),
+  lifecycle: Type.Object({
+    state: Type.Union([
+      Type.Literal("not_applicable"),
+      Type.Literal("unknown"),
+      Type.Literal("active"),
+      Type.Literal("resolved"),
+      Type.Literal("completed"),
+      Type.Literal("cancelled"),
+      Type.Literal("expired"),
+      Type.Literal("missed"),
+      Type.Literal("unavailable"),
+    ]),
+    owner: NullableString(),
+  }),
+  acknowledgment: Type.Union([
+    Type.Literal("unknown"),
+    Type.Literal("not_required"),
+    Type.Literal("required"),
+  ]),
+  actionOwnership: Type.Union([
+    Type.Object({ kind: Type.Literal("none") }),
+    Type.Object({ kind: Type.Literal("domain"), owner: Type.String() }),
+  ]),
+  safety: Type.Object({ protectedWorkflow: Type.Boolean(), groupingAllowed: Type.Boolean() }),
+  technicalEventId: NullableString(),
+  category: AlertCategorySchema,
+  deliveryStatus: DeliveryStatusSchema,
+  createdAt: Type.String(),
+});
+export const AttentionInboxResponseSchema = Type.Object({
+  items: Type.Array(AttentionInboxItemSchema),
+  next_cursor: NullableString(),
+  has_more: Type.Boolean(),
+});
+export const AttentionDetailResponseSchema = Type.Object({ item: AttentionInboxItemSchema });
+export const AttentionHistoryQuerySchema = Type.Object({
+  ...pageQuery({ max: 100, defaultSize: 25 }),
+});
+export const AttentionHistoryResponseSchema = Type.Object({
+  occurrences: Type.Array(
+    Type.Object({
+      alertId: Type.String(),
+      eventType: Type.String(),
+      severity: SeveritySchema,
+      occurredAt: Type.String(),
+      readAt: NullableString(),
+      summary: Type.String(),
+      deepLink: NullableString(),
+      occurrenceKind: Type.Literal("notification"),
+    }),
+  ),
+  next_cursor: NullableString(),
+  has_more: Type.Boolean(),
+});
+export const AttentionCountersResponseSchema = Type.Object({
+  unreadPresentationItems: AttentionCounterSchema,
+  unreadOccurrences: AttentionCounterSchema,
+  activePersistentConditions: AttentionCounterSchema,
+  activeCriticalConditions: AttentionCounterSchema,
+  outstandingAcknowledgments: AttentionCounterSchema,
+  actionableWork: AttentionCounterSchema,
+});
 export const AlertRuleResponseSchema = Type.Object({
   ruleId: Type.String(),
   organizationId: NullableString(),
@@ -566,6 +688,13 @@ export const AlertRuleListResponseSchema = Type.Object({
 });
 export const AlertParamsSchema = Type.Object({
   id: Id,
+});
+export const AttentionParamsSchema = Type.Object({
+  id: Type.String({
+    minLength: 36,
+    maxLength: 36,
+    pattern: "^[0-9a-fA-F-]{36}$",
+  }),
 });
 
 // Compile-time pins: `T` (what the schema publishes) must be assignable to `V` (what the service
@@ -592,6 +721,18 @@ type _Endpoint = Conforms<
   ServiceDeliveryEndpointView
 >;
 type _AlertInbox = Conforms<Static<typeof AlertInboxItemSchema>, ServiceAlertInboxItem>;
+type _AttentionInboxItem = Conforms<
+  Static<typeof AttentionInboxItemSchema>,
+  ServiceAttentionInboxItem
+>;
+type _AttentionCounters = Conforms<
+  Static<typeof AttentionCountersResponseSchema>,
+  ServiceAttentionCounters
+>;
+type _AttentionHistory = Conforms<
+  Static<typeof AttentionHistoryResponseSchema>["occurrences"][number],
+  ServiceAttentionHistoryOccurrence
+>;
 type _AlertRule = Conforms<Static<typeof AlertRuleResponseSchema>, ServiceAlertRuleView>;
 
 export type SendMessageBody = Static<typeof SendMessageBodySchema>;

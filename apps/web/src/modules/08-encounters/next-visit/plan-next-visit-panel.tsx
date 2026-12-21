@@ -7,8 +7,8 @@
 // plan of care are read, never changed. Words typed into the fields and not yet added are the panel's unsaved input: it says so through
 // `onStatusChange`, so the composer holds Finalize and the leave prompt for them like it does for the other forms.
 import { Button, InlineAlert, SelectField, TextAreaField, TextField } from "@chartwarden/ui";
-import { useId, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
+import { useId, useRef, useState } from "react";
 import { type PanelStatusListener, useReportPanelStatus } from "../../../shell/panel-status";
 import { upcomingVisits, visitByOf } from "./next-visit-model";
 import { NextVisitSchedule } from "./next-visit-schedule";

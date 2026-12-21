@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { HOPE_SCHEDULE_SKIP_REASON_CODES } from "@chartwarden/types";
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HopeActionModal } from "../hope-action-modal";

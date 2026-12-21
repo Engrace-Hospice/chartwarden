@@ -77,8 +77,8 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
     roles: ["billing_manager"],
     stepUpRecent: true,
   });
-  const A = () => actorOf(memberA);
-  const B = () => actorOf(memberB);
+  const a = () => actorOf(memberA);
+  const b = () => actorOf(memberB);
   const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const refused = async (p: Promise<unknown>) =>
     p.then(
@@ -122,20 +122,20 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   /** A new ADR for the claim, moved into assembly by A. */
   async function inAssembly(requestedDaysAgo = 5): Promise<string> {
-    const { id } = await svc().createAdr(A(), {
+    const { id } = await svc().createAdr(a(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
       requestedOn: daysAgo(requestedDaysAgo),
       adrReference: "ADR-REF-1",
     });
-    await svc().transitionAdr(A(), id, "in_assembly", await ver(id));
+    await svc().transitionAdr(a(), id, "in_assembly", await ver(id));
     return id;
   }
   async function tickAll(id: string): Promise<void> {
     for (const key of ADR_CHECKLIST_KEYS) {
       await svc().setAdrChecklistItem(
-        A(),
+        a(),
         id,
         key,
         key === "visit_notes" ? "not_applicable" : "ready",
@@ -145,7 +145,7 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
   }
   async function attach(id: string, documentId: string, checklistKey?: string): Promise<void> {
     await svc().attachAdrDocument(
-      A(),
+      a(),
       id,
       { documentId, ...(checklistKey ? { checklistKey } : {}) },
       await ver(id),
@@ -157,7 +157,7 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
     await attach(id, docF2f, "plan_of_care");
     await attach(id, docCti, "certification_of_terminal_illness");
     await tickAll(id);
-    await svc().transitionAdr(A(), id, "in_review", await ver(id));
+    await svc().transitionAdr(a(), id, "in_review", await ver(id));
     return id;
   }
   const filing = (over: Record<string, unknown> = {}) => ({
@@ -261,15 +261,15 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
   it("assembles, reviews by a second person, and files: manifest frozen, proof stored, valid render request", async () => {
     const id = await inReview();
     // The assembler cannot sign off their own packet.
-    expect(await refused(svc().signOffAdr(A(), id, await ver(id)))).toMatchObject({
+    expect(await refused(svc().signOffAdr(a(), id, await ver(id)))).toMatchObject({
       code: "REVIEWER_IS_ASSEMBLER",
       statusCode: 409,
     });
-    await svc().signOffAdr(B(), id, await ver(id));
+    await svc().signOffAdr(b(), id, await ver(id));
     const before = await row(id);
     expect(before.reviewed_by_membership_id).toBe(memberB);
 
-    await svc().submitAdr(B(), id, filing(), await ver(id));
+    await svc().submitAdr(b(), id, filing(), await ver(id));
     const after = await row(id);
     expect(after.state).toBe("submitted");
     expect(after.filing_channel).toBe("mac_portal");
@@ -295,7 +295,7 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
       ],
     });
 
-    const detail = await svc().getAdr(B(), id);
+    const detail = await svc().getAdr(b(), id);
     expect(detail?.packet.filing?.confirmationRef).toBe("CONF-90210");
     expect(detail?.events.map((e) => e.eventKind)).toEqual(
       expect.arrayContaining(["document_attached", "checklist_updated", "signed_off", "submitted"]),
@@ -304,8 +304,8 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   it("the database freezes the manifest, the filing facts and the enclosure list once filed", async () => {
     const id = await inReview();
-    await svc().signOffAdr(B(), id, await ver(id));
-    await svc().submitAdr(B(), id, filing(), await ver(id));
+    await svc().signOffAdr(b(), id, await ver(id));
+    await svc().submitAdr(b(), id, filing(), await ver(id));
     await expect(
       admin.query("UPDATE adr_case SET packet_manifest = '{}'::jsonb WHERE id=$1", [id]),
     ).rejects.toThrow(/M25_ADR_FILING_IMMUTABLE/);
@@ -339,7 +339,7 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
       [docOtherTenant, "not_found"],
       [randomUUID(), "not_found"],
     ] as const) {
-      const e = await refused(svc().attachAdrDocument(A(), id, { documentId }, await ver(id)));
+      const e = await refused(svc().attachAdrDocument(a(), id, { documentId }, await ver(id)));
       expect(e).toMatchObject({ code: "APPEAL_DOCUMENT_NOT_ATTACHABLE", statusCode: 422 });
       expect(e?.message).toContain(reason);
       expect(e?.message).toContain("ADR response");
@@ -347,12 +347,12 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
     }
     await attach(id, docF2f);
     expect(
-      await refused(svc().attachAdrDocument(A(), id, { documentId: docF2f }, await ver(id))),
+      await refused(svc().attachAdrDocument(a(), id, { documentId: docF2f }, await ver(id))),
     ).toMatchObject({ code: "ADR_DUPLICATE_DOCUMENT", statusCode: 409 });
     expect(
       await refused(
         svc().attachAdrDocument(
-          A(),
+          a(),
           id,
           { documentId: docCti, checklistKey: "bogus" },
           await ver(id),
@@ -362,18 +362,18 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
   });
 
   it("changes the packet only while the case is in assembly, and removing a document keeps the history", async () => {
-    const { id } = await svc().createAdr(A(), {
+    const { id } = await svc().createAdr(a(), {
       claimId,
       macName: "CGS",
       reviewType: "adr",
       requestedOn: daysAgo(5),
     });
     expect(
-      await refused(svc().attachAdrDocument(A(), id, { documentId: docF2f }, await ver(id))),
+      await refused(svc().attachAdrDocument(a(), id, { documentId: docF2f }, await ver(id))),
     ).toMatchObject({ code: "ADR_WRONG_STATE", statusCode: 409 });
-    await svc().transitionAdr(A(), id, "in_assembly", await ver(id));
+    await svc().transitionAdr(a(), id, "in_assembly", await ver(id));
     await attach(id, docF2f);
-    await svc().detachAdrDocument(A(), id, docF2f, await ver(id));
+    await svc().detachAdrDocument(a(), id, docF2f, await ver(id));
     const rows = (
       await admin.query("SELECT removed_at FROM adr_case_document WHERE adr_case_id=$1", [id])
     ).rows;
@@ -381,29 +381,29 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
     expect(rows[0].removed_at).not.toBeNull();
     // The same document can be attached again after a removal.
     await attach(id, docF2f);
-    expect((await svc().getAdr(A(), id))?.packet.documents).toHaveLength(1);
+    expect((await svc().getAdr(a(), id))?.packet.documents).toHaveLength(1);
   });
 
   it("refuses sign-off of an empty packet or an unticked checklist, and a stale version is a 409", async () => {
     const empty = await inAssembly();
     await tickAll(empty);
-    await svc().transitionAdr(A(), empty, "in_review", await ver(empty));
-    expect(await refused(svc().signOffAdr(B(), empty, await ver(empty)))).toMatchObject({
+    await svc().transitionAdr(a(), empty, "in_review", await ver(empty));
+    expect(await refused(svc().signOffAdr(b(), empty, await ver(empty)))).toMatchObject({
       code: "PACKET_EMPTY",
     });
 
     const unticked = await inAssembly();
     await attach(unticked, docF2f);
-    await svc().transitionAdr(A(), unticked, "in_review", await ver(unticked));
-    expect(await refused(svc().signOffAdr(B(), unticked, await ver(unticked)))).toMatchObject({
+    await svc().transitionAdr(a(), unticked, "in_review", await ver(unticked));
+    expect(await refused(svc().signOffAdr(b(), unticked, await ver(unticked)))).toMatchObject({
       code: "CHECKLIST_INCOMPLETE",
     });
 
     const id = await inReview();
     const stale = await ver(id);
-    await svc().transitionAdr(A(), id, "in_assembly", stale); // returned: the version moves
-    await svc().transitionAdr(A(), id, "in_review", await ver(id));
-    expect(await refused(svc().signOffAdr(B(), id, stale))).toMatchObject({
+    await svc().transitionAdr(a(), id, "in_assembly", stale); // returned: the version moves
+    await svc().transitionAdr(a(), id, "in_review", await ver(id));
+    expect(await refused(svc().signOffAdr(b(), id, stale))).toMatchObject({
       code: "STALE_VERSION",
       statusCode: 409,
     });
@@ -411,13 +411,13 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   it("returning a signed-off packet to assembly voids the sign-off", async () => {
     const id = await inReview();
-    await svc().signOffAdr(B(), id, await ver(id));
-    await svc().transitionAdr(A(), id, "in_assembly", await ver(id));
+    await svc().signOffAdr(b(), id, await ver(id));
+    await svc().transitionAdr(a(), id, "in_assembly", await ver(id));
     const r = await row(id);
     expect(r.reviewed_by_membership_id).toBeNull();
     expect(r.reviewed_at).toBeNull();
-    await svc().transitionAdr(A(), id, "in_review", await ver(id));
-    expect(await refused(svc().submitAdr(B(), id, filing(), await ver(id)))).toMatchObject({
+    await svc().transitionAdr(a(), id, "in_review", await ver(id));
+    expect(await refused(svc().submitAdr(b(), id, filing(), await ver(id)))).toMatchObject({
       code: "NOT_SIGNED_OFF",
       statusCode: 409,
     });
@@ -425,9 +425,9 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   it("refuses a filing without proof, with a bad channel, or dated in the future", async () => {
     const id = await inReview();
-    await svc().signOffAdr(B(), id, await ver(id));
+    await svc().signOffAdr(b(), id, await ver(id));
     const tryFile = async (over: Record<string, unknown>) =>
-      refused(svc().submitAdr(B(), id, filing(over), await ver(id)));
+      refused(svc().submitAdr(b(), id, filing(over), await ver(id)));
     expect(await tryFile({ confirmationRef: "  " })).toMatchObject({ code: "PROOF_REQUIRED" });
     expect(await tryFile({ channel: "carrier_pigeon" })).toMatchObject({ code: "CHANNEL_INVALID" });
     expect(await tryFile({ filedAt: new Date(Date.now() + 864e5).toISOString() })).toMatchObject({
@@ -440,11 +440,11 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   it("a late filing needs an acknowledgement and is then recorded as late", async () => {
     const id = await inReview(100); // 45 days from 100 days ago is long past
-    await svc().signOffAdr(B(), id, await ver(id));
-    expect(await refused(svc().submitAdr(B(), id, filing(), await ver(id)))).toMatchObject({
+    await svc().signOffAdr(b(), id, await ver(id));
+    expect(await refused(svc().submitAdr(b(), id, filing(), await ver(id)))).toMatchObject({
       code: "LATE_ACKNOWLEDGEMENT_REQUIRED",
     });
-    await svc().submitAdr(B(), id, filing({ lateAcknowledged: true }), await ver(id));
+    await svc().submitAdr(b(), id, filing({ lateAcknowledged: true }), await ver(id));
     const r = await row(id);
     expect(r.state).toBe("submitted");
     expect(r.filed_late).toBe(true);
@@ -453,12 +453,12 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   it("a document reclassified to 42 CFR Part 2 after attachment stops the filing, atomically", async () => {
     const id = await inReview();
-    await svc().signOffAdr(B(), id, await ver(id));
+    await svc().signOffAdr(b(), id, await ver(id));
     await admin.query("UPDATE document SET retention_class='compliance_42cfr_part2' WHERE id=$1", [
       docCti,
     ]);
     try {
-      const e = await refused(svc().submitAdr(B(), id, filing(), await ver(id)));
+      const e = await refused(svc().submitAdr(b(), id, filing(), await ver(id)));
       expect(e).toMatchObject({ code: "APPEAL_DOCUMENT_NOT_ATTACHABLE" });
       expect(e?.message).toContain("part2_restricted");
       expect((await row(id)).state).toBe("in_review");
@@ -472,8 +472,8 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
 
   it("refuses to record a filing when no outbox is bound, leaving the case untouched", async () => {
     const id = await inReview();
-    await svc().signOffAdr(B(), id, await ver(id));
-    expect(await refused(svc(false).submitAdr(B(), id, filing(), await ver(id)))).toMatchObject({
+    await svc().signOffAdr(b(), id, await ver(id));
+    expect(await refused(svc(false).submitAdr(b(), id, filing(), await ver(id)))).toMatchObject({
       code: "SEAM_UNBOUND",
       statusCode: 503,
     });
@@ -484,7 +484,7 @@ describe.skipIf(!DB_URL)("M25 ADR response packet - LIVE Postgres", () => {
     const id = await inAssembly();
     for (let i = 0; i < 50; i += 1) await attach(id, await seedDocument(ORG, patient, `Bulk ${i}`));
     const e = await refused(
-      svc().attachAdrDocument(A(), id, { documentId: docF2f }, await ver(id)),
+      svc().attachAdrDocument(a(), id, { documentId: docF2f }, await ver(id)),
     );
     expect(e).toMatchObject({ code: "ADR_TOO_MANY_ENCLOSURES", statusCode: 422 });
   });

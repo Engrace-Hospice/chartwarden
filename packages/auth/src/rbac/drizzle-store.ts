@@ -13,8 +13,9 @@
 // and the engine's `resolveEffectivePermissions` drops disabled roles + time-bound grants past their
 // window (§7.2), capping the cache TTL by the soonest expiry. Keeping the store a thin reader keeps that
 // §7.2 rule in one place.
-import { schema } from "@chartwarden/db";
+
 import type { DbClient } from "@chartwarden/db";
+import { schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type {
   ActorEnrichment,
@@ -26,12 +27,12 @@ import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { effectiveReachWithDiagnostics } from "../roles/grant-scope";
 import { expandSuperadminRoles, roleConfersKey } from "../roles/platform-reserved";
 import { setEffectivePermissionResolver } from "./require-role";
+import type { RoleGrant } from "./resolve";
 import {
   type EffectivePermissionStore,
   type RbacEngineHandle,
   createEffectivePermissionResolver,
 } from "./resolve";
-import type { RoleGrant } from "./resolve";
 import { withSessionClassPermissions } from "./session-class-permissions";
 import { answersFromCatalog, effectivePermissionKeys } from "./superadmin-permissions";
 

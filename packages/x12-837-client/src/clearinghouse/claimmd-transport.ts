@@ -138,7 +138,7 @@ export type ClaimMdAnomaly =
 export function createClaimMdTransportFromEnv(
   env: EnvMap,
   attempts: SubmissionAttemptStore,
-  extras: Pick<ClaimMdTransportOptions, "onAnomaly" | "now" | "requestCounter"> = {},
+  extras: Pick<ClaimMdTransportOptions, "fetch" | "onAnomaly" | "now" | "requestCounter"> = {},
 ): ClaimMdTransport {
   const key = env[CLAIMMD_ACCOUNT_KEY_ENV]?.trim();
   if (!key)
@@ -876,13 +876,13 @@ export class ClaimMdTransport implements ClearinghouseTransport {
         return stop(degraded(CH.UNAVAILABLE, "a Claim.MD ERA came back without a readable 835"));
       }
       // The first file keeps `claimmd-<eraid>` (stable if Claim.MD ever adds elements); later ones are `-2`, `-3`, … .
-      read.files.forEach((rawX12, i) =>
+      read.files.forEach((rawX12, i) => {
         items.push({
           remittanceId: i === 0 ? `claimmd-${eraid}` : `claimmd-${eraid}-${i + 1}`,
           receivedAt: this.now().toISOString(),
           rawX12,
-        }),
-      );
+        });
+      });
       lastGood = eraid;
     }
     return {

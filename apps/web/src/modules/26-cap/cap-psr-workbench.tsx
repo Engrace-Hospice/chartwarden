@@ -11,6 +11,7 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/26-cap — M26, the PS&R RECONCILIATION WORKBENCH (R2, §5.1.5). The reimbursement
 // specialist's surface: upload the quarterly CMS PS&R CSV, then reconcile the per-beneficiary variance lines
 // (M26 ledger vs the MAC figure) above the per-tenant threshold (default $50). Phase 1 is upload-driven — the
@@ -19,7 +20,6 @@ import {
 // GAP-079 wires the per-line resolution (a variance reason + resolution notes) here; the upload stays on the
 // import view and the server stays authoritative for cap.psr.reconcile.
 import { useCallback, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { CapActionDialog, sendCapMutation } from "./cap-actions";
 import { humanize, money, shortDate } from "./cap-status";
 

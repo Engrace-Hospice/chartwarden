@@ -9,12 +9,13 @@
 // live in `./result` and are RE-EXPORTED here (so they are available "from measures/index.ts" as the
 // public contract) — kept in a leaf rather than inline so the calculator subtree can import them without
 // an import cycle back into this barrel (the repo `no-circular` rule).
-export * from "./result";
-export * from "./periods";
-export * from "./registry";
+
 export * from "./hci/index";
-export * from "./ssvi/index";
-export * from "./registrations";
-export * from "./hvldl/index";
 export * from "./hope_derived/index";
+export * from "./hvldl/index";
 export * from "./operational/index";
+export * from "./periods";
+export * from "./registrations";
+export * from "./registry";
+export * from "./result";
+export * from "./ssvi/index";

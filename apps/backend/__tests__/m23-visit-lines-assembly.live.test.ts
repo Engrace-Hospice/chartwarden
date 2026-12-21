@@ -32,6 +32,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildDrizzleVisitChargeService } from "../src/modules/23-billing-medicare/routes/visit-charge-service";
+import { buildDrizzleM23WriteService } from "../src/modules/23-billing-medicare/routes/write-service-drizzle";
 import {
   type ClaimAssemblyActor,
   buildClaimAssemblyService,
@@ -288,6 +289,8 @@ describe.skipIf(!DB_URL)(
                 discipline: "rn",
                 encounterType: "routine_visit",
                 durationMinutes: 50,
+                modality: "in_person",
+                modalityConfirmed: true,
               },
             ],
           },
@@ -426,6 +429,153 @@ describe.skipIf(!DB_URL)(
         basis: "units_v2",
         revision: 1,
       });
+    });
+
+    it("omits video RN/social-work lines, retains the qualified social-work phone line, and persists a review warning", async () => {
+      const videoRnId = randomUUID();
+      const videoMswId = randomUUID();
+      const phoneMswId = randomUUID();
+      const res = await buildClaimAssemblyService(
+        handle.db as never,
+        seams({
+          admission: {
+            resolveForRange: async () => ({
+              admissionId: randomUUID(),
+              hospiceAdmissionDate: "2025-11-01",
+              dischargeDate: "2025-11-07",
+              dischargeReason: "death",
+              deceasedDate: "2025-11-07",
+              placeOfDeath: "home",
+              transferOut: null,
+            }),
+          },
+          billableEncounters: {
+            forRange: async () => [
+              {
+                encounterId: videoRnId,
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "rn",
+                encounterType: "routine_visit",
+                durationMinutes: 60,
+                modality: "video",
+                modalityConfirmed: true,
+              },
+              {
+                encounterId: videoMswId,
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "msw",
+                encounterType: "msw_followup",
+                durationMinutes: 60,
+                modality: "video",
+                modalityConfirmed: true,
+              },
+              {
+                encounterId: "unknown-modality-rn",
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "rn",
+                encounterType: "routine_visit",
+                durationMinutes: 60,
+                modality: null,
+                modalityConfirmed: false,
+              },
+              {
+                encounterId: phoneMswId,
+                serviceDate: "2025-11-06",
+                billability: "billable",
+                discipline: "msw",
+                encounterType: "telephonic",
+                durationMinutes: 30,
+                modality: "telephonic",
+                modalityConfirmed: true,
+              },
+            ],
+          },
+        }),
+      ).assemble(actor, request());
+
+      expect(res.initialValidationOutcome).toBe("failures_present");
+      expect((await linesOf(res.claimId)).map((line) => line.revenue_code)).toEqual([
+        "0651",
+        "0569",
+      ]);
+      const { rows } = await admin.query(
+        `SELECT r.outcome, r.severity, r.remediation FROM validation_result r
+         JOIN validation_run v ON v.id = r.validation_run_id
+        WHERE v.claim_id = $1 AND r.rule_key = 'visit_lines_reportable'`,
+        [res.claimId],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ outcome: "fail", severity: "error" });
+      expect(rows[0].remediation).toMatchObject({ fixAction: "review_visit_reporting_policy" });
+      expect(rows[0].remediation.defects).toHaveLength(3);
+      expect(rows[0].remediation.defects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+            refs: { encounterId: videoMswId },
+          }),
+          expect.objectContaining({
+            code: "VISIT_VIDEO_REPORTING_UNQUALIFIED",
+            refs: { encounterId: videoRnId },
+          }),
+          expect.objectContaining({
+            code: "VISIT_MODALITY_UNCONFIRMED",
+            refs: { encounterId: "unknown-modality-rn" },
+          }),
+        ]),
+      );
+      const sia = (
+        await admin.query("SELECT paid_units FROM sia_calculation WHERE claim_id = $1", [
+          res.claimId,
+        ])
+      ).rows[0];
+      expect(sia.paid_units).toBe(0);
+      expect(
+        (await linesOf(res.claimId)).find((line) => line.revenue_code === "0569")
+          ?.backing_encounter_ids,
+      ).toEqual([phoneMswId]);
+
+      // Even if a stale or corrupted state says READY, the persisted blocking validation result prevents the real
+      // application-role submit service from creating a submission or a submit-request outbox event.
+      const submissionCount = async () =>
+        Number(
+          (
+            await admin.query("SELECT count(*)::int AS n FROM claim_submission WHERE claim_id=$1", [
+              res.claimId,
+            ])
+          ).rows[0].n,
+        );
+      const submitEventCount = async () =>
+        Number(
+          (
+            await admin.query(
+              "SELECT count(*)::int AS n FROM outbox_event WHERE aggregate_id=$1 AND event_type='m23.claim.submit_requested'",
+              [res.claimId],
+            )
+          ).rows[0].n,
+        );
+      const submissionsBefore = await submissionCount();
+      const eventsBefore = await submitEventCount();
+      await admin.query("UPDATE claim SET state='READY' WHERE id=$1", [res.claimId]);
+      const claimVersion = (
+        await admin.query("SELECT version FROM claim WHERE id=$1", [res.claimId])
+      ).rows[0].version as number;
+      const write = buildDrizzleM23WriteService(handle.db as never, {
+        jobs: { enqueue: async () => ({ jobId: randomUUID() }) },
+        providerCcn: { ccnForProviderEntity: async () => "123456" },
+      });
+      await expect(
+        write.submitClaim(
+          { ...actor, roles: ["billing_manager"], stepUpRecent: true },
+          res.claimId,
+          { expectedVersion: claimVersion, reviewedSourceFingerprint: "a".repeat(64) },
+        ),
+      ).rejects.toMatchObject({ code: "GUARD_FAILED" });
+      expect(await submissionCount()).toBe(submissionsBefore);
+      expect(await submitEventCount()).toBe(eventsBefore);
     });
 
     it("persists a fractional EVV bracket (seconds) without aborting: exact per-visit minutes, a whole-minute total, units from the exact span", async () => {
@@ -674,6 +824,8 @@ describe.skipIf(!DB_URL)(
                 discipline: "rn",
                 encounterType: "routine_visit",
                 durationMinutes: null,
+                modality: "in_person",
+                modalityConfirmed: true,
               },
             ],
           },
@@ -713,6 +865,8 @@ describe.skipIf(!DB_URL)(
                 discipline: "chha",
                 encounterType: "chha_visit",
                 durationMinutes: 30,
+                modality: "in_person",
+                modalityConfirmed: true,
               },
             ],
           },

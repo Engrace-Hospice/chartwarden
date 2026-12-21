@@ -1,8 +1,8 @@
 import { Button, StatGrid, StatusPill, type StatusTone, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/36-messaging — Integrity jobs (`/admin/messaging/integrity`): a status tile for the M36
 // hash-verify / decrypt-integrity jobs, derived from `m36.*` audit rows (see integrity-status.ts).
 import { useMemo } from "react";
-import type { JSX } from "react";
 import {
   type IntegrityHealth,
   type IntegritySource,

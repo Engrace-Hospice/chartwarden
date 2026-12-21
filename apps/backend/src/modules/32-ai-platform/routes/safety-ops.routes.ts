@@ -29,10 +29,10 @@
 // for the platform's intended posture would make the health endpoint red on every correctly-working
 // deployment — the fastest way to teach an operator to ignore it. `capabilityShellMode` carries the
 // nuance instead.
-import type { FastifyInstance } from "fastify";
 
 import type { AIPromptRegistry } from "@chartwarden/ai-platform";
 import { NotFoundError } from "@chartwarden/types";
+import type { FastifyInstance } from "fastify";
 
 import type { AiPromptServiceDeps } from "../prompts/service";
 import { activateAiPromptTemplate } from "../prompts/service";
@@ -42,8 +42,7 @@ import {
   queueAiEvaluationRun,
   readAiEvaluationRun,
 } from "../safety/service";
-import { writeActorOf } from "./actor";
-import { actorOf } from "./actor";
+import { actorOf, writeActorOf } from "./actor";
 import { ABAC_SAFETY_OWNER, P, STEP_UP } from "./guards";
 import {
   ActivatePromptTemplateBody,

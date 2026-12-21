@@ -1,11 +1,12 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/25-remittance — M25 Remittance & Denials screen registration (R2, ADR-0030, §5).
 // The read surface over the live /api/v1/remittance|denials|appeals|taxonomy/* backend (31 routes). Each
 // `requiredPermission` is the REAL §4.6 M25 key the matching route gates on (already in
 // packages/auth/src/permissions/contributed.ts via Phase 3a) — the server stays the authoritative enforcer;
 // this gates nav visibility only. The four M25 surfaces sit under the "Billing" navGroup (revenue cycle).
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const AuditWorklist = lazy(() =>
   import("./audit-worklist").then((m) => ({ default: m.AuditWorklist })),
 );

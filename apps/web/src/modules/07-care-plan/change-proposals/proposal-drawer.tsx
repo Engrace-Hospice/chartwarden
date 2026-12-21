@@ -2,8 +2,8 @@
 // label/value rows, and (for someone who may decide) Accept, or Dismiss with a coded reason. The drawer only collects the choice; the
 // owner runs the write and hands back `busy` / `error`.
 import { Button, Drawer, InlineAlert, SelectField, StatusPill } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { proposalFacts, proposalHeading } from "./proposal-facts";
 import {

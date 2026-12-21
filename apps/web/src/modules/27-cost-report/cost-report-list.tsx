@@ -11,12 +11,12 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/27-cost-report — the COST REPORTS list (R2, §5.1). The primary surface for finance
 // staff + compliance officers: every cost report by (ProviderEntity, fiscal year) with its lifecycle state
 // and reopen count. Reads are org-scoped server-side (RLS); the server is the only authz point (ADR-0030).
 // Lantern: WorkQueueLayout + KpiStrip + No-Line table + §6.6 StatusPill via cost-report-status.ts.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { Link } from "react-router-dom";
 import {
   cellStyle,

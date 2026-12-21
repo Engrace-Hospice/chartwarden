@@ -21,6 +21,8 @@ export const AUTH_AUDIT_EVENTS = {
   mfaEnrolmentRefused: "m2.auth.mfa_enrolment_refused",
   mfaEnforcementRelaxed: "m2.auth.mfa_enforcement_relaxed",
   passwordReset: "m2.auth.password_reset",
+  magicLinkRequested: "m2.auth.magic_link_requested",
+  magicLinkRefused: "m2.auth.magic_link_refused",
   twoFactorEnrolled: "m2.auth.2fa_enrolled",
   twoFactorDisabled: "m2.auth.2fa_disabled",
   backupCodeUsed: "m2.auth.backup_code_used",
@@ -59,20 +61,33 @@ export interface AuthAuditActor {
 /** `/sign-in/email` etc. and the other credential-bearing endpoints, relative to the base path. */
 const PASSWORD_SIGN_IN = new Set(["/sign-in/email", "/sign-in/username"]);
 const PASSKEY_SIGN_IN = "/passkey/verify-authentication";
+const MAGIC_LINK_REQUEST = "/sign-in/magic-link";
+/** The GET a clicked link lands on. A success mints a session (audited by the session hook), so only a refusal is read here. */
+const MAGIC_LINK_VERIFY = "/magic-link/verify";
+/** The account policy's own refusal: audited where it is decided, so not a second time here. */
+const MAGIC_LINK_POLICY_REFUSAL = "MAGIC_LINK_NOT_ALLOWED";
 const TOTP_VERIFY = "/two-factor/verify-totp";
 const BACKUP_VERIFY = "/two-factor/verify-backup-code";
 const SESSION_REVOKE = new Set(["/revoke-session", "/revoke-sessions", "/revoke-other-sessions"]);
 
-/** Endpoints whose event needs the acting user, so the bridge must resolve the session BEFORE the handler runs
- *  (sign-out and revoke destroy it; the 2FA / passkey routes act on it). */
-const ACTOR_PATHS = new Set<string>([
-  "/sign-out",
-  "/two-factor/enable",
-  "/two-factor/disable",
+/**
+ * The endpoints that add, change or remove a sign-in factor (passkey or two-factor), and the one that hands out the
+ * enrolled authenticator's secret (reading it clones the factor). The mount guard consults the acting session before
+ * any of them runs: it needs the very first enrolment or a fresh step-up.
+ */
+export const FACTOR_MUTATION_PATHS: ReadonlySet<string> = new Set([
+  "/passkey/generate-register-options",
   "/passkey/verify-registration",
   "/passkey/delete-passkey",
-  ...SESSION_REVOKE,
+  "/two-factor/enable",
+  "/two-factor/disable",
+  "/two-factor/generate-backup-codes",
+  "/two-factor/get-totp-uri",
 ]);
+
+/** Endpoints whose event needs the acting user, so the bridge must resolve the session BEFORE the handler runs
+ *  (sign-out and revoke destroy it; the 2FA / passkey routes act on it). */
+const ACTOR_PATHS = new Set<string>(["/sign-out", ...FACTOR_MUTATION_PATHS, ...SESSION_REVOKE]);
 
 /** Strip the base path and query: `/api/auth/sign-out?x` -> `/sign-out`; null when outside the base. */
 export function relativeAuthPath(url: string, basePath: string): string | null {
@@ -85,14 +100,55 @@ export function needsActor(relativePath: string): boolean {
   return ACTOR_PATHS.has(relativePath);
 }
 
+const HEX_GROUP = /^[0-9a-f]{1,4}$/i;
+/** The `203.0.113.7` at the end of `::ffff:203.0.113.7`; the leading colon keeps `a1.2.3.4` from matching. */
+const DOTTED_IPV4_TAIL = /:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const MAX_OCTET = 255;
+const IPV4_MAPPED_GROUP = 0xffff;
+
+/** An IPv6 literal as its eight 16-bit groups: `%zone` dropped, `::` expanded, a dotted-IPv4 tail folded into two
+ *  groups; null when malformed. (`packages/shared` has a twin for the SSRF policy; `packages/auth` does not depend on it.) */
+function ipv6Groups(rawIp: string): readonly number[] | null {
+  let text = rawIp.split("%", 1)[0] ?? "";
+  const tail = DOTTED_IPV4_TAIL.exec(text);
+  if (tail) {
+    const [a = 0, b = 0, c = 0, d = 0] = tail.slice(1).map(Number);
+    if ([a, b, c, d].some((octet) => octet > MAX_OCTET)) return null;
+    text = `${text.slice(0, tail.index + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const sideOf = (half: string | undefined): string[] => (half ? half.split(":") : []);
+  const head = sideOf(halves[0]);
+  const rest = sideOf(halves[1]);
+  const missing = 8 - head.length - rest.length;
+  const compressed = halves.length === 2;
+  if (compressed ? missing < 1 : missing !== 0) return null; // `::` stands for at least one group
+  const groups = [...head, ...Array<string>(compressed ? missing : 0).fill("0"), ...rest];
+  return groups.every((group) => HEX_GROUP.test(group))
+    ? groups.map((group) => Number.parseInt(group, 16))
+    : null;
+}
+
 /** Coarsen an address to its network prefix (v4 /24, v6 /48) - enough to correlate, not to identify. */
-export function ipPrefixOf(ip: string): string {
-  if (ip.includes(".") && !ip.includes(":")) {
-    const parts = ip.split(".");
+export function ipPrefixOf(rawIp: string): string {
+  if (!rawIp.includes(":")) {
+    const parts = rawIp.split(".");
     return parts.length === 4 ? `${parts.slice(0, 3).join(".")}.0/24` : "unknown";
   }
-  if (ip.includes(":")) return `${ip.split(":").slice(0, 3).join(":")}::/48`;
-  return "unknown";
+  const groups = ipv6Groups(rawIp);
+  if (groups === null) return "unknown";
+  // IPv4-mapped (`::ffff:203.0.113.7` or `::ffff:cb00:710b`, how a dual-stack socket reports an IPv4 client) is the
+  // IPv4 it wraps: as IPv6 every such client would share the one prefix `::ffff::/48`.
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === IPV4_MAPPED_GROUP) {
+    const [high = 0, low = 0] = groups.slice(6);
+    return `${high >> 8}.${high & 0xff}.${low >> 8}.0/24`;
+  }
+  // The first three groups, as written in a canonical /48: trailing zero groups fold into the `::`, so two hosts of one
+  // /48 share one string however their address was written.
+  const network = groups.slice(0, 3).map((group) => group.toString(16));
+  const significant = network.slice(0, network.findLastIndex((group) => group !== "0") + 1);
+  return `${significant.join(":")}::/48`;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -125,10 +181,34 @@ export interface AuthRequestFacts {
   readonly userAgent?: string;
   /** The session acting on the request, resolved before the handler ran (see {@link needsActor}). */
   readonly actor?: AuthAuditActor | null;
+  /** The response's `Location` header, when it redirected (a magic-link verification answers with one). */
+  readonly location?: string | null;
 }
 
 const isOk = (status: number) => status >= 200 && status < 300;
 const isRefusal = (status: number) => status === 401 || status === 403;
+
+/**
+ * A clicked link that did not verify (invalid, expired or already used): a redirect carrying `error=`, or a 4xx. A 403 is
+ * the account policy's own refusal and a 429/5xx is not a verdict on the token, so none of those is read here.
+ */
+function magicLinkVerifyRefusal(facts: AuthRequestFacts): AuthAuditEvent | null {
+  const { status, location } = facts;
+  const redirectError =
+    status >= 300 && status < 400 && typeof location === "string" && /[?&]error=/.test(location);
+  if (redirectError && location.includes(`error=${MAGIC_LINK_POLICY_REFUSAL}`)) return null;
+  const rejected =
+    redirectError || (status >= 400 && status < 500 && status !== 403 && status !== 429);
+  if (!rejected) return null;
+  return {
+    eventType: AUTH_AUDIT_EVENTS.magicLinkRefused,
+    outcome: "failure",
+    severity: "warn",
+    ipPrefix: ipPrefixOf(facts.ip),
+    ...(facts.userAgent === undefined ? {} : { userAgent: facts.userAgent }),
+    context: { stage: "verify", reason: "token_rejected" },
+  };
+}
 
 /**
  * Map one completed auth request onto its audit event, or null when it is not an audited event
@@ -137,6 +217,8 @@ const isRefusal = (status: number) => status === 401 || status === 403;
  */
 export function buildAuthAuditEvent(facts: AuthRequestFacts): AuthAuditEvent | null {
   const { relativePath: path, status, actor } = facts;
+  if (facts.method.toUpperCase() === "GET" && path === MAGIC_LINK_VERIFY)
+    return magicLinkVerifyRefusal(facts);
   if (facts.method.toUpperCase() !== "POST") return null;
   const base = {
     ipPrefix: ipPrefixOf(facts.ip),
@@ -181,6 +263,14 @@ export function buildAuthAuditEvent(facts: AuthRequestFacts): AuthAuditEvent | n
       return event("m2.auth.login_failed", "failure", "warn", {
         context: { reason: "invalid_credentials", ...(emailHash ? { emailHash } : {}) },
       });
+    return null;
+  }
+  if (path === MAGIC_LINK_REQUEST) {
+    const address = stringField(asRecord(facts.requestBody), "email");
+    const context = address === undefined ? {} : { emailHash: credentialKey(address) };
+    if (isOk(status)) return event("m2.auth.magic_link_requested", "success", "info", { context });
+    if (isRefusal(status))
+      return event("m2.auth.magic_link_requested", "failure", "warn", { context });
     return null;
   }
   if (path === PASSKEY_SIGN_IN || path === TOTP_VERIFY || path === BACKUP_VERIFY) {
@@ -255,6 +345,37 @@ export function buildAccountLockedEvent(input: {
       until: until.toISOString(),
       ...(input.username === null ? {} : { emailHash: credentialKey(input.username) }),
     },
+  };
+}
+
+/** A magic link that was not honoured because the account must sign in with its second factor. Ids and stage only. */
+export function buildMagicLinkRefusedEvent(input: {
+  readonly userId: string;
+  readonly stage: "request" | "verify";
+}): AuthAuditEvent {
+  return {
+    eventType: "m2.auth.magic_link_refused",
+    outcome: "failure",
+    severity: "warn",
+    userId: input.userId,
+    ipPrefix: "unknown",
+    context: { stage: input.stage, reason: "account_not_eligible" },
+  };
+}
+
+/** A sign-in completed through a magic link (the bridge cannot name the user: the verify step answers with a redirect). */
+export function buildMagicLinkSignInEvent(input: {
+  readonly userId: string;
+  readonly sessionId: string;
+}): AuthAuditEvent {
+  return {
+    eventType: "m2.auth.login_succeeded",
+    outcome: "success",
+    severity: "info",
+    userId: input.userId,
+    sessionId: input.sessionId,
+    ipPrefix: "unknown",
+    context: { factor: "magic_link" },
   };
 }
 

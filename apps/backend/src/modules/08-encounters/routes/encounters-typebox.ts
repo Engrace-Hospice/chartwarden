@@ -19,7 +19,6 @@ import type {
   EncounterRouteService as ServiceRouteApi,
 } from "./service";
 
-export { parse };
 // The vitals capture body and its responses live in their own file (vitals-typebox.ts); re-exported so the route and the OpenAPI
 // enrichments keep importing them from here.
 export {
@@ -28,6 +27,7 @@ export {
   VitalsResultResponseSchema,
   VitalsViewResponseSchema,
 } from "./vitals-typebox";
+export { parse };
 
 const lit = <T extends string>(xs: readonly T[]) => Type.Union(xs.map((x) => Type.Literal(x)));
 

@@ -1,8 +1,15 @@
 // M18 durable, cross-partition idempotency receipt for device-originated offline EVV captures.
 // The receipt deliberately contains no coordinates, patient id, address, or free text. The keyed
 // fingerprint is computed by the backend over the canonical request and is treated as sensitive.
-import { index, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { pgTable } from "drizzle-orm/pg-core";
+import {
+  index,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { evvEventGpsQuality, evvEventKind } from "../../enums";
 import { memberships } from "../memberships";
 import { organizations } from "../organizations";

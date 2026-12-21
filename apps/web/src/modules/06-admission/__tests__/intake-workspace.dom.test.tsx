@@ -1,10 +1,10 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { IntakeWorkspace } from "../intake-workspace";
 import type { ReferralView } from "../referrals-api";
 
@@ -151,6 +151,17 @@ function renderWorkspace(
   return client;
 }
 
+/**
+ * The persistent footer button shows its label before ReferralDetail registers the matching stage
+ * action (a passive effect), and a click on the still-disabled button is a silent no-op. Wait for
+ * it to be enabled, as the typed-stage-action test does, before clicking.
+ */
+async function clickFooterAction(name: string | RegExp): Promise<void> {
+  const action = await screen.findByRole("button", { name });
+  await waitFor(() => expect((action as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(action);
+}
+
 describe("IntakeWorkspace", () => {
   it("shows server blockers, ownership, and one stage-specific primary action", async () => {
     renderWorkspace();
@@ -203,9 +214,8 @@ describe("IntakeWorkspace", () => {
   it("keeps the guided steps visible when the primary action opens the review controls", async () => {
     renderWorkspace({ ...referral, state: "received", status: "received" });
 
-    const review = await screen.findByRole("button", { name: "Start review & continue" });
     expect(await screen.findByRole("button", { name: "Start review" })).toBeTruthy();
-    fireEvent.click(review);
+    await clickFooterAction("Start review & continue");
 
     expect(screen.getByRole("navigation", { name: "Intake progress" })).toBeTruthy();
     await waitFor(() =>
@@ -219,7 +229,7 @@ describe("IntakeWorkspace", () => {
     expect(screen.queryByRole("heading", { name: "Patient Resolution" })).toBeNull();
     expect(screen.queryByText("Referral detail opened")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue to patient matching" }));
+    await clickFooterAction("Save & continue to patient matching");
     expect(await screen.findByRole("heading", { name: "Patient Resolution" })).toBeTruthy();
   });
 
@@ -398,7 +408,7 @@ describe("IntakeWorkspace", () => {
     fireEvent.change(screen.getByLabelText("Organization"), {
       target: { value: "Mercy General Hospital" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save review information" }));
+    await clickFooterAction("Save review information");
 
     expect(client.PATCH).toHaveBeenCalledWith(
       "/api/v1/referrals/{id}",
@@ -407,8 +417,7 @@ describe("IntakeWorkspace", () => {
       }),
     );
 
-    const complete = await screen.findByRole("button", { name: "Complete referral review" });
-    fireEvent.click(complete);
+    await clickFooterAction("Complete referral review");
     expect(
       await screen.findByRole("heading", { name: "Review and start the admission" }),
     ).toBeTruthy();
@@ -421,7 +430,7 @@ describe("IntakeWorkspace", () => {
       status: "pending_information",
     });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Return to referral review" }));
+    await clickFooterAction("Return to referral review");
 
     expect(
       await screen.findByRole("heading", { name: "Resolve the patient identity" }),

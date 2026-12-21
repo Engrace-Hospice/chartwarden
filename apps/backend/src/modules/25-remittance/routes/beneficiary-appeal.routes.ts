@@ -17,7 +17,6 @@ import {
 import { actorOf, writeActorOf } from "./actor";
 import type { BeneficiaryAppealService } from "./beneficiary-appeal-service";
 import { P } from "./guards";
-import type { LaterTierService } from "./later-tier-service";
 import {
   RecordedDeadlinePatchSchema,
   RecordedDeadlineRequestSchema,
@@ -25,6 +24,7 @@ import {
   RecordedDeadlineViewSchema,
   uuidParam,
 } from "./later-tier.routes";
+import type { LaterTierService } from "./later-tier-service";
 
 export interface BeneficiaryAppealRouteDeps {
   readonly beneficiaryAppealService: BeneficiaryAppealService;

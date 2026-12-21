@@ -1,4 +1,5 @@
-# M12 DoseSpot — sandbox readiness (CW-AC-21, CW-AC-23)
+, the adapter alone) |
+| a held order is claimed by no later pass or drain and reaches the double once; a 429 or 503 is re-sent by a fresh client with the same key and created id; five holds open the breaker; an administrator's "sent" leaves the ledger at one (against our model of what counts as delivered, under Node) | `m12-dosespot-hold-wire.live.test.ts` (`bun run test:m12:hold-wire:live`) |# M12 DoseSpot — sandbox readiness (CW-AC-21, CW-AC-23)
 
 **Nothing in this repository has ever been run against DoseSpot.** Every wire shape the adapter sends or expects is either read from DoseSpot's
 public staging swagger (never executed) or is our guess, and the tests that exercise the adapter use a loopback double we wrote

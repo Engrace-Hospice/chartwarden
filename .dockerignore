@@ -17,7 +17,10 @@ dist/
 # had live secrets sitting in the working tree.
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+**/CREDENTIALS.local.md
 # CW-MON-01: the deploy dir's per-service secret file; its name does not start with `.env`, so the globs above miss it.
 **/.audit-archive.env
 

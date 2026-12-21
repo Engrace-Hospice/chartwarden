@@ -1,10 +1,10 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/admin/src/shell — the console's own login flow (M1 shell, ADR-0030), registered the same way
 // as apps/web/src/shell/system-pages.tsx (moduleId: 1 — Foundation owns each app's shell), not as a
 // numbered feature-module slice — there is no backend "Module 0" this corresponds to. Chromeless
 // (outside RequireChrome's authenticated frame), since a signed-out actor must reach these.
 import { lazy } from "react";
-import type { ComponentType } from "react";
 
 // Lazy so the better-auth client (~45 kB) stays out of the entry (#849); the shell wraps routes in <Suspense>.
 const Login = lazy(() => import("./login").then((m) => ({ default: m.Login })));

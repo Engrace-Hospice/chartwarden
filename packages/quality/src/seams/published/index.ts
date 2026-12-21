@@ -14,10 +14,10 @@ export type {
 } from "../../seams";
 
 export {
-  type QualityPublishedSeamDeps,
   ComplianceStatusProviderImpl,
   IncidentRegisterProviderImpl,
   QapiProjectProviderImpl,
   QualityMeasureProviderImpl,
+  type QualityPublishedSeamDeps,
   SecurityRiskAssessmentReaderImpl,
 } from "./providers";

@@ -14,6 +14,7 @@ import {
   checkRustEnvExample,
   checkRustEnvScope,
   checkRustTopology,
+  checkValkeyAuth,
   composeOverlayPaths,
   loadCompose,
 } from "../check-compose-policy";
@@ -588,5 +589,104 @@ describe("arch:compose-policy — the streaming-replication services (CW-CP-01)"
     ]) {
       expect(checkReplicationServices(loadCompose(join(root, p)), p)).toEqual([]);
     }
+  });
+});
+
+describe("arch:compose-policy — Valkey requires its password and only its clients reach it", () => {
+  const URL_WITH_PASSWORD = "redis://:${VALKEY_PASSWORD:?set in .env.production}@valkey:6379";
+  const valkey = {
+    image: `valkey/valkey:8-alpine@${DIGEST}`,
+    ...bounded,
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${VALKEY_PASSWORD:?x}"],
+    healthcheck: { test: ["CMD-SHELL", 'REDISCLI_AUTH="$$VALKEY_PASSWORD" valkey-cli ping'] },
+    networks: ["queue"],
+  };
+  const app = (extra: object = {}) => ({
+    image: "${CHARTWARDEN_IMAGE:?set}",
+    ...bounded,
+    environment: { REDIS_URL: URL_WITH_PASSWORD },
+    networks: ["default", "queue"],
+    ...extra,
+  });
+  const doc = (services: Record<string, object>) => ({ services });
+
+  it("accepts a password-protected valkey, authenticated clients and a client-only network", () => {
+    const d = doc({
+      valkey,
+      api: app(),
+      "docling-worker": { image: `x/y:1@${DIGEST}`, ...bounded },
+    });
+    expect(checkValkeyAuth(d as never)).toEqual([]);
+  });
+
+  it("rejects a valkey that sets no password", () => {
+    const d = doc({ valkey: { ...valkey, command: ["valkey-server", "--appendonly", "yes"] } });
+    expect(checkValkeyAuth(d as never)[0]).toMatch(/valkey: .*--requirepass/);
+  });
+
+  it.each([
+    ["an empty default", ["--requirepass", "${VALKEY_PASSWORD:-}"]],
+    ["a literal", ["--requirepass", "hunter2"]],
+    ["no value", ["--requirepass"]],
+  ])("rejects --requirepass with %s instead of the required variable", (_label, tail) => {
+    const d = doc({ valkey: { ...valkey, command: ["valkey-server", ...tail] } });
+    expect(checkValkeyAuth(d as never).join("\n")).toMatch(/--requirepass to \$\{VALKEY_PASSWORD/);
+  });
+
+  it.each([
+    ["an empty default", "redis://:${VALKEY_PASSWORD:-}@valkey:6379"],
+    ["a TLS URL with no password", "rediss://valkey:6379"],
+    ["a literal password", "redis://:hunter2@valkey:6379"],
+  ])("rejects a REDIS_URL with %s", (_label, url) => {
+    const d = doc({ valkey, api: app({ environment: { REDIS_URL: url } }) });
+    expect(checkValkeyAuth(d as never).join("\n")).toMatch(/api: REDIS_URL must carry/);
+  });
+
+  it("rejects a service that joins valkey's network namespace", () => {
+    const d = doc({
+      valkey,
+      sidecar: { image: `x/y:1@${DIGEST}`, ...bounded, network_mode: "service:valkey" },
+    });
+    expect(checkValkeyAuth(d as never).join("\n")).toMatch(
+      /sidecar: network_mode joins the valkey/,
+    );
+  });
+
+  it("rejects a healthcheck that does not authenticate", () => {
+    const d = doc({ valkey: { ...valkey, healthcheck: { test: ["CMD", "valkey-cli", "ping"] } } });
+    expect(checkValkeyAuth(d as never).join("\n")).toMatch(/healthcheck must authenticate/);
+  });
+
+  it("rejects a redis:// URL without the password, in any service", () => {
+    const d = doc({
+      valkey,
+      worker: app({ environment: { REDIS_URL: "redis://valkey:6379" } }),
+      "seed-api": app({ environment: ["REDIS_URL=redis://valkey:6379"] }),
+    });
+    const out = checkValkeyAuth(d as never);
+    expect(out).toHaveLength(2);
+    expect(out.join("\n")).toMatch(/worker: .*password[\s\S]*seed-api: .*password/);
+  });
+
+  it("rejects a service that shares a network with valkey without being one of its clients", () => {
+    const d = doc({
+      valkey: { ...valkey, networks: ["default"] },
+      "docling-worker": { image: `x/y:1@${DIGEST}`, ...bounded },
+    });
+    expect(checkValkeyAuth(d as never).join("\n")).toMatch(
+      /docling-worker: shares a network with valkey/,
+    );
+  });
+
+  it("counts a service with no networks key as being on default", () => {
+    const d = doc({
+      valkey: { ...valkey, networks: ["default"] },
+      other: { image: `x/y:1@${DIGEST}`, ...bounded },
+    });
+    expect(checkValkeyAuth(d as never).join("\n")).toMatch(/other: shares a network with valkey/);
+  });
+
+  it("holds on the real production compose file", () => {
+    expect(checkValkeyAuth(loadCompose())).toEqual([]);
   });
 });

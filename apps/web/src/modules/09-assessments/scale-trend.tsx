@@ -8,6 +8,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+
 // apps/web/src/modules/09-assessments — Per-scale trend view (M9 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_CLINICAL_ASSESSMENTS_SUITE.md —
 // "Use Patient Workspace + Documentation Workspace."
@@ -18,8 +19,8 @@ import {
 // Reads GET /api/v1/patients/:patientId/scales/:scaleType/series.
 // Authorization is enforced server-side.
 
-import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 interface SeriesPoint {
@@ -409,13 +410,7 @@ function SummaryCard({
   );
 }
 
-function ErrorState({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}): JSX.Element {
+function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }): JSX.Element {
   return (
     <div role="alert" style={errorCardStyle}>
       <div style={errorIconStyle}>
@@ -447,11 +442,7 @@ function LoadingState(): JSX.Element {
   );
 }
 
-function TrendChart({
-  points,
-}: {
-  points: (SeriesPoint & { score: number })[];
-}): JSX.Element {
+function TrendChart({ points }: { points: (SeriesPoint & { score: number })[] }): JSX.Element {
   const scores = points.map((point) => point.score);
 
   const min = Math.min(...scores);

@@ -86,8 +86,9 @@ afterEach(() => {
 describe("Phase 5 gate: offline never falsely delivered", () => {
   it("shows an offline plain send as Not sent and never as a delivered row", async () => {
     mountThread({
-      POST: (path) =>
-        path === MESSAGES ? Promise.reject(new TypeError("Failed to fetch")) : undefined,
+      POST(path) {
+        return path === MESSAGES ? Promise.reject(new TypeError("Failed to fetch")) : undefined;
+      },
     });
     await screen.findByRole("textbox", { name: "Message" });
     setOnline(false);
@@ -172,7 +173,7 @@ describe("Phase 5 gate: offline never falsely delivered", () => {
   it("yields one delivered row when the same idempotency key is replayed", async () => {
     let attempts = 0;
     const { api } = mountThread({
-      POST: (path) => {
+      POST(path) {
         if (path !== MESSAGES) return undefined;
         attempts += 1;
         return attempts === 1

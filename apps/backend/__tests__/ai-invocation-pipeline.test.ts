@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import type { AnthropicDispatch, ModelBackend } from "@chartwarden/ai-platform";
 
 import {
   ZdrContractMissingError,
@@ -16,18 +16,11 @@ import {
   createEmptyModelBackendRegistry,
   createModelBackendRegistry,
 } from "@chartwarden/ai-platform";
-import type { AnthropicDispatch, ModelBackend } from "@chartwarden/ai-platform";
 import type { AiConsumerContextRef } from "@chartwarden/types";
+import { describe, expect, it, vi } from "vitest";
 import { VENDOR_ADAPTERS } from "../../../architecture/module-manifest";
-
-import { createInMemoryAiGovernanceStores } from "../src/modules/32-ai-platform/governance/store";
 import type { AiTenantOptInRow } from "../src/modules/32-ai-platform/governance/store";
-import {
-  createAiInvocationPipeline,
-  createDenyingAiChartContextValidator,
-  createInMemoryAiInvocationStores,
-  createUnconfiguredAiTokenBudgetResolver,
-} from "../src/modules/32-ai-platform/invocation";
+import { createInMemoryAiGovernanceStores } from "../src/modules/32-ai-platform/governance/store";
 import type {
   AiBackendRoutingRow,
   AiInvocationCapabilityRow,
@@ -35,6 +28,12 @@ import type {
   AiInvocationPipelineDeps,
   AiInvokeRequest,
   AiPayloadCipher,
+} from "../src/modules/32-ai-platform/invocation";
+import {
+  createAiInvocationPipeline,
+  createDenyingAiChartContextValidator,
+  createInMemoryAiInvocationStores,
+  createUnconfiguredAiTokenBudgetResolver,
 } from "../src/modules/32-ai-platform/invocation";
 
 const ORG = "11111111-1111-4111-8111-111111111111";

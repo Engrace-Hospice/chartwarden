@@ -22,8 +22,8 @@ import {
 // `read(actor, fn)` helper, one builder returning the service, DTO mappers above it). M23 carries NO PHI and
 // NEVER the MBI digit (D13 / §3.6 / §8.7); money is INTEGER CENTS (D8).
 //
-// IMPORT BOUNDARY (M23 dependsOn = [6,8,22,38,40], NOT M1): the `@chartwarden/db` ROOT barrel is forbidden;
-// the universal `@chartwarden/db/schema` leaf (a FOUNDATION_HELPER) supplies the table objects the AR/metrics
+// IMPORT BOUNDARY: the `@chartwarden/db` runtime root barrel remains forbidden in this route adapter;
+// the `@chartwarden/db/schema` leaf (a FOUNDATION_HELPER) supplies the table objects the AR/metrics
 // aggregations need, and `withOrgContext` comes from the always-importable `@chartwarden/tenancy` foundation.
 // `BillingDb` (the repo handle) is `NodePgDatabase<typeof schema>`, reconstructed in the package — a tx
 // handle is assignable to it, so the repos + the local aggregation queries share the same `tx`.

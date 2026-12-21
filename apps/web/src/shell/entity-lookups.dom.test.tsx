@@ -92,6 +92,24 @@ function mount(patientId: string, onChange: (v: string) => void = () => {}): JSX
   );
 }
 
+function Controlled(): JSX.Element {
+  const [value, setValue] = useState("");
+  return (
+    <MemoryRouter>
+      <ApiClientProvider
+        client={createApiClient({ baseUrl: "http://localhost", fetch: stubFetch })}
+      >
+        <AdmissionLookupField
+          label="Admission"
+          value={value}
+          onChange={setValue}
+          patientId={PATIENT}
+        />
+      </ApiClientProvider>
+    </MemoryRouter>
+  );
+}
+
 beforeEach(() => {
   paths = [];
 });
@@ -121,23 +139,6 @@ describe("F-066 — AdmissionLookupField is patient-scoped", () => {
   });
 
   it("shows a readable date, not the ISO timestamp, once an admission is picked", async () => {
-    function Controlled(): JSX.Element {
-      const [value, setValue] = useState("");
-      return (
-        <MemoryRouter>
-          <ApiClientProvider
-            client={createApiClient({ baseUrl: "http://localhost", fetch: stubFetch })}
-          >
-            <AdmissionLookupField
-              label="Admission"
-              value={value}
-              onChange={setValue}
-              patientId={PATIENT}
-            />
-          </ApiClientProvider>
-        </MemoryRouter>
-      );
-    }
     render(<Controlled />);
     const input = screen.getByRole("combobox") as HTMLInputElement;
     fireEvent.focus(input);

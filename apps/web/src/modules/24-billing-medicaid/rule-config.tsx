@@ -12,8 +12,8 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 // apps/web/src/modules/24-billing-medicaid — M24, the VALIDATION RULE CONFIG (R2, §5.1 #14). The compliance
 // officer's per-tenant overlay on the platform rule floor: each rule's enabled state, severity, override
 // role, and the applicable states from the platform default. Regulatory-required and internal platform-required

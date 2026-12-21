@@ -12,8 +12,7 @@
 // asserts on `window.location` after each interaction, because that is the artifact that leaks:
 // asserting that some function was called with the right argument would still pass if a navigation
 // somewhere put the term back in the URL.
-import { createApiClient } from "@chartwarden/ui";
-import { __resetSearchTermForTest } from "@chartwarden/ui";
+import { __resetSearchTermForTest, createApiClient } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../../shell/app";

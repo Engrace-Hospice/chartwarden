@@ -55,19 +55,6 @@ export {
   getVisitReader,
 } from "./consumed";
 export {
-  EMPTY_MEASURE_COUNTS,
-  type ChiefComplaintTally,
-  type EscalationTierTally,
-  type InMemoryOncallSeamStore,
-  type OncallSeamSeed,
-  type OncallSeamStore,
-  type PortalTriageCallRow,
-  type RnCoverageRead,
-  type RnCoverageWindow,
-  createInMemoryOncallSeamStore,
-} from "./store";
-export { buildDrizzleOncallSeamStore } from "./store-drizzle";
-export {
   ESCALATION_DISCIPLINE_BY_ROLE,
   type EscalationRouterReads,
   createEscalationRouter,
@@ -81,17 +68,17 @@ export {
 // F-218/F-219 — the one org-explicit GIP-proposal read M14 (flagged events) and M37 (intake worklist) share.
 export {
   GIP_PROPOSALS_MAX_ROWS,
-  IDG_TRIAGE_CHANGES_MAX_PATIENTS,
   type GipProposalFact,
+  IDG_TRIAGE_CHANGES_MAX_PATIENTS,
   type IdgTriageCarePlanChangeEvent,
   gipProposalsForOrg,
   idgTriageCarePlanChangesForOrg,
 } from "./gip-proposals-for-org";
 export {
-  PORTAL_DISPOSITION_LAY_SUMMARY,
-  PORTAL_IN_PROGRESS_LAY_SUMMARY,
   type OncallSeamClock,
   type OncallSeamOrgResolver,
+  PORTAL_DISPOSITION_LAY_SUMMARY,
+  PORTAL_IN_PROGRESS_LAY_SUMMARY,
   actorsOfShift,
   assertCallerOrg,
   coverageGapMinutesOf,
@@ -106,6 +93,19 @@ export {
   portalSummaryOf,
   rateOf,
 } from "./providers";
+export {
+  type ChiefComplaintTally,
+  EMPTY_MEASURE_COUNTS,
+  type EscalationTierTally,
+  type InMemoryOncallSeamStore,
+  type OncallSeamSeed,
+  type OncallSeamStore,
+  type PortalTriageCallRow,
+  type RnCoverageRead,
+  type RnCoverageWindow,
+  createInMemoryOncallSeamStore,
+} from "./store";
+export { buildDrizzleOncallSeamStore } from "./store-drizzle";
 
 /** Deps for M19's owned-seam registration. */
 export interface OncallSeamDeps {

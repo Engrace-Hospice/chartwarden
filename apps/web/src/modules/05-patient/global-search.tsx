@@ -1,4 +1,5 @@
 import { formatMrn } from "@chartwarden/types";
+import type { StatusTone } from "@chartwarden/ui";
 import {
   Button,
   EmptyState,
@@ -13,7 +14,7 @@ import {
   useApiClient,
   useSearchTerm,
 } from "@chartwarden/ui";
-import type { StatusTone } from "@chartwarden/ui";
+import type { CSSProperties, FormEvent, JSX } from "react";
 // apps/web/src/modules/05-patient — Global Search Results (cross-cutting; M5 owns it, M5→M2 edge).
 // Spec: docs/design/screens/core/CHARTWARDEN_UI_GLOBAL_SEARCH_RESULTS.md — "Use Work Queue."
 // Matched to the P0 Pencil frame (chartwarden-P0-foundation.pen `Cp053`): a centered results column of
@@ -25,7 +26,6 @@ import type { StatusTone } from "@chartwarden/ui";
 // RLS/caseload-scoped, the staff facet is behind member.manage (a 403 degrades to a clear note). The
 // patient list carries no SSN/MBI, so the spec's "SSN never shown / MBI masked" holds by construction.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent, JSX } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { PATIENT_STATUS_TONE, patientStatusLabel } from "../../shell/patient-context";
 import { authClient } from "../02-identity/auth-client";

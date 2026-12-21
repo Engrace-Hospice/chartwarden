@@ -3,6 +3,8 @@
 // email target, confirm the code sent to it, remove it.
 // ponytail: the API has NO list route, so only endpoints registered in this session appear (id + channel +
 // target held in component state). Add a GET /notifications/endpoints list route to show earlier ones.
+
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   SelectField,
@@ -13,9 +15,8 @@ import {
   useApiClient,
   useRestoreFocus,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useRef, useState } from "react";
 import { StateEmpty } from "../ui";
 import { humanize } from "./alert-rules";
 import { settleResult } from "./api";

@@ -55,13 +55,13 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
   const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "no-store");
 
   /** Off => the uniform 404 every other refusal to open a job gets, before the step-up is asked for. */
-  const FLAG_ON: PreHandler = async (request) => {
+  const flagOn: PreHandler = async (request) => {
     if (!(await service.isEnabled(actorOf(request).organizationId))) {
       throw new NotFoundError("export scope");
     }
   };
   /** Reading one job: the requester (request key) or an approver (approve key); the service scopes the row. */
-  const READ_ONE: PreHandler = async (request) => {
+  const readOne: PreHandler = async (request) => {
     const ctx = request.context;
     if (!ctx?.organizationId) throw new UnauthorizedError();
     const granted = await resolveActorPermissions(ctx);
@@ -78,7 +78,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
   app.post(
     "/api/v1/messaging/export",
     {
-      preHandler: [REQUEST, FLAG_ON, REQUEST_STEP_UP],
+      preHandler: [REQUEST, flagOn, REQUEST_STEP_UP],
       schema: { response: { 201: ExportDetailResponseSchema } },
     },
     async (request, reply) => {
@@ -122,7 +122,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
   app.get(
     "/api/v1/messaging/export/:id",
     {
-      preHandler: [requireUuidParams("id"), READ_ONE],
+      preHandler: [requireUuidParams("id"), readOne],
       schema: { response: { 200: ExportDetailResponseSchema } },
       config: { auditRead: { resourceKind: "message_export_job", resourceIdParam: "id" } },
     },

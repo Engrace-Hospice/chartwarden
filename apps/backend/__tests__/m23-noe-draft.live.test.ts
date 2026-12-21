@@ -71,6 +71,7 @@ import {
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { buildNoticeWindowPort } from "../src/modules/23-billing-medicare/jobs/m23-worker-ports";
 import { parkNoticeForExternalFiling } from "../src/modules/23-billing-medicare/jobs/notice-external-filing";
+import { buildM23ApplicationNoticeWriteService } from "../src/modules/23-billing-medicare/services/application-notice-services";
 import { buildClaimValidationContextPort } from "../src/modules/23-billing-medicare/services/claim-validation-context-port";
 import { withdrawExternalNoticeFiling } from "../src/modules/23-billing-medicare/services/external-notice-filing";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
@@ -79,6 +80,11 @@ import { M33_OUTBOX_EVENTS } from "../src/modules/33-reporting/index";
 import { M37_OUTBOX_EVENTS } from "../src/modules/37-ipu/index";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
+import {
+  buildM23NoticeRouteTestApp,
+  mountM23NoticeRouteGroup,
+  resetM23NoticeRouteTestAuthorization,
+} from "./_m23-outside-notice-route-app";
 
 /** Clinical content every CTI draft carries (`CtiDraftInput` requires it — CtiDraftSchema, route 22). */
 const CTI_CLINICAL = {
@@ -1338,6 +1344,99 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     expect(audit).toEqual([
       { actor_user_id: USER, before_status: "pending", after_status: "filed" },
     ]);
+  }, 60_000);
+
+  it("the boot-wired NOE routes park an outside tenant's filing and refuse a second submit after the filed date is recorded", async () => {
+    const id = await seedNoe(ORG_A, { state: "DRAFT" });
+    const { rows: memberships } = await admin.query(
+      "SELECT id FROM membership WHERE organization_id=$1 AND user_id=$2",
+      [ORG_A, USER],
+    );
+    expect(memberships).toHaveLength(1);
+    await admin.query(
+      "INSERT INTO tenant_clearinghouse_config (organization_id, vendor, status, set_by_membership_id) VALUES ($1,'outside','active',$2)",
+      [ORG_A, memberships[0].id],
+    );
+    const enqueued: unknown[] = [];
+    const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M23_OUTBOX_EVENTS]));
+    const app = buildM23NoticeRouteTestApp({
+      db: handle.db,
+      actors: [
+        {
+          organizationId: ORG_A,
+          userId: USER,
+          membershipId: memberships[0].id as string,
+          providerEntityId: providerOf[ORG_A] as string,
+        },
+      ],
+      permissions: ["billing.noe.submit", "billing.noe.read"],
+      mountRoutes(app) {
+        const writeService = buildM23ApplicationNoticeWriteService(handle.db as never, {
+          outbox: {
+            publish: (tx: unknown, event: Record<string, unknown>) =>
+              publisher.publish(tx as never, { ...event, callerModule: "m23" } as never),
+          } as never,
+          jobs: {
+            enqueue: async (...args: unknown[]) => {
+              enqueued.push(args);
+              return { jobId: randomUUID() };
+            },
+          },
+        });
+        mountM23NoticeRouteGroup(app, { writeService });
+      },
+    });
+    const headers = (key: string) => ({ "x-test-org": ORG_A, "idempotency-key": key });
+    try {
+      const submitted = await app.inject({
+        method: "POST",
+        url: `/api/v1/noe-records/${id}/submit`,
+        headers: headers(`noe-outside-${randomUUID()}`),
+      });
+      expect(submitted.statusCode).toBe(202);
+      expect(submitted.json()).toMatchObject({
+        submissionId: null,
+        jobId: null,
+        externalFiling: "pending",
+      });
+      expect(await noeRow(id)).toMatchObject({ state: "READY", external_filing_status: "pending" });
+      expect(enqueued).toEqual([]);
+      expect(await eventRows("m23.noe.submit_requested", "noeId", id)).toHaveLength(0);
+
+      const filedOn = todayIso();
+      const recorded = await app.inject({
+        method: "POST",
+        url: `/api/v1/noe-records/${id}/record-external-filing`,
+        headers: headers(`noe-filed-${randomUUID()}`),
+        payload: { filedOn },
+      });
+      expect(recorded.statusCode).toBe(200);
+      expect(recorded.json()).toMatchObject({
+        externalFiling: { status: "filed_externally", filedOn },
+      });
+      const filedSnapshot = await noeRow(id);
+
+      const resent = await app.inject({
+        method: "POST",
+        url: `/api/v1/noe-records/${id}/submit`,
+        headers: headers(`noe-no-resend-${randomUUID()}`),
+      });
+      expect(resent.statusCode).toBe(409);
+      expect(resent.json()).toMatchObject({ error: { code: "NOTICE_FILED_EXTERNALLY" } });
+      expect(await noeRow(id)).toEqual(filedSnapshot);
+      expect(enqueued).toEqual([]);
+      expect(await eventRows("m23.noe.submit_requested", "noeId", id)).toHaveLength(0);
+      expect(
+        (await admin.query("SELECT count(*)::int AS n FROM claim_submission WHERE noe_id=$1", [id]))
+          .rows[0].n,
+      ).toBe(0);
+    } finally {
+      await app.close();
+      resetM23NoticeRouteTestAuthorization();
+      await admin.query("DELETE FROM tenant_clearinghouse_config WHERE organization_id=$1", [
+        ORG_A,
+      ]);
+    }
   }, 60_000);
 
   it("a date after the due date stamps the breach on record with the filing date; a bad date writes nothing", async () => {

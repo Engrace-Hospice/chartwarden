@@ -3,8 +3,8 @@
 // keyboard focus with it. This line outlives the cards: it is mounted, empty, before any message (so a screen reader hears the change),
 // and after a success focus can move to it (tabIndex -1) when the control that had focus is gone.
 import { InlineAlert } from "@chartwarden/ui";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 export interface PanelStatus {
   readonly tone: "success" | "error" | "info";

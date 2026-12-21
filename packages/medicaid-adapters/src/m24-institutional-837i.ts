@@ -3,14 +3,15 @@
 import {
   type Claim837iInput,
   type StediClaimJson,
+  X12FormatError,
   build837iClaim,
   buildStediClaimJson,
   parse999,
   read277caStatusDates,
   routeAckEvent,
+  tokenizeInterchange,
   transactionSetControlNumber,
 } from "@chartwarden/x12-837-client";
-import { X12FormatError, tokenizeInterchange } from "@chartwarden/x12-837-client";
 
 export type M24DocumentGapCode =
   | "M24_SOURCE_NOT_AUTHORITATIVE"

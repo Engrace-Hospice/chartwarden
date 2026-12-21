@@ -6,8 +6,9 @@
 // Seeded roles (scripts/db/seed.ts): the Clinician holds only `clinical` permissions, the
 // Compliance Auditor only `compliance`, the Administrator everything; `billing.*` and `org.manage` are
 // `billing`/`admin` category, `audit.read` is `compliance`.
-import { expect, test } from "@playwright/test";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   ADMIN_ACCOUNT,
   AUDITOR_ACCOUNT,

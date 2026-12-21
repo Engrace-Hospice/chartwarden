@@ -14,8 +14,8 @@ import {
   useApiClient,
   useStepUpMemoryDraft,
 } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX, RefObject } from "react";
+import { useState } from "react";
 import { FailureNotice } from "./failure-notice";
 import type { PanelContext } from "./panel-types";
 import { useOpsWrite } from "./use-ops-write";

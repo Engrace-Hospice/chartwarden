@@ -1411,7 +1411,7 @@ describe.skipIf(!DB_URL)(
         const refused = outcomes.filter((o) => o.status === "rejected") as PromiseRejectedResult[];
         expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
         expect(refused).toHaveLength(1);
-        expect((refused[0]?.reason as { code?: string }).code).toBe(
+        expect((refused[0]!.reason as { code?: string }).code).toBe(
           "DOSESPOT_ENROLLMENT_IN_PROGRESS",
         );
         expect(clinicianCalls() - calls).toBe(1); // ONE vendor clinician, not two

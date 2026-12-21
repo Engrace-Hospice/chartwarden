@@ -11,8 +11,6 @@
 // prose says `platform_artifact`). Each is the kind of decision that quietly reverts the next time
 // someone reads §2 verbatim, so it is asserted rather than commented.
 
-import { describe, expect, it } from "vitest";
-
 import { AI_PHASE_1_BACKENDS, AI_PHASE_1_CAPABILITIES } from "@chartwarden/ai-platform";
 import {
   aiBackendHealthStatus,
@@ -76,6 +74,7 @@ import {
   M32_TABLE_NAMES,
   M32_TABLE_TENANCY,
 } from "@chartwarden/types";
+import { describe, expect, it } from "vitest";
 import { MODULES } from "../../../architecture/module-manifest";
 
 /** Each triple is (SQL type name, the pgEnum's runtime values, the leaf union's members). The third

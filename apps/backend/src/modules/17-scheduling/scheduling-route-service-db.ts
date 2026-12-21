@@ -67,6 +67,7 @@ import {
 import { localDateInTimeZone } from "@chartwarden/shared/dates";
 import { runWithRequestContext, withOrgContext } from "@chartwarden/tenancy";
 import {
+  ChartWardenError,
   ConflictError,
   type EncounterType,
   ForbiddenError,
@@ -79,7 +80,6 @@ import {
   type VisitSetting,
   type VisitStatus,
 } from "@chartwarden/types";
-import { ChartWardenError } from "@chartwarden/types";
 import { type SQL, and, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { getSeam } from "../../bootstrap/index";
 import type { SchedulingAbacResolver } from "./abac-predicates";

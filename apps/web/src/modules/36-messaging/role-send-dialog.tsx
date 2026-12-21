@@ -5,6 +5,8 @@
 // nothing is sent, and the sender is asked to confirm the new name: never a silent re-route. The draft and the {Idempotency-Key,
 // client_message_id} pair live in the button (`draft`), so an identical retry reuses them; the signature includes the role and the person.
 // The dialog is portalled to <body> because the composer's own <form> contains the button; the submit stops propagation for the same reason.
+
+import type { SbarIssue, SbarSectionKey } from "@chartwarden/types";
 import {
   ONCALL_DIRECTORY_ROLES,
   type OnCallDirectoryRole,
@@ -13,10 +15,9 @@ import {
   SBAR_SECTION_LABELS,
   validateSbar,
 } from "@chartwarden/types";
-import type { SbarIssue, SbarSectionKey } from "@chartwarden/types";
 import { Button, Modal, useApiClient } from "@chartwarden/ui";
-import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RoleSendConfirm, chosenPerson, namedPeople } from "./role-send-confirm";
 import {

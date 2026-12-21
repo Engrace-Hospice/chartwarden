@@ -18,8 +18,9 @@
 //
 // VN-D7: the draft carries source KINDS only (`origins`), never ids; nothing here asks for more. A call that throws (offline) is
 // status 0, never an exception (closure-api.ts `settle`).
-import { type OpsFailure, describeOpsError } from "@chartwarden/ui";
+
 import type { ApiClient, operations } from "@chartwarden/ui";
+import { type OpsFailure, describeOpsError } from "@chartwarden/ui";
 import { type Outcome, settle } from "./closure-api";
 
 /** The `application/json` payload of an openapi-fetch response slot. */

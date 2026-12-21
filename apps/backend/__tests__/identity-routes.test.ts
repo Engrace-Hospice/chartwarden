@@ -312,6 +312,7 @@ describe("M2-T06 identity route inventory", () => {
       expect(body.isAdmin).toBe(true);
       // Permissions are the M3-resolved effective set (the SAME resolver requirePermission gates on).
       expect(body.permissions).toContain("member.invite");
+      expect(res.json().syntheticBillingPreparation).toBe(false);
       await app.close();
     });
 
@@ -374,6 +375,22 @@ describe("M2-T06 identity route inventory", () => {
         const res = await contextOf({ organizationStage: { isConfined: async () => false } });
         expect(res.statusCode).toBe(200);
         expect(res.json().organizationStage).toBe("live");
+      });
+
+      it("exposes a server-derived synthetic preparation hint only for the authenticated bound actor", async () => {
+        const requested: Array<[string, string]> = [];
+        const res = await contextOf({
+          organizationStage: {
+            isConfined: async () => true,
+            isSyntheticBillingTest: async (organizationId, userId) => {
+              requested.push([organizationId, userId]);
+              return true;
+            },
+          },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.json().syntheticBillingPreparation).toBe(true);
+        expect(requested).toEqual([["org_a", "admin_1"]]);
       });
 
       it("says `live` when no stage reader is bound (a slice boot has no gate to be confined by)", async () => {
@@ -467,6 +484,11 @@ describe("M2-T06 identity route inventory", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(res.json().error.details).toContainEqual({
+        field: "requirement",
+        code: "MFA_REQUIREMENT",
+        message: "second_factor",
+      });
       await denied.app.close();
       const met = makeServer({
         seed,
@@ -507,6 +529,10 @@ describe("M2-T06 identity route inventory", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(res.json().error.details).toEqual([
+        { field: "requirement", code: "MFA_REQUIREMENT", message: "passkey" },
+        { field: "reason", code: "MFA_DENIAL_REASON", message: "not_enrolled" },
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({
@@ -630,7 +656,7 @@ describe("M2-T06 identity route inventory", () => {
       expect(res.body).not.toContain("token");
       const row = auditSink.rows.find((r) => r.eventType === "m2.user.invited");
       expect(row?.retentionClass).toBe("compliance");
-      expect((row?.after as { email: string }).email).toBe("[REDACTED]"); // denylist applied
+      expect((row!.after as { email: string }).email).toBe("[REDACTED]"); // denylist applied
       await app.close();
     });
 
@@ -1156,6 +1182,7 @@ describe("M2-T06 identity route inventory", () => {
         payload: { email: "new@example.com" },
       });
       expect(res.statusCode).toBe(201);
+      expect(res.headers["cache-control"]).toBe("no-store");
       const body = res.json() as { inviteUrl?: string };
       expect(body.inviteUrl).toMatch(/^https:\/\/app\.chartwarden\.example\/invite\//);
       expect(transport.sent).toHaveLength(1);
@@ -1259,6 +1286,7 @@ describe("M2-T06 identity route inventory", () => {
         headers: ADMIN,
       });
       expect(resend.statusCode).toBe(200);
+      expect(resend.headers["cache-control"]).toBe("no-store");
       expect(transport.sent).toHaveLength(2); // create + resend
 
       // The OLD token is dead now.

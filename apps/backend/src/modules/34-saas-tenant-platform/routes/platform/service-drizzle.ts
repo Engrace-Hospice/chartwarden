@@ -29,19 +29,17 @@ import type { AlertEmitter } from "@chartwarden/messaging";
 import {
   BaaRegisterRepository,
   FIRST_ADMIN_INVITATION_TTL_DAYS,
+  type LifecycleActorKind,
+  type LifecycleEvent,
+  type LifecycleSideEffect,
   OnboardingRepository,
   SignupIntentRepository,
   SupportRepository,
+  type SupportSessionServiceDeps,
   TENANT_EXPORT_OBJECT_TTL_MS,
   TenantAccountRepository,
   TenantExportRepository,
   TenantKeyRingRepository,
-} from "@chartwarden/saas-tenant-platform";
-import {
-  type LifecycleActorKind,
-  type LifecycleEvent,
-  type LifecycleSideEffect,
-  type SupportSessionServiceDeps,
   closeSupportSession,
   elevateSupportSession,
   startSupportSession,
@@ -85,7 +83,6 @@ import {
 import { partitionEffects } from "./effect-ledger";
 import { evaluateDestructionGuards, retentionEndsAtFrom } from "./offboarding-guards";
 import { readOnboardingProgress } from "./onboarding-progress-drizzle";
-import { ONBOARDING_TEMPLATE_UPSERTED_EVENT, canonicalTemplateConflict } from "./service";
 import type {
   BaaRecordView,
   BaaRegisterListItem,
@@ -111,10 +108,11 @@ import type {
   UpdateBaaRecordArgs,
   UpsertFeatureFlagArgs,
 } from "./service";
-import { lockTenantOnboardingShared } from "./tenant-onboarding-lock";
+import { ONBOARDING_TEMPLATE_UPSERTED_EVENT, canonicalTemplateConflict } from "./service";
 import {
   ONBOARDING_WRITABLE_STATUSES,
   lockTenantOnboardingExclusive,
+  lockTenantOnboardingShared,
 } from "./tenant-onboarding-lock";
 
 // ── injected ports the composition root binds (Phase-2D wiring; kept off the request thread) ──────────

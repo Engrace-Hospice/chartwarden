@@ -8,6 +8,7 @@
 // mode is automatic.
 import { Button, Modal as SharedModal, StatusPill, t } from "@chartwarden/ui";
 import type { CSSProperties, JSX, ReactNode } from "react";
+import { keyedByText } from "../../shell/keyed-items";
 import {
   CALL_STATE_TONE,
   ESCALATION_TIER_TONE,
@@ -95,7 +96,11 @@ export function Field({
   label,
   value,
   mono,
-}: { label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
       <span style={{ fontSize: "0.7rem", color: t.onSurfaceVariant }}>{label}</span>
@@ -150,7 +155,11 @@ export function CheckboxField({
   label,
   checked,
   onChange,
-}: { label: string; checked: boolean; onChange: (v: boolean) => void }): JSX.Element {
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}): JSX.Element {
   return (
     <label
       style={{
@@ -282,8 +291,8 @@ export function Timeline({
         gap: t.space3,
       }}
     >
-      {entries.map((e, i) => (
-        <li key={`${e.label}-${e.at}-${i}`} style={{ display: "flex", gap: t.space3 }}>
+      {keyedByText(entries, (e) => `${e.label}|${e.at}`).map(({ key, item: e }) => (
+        <li key={key} style={{ display: "flex", gap: t.space3 }}>
           <span
             aria-hidden="true"
             style={{
@@ -316,7 +325,9 @@ export function Timeline({
  */
 export function RedactionNotice({
   categories,
-}: { categories: readonly string[] }): JSX.Element | null {
+}: {
+  categories: readonly string[];
+}): JSX.Element | null {
   if (categories.length === 0) return null;
   const label = categories.map((c) => humanize(c)).join(", ");
   return (

@@ -11,11 +11,11 @@ import {
   WorkQueueLayout,
   useApiClient,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/27-cost-report — the VALIDATION RULE LIBRARY (R2, §5 / §11.B / D21). The platform-
 // default + tenant-extension rule catalog (org-NULL platform floor a tenant layers tightenings onto). A
 // collection surface (`/cost-report-validation-rules`); read-only — the server is the only authz point.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { cellStyle, headStyle, rowStyle, tableStyle } from "./cost-report-shared";
 import { SEVERITY_TONE, humanize, toneOf } from "./cost-report-status";
 

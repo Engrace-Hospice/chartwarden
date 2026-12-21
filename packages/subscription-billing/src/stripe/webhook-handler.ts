@@ -85,7 +85,7 @@ export async function ingestStripeWebhook(
 
   // (3) dedup insert — payload envelope-encrypted (D15) before it reaches the store.
   const receivedAt = new Date(deps.nowMs());
-  const { ciphertext, dekRef } = deps.encryptor.encrypt(JSON.stringify(event.raw));
+  const { ciphertext, dekRef } = deps.encryptor.encrypt(JSON.stringify(event.raw), event.id);
   const derivedOrganizationId = deps.resolveOrgFromEvent?.(event) ?? null;
 
   const { inserted } = await deps.store.insertIfNew({

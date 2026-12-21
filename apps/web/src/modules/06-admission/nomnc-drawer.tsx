@@ -14,8 +14,8 @@ import {
   TextField,
   useDrawerA11y,
 } from "@chartwarden/ui";
-import { useEffect, useId, useState } from "react";
 import type { FormEvent, JSX } from "react";
+import { useEffect, useId, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   clearStepUpDraft,

@@ -66,6 +66,10 @@
 import { Client } from "pg";
 import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
 import { grantPlatformRole } from "./lib/platform-role";
+import {
+  ClearinghouseChoiceNotConfigured,
+  isClearinghouseNotChosenBillingBlock,
+} from "./lib/seed-billing-hold";
 import { stepUpSession } from "./lib/step-up";
 import { seedWageIndex } from "./seed-wage-index";
 
@@ -402,6 +406,9 @@ async function main(): Promise<void> {
       },
     });
     const claimData = claim.data as unknown as { id: string; version: number } | undefined;
+    if (claim.error && isClearinghouseNotChosenBillingBlock(claim.error)) {
+      throw new ClearinghouseChoiceNotConfigured();
+    }
     if (claim.error || !claimData)
       throw new Error(`medicaid claim assemble failed: ${JSON.stringify(claim.error)}`);
 
@@ -440,7 +447,13 @@ async function main(): Promise<void> {
       log.ok("Medicaid (M24): 1 hospice claim assembled, validated, and submitted");
     }
   } catch (err) {
-    log.fail(`M24 Medicaid: ${String(err)}`);
+    if (err instanceof ClearinghouseChoiceNotConfigured) {
+      log.blocked(
+        "Medicaid (M24): no claim assembled; this synthetic tenant has no active clearinghouse choice, so the claims-billing gate refused new claim work (clearinghouse_not_chosen)",
+      );
+    } else {
+      log.fail(`M24 Medicaid: ${String(err)}`);
+    }
   }
 
   // ── M25 — Remittance/Denials: SKIPPED, no API-reachable creation route (see file header) ───────────

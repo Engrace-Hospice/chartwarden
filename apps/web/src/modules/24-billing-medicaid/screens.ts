@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/24-billing-medicaid — M24 Billing — Medicaid screen registration (R2, ADR-0030,
 // §5.1). The read + write surface over the live /api/v1/medicaid-* + /api/v1/rb-* backend (38 routes). Each
 // `requiredPermission` is the REAL §4.7 M24 key the matching route gates on
@@ -11,7 +12,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // ceremony, and R&B day override live inside their parent screens; the submissions and acknowledgments
 // panels are sub-routes of the claim so a biller can link straight to a timeline.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const MedicaidAcknowledgmentsTimeline = lazy(() =>
   import("./acknowledgments-timeline").then((m) => ({
     default: m.MedicaidAcknowledgmentsTimeline,

@@ -602,7 +602,7 @@ describe("ack hook - background reads, focus, timeouts", () => {
       <ApiClientProvider client={client}>{children}</ApiClientProvider>
     );
   const headersOf = (GET: { mock: { calls: unknown[][] } }, i: number) =>
-    (GET.mock.calls[i]?.[1] as { headers?: unknown }).headers;
+    (GET.mock.calls[i]![1] as { headers?: unknown }).headers;
 
   it("the interval poll is a BACKGROUND read, the first read and a focus read are not, and it skips a hidden tab", async () => {
     vi.useFakeTimers(FAKE_CLOCK);

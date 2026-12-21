@@ -163,6 +163,19 @@ describe("the moment between a cosignature step and the page showing it", () => 
   });
 });
 
+/** The page after a sign: the read lands at once, and the addendum reads Cosigned. */
+function CosignedAfterSignPage() {
+  const [addenda, setAddenda] = useState<readonly AddendumRow[]>([pending]);
+  return (
+    <AddendaPanel
+      encounterId="enc-1"
+      addenda={addenda}
+      noteAuthorId="mem-note"
+      onChanged={() => setAddenda([{ ...pending, cosignStatus: "cosigned" }])}
+    />
+  );
+}
+
 describe("the cosigner's panel on a pending amendment", () => {
   it("shows the pending cosignature in words and reads the amendment's own request", async () => {
     const { GET } = mount([pending]);
@@ -214,17 +227,6 @@ describe("the cosigner's panel on a pending amendment", () => {
 
   it("reads Cosigned after the sign, and the panel steps aside", async () => {
     requestStatus = "acknowledged";
-    function Page() {
-      const [addenda, setAddenda] = useState<readonly AddendumRow[]>([pending]);
-      return (
-        <AddendaPanel
-          encounterId="enc-1"
-          addenda={addenda}
-          noteAuthorId="mem-note"
-          onChanged={() => setAddenda([{ ...pending, cosignStatus: "cosigned" }])}
-        />
-      );
-    }
     const post = vi.fn(async () => ({
       data: { status: "signed", cosignedAt: "2026-11-02T10:00:00Z" },
     }));
@@ -238,7 +240,7 @@ describe("the cosigner's panel on a pending amendment", () => {
           element: (
             <ApiClientProvider client={{ GET, POST: post } as never}>
               <SessionProvider session={rn}>
-                <Page />
+                <CosignedAfterSignPage />
               </SessionProvider>
             </ApiClientProvider>
           ),

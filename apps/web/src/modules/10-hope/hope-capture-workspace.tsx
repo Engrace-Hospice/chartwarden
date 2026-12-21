@@ -12,8 +12,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { NameLabel, patientNameOf } from "../../shell/name-display";
 import { type PatientNames, usePatientNames } from "../../shell/patient-names";
@@ -494,7 +494,11 @@ function Fact({
   label,
   value,
   mono = false,
-}: { label: string; value: string; mono?: boolean }): JSX.Element {
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}): JSX.Element {
   return (
     <div style={factStyle}>
       <span style={labelStyle}>{label}</span>

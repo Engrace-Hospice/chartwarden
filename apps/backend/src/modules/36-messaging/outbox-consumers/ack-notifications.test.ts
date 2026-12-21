@@ -241,7 +241,7 @@ describe("ADR-0078: a supervisor's reassign also tells the previous assignee and
     );
 
     expect(emit).toHaveBeenCalledTimes(1);
-    expect((emit.mock.calls[0]?.[1] as Record<string, unknown>).eventType).toBe(
+    expect((emit.mock.calls[0]![1] as Record<string, unknown>).eventType).toBe(
       "m36.ack.reassigned",
     );
   });

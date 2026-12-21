@@ -119,6 +119,12 @@ describe("level-of-care model", () => {
 });
 
 describe("GAP-122 — the form", () => {
+  it("uses the available content width for the single-column level-of-care workflow", async () => {
+    mount();
+    expect(await screen.findByRole("heading", { name: "Change level of care" })).toBeTruthy();
+    expect(document.querySelector(".wx-loc-change-workspace > .wx-hope-main")).toBeTruthy();
+  });
+
   it("RHC -> CHC submits without attestations", async () => {
     mount();
     fireEvent.click(await screen.findByLabelText(/Continuous home care/));

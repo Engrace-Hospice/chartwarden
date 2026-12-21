@@ -1,7 +1,8 @@
 // My Visits shows a visit's purpose in three places (filter option, table cell, search); all three use the one
 // shared label, so what a clinician sees is what they can pick and search for.
-import { ApiClientProvider } from "@chartwarden/ui";
+
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";

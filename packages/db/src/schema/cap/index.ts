@@ -15,11 +15,11 @@
 // (M5), source_id (M23/M25), snapshot_id (partitioned sibling), *_by / step_up_session_id (M2), and
 // cap_year (soft → cap_period_platform_constant) are LOGICAL uuid. No MBI value is audit-captured (D13).
 
-// shared enums (13)
-export * from "./enums";
+export * from "./accrual"; // cap_beneficiary_accrual, cap_beneficiary_accrual_line, cap_inpatient_accrual, cap_inpatient_day_line
 
 // 12 owned tables (§3.3)
 export * from "./cap-period"; // cap_period_platform_constant, cap_period, cap_period_methodology_lock
-export * from "./accrual"; // cap_beneficiary_accrual, cap_beneficiary_accrual_line, cap_inpatient_accrual, cap_inpatient_day_line
+// shared enums (13)
+export * from "./enums";
 export * from "./projection"; // cap_projection_snapshot, cap_threshold_event
 export * from "./reconciliation"; // cap_psr_import, cap_psr_reconciliation, cap_settlement

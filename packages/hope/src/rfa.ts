@@ -6,11 +6,11 @@
 // Participation Section Q is required); the per-section TypeBox `data` shapes + the required-items
 // matrix land per-folder under `sections/` in later M10 tasks.
 
-import { HOPE_RFA_KINDS } from "@chartwarden/types";
 import type { HopeRfaKind, HopeScheduleGeneratedBy } from "@chartwarden/types";
+import { HOPE_RFA_KINDS } from "@chartwarden/types";
 
-export { HOPE_RFA_KINDS };
 export type { HopeRfaKind };
+export { HOPE_RFA_KINDS };
 
 /** One RFA's domain descriptor: display label + how its timepoint schedule is generated (§2
  * `generated_by`) + whether the row requires the Participation Section Q (omitted on Death/Transfer

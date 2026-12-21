@@ -7,189 +7,176 @@
 // MdmEntityProvider / BaaStatusProvider seams (M40-T05/T06), routes + permission keys
 // (M40-T07), the NPPES nightly job (M40-T08), and screens/eraser (M40-T10) land in their tasks.
 
-export {
-  MDM_ENTITY_KINDS,
-  MDM_ENTITY_KIND_DESCRIPTORS,
-  PHASE_1_CANONICAL_KINDS,
-  FIELD_PLACEMENT_RULES,
-} from "./interfaces/kinds";
-
-export type {
-  MdmEntityKind,
-  MdmEntityKindDescriptor,
-  CanonicalIdentifier,
-  MdmEntityStatus,
-  MdmMergeStatus,
-  MdmMergeProposer,
-  MdmProvisionalStatus,
-  MdmNppesSyncMode,
-  MdmBaaStatus,
-  FacilityKind,
-  PayerKind,
-  FieldPlacement,
-  FieldClass,
-  FieldPlacementRule,
-} from "./interfaces/kinds";
-
-// The resolution & merge-redirect engine (M40-T04, §2.1, §7.1–7.2). Pure core the T05
-// `MdmEntityProvider` composes over Drizzle: the transparent redirect chase + overlay join.
-export {
-  resolveRedirect,
-  followMerge,
-  joinOverlay,
-  MergeRedirectError,
-  MAX_REDIRECT_DEPTH,
-} from "./resolve";
-
-export type {
-  CanonicalRedirectRow,
-  CanonicalRowLoader,
-  MergeRedirect,
-  ResolvedStatus,
-  ResolvedEntity,
-} from "./resolve";
-
-// The `MdmEntityProvider` seam — the contract every consumer imports (M40-T05, §4.5). The rich
-// interface + the real provider (pure orchestration over the T04 engine) + the `MdmStore` port.
-export {
-  createMdmEntityProvider,
-  createInMemoryMdmStore,
-  type MdmStore,
-  type InMemoryMdmSeed,
-  type SeedCanonical,
-  type SeedOverlay,
-  type SeedRelationship,
-  type SeedBaa,
-} from "./provider";
-
-export type {
-  MdmEntityProvider,
-  MdmResolved,
-  MedicaidPayerProgramClassification,
-  CanonicalFields,
-  CanonicalFieldsByKind,
-  CanonicalBaseFields,
-  CanonicalPhysicianFields,
-  CanonicalFacilityFields,
-  CanonicalPayerFields,
-  OverlayFields,
-  OverlayFieldsByKind,
-  OverlayPhysicianFields,
-  SearchSpec,
-  IdentifyingFields,
-  MdmBaaGateResult,
-} from "./interfaces/entity-provider";
-
 // The `BaaStatusProvider` seam — the focused §7.7 disclosure gate (M40-T06, §4.6). Registered
 // SEPARATELY from MdmEntityProvider; M22/M28/M29 import this for the as-of BAA gate.
 export {
+  type BaaRecordRow,
+  type BaaStore,
+  type InMemoryBaaSeed,
+  NO_MATCH_RESULT,
+  type SeedBaaFacility,
+  type SeedBaaRecord,
+  type SeedBaaRequired,
   createBaaStatusProvider,
   createInMemoryBaaStore,
   decideBaaStatus,
   defaultBaaRequired,
-  NO_MATCH_RESULT,
-  type BaaStore,
-  type BaaRecordRow,
-  type InMemoryBaaSeed,
-  type SeedBaaFacility,
-  type SeedBaaRequired,
-  type SeedBaaRecord,
 } from "./baa";
-
+// Cache key grammar + TTLs + invalidation (M40-T10, §4.8) — pure key builders.
+export {
+  MDM_CACHE_TTL_SECONDS,
+  asOfMinuteBucket,
+  baaStatusKey,
+  canonicalChangedChannel,
+  canonicalKeyPrefix,
+  overlayChangedChannel,
+  resolvedEntityKey,
+} from "./cache";
+// D7 tenant-offboarding destruction (M40-T10, §7.8) — the pure eraseFn + its store port.
+export {
+  type MdmEraseCounts,
+  type MdmEraseStore,
+  createInMemoryMdmEraseStore,
+  eraseTenantMdm,
+} from "./destruction";
 export type {
+  BaaEntityKind,
+  BaaStatusKind,
   BaaStatusProvider,
   BaaStatusResult,
-  BaaStatusKind,
-  BaaEntityKind,
 } from "./interfaces/baa-status-provider";
-
-// The route service + shared in-memory backend — the write/admin surface backing M40's routes
-// (M40-T07, §4.1, §7.6). Reads go through MdmEntityProvider; this covers overlay/baa/merge/etc.
+export type {
+  CanonicalBaseFields,
+  CanonicalFacilityFields,
+  CanonicalFields,
+  CanonicalFieldsByKind,
+  CanonicalPayerFields,
+  CanonicalPhysicianFields,
+  IdentifyingFields,
+  MdmBaaGateResult,
+  MdmEntityProvider,
+  MdmResolved,
+  MedicaidPayerProgramClassification,
+  OverlayFields,
+  OverlayFieldsByKind,
+  OverlayPhysicianFields,
+  SearchSpec,
+} from "./interfaces/entity-provider";
+export type {
+  CanonicalIdentifier,
+  FacilityKind,
+  FieldClass,
+  FieldPlacement,
+  FieldPlacementRule,
+  MdmBaaStatus,
+  MdmEntityKind,
+  MdmEntityKindDescriptor,
+  MdmEntityStatus,
+  MdmMergeProposer,
+  MdmMergeStatus,
+  MdmNppesSyncMode,
+  MdmProvisionalStatus,
+  PayerKind,
+} from "./interfaces/kinds";
 export {
-  createInMemoryMdmBackend,
-  type MdmRouteService,
-  type MergeRequestRow,
-  type BaaRegisterEntry,
-  type NppesSyncRun,
-  type InMemoryMdmBackendSeed,
-} from "./routes";
-
-// Platform-owned reference-data seed (M40-T08, §3.8) — Medicare + per-state Medicaid placeholders.
-export {
-  MDM_PAYER_SEED,
-  MEDICARE_SEED,
-  US_STATES,
-  toPayerCanonicalSeed,
-  type PayerSeedRow,
-  type SeededPayerCanonical,
-} from "./seed";
-
+  FIELD_PLACEMENT_RULES,
+  MDM_ENTITY_KINDS,
+  MDM_ENTITY_KIND_DESCRIPTORS,
+  PHASE_1_CANONICAL_KINDS,
+} from "./interfaces/kinds";
 // Background jobs (M40-T08, §4.3, §7.5) — the §4.3 queue catalog + the NPPES nightly-delta
 // processor and the pure §7.5 drift engine.
 export {
-  MDM_QUEUES,
-  MDM_JOB_SCHEDULES,
-  M29_FALLBACK_THRESHOLD_HOURS,
-  repointQueueName,
-  detectNppesDrift,
-  runNppesNightlyDelta,
   BAA_SCAN_LOOKAHEAD_DAYS,
-  PROVISIONAL_AGING_MAX_IDS,
-  PROVISIONAL_AGING_THRESHOLD_DAYS,
-  planBaaExpiryAlerts,
-  planLicenseExpiryAlerts,
-  planProvisionalAging,
-  runNppesWeeklyFull,
-  type LicenseExpiryAlertPlan,
-  type LicenseScanRecord,
-  type ProvisionalAgingPlan,
-  type ProvisionalRow,
   type BaaExpiryAlertPlan,
   type BaaExpirySeverity,
   type BaaExpiryWindow,
   type BaaScanRecord,
+  type LicenseExpiryAlertPlan,
+  type LicenseScanRecord,
+  M29_FALLBACK_THRESHOLD_HOURS,
+  MDM_JOB_SCHEDULES,
+  MDM_QUEUES,
   type MdmQueueName,
-  type NppesKnownPhysician,
-  type NppesFreshRecord,
-  type NppesDriftKind,
   type NppesDriftEvent,
+  type NppesDriftKind,
+  type NppesFreshRecord,
+  type NppesKnownPhysician,
   type NppesNightlyPorts,
   type NppesNightlyResult,
   type NppesSyncLogEntry,
+  PROVISIONAL_AGING_MAX_IDS,
+  PROVISIONAL_AGING_THRESHOLD_DAYS,
+  type ProvisionalAgingPlan,
+  type ProvisionalRow,
+  detectNppesDrift,
+  planBaaExpiryAlerts,
+  planLicenseExpiryAlerts,
+  planProvisionalAging,
+  repointQueueName,
+  runNppesNightlyDelta,
+  runNppesWeeklyFull,
 } from "./jobs";
-
 // M29 NPPES-sync consumer logic (M40-T09, §4.7, §7.11–7.12) — pure decisions + port-bound handlers
 // M40 runs on M29's events. Forward-seam: deny-stub registration in the backend until M29 (Wave H).
 export {
-  decideProviderSynced,
-  decideProviderDeactivated,
-  handleProviderSynced,
-  handleProviderDeactivated,
-  type NppesCanonicalPhysician,
-  type NppesProviderSnapshot,
-  type M29ProviderSyncedPayload,
   type M29ProviderDeactivatedPayload,
-  type NppesProvenance,
-  type ProviderSyncedDecision,
-  type ProviderDeactivatedOutcome,
+  type M29ProviderSyncedPayload,
+  type NppesCanonicalPhysician,
   type NppesConsumerPorts,
+  type NppesProvenance,
+  type NppesProviderSnapshot,
+  type ProviderDeactivatedOutcome,
+  type ProviderSyncedDecision,
+  decideProviderDeactivated,
+  decideProviderSynced,
+  handleProviderDeactivated,
+  handleProviderSynced,
 } from "./nppes-consumers";
-
-// Cache key grammar + TTLs + invalidation (M40-T10, §4.8) — pure key builders.
+// The `MdmEntityProvider` seam — the contract every consumer imports (M40-T05, §4.5). The rich
+// interface + the real provider (pure orchestration over the T04 engine) + the `MdmStore` port.
 export {
-  MDM_CACHE_TTL_SECONDS,
-  resolvedEntityKey,
-  canonicalKeyPrefix,
-  canonicalChangedChannel,
-  overlayChangedChannel,
-  asOfMinuteBucket,
-  baaStatusKey,
-} from "./cache";
-
-// D7 tenant-offboarding destruction (M40-T10, §7.8) — the pure eraseFn + its store port.
+  type InMemoryMdmSeed,
+  type MdmStore,
+  type SeedBaa,
+  type SeedCanonical,
+  type SeedOverlay,
+  type SeedRelationship,
+  createInMemoryMdmStore,
+  createMdmEntityProvider,
+} from "./provider";
+export type {
+  CanonicalRedirectRow,
+  CanonicalRowLoader,
+  MergeRedirect,
+  ResolvedEntity,
+  ResolvedStatus,
+} from "./resolve";
+// The resolution & merge-redirect engine (M40-T04, §2.1, §7.1–7.2). Pure core the T05
+// `MdmEntityProvider` composes over Drizzle: the transparent redirect chase + overlay join.
 export {
-  eraseTenantMdm,
-  createInMemoryMdmEraseStore,
-  type MdmEraseStore,
-  type MdmEraseCounts,
-} from "./destruction";
+  MAX_REDIRECT_DEPTH,
+  MergeRedirectError,
+  followMerge,
+  joinOverlay,
+  resolveRedirect,
+} from "./resolve";
+// The route service + shared in-memory backend — the write/admin surface backing M40's routes
+// (M40-T07, §4.1, §7.6). Reads go through MdmEntityProvider; this covers overlay/baa/merge/etc.
+export {
+  type BaaRegisterEntry,
+  type InMemoryMdmBackendSeed,
+  type MdmRouteService,
+  type MergeRequestRow,
+  type NppesSyncRun,
+  createInMemoryMdmBackend,
+} from "./routes";
+// Platform-owned reference-data seed (M40-T08, §3.8) — Medicare + per-state Medicaid placeholders.
+export {
+  MDM_PAYER_SEED,
+  MEDICARE_SEED,
+  type PayerSeedRow,
+  type SeededPayerCanonical,
+  US_STATES,
+  toPayerCanonicalSeed,
+} from "./seed";

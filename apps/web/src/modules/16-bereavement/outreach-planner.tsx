@@ -24,8 +24,8 @@ import {
   t,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   type BereavementLogOutcome,
@@ -385,7 +385,11 @@ function CompleteModal({
   row,
   onClose,
   onDone,
-}: { row: OutreachRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  row: OutreachRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const inPerson = row.kind === "in_person_visit";
   const [sourceEncounterId, setSourceEncounterId] = useState(row.sourceEncounterId ?? "");
@@ -544,7 +548,11 @@ function CancelModal({
   row,
   onClose,
   onDone,
-}: { row: OutreachRow; onClose: () => void; onDone: () => void }): JSX.Element {
+}: {
+  row: OutreachRow;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element {
   const client = useApiClient();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);

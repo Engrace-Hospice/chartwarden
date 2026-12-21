@@ -11,30 +11,30 @@
 // server-authoritative scoring dispatch (`scoring.ts`) over the four representative scales the plan pins
 // (PPS / FAST / PAINAD / ESAS-r). The seam implementations land in M9-T04; routes in M9-T05.
 
-export * from "./scale-types";
-export * from "./catalog";
-export * from "./eligibility";
-export * from "./significant-change";
-export * from "./detector";
 export * from "./alerts";
-export * from "./seams";
+export * from "./catalog";
+export * from "./cosign";
+export * from "./detector";
+export * from "./eligibility";
 export * from "./errors";
 export * from "./lifecycle";
-export * from "./cosign";
-export * from "./scoring";
-export type { ScaleScorer, ScaleScoreResult, AnyScaleScorer } from "./scales/scorer";
-export { ppsScorer } from "./scales/pps";
-export { fastScorer, FAST_STAGE_ORDER } from "./scales/fast";
-export { painadScorer } from "./scales/painad";
-export { esasrScorer } from "./scales/esas-r";
+export * from "./scale-types";
 export {
-  scaleDefinitions,
-  scaleResponseDetail,
   type ScaleDefinition,
   type ScaleItemDefinition,
   type ScaleItemKind,
   type ScaleResponseDetail,
   type ScaleResponseItem,
+  scaleDefinitions,
+  scaleResponseDetail,
 } from "./scales/definitions";
+export { esasrScorer } from "./scales/esas-r";
+export { FAST_STAGE_ORDER, fastScorer } from "./scales/fast";
+export { painadScorer } from "./scales/painad";
+export { ppsScorer } from "./scales/pps";
+export type { AnyScaleScorer, ScaleScoreResult, ScaleScorer } from "./scales/scorer";
+export * from "./scoring";
+export * from "./seams";
+export * from "./significant-change";
 // M9 longitudinal wounds — the pure domain behind `wound` / `wound_observation` (site vocabulary, validation, computed area).
 export * from "./wounds";

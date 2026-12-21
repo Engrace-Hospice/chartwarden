@@ -12,8 +12,8 @@ export {
 export {
   type DekRotationDeps,
   type DekRotationResult,
-  type EvvCoordsResealStore,
   EvvCoordsResealError,
+  type EvvCoordsResealStore,
   M18_DEK_ROTATION_CONSUMER,
   buildM18DekRotationConsumer,
   createDrizzleCoordsResealStore,
@@ -26,19 +26,27 @@ export {
   runLateCheckSweepForOrg,
 } from "./late-check-sweep";
 export {
+  EVV_AGGREGATOR_STATES_ENV,
   type EvvAggregatorDeps,
+  EvvAggregatorPortUnboundError,
   type EvvAggregatorRegistryPort,
   type EvvSubmissionFactsPort,
-  EVV_AGGREGATOR_STATES_ENV,
-  EvvAggregatorPortUnboundError,
   createUnboundAggregatorCredentialStore,
   parseEvvAggregatorStateConfigs,
 } from "./ports";
-export { M18_CRON_QUEUES, M18_CRON_SCHEDULES, M18_CRON_QUEUE_PARAMS } from "./queues";
+export { M18_CRON_QUEUES, M18_CRON_QUEUE_PARAMS, M18_CRON_SCHEDULES } from "./queues";
+export {
+  M18_SPOOF_DETECTOR_CONSUMER,
+  type SpoofDetectOutcome,
+  type SpoofVerdict,
+  buildM18SpoofDetectorConsumer,
+  detectSpoofForEvent,
+  scoreSpoofSignals,
+} from "./spoof-detector";
 export {
   type M18SubmissionPrepConsumerDeps,
-  type SubmissionPrepOutcome,
   M18_SUBMISSION_PREP_CONSUMER,
+  type SubmissionPrepOutcome,
   buildM18SubmissionPrepConsumer,
   prepareAggregatorSubmission,
 } from "./submission-prep";
@@ -48,12 +56,4 @@ export {
   runAggregatorPollerForOrg,
   runAggregatorSubmitterForOrg,
 } from "./submission-worker";
-export {
-  type SpoofDetectOutcome,
-  type SpoofVerdict,
-  M18_SPOOF_DETECTOR_CONSUMER,
-  buildM18SpoofDetectorConsumer,
-  detectSpoofForEvent,
-  scoreSpoofSignals,
-} from "./spoof-detector";
 export { buildEvvAggregatorDeps, createEvvSubmissionFactsPort } from "./wiring";

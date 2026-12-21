@@ -608,6 +608,31 @@ describe.skipIf(!DB_URL)(
       await noAuditRows("m2.auth.mfa_enrolment_refused", u.userId);
     });
 
+    it("a failed read-audit write refuses both tenant reads from an admitted passkey org_admin and returns no Part 2 content", async () => {
+      const u = await seedUser("adm-pk-auditfail", "org_admin", true);
+      await enrol(u.userId, "passkey");
+      const { cookie } = await session(u, "webauthn");
+      // A trigger makes the read-event insert fail, as an audit outage would, for this suite's private database only.
+      try {
+        await admin.query(
+          `CREATE FUNCTION p2f_refuse_read_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic read-audit outage'; END $$`,
+        );
+        await admin.query(
+          `CREATE TRIGGER p2f_refuse_read_audit BEFORE INSERT ON audit_event FOR EACH ROW WHEN (NEW.event_type IN ('intake_review_workspace.viewed','intake_page_image.viewed')) EXECUTE FUNCTION p2f_refuse_read_audit()`,
+        );
+        for (const res of [await workspaceOf(cookie), await imageOf(cookie)]) {
+          expect(res.statusCode).toBe(500);
+          expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938/);
+          expect(res.headers["content-type"]).not.toBe("image/png");
+        }
+        await noAuditRows("intake_review_workspace.viewed", u.userId);
+        await noAuditRows("intake_page_image.viewed", u.userId);
+      } finally {
+        await admin.query("DROP TRIGGER IF EXISTS p2f_refuse_read_audit ON audit_event");
+        await admin.query("DROP FUNCTION IF EXISTS p2f_refuse_read_audit()");
+      }
+    });
+
     it("a tenant administrator is held to a second factor (TOTP or passkey), not specifically a passkey - the register's remaining gap", async () => {
       const none = await seedUser("tadm-none", "administrator");
       const refused = await workspaceOf((await session(none)).cookie);

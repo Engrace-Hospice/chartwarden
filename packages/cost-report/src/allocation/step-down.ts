@@ -12,8 +12,9 @@
 // PURE DOMAIN, deterministic total function over an already-fetched input: no Fastify, no Drizzle/DB, no
 // BullMQ, no `@chartwarden/db`, no `getSeam`. All money is INTEGER CENTS at the boundary; the only fractional
 // arithmetic is inside the money kernel. No PHI — aggregate financial/statistical only (D18).
-import { allocateProportional, sumCents } from "../domain/money";
+
 import type { Cents } from "../domain/money";
+import { allocateProportional, sumCents } from "../domain/money";
 
 /**
  * One Worksheet A cost center entering the step-down. `directCostCents` is the center's net expense

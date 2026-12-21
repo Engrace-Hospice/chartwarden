@@ -112,6 +112,7 @@ describe("M8-T12 — encounter_record eraser (§3.6, D7/D8)", () => {
       signedSections: 0,
       amendments: 0,
       addendumCosignatureRequests: 0,
+      inHomeRespiteEvidence: 0,
     };
     const store = {
       assertDestructionRole: async () => void calls.push("role"),
@@ -179,7 +180,7 @@ describe("M8-T12 — the tombstone scrubs everything about the destroyed patient
       fallOccurredOn: null,
       voidedReason: ENCOUNTER_ERASED_REASON,
     });
-    expect((set?.voidedReason as string).length).toBeGreaterThanOrEqual(40); // encounter_voided_consistency
+    expect((set!.voidedReason as string).length).toBeGreaterThanOrEqual(40); // encounter_voided_consistency
   });
 });
 

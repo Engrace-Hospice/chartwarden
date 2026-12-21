@@ -8,8 +8,9 @@
 // Authorization Contract gates the route: `requirePermission('audit.disclosure_report')` plus the
 // `audit_accounting_scope_allowed` ABAC predicate M4 registers into M3's registry (the `?scope=all`
 // escalation). A header-auth shim populates request.context.
-import { createInMemoryAuditQuery } from "@chartwarden/audit";
+
 import type { AuditEventRecord } from "@chartwarden/audit";
+import { createInMemoryAuditQuery } from "@chartwarden/audit";
 import {
   createInMemoryEffectivePermissionStore,
   createPredicateRegistry,

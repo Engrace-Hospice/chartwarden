@@ -2,8 +2,8 @@
 // template manager, "Organization templates" (shared). The caller supplies the three writes, so this component never
 // knows which scope it is editing and the server stays the only authority on who may.
 import { Button, ConfirmDialog, EmptyState, InlineAlert, Panel } from "@chartwarden/ui";
-import { useState } from "react";
 import type { JSX } from "react";
+import { useState } from "react";
 import { CATEGORY_LABEL, type ReplyDraft, type SavedReply } from "./saved-replies-types";
 import { SavedReplyForm } from "./saved-reply-form";
 

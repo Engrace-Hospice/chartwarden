@@ -11,8 +11,8 @@ import {
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Session, SessionProvider } from "../../shell/session";
@@ -317,7 +317,9 @@ describe("Needs a response: composer form", () => {
 
 function Harness({
   onSubmit,
-}: { onSubmit: (event: { preventDefault: () => void }) => void }): JSX.Element {
+}: {
+  onSubmit: (event: { preventDefault: () => void }) => void;
+}): JSX.Element {
   const needs = useNeedsResponse("c1", "care_team");
   return (
     <form className="wx-message-composer" onSubmit={onSubmit}>

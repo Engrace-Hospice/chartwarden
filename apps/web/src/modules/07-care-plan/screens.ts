@@ -1,4 +1,5 @@
 import type { ScreenRegistryModule } from "@chartwarden/types";
+import type { ComponentType } from "react";
 // apps/web/src/modules/07-care-plan — M7 screen registration (Track B, ADR-0030).
 // The §5 Plan of Care (IPOC) screens that have a backing M7 read route on the generated client: the
 // patient-scoped Plan of Care View (§5.2), the Version History ledger (§5.1), and the patient-friendly
@@ -51,7 +52,7 @@ import type { ScreenRegistryModule } from "@chartwarden/types";
 // STILL NOT BUILT: the IDG-review MEETING screens are M14's, not M7's (#91 lists them under M14); the
 // AI care-plan suggestion rail is M29 and renders as a stated absence.
 import { lazy } from "react";
-import type { ComponentType } from "react";
+
 const CarePlanView = lazy(() =>
   import("./care-plan-view").then((m) => ({ default: m.CarePlanView })),
 );

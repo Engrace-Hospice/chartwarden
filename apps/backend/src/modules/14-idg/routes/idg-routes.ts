@@ -44,6 +44,7 @@ import {
   planAttendanceRecord,
 } from "./attendance-authority";
 import {
+  IDG_GLASS_PATIENT_ATTRIBUTE,
   type IdgCaseloadResolver,
   assertIdgPatientInScope,
   filterIdgPatientsInScope,
@@ -52,6 +53,7 @@ import {
   resolveIdgPatientIdsInScope,
   seamIdgCaseloadResolver,
 } from "./caseload-scope";
+import { glassMeetingScope } from "./glass-scope";
 import {
   type IdgRecertWindowFact,
   type IdgRouteEnrichmentPorts,
@@ -145,6 +147,15 @@ const ACT_OR_COORDINATE: PreHandler = async (request) => {
 // §4.7 ABAC guards. `idg_meeting_scope` defaults its target to the route params (`:id` / `:meetingId`).
 const SCOPE = (action: string): PreHandler =>
   requireAbac(action, "idg_meeting_scope") as PreHandler;
+/**
+ * The meeting reads a break-glass grant opens, narrowed to the ONE patient it names (CW-AC-03, ./glass-scope.ts): the
+ * patient is `?patientId=` on a meeting read, and the path's `:patientId` on the by-patient packet read. A reader whose
+ * own location scope covers the meeting is unaffected. Minutes (meeting-wide counts), the attendance roster, chart
+ * promotions, recert windows (benefit-period and face-to-face dates, not needed for an emergency chart read) and every
+ * write keep the plain `SCOPE` and stay shut under a glass.
+ */
+const GLASS_QUERY_SCOPE = glassMeetingScope("idg.read", "query");
+const GLASS_PATH_SCOPE = glassMeetingScope("idg.read", "params");
 /** A malformed patient id is a 422 BEFORE the scope predicate casts it to a uuid (that would be a 500). */
 const PATIENT_ID_PARAMS = (async (request: FastifyRequest) => {
   parse(PatientIdParamsSchema, request.params);
@@ -278,6 +289,32 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   const membershipDisplay = deps.enrichment?.membershipDisplay;
   const sudDisclosure = deps.sudDisclosure ?? seamPacketDisclosurePort;
   const caseload = deps.caseload ?? seamIdgCaseloadResolver;
+  const patientBodyScope =
+    (patientIdFromRequest: (request: FastifyRequest) => string | null | undefined): PreHandler =>
+    async (request) => {
+      const { organizationId } = membershipActorOf(request);
+      const patientId = patientIdFromRequest(request);
+      if (patientId !== undefined && patientId !== null) {
+        await assertIdgPatientInScope(
+          patientScopeFactsOf(request),
+          organizationId,
+          patientId,
+          caseload,
+        );
+      }
+    };
+  const agendaPatientScope = patientBodyScope(
+    (request) => parse(AddAgendaItemRequest, request.body).patientId,
+  );
+  const decisionPatientScope = patientBodyScope(
+    (request) => parse(RecordDecisionRequest, request.body).patientId,
+  );
+  const actionItemPatientScope = patientBodyScope(
+    (request) => parse(CreateActionItemRequest, request.body).patientId,
+  );
+  const disciplineNotePatientScope = patientBodyScope(
+    (request) => parse(CreateDisciplineNoteRequest, request.body).patientId,
+  );
 
   /** WP 3.7: the M2 USER id the messaging seam knows the caller by (the route `userId` is the membership id). */
   const reviewerUserIdOf = (request: FastifyRequest): string => {
@@ -394,8 +431,14 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id",
     {
-      preHandler: [READ, SCOPE("idg.read")],
-      config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id" } },
+      preHandler: [READ, GLASS_QUERY_SCOPE],
+      config: {
+        auditRead: {
+          resourceKind: "idg_meeting",
+          resourceIdParam: "id",
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -680,8 +723,15 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/packets",
     {
-      preHandler: [READ, SCOPE("idg.read")],
-      config: { auditRead: { resourceKind: "idg_packet", resourceIdParam: "id", list: true } },
+      preHandler: [READ, GLASS_QUERY_SCOPE],
+      config: {
+        auditRead: {
+          resourceKind: "idg_packet",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -704,7 +754,7 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:meetingId/packets/:patientId",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_PATH_SCOPE],
       config: { auditRead: { resourceKind: "idg_packet", patientIdParam: "patientId" } },
     },
     async (request) => {
@@ -751,8 +801,8 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // packet/decision narrative — so there is no SUD payload to redact. A patient never on an agenda → empty.
   // CW-AC-03: the patient's caseload scope is the shared `caseload_or_scope` gate (the same org-wide / pinned-session /
   // caseload rule `assertIdgPatientInScope` applied), so an emergency break-glass grant over this patient opens the
-  // IDG History tab like it opens the rest of the chart. A meeting's own routes stay refused under glass: a meeting
-  // spans patients and is scoped by location (`idg_meeting_scope`), so no single patient's grant covers one.
+  // IDG History tab like it opens the rest of the chart. A meeting's own reads open under a glass only as a view narrowed
+  // to that one patient (`glassMeetingScope`, ./glass-scope.ts): a meeting spans patients and is scoped by location.
   app.get(
     "/api/v1/patients/:patientId/idg-history",
     {
@@ -769,19 +819,11 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // 15 — add an agenda item.
   app.post(
     "/api/v1/idg/meetings/:id/agenda",
-    { preHandler: [COORDINATE, SCOPE("idg.coordinate")] },
+    { preHandler: [COORDINATE, SCOPE("idg.coordinate"), agendaPatientScope] },
     async (request, reply) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { id } = parse(IdParamsSchema, request.params);
       const b = parse(AddAgendaItemRequest, request.body);
-      if (b.patientId !== undefined) {
-        await assertIdgPatientInScope(
-          patientScopeFactsOf(request),
-          organizationId,
-          b.patientId,
-          caseload,
-        );
-      }
       const res = await service.addAgendaItem(organizationId, userId, id, {
         kind: b.kind,
         patientId: b.patientId,
@@ -831,8 +873,15 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/agenda",
     {
-      preHandler: [READ, SCOPE("idg.read")],
-      config: { auditRead: { resourceKind: "idg_meeting", resourceIdParam: "id", list: true } },
+      preHandler: [READ, GLASS_QUERY_SCOPE],
+      config: {
+        auditRead: {
+          resourceKind: "idg_meeting",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -907,7 +956,14 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // m14.chart_promotion.decided{accepted} in the same transaction. Never records a decision or touches the plan of care.
   app.post(
     "/api/v1/idg/meetings/:id/agenda/from-promotion",
-    { preHandler: [COORDINATE, SCOPE("idg.coordinate"), IDEMPOTENCY_KEY] },
+    {
+      // The successful response includes the promoted patient's display data, but the proposal reader's
+      // forReview operation exposes only still-pending proposals. Do not cache this response: every retry
+      // must re-run the current patient-scope check in the owner service before any response is returned.
+      // The service's unique promotion constraint remains the duplicate-write guard.
+      preHandler: [COORDINATE, SCOPE("idg.coordinate"), IDEMPOTENCY_KEY],
+      config: { noIdempotencyCapture: true },
+    },
     async (request, reply) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { id } = parse(IdParamsSchema, request.params);
@@ -943,19 +999,11 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // 18 — record a decision (quorate_decision ABAC; target = meeting :id).
   app.post(
     "/api/v1/idg/meetings/:id/decisions",
-    { preHandler: [DECIDE, SCOPE("idg.decide"), ABAC_QUORATE] },
+    { preHandler: [DECIDE, SCOPE("idg.decide"), ABAC_QUORATE, decisionPatientScope] },
     async (request, reply) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { id } = parse(IdParamsSchema, request.params);
       const b = parse(RecordDecisionRequest, request.body);
-      if (b.patientId !== null) {
-        await assertIdgPatientInScope(
-          patientScopeFactsOf(request),
-          organizationId,
-          b.patientId,
-          caseload,
-        );
-      }
       const res = await service.recordDecision(organizationId, userId, id, {
         patientId: b.patientId,
         agendaItemId: b.agendaItemId,
@@ -1026,8 +1074,15 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/decisions",
     {
-      preHandler: [READ, SCOPE("idg.read")],
-      config: { auditRead: { resourceKind: "idg_decision", resourceIdParam: "id", list: true } },
+      preHandler: [READ, GLASS_QUERY_SCOPE],
+      config: {
+        auditRead: {
+          resourceKind: "idg_decision",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
+      },
     },
     async (request) => {
       const { organizationId } = membershipActorOf(request);
@@ -1049,19 +1104,11 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // 21 — create an action item.
   app.post(
     "/api/v1/idg/meetings/:id/action-items",
-    { preHandler: [COORDINATE, SCOPE("idg.coordinate")] },
+    { preHandler: [COORDINATE, SCOPE("idg.coordinate"), actionItemPatientScope] },
     async (request, reply) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { id } = parse(IdParamsSchema, request.params);
       const b = parse(CreateActionItemRequest, request.body);
-      if (b.patientId !== null) {
-        await assertIdgPatientInScope(
-          patientScopeFactsOf(request),
-          organizationId,
-          b.patientId,
-          caseload,
-        );
-      }
       // F-104 — the two D8 link fields travel together or not at all. A kind with no id can never be
       // matched when the artifact closes, and an id with no kind is matched by nothing: either alone
       // produces an item that LOOKS linked and will stay open forever, which is the failure the
@@ -1260,9 +1307,14 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   app.get(
     "/api/v1/idg/meetings/:id/discipline-notes",
     {
-      preHandler: [READ, SCOPE("idg.read")],
+      preHandler: [READ, GLASS_QUERY_SCOPE],
       config: {
-        auditRead: { resourceKind: "idg_discipline_note", resourceIdParam: "id", list: true },
+        auditRead: {
+          resourceKind: "idg_discipline_note",
+          resourceIdParam: "id",
+          list: true,
+          patientIdContextAttribute: IDG_GLASS_PATIENT_ATTRIBUTE,
+        },
       },
     },
     async (request) => {
@@ -1327,19 +1379,13 @@ export function registerIdgRoutes(app: FastifyInstance, deps: IdgRouteDeps): voi
   // the meeting's agenda/packet set (422). Idempotency-Key required.
   app.post(
     "/api/v1/idg/meetings/:id/discipline-notes",
-    { preHandler: [NOTE_WRITE, SCOPE("idg.attend"), IDEMPOTENCY_KEY] },
+    {
+      preHandler: [NOTE_WRITE, SCOPE("idg.attend"), IDEMPOTENCY_KEY, disciplineNotePatientScope],
+    },
     async (request, reply) => {
       const { organizationId, userId } = membershipActorOf(request);
       const { id } = parse(IdParamsSchema, request.params);
       const b = parse(CreateDisciplineNoteRequest, request.body);
-      if (b.patientId !== undefined && b.patientId !== null) {
-        await assertIdgPatientInScope(
-          patientScopeFactsOf(request),
-          organizationId,
-          b.patientId,
-          caseload,
-        );
-      }
       const isCoordinator = (await resolveActorPermissions(request.context!)).has("idg.coordinate");
       const note = await service.createDisciplineNote(
         organizationId,

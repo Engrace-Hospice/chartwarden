@@ -8,6 +8,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/33-reporting — M33 Reporting & Analytics, the DASHBOARD RENDER (R2).
 // Spec §5.1.3 (`/reports/dashboards/:dashboardId`) — read one dashboard, then render its tile grid:
 // each <TileFrame> reads GET /api/v1/reporting/tiles/{tileKey} (aggregate-only result, D6 — NEVER
@@ -18,7 +19,6 @@ import {
 // Lantern: No-Line cards, mono tile keys (wx-data-md), tabular-nums figures, per-tile freshness pill,
 // DerivedBadge provenance, CSS-var tokens only. Tones resolve through reporting-status.ts (§6.6).
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import {
   asOfLabel,
   freshnessSecondsLabel,

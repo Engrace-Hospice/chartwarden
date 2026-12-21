@@ -24,7 +24,45 @@
 // Inherent, accepted leak: inside one tenant equal SSNs have equal tokens (RLS scopes it, the audit trigger scrubs it).
 //
 // NEVER LOGGED. Plaintext is only ever a local argument; every error carries ids / versions, never a value.
+//
+// TWO STORED FORMATS in `value_encrypted`, told apart by the FIRST BYTE (a reader never tries one and falls back to the other):
+//   0x01 ...                         the envelope above. What every row written before the `ring` scheme is, and what the `legacy` scheme still
+//                                    writes, so the previous release can read it.
+//   <dekVersion>:<base64> (UTF-8)    the shared "ring value" (ADR-0117, packages/shared ring-value-seal.ts): the shared seal envelope under a per-column
+//                                    subkey of the tenant DEK (HKDF-SHA256), bound to the organisation, the identifier row, the column, the kind and
+//                                    the DEK version. The first byte is a version character (never 0x01); `value_dek_version` carries the same label.
+// WHICH ONE IS WRITTEN is `M5_IDENTIFIER_SEAL_SCHEME` (`legacy`, the default, or `ring`), applied to `seal` only; a release that predates the ring format
+// cannot read a ring value, so `ring` is switched on only after every process that reads these rows runs this release. READS understand both. No backfill:
+// a 0x01 row stays 0x01. The blind index is unchanged by either scheme. The legacy code below is the hand-rolled cipher left in this file
+// (arch:cipher-primitive baseline).
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
+import {
+  type RingValueErrors,
+  type RingValueSpec,
+  isRingKeyId,
+  openRingValue,
+  sealRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
+
+/** The variable that chooses the format NEW sealed identifiers use. Reads understand both whatever it says. */
+export const IDENTIFIER_SEAL_SCHEME_ENV = "M5_IDENTIFIER_SEAL_SCHEME";
+export type IdentifierSealScheme = "legacy" | "ring";
+
+/** `M5_IDENTIFIER_SEAL_SCHEME`: `legacy` (the default) or `ring`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function identifierSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): IdentifierSealScheme {
+  const raw = env[IDENTIFIER_SEAL_SCHEME_ENV]?.trim().toLowerCase();
+  if (!raw || raw === "legacy") return "legacy";
+  if (raw === "ring") return "ring";
+  throw new Error(`${IDENTIFIER_SEAL_SCHEME_ENV} must be 'legacy' or 'ring'`);
+}
+
+export interface PatientIdentifierCipherOptions {
+  /** The format NEW values are written in. Default: `M5_IDENTIFIER_SEAL_SCHEME` from the process environment (legacy when unset). */
+  readonly scheme?: IdentifierSealScheme;
+}
 
 /** The slice of M34's `TenantKeyProvider` this cipher needs (structural — M5 has no M34 edge). */
 export interface IdentifierKeyProvider {
@@ -203,13 +241,47 @@ function parseEnvelope(envelope: Buffer): ParsedEnvelope {
   };
 }
 
+const SEAL_PURPOSE = "m5.patient-identifier";
+const SEAL_COLUMN = "value_encrypted";
+
+const ringErrors: RingValueErrors = {
+  keyUnavailable: () => new Error("tenant DEK must be 32 bytes"),
+  unreadable: () => new IdentifierCipherIntegrityError(),
+};
+
+const ringSpec = (
+  organizationId: string,
+  identifierId: string,
+  kind: SensitiveIdentifierKind,
+): RingValueSpec => ({
+  purpose: SEAL_PURPOSE,
+  column: SEAL_COLUMN,
+  organizationId,
+  rowId: identifierId,
+  bindings: { kind },
+});
+
 /** Build the M5 identifier cipher over one tenant key provider. */
 export function createPatientIdentifierCipher(
   keys: IdentifierKeyProvider,
+  options: PatientIdentifierCipherOptions = {},
 ): PatientIdentifierCipher {
+  const scheme = options.scheme ?? identifierSealSchemeFromEnv(process.env);
   return {
     async seal(organizationId, identifierId, kind, plaintext) {
-      const { version, key } = await currentDek(keys, organizationId, "seal");
+      const dek = await currentDek(keys, organizationId, "seal");
+      const { version, key } = dek;
+      if (scheme === "ring") {
+        // the ring format stores the version label beside the value, so it must be a plain label (the legacy format took any of 1-255 bytes)
+        if (!isRingKeyId(version)) throw new IdentifierCipherUnboundError("seal");
+        const text = sealRingValue(
+          plaintext,
+          dek,
+          ringSpec(organizationId, identifierId, kind),
+          ringErrors,
+        );
+        return { ciphertext: Buffer.from(text, "utf8"), dekVersion: version };
+      }
       assertDek(key);
       const nonce = randomBytes(NONCE_BYTES);
       const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: TAG_BYTES });
@@ -222,6 +294,18 @@ export function createPatientIdentifierCipher(
     },
 
     async open(organizationId, identifierId, kind, ciphertext) {
+      if (ciphertext[0] !== ENVELOPE_SCHEME) {
+        // not the 0x01 envelope: the empty shred sentinel and an unknown first byte are not a ring value either, and are refused the same way
+        const ringValue = splitRingValue(ciphertext.toString("utf8"));
+        if (!ringValue) throw new IdentifierCipherIntegrityError();
+        const { key } = await dekAtVersion(keys, organizationId, ringValue.keyId, "open");
+        return openRingValue(
+          ringValue,
+          key,
+          ringSpec(organizationId, identifierId, kind),
+          ringErrors,
+        );
+      }
       const parsed = parseEnvelope(ciphertext);
       const { key } = await dekAtVersion(keys, organizationId, parsed.version, "open");
       assertDek(key);

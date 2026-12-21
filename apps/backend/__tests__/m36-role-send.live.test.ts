@@ -179,10 +179,10 @@ describe.skipIf(!DB_URL)("M36 ADR-0081 role-based send - LIVE Postgres", () => {
     return server;
   };
 
-  const RES = (ch = channel) => `/api/v1/messaging/channels/${ch}/role-send/resolution`;
-  const SEND = (ch = channel) => `/api/v1/messaging/channels/${ch}/role-send`;
+  const resOf = (ch = channel) => `/api/v1/messaging/channels/${ch}/role-send/resolution`;
+  const sendOf = (ch = channel) => `/api/v1/messaging/channels/${ch}/role-send`;
   const resolve = (server: FastifyInstance, user: string, qs = `?role=rn&patient_id=${PATIENT}`) =>
-    server.inject({ method: "GET", url: `${RES()}${qs}`, headers: as(user, ORG_A) });
+    server.inject({ method: "GET", url: `${resOf()}${qs}`, headers: as(user, ORG_A) });
   const send = (
     server: FastifyInstance,
     user: string,
@@ -191,7 +191,7 @@ describe.skipIf(!DB_URL)("M36 ADR-0081 role-based send - LIVE Postgres", () => {
   ) =>
     server.inject({
       method: "POST",
-      url: SEND(),
+      url: sendOf(),
       headers: as(user, opts.org ?? ORG_A, randomUUID()),
       payload: {
         role: "rn",

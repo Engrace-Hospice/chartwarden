@@ -382,9 +382,10 @@ const URL = "/api/v1/orders/held-transmissions";
 const CASELOAD = ["pat_on_caseload"];
 
 function makeServer(
-  caseloadPatientIds: (q: { organizationId: string; userId: string }) => Promise<
-    readonly string[]
-  > = async () => CASELOAD,
+  caseloadPatientIds: (q: {
+    organizationId: string;
+    userId: string;
+  }) => Promise<readonly string[]> = async () => CASELOAD,
 ) {
   const listHeld = vi.fn(async () => ({ items: [], nextCursor: null }));
   const grantStore = createInMemoryEffectivePermissionStore(

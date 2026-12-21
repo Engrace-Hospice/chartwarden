@@ -1,4 +1,5 @@
 import { Button, Modal, SelectField, TextField, t, useApiClient } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/13-emar — the §2.6 D7 WITNESS ceremony (M13 §4.1 route 2; F-031).
 //
 // The other half of a controlled-substance administration, and the half that has to live on a different
@@ -14,7 +15,6 @@ import { Button, Modal, SelectField, TextField, t, useApiClient } from "@chartwa
 // was never valid produce the same refusal at the other end, and the clinician needs to be able to tell
 // which one happened.
 import { useEffect, useState } from "react";
-import type { CSSProperties, JSX } from "react";
 import { type ActiveMedicationOrder, errorMessage, mintWitnessToken } from "./emar-api";
 
 export interface WitnessAttestModalProps {

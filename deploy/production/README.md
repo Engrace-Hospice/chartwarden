@@ -1,9 +1,11 @@
 # Production deployment automation
 
-Merging a change to `main` deploys automatically only after the `CI` workflow succeeds. The release
-workflow builds and pushes immutable backend and web images tagged `sha-<full-commit-sha>`, then runs
-`deploy.sh` over SSH on the VPS. The server updates its local `.env.production` itself; no operator
-edits `CHARTWARDEN_IMAGE` or `CHARTWARDEN_WEB_IMAGE` for a normal release.
+A push to `main` runs the shared release path and then deploys the same immutable images to the existing
+VPS and, when configured, the secondary VPS. The two deploy jobs have separate SSH credentials,
+environments, concurrency groups, and host data. The secondary job stays skipped until the repository
+variable `SECONDARY_DEPLOY_ENABLED=true` is set after its host is ready. The secondary setup guide is
+[`SECONDARY_DEPLOYMENT.md`](./SECONDARY_DEPLOYMENT.md). The server updates its local `.env.production`;
+no operator edits `CHARTWARDEN_IMAGE` or `CHARTWARDEN_WEB_IMAGE` for a normal release.
 
 Before enabling the workflow, configure the GitHub `production` Environment with required reviewers
 and these secrets:
@@ -20,9 +22,11 @@ The matching public key belongs in the deploy account's `~/.ssh/authorized_keys`
 access to the deploy directory (`/opt/chartwarden`; a legacy `/opt/wardenx` symlink may remain until the late cleanup, see `INFRA_RENAME_RUNBOOK.md`) and permission to run the narrowly required Docker Compose commands; do not
 use a root SSH account or disable host-key checking.
 
-The server must already contain a mode-`0600` `.env.production` copied from the production template.
-To automate that first-time setup (storage vhost and object-store config before the first release), copy this repository
-(or just `deploy/production`) to the VPS and run:
+The server must already have Docker Engine with the Compose plugin and Nginx (OpenSSL 3.5 or newer).
+On a fresh host, bootstrap generates a mode-`0600` `.env.production` with independent secrets. It keeps
+an existing env file unchanged. To automate the first-time app configuration (six HTTP vhosts, env
+file and object-store config before the first release), copy this repository (or just
+`deploy/production`) to the VPS and run:
 
 ```sh
 sudo DEPLOY_DIR=/opt/chartwarden ./deploy/production/bootstrap-vps.sh
@@ -32,19 +36,22 @@ An install lives in `/opt/chartwarden`, which is the fallback of `deploy.yml` an
 `DEPLOY_DIR`). `preflight.sh` (piped by the workflows before any upload, and run by `deploy.sh`) is read-only and refuses (exit 67) when the configured volumes, database or layout do not match the host (it accepts every intermediate state of the infra-rename windows); see
 `INFRA_RENAME_RUNBOOK.md`, "Merge order". The env template already carries `CHARTWARDEN_SMOKE_APP_URL` / `_API_URL`, which bootstrap rewrites with the domains.
 
-Override domains when needed:
+Set all six public hostnames when bootstrapping a new install:
 
 ```sh
-sudo FRONTEND_DOMAIN=app.example.com BACKEND_DOMAIN=api.example.com STORAGE_DOMAIN=storage.example.com \
+sudo FRONTEND_DOMAIN=app2.example.com BACKEND_DOMAIN=api2.example.com STORAGE_DOMAIN=storage2.example.com \
+  PORTAL_DOMAIN=portal2.example.com PLATFORM_DOMAIN=platform2.example.com \
+  BILLING_PLATFORM_DOMAIN=billing2.example.com \
   DEPLOY_DIR=/opt/chartwarden ./deploy/production/bootstrap-vps.sh
 ```
 
-The bootstrap keeps an existing `.env.production`, installs the storage Nginx vhost when Nginx is
-present and installs `object-store/` (the first `deploy.sh` starts SeaweedFS on `127.0.0.1:9000`, the storage vhost's
-upstream). After DNS points `STORAGE_DOMAIN` to the VPS, issue TLS for that host with Certbot or the server's normal
-reverse-proxy TLS automation. The application reaches SeaweedFS over the Compose network (`http://seaweedfs:8333`) and
-uses `STORAGE_PUBLIC_ORIGIN` only for browser-facing presigned URLs. The public origin must resolve
-for clients, but `/ready` does not depend on a host-network hairpin through Nginx/TLS.
+The bootstrap keeps an existing `.env.production`, writes the six HTTP vhosts when Nginx is present,
+and installs `object-store/` (the first `deploy.sh` starts SeaweedFS on `127.0.0.1:9000`, the storage
+vhost's upstream). After DNS points all six hosts to the VPS, issue TLS with Certbot or the server's
+normal reverse-proxy automation. Apply the edge TLS policy below after certificate issuance. The
+application reaches SeaweedFS over the Compose network (`http://seaweedfs:8333`) and uses
+`STORAGE_PUBLIC_ORIGIN` only for browser-facing presigned URLs. The public origin must resolve for
+clients, but `/ready` does not depend on a host-network hairpin through Nginx/TLS.
 
 The real, per-tenant-subdomain environment (`*.chartwarden.com`) has its own edge, env overlay and smoke probes:
 see [`TENANT_EDGE.md`](./TENANT_EDGE.md).
@@ -55,45 +62,106 @@ The stock `combined` access-log format records the full request URI, so patient 
 (`?q=Smith`), cursors and S3 presigned signatures (`X-Amz-Signature`, `X-Amz-Credential`) would land in
 `/var/log/nginx`. The repo's vhosts therefore name `chartwarden_phi_safe` (defined in
 `nginx/chartwarden-log-format.conf`, installed to `/etc/nginx/conf.d/` by `bootstrap-vps.sh`), which logs
-`$uri` (path only, no query string) and omits the Referer. The storage vhost has `access_log off`.
+the normalised path (no query string), omits the Referer, and logs `:token` in place of the one dynamic
+segment of the invitation and password-set link routes (`/invite/`, `/tenant-invite/`,
+`/api/v1/invitations/`, `/api/v1/public/tenant-invitations/`, `/api/v1/public/signup-intents/`,
+`/reset-password/`, `/api/auth/reset-password/`). The storage vhost has `access_log off`. The `web`
+container installs the same file (`Dockerfile.web`) and logs to stdout with it, so `docker logs` for
+`web` has the same shape; there a single-page-app route is logged as `/index.html` (the path after
+`try_files`), which carries no link value. Each line ends with `tls=<protocol>/<cipher>` (the negotiated
+TLS version and cipher, e.g. `tls=TLSv1.3/TLS_AES_256_GCM_SHA384`; connection properties, not request
+content), so the log shows which TLS versions clients negotiate; the `web` container listens on plain HTTP
+behind the edge and always logs `tls=-/-`. Changing the file on a host needs a re-install and a reload
+(the container needs a rebuilt image):
+`sudo install -m 0644 deploy/production/nginx/chartwarden-log-format.conf /etc/nginx/conf.d/ && sudo nginx -t && sudo systemctl reload nginx`.
 
 Host requirements — the repo cannot enforce these, so check them once per host:
 
 - `/etc/nginx/nginx.conf` must include `conf.d/*.conf` **before** `sites-enabled/*` (the Debian/Ubuntu
   default), and must not set a server-wide `access_log` with the `combined`/`main` format.
-- `error_log` can still echo the request line on upstream errors (`request: "GET /x?q=..."`). Keep it at
-  `warn` or above and treat it as PHI-bearing: same retention and access controls as the application logs.
+- `error_log` is a separate sink with a fixed format. On an upstream failure it echoes the request line, the
+  upstream URL and the Referer (`request: "GET /x?q=..."`), whatever its level, so treat it as PHI-bearing:
+  same retention and access controls as the application logs.
 - Verify: `nginx -T | grep -n chartwarden_phi_safe`, then `curl -s "https://<host>/api/health?q=Smith" >/dev/null`
-  and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`.
+  and confirm the new `/var/log/nginx/chartwarden-*.access.log` line shows `/api/health` with no `?q=Smith`;
+  for the web container, `docker logs <web>` shows lines of the same shape (`... rt=0.000 tls=-/-`) with no query string.
 
 ### TLS policy (CW-TX-01)
 
 The documented edge policy (SECURITY_HARDENING §4.3) is one committed file, `nginx/chartwarden-tls.conf`, which
-`bootstrap-vps.sh` installs to `/etc/nginx/snippets/`: TLS 1.3 offered, TLS 1.2 as the fallback with only
-`ECDHE-{ECDSA,RSA}-AES256-GCM-SHA384` and `ECDHE-{ECDSA,RSA}-CHACHA20-POLY1305`, TLS 1.1 and earlier refused, session tickets
-off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
+`bootstrap-vps.sh` installs to `/etc/nginx/snippets/`: **TLS 1.3 only** (TLS 1.2 and earlier are refused, an owner decision: a client that
+speaks nothing newer than TLS 1.2, such as Android 9 and older, cannot connect; the three TLS 1.3 suites are fixed by OpenSSL, so the snippet sets no `ssl_ciphers`),
+key exchange `X25519MLKEM768:X25519:prime256v1` (hybrid post-quantum plus classical fallback, **needs OpenSSL 3.5 or newer on the host**: see the host
+check below), session tickets off. Two checks keep it honest: `bun run arch:tls-policy` (the file equals the documented list, every committed TLS server
 includes it, committed redirects are `308` to https, both HSTS emitters carry at least a year plus `includeSubDomains`) and
 `bun run test:tls-edge:live` (handshakes against a private nginx loaded with these exact files; CI job "TLS edge live").
 
 What the repo cannot see is the **live** edge. certbot's `--nginx` writes `include /etc/letsencrypt/options-ssl-nginx.conf;`
-into each vhost it touches, and that file (not ours) decides what the host negotiates. Operator steps, once per host:
+into each vhost it touches, and that file (not ours) decides what the host negotiates.
+
+**Host check before the snippet reaches an edge host (once per host, first).** The snippet's `ssl_ecdh_curve` line names a group
+that only OpenSSL 3.5 or newer knows. Run `nginx -V 2>&1 | grep -i openssl` and read the `built with OpenSSL` version; nginx adds a
+`running with OpenSSL` part only when the runtime library differs from the build, and then that one counts. `openssl version` is
+informational. On an older nginx the unknown name fails `nginx -t` and nginx will not reload; the running master keeps serving until
+its next restart, which then fails. This applies to step 1 below too: installing the new snippet on a host whose vhosts already
+include it activates the line at the very next reload, including certbot's deploy hook. Nothing in a deploy does that: `deploy.yml`
+and `deploy.sh` never touch the host's nginx, and only an operator running `bootstrap-vps.sh` (which installs the snippet, runs the
+config test and puts the previous snippet back if it fails, then reloads) or copying the file by hand moves the snippet. On a host
+below 3.5, upgrade nginx first and leave the old snippet in place. Rollback is removing the one `ssl_ecdh_curve` line, then
+`nginx -t && systemctl reload nginx`. The list offers only `X25519MLKEM768`, `X25519` and `prime256v1`: a client that
+supports only `secp384r1` or `secp521r1` can no longer connect, and neither can a TLS 1.2-only client, so check the clients that matter (monitoring, partner callers, mobile
+builds) before the rollout.
+
+**Going back to a TLS 1.2 floor** (if a vendor's client breaks; the TLS 1.3 only floor is an owner decision, so get the owner's go-ahead first unless the outage is live,
+and record the change): in the live snippet, restore `ssl_protocols TLSv1.2 TLSv1.3;` and the four-suite `ssl_ciphers`, then test and reload.
+Run it as one block as root (`sudo -i`); it keeps a copy first and puts the copy back if the edit, the test or the reload fails:
+
+```bash
+f=/etc/nginx/snippets/chartwarden-tls.conf
+cp -p "$f" "$f.tls13" \
+  && sed -i 's/^ssl_protocols TLSv1\.3;$/ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;/' "$f" \
+  && grep -q '^ssl_protocols TLSv1\.2 TLSv1\.3;$' "$f" \
+  && nginx -t \
+  && systemctl reload nginx \
+  && echo "TLS 1.2 FLOOR LIVE" \
+  || { cp -p "$f.tls13" "$f"; echo "REVERT REFUSED, snippet put back"; }
+```
+
+Run on a private nginx (the repo's snippet, `nginx -s reload` in place of `systemctl reload nginx`) under a 4-worker request loop, it took under a tenth of a second with
+no failed request, and a TLS 1.2-only client was refused before and served after. The host runbook's section 7.3 has the same block and a second revert that restores the vhosts from a saved copy.
+
+The repo's snippet stays TLS 1.3 only, so a host reverted this way serves TLS 1.2 while the repo says TLS 1.3 only, and `arch:tls-policy` cannot see it: only a scan of the host shows which.
+Once the revert is confirmed, delete the `chartwarden-tls.conf.tls13` copy the block leaves in `/etc/nginx/snippets/`. A change of the committed policy goes through SECURITY_HARDENING §4.3 and `arch:tls-policy`.
+
+**Prerequisite: nginx must run with OpenSSL 3.5 or newer.** The Ubuntu 24.04 package is built with OpenSSL 3.0 and fails the check above.
+Two ways to meet it: a distribution release that ships OpenSSL 3.5 (Ubuntu 26.04 LTS does), or an nginx built from the distribution's own
+source package against a privately built OpenSSL 3.5.x that is linked statically and installed under its own prefix, leaving the system
+OpenSSL, `apt` and ssh untouched: [`docs/runbooks/host-nginx-openssl-35.md`](../../docs/runbooks/host-nginx-openssl-35.md) (prechecks, build,
+test, swap by nginx's binary upgrade, a rollback of the swap, patching duties). With the second way the operator, not `apt`, patches that OpenSSL
+and that nginx. The runbook's rollback undoes the binary swap; the rollback above undoes only the policy line.
+
+Operator steps, once per host:
 
 1. Install the snippet only (do **not** re-run `bootstrap-vps.sh` on a live host, and never copy a repo vhost over the live
    one: certbot edited it in place): `sudo install -m 0644 deploy/production/nginx/chartwarden-tls.conf /etc/nginx/snippets/`.
 2. In every live `server` that has `listen 443 ssl`, replace the line `include /etc/letsencrypt/options-ssl-nginx.conf;` with
    `include /etc/nginx/snippets/chartwarden-tls.conf;` (nginx rejects a second `ssl_protocols` in one block, so it is a
    replacement, not an addition). `ssl_dhparam` is no longer needed: no suite uses finite-field DH.
-   `sudo nginx -t && sudo systemctl reload nginx`. Afterwards `grep -rn options-ssl-nginx.conf /etc/nginx/` must print nothing: a
+   `sudo nginx -t && sudo systemctl reload nginx`. Afterwards `grep -rn 'include .*options-ssl-nginx' /etc/nginx/` must print nothing (the snippet's own header comment names that file, so a bare grep for the file name always hits it): a
    later `certbot --nginx` run on a new vhost can write that include again, and a vhost made by hand follows certbot's policy until
    it is changed.
 3. Scan the hostnames you operate, from your own workstation, and keep the output with the change record: for example
-   `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`. Expect TLS 1.2 and 1.3 offered, SSLv3, TLS 1.0 and
-   1.1 not offered, only the four suites under TLS 1.2, and `Strict-Transport-Security` present. Nothing in CI scans a real host.
+   `testssl.sh --protocols --server-defaults --headers https://app.chartwarden.cloud`. Expect TLS 1.3 offered and TLS 1.2, 1.1, 1.0 and SSLv3 not offered,
+   and `Strict-Transport-Security` present. Nothing in CI scans a real host. A TLS 1.2 handshake must be refused:
+   `openssl s_client -connect <host>:443 -servername <host> -tls1_2 </dev/null` prints a protocol error (no cipher, no certificate).
+   For the hybrid group, from a client with OpenSSL 3.5 or newer, run `openssl s_client -connect <host>:443 -groups X25519MLKEM768
+   -tls1_3 </dev/null` and expect `Negotiated TLS1.3 group: X25519MLKEM768`; with `-groups X25519` it must still connect.
 4. Behind Pangolin (Traefik) the terminator is not nginx, so the snippet does not apply there. The equivalent Traefik TLS option is
-   `minVersion: VersionTLS12` plus `cipherSuites` set to the four Go names (`TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`,
-   `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`,
-   `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`). That key layout is from Traefik's documentation and is **not verified against the
-   Pangolin version in production**: confirm it with the scan in step 3.
+   `minVersion: VersionTLS13` (Go fixes the TLS 1.3 suites, so no `cipherSuites` list applies). That key layout is from Traefik's documentation and is **not verified against the
+   Pangolin version in production**: confirm it with the scan in step 3. The hybrid group is not set by this repo there either:
+   Traefik terminates TLS with Go's `crypto/tls`, which per Go's release notes offers `X25519MLKEM768` by default from Go 1.24, so it
+   depends on the Go version Traefik was built with (also unverified here). Run the `s_client` check above against the public
+   hostname and keep the output with the change record.
 
 The plain `listen 80` vhosts in this directory proxy behind a terminator and carry no redirect: the http-to-https redirect for
 them is whatever certbot (`--redirect`) or Pangolin adds at the edge, also checked by the scan. The only redirects committed
@@ -110,8 +178,17 @@ the previous image references and recreates those services. Database migrations 
 are not rolled back.
 
 The web image contains three static SPAs: the staff app at `/`, the patient/family portal at `/portal/`,
-and Platform Ops in a separate document root selected only for `platform112026.chartwarden.cloud`.
-After the image release is live, point `platform112026.chartwarden.cloud` to the VPS, install the
+and Platform Ops in a separate document root selected by the exact hostnames in the repository variable
+`PLATFORM_CONSOLE_HOSTS` (comma-separated; defaults to the existing `platform112026.chartwarden.cloud`).
+The portal may also have its own host; `chartwarden-portal.conf` redirects `/` to `/portal/` and proxies
+same-origin API calls. Billing administration (M23 and M35) is a set of Platform Ops screens in the
+same SPA, not a separate frontend. A billing hostname is an alias to that console and must also be in
+`PLATFORM_CONSOLE_HOSTS`. For the two-server setup, include `platform112026.chartwarden.cloud`,
+`platform122026.chartwarden.cloud`, `billing122026.chartwarden.cloud`, and
+`billing-platform.chartwarden.cloud` in that variable before a release. The new host's bootstrap writes
+the matching Nginx vhost. `SECONDARY_STORAGE_ORIGIN` adds the old server's public object-store origin to
+the shared image CSP; leave it unset only when both installs use the same public storage hostname. On an older host
+that did not run bootstrap, point `platform112026.chartwarden.cloud` to the VPS, install the
 shared proxy snippet the vhost includes (`sudo install -m 0644 deploy/production/nginx/chartwarden-platform-proxy.conf
 /etc/nginx/snippets/`) and the limit zones the BAA location names (`sudo install -m 0644
 deploy/production/nginx/chartwarden-platform-limits.conf /etc/nginx/conf.d/`); a new host gets both from `bootstrap-vps.sh`.
@@ -175,13 +252,19 @@ in place (it adds the `listen 443 ssl` block and the certificate paths), so **ne
   recreates it only when its image or service config changes). clamd's protocol is unauthenticated, so the sidecar sits
   on a dedicated `scan` network that only `clamav`, `api` and `worker` join (postgres, seaweedfs, docling and the rest
   cannot reach it), and it is capped (`mem_limit: 4g`, `cpus: 2`) so a scan flood or a bad signature reload cannot
-  starve the host. The image is `ghcr.io/engrace-hospice/chartwarden-clamav` (`deploy/clamav/Dockerfile`: ClamAV 1.5
-  on Wolfi), pinned by digest. It is published by `clamav-image.yml` (manual, `main` only: builds, smoke-tests EICAR
+  starve the host. The candidate `deploy/clamav/Dockerfile` uses the official Cisco-Talos ClamAV 1.5.5 Alpine image as
+  a digest-pinned base because the trusted Wolfi repository still offers vulnerable 1.5.2 packages. This upstream
+  manifest currently supports linux/amd64 only; ARM development hosts require emulation. The ChartWarden
+  wrapper remains `ghcr.io/engrace-hospice/chartwarden-clamav`, published by `clamav-image.yml` (manual, `main` only:
+  builds, smoke-tests EICAR
   detection, scans, signs and SBOM-attests it). To move to a newer build: run that workflow, verify its digest with
   `cosign verify` / `verify-attestation` as for the Postgres image (identity
   `.../workflows/clamav-image.yml@refs/heads/main`), pin it in `compose.yml`, and deploy. The swap is stateless: the
-  signature DB stays in `clamav-data`, which the image re-chowns to uid 100 (the uid the previous Alpine image used).
-  Wolfi's `clamav-1.5` is a feature line, so freshclam logs `OUTDATED` once the pin falls behind: re-publish then.
+  signature DB stays in `clamav-data`; the official entrypoint re-chowns it to its `clamav` runtime user. This changes
+  the image base supplier from Wolfi to Cisco-Talos's official Alpine image, and limits the current upstream tag to
+  linux/amd64. Both changes require maintainer review before the
+  production image pin is advanced. The production compose pin below remains the currently published image until the
+  manual GHCR publication and digest verification are completed.
   Follow-up: alert on a stale signature database (for example `docker compose exec clamav clamscan --version`
   reporting a database older than 2 days, or freshclam errors in the log).
 - **Attachment upload size (defence in depth).** The presigned PUT signs `content-length` for exactly the declared
@@ -221,6 +304,42 @@ the first time it runs (existing values are never touched, and this happens befo
 To rotate the object store's app secret, set `SEAWEEDFS_APP_SECRET_KEY` to the new value and deploy:
 `object-store-provision` rewrites `s3.json` and `deploy.sh` recreates `seaweedfs` (it reads its identities at start only; a
 few seconds of storage downtime).
+
+## Valkey password (the queue store)
+
+Valkey holds the BullMQ queues, the rate-limit counters, step-up state, realtime fan-out and the FHIR replay guard, so it
+requires a password and only its clients can reach it.
+
+**Before the first deploy that carries this change**, add one line to `<deploy dir>/.env.production`:
+
+``` bash
+echo "VALKEY_PASSWORD=$(openssl rand -hex 32)" >> .env.production    # letters and digits only, at least 32 characters
+```
+
+(`bootstrap-vps.sh` renders it on a fresh host from `.env.production.example`.) `compose.yml` reads it three ways: the
+Valkey service's `--requirepass` and its healthcheck (`REDISCLI_AUTH`), and the `REDIS_URL` it builds for `api`, `worker`,
+`hl7-listener` and `seed-runner` (`redis://:<password>@valkey:6379`; the backend parses it for every queue, cache and
+pub/sub client). The value goes into a URL unencoded, which is why `preflight.sh` accepts only letters and digits.
+
+- **Missing or malformed**: `preflight.sh` (which `deploy.sh` runs, and the workflows run over SSH before uploading anything)
+  exits 67 with `VALKEY_PASSWORD is not set ...`, names the variable and how to make a value, never prints it, and changes
+  nothing. In production the backend also refuses to boot on a `REDIS_URL` that carries no password.
+- **Network**: Valkey now sits on its own internal `queue` network, joined only by `api`, `worker`, `hl7-listener` and
+  `seed-api`. `docling-worker` (it parses untrusted files) and everything else are no longer on a network with it;
+  `arch:compose-policy` enforces this.
+- **Order**: `deploy.sh` brings Valkey up (`up -d --no-deps --wait valkey`) just before it swaps api/worker, so the first
+  deploy recreates it with the password (a few seconds of queue downtime; the AOF volume keeps the data, BullMQ reconnects)
+  and later deploys leave it alone. The old release's containers cannot reach it between those two commands. The
+  `hl7-listener` profile is off by default and `deploy.sh` never starts it. A listener that is already running is not touched
+  either (`deploy.sh` warns): recreate it by hand after the deploy, and only then. Check first with
+  `docker ps -q --filter label=com.docker.compose.service=hl7-listener`; when that prints nothing, no listener runs and
+  `up` must not be run, because it would start a new service rather than recreate one.
+- **Rollback**: `restore_previous_release` and a manual rollback with the current `compose.yml` (above) keep the password and
+  work. Do not roll back to an OLD `compose.yml`: its api/worker carry no password, so against a password-protected Valkey
+  `/ready` fails (NOAUTH) until Valkey is recreated from that old file, which drops the password.
+- **Residual**: the password is visible to anyone who can run `docker inspect` on the host or read the Valkey process
+  arguments (the image only drops privileges when the command starts with `valkey-server`, so it cannot be moved to a
+  config file without a custom entrypoint). The dev `docker-compose.yml` (`redis`) is unchanged and has no password.
 
 ## Object store: the environment contract (SeaweedFS primary)
 
@@ -525,17 +644,18 @@ its pg-socket volume and its archiving flags), so finish "Backups and restore" a
 Prove changes to any of these files with `bun run backup:replication-drill` (private containers; it starts the overlay's real
 `postgres` command and the standby's real command, and writes `audit/restore-drill/<date>-replication-drill.md`).
 
-## OWNER DECISION: production now enables the Oregon Medicaid gateway (GAP-146)
+## The Oregon Medicaid gateway is opt-in in production (GAP-146)
 
-`M24_LAUNCH_GATEWAY_ENABLED` used to be opt-in, so a production deploy that never set it silently built no Medicaid
-submit/poll workers. It is now **opt-out in production: an unset value means ENABLED** (dev/test/CI are unchanged:
-unset = off). Consequences, so the owner can veto:
+`M24_LAUNCH_GATEWAY_ENABLED` is **opt-in in every environment, production included**: the gateway is bound only when the
+value is `true`. Unset, `false` or any other value leaves it off, and no Medicaid submit or acknowledgement-poll workers are
+built or scheduled (a value other than `true`/`false` also refuses to boot). `compose.yml` sets nothing for it: the backend
+containers read `.env.production` through `env_file`, so a production deploy turns it on only by a line there. Turning it on:
 
-- With the gate on and `M24_CREDENTIAL_ENCRYPTION_KEY` set (already required in production), the M24 Medicaid
-  submission and acknowledgement-poll workers are built and scheduled. They contact an Oregon endpoint only for a
+- With `M24_LAUNCH_GATEWAY_ENABLED=true` and `M24_CREDENTIAL_ENCRYPTION_KEY` set (already required in production), the M24
+  Medicaid submission and acknowledgement-poll workers are built and scheduled. They contact an Oregon endpoint only for a
   provider entity that has its own state trading-partner credential configured; with no credential nothing calls out.
-- To veto and keep the previous behaviour, set `M24_LAUNCH_GATEWAY_ENABLED=false` in `.env.production` (any value other
-  than `true`/`false` refuses to boot). `.env.example` documents the switch.
+- Configuration alone is not state certification: enable it only for a deployment that is cleared to submit. `.env.example`
+  documents the switch.
 
 ## Post-deploy verification (`smoke.sh`)
 
@@ -695,10 +815,46 @@ alert, and the failed `deploy` workflow run is then the only signal.
 the `worker`, which builds the login's URL from it; no other service receives it, and `bun run arch:compose-policy` fails if one
 could. `preflight.sh` reads the password from `.audit-archive.env` first and refuses (exit 67, nothing changed, value never printed) when
 `AUDIT_ARCHIVE_BUCKET` is set and it is absent, and, bucket or not, when it is under 16 characters, not URL-safe or a `REPLACE_` placeholder in
-the file that supplies it, or when `.audit-archive.env` exists but the deploy user cannot read it. A password still in
-`.env.production` is read as the legacy location and works, but reaches seven containers, so `preflight.sh` warns. It needs Compose 2.24 or
+the file that supplies it, or when `.audit-archive.env` exists but the deploy user cannot read it. The worker no longer loads
+`.env.production` (see "What each service receives from `.env.production`" below), so a password that is only in `.env.production`
+is refused (exit 67) while `AUDIT_ARCHIVE_BUCKET` is set, and only warned about while it is not. It needs Compose 2.24 or
 newer for the optional `env_file` entry, as the `!reset` tags already in `compose.yml` do. Rotation, disabling and failure modes:
 `docs/runbooks/security-alert-review.md` section 7.
+
+**What each service receives from `.env.production`.** Only the one-shot services (`migrate`, `provision`, `tenant-buckets`,
+`seed-runner`) load the whole file, because they need the Postgres superuser password and the object store's admin account.
+`api`, `worker`, `hl7-listener` (and `seed-api`, which extends `api`) take an explicit list of names, `x-app-env` at the top of
+`compose.yml`: compose passes each listed name through from the file, and a name with no value there is simply not set. A variable the
+application should read is therefore delivered only when it is on that list. `bun run arch:compose-policy` fails when the backend
+source reads a name that is neither on the list nor excluded with a reason, when a key this template documents is delivered to
+nothing, or when an application service gets `.env.production`, the superuser password, the object store's admin or key-encryption
+secrets, or the backup and object-copy keys. After a deploy, the keys of `.env.production` the api does **not** hold should be exactly
+the credentials of the one-shot and overlay services plus the values only compose interpolates:
+
+``` bash
+comm -23 \
+  <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.production | sort -u) \
+  <(docker compose --env-file .env.production exec -T api bun -e 'console.log(Object.keys(process.env).join("\n"))' | sort -u)
+# expect POSTGRES_PASSWORD, SEAWEEDFS_ADMIN_*, SEAWEEDFS_SSE_KEK and the names compose interpolates; no application setting
+```
+
+A new application variable is a one-line change: add it to `x-app-env` (and to this template). Rolling back to a release built before
+this change leaves `.env.production` untouched, and the older `compose.yml` simply loads it whole again. The queue store is the
+exception: an older `compose.yml` gives api and worker no Valkey password, so recreate Valkey with the older file
+(`up -d --force-recreate valkey`) as described under "Valkey password".
+
+**In-memory binding assertion (`CHARTWARDEN_INMEM_ASSERT`).** After all wiring and before it listens, a database boot checks a ledger
+of bindings that keep their state in the process. In production an unset variable means `enforce`: any binding on the ledger refuses
+the boot and names it. `CHARTWARDEN_INMEM_ASSERT=warn` lets the boot continue; it requires `CHARTWARDEN_INMEM_ASSERT_REASON` (12 to 200
+characters: the change ticket and why; no secrets, no patient data, and nothing shaped like an SSN or an MBI is accepted), and each such
+boot, in each process role, logs the bindings and writes one critical
+`platform.in_memory_assertion_relaxed` audit row carrying the reason, the number of bindings, the process role and the run mode. A boot
+that cannot write the row refuses to start. The only accepted values are `enforce` and `warn`: any other value fails the
+environment check (the deploy's `env-validation` step and the boot itself) naming the variable. The ledger is never empty on a
+database boot today, so the production template ships `warn` with its reason line commented out: a host built from it is refused until
+you uncomment the line and record your own ticket and decision. A host that
+already runs `warn` must add the reason line **before** deploying this release (`preflight.sh` refuses, exit 67, when it is
+missing); an older release ignores the new variable, so a rollback needs nothing.
 
 ## Postgres image (`postgres/`)
 
@@ -952,7 +1108,7 @@ arch:compose-policy` (part of `arch:fitness`) fails on any literal image without
 | valkey | `valkey/valkey:8-alpine` | Valkey 8.x |
 | seaweedfs | `chrislusf/seaweedfs:4.52` | SeaweedFS 4.52 (pinned 2026-11-05) |
 | fluent-bit | `fluent/fluent-bit:5.1.5` | Fluent Bit 5.1.5 (pinned 2026-11-05) |
-| clamav | `ghcr.io/engrace-hospice/chartwarden-clamav` | ClamAV 1.5.2, Wolfi (pinned 2026-11-23; built by `clamav-image.yml`; replaces `clamav/clamav:1.4`, Alpine, ClamAV 1.4.6) |
+| clamav | `ghcr.io/engrace-hospice/chartwarden-clamav` | Current production pin: ClamAV 1.5.2, Wolfi (2026-11-23). Release candidate: official Cisco-Talos ClamAV 1.5.5 Alpine base, digest-pinned and `linux/amd64` in `deploy/clamav/Dockerfile`; supplier and ARM development impact await maintainer review and signed GHCR publication. |
 
 SeaweedFS: `test:object-store:conformance:live` and `test:object-store:resilience:live` (CI job
 `object-store-conformance-live`) run against the same image and the same `object-store/` files; re-run them on a bump.
@@ -990,7 +1146,8 @@ values**; tune them from `docker stats` and OOM events (`docker inspect -f '{{.S
 | seaweedfs | 1g | 256m | 2 |
 | fluent-bit | 128m | none | 0.25 |
 | web | 128m | 32m | 0.5 |
-| one-shots (migrate, provision, object-store-provision, tenant-buckets, seed-runner, hl7-listener) | 128m-1g | none | 0.5-2 |
+| hl7-listener (profile, off by default) | 1g | none | 1 |
+| one-shots (migrate, provision, object-store-provision, tenant-buckets, seed-runner) | 128m-1g | none | 0.5-2 |
 
 Long-running limits sum to about 15 GiB (memory limits are ceilings, not a simultaneous allocation) and
 reservations to about 5 GiB, which leaves headroom for the OS, host Nginx and Docker on 16 GiB. CPU limits are
@@ -1021,10 +1178,16 @@ release process, so the process must not stamp findings it would otherwise fail 
 returned**, so Compose cannot re-resolve the tag to something else in between. Install it once:
 
 ```sh
-curl -sSfLo /usr/local/bin/cosign   https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-chmod +x /usr/local/bin/cosign
+tmp=$(mktemp)
+curl -sSfLo "$tmp" https://github.com/sigstore/cosign/releases/download/v2.5.2/cosign-linux-amd64
+echo "bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734  $tmp" | sha256sum -c - && install -m 0755 "$tmp" /usr/local/bin/cosign
+rm -f "$tmp"
 cosign version
 ```
+
+The file is installed only if the checksum matches. v2.5.2 is the cosign that `sigstore/cosign-installer@v3` installs
+for the release workflows at the time of writing; the checksum is the one in that release's `cosign_checksums.txt`.
+Change the version and the checksum together, on purpose.
 
 If `cosign` is missing, or a signature does not verify, **the deploy refuses and restores the previous
 release**. To deploy without verification, set `CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED=1` explicitly — it
@@ -1066,9 +1229,10 @@ image references with `:latest`. Note that `.env.production` holds a digest afte
 which is a stronger rollback target than a tag: it names one artefact and cannot drift.
 
 ``` bash
-export DEPLOY_HOST="2.25.109.137"
-export DEPLOY_USER="deploy"
-export DEPLOY_PORT="22"
+# The host, account and port are in the operator vault, not in this repository.
+export DEPLOY_HOST="<production host: see the operator vault>"
+export DEPLOY_USER="<deploy account: see the operator vault>"
+export DEPLOY_PORT="<ssh port: see the operator vault>"
 export DEPLOY_DIR="/opt/chartwarden"
 
 SHA="94b4ca9dfb56e3c1d0551d08e18b78532e26728f"

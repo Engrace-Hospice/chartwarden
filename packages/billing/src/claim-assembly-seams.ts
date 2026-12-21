@@ -290,6 +290,8 @@ export interface BillingReferenceDataReader {
     ccn: string,
     fiscalYearStarting: number,
     orgId: string,
+    /** Optional request actor. Omitted by background readers, which must not consume local-only fixtures. */
+    userId?: string,
   ): Promise<WageIndexResolution | null>;
   activeSequestrationPolicy(
     orgId: string,

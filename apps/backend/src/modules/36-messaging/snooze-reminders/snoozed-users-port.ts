@@ -8,8 +8,7 @@ import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ACK_OPEN_STATUSES, SNOOZE_REMINDER_FLAG_KEY } from "@chartwarden/types";
-import { and, eq, inArray, or } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 const ACK = schema.messageAckRequests;
 const MSG = schema.messages;

@@ -149,17 +149,23 @@ function isPresent(value: unknown): boolean {
 
 /**
  * Validate that `kindData` carries the structural members `kind` requires before submission (V-14 per-kind
- * completeness). PURE — presence-only; it does NOT inspect free-text content. The route layer's TypeBox
- * schema is the type-level guard; this is the lifecycle-machine-facing domain fact. An unknown subkind on
- * an `exposure_event` is reported via `missing: ['subkind']` semantics only when `subkind` is absent — a
- * present-but-disallowed subkind is a route-validation concern, surfaced by {@link isAllowedSubkind}.
+ * completeness). PURE — presence-only for free text; it does NOT inspect narrative content. The route
+ * layer's TypeBox schema is the type-level guard; this is the lifecycle-machine-facing domain fact.
+ * `subkind` is the one enumerated member: an absent, non-string or disallowed value is reported as
+ * `missing: ['subkind']` (V-15 — `isMandatoryReportRequired` matches the mandatory subkinds by exact string,
+ * so an unrecognised subkind would silently skip the mandatory external report). The write path refuses
+ * it too ({@link isAllowedSubkind}); this keeps `submit` safe on a row that reached the table another way.
  */
 export function validateIncidentKindData(
   kind: IncidentKind,
   kindData: schema.IncidentKindData,
 ): IncidentKindDataValidation {
   const def = INCIDENT_KIND_CATALOG[kind];
-  const missing = def.requiredKindDataFields.filter((field) => !isPresent(kindData[field]));
+  const subkind = typeof kindData.subkind === "string" ? kindData.subkind : undefined;
+  const missing = def.requiredKindDataFields.filter(
+    (field) =>
+      !isPresent(kindData[field]) || (field === "subkind" && !isAllowedSubkind(kind, subkind)),
+  );
   return { ok: missing.length === 0, missing };
 }
 

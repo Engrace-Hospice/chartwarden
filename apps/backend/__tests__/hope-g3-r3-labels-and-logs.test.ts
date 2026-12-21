@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/index";
 import { buildHopeAbacPredicates } from "../src/modules/10-hope/abac-predicates";

@@ -1,16 +1,15 @@
 import { clearIdempotencyKeys, useApiClient } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/admin/src/shell — session/tenant context (M1, ADR-0030). Ported verbatim from
 // apps/web/src/shell/session.tsx (see that file for the full design rationale): self-loads the
 // authenticated actor's role/membership context from the live `GET /api/v1/auth/context` endpoint on
 // mount, exposing a resolution STATUS (loading | anonymous | authenticated | outage), not just a
 // nullable Session — the chromed-route guard branches on which one it is.
 import { createContext, useContext, useEffect, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { toSession } from "./actor-session";
 import type { Session, SessionState } from "./session-types";
 
-export type { Session } from "./session-types";
-export type { SessionState, SessionStatus } from "./session-types";
+export type { Session, SessionState, SessionStatus } from "./session-types";
 
 const SessionContext = createContext<SessionState>({ status: "loading", session: null });
 

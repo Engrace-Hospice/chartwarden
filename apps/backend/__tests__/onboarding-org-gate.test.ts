@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSessionAuthenticate } from "../src/bootstrap/index";
 import {
   PRE_ACTIVATION_ALLOWED_ROUTES,
+  SYNTHETIC_BILLING_TEST_ROUTES,
   VENDOR_AUTH_ROUTE_TEMPLATE,
   createOrganizationStageReader,
   preActivationMayCall,
@@ -43,12 +44,18 @@ const resolver: SessionContextResolver = {
  * A request as the authenticate hook sees it: `url` is what the client sent, `routeOptions.url` the TEMPLATE Fastify matched
  * (`/api/v1/tenant/onboarding/:taskId/start`). The gate decides on the template; `template` defaults to the url's own path.
  */
-function request(method: string, url: string, template?: string | null): FastifyRequest {
+function request(
+  method: string,
+  url: string,
+  template?: string | null,
+  params: Record<string, unknown> = {},
+): FastifyRequest {
   const routeUrl = template === undefined ? (url.split("?")[0] ?? url) : (template ?? undefined);
   return {
     method,
     url,
     routeOptions: { url: routeUrl },
+    params,
     headers: {},
     context: {
       userId: "",
@@ -86,12 +93,16 @@ const may = (
   template: string | undefined,
   rawUrl = template ?? "",
   organizationCreated?: boolean,
+  syntheticBillingTest?: boolean,
+  routeParams?: Record<string, unknown>,
 ) =>
   preActivationMayCall({
     method,
     routeTemplate: template,
     rawUrl,
+    ...(routeParams === undefined ? {} : { routeParams }),
     ...(organizationCreated === undefined ? {} : { organizationCreated }),
+    ...(syntheticBillingTest === undefined ? {} : { syntheticBillingTest }),
   });
 
 /** The ten pairs the billing steps need (7A): open only while the organization is `created`. */
@@ -153,6 +164,62 @@ describe("preActivationMayCall: exact METHOD + route template pairs", () => {
       expect(may(method, template)).toBe(false); // fail closed when the caller did not say the stage
     },
   );
+
+  it.each([...SYNTHETIC_BILLING_TEST_ROUTES])(
+    "synthetic billing preparation: %s is available only to the explicitly authorized synthetic test session",
+    (pair) => {
+      const [method, template] = pair.split(" ") as [string, string];
+      const routeParams = template.includes(":kind") ? { kind: "physician" } : undefined;
+      expect(may(method, template, template, true, true, routeParams)).toBe(true);
+      expect(may(method, template, template, true, false, routeParams)).toBe(false);
+      expect(may(method, template, template, false, true)).toBe(false);
+      expect(may(method, template)).toBe(false);
+    },
+  );
+
+  it("limits synthetic MDM access to physician and payer search/proposals", () => {
+    for (const kind of ["physician", "payer"]) {
+      expect(may("GET", "/api/v1/mdm/:kind/search", undefined, true, true, { kind })).toBe(true);
+      expect(may("POST", "/api/v1/mdm/:kind/get-or-create", undefined, true, true, { kind })).toBe(
+        true,
+      );
+    }
+    for (const kind of ["facility", "pharmacy", "referral_source", "dme_vendor", "funeral_home"]) {
+      expect(may("GET", "/api/v1/mdm/:kind/search", undefined, true, true, { kind })).toBe(false);
+      expect(may("POST", "/api/v1/mdm/:kind/get-or-create", undefined, true, true, { kind })).toBe(
+        false,
+      );
+    }
+    expect(
+      may("PATCH", "/api/v1/mdm/:kind/:id/overlay", undefined, true, true, {
+        kind: "physician",
+      }),
+    ).toBe(false);
+    expect(
+      may("GET", "/api/v1/mdm/:kind/search", undefined, false, true, { kind: "physician" }),
+    ).toBe(false);
+    expect(
+      may("GET", "/api/v1/mdm/:kind/search", undefined, true, false, { kind: "physician" }),
+    ).toBe(false);
+  });
+
+  it("does not treat caller-selected URLs or non-allowlisted routes as synthetic preparation access", () => {
+    expect(
+      may(
+        "POST",
+        "/api/v1/billing/claims/:id/submit",
+        "/api/v1/billing/claims/123/submit",
+        true,
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      may("POST", "/api/v1/tenant/go-live/attest", "/api/v1/tenant/go-live/attest", true, true),
+    ).toBe(true); // this remains the existing tenant route, not a synthetic-test exception
+    expect(
+      may("GET", "/api/v1/patients/:id/identifiers/:identifierId/reveal", "", true, true),
+    ).toBe(false);
+  });
 
   it.each([
     // the review's findings: roots that exposed tenant-wide exports, consent grants, staff, credentials and user provisioning
@@ -305,6 +372,84 @@ describe("authenticate on a not-yet-live organization", () => {
       const req = request(method, template.replace(":providerEntityId", "abc"), template);
       await expect(hook(true)(req), `${method} ${template}`).resolves.toBeUndefined();
       expect(req.context.organizationId).toBe(ORG);
+    }
+  });
+
+  it("passes the authenticated user and bound organization to the synthetic-access reader", async () => {
+    const isSyntheticBillingTest = vi.fn(async () => true);
+    const authenticate = createSessionAuthenticate({
+      getSnapshot: async () => ({
+        sessionId: "session-1",
+        userId: actor.userId,
+        activeOrganizationId: ORG,
+      }),
+      getResolver: () => resolver,
+      organizationStage: {
+        isConfined: async () => true,
+        isCreated: async () => true,
+        isSyntheticBillingTest,
+      },
+      noteClosureGate: liveNoteClosureGate,
+    });
+    const req = request("GET", "/api/v1/patients", "/api/v1/patients");
+    await expect(authenticate(req)).resolves.toBeUndefined();
+    expect(isSyntheticBillingTest).toHaveBeenCalledWith(ORG, actor.userId);
+    expect(req.context.organizationId).toBe(ORG);
+  });
+
+  it("narrows the onboarding exception to physician and payer MDM routes", async () => {
+    const isSyntheticBillingTest = vi.fn(async () => true);
+    const authenticate = createSessionAuthenticate({
+      getSnapshot: async () => ({
+        sessionId: "session-1",
+        userId: actor.userId,
+        activeOrganizationId: ORG,
+      }),
+      getResolver: () => resolver,
+      organizationStage: {
+        isConfined: async () => true,
+        isCreated: async () => true,
+        isSyntheticBillingTest,
+      },
+      noteClosureGate: liveNoteClosureGate,
+    });
+    await expect(
+      authenticate(
+        request("GET", "/api/v1/mdm/physician/search", "/api/v1/mdm/:kind/search", {
+          kind: "physician",
+        }),
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      authenticate(
+        request("POST", "/api/v1/mdm/facility/get-or-create", "/api/v1/mdm/:kind/get-or-create", {
+          kind: "facility",
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "ORGANIZATION_ONBOARDING", statusCode: 403 });
+    expect(isSyntheticBillingTest).toHaveBeenCalledTimes(1);
+    expect(isSyntheticBillingTest).toHaveBeenCalledWith(ORG, actor.userId);
+  });
+
+  it("refuses synthetic preparation when the runtime reader is absent or denies the authenticated user", async () => {
+    for (const reader of [undefined, async () => false]) {
+      const authenticate = createSessionAuthenticate({
+        getSnapshot: async () => ({
+          sessionId: "session-1",
+          userId: actor.userId,
+          activeOrganizationId: ORG,
+        }),
+        getResolver: () => resolver,
+        organizationStage: {
+          isConfined: async () => true,
+          isCreated: async () => true,
+          ...(reader ? { isSyntheticBillingTest: reader } : {}),
+        },
+        noteClosureGate: liveNoteClosureGate,
+      });
+      await expect(
+        authenticate(request("GET", "/api/v1/patients", "/api/v1/patients")),
+      ).rejects.toMatchObject({ code: "ORGANIZATION_ONBOARDING", statusCode: 403 });
     }
   });
 

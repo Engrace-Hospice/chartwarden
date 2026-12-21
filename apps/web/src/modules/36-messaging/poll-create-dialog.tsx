@@ -10,11 +10,11 @@ import {
 // composed request, reused when no reply arrived, rotated after an answered failure) so a lost reply plus a retry is a
 // replay, never two polls.
 import { Button, Modal, useApiClient } from "@chartwarden/ui";
-import { useRef, useState } from "react";
 import type { JSX } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { apiErrorMessage, rotateIdempotencyKey, sendAttemptFor } from "./messaging-utils";
 import type { SendAttempt } from "./messaging-utils";
+import { apiErrorMessage, rotateIdempotencyKey, sendAttemptFor } from "./messaging-utils";
 import "./polls.css";
 
 const FAILED = "The poll could not be created. Your question and options are still here.";

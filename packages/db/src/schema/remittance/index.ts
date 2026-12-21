@@ -19,28 +19,27 @@
 // appeal_packet_document_id (M22), *_membership_id (core), and all partitioned-table parent ids are
 // LOGICAL uuid FKs. No MBI is ever stored or audit-captured (D13, §3.6).
 
+export * from "./adr"; // adr_case, adr_case_event, mac_rule (milestone 2a)
+export * from "./adr-readiness"; // adr_readiness_review, adr_readiness_finding (milestone 8a-1)
+export * from "./appeal"; // appeal_case, appeal_case_event
+export * from "./audit-request"; // audit_request, audit_request_claim, audit_request_event (milestone 7a-1)
+export * from "./beneficiary-representative"; // representative_form_version, representative_appointment, beneficiary_appeal, beneficiary_appeal_document, beneficiary_appeal_event (milestone 13a)
+export * from "./claimmd-era"; // Claim.MD central capture/resolution/delivery + tenant M25 staging (BIL-1.4)
+export * from "./claimmd-era-financial-review"; // Append-only nonposting financial-review dispositions (BIL-3.3)
+export * from "./claimmd-era-match"; // Append-only tenant match/review evidence (BIL-3.2; nonposting)
+export * from "./claimmd-era-posting"; // Immutable plans and append-only approval/execution history (BIL-3.4)
+export * from "./denial"; // denial_case, denial_case_assignment, denial_taxonomy_overlay
 // shared enums
 export * from "./enums";
-
-// 11 owned tables (§3.3)
-export * from "./remittance"; // remittance_advice, remittance_line, remittance_service_line, remittance_adjustment, remittance_remark
-export * from "./denial"; // denial_case, denial_case_assignment, denial_taxonomy_overlay
-export * from "./appeal"; // appeal_case, appeal_case_event
-export * from "./patient-responsibility"; // patient_responsibility_ledger
-export * from "./adr"; // adr_case, adr_case_event, mac_rule (milestone 2a)
-export * from "./reopening"; // denial_route_rule, reopening_case, reopening_case_event (milestone 3)
-export * from "./tpe"; // tpe_mac_rule, tpe_program, tpe_round, tpe_round_claim (milestone 5)
-export * from "./submission"; // submission_attempt (milestone 6a)
-export * from "./audit-request"; // audit_request, audit_request_claim, audit_request_event (milestone 7a-1)
 export * from "./later-tier"; // appeal_tier_detail, recorded_deadline (milestone 7a-1)
-export * from "./adr-readiness"; // adr_readiness_review, adr_readiness_finding (milestone 8a-1)
+export * from "./medicaid-era-review"; // Medicaid ERA nonposting review and history (L6B)
+export * from "./patient-responsibility"; // patient_responsibility_ledger
 export * from "./payer-appeal"; // payer_appeal_path, payer_appeal_path_level, payer_appeal_case, payer_appeal_case_event (milestone 12a-1)
-export * from "./beneficiary-representative"; // representative_form_version, representative_appointment, beneficiary_appeal, beneficiary_appeal_document, beneficiary_appeal_event (milestone 13a)
 export * from "./playbook"; // denial_playbook, denial_playbook_version, denial_playbook_case_step (milestone 9a-1)
 export * from "./pull-cursor"; // remittance_pull_cursor (#717)
 export * from "./pull-refusal"; // remittance_pull_refusal (#717 follow-up)
-export * from "./claimmd-era"; // Claim.MD central capture/resolution/delivery + tenant M25 staging (BIL-1.4)
-export * from "./claimmd-era-match"; // Append-only tenant match/review evidence (BIL-3.2; nonposting)
-export * from "./claimmd-era-financial-review"; // Append-only nonposting financial-review dispositions (BIL-3.3)
-export * from "./claimmd-era-posting"; // Immutable plans and append-only approval/execution history (BIL-3.4)
-export * from "./medicaid-era-review"; // Medicaid ERA nonposting review and history (L6B)
+// 11 owned tables (§3.3)
+export * from "./remittance"; // remittance_advice, remittance_line, remittance_service_line, remittance_adjustment, remittance_remark
+export * from "./reopening"; // denial_route_rule, reopening_case, reopening_case_event (milestone 3)
+export * from "./submission"; // submission_attempt (milestone 6a)
+export * from "./tpe"; // tpe_mac_rule, tpe_program, tpe_round, tpe_round_claim (milestone 5)

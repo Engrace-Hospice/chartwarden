@@ -16,6 +16,7 @@ import {
   useApiClient,
   useReloadFocus,
 } from "@chartwarden/ui";
+import type { CSSProperties, JSX } from "react";
 // apps/web/src/modules/10-hope — HOPE timepoint dashboard (M10 §5.1/§5.2, Track B / ADR-0030).
 // Spec: docs/design/screens/clinical/CHARTWARDEN_UI_HOPE_ENGINE.md — "Use Dashboard."
 // The operational hub: four counters (Open, Closing 48h, Late, Expired) over the org's open HOPE
@@ -29,10 +30,10 @@ import {
 // Skip (the §4.1 route-3 ceremony). A terminal row (completed / skipped / expired) offers neither,
 // because the server refuses both — offering a control the server will refuse is the F-007 rule.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, JSX } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { NameLabel, matchesAllTokens, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { type HopeAction, HopeActionModal } from "./hope-action-modal";
 import { type RfaKind, withRequestTimeout } from "./hope-api";
 import { HopeListReadState } from "./hope-read-state";
@@ -68,8 +69,10 @@ function bucketOf(row: ScheduleRow, nowMs: number): Exclude<Bucket, ""> {
 export function HopeDashboard(): JSX.Element {
   const client = useApiClient();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const focusScheduleId = searchParams.get("focus");
   const [items, setItems] = useState<ScheduleRow[]>([]);
-  const [filter, setFilter] = useState<Bucket>("");
+  const [filter, setFilter] = useSearchParamState("filter");
   const [rfaFilter, setRfaFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -303,10 +306,10 @@ export function HopeDashboard(): JSX.Element {
           </div>
         }
         table={
+          // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
           <div
             ref={focusRef}
             tabIndex={-1}
-            // biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for form controls; this names a results region.
             role="group"
             aria-label="HOPE schedules"
             aria-busy={loading}
@@ -383,7 +386,13 @@ export function HopeDashboard(): JSX.Element {
                             false,
                             true,
                           )}
-                          style={{ cursor: "pointer" }}
+                          style={{
+                            cursor: "pointer",
+                            background:
+                              row.id === focusScheduleId
+                                ? "color-mix(in srgb, var(--color-warning) 14%, transparent)"
+                                : undefined,
+                          }}
                         >
                           <td>
                             <div style={primaryCellStyle}>
@@ -421,6 +430,7 @@ export function HopeDashboard(): JSX.Element {
                           <td>
                             {row.status === "open" ? (
                               // The row itself navigates; a click on an action must not also do that.
+                              // biome-ignore lint/a11y/noStaticElementInteractions: swallows bubbling so a click or key on the Record/Skip buttons does not also open the row; the wrapper is not a control, the buttons are.
                               <div
                                 style={{ display: "flex", gap: "0.375rem" }}
                                 onClick={(ev) => ev.stopPropagation()}

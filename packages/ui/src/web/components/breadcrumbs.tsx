@@ -17,6 +17,14 @@ export function Breadcrumbs({
   onBack?: () => void;
 }): JSX.Element | null {
   if (items.length === 0) return null;
+  // Keyed by target + label plus how many earlier crumbs matched, never by bare position.
+  const seen = new Map<string, number>();
+  const keyed = items.map((item, index) => {
+    const base = `${item.href ?? "current"}|${item.label}`;
+    const occurrence = (seen.get(base) ?? 0) + 1;
+    seen.set(base, occurrence);
+    return { item, index, key: `${base}#${occurrence}` };
+  });
   return (
     <nav className="wx-route-breadcrumbs" aria-label="Breadcrumb">
       {onBack ? (
@@ -25,8 +33,8 @@ export function Breadcrumbs({
         </button>
       ) : null}
       <ol>
-        {items.map((item, index) => (
-          <li key={`${item.href ?? "current"}-${index}`}>
+        {keyed.map(({ item, index, key }) => (
+          <li key={key}>
             {index > 0 ? (
               <span className="wx-route-breadcrumb-separator" aria-hidden="true">
                 /

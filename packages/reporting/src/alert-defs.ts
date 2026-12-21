@@ -13,8 +13,8 @@
 // M33-local channel labels the alert-rule seed resolves to the platform-ops / compliance audiences
 // (the `report.admin.*` / drilldown-audit readers) — recipients may still override per §3.6.
 
-import { Type } from "@sinclair/typebox";
 import type { TSchema } from "@sinclair/typebox";
+import { Type } from "@sinclair/typebox";
 
 /** The three-level ladder M36's `alert_severity` pgEnum / `alert_rule.severity_floor` carries (§3.2). */
 export type ReportingAlertSeverity = "info" | "warn" | "critical";

@@ -6,6 +6,7 @@ import {
   humanizeIdentifier,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/22-documents — INTAKE.BatchDetail (M22 §5.1, Track B / ADR-0030).
 // Spec: §5.1 "INTAKE.BatchDetail" — the per-batch DocLens view: batch metadata + per-page extraction-job
 // pipeline status. The DocLens side-by-side review (§5.1 INTAKE.ReviewSideBySide, F-237) is its own screen,
@@ -16,7 +17,6 @@ import {
 // No-Line tables. The SERVER owns authz (ADR-0030); reads GET /api/v1/intake/uploads/:id + .../jobs via the
 // typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { JSX } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { safeIntakeReturnTo, withIntakeReturnTo } from "../../shell/intake-return";
 import { Card, CardTitle, Eyebrow, Mono, StatusPill, lifecycleTone, ts } from "./lantern";

@@ -8,6 +8,7 @@ import {
   TextField,
   useApiClient,
 } from "@chartwarden/ui";
+import type { FormEvent, JSX } from "react";
 // apps/web/src/modules/25-remittance — PAYER APPEAL PATHS (milestone 12a-1): the commercial and Medicare Advantage payers'
 // appeal levels exactly as YOUR organization's contract or the payer's denial notice states them. NOTHING is built in: no
 // payer, level, window or form ships with ChartWarden, so until a path is written a payer reads "No appeal path recorded".
@@ -16,7 +17,6 @@ import {
 // they were opened under, so editing a path never moves a deadline already shown. A failed refresh keeps the list on
 // screen with a Retry; an older response never replaces a newer one.
 import { useCallback, useId, useRef, useState } from "react";
-import type { FormEvent, JSX } from "react";
 import { MdmEntityLookupField } from "../../shell/entity-lookups";
 import { useSession } from "../../shell/session";
 import {

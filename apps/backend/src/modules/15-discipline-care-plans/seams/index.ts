@@ -51,18 +51,6 @@ export {
   createDrizzleDisciplinePlanSeamStore,
 } from "./drizzle-store";
 export {
-  type DisciplineComplianceCounts,
-  type DisciplinePlanSeamSeed,
-  type DisciplinePlanSeamSeedPlan,
-  type DisciplinePlanSeamStore,
-  type DisciplinePlanVersionAtRecord,
-  type RateCounts,
-  type SeededDisciplinePlanVersion,
-  type SupervisoryClockRow,
-  type VolunteerHourTotals,
-  createInMemoryDisciplinePlanSeamStore,
-} from "./store";
-export {
   DEFAULT_ORG_TIME_ZONE,
   type SeamClock,
   createDisciplineComplianceProvider,
@@ -75,6 +63,18 @@ export {
   orgLocalDateOf,
   rateOf,
 } from "./providers";
+export {
+  type DisciplineComplianceCounts,
+  type DisciplinePlanSeamSeed,
+  type DisciplinePlanSeamSeedPlan,
+  type DisciplinePlanSeamStore,
+  type DisciplinePlanVersionAtRecord,
+  type RateCounts,
+  type SeededDisciplinePlanVersion,
+  type SupervisoryClockRow,
+  type VolunteerHourTotals,
+  createInMemoryDisciplinePlanSeamStore,
+} from "./store";
 
 /** Deps for M15's owned-seam registration (slice defaults to the in-memory store + the real clock). */
 export interface DisciplinePlanSeamDeps {

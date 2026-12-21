@@ -7,6 +7,7 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/24-billing-medicaid — M24, the SURVEYOR READ VIEW (R2, §5.1 #19). The engagement-
 // scoped, strictly READ-ONLY rendering of one Medicaid claim for a surveyor or auditor: the claim facts,
 // the rule outcomes of its latest validation run, the override history against it, the R&B chain, and the
@@ -16,7 +17,6 @@ import {
 // and shows what the caller is permitted to see. Backed by GET /api/v1/medicaid-claims/{id} (+ /lines,
 // /validation-runs, and the org override list filtered to this claim). Lantern: DetailPageLayout + No-Line.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { useParams } from "react-router-dom";
 import {
   CLAIM_STATE_TONE,

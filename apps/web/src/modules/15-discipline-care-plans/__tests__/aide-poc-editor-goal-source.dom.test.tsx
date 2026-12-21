@@ -1,5 +1,5 @@
-import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider, ToastProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // apps/web/src/modules/15-discipline-care-plans — the Aide POC editor's goal `source` select. It must default to
 // `clinical`, offer exactly the three `discipline_goal_source` values the form may send (`agent_stated` needs an
@@ -9,8 +9,8 @@ import type { ApiClient } from "@chartwarden/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SessionProvider } from "../../../shell/session";
 import type { Session } from "../../../shell/session";
+import { SessionProvider } from "../../../shell/session";
 import { AidePocEditor } from "../aide-poc-editor";
 import { goalSourceLabel } from "../discipline-status";
 

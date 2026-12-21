@@ -13,8 +13,8 @@ import {
   HOPE_RFA_KINDS,
   HOPE_SCHEDULE_SKIP_REASON_CODES,
   HOPE_SUBMISSION_CANCEL_REASON_CODES,
+  ValidationError,
 } from "@chartwarden/types";
-import { ValidationError } from "@chartwarden/types";
 import { type Static, type TSchema, Type } from "@sinclair/typebox";
 import { ValueErrorType } from "@sinclair/typebox/errors";
 import { Value } from "@sinclair/typebox/value";

@@ -6,10 +6,10 @@
 // says now under a notice that it changed; nothing is retried on the operator's behalf. A BAA that was verified (by someone else) or
 // withdrawn meanwhile closes the prompt.
 import { Button, useApiClient } from "@chartwarden/ui";
-import { useEffect, useState } from "react";
 import type { JSX } from "react";
-import { VENDOR_LABEL, clearinghouseActions } from "./clearinghouse-model";
+import { useEffect, useState } from "react";
 import type { ClearinghouseView } from "./clearinghouse-model";
+import { VENDOR_LABEL, clearinghouseActions } from "./clearinghouse-model";
 import { ONBOARDING_KEYS, useCan } from "./permissions";
 import { RecordSaveDialog } from "./record-save-dialog";
 import { RoleCannot } from "./role-cannot";
@@ -107,7 +107,15 @@ export function VerifyBaa({
         title="Verify the vendor BAA"
         description={
           <>
-            <p>Confirm you have seen the signed agreement this record points to.</p>
+            <span>Confirm you have seen the signed agreement this record points to.</span>
+            {baa?.previousLapse ? (
+              <span aria-live="polite" style={{ display: "block", marginTop: "0.5rem" }}>
+                This same document reference was previously recorded with an end date of{" "}
+                {baa.previousLapse.expiresOn}. That date had passed before it was recorded again on{" "}
+                {new Date(baa.previousLapse.reRecordedAt).toLocaleString()}. Check the current
+                agreement evidence and scope before verifying.
+              </span>
+            ) : null}
             {needsRevocationAcknowledgement ? (
               <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
                 <input

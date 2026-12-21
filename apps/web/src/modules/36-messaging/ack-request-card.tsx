@@ -359,7 +359,11 @@ export function AckForMessage({
   messageId,
   authorName,
   sentAt,
-}: { messageId: string; authorName?: string; sentAt?: string }): JSX.Element | null {
+}: {
+  messageId: string;
+  authorName?: string;
+  sentAt?: string;
+}): JSX.Element | null {
   const slot = useContext(SlotContext);
   const request = slot?.byMessage.get(messageId);
   if (!slot || !request) return null;

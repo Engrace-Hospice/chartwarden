@@ -1,3 +1,4 @@
+import type { operations } from "@chartwarden/ui";
 import {
   Button,
   StatGrid,
@@ -7,13 +8,12 @@ import {
   useIdempotencyKeeper,
   useRequestGuard,
 } from "@chartwarden/ui";
-import type { operations } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/admin/src/modules/35-subscription-billing — §5.2 Revenue (`/admin/revenue`, revenue.admin.read). The
 // MRR/ARR dashboard: the live current estimate (GET /api/admin/revenue/current) as KPI tiles, plus the
 // trailing snapshot history (GET /api/admin/revenue/snapshots) broken into new / expansion / contraction /
 // churn MRR. Recompute (revenue.admin.write, step-up) refreshes the latest snapshot. Amounts are cents.
 import { useCallback, useEffect, useState } from "react";
-import type { JSX } from "react";
 import { formatCents, formatDate } from "./status";
 import {
   type Outcome,

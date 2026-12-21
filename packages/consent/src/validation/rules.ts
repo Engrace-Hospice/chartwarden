@@ -4,6 +4,8 @@
 // evaluate path consults at access time). Rules that need a DB/seam lookup (the acting DPOA record,
 // the patient DOB, the M38 age-of-majority, the M40 recipient entity) take the resolved fact as a
 // parameter — this module stays pure and fully unit-testable; the wiring is T05/T07.
+
+import type { ConsentDpoaAgentKind } from "../interfaces/kinds";
 import {
   CONSENT_TYPE_STRUCTURE,
   type ConsentCaptureMethod,
@@ -12,7 +14,6 @@ import {
   type ConsentStatus,
   type ConsentTypeKey,
 } from "../interfaces/kinds";
-import type { ConsentDpoaAgentKind } from "../interfaces/kinds";
 import { type Decision, deny, ok } from "../lifecycle/result";
 
 /** The DPOA grantor kinds whose authority must be proven by an `acting_consent_id` (D5). */

@@ -74,9 +74,10 @@ export interface EncounterRouteDeps {
    * The patients on a clinician's caseload (GAP-182) — defaults to M5's published `CaseloadProvider` seam.
    * `userId` is the M2 USER id (what `patient_assignment.clinician_user_id` keys on).
    */
-  caseloadPatientIds?: (q: { organizationId: string; userId: string }) => Promise<
-    readonly string[]
-  >;
+  caseloadPatientIds?: (q: {
+    organizationId: string;
+    userId: string;
+  }) => Promise<readonly string[]>;
 }
 
 /**

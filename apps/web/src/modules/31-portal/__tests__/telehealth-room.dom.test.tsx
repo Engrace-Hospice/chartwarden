@@ -1,5 +1,5 @@
-import { ApiClientProvider } from "@chartwarden/ui";
 import type { ApiClient } from "@chartwarden/ui";
+import { ApiClientProvider } from "@chartwarden/ui";
 // @vitest-environment jsdom
 // Joining a visit refreshes the roster in the background. That refresh must NOT swap the page for the full-page
 // spinner: doing so unmounts the live video iframe and remounts it (same participant token) when the load ends.

@@ -7,12 +7,12 @@ import {
   stepUpPath,
   useApiClient,
 } from "@chartwarden/ui";
+import type { JSX, ReactNode } from "react";
 // apps/web/src/modules/18-evv — EVV Event Detail (M18 §5.1, Track B / ADR-0030).
 // The read contract is intentionally coordinate-free (D10). Corrections are append-only replacements:
 // this surface follows the linked evidence chain and invokes the server-owned correction machine; it
 // never edits an event or decides authorization, step-up freshness, kind matching, or live-head status.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JSX, ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {

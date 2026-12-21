@@ -19,8 +19,8 @@ import { preview20 } from "./modules-preview/m20";
 import { preview21 } from "./modules-preview/m21";
 import { createMockClient } from "./modules-preview/mock-client";
 import type { ModulePreview } from "./modules-preview/types";
-import { SessionProvider } from "./shell/session";
 import type { Session } from "./shell/session";
+import { SessionProvider } from "./shell/session";
 
 const previews: Record<string, ModulePreview> = {
   "15": preview15,

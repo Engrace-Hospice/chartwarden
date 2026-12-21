@@ -11,8 +11,8 @@ import {
   StatusPill,
   useApiClient,
 } from "@chartwarden/ui";
-import { useCallback, useState } from "react";
 import type { JSX } from "react";
+import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import { countLabel, dateTime, humanize, toneOf } from "./bereavement-status";

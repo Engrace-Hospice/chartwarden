@@ -1,10 +1,10 @@
 import { SelectField, TextField, useApiClient } from "@chartwarden/ui";
+import type { JSX } from "react";
 // apps/web/src/modules/25-remittance — the two ADR forms (hospice ADR/TPE/QIC PRD, milestone 2a): "Log an ADR"
 // (claim, MAC, review type, the date on the ADR letter) and "MAC response windows" (the organization's per-MAC
 // rules, each with its source and a verified-on date). The server derives the due date and owns every refusal;
 // the forms only collect facts and show the server's message verbatim (ADR-0030).
 import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
 import { ActionModal, ButtonRow, ErrorAlert, FormButtons, Hint } from "./action-ui";
 import {
   type AdrReviewType,
