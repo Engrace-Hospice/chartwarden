@@ -11,7 +11,9 @@ export interface DemoAccount {
   readonly password: string;
 }
 
-const CREDENTIALS_PATH = join(import.meta.dirname, "..", "..", "CREDENTIALS.local.md");
+const CREDENTIALS_PATH =
+  process.env.CHARTWARDEN_E2E_CREDENTIALS_FILE?.trim() ||
+  join(import.meta.dirname, "..", "..", "CREDENTIALS.local.md");
 
 // | Administrator | `admin@chartwarden.local` | `Wx-...` | full catalog |
 const ROW_RE = /\|\s*([^|]+?)\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|/g;
@@ -44,10 +46,12 @@ function byEmailPrefix(prefix: string): DemoAccount {
   return account;
 }
 
-export const DEMO_ORG_NAME = "Engrace Hospice";
+export const DEMO_ORG_NAME = process.env.CHARTWARDEN_E2E_ORG_NAME?.trim() || "Engrace Hospice";
 
 /** Full permissions — used for admin-console / permission-boundary specs. */
 export const ADMIN_ACCOUNT = (): DemoAccount => byEmailPrefix("admin@");
+/** Isolated Billing UAT persona with billing-category permissions and no clinical role. */
+export const BILLING_UAT_ACCOUNT = (): DemoAccount => byEmailPrefix("billing.uat@");
 /** Platform console persona: full catalog plus the platform_ops role. */
 export const PLATFORM_OPS_ACCOUNT = (): DemoAccount => byEmailPrefix("orgadmin@");
 /** Synthetic patient-self account created by db:seed:portal. */

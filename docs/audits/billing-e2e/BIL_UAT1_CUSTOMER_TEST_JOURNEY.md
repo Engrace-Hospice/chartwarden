@@ -197,3 +197,119 @@ The task-owned PostgreSQL container, Redis container, Docker network, and privat
 - PR #1409 remains open and Draft against `main`; its description now records the exact added focused evidence and the unqualified journey requirements.
 - At the first post-push check read, PR gate jobs **Compliance gates**, **Repo-wide lint**, and **Secret and PHI scan** were pending. No global CI was awaited.
 - No issue or unrelated PR was closed, merged, retargeted, or marked Ready for Review. The implementation and this report make no claim of customer-journey qualification.
+
+## BIL-UAT1C — portable Billing sandbox continuation (2026-12-21)
+
+**Disposition: `BIL_UAT1_PARTIAL`**
+
+### GitHub state and scope
+
+- Starting HEAD: `822064872b9b6c95de4167b7976cca270b86c3f5` on `feat/billing-test-journey-20261221`.
+- PR #1409 was OPEN/Draft against `main` at that HEAD before this work. The three existing PR-gate checks were successful at that time; no review was recorded.
+- This continuation added a task-specific seed mode for a fictional organization and billing-only actor, plus a browser test that uses the actual M2 sign-in and M23 Billing screens.
+- It did **not** assemble a claim, validate a claim, create a submission, or exercise a Claim.MD request. It therefore does not meet BIL-UAT1's acceptance criteria.
+
+### Disposable environment and observed isolation
+
+- Created task-owned PostgreSQL `chartwarden_biluat1c_20261221` in container `cw-biluat1c-postgres-20261221`, Redis container `cw-biluat1c-redis-20261221`, and internal Docker network `cw-biluat1c-20261221`.
+- Applied the repository's current migration runner through ordinal 1624. The application role was `chartwarden_app`; PostgreSQL read-back confirmed `rolbypassrls = false`.
+- The API used the repository's real backend composition and the web app used Vite. API, outbox relay, and worker composition started; the browser used the real API over localhost.
+- The database and Redis identities were task-owned. The historical `bilch1t` database and Redis identity were not used.
+- No Claim.MD vendor credential, account binding, or outbound transport was configured. Vendor and healthcare request count was **0**.
+- The database and Redis containers were on an internal Docker network, but the API and web processes ran on the host. A fully enforced egress-denied application network was not qualified. No vendor request was attempted.
+- No reusable full-stack launcher was added. This evidence came from task-owned Docker PostgreSQL/Redis plus host-run repository API/Vite processes and a private local browser config; the repository's standard Compose project uses shared fixed local ports/volumes and was not repurposed. Reproduction remains a prerequisite, not a delivered capability.
+- Backend logs recorded M2 session-created outbox events failing into the DLQ because the synthetic environment lacked the platform pseudonym-key dependencies (`DATABASE_PLATFORM_URL` and `M35_PSEUDONYM_KEY_KEK`). No billing submission event was created. This is an application-composition gap for the full durable journey, not evidence of successful outbox-to-worker delivery.
+- The matching Playwright Chromium download timed out and DNS resolution failed. The focused test passed using the installed system Chrome 156 with a temporary private Playwright config; this local browser override is not a committed launcher.
+
+### Fictional fixture and authenticated browser result
+
+The new `CHARTWARDEN_BIL_UAT_FIXTURE=1` mode of `scripts/db/seed.ts` creates only the fictional `Juniper Valley Hospice UAT` organization and `billing.uat@chartwarden.local` billing-manager account. The account has billing-category permissions and receives no clinical category. Its password is hashed with the existing Argon2id helper; Better Auth account/session creation, passkey registration, fresh passkey sign-in, and organization selection were performed through the real application routes. The seed refuses unless the current database is a locally connected PostgreSQL administrator session whose name matches the exact `chartwarden_biluat1c_*` namespace supplied in `CHARTWARDEN_BIL_UAT_DATABASE_NAME`.
+
+PostgreSQL read-back for that tenant showed:
+
+| Resource | Count/state |
+| --- | ---: |
+| Organization | `active` |
+| Provider entities | 0 |
+| Patients | 0 |
+| Admissions | 0 |
+| Tenant clearinghouse configurations | 0 |
+| Claims | 0 |
+
+The successful final browser run used the billing-only account to sign in, complete its first passkey enrollment and a fresh passkey sign-in, select the fictional organization, open **Billing → Claims**, and follow the actual **Assemble claim** link to `/billing/claims/new`. The page displayed **“Your organization has not chosen a clearinghouse for claims yet.”** and the **Assemble claim** submit button was disabled. The test passed by asserting that exact customer-visible refusal. A repeat against an account with a passkey persisted by an earlier browser context correctly failed because a fresh virtual authenticator cannot use the previous context's private credential; rerunning the isolated fixture seed removed the task user's old auth rows, and the clean run passed. The test setup therefore requires a fresh fixture seed before each independent browser run.
+
+Focused independent review found that the generic demo seed's production acknowledgement could also have authorized UAT seed mode and that the credentials output path accepted any location outside the checkout. The UAT mode now refuses production and both production overrides, and its credentials target must resolve directly under `~/.local/share/chartwarden/private` to a regular, non-symlink file. Both refusal paths were exercised before any database connection.
+
+Observed application requests included Better Auth sign-in/passkey/session requests, `GET /api/v1/auth/context`, `GET /api/v1/billing/status`, and `GET /api/v1/billing/claims`. No `POST /api/v1/billing/claims/assemble`, validate, submit, outbox, or submission-history request occurred. No claim was created. No browser screenshot with sensitive content was added to the repository.
+
+### Exact outcome by acceptance stage
+
+| Stage | Result |
+| --- | --- |
+| Real authenticated browser session and M2 passkey flow | Passed for the fictional billing-only account. |
+| Billing claims workbench and Claim Assembly Wizard | Passed; the actual wizard rendered. |
+| Actionable missing-clearinghouse state | Passed; the tenant warning rendered and assembly was disabled. |
+| Provider, patient, admission, payer, rate, and clinical fixture | Not created; the fresh tenant has none of these resources. |
+| Claim.MD Test account, route, credential, and compliance evidence | Not configured. No vendor or BAA evidence was fabricated. |
+| Ordinary M23 assembly, validation, and READY | Not run; there was no eligible admission or route. |
+| Submission confirmation and step-up | Not reached. |
+| Transactional billing outbox → canonical relay → BullMQ worker | Not qualified. No claim submission job existed; M2 session outbox dependencies were incomplete. |
+| Local Claim.MD HTTP interception and exactly-one dispatch | Not run; no Claim.MD adapter route or local interception endpoint was configured. |
+| Protected response persistence and fresh-session history read-back | Not run. |
+| Genuine Claim.MD/Stedi/healthcare requests and genuine claim POSTs | 0. |
+
+### Remaining blockers and smallest next implementation step
+
+1. `scripts/db/seed.ts` can now create an isolated fictional organization and billing actor, but there is no supported fixture workflow in this lot to create the provider, eligible patient/admission, clinical evidence, elected payer coverage, and tenant billing facts needed by M23. The existing demo/billing scenario scripts are tied to the demo tenant and document direct-database workarounds for facts without a create API; those were not reused for a customer journey.
+2. The tenant has no persisted clearinghouse account or payer route. The Claim.MD synthetic transport currently has a historical `bilch1t`/fixed-target containment contract; using or widening that capability for this database would violate the explicit protected-environment boundary. No safe, task-owned Claim.MD adapter-to-local-interceptor composition was present in the running application.
+3. The actual validator and provider-license evidence path must remain fail-closed. M40 #1406 is still unmerged, and the current main composition does not provide a positive date-bounded physician-license result for this new fixture. A READY result cannot be claimed by injecting one.
+4. The running composition lacked the platform pseudonym-key dependencies required by M2 outbox consumers, and full application egress denial was not established.
+
+The smallest next step is a separately reviewed, disposable-only application composition that provisions the missing synthetic domain facts through owner-supported workflows, binds a non-production Claim.MD Test route without the protected `bilch1t` capability, configures required platform dependencies, and runs with egress blocked except for a local interceptor. Only after that environment produces a real READY claim through M23 can this browser journey continue through confirmation, outbox, BullMQ, response persistence, and fresh-session history.
+
+### Focused verification
+
+| Check | Result |
+| --- | --- |
+| `CHARTWARDEN_BIL_UAT_FIXTURE=1 CHARTWARDEN_E2E_CREDENTIALS_FILE=/home/jacob/.local/share/chartwarden/private/bil-uat1c-credentials.md CHARTWARDEN_E2E_ORG_NAME='Juniper Valley Hospice UAT' bunx playwright test --config=/home/jacob/.local/share/chartwarden/private/bil-uat1c-playwright.config.ts --project=chromium e2e/specs/billing.spec.ts --grep='portable UAT'` | Passed: 1 browser test after a clean task fixture seed. It proves the real authenticated passkey journey, Billing navigation, and missing-clearinghouse blocking state, not submission. The private config selected installed system Chrome because Playwright's Chromium download failed; the config and private credential/env files were removed after the run, so this exact command is recorded evidence, not a repo-contained launcher. |
+| Browser with repository Playwright Chromium | Not available: download failed with CDN timeout/DNS `EAI_AGAIN`; installed system Chrome was used for the passing test. |
+| Full BIL-UAT1 browser/API/outbox/BullMQ pipeline | Not run; the screen established the missing route and the database contained no eligible claim fixture. |
+| Other historical billing/Stedi suites | Not rerun. |
+| `NODE_OPTIONS=--max-old-space-size=5632 node_modules/.bin/tsc -b scripts --pretty false` | Passed after correcting the UAT database-identity narrowing. |
+| `env NODE_ENV=production CHARTWARDEN_BIL_UAT_FIXTURE=1 CHARTWARDEN_SEED_ALLOW_PRODUCTION=yes-reseed-demo bun run scripts/db/seed.ts` | Expected refusal before database connection: UAT seeding refuses production and production overrides. |
+| `env NODE_ENV=development CHARTWARDEN_BIL_UAT_FIXTURE=1 CHARTWARDEN_BIL_UAT_DATABASE_NAME=chartwarden_biluat1c_dummy CHARTWARDEN_SEED_CREDENTIALS_FILE=/tmp/bil-uat1c-credentials.md DATABASE_ADMIN_URL=postgres://postgres:unused@127.0.0.1:5432/chartwarden_biluat1c_dummy bun run scripts/db/seed.ts` | Expected refusal before database connection: credential output is limited to the approved private directory. |
+| `node_modules/.bin/tsc -p e2e/tsconfig.billing-uat1c.tmp.json --noEmit --pretty false` | Passed for the three changed E2E files; the temporary narrowing config was removed. |
+| `node_modules/.bin/tsc -p e2e/tsconfig.json --noEmit --pretty false` | Failed on pre-existing unrelated `e2e/specs/wardenlens-unified-review.spec.ts:138`: `"disagreed"` is outside `"verified" | "not_required"`. The changed E2E files passed the narrowed check above. |
+| `bunx biome check --diagnostic-level=error` on the changed TS files | Passed; four TS files checked. Markdown is not handled by Biome. |
+| `bun run harness:phi-scan` on changed source/test/report files | Passed: 5 files clean. |
+| `gitleaks dir --no-banner --redact=100 scripts/db/seed.ts`; `gitleaks dir --no-banner --redact=100 e2e`; `gitleaks dir --no-banner --redact=100 docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md` | Passed: no leaks found in the seed, E2E tree, or report. |
+| `bun run arch:architecture-docs` | Passed; the same three pre-existing warn-only `verified-against` stamps remain. |
+| `bun run arch:compliance` | Passed; control register references resolve and agent harness is intact. |
+| `git diff --check` | Passed. |
+
+An independent focused review found no remaining actionable security or correctness issue after the production-refusal and private-path findings were fixed. The full repository typecheck, global lint, full test suite, and complete customer pipeline were intentionally not run.
+
+### PR and issue disposition refresh
+
+Read-only GitHub status refresh during this continuation found:
+
+| Item | Observed state | Action |
+| --- | --- | --- |
+| #1409 | Open Draft, targets `main`; remote head still at the starting SHA before publication; required PR-gate checks were green at that read. | Keep Draft because the customer journey remains incomplete. |
+| #1301 | Open Draft, targets `main`. | No change; Stedi acceptance remains separate. |
+| #1408 | Open Draft, targets #1301's feature branch; head `14bc3bd6bec00acc7d2a3839e5c848b2712debb1`. | No change. |
+| #1406 | Open, Ready for Review, targets `main`; unmerged. | No change; no dependency was assumed merged. |
+| #1407 | Open, Ready for Review, targets `main`; unmerged. | No change. |
+| #1302 | Merged. | No change. |
+| #727, #820, #1075, #1238, #1143, #1145, #1146 | Open. | No issue closed; their Stedi, M41, Medicaid, transport, agreement, access, and webhook acceptance remains outstanding or outside this evidence. |
+
+No PR was merged, closed, retargeted, or marked Ready for Review. No issue was closed or changed. #1409 remains Draft.
+
+### Cleanup and final publication
+
+Only task-created containers, the internal network, host proxy, app/web processes, and private UAT config/credential files were removed. No broad Docker cleanup or protected-resource operation was run. The task-owned database and Redis had no production data and were removed after evidence capture. The six existing stashes and unrelated worktrees/branches were preserved.
+
+- Starting SHA: `822064872b9b6c95de4167b7976cca270b86c3f5`.
+- Final SHA: recorded after the scoped commit.
+- PR #1409 remains open and Draft; no deployment or merge occurred.
+- Genuine vendor requests: **0**. Genuine claim POSTs: **0**.
