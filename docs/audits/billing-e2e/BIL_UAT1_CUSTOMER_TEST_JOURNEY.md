@@ -106,7 +106,7 @@ Next smallest step: provision a task-owned disposable PostgreSQL/Redis applicati
 
 ## Final publication record
 
-- Implementation commit: pending.
-- Final local/remote SHA: pending normal push and evidence update.
-- PR: pending creation; expected Draft because DB-backed acceptance remains incomplete.
+- Implementation branch head at PR creation: `e9054c5530da5073745c3f9beb4e156ea6981836` (published normally; the PR-only evidence update follows this commit).
+- PR #1409: [Draft](https://github.com/Engrace-Hospice/chartwarden/pull/1409), targets `main`.
+- The PR remains Draft because the disposable PostgreSQL-backed browser/API/outbox/worker journey is unqualified.
 - Genuine vendor requests and claim POSTs: **0**.
