@@ -48,6 +48,16 @@ export default defineConfig({
   timeout: 30_000,
   use: {
     baseURL,
+    ...(process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH
+      ? {
+          launchOptions: {
+            executablePath: process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH,
+            // The UAT proxy is deliberately bound only to IPv4 loopback. Keep `localhost` on that
+            // loopback address so WebAuthn's localhost RP ID matches the browser origin.
+            args: ["--host-resolver-rules=MAP localhost 127.0.0.1"],
+          },
+        }
+      : {}),
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",

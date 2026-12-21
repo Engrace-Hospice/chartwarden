@@ -313,3 +313,81 @@ Only task-created containers, the internal network, host proxy, app/web processe
 - Implementation commit: `b570b286f887c5a731842ab176699c37c745fb53` on `feat/billing-test-journey-20261221`; the subsequent evidence-only report commit and final PR head are recorded in the PR description.
 - PR #1409 remains open and Draft; no deployment or merge occurred.
 - Genuine vendor requests: **0**. Genuine claim POSTs: **0**.
+
+## BIL-UAT1D — reusable isolated Billing runtime (2026-12-21)
+
+**Disposition: `BIL_UAT1D_RUNTIME_PARTIAL`. Overall BIL-UAT1 remains `BIL_UAT1_PARTIAL`.**
+
+This lot qualifies the reusable application runtime, its platform dependencies, protected storage, and the existing authenticated Billing navigation/refusal scenario. It does not create a provider, patient, admission, clearinghouse account, or claim, and does not qualify claim submission.
+
+### Starting refs and PR state
+
+- Starting checkout HEAD: `f58fddbada09a30230c9bc8efa92cd7364ac82bb`; task branch `task/bil-uat1d-runtime-20261221` in `/home/jacob/Desktop/Programmation/WardenX/wardenx-bil-uat1d`.
+- The primary checkout was left untouched. Existing PR #1409's remote head was still `f58fddbada09a30230c9bc8efa92cd7364ac82bb` before publication; PR #1409 remained open, Draft, targeted at `main`. Its three observed PR-gate jobs (Compliance gates, Repo-wide lint, Secret and PHI scan) were successful at the pre-change read; there were no recorded reviews.
+- #1406 and #1407 remain open, reviewable, and unmerged to `main`. #1301 remains open/Draft. #1408 remains open/Draft against #1301's feature branch. #1302 is merged.
+- #1409 stays Draft because BIL-UAT1's customer claim-submission journey remains unfinished. No PR was merged, retargeted, closed, or marked Ready for Review, and no issue was closed.
+
+### Reusable runtime and isolation
+
+Added `bun run billing:uat1d -- <up|seed|status|verify|browser|restart|logs|down [--purge]>`, the UAT Compose override, and the web UAT image/configuration. The launcher creates an owner-only private environment under `~/.local/share/chartwarden/private/`, with random task credentials, keys, unique Compose/database identity, and loopback ports. It checks actual Compose project labels on containers, networks and volumes before use or cleanup. Runtime containers have no directly published host ports. A task-identified local proxy binds only to `127.0.0.1` and forwards fixed ports to containers whose project/service labels and internal IPs it verifies.
+
+The clean recreation used Compose project `chartwarden-bil-uat1d-34c0ee9d` and database `chartwarden_biluat1c_34c0ee9d` (task-only identifiers). The repository migration runner applied through ordinal 1624; database read-back showed 1624 as the latest applied migration. PostgreSQL confirmed `chartwarden_app` is `NOBYPASSRLS` and is not a member of M23 staging/S2Q capability roles. Platform DB access used the separately configured `chartwarden_platform_login` role. Redis answered authenticated PING and the launcher recorded a Redis run identity.
+
+PostgreSQL/Redis, RustFS, the API, worker, web and provision gateway were healthy. The normal worker entrypoint runs the repository worker composition with registered BullMQ workers and the canonical outbox dispatcher. The task network and scanner network were both observed with Docker's `internal=true`; API, worker and web attempts to reach a reserved TEST-NET address failed. These observations establish the runtime's container egress boundary and local browser ingress; they are not a genuine-vendor network test. No clearinghouse endpoint or credential was configured. Genuine vendor/healthcare requests and genuine claim POSTs: **0**.
+
+### Platform events, worker, storage and browser
+
+The private Compose environment provisioned separate random task-only M34 and M35 KEKs. Fresh authenticated browser sessions emitted real `m2.session.created` outbox events. PostgreSQL read-back after the latest browser run showed two such events dispatched, two M35 active-period rows updated, and an active pseudonym key. No M2 event was manually marked complete and no consumer was removed.
+
+M2 session-created is consumed through the canonical outbox-dispatch path, not BullMQ. The registered M22 form-render worker also completed its periodic `documents.form_render` tick; the latest observed scheduled job was `repeat:m22-form-render-every-minute:1797877440000`. The Billing browser scenario does not enqueue a form fill, and this tick found no queued fill, returned no business result, and made no durable business-state change. It proves worker readiness only. The current application has no supported form-fill creation path that can produce a harmless durable M22 outcome for this runtime-only fixture, so BIL-UAT1D §8's separate application-generated BullMQ event plus persisted outcome remains unqualified. No billing submission was fabricated to close this gap.
+
+The task-owned RustFS service was initialized with a task-only root identity and a restricted application identity/policy. The existing ChartWarden M22 S3 adapter performed an encrypted write and metadata read-back in the fictional tenant bucket. Anonymous read and an invalid application identity were refused; the harmless probe object was deleted. No filesystem substitute or simulated Billing response was used.
+
+The launcher reuses M2/Better Auth and the existing passkey browser flow. Each `browser` command now provisions a fresh, fictional billing-only account in the exact disposable database using the existing Argon2id helper and the one `billing_manager` membership role. It writes that account's password to an owner-only file under the private directory. This avoids reusing a persisted server-side passkey with a different ephemeral Playwright authenticator. The account retains billing permission only; it gets no clinical role. A fresh system Chrome executable was explicitly selected because this checkout does not have the matching Playwright Chromium binary installed.
+
+Observed browser journey: passkey enrollment/sign-in and organization selection succeeded; Billing → Claims opened; **Assemble claim** opened the real Claim Assembly Wizard; it stated that the organization had not chosen a clearinghouse; and the **Assemble claim** action remained disabled. This is a successful runtime and negative readiness result, not claim assembly. The browser journey passed five times across the original runtime, an app-process restart, and clean resource recreations; each invocation used a fresh task-local billing-only account.
+
+### Restart, recreation and remaining runtime limitation
+
+The first restart attempt exposed a stale local-proxy target after Docker assigned new container IPs. The launcher now stops the recognized task proxy before restarting API/worker/web and creates a new proxy from freshly inspected task-container identities. The repeated restart, readiness, storage check, browser flow and M2/M35 read-back passed.
+
+Clean seeded recreation was performed using only the launcher: `down` (identity-checked removal of task containers, networks and volumes), `up`, `seed`, `browser`, and post-browser verification. It completed successfully from the retained private task configuration. After correcting the purge-directory error, a second fresh identity (`chartwarden-bil-uat1d-cfd6a068`) completed a clean image build, `up`, migration and health verification, followed by a successful `down --purge`. The task resources, images, proxy, private runtime files and credentials were removed; no broad Docker prune or protected database/resource action was used. The launcher and docs remain available to reproduce it.
+
+Optional document extraction remains disabled in this Billing runtime. An earlier attempt to pull the pinned `ghcr.io/astral-sh/uv:0.9.10` build source was denied by GHCR. The existing Docling Compose profile is optional and no document-extraction operation is part of this lot's accepted runtime scenario; the API remains fail-closed/unbound for that capability. Do not treat this as Docling qualification.
+
+### Commands and checks
+
+| Command / scenario | Result |
+| --- | --- |
+| `bun run billing:uat1d -- down` followed by `bun run billing:uat1d -- up` | Passed as a clean task-owned recreation. The current repository migration runner completed through ordinal 1624; restricted roles, RustFS KMS/application policy, API, worker, web and task networks initialized. |
+| `bun run billing:uat1d -- seed` | Passed; created only the fictional UAT organization and billing-only base actor. Repeated seed refused the existing tenant instead of deleting it. |
+| `CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable bun run billing:uat1d -- browser` | Passed 5 times overall, including after the final clean recreation. Each run used a newly provisioned task-only actor. The observer confirmed the registered worker completed its scheduled M22 tick; no queued form fill or durable business outcome was present. |
+| Browser command without explicit browser path | Failed because Playwright's matching Chromium binary is not installed at the expected cache path. No browser authenticity setting was weakened; documented system-browser selection works. |
+| Initial `bun run billing:uat1d -- restart` before proxy fix | Failed at loopback API readiness due stale container IP. Fixed restart lifecycle and reran successfully. |
+| `bun run billing:uat1d -- restart` after fix | Passed; app services restarted, proxy re-resolved verified container IPs, all health/storage/network checks passed. |
+| Post-browser and post-restart `bun run billing:uat1d -- verify` | Passed: task database/app-role and platform-role identity; Redis; API/worker/web; task Better Auth/M34/M35 keys and restricted DB/Redis/storage bindings; encrypted M22 storage; egress probes/internal network checks; and M2 outbox dispatch plus M35 consumer read-back (2 events dispatched and 2 active-period rows updated after the final browser session). |
+| Clean recreation: `down`, `up`, `seed`, `browser`, `verify` | Passed. Task-owned resources were recreated, seeded, browser-authenticated, and functionally verified. |
+| `NODE_OPTIONS=--max-old-space-size=5632 bunx tsc -b scripts/tsconfig.json --pretty false` | Passed. |
+| Focused E2E/Vite config TypeScript checks | Passed for `e2e/fixtures/credentials.ts`, `e2e/playwright.config.ts`, `e2e/specs/billing.spec.ts`, and `apps/web/vite.config.ts`. The full E2E project was not rerun; its previously recorded unrelated `wardenlens-unified-review.spec.ts:138` type error remains outside this lot. |
+| `bunx biome check` on changed TypeScript files | Passed: 6 files. |
+| `bun run arch:compose-policy`, `bun run arch:compliance`, `bun run arch:architecture-docs` | Passed. Architecture docs retained the same three pre-existing warn-only missing `verified-against` stamps in unrelated documents. |
+| `bun run harness:phi-scan -- <13 changed source/config/report paths>` | Passed: 13 files clean. |
+| `gitleaks detect --no-git --no-banner --source <each changed source/config/report path>` | Passed for each changed path; no leaks found. |
+| `git diff --check` | Passed. |
+| Clean image build/start and `bun run billing:uat1d -- down --purge` on a second fresh task identity | Passed. This exercised the final purge fix: `rmdir` removes the empty private runtime directory after task resources and credentials have been removed. The prior purge attempt exposed an `rm`/directory error; that was corrected and requalified. |
+
+The runtime meets the launcher, platform dependency, authentication, storage, egress, restart, recreation, and cleanup targets. Its worker process is healthy and a registered BullMQ worker consumes its scheduler tick. It does **not** yet qualify §8's required application-generated BullMQ work with a persisted business outcome. The smallest safe follow-up is an existing supported application operation that creates one harmless fictional queued document/form-fill (or another supported BullMQ work item) and a read-back of its completed domain state. The M22 service currently has no form-fill creation entrypoint in this source tree; adding a general M22 API is outside BIL-UAT1D.
+
+### PR and issue disposition
+
+- #1406 remains an unmerged M40 dependency for a later positive M23 validation journey that requires date-bounded provider-license evidence. BIL-UAT1E must integrate or otherwise build against its reviewed evidence without duplicating it; do not assume its `main` PR has merged.
+- #1302 is merged, but it explicitly leaves #820 open. Its description says real Stedi claim-status requires a production key/claim in payer processing and direct MAC support is unavailable; #820 also retains future recovery/status criteria. #820 stays open.
+- #727 stays open for Stedi's written sandbox answers and a vendor sandbox contract test. #1075 stays open for Oregon Medicaid/EOCCO qualification. #1238 stays open for sender keep-alive double-send qualification. #1143, #1145 and #1146 stay open for vendor agreement validity, clearinghouse access scope and real webhook evidence. None of these acceptance criteria was completed by a runtime-only offline test.
+- #1409 remains Draft. This continuation does not claim the BIL-UAT1 workflow and does not close or retarget any existing PR or issue.
+
+### Final scope boundary
+
+This runtime has no provider, patient, admission, clearinghouse account or eligible claim. It does not qualify claim assembly, normal validation/READY, confirmation, Claim.MD adapter interception, billing outbox delivery, claim submission persistence, acknowledgment ingestion, or fresh-session claim history. Those remain the next BIL-UAT1 implementation scopes. Genuine Claim.MD/Stedi acceptance and production release approval remain separate. Overall BIL-UAT1: `BIL_UAT1_PARTIAL`. Genuine vendor requests: **0**.
+
+- Starting HEAD: `f58fddbada09a30230c9bc8efa92cd7364ac82bb`.
+- Final HEAD and PR publication are recorded after commit/push below.

@@ -39,6 +39,7 @@ wins until the spec is re-locked.
 | Document | Purpose |
 |---|---|
 | [`START_PROJECT.md`](./START_PROJECT.md) | Step-by-step local startup guide — dependencies, migrations, API, worker, web app, and demo seed. **Start here to run the project.** |
+| [`runbooks/billing-uat1d-runtime.md`](./runbooks/billing-uat1d-runtime.md) | Reusable isolated Billing UAT runtime — task-owned Compose, role/key initialization, protected RustFS, browser authentication, status, restart, and scoped cleanup. |
 | [`DEVELOPMENT.md`](./DEVELOPMENT.md) | Development runbook + "how to add a module". **Start here to build/extend.** |
 | [`runbooks/security-alert-review.md`](./runbooks/security-alert-review.md) | Operator and security-officer runbook: the scheduled review of the audit trail (CW-MON-01) — the two lanes, `OPS_ALERT_WEBHOOK_URL` and the platform grant, reading the review log, the weekly review, what to do for each alert, and how another control adds a detection. |
 | [`runbooks/rust-bridge-enablement.md`](./runbooks/rust-bridge-enablement.md) | Owner and operator runbook: enabling the Bun→Rust bridge (CW-RUST-M02 P2, CW-AC-07) — what the test-only live suite already proves with the bridge on, the superadmin parity it found and `chartwarden-rust` PR #17 fixed, the prerequisites (signed image, key as an `api`-only secret, `rust-db` network, reviewed compose literals), shadow → sweep → serve order, rollback, and the evidence to record first. Nothing in it is done by an agent. |

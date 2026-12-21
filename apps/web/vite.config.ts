@@ -12,8 +12,11 @@ export default defineConfig({
   // Tailwind CSS v4 (architecture v0.11 §"Tailwind CSS v4"): the Vite plugin compiles the
   // `@import "tailwindcss"` entry (src/index.css) and auto-scans the module graph for class usage.
   plugins: [tailwindcss(), react()],
+  cacheDir: process.env.VITE_CACHE_DIR ?? "node_modules/.vite",
   server: {
-    port: 5173,
+    port: Number(process.env.VITE_PORT ?? 5173),
+    host: process.env.VITE_HOST ?? "localhost",
+    strictPort: true,
     // Dev proxy: same-origin API calls (createApiClient baseUrl "") hit the Fastify backend.
     proxy: {
       "/api": { target: API_PROXY_TARGET, changeOrigin: true },

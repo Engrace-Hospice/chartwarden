@@ -1,0 +1,147 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { chmod, writeFile } from "node:fs/promises";
+import { argon2idHash } from "@chartwarden/auth";
+import { Client } from "pg";
+
+const DATABASE_NAME = process.env.CHARTWARDEN_BIL_UAT_DATABASE_NAME;
+const ADMIN_URL = process.env.DATABASE_ADMIN_URL;
+const EXPECTED_PORT = process.env.CHARTWARDEN_POSTGRES_HOST_PORT;
+const CREDENTIALS_PATH = process.env.CHARTWARDEN_SEED_CREDENTIALS_FILE;
+
+function refuse(message: string): never {
+  throw new Error(message);
+}
+
+async function main(): Promise<void> {
+  if (
+    process.env.CHARTWARDEN_BIL_UAT_FIXTURE !== "1" ||
+    process.env.NODE_ENV !== "development" ||
+    !DATABASE_NAME ||
+    !/^chartwarden_biluat1c_[a-f0-9]{8}$/.test(DATABASE_NAME) ||
+    !ADMIN_URL ||
+    !EXPECTED_PORT ||
+    !CREDENTIALS_PATH
+  ) {
+    refuse("browser actor provisioning requires the task-owned Billing UAT environment");
+  }
+  const connection = new URL(ADMIN_URL);
+  if (
+    connection.protocol !== "postgres:" ||
+    connection.hostname !== "127.0.0.1" ||
+    connection.port !== EXPECTED_PORT ||
+    connection.pathname !== `/${DATABASE_NAME}` ||
+    connection.username !== "postgres"
+  ) {
+    refuse("browser actor database URL does not match the task-owned loopback database identity");
+  }
+
+  const suffix = randomBytes(5).toString("hex");
+  const email = `billing.uat.${suffix}@chartwarden.local`;
+  const password = `Wx-${randomBytes(18).toString("base64url")}-Zq9!`;
+  const userId = randomUUID();
+  const membershipId = randomUUID();
+  const client = new Client({ connectionString: ADMIN_URL, connectionTimeoutMillis: 5_000 });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const identity = await client.query<{
+      database_name: string;
+      role_name: string;
+      app_bypass: boolean | null;
+      organization_id: string | null;
+      source_user_id: string | null;
+      source_membership_id: string | null;
+      role_id: string | null;
+      role_category: string | null;
+    }>(
+      `SELECT current_database() AS database_name, current_user AS role_name,
+              (SELECT rolbypassrls FROM pg_roles WHERE rolname='chartwarden_app') AS app_bypass,
+              o.id AS organization_id, u.id AS source_user_id, m.id AS source_membership_id,
+              r.id AS role_id, r.category::text AS role_category
+       FROM organization o
+       LEFT JOIN "user" u ON u.email='billing.uat@chartwarden.local' AND u.status='active'
+       LEFT JOIN membership m ON m.user_id=u.id AND m.organization_id=o.id AND m.status='active'
+       LEFT JOIN membership_role mr ON mr.membership_id=m.id AND mr.organization_id=o.id
+       LEFT JOIN role r ON r.id=mr.role_id AND r.organization_id=o.id AND r.key='billing_manager' AND r.enabled=true
+       WHERE o.slug='juniper-valley-hospice-uat'
+       FOR SHARE OF o`,
+    );
+    if (identity.rowCount !== 1)
+      refuse("fictional Billing UAT organization or source actor is missing or ambiguous");
+    const row = identity.rows[0];
+    if (!row) refuse("fictional Billing UAT identity query returned no row");
+    if (
+      row.database_name !== DATABASE_NAME ||
+      row.role_name !== "postgres" ||
+      row.app_bypass !== false ||
+      !row.organization_id ||
+      !row.source_user_id ||
+      !row.source_membership_id ||
+      !row.role_id ||
+      row.role_category !== "billing_finance"
+    ) {
+      refuse(
+        "task database, restricted application role, or billing-only source membership failed verification",
+      );
+    }
+    const roleCount = await client.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM membership_role WHERE organization_id=$1 AND membership_id=$2`,
+      [row.organization_id, row.source_membership_id],
+    );
+    if (roleCount.rows[0]?.count !== "1")
+      refuse("source UAT actor has unexpected additional role grants");
+
+    const passwordHash = await argon2idHash(password);
+    await client.query(
+      `INSERT INTO "user" (id,email,username,name,email_verified,status,credential_state)
+       VALUES ($1,$2,$3,'Morgan UAT Billing',true,'active','active')`,
+      [userId, email, `billing.uat.${suffix}`],
+    );
+    await client.query(
+      `INSERT INTO account (user_id,provider_id,account_id,password_hash)
+       VALUES ($1,'credential',$2,$3)`,
+      [userId, userId, passwordHash],
+    );
+    await client.query(
+      `INSERT INTO membership (id,user_id,organization_id,status,default_location_ids,default_provider_entity_id,accepted_at)
+       SELECT $1,$2,organization_id,'active',default_location_ids,default_provider_entity_id,now()
+       FROM membership WHERE id=$3 AND organization_id=$4`,
+      [membershipId, userId, row.source_membership_id, row.organization_id],
+    );
+    await client.query(
+      `INSERT INTO membership_role (organization_id,membership_id,role_id,scope,granted_by,expires_at)
+       SELECT organization_id,$1,role_id,scope,granted_by,expires_at
+       FROM membership_role WHERE membership_id=$2 AND organization_id=$3 AND role_id=$4`,
+      [membershipId, row.source_membership_id, row.organization_id, row.role_id],
+    );
+    await client.query("COMMIT");
+
+    const credentials = [
+      "# Task-local Billing UAT browser identity",
+      "",
+      `> Fictional billing-only account for disposable database ${DATABASE_NAME}. Generated for one browser run; never use in another environment.`,
+      "",
+      "| Role | Email | Password | Permissions | Username |",
+      "|---|---|---|---|---|",
+      `| Billing UAT Operator | \`${email}\` | \`${password}\` | inherited billing_manager only | \`billing.uat.${suffix}\` |`,
+      "",
+    ].join("\n");
+    await writeFile(CREDENTIALS_PATH, credentials, { mode: 0o600 });
+    await chmod(CREDENTIALS_PATH, 0o600);
+    console.log(
+      "Provisioned a fresh fictional billing-only browser actor in the task-owned database.",
+    );
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(
+    `Billing UAT browser actor provisioning failed: ${error instanceof Error ? error.message : "unknown error"}`,
+  );
+  process.exitCode = 1;
+});

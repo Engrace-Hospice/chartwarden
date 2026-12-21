@@ -51,7 +51,17 @@ export const DEMO_ORG_NAME = process.env.CHARTWARDEN_E2E_ORG_NAME?.trim() || "En
 /** Full permissions — used for admin-console / permission-boundary specs. */
 export const ADMIN_ACCOUNT = (): DemoAccount => byEmailPrefix("admin@");
 /** Isolated Billing UAT persona with billing-category permissions and no clinical role. */
-export const BILLING_UAT_ACCOUNT = (): DemoAccount => byEmailPrefix("billing.uat@");
+export const BILLING_UAT_ACCOUNT = (): DemoAccount => {
+  const exactEmail = process.env.CHARTWARDEN_E2E_BILLING_UAT_EMAIL?.trim();
+  return exactEmail
+    ? (parse().find((account) => account.email === exactEmail) ??
+        (() => {
+          throw new Error(
+            "e2e fixtures: the task-local Billing UAT account is absent from its private credentials file",
+          );
+        })())
+    : byEmailPrefix("billing.uat@");
+};
 /** Platform console persona: full catalog plus the platform_ops role. */
 export const PLATFORM_OPS_ACCOUNT = (): DemoAccount => byEmailPrefix("orgadmin@");
 /** Synthetic patient-self account created by db:seed:portal. */

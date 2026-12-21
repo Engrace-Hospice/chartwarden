@@ -759,6 +759,7 @@
     "test:m39:consent-lifecycle:live": "vitest run apps/backend/__tests__/m39-consent-lifecycle.live.test.ts",
     "test:db:client:live": "vitest run packages/db/__tests__/client.live.test.ts",
     "test:e2e": "playwright test --config=e2e/playwright.config.ts --project=chromium",
+    "billing:uat1d": "bun run scripts/bil-uat1d/runtime.ts",
     "test:e2e:intake-operational": "INTAKE_OPERATIONAL_ACCEPTANCE=1 playwright test --config=e2e/playwright.config.ts --project=chromium e2e/specs/intake-operational.spec.ts",
     "test:e2e:new": "playwright test --config=e2e/playwright.config.ts --project=chromium --grep \"#852\"",
     "test:e2e:viewports": "playwright test --config=e2e/playwright.config.ts --project=viewport-320 --project=viewport-375 --project=viewport-768 --project=viewport-1024 --project=viewport-1440 --project=viewport-1920",

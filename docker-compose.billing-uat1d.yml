@@ -1,0 +1,136 @@
+# BIL-UAT1D only. The launcher supplies task-unique names, credentials and loopback ports through
+# its owner-only env file. All runtime containers stay on project-owned internal Docker networks.
+services:
+  postgres:
+    image: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind images to its task project}-postgres:dev
+    ports: !reset []
+
+  clamav:
+    image: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind images to its task project}-clamav:dev
+
+  redis:
+    command: ["valkey-server", "--requirepass", "${CHARTWARDEN_REDIS_PASSWORD:?launcher must generate a Redis password}"]
+    ports: !reset []
+
+  rustfs:
+    ports: !reset []
+    environment:
+      RUSTFS_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_ACCESS_KEY:?launcher must generate the task root identity}
+      RUSTFS_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY:?launcher must generate the task root credential}
+      RUSTFS_KMS_ENABLE: "true"
+      RUSTFS_KMS_BACKEND: local
+      RUSTFS_KMS_KEY_DIR: /data/.kms
+      RUSTFS_KMS_LOCAL_MASTER_KEY: ${CHARTWARDEN_OBJECT_STORE_KMS_KEY:?launcher must generate the task KMS key}
+      RUSTFS_KMS_DEFAULT_KEY_ID: chartwarden-bil-uat1d
+      RUSTFS_CORS_ALLOWED_ORIGINS: http://localhost:${CHARTWARDEN_WEB_HOST_PORT:?launcher must select the web port}
+
+  migrate:
+    environment:
+      OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_ACCESS_KEY:?launcher must generate the task root identity}
+      OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY:?launcher must generate the task root credential}
+
+  api:
+    ports: !reset []
+    environment:
+      REDIS_URL: redis://:${CHARTWARDEN_REDIS_PASSWORD:?launcher must generate a Redis password}@redis:6379
+      OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:?launcher must generate a restricted object-store identity}
+      OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:?launcher must generate a restricted object-store credential}
+      OBJECT_STORE_PUBLIC_ENDPOINT: http://localhost:${CHARTWARDEN_OBJECT_STORE_HOST_PORT:?launcher must select the object-store port}
+      OBJECT_STORE_REQUIRE_SSE: "true"
+      BETTER_AUTH_URL: http://localhost:${CHARTWARDEN_API_HOST_PORT:?launcher must select the API port}
+      TRUSTED_ORIGINS: http://localhost:${CHARTWARDEN_API_HOST_PORT},http://127.0.0.1:${CHARTWARDEN_API_HOST_PORT},http://localhost:${CHARTWARDEN_WEB_HOST_PORT},http://127.0.0.1:${CHARTWARDEN_WEB_HOST_PORT}
+      M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
+      M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
+      M35_PSEUDONYM_SEAL_SCHEME: bound
+      BETTER_AUTH_SECRET: ${CHARTWARDEN_BETTER_AUTH_SECRET:?launcher must generate the task authentication secret}
+      M24_LAUNCH_GATEWAY_ENABLED: "false"
+      CHARTWARDEN_MFA_ENFORCEMENT: "true"
+      CHARTWARDEN_E2E_ORG_NAME: Juniper Valley Hospice UAT
+      # Document extraction is not used by the Billing navigation qualification. Keep the existing
+      # client fail-closed/unbound instead of pulling its model image from GHCR during this runtime.
+      DOCLING_WORKER_URL: ""
+      DOCLING_WORKER_TOKEN: ""
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+
+  worker:
+    ports: !reset []
+    environment:
+      REDIS_URL: redis://:${CHARTWARDEN_REDIS_PASSWORD:?launcher must generate a Redis password}@redis:6379
+      OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:?launcher must generate a restricted object-store identity}
+      OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:?launcher must generate a restricted object-store credential}
+      OBJECT_STORE_REQUIRE_SSE: "true"
+      M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
+      M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
+      M35_PSEUDONYM_SEAL_SCHEME: bound
+      BETTER_AUTH_SECRET: ${CHARTWARDEN_BETTER_AUTH_SECRET:?launcher must generate the task authentication secret}
+      DOCLING_WORKER_URL: ""
+      DOCLING_WORKER_TOKEN: ""
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+
+  rustfs-init:
+    image: rustfs/rc:v0.1.37
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - >-
+        rc alias set local http://rustfs:9000 "$$RUSTFS_ADMIN_ACCESS_KEY" "$$RUSTFS_ADMIN_SECRET_KEY" >/dev/null;
+        sed -e 's/s3:GetLifecycleConfiguration/s3:GetBucketLifecycle/'
+        -e 's/s3:PutLifecycleConfiguration/s3:PutBucketLifecycle/'
+        -e 's/s3:GetEncryptionConfiguration/s3:GetBucketEncryption/'
+        -e 's/s3:PutEncryptionConfiguration/s3:PutBucketEncryption/'
+        /policy/app-policy.json > /tmp/app-policy.json;
+        rc admin kms key create local/ --name chartwarden-bil-uat1d >/dev/null;
+        rc admin policy create local/ chartwarden-bil-uat1d-app /tmp/app-policy.json >/dev/null;
+        rc admin user add local/ "$$OBJECT_STORE_APP_ACCESS_KEY" "$$OBJECT_STORE_APP_SECRET_KEY" >/dev/null;
+        rc admin policy attach local/ chartwarden-bil-uat1d-app --user "$$OBJECT_STORE_APP_ACCESS_KEY" >/dev/null
+    environment:
+      RUSTFS_ADMIN_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_ACCESS_KEY:?launcher must generate the task root identity}
+      RUSTFS_ADMIN_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY:?launcher must generate the task root credential}
+      OBJECT_STORE_APP_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:?launcher must generate a restricted object-store identity}
+      OBJECT_STORE_APP_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:?launcher must generate a restricted object-store credential}
+    volumes:
+      - ./deploy/production/object-store/app-policy.json:/policy/app-policy.json:ro
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    restart: "no"
+
+  docling-worker:
+    profiles: ["document-extraction"]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile.uat
+    command: ["bun", "/app/node_modules/vite/bin/vite.js", "--config", "vite.config.ts", "--configLoader", "native", "--host", "0.0.0.0"]
+    working_dir: /app/apps/web
+    environment:
+      NODE_ENV: development
+      VITE_API_PROXY_TARGET: http://api:3000
+      VITE_HOST: 0.0.0.0
+      VITE_PORT: "5173"
+      VITE_CACHE_DIR: /tmp/chartwarden-vite-cache
+    ports: !reset []
+    volumes:
+      - type: bind
+        source: ./node_modules
+        target: /app/node_modules
+        read_only: true
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:' + process.env.VITE_PORT + '/')).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      api:
+        condition: service_healthy
+
+networks:
+  default:
+    internal: true
+  scan:
+    internal: true
