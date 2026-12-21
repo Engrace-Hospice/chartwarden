@@ -16,6 +16,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { registerPlatformJob, systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, isNull, lte } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { ADMITTING_STAFF_ASSIGNMENT_ROLE } from "../seams/care-team-provider";
 import { M5_JOB_SCHEDULES, M5_QUEUES } from "./index";
 
@@ -95,7 +96,8 @@ export function registerAdmittingGrantExpiryWorker(
 
 export async function scheduleAdmittingGrantExpiry(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M5_ADMITTING_GRANT_EXPIRY_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "daily",
     {},
     {
