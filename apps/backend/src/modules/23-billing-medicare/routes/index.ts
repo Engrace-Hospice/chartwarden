@@ -29,6 +29,7 @@ export {
   visitChargeVersionsForOrg,
 } from "./visit-charge-service";
 
+import type { StagingPreparationReservationService } from "../services/staging-preparation-reservation";
 import type { StediTestStagingRuntime } from "../services/stedi-test-staging-runtime";
 import type { EdiProfileRouteService } from "./edi-profile-service";
 import type { M23ReadRouteService } from "./read-service";
@@ -81,6 +82,8 @@ export interface M23RouteServices {
   readonly renderSynthetic837iPreview?: ClaimsRouteDeps["renderSynthetic837iPreview"];
   readonly previewIntegrityKey?: string;
   readonly stediTestStaging?: StediTestStagingRuntime | null;
+  /** Internal operator-only preparation handoff; absent outside an isolated staging composition. */
+  readonly stagingPreparationReservationService?: StagingPreparationReservationService;
   readonly readStagingSyntheticReadiness?: ClaimsRouteDeps["readStagingSyntheticReadiness"];
   readonly stediTestSubmitRateLimit?: ClaimsRouteDeps["stediTestSubmitRateLimit"];
   /** F-210 — the tenant-entered hospice rate-table service (absent ⇒ the /billing/rate-tables routes are not mounted). */

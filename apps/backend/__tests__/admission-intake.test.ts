@@ -472,6 +472,18 @@ describe("M6-T07 — §7.2 admission wizard + R-AC-01 activation gate", () => {
       },
     });
     expect(cti.statusCode).toBe(201);
+    const operatorCannotSignAsHospicePhysician = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-hospice-md`,
+      headers: SUP,
+      payload: {
+        signingPhysicianName: "Jane Testoperator",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: cti.json().version,
+      },
+    });
+    expect(operatorCannotSignAsHospicePhysician.statusCode).toBe(403);
+
     const mdSigned = await app.inject({
       method: "POST",
       url: `/api/v1/cti/${cti.json().id}/sign-hospice-md`,
@@ -483,6 +495,18 @@ describe("M6-T07 — §7.2 admission wizard + R-AC-01 activation gate", () => {
       },
     });
     expect(mdSigned.statusCode).toBe(200);
+
+    const staleAttendingSignature = await app.inject({
+      method: "POST",
+      url: `/api/v1/cti/${cti.json().id}/sign-attending`,
+      headers: ATTENDING_MD,
+      payload: {
+        signingPhysicianName: "Taylor Testclinician",
+        signingPhysicianNpi: "1234567893",
+        ifVersion: cti.json().version,
+      },
+    });
+    expect(staleAttendingSignature.statusCode).toBe(409);
 
     const wrongActor = await app.inject({
       method: "POST",

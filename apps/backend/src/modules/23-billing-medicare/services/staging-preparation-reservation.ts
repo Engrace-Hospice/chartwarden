@@ -31,6 +31,56 @@ export type StagingPreparationReservationFailure =
   | "domain_identity_mismatch"
   | "binding_race";
 
+export type StagingPreparationHandoffPhase =
+  | "awaiting_referral"
+  | "awaiting_patient"
+  | "awaiting_admission"
+  | "awaiting_election"
+  | "awaiting_clinical_signatures"
+  | "awaiting_admission_activation"
+  | "awaiting_claim_assembly"
+  | "awaiting_claim_validation"
+  | "claim_ready_for_staging_review"
+  | "failed"
+  | "expired"
+  | "revoked";
+
+export interface StagingPreparationHandoffAction {
+  readonly action:
+    | "create_referral"
+    | "resolve_patient"
+    | "convert_referral_to_admission"
+    | "prepare_election_statement"
+    | "sign_election_statement"
+    | "draft_cti"
+    | "sign_hospice_physician_cti"
+    | "sign_attending_physician_cti"
+    | "activate_admission"
+    | "assemble_claim"
+    | "validate_claim"
+    | "review_staging_readiness";
+  readonly requiredRole:
+    | "intake_staff"
+    | "patient_or_representative"
+    | "hospice_physician"
+    | "attending_physician"
+    | "billing_operator";
+  /** Opaque M6 resource identity, returned only to the pinned staging operator. */
+  readonly resourceId?: string;
+  readonly resourceVersion?: number;
+}
+
+export interface StagingPreparationHandoff {
+  readonly reservationId: string;
+  readonly reservationState: schema.M23StagingPreparationState;
+  readonly phase: StagingPreparationHandoffPhase;
+  readonly version: number;
+  readonly expiresAt: Date;
+  readonly dispatchEnabled: false;
+  readonly referralCorrelation: string;
+  readonly nextAction: StagingPreparationHandoffAction | null;
+}
+
 export class StagingPreparationReservationRefused extends Error {
   constructor(readonly reason: StagingPreparationReservationFailure) {
     super(`Staging preparation identity is unavailable (${reason})`);
@@ -39,6 +89,13 @@ export class StagingPreparationReservationRefused extends Error {
 }
 
 export interface StagingPreparationReservationService {
+  /** Verifies the pinned operator and isolated database/capability without creating domain records. */
+  preflight(input: { readonly actor: StagingBootstrapOperatorActor }): Promise<{
+    readonly available: true;
+    readonly fixtureId: string;
+    readonly routeVerification: "deferred_until_claim_exists";
+    readonly dispatchEnabled: false;
+  }>;
   /** Uses server-pinned fixture/date/account facts. The caller cannot choose domain resource IDs. */
   reserve(input: { readonly actor: StagingBootstrapOperatorActor }): Promise<{
     readonly reservationId: string;
@@ -81,6 +138,16 @@ export interface StagingPreparationReservationService {
     readonly reservationId: string;
     readonly reason: string;
   }): Promise<void>;
+  /** Rebinds only identities already produced by their owning domain workflows; safe to repeat after a lost response. */
+  resume(input: {
+    readonly actor: StagingBootstrapOperatorActor;
+    readonly reservationId: string;
+  }): Promise<StagingPreparationHandoff>;
+  /** Reconstructs an operator-safe handoff from current RLS-scoped M5/M6/M23 facts. */
+  readHandoff(input: {
+    readonly actor: StagingBootstrapOperatorActor;
+    readonly reservationId: string;
+  }): Promise<StagingPreparationHandoff>;
   expire(input: {
     readonly actor: StagingBootstrapOperatorActor;
     readonly reservationId: string;
@@ -283,6 +350,16 @@ export function buildStagingPreparationReservationService(input: {
   }
 
   return {
+    async preflight({ actor }) {
+      const { value } = await withCapability(actor, async () => ({
+        available: true as const,
+        fixtureId: identity.fixtureId,
+        routeVerification: "deferred_until_claim_exists" as const,
+        dispatchEnabled: false as const,
+      }));
+      return value;
+    },
+
     async reserve({ actor }) {
       const createdAt = now();
       const expiresAt = new Date(createdAt.getTime() + RESERVATION_TTL_MS);
@@ -619,6 +696,379 @@ export function buildStagingPreparationReservationService(input: {
             ),
           );
       });
+    },
+
+    async resume({ actor, reservationId }) {
+      // Domain creation remains owned by M5/M6/M23. This operation only replays the immutable
+      // correlation reads/bindings after those normal services have committed, so a lost response
+      // cannot cause another patient, admission, or claim to be created here.
+      const current = await this.readHandoff({ actor, reservationId });
+      if (
+        current.reservationState === "completed" ||
+        current.reservationState === "failed" ||
+        current.reservationState === "expired" ||
+        current.reservationState === "revoked" ||
+        current.phase === "expired"
+      ) {
+        return current;
+      }
+      const referralId = await this.readGeneratedReferralId({ actor, reservationId });
+      if (referralId) {
+        for (const bind of [
+          () => this.bindGeneratedPatient({ actor, reservationId }),
+          () => this.bindGeneratedAdmission({ actor, reservationId }),
+          () => this.bindGeneratedClaim({ actor, reservationId }),
+        ]) {
+          try {
+            await bind();
+          } catch (error) {
+            if (
+              error instanceof StagingPreparationReservationRefused &&
+              error.reason === "domain_identity_unavailable"
+            ) {
+              break;
+            }
+            throw error;
+          }
+        }
+      }
+      return this.readHandoff({ actor, reservationId });
+    },
+
+    async readHandoff({ actor, reservationId }) {
+      const operator = await authorize.authorize({ actor, runtime: input.runtime! });
+      return withOrgContext(
+        input.applicationDb,
+        { organizationId: identity.organizationId, userId: operator.userId },
+        async (tx) => {
+          const database = await tx.execute(sql`
+            SELECT current_database() AS database_name,
+                   current_user AS role_name,
+                   role.rolbypassrls AS bypass_rls
+              FROM pg_roles role
+             WHERE role.rolname = current_user
+          `);
+          const databaseRow = (
+            database as unknown as {
+              rows?: readonly {
+                database_name: string;
+                role_name: string;
+                bypass_rls: boolean;
+              }[];
+            }
+          ).rows?.[0];
+          if (
+            !databaseRow ||
+            databaseRow.database_name !== `cw_stedi_test_${identity.deploymentId}` ||
+            databaseRow.role_name !== APP_ROLE ||
+            databaseRow.bypass_rls
+          ) {
+            throw new StagingPreparationReservationRefused("database_mismatch");
+          }
+
+          const [row] = await tx
+            .select()
+            .from(schema.m23StagingPreparationReservation)
+            .where(
+              and(
+                eq(schema.m23StagingPreparationReservation.id, reservationId),
+                eq(schema.m23StagingPreparationReservation.deploymentId, identity.deploymentId),
+                eq(schema.m23StagingPreparationReservation.organizationId, identity.organizationId),
+                eq(
+                  schema.m23StagingPreparationReservation.providerEntityId,
+                  identity.providerEntityId,
+                ),
+                eq(schema.m23StagingPreparationReservation.fixtureId, identity.fixtureId),
+              ),
+            )
+            .limit(1);
+          if (!row) throw new StagingPreparationReservationRefused("reservation_missing");
+          if (!reservationMatches(row, identity, operator)) {
+            throw new StagingPreparationReservationRefused("reservation_conflict");
+          }
+
+          const base = {
+            reservationId: row.id,
+            reservationState: row.state,
+            version: row.version,
+            expiresAt: row.expiresAt,
+            dispatchEnabled: false as const,
+            referralCorrelation: row.referralExternalId,
+          };
+          if (row.state === "revoked") {
+            return { ...base, phase: "revoked" as const, nextAction: null };
+          }
+          if (row.state === "failed") {
+            return { ...base, phase: "failed" as const, nextAction: null };
+          }
+          if (row.state === "expired" || row.expiresAt <= now()) {
+            return { ...base, phase: "expired" as const, nextAction: null };
+          }
+
+          const [referral] = await tx
+            .select({
+              id: schema.referrals.id,
+              patientId: schema.referrals.patientId,
+              convertedAdmissionId: schema.referrals.convertedAdmissionId,
+              status: schema.referrals.status,
+            })
+            .from(schema.referrals)
+            .where(
+              and(
+                eq(schema.referrals.organizationId, identity.organizationId),
+                eq(schema.referrals.externalReferralId, row.referralExternalId),
+              ),
+            )
+            .limit(1);
+          if (!referral) {
+            return {
+              ...base,
+              phase: "awaiting_referral" as const,
+              nextAction: {
+                action: "create_referral" as const,
+                requiredRole: "intake_staff" as const,
+              },
+            };
+          }
+          if (!referral.patientId) {
+            return {
+              ...base,
+              phase: "awaiting_patient" as const,
+              nextAction: {
+                action: "resolve_patient" as const,
+                requiredRole: "intake_staff" as const,
+                resourceId: referral.id,
+              },
+            };
+          }
+
+          if (!row.patientId || row.patientId !== referral.patientId) {
+            return {
+              ...base,
+              phase: "awaiting_patient" as const,
+              nextAction: {
+                action: "resolve_patient" as const,
+                requiredRole: "intake_staff" as const,
+                resourceId: referral.id,
+              },
+            };
+          }
+          const admissionId = row.admissionId ?? referral.convertedAdmissionId;
+          if (!admissionId) {
+            return {
+              ...base,
+              phase: "awaiting_admission" as const,
+              nextAction: {
+                action: "convert_referral_to_admission" as const,
+                requiredRole: "intake_staff" as const,
+                resourceId: referral.id,
+              },
+            };
+          }
+          const [admission] = await tx
+            .select({ id: schema.admissions.id, status: schema.admissions.status })
+            .from(schema.admissions)
+            .where(
+              and(
+                eq(schema.admissions.organizationId, identity.organizationId),
+                eq(schema.admissions.id, admissionId),
+                eq(schema.admissions.patientId, referral.patientId),
+                eq(schema.admissions.providerEntityId, identity.providerEntityId),
+              ),
+            )
+            .limit(1);
+          if (!admission)
+            throw new StagingPreparationReservationRefused("domain_identity_mismatch");
+
+          const periods = await tx
+            .select({
+              id: schema.electionPeriods.id,
+              status: schema.electionPeriods.status,
+              electionStatementId: schema.electionPeriods.electionStatementId,
+              ctiId: schema.electionPeriods.ctiId,
+            })
+            .from(schema.electionPeriods)
+            .where(
+              and(
+                eq(schema.electionPeriods.organizationId, identity.organizationId),
+                eq(schema.electionPeriods.admissionId, admission.id),
+                eq(schema.electionPeriods.effectiveAt, identity.electionEffectiveDate),
+              ),
+            )
+            .limit(2);
+          if (periods.length !== 1 || !periods[0]) {
+            return {
+              ...base,
+              phase: "awaiting_election" as const,
+              nextAction: {
+                action: "prepare_election_statement" as const,
+                requiredRole: "intake_staff" as const,
+                resourceId: admission.id,
+              },
+            };
+          }
+          const period = periods[0];
+          const [statement] = period.electionStatementId
+            ? await tx
+                .select({
+                  id: schema.electionStatements.id,
+                  version: schema.electionStatements.version,
+                  status: schema.electionStatements.status,
+                  signerKind: schema.electionStatements.signerKind,
+                })
+                .from(schema.electionStatements)
+                .where(
+                  and(
+                    eq(schema.electionStatements.organizationId, identity.organizationId),
+                    eq(schema.electionStatements.id, period.electionStatementId),
+                    eq(schema.electionStatements.electionPeriodId, period.id),
+                  ),
+                )
+                .limit(1)
+            : [];
+          if (statement?.status !== "signed") {
+            return {
+              ...base,
+              phase: "awaiting_election" as const,
+              nextAction: statement
+                ? {
+                    action: "sign_election_statement" as const,
+                    requiredRole: "patient_or_representative" as const,
+                    resourceId: statement.id,
+                    resourceVersion: statement.version,
+                  }
+                : {
+                    action: "prepare_election_statement" as const,
+                    requiredRole: "intake_staff" as const,
+                    resourceId: period.id,
+                  },
+            };
+          }
+
+          const [cti] = period.ctiId
+            ? await tx
+                .select({
+                  id: schema.certificationsOfTerminalIllness.id,
+                  version: schema.certificationsOfTerminalIllness.version,
+                  hospiceMdId: schema.certificationsOfTerminalIllness.hospiceMdId,
+                  hospiceMdSignedAt: schema.certificationsOfTerminalIllness.hospiceMdSignedAt,
+                  attendingMdId: schema.certificationsOfTerminalIllness.attendingMdId,
+                  attendingMdSignedAt: schema.certificationsOfTerminalIllness.attendingMdSignedAt,
+                  status: schema.certificationsOfTerminalIllness.status,
+                })
+                .from(schema.certificationsOfTerminalIllness)
+                .where(
+                  and(
+                    eq(
+                      schema.certificationsOfTerminalIllness.organizationId,
+                      identity.organizationId,
+                    ),
+                    eq(schema.certificationsOfTerminalIllness.id, period.ctiId),
+                    eq(schema.certificationsOfTerminalIllness.electionPeriodId, period.id),
+                  ),
+                )
+                .limit(1)
+            : [];
+          if (!cti || cti.status === "voided") {
+            return {
+              ...base,
+              phase: "awaiting_clinical_signatures" as const,
+              nextAction: {
+                action: "draft_cti" as const,
+                requiredRole: "hospice_physician" as const,
+                resourceId: period.id,
+              },
+            };
+          }
+          if (!cti.hospiceMdSignedAt) {
+            return {
+              ...base,
+              phase: "awaiting_clinical_signatures" as const,
+              nextAction: {
+                action: "sign_hospice_physician_cti" as const,
+                requiredRole: "hospice_physician" as const,
+                resourceId: cti.id,
+                resourceVersion: cti.version,
+              },
+            };
+          }
+          if (cti.attendingMdId && !cti.attendingMdSignedAt) {
+            return {
+              ...base,
+              phase: "awaiting_clinical_signatures" as const,
+              nextAction: {
+                action: "sign_attending_physician_cti" as const,
+                requiredRole: "attending_physician" as const,
+                resourceId: cti.id,
+                resourceVersion: cti.version,
+              },
+            };
+          }
+          if (admission.status !== "active") {
+            return {
+              ...base,
+              phase: "awaiting_admission_activation" as const,
+              nextAction: {
+                action: "activate_admission" as const,
+                requiredRole: "intake_staff" as const,
+                resourceId: admission.id,
+              },
+            };
+          }
+          if (!row.claimId) {
+            return {
+              ...base,
+              phase: "awaiting_claim_assembly" as const,
+              nextAction: {
+                action: "assemble_claim" as const,
+                requiredRole: "billing_operator" as const,
+                resourceId: admission.id,
+              },
+            };
+          }
+          const [claim] = await tx
+            .select({
+              id: schema.claim.id,
+              state: schema.claim.state,
+              version: schema.claim.version,
+              latestValidationRunId: schema.claim.latestValidationRunId,
+            })
+            .from(schema.claim)
+            .where(
+              and(
+                eq(schema.claim.organizationId, identity.organizationId),
+                eq(schema.claim.id, row.claimId),
+                eq(schema.claim.providerEntityId, identity.providerEntityId),
+                eq(schema.claim.patientId, row.patientId),
+                eq(schema.claim.admissionId, admission.id),
+              ),
+            )
+            .limit(1);
+          if (!claim) throw new StagingPreparationReservationRefused("domain_identity_mismatch");
+          if (claim.state !== "READY") {
+            return {
+              ...base,
+              phase: "awaiting_claim_validation" as const,
+              nextAction: {
+                action: "validate_claim" as const,
+                requiredRole: "billing_operator" as const,
+                resourceId: claim.id,
+                resourceVersion: claim.version,
+              },
+            };
+          }
+          return {
+            ...base,
+            phase: "claim_ready_for_staging_review" as const,
+            nextAction: {
+              action: "review_staging_readiness" as const,
+              requiredRole: "billing_operator" as const,
+              resourceId: claim.id,
+              resourceVersion: claim.version,
+            },
+          };
+        },
+      );
     },
 
     async readBoundTarget() {

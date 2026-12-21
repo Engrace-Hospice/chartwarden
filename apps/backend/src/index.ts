@@ -1410,7 +1410,10 @@ import { buildClearinghouseAttemptResolutionService } from "./modules/23-billing
 import { buildExternalNoticeOnboardingPort } from "./modules/23-billing-medicare/services/external-notice-onboarding-port";
 import { resolveInpatientCapDifferential } from "./modules/23-billing-medicare/services/inpatient-cap-differential";
 import { SensitiveValue } from "./modules/23-billing-medicare/services/sensitive-value";
-import { readBoundStediTestStagingTarget } from "./modules/23-billing-medicare/services/staging-preparation-reservation";
+import {
+  buildStagingPreparationReservationService,
+  readBoundStediTestStagingTarget,
+} from "./modules/23-billing-medicare/services/staging-preparation-reservation";
 import { buildStagingSyntheticEvidenceComposition } from "./modules/23-billing-medicare/services/staging-synthetic-composition";
 import { stediTestStagingRuntimeFromEnv } from "./modules/23-billing-medicare/services/stedi-test-staging-runtime";
 import { createStediTestSubmissionArtifactStore } from "./modules/23-billing-medicare/services/stedi-test-submission-artifact";
@@ -4131,6 +4134,35 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  const stagingBootstrapDatabaseUrl = process.env.STEDI_TEST_STAGING_M23_BOOTSTRAP_DATABASE_URL;
+  let stagingBootstrapDbHandle: ReturnType<typeof createDbClient> | undefined;
+  if (stagingBootstrapDatabaseUrl !== undefined) {
+    const identity = stediTestStagingRuntime?.identity;
+    let applicationUrl: URL;
+    let bootstrapUrl: URL;
+    try {
+      applicationUrl = new URL(process.env.DATABASE_URL ?? "");
+      bootstrapUrl = new URL(stagingBootstrapDatabaseUrl);
+    } catch {
+      throw new Error("Stedi Test staging bootstrap database configuration is invalid");
+    }
+    if (
+      stediTestStagingRuntime?.deployment !== "staging" ||
+      !identity ||
+      !process.env.DATABASE_URL ||
+      applicationUrl.protocol !== bootstrapUrl.protocol ||
+      applicationUrl.hostname !== bootstrapUrl.hostname ||
+      applicationUrl.port !== bootstrapUrl.port ||
+      applicationUrl.pathname !== bootstrapUrl.pathname ||
+      applicationUrl.pathname !== `/cw_stedi_test_${identity.deploymentId}` ||
+      bootstrapUrl.username === "chartwarden_app"
+    ) {
+      throw new Error("Stedi Test staging bootstrap database configuration is not isolated");
+    }
+    // This separately provisioned, least-privilege login may SET ROLE to the non-login M23 staging
+    // bootstrap capability. It is never the customer application pool and cannot enable dispatch.
+    stagingBootstrapDbHandle = createDbClient({ connectionString: stagingBootstrapDatabaseUrl });
+  }
   if (stediTestStagingRuntime?.deployment === "staging" && dbHandle) {
     const boundTarget = await readBoundStediTestStagingTarget(dbHandle.db, stediTestStagingRuntime);
     stediTestStagingRuntime = { ...stediTestStagingRuntime, target: boundTarget };
@@ -8950,6 +8982,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 medicareNoticeOperationalIssueService: m23NoticeOperationalIssues,
                 previewIntegrityKey: process.env.CLAIM_PREVIEW_INTEGRITY_KEY,
                 stediTestStaging: stediTestStagingRuntime,
+                ...(stagingBootstrapDbHandle &&
+                stediTestStagingRuntime?.deployment === "staging" &&
+                stediTestStagingRuntime.identity
+                  ? {
+                      stagingPreparationReservationService:
+                        buildStagingPreparationReservationService({
+                          runtime: stediTestStagingRuntime,
+                          applicationDb: dbHandle.db,
+                          bootstrapDb: stagingBootstrapDbHandle.db,
+                          sessionContextResolver: getSeam("SessionContextResolver"),
+                        }),
+                    }
+                  : {}),
                 ...(stediStagingSyntheticComposition
                   ? {
                       readStagingSyntheticReadiness: (readinessInput) =>
@@ -11199,6 +11244,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   }
   // Close the separate M35 platform-ops credential pool on shutdown (when configured).
   if (platformDbHandle) app.addHook("onClose", () => platformDbHandle.close());
+  if (stagingBootstrapDbHandle) {
+    app.addHook("onClose", () => stagingBootstrapDbHandle!.close());
+  }
   if (destructionDbHandle) app.addHook("onClose", () => destructionDbHandle.close());
   if (auditArchiveDbHandle) app.addHook("onClose", () => auditArchiveDbHandle.close());
 
