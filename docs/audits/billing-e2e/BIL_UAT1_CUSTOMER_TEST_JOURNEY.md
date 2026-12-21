@@ -390,4 +390,5 @@ The runtime meets the launcher, platform dependency, authentication, storage, eg
 This runtime has no provider, patient, admission, clearinghouse account or eligible claim. It does not qualify claim assembly, normal validation/READY, confirmation, Claim.MD adapter interception, billing outbox delivery, claim submission persistence, acknowledgment ingestion, or fresh-session claim history. Those remain the next BIL-UAT1 implementation scopes. Genuine Claim.MD/Stedi acceptance and production release approval remain separate. Overall BIL-UAT1: `BIL_UAT1_PARTIAL`. Genuine vendor requests: **0**.
 
 - Starting HEAD: `f58fddbada09a30230c9bc8efa92cd7364ac82bb`.
-- Final HEAD and PR publication are recorded after commit/push below.
+- Runtime implementation commit: `cbfd03784d44926603e27a23fa154ea44570a9ec` on task branch `task/bil-uat1d-runtime-20261221`.
+- PR #1409 was open and Draft at the last pre-publication read; publication is to the existing `feat/billing-test-journey-20261221` head without changing its base. The final remote head is recorded in the PR description.
