@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmod,
   lstat,
@@ -62,6 +62,27 @@ const SERVICES = new Set([
   "web",
 ]);
 const UAT_ORG_SLUG = "juniper-valley-hospice-uat";
+
+async function bunDependencyCacheScope(): Promise<string> {
+  const rootDockerfile = await readFile(join(ROOT, "Dockerfile"), "utf8");
+  const webDockerfile = await readFile(join(ROOT, "apps/web/Dockerfile.uat"), "utf8");
+  const versions = [...rootDockerfile.matchAll(/^FROM oven\/bun:(\d+\.\d+\.\d+)-/gm)].map(
+    (match) => match[1]!,
+  );
+  const webVersion = webDockerfile.match(/^FROM oven\/bun:(\d+\.\d+\.\d+)-/m)?.[1];
+  if (!versions.length || new Set(versions).size !== 1 || webVersion !== versions[0]) {
+    fail("UAT Bun Dockerfiles must use one exact shared Bun version before caching dependencies");
+  }
+  const dockerPlatform = run("docker", ["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"]);
+  if (dockerPlatform.status !== 0) fail("Docker server platform could not be verified");
+  const platform = process.env.DOCKER_DEFAULT_PLATFORM?.trim() || dockerPlatform.stdout.trim();
+  if (!/^linux\/(amd64|arm64)$/.test(platform)) {
+    fail("UAT dependency cache requires a recognized Linux Docker target platform");
+  }
+  const lockfile = await readFile(join(ROOT, "bun.lock"));
+  const lockHash = createHash("sha256").update(lockfile).digest("hex");
+  return `uat1d-bun-${versions[0]}-${platform.replace("/", "-")}-${lockHash.slice(0, 24)}`;
+}
 
 function fail(message: string): never {
   throw new Error(message);
@@ -186,6 +207,7 @@ async function initializeState(): Promise<RuntimeState> {
     worker: await allocatePort(used),
     web: await allocatePort(used),
   };
+  const cacheScope = await bunDependencyCacheScope();
   const m34 = `kek-bil-uat1d:${randomBytes(32).toString("base64")}`;
   const m35 = `m35-bil-uat1d:${randomBytes(32).toString("base64")}`;
   const adminPassword = secret();
@@ -193,6 +215,7 @@ async function initializeState(): Promise<RuntimeState> {
   const betterAuthSecret = secret();
   const env: Record<string, string> = {
     CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+    CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE: cacheScope,
     CHARTWARDEN_BIL_UAT_IMAGE_PREFIX: project,
     CHARTWARDEN_DB_NAME: database,
     CHARTWARDEN_BIL_UAT_DATABASE_NAME: database,
@@ -270,6 +293,11 @@ async function loadState(): Promise<RuntimeState> {
   }
   const env = parseEnv(await readFile(parsed.envFile, "utf8"));
   let envUpdated = false;
+  const cacheScope = await bunDependencyCacheScope();
+  if (env.CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE !== cacheScope) {
+    env.CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE = cacheScope;
+    envUpdated = true;
+  }
   if (!env.CHARTWARDEN_BIL_UAT_IMAGE_PREFIX) {
     env.CHARTWARDEN_BIL_UAT_IMAGE_PREFIX = parsed.project;
     envUpdated = true;
@@ -312,6 +340,7 @@ async function composeConfig(state: RuntimeState): Promise<Record<string, unknow
         string,
         {
           environment?: Record<string, string>;
+          build?: { args?: Record<string, string | number | null> };
           image?: string;
           network_mode?: string;
           networks?: Record<string, unknown> | string[];
@@ -335,6 +364,15 @@ async function composeConfig(state: RuntimeState): Promise<Record<string, unknow
     }
   }
   const runtimeEnv = parseEnv(await readFile(state.envFile, "utf8"));
+  const cacheScope = runtimeEnv.CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE;
+  if (!cacheScope) fail("task-owned Bun dependency cache scope is missing");
+  for (const name of ["migrate", "api", "worker", "provision-gateway"] as const) {
+    if (services[name]?.build?.args?.BUN_CACHE_SCOPE !== cacheScope) {
+      fail(
+        `${name} dependency cache is not bound to the current lockfile, Bun version, and target platform`,
+      );
+    }
+  }
   const externalCredentials = [
     "M24_CREDENTIAL_ENCRYPTION_KEY",
     "MESSAGING_ENCRYPTION_KEY",
@@ -1449,6 +1487,7 @@ async function status(): Promise<void> {
   const report = {
     project: state.project,
     database: state.database,
+    bunDependencyCacheScope: (await envFor(state)).CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE,
     services,
     taskNetworkIsolation: await inspectIsolation(state),
     fictionalTenantAvailable: await hasUatTenant(state).catch(() => false),
