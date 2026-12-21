@@ -352,6 +352,31 @@ describe("ClaimEditor — type of bill", () => {
       params: { path: { id: CLAIM }, header: { "If-Match": "3" } },
     });
   });
+
+  it("does not label an unknown blocked route as a legacy MAC route", async () => {
+    editor(detail(), vi.fn(), {
+      route: { status: "not_applicable" },
+      previewVersion: 3,
+      previewGeneratedAt: "2026-11-17T15:00:00.000Z",
+      previewExpiresAt: null,
+      previewConfirmationToken: null,
+      payloadDigest: null,
+      payloadDigestStatus: "not_available_from_read_projection",
+      submissionEligible: false,
+      rendererStatus: "blocked",
+      rendererGaps: [{ field: "payer", reason: "missing" }],
+    });
+
+    expect(
+      await screen.findByText(
+        "Configured route details are unavailable because the 837I preview is blocked.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("837I rendering is blocked; route verification could not complete."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Legacy MAC route applies/)).toBeNull();
+  });
 });
 
 describe("ClaimWorkbench — needs-attention filter", () => {

@@ -539,6 +539,8 @@ export function ClaimEditor(): JSX.Element {
                   </>
                 ) : routePreview.status === "verified" ? (
                   "Configured clearinghouse route is verified; mode is not available in this preview."
+                ) : routePreview.rendererStatus === "blocked" ? (
+                  "Configured route details are unavailable because the 837I preview is blocked."
                 ) : (
                   "Configured route: Medicare MAC"
                 )}
@@ -555,7 +557,9 @@ export function ClaimEditor(): JSX.Element {
               <output>
                 {routePreview.status === "verified"
                   ? `${clearinghouseName ?? "Clearinghouse"} route verified for this provider and environment.`
-                  : "Legacy MAC route applies; Claim.MD payer routing is not selected."}
+                  : routePreview.rendererStatus === "blocked"
+                    ? "837I rendering is blocked; route verification could not complete."
+                    : "Legacy MAC route applies; Claim.MD payer routing is not selected."}
               </output>
               <p>
                 Preparation check is based on claim version {routePreview.previewVersion}; the final

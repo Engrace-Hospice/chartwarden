@@ -53,9 +53,9 @@ Steps 1–6 are implemented UI paths. A real browser session through a disposabl
 
 | Check | Result |
 | --- | --- |
-| Billing DOM tests: claim editor, workbench, stale preview, and Claim.MD response/status projection | 3 files passed; 14 tests passed. |
+| Billing DOM tests: claim editor, workbench, stale preview, Claim.MD response/status projection, and blocked-route copy | 3 files passed; 15 tests passed. |
 | Backend Claim.MD rehearsal + 837I loader tests | 2 files passed; 42 tests passed, 1 existing test skipped. The rehearsal uses fake/in-memory billing repositories and an intercepted adapter; it is not PostgreSQL or BullMQ qualification. |
-| Affected TypeScript projects | `NODE_OPTIONS=--max-old-space-size=5632 node_modules/.bin/tsc -b apps/backend apps/web --pretty false` passed. |
+| Affected TypeScript projects | `NODE_OPTIONS=--max-old-space-size=5632 node_modules/.bin/tsc -b apps/backend apps/web --pretty false` passed; after the final blocked-route copy fix, `tsc -b apps/web --pretty false` passed again. |
 | Changed-file Biome | 13 source/test files passed with `--diagnostic-level=error`. |
 | Targeted PHI scan | 15 changed source/test/report/index files clean. |
 | Targeted Gitleaks | All 15 changed files clean. |
