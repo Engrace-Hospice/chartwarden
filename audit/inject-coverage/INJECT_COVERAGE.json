@@ -4,7 +4,7 @@
     "covered": 40,
     "routes": 2162,
     "coveredRoutes": 2162,
-    "directRoutesReferenced": 1964
+    "directRoutesReferenced": 1965
   },
   "modules": [
     {
@@ -846,7 +846,7 @@
         "apps/backend/__tests__/messaging-routes.test.ts",
         "apps/backend/__tests__/messaging-webhooks.test.ts"
       ],
-      "directRoutesReferenced": 167
+      "directRoutesReferenced": 168
     },
     {
       "module": "37-ipu",

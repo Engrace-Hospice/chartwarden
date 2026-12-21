@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlertInboxProvider } from "../../shell/alert-inbox";
+import { attentionGet } from "../../shell/attention-test-support";
 import { SessionProvider } from "../../shell/session";
 import { MessagePromotionButton } from "./message-promotion-button";
 import { NotificationsInbox } from "./notifications-inbox";
@@ -134,10 +135,11 @@ describe("PromotionsList filter switch", () => {
 
 describe("Chart proposals inbox tab", () => {
   function mountInbox(options: { enabled: boolean; permissions: string[]; url?: string }) {
+    const answerAttention = attentionGet([]);
     const GET = vi.fn(async (path: string, _init?: unknown) =>
       path === "/api/v1/messaging/chart-promotions"
         ? listAnswer([], options.enabled)
-        : { data: { alerts: [] }, error: undefined },
+        : answerAttention(path),
     );
     const client = { GET, POST: vi.fn() } as unknown as ApiClient;
     render(

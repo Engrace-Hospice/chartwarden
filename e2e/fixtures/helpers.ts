@@ -204,7 +204,8 @@ export async function axeViolationSummaries(
  * Enrol a WebAuthn passkey on the current session, so the account can satisfy a step-up gate (F-081).
  *
  * A Chromium VIRTUAL AUTHENTICATOR (CDP `WebAuthn.addVirtualAuthenticator`) stands in for the
- * hardware. Everything else is the product's own path: the real `/security/passkeys` screen, the real
+ * hardware. Everything else is the product's own path: the real `/security/passkeys` screen (headed
+ * "Sign-in security"), the real
  * `navigator.credentials.create` ceremony, Better Auth's real `verify-registration`, and the real row
  * in `passkey`. Nothing is faked at the API boundary — the point of driving step-up from a browser at
  * all is that this is the ONE layer no server-side test can reach, and the three defects it found were
@@ -251,7 +252,9 @@ export async function enrolPasskey(page: Page): Promise<string> {
     return authenticatorId;
   }
   await page.goto("/security/passkeys");
-  await expect(page.getByRole("heading", { name: "Passkeys" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Sign-in security" })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.getByRole("button", { name: "Register passkey" }).click();
   await expect
     .poll(

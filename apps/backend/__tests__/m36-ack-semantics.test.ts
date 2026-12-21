@@ -162,6 +162,18 @@ const WORDING_ALLOWLIST: Readonly<Record<string, string>> = {
     "WP 6.1 (ADR-0091) the work inbox screen: it shows the urgent acknowledgment band and has no acknowledge control",
   "apps/web/src/modules/36-messaging/smart-inbox-wording.ts":
     "WP 6.1 (ADR-0091) the work inbox wording for the urgent acknowledgment band; nothing is acknowledged here",
+  "packages/messaging/src/attention/attention-policy.ts":
+    "attention foundation: the policy field says whether an acknowledgment request is required (unknown, not_required or required) and the semantic that names it; it is owned by the existing acknowledgment-request workflow and labels no delivery, open or read receipt",
+  "packages/messaging/src/attention/attention-projection.ts":
+    "attention foundation: the projection copies the policy's acknowledgment-required value onto an item; it labels no delivery, open or read receipt",
+  "packages/messaging/src/interfaces/attention.ts":
+    "attention foundation: names the outstanding acknowledgment-request counter of the attention projection; it labels no delivery, open or read receipt",
+  "packages/messaging/src/store/in-memory-service.ts":
+    "attention foundation: the in-memory service reports the outstanding acknowledgment-request counter as unsupported; it labels no delivery, open or read receipt",
+  "apps/backend/src/modules/36-messaging/routes/messaging-typebox.ts":
+    "attention foundation: the response schema names the acknowledgment-required field and the outstanding acknowledgment-request counter of the attention projection; it labels no delivery, open or read receipt",
+  "apps/web/src/modules/36-messaging/notifications-inbox.tsx":
+    "attention foundation: the notifications inbox points to an acknowledgment request that is handled in its existing workflow; it has no acknowledge control and labels no delivery, open or read receipt",
   "apps/backend/src/modules/36-messaging/analytics/response-analytics-reader.ts":
     "WP 6.2 (ADR-0092) response analytics: aggregate figures ABOUT acknowledgments (counts, medians, rates); it reads and reports, and acknowledges nothing",
   "apps/web/src/modules/36-messaging/response-analytics-wording.ts":
