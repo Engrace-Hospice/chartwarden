@@ -18,6 +18,7 @@ import { planBedsideCheckReminder } from "@chartwarden/inpatient";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, asc, eq, gt, notInArray } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { WriteOutboxPort } from "../routes/service-drizzle";
 import type { ActiveOrgListPort } from "./cron-workers";
 
@@ -213,7 +214,8 @@ export async function scheduleM37IvBedsideWatchdog(
   connection: ConnectionOptions,
 ): Promise<Queue[]> {
   const queue = new Queue(M37_IV_BEDSIDE_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {

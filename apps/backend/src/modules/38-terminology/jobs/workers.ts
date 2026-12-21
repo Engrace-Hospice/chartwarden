@@ -22,6 +22,7 @@ import {
 // and two loads of one system must never interleave. `terminology.scheduled_icd10cm` carries TWO repeatable jobs
 // (`dry_run` Sep 15 — fetch + stage only; `activate` Oct 1 — resume the staged version), per §4.3.
 import { type ConnectionOptions, type Job, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   ICD10CM_ACTIVATE_JOB,
   ICD10CM_DRY_RUN_JOB,
@@ -237,7 +238,8 @@ export async function scheduleM38Jobs(connection: ConnectionOptions): Promise<Qu
   for (const e of entries) {
     const queue = queues.get(e.queue) ?? new Queue(e.queue, { connection });
     queues.set(e.queue, queue);
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       e.name,
       {},
       {
