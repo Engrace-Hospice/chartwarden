@@ -7,5 +7,6 @@ export {
   type MdmRouteService,
   type MergeRequestRow,
   type NppesSyncRun,
+  type PhysicianLicenseVerificationInput,
   createInMemoryMdmBackend,
 } from "./service";

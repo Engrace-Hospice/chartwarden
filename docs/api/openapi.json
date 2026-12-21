@@ -206002,6 +206002,71 @@
         }
       }
     },
+    "/api/v1/mdm/license/evidence/{id}/revoke": {
+      "post": {
+        "operationId": "postApiV1MdmLicenseEvidenceByIdRevoke",
+        "tags": [
+          "40-mdm"
+        ],
+        "summary": "Append a revocation revision to genuine physician-license evidence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sourceReference"
+                ],
+                "properties": {
+                  "sourceReference": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mdm/license/manual": {
       "post": {
         "operationId": "postApiV1MdmLicenseManual",
@@ -206093,6 +206158,100 @@
                   },
                   "expiresOn": {
                     "format": "date",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mdm/license/verification": {
+      "post": {
+        "operationId": "postApiV1MdmLicenseVerification",
+        "tags": [
+          "40-mdm"
+        ],
+        "summary": "Record human-reviewed, date-bounded genuine physician-license evidence",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "canonicalPhysicianId",
+                  "jurisdiction",
+                  "validFrom",
+                  "validThrough",
+                  "evidenceSourceType",
+                  "sourceReference"
+                ],
+                "properties": {
+                  "canonicalPhysicianId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "jurisdiction": {
+                    "pattern": "^[A-Za-z]{2}$",
+                    "type": "string"
+                  },
+                  "licenseIdentifier": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "validFrom": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "validThrough": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "evidenceSourceType": {
+                    "anyOf": [
+                      {
+                        "const": "manual_state_board_review",
+                        "type": "string"
+                      },
+                      {
+                        "const": "documented_license_copy",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sourceReference": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$",
                     "type": "string"
                   }
                 }
