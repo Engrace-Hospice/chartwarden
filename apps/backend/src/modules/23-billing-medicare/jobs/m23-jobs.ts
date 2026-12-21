@@ -65,6 +65,7 @@ import {
   holdUnlessClaimsBillingEntitled,
 } from "../../../bootstrap/claims-billing-gate";
 import { readProviderIdentityOnTx } from "../../../bootstrap/provider-entity-resolver";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { isPlatformClaimMdAccount, shouldRunLegacyClaimMdAckPoll } from "../claimmd-capture/config";
 import { claimMdEvidenceAccountMatches, claimMdEvidenceFor } from "../claimmd-evidence/store";
 import type { WorkerAlertPort } from "../services/alert-ports";
@@ -4437,7 +4438,8 @@ export async function scheduleM23Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const [name, pattern, params] of schedules) {
     const queue = new Queue(name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {
@@ -4484,7 +4486,8 @@ export async function scheduleM23WatchJobs(connection: ConnectionOptions): Promi
   return Promise.all(
     schedules.map(async ([name, pattern, params]) => {
       const queue = new Queue(name, { connection });
-      await queue.add(
+      await upsertRepeatingJob(
+        queue,
         "scheduled",
         {},
         {
@@ -4509,7 +4512,8 @@ export async function scheduleM23TransportAckJobs(connection: ConnectionOptions)
   return Promise.all(
     schedules.map(async ([name, pattern, params]) => {
       const queue = new Queue(name, { connection });
-      await queue.add(
+      await upsertRepeatingJob(
+        queue,
         "scheduled",
         {},
         {
@@ -4538,7 +4542,8 @@ export async function scheduleM23LaunchJobs(connection: ConnectionOptions): Prom
   return Promise.all(
     schedules.map(async ([name, pattern, params]) => {
       const queue = new Queue(name, { connection });
-      await queue.add(
+      await upsertRepeatingJob(
+        queue,
         "scheduled",
         {},
         {
