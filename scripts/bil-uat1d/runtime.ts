@@ -1277,6 +1277,41 @@ async function runSeed(state: RuntimeState): Promise<void> {
   });
 }
 
+async function runDomainFixture(
+  state: RuntimeState,
+  command: "seed-domain" | "verify-domain",
+): Promise<void> {
+  await verifyOwnedResources(state);
+  const env = await envFor(state);
+  await verifyDatabase(state, env);
+  const appUrl = new URL(
+    `postgres://chartwarden_app:${encodeURIComponent(env.CHARTWARDEN_APP_PASSWORD ?? "")}@127.0.0.1:${state.ports.postgres}/${state.database}`,
+  );
+  const platformUrl = new URL(
+    `postgres://chartwarden_platform_login:${encodeURIComponent(env.CHARTWARDEN_PLATFORM_PASSWORD ?? "")}@127.0.0.1:${state.ports.postgres}/${state.database}`,
+  );
+  if (!env.CHARTWARDEN_APP_PASSWORD)
+    fail("task-owned application database credential is unavailable");
+  if (!env.CHARTWARDEN_PLATFORM_PASSWORD)
+    fail("task-owned platform database credential is unavailable");
+  runInherit("bun", ["run", "scripts/bil-uat1d/domain-fixture.ts", command], {
+    ...composeProcessEnv(),
+    ...env,
+    DATABASE_URL: appUrl.toString(),
+    DATABASE_PLATFORM_URL: platformUrl.toString(),
+    DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
+    CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+    CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
+    CHARTWARDEN_BIL_UAT_PROJECT: state.project,
+    ...(process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE
+      ? {
+          CHARTWARDEN_BIL_UAT_REFERENCE_DATE: process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE,
+        }
+      : {}),
+    M34_TENANT_KEK: env.CHARTWARDEN_M34_TENANT_KEK,
+  });
+}
+
 async function launchBrowserJourney(state: RuntimeState): Promise<Record<string, unknown>> {
   const env = await envFor(state);
   if (!(await credentialsAvailable(state)))
@@ -1485,6 +1520,11 @@ async function main(): Promise<void> {
       if (!state) fail("runtime is not initialized");
       await runSeed(state);
       break;
+    case "seed-domain":
+    case "verify-domain":
+      if (!state) fail("runtime is not initialized");
+      await runDomainFixture(state, command);
+      break;
     case "status":
       if (!state) fail("runtime is not initialized");
       await status();
@@ -1515,7 +1555,7 @@ async function main(): Promise<void> {
       break;
     case "help":
       console.log(
-        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|status|verify|browser|restart|logs|down [--purge]>",
+        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|verify-domain|status|verify|browser|restart|logs|down [--purge]>",
       );
       break;
     default:

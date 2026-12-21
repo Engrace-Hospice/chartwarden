@@ -392,3 +392,129 @@ This runtime has no provider, patient, admission, clearinghouse account or eligi
 - Starting HEAD: `f58fddbada09a30230c9bc8efa92cd7364ac82bb`.
 - Runtime implementation commit: `cbfd03784d44926603e27a23fa154ea44570a9ec` on task branch `task/bil-uat1d-runtime-20261221`.
 - PR #1409 was open and Draft at the last pre-publication read; publication is to the existing `feat/billing-test-journey-20261221` head without changing its base. The final remote head is recorded in the PR description.
+
+## BIL-UAT1E — portable fictional hospice domain fixture (2026-12-21)
+
+**Disposition: `BIL_UAT1E_DOMAIN_FIXTURE_PARTIAL`. Overall BIL-UAT1 remains `BIL_UAT1_PARTIAL`.**
+
+This continuation adds a task-only `seed-domain` and read-only `verify-domain` path to the UAT1D
+launcher. It uses M5 patient intake/address/coverage services and M6 referral conversion to prepare a
+fictional Medicare FFS patient and a pending hospice admission. It does not create a claim or claim
+that billing validation reaches `READY`.
+
+### Starting refs and dependencies
+
+- Starting HEAD: `31dcc48149807214ec18a020b980a7a584d55cf8` on the PR #1409 published branch. The
+  task changes are in the isolated continuation branch `task/bil-uat1e-domain-fixture-20261221`.
+- At the read before this work, #1409 was open/Draft against `main`; its `Compliance gates`,
+  `Repo-wide lint`, and `Secret and PHI scan` passed. No review was recorded. It remains Draft.
+- #1406 is open, not merged, targets `main`, head
+  `f1a56cb9f586fc792ee4a8518f9e136dc7542617`, and has the three PR-gate checks passing. It adds
+  date-bounded M40 physician-license evidence and a restricted synthetic fixture assessment. A
+  review was requested from `fabwebdev`; no submitted approval was observed. This fixture did not
+  import or duplicate it.
+- #1407 is open, not merged, targets `main`, head
+  `8089b9f0bcc79cff54450e28449c455374080fea`, and has the three PR-gate checks passing. Its
+  synthetic NOE provider is explicitly in-memory test evidence, not a persistent NOE or MAC
+  acknowledgment. This fixture did not import or duplicate it.
+- #1301 remains Draft at `c1d28843ec2ef313c768deb90623a4c50bbabba5`; #1408 remains Draft at
+  `14bc3bd6bec00acc7d2a3839e5c848b2712debb1`; #1302 is merged. Issue #820 remains open/reopened:
+  its non-`no_receipt` quarantine replay and `fetchClaimStatus` criteria are not addressed here.
+- No unreviewed dependency was merged or silently added to the main-targeting #1409 branch. No PR
+  or issue was merged, retargeted, closed, or marked Ready for Review.
+
+### Fixture prerequisite matrix
+
+| Domain fact | Owner and supported operation | Persisted/observed result | Status |
+| --- | --- | --- | --- |
+| Fictional organization and billing-only user | Existing UAT1D base seed and M2/M3 fixture | Existing isolated tenant/user; billing actor remains without clinical signer roles | Previously qualified by UAT1D |
+| Provider shell and service location | M1 site-admin services and repository using the restricted app connection; M34 task KEK seals the synthetic tax identifier | One active fictional provider and one fictional Oregon location; provider and location use normal lifecycle transitions | Preliminary fixture smoke passed; final clean run blocked before database startup |
+| Patient and Medicare identity | M5 `createPatientFromIntake` / `findPatientCandidates` / `confirmPatient` | One fictional M5 patient, using the approved synthetic MBI, invented demographics and fictional address | Preliminary fixture smoke passed; final clean run blocked |
+| Primary Medicare FFS coverage | M5 `addPayer` route service | One rank-1 synthetic coverage with reference-date start and open end; benefit-period source is explicitly unverified staff entry | Preliminary fixture smoke passed; final clean run blocked |
+| Referral and hospice admission | M6 create/triage/qualify/accept referral services | One converted referral bound to the M5 patient; one M6-generated pending admission and pending first 90-day period | Preliminary fixture smoke passed; final clean run blocked |
+| Election statement and signatures | M6 election/CTI domain plus authenticated clinician signing contracts | No signed election or CTI | Missing: no reviewed, authorized fictional physician identity and signing sessions in the base branch |
+| License evidence | M40 date-bounded assessment in #1406 | No license evidence was written | Dependency #1406 is unmerged and needs its normal review/integration; no genuine verification was fabricated |
+| Timely NOE evidence | M23 isolated NOE test context in #1407 | No operational `ACK_ACCEPTED` or MAC response was written | #1407 is an in-memory test helper, not a durable acceptance record |
+| Active RHC, M7 care plan, official rate and provider billing facts | M6/M7/M23 owner workflows and source configuration | Not created | Remains necessary for positive M23 claim assembly/validation |
+| Clearinghouse Test account and route | Tenant clearinghouse and Claim.MD route contracts | None | UAT1F dependency; no credential, endpoint or vendor evidence added |
+| Claim and submission | M23 assembly and submission | 0 claims; 0 submissions in the preliminary smoke | Not attempted; no READY claim was manufactured |
+
+### Runtime and verification results
+
+The earlier same-task disposable-runtime smoke exercised the initial version of the domain script and
+observed one provider, location, patient, primary coverage, converted referral, pending admission,
+and first period, with zero claims and zero submissions. That run preceded the final stricter
+synthetic identifier, address, coverage-date, benefit-period-source, and read-back assertions; it is
+recorded as preliminary service-flow evidence only and does **not** qualify the final fixture source.
+
+The final fixture source now refuses conflicting provider/location identities, uses an approved
+synthetic NPI and test address, fixes the first period to `staff_entered_unverified`, and verifies the
+exact coverage and admission reference dates. Static validation passed:
+
+| Command | Result |
+| --- | --- |
+| `bunx biome check --write scripts/bil-uat1d/runtime.ts scripts/bil-uat1d/domain-fixture.ts` | Passed: 2 changed TypeScript files, no fixes required on final run. |
+| `NODE_OPTIONS=--max-old-space-size=5632 bunx tsc -b scripts/tsconfig.json --pretty false` | Passed after final fixture assertions. |
+| `bun run billing:uat1d -- status` on the prior task-owned runtime | Passed identity and isolation read; the project/database were the UAT1D-owned `b01d4ae3` resources. |
+| `bun run billing:uat1d -- verify` before clean teardown | Passed the prior UAT1D runtime, M2/M35 and storage checks. This is not a domain-seed or BullMQ business-outcome result. |
+| `bun run billing:uat1d -- down --purge` | Passed identity-checked teardown of that task-owned environment only. |
+| `bun run billing:uat1d -- up` for clean recreation under project `chartwarden-bil-uat1d-e131b28f` | Failed during image dependency installation, before any containers or database were initialized. Docker BuildKit reported Bun tarball integrity failures; an independent `curl` probe to `registry.npmjs.org` timed out resolving DNS. No seed command ran on this recreation. |
+| Second clean `bun run billing:uat1d -- up` under project `chartwarden-bil-uat1d-18785d45` | The registry root resolved, pinned base images and the web image built, but the API/worker `bun install --frozen-lockfile --production --omit=peer` layer failed after about six minutes with `IntegrityCheckFailed` for multiple locked package tarballs. No migrations, fixture seeds, or application containers started. |
+| `bunx vitest run apps/backend/__tests__/gap-115-m2-org-admin.test.ts --reporter=dot` | Passed: 33 tests. |
+| `bunx vitest run apps/backend/__tests__/site-admin-unique-conflict.test.ts --reporter=dot` | Passed: 3 tests. |
+| `bunx vitest run apps/backend/__tests__/admission-workflow-acceptance.test.ts --reporter=dot` | Passed: 14 tests. These are focused in-memory/service regressions, not substitutes for the blocked disposable PostgreSQL run. |
+| `bunx biome check scripts/bil-uat1d/runtime.ts scripts/bil-uat1d/domain-fixture.ts docs/runbooks/billing-uat1d-runtime.md docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md` | Passed; two TypeScript files checked (Markdown is not a Biome-supported input). |
+| `NODE_OPTIONS=--max-old-space-size=5632 bunx tsc -b scripts/tsconfig.json --pretty false` | Passed against the final fixture source. |
+| `bun run harness:phi-scan -- scripts/bil-uat1d/runtime.ts scripts/bil-uat1d/domain-fixture.ts docs/runbooks/billing-uat1d-runtime.md docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md` | Passed: 4 files clean. |
+| `gitleaks dir --no-banner --redact=100 scripts/bil-uat1d/runtime.ts scripts/bil-uat1d/domain-fixture.ts docs/runbooks/billing-uat1d-runtime.md docs/audits/billing-e2e/BIL_UAT1_CUSTOMER_TEST_JOURNEY.md` | Passed; no leaks found. Gitleaks scanned the repository working tree. |
+| `bun run arch:compliance`, `bun run arch:tenancy`, `bun run arch:migration-numbering`, `bun run arch:architecture-docs` | Passed on the implementation branch; the architecture-docs check reported the same three pre-existing warn-only missing `verified-against` stamps in unrelated documents. |
+| `git diff --check` | Passed. |
+
+Both task-owned partial Compose projects (`chartwarden-bil-uat1d-e131b28f` and
+`chartwarden-bil-uat1d-18785d45`) were removed through the launcher's identity-checked
+`bun run billing:uat1d -- down --purge`; the second command also removed its partially built images
+and private task configuration. Filtered Docker checks showed no matching task containers, network,
+volumes, or image after cleanup. No broad Docker cleanup was run.
+
+Consequently, `seed-domain` and `verify-domain` on the final source, clean final browser authentication,
+final clean recreation, and final domain database read-back are **not qualified**. The observed build
+failure is at the frozen package-tarball integrity layer; the endpoint root was reachable on the
+second attempt, but locked dependency artifacts still failed verification. No vendor/healthcare URL
+was contacted. Neither failed build started API or worker containers and both made zero external
+vendor requests.
+
+### Security and containment
+
+The launcher checks the owned Compose project and actual disposable database identity before the
+fixture command. The script checks the PostgreSQL database name, administrator, application login,
+platform login, and `chartwarden_app.rolbypassrls = false`. M1/M5/M6 operations use the app pool and
+organization context; M1 creates and activates the provider/location through its existing services.
+The setup-only administrator connection creates the task-local fictional payer reference and narrow
+intake identity/role. The script does not grant fixture-writing or platform access to
+`chartwarden_app`. The billing user remains without clinical signer roles. The verifier checks that the patient is invisible under a different organization
+context. The runtime's dispatch configuration remains absent/disabled; no Claim.MD route or credential
+is configured. Genuine vendor/healthcare requests and genuine claim POSTs: **0**.
+
+The UAT1D criterion for a supported application-generated BullMQ job with a correlated persisted
+business outcome remains open and must carry forward unchanged to UAT1G. M5/M6 outbox publication in
+this fixture is not evidence that the canonical BullMQ business outcome was consumed.
+
+### Remaining owner-module actions
+
+1. Complete normal review/integration of #1406 and #1407 before using their source in #1409. They
+   must remain separate from a fake active vendor account or genuine-license claim.
+2. Establish the smallest supported fictional MDM physician and distinct authenticated clinical
+   actor contracts so M6 election/CTI signing can pass through legitimate authorization. The existing
+   `bilch1t` synthetic access path is not reusable and was not touched.
+3. Add supported M7 care-plan and M6 active RHC/service facts plus the required effective billing
+   rate/configuration; verify the normal M23 prerequisite reader without relaxing validation.
+4. UAT1F must provision the disposable Claim.MD Test account/route and local HTTP interception. Only
+   afterward can the full wizard reach assembly and the normal validator be evaluated against the
+   complete scenario.
+5. Restore the disposable build dependency network (or an approved reproducible dependency cache),
+   then rerun `up`, `seed`, `seed-domain`, `verify-domain`, `browser`, and `verify` from a clean
+   task-owned runtime. The current exact-source runtime qualification is blocked at startup.
+
+The current state remains useful for UAT1E as a supported partial fixture, but the acceptance
+condition that no clinical/provider/coverage/licensing/service/rate dependency remains unresolved is
+not met. The full customer journey remains unqualified and #1409 must stay Draft.

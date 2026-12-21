@@ -1,8 +1,9 @@
 # Billing UAT1D isolated runtime
 
-This launcher recreates the isolated runtime used by the Billing UAT1 browser work. It does not
-prepare a patient, admission, claim, clearinghouse account, or submission. The only seeded business
-records are the fictional Juniper Valley Hospice UAT organization and its billing-only user.
+This launcher recreates the isolated runtime used by the Billing UAT1 browser work. The base seed
+creates the fictional Juniper Valley Hospice UAT organization and billing-only user. The optional
+domain seed adds the limited fictional provider, M5 patient/coverage, and M6 referral/pending
+admission described below; it does not create a claim, clearinghouse account, or submission.
 
 ## Requirements
 
@@ -40,6 +41,48 @@ profile is not started; the API's document-extraction capability stays unbound a
 `seed` creates only the fictional UAT tenant and billing-only actor. It refuses an existing UAT
 tenant rather than purging or reseeding it. A clean runtime recreation is the supported reset.
 
+### Fictional hospice domain preparation
+
+After `seed`, the task-owned fixture can prepare and verify the ordinary M5/M6 facts that are
+currently supported on this branch:
+
+```bash
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
+```
+
+The date is an explicit fictional reference date used for Medicare coverage and admission. Use the
+same date when resuming that runtime; a conflicting date is refused. If it is omitted, the fixture
+uses the current UTC date, so set it explicitly for a reproducible clean recreation.
+
+Before each command, the launcher checks its task-owned Compose and database identities. The domain
+script verifies the actual database name, `chartwarden_app` identity and `NOBYPASSRLS` status. M5
+generates or resolves the fictional patient using the synthetic MBI, adds a fictional address and
+primary Medicare FFS coverage through its route service, and refuses ambiguous identity, address,
+or coverage conflicts. M6 creates/resumes a uniquely correlated referral and uses the normal referral
+conversion service to create the pending admission and first 90-day benefit-period row. The benefit
+period is recorded as `staff_entered_unverified`; it is not represented as a HETS/ELGA/ELGH check.
+The read-only verifier uses `chartwarden_app` with organization context and confirms provider,
+patient, address, coverage interval, referral, pending admission, period sequence/source, zero claims,
+zero submissions, and an invisible cross-tenant patient read.
+
+The provider entity and service location use M1's existing site-admin services and repository under
+the restricted app role; provider status moves through its normal `created → active` transition.
+Provider tax-identification material is synthetic, encrypted with the task-local M34 key, and never
+printed. The fictional payer reference and narrow intake membership/role are initialized by the
+task-only script through a separate disposable administrator connection; the app role is not granted
+those setup privileges. All patient,
+referral, address, payer-coverage, and admission transitions use the owning M5/M6 services and the
+catalog-validating M5/M6 transactional outbox publisher.
+
+This is deliberately a partial domain fixture. It does not create a CTI, election signature,
+physician identity, signed clinical evidence, active RHC period, M7 care plan, M40 synthetic license
+row, accepted NOE, official rate configuration, clearinghouse route, or claim. Do not use this state
+to claim that M23 validation reaches READY. #1406 (M40) and #1407 (synthetic NOE) remain open and
+unmerged; the NOE helper is in-memory test evidence and does not create operational MAC acceptance.
+The full supported clinician and remaining billing facts require their reviewed owner-module
+contracts before they can be added safely.
+
 `browser` runs only the portable Billing navigation/missing-clearinghouse scenario. It enrolls a
 passkey and establishes a fresh passkey-backed session through the normal application routes. To
 select an installed system browser instead of Playwright's installed Chromium, set its executable
@@ -75,6 +118,8 @@ For a clean, reproducible recreation:
 bun run billing:uat1d -- down
 bun run billing:uat1d -- up
 bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
 bun run billing:uat1d -- browser
 bun run billing:uat1d -- verify
 ```
