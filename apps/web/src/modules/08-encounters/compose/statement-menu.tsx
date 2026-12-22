@@ -203,8 +203,13 @@ export function StatementMenu({
               >
                 <summary style={statementGroupSummary}>
                   <span style={statementGroupTitle}>{group.label}</span>
-                  <span style={statementGroupCount}>
-                    {selectedCount} of {group.entries.length} selected
+                  <span
+                    style={{
+                      ...statementGroupCount,
+                      ...(selectedCount > 0 ? statementGroupCountActive : null),
+                    }}
+                  >
+                    <strong>{selectedCount}</strong> of {group.entries.length} selected
                   </span>
                 </summary>
                 <div style={{ ...entryGrid, padding: "0 0.65rem 0.65rem" }}>
@@ -266,9 +271,27 @@ const statementGroupTitle = {
 } as const;
 
 const statementGroupCount = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.2rem",
   flexShrink: 0,
   fontSize: "0.68rem",
   color: "var(--color-on-surface-variant)",
+} as const;
+
+const statementGroupCountActive = {
+  color: "var(--color-primary)",
+} as const;
+
+const entrySelectedMark = {
+  alignSelf: "flex-start",
+  padding: "0.12rem 0.4rem",
+  borderRadius: 999,
+  background: "color-mix(in srgb, var(--color-primary) 17%, var(--color-surface))",
+  color: "var(--color-primary)",
+  fontSize: "0.66rem",
+  lineHeight: 1.35,
+  fontWeight: 750,
 } as const;
 
 interface StatementCardProps {
@@ -311,6 +334,11 @@ function StatementCard({
 
         <span style={entryContent}>
           <span style={entryText}>{entry.label}</span>
+          {selected ? (
+            <span style={entrySelectedMark} aria-hidden="true">
+              ✓ Selected
+            </span>
+          ) : null}
 
           {entry.bodySystem ? (
             <span style={entryMetaRow}>

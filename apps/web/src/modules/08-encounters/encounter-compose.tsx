@@ -17,7 +17,7 @@ import {
   useApiClient,
 } from "@chartwarden/ui";
 import type { JSX } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BlockerFunction, useBlocker, useNavigate, useParams } from "react-router-dom";
 import { type PanelStatus, withPanelStatus } from "../../shell/panel-status";
 import { PlanOfCareStep } from "../07-care-plan/change-proposals";
@@ -173,8 +173,9 @@ export function EncounterCompose(): JSX.Element {
     [reportPanel],
   );
   const loadSequence = useRef(0);
-  // Focus for the heading of the open section, so a drafted section opened from the strip takes the reader to it.
-  const [sectionHeadingRef, focusSectionHeading] = useFocusRequest<HTMLHeadingElement>();
+  // The open section's heading receives focus after navigation, so the current section stays clear and easy to find.
+  const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
+  const sectionSwitchPending = useRef(false);
   const [previewHeadingRef, focusPreviewHeading] = useFocusRequest<HTMLHeadingElement>();
 
   const load = useCallback(async (): Promise<EncounterView | null> => {
@@ -463,9 +464,23 @@ export function EncounterCompose(): JSX.Element {
     humanize(sectionId);
 
   const openFromSummary = (sectionId: string): void => {
+    if (sectionId === openSection) {
+      const heading = sectionHeadingRef.current;
+      heading?.scrollIntoView?.({ block: "start", behavior: "auto" });
+      heading?.focus({ preventScroll: true });
+      return;
+    }
+    sectionSwitchPending.current = true;
     setOpenSection(sectionId);
-    focusSectionHeading();
   };
+
+  useLayoutEffect(() => {
+    if (!sectionSwitchPending.current) return;
+    sectionSwitchPending.current = false;
+    const heading = sectionHeadingRef.current;
+    heading?.scrollIntoView?.({ block: "start", behavior: "auto" });
+    heading?.focus({ preventScroll: true });
+  }, [openSection]);
 
   const { readStored, applyStored, refreshPreview, refreshFromPanel } = usePreviewSync({
     client,
@@ -659,7 +674,11 @@ export function EncounterCompose(): JSX.Element {
               refusal={refusal}
             />
 
-            {vitalsInSection ? null : <div hidden={!vitalsOpen}>{vitalsForm}</div>}
+            {vitalsInSection ? null : (
+              <div hidden={!vitalsOpen} style={!vitalsOpen ? { display: "none" } : undefined}>
+                {vitalsForm}
+              </div>
+            )}
 
             <div className="wx-encounter-compose-workspace" style={workspace}>
               <SectionRail
@@ -678,6 +697,7 @@ export function EncounterCompose(): JSX.Element {
                     <SectionEditorHeader
                       section={active}
                       chip={activeChip}
+                      facts={factsOf(active)}
                       selectionCount={activeSelectionCount}
                       headingRef={sectionHeadingRef}
                     />
@@ -712,7 +732,14 @@ export function EncounterCompose(): JSX.Element {
                         {...noWoundConcerns}
                       />
                       {vitalsInSection ? (
-                        <div hidden={active.sectionId !== VITALS_SECTION_ID}>{vitalsForm}</div>
+                        <div
+                          hidden={active.sectionId !== VITALS_SECTION_ID}
+                          style={
+                            active.sectionId !== VITALS_SECTION_ID ? { display: "none" } : undefined
+                          }
+                        >
+                          {vitalsForm}
+                        </div>
                       ) : null}
                       <PlanNextVisitPanel
                         active={active.sectionId === PLAN_SECTION_ID}

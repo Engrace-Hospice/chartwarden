@@ -51,9 +51,14 @@ function RecordedPanelsView({
       {sections.map((section) => {
         const kind = section.recordedPanel;
         if (!kind) return null;
+        const inactive = section.sectionId !== activeSectionId;
         const report = (status: PanelStatus): void => onStatusChange(kind, status);
         return (
-          <div key={section.sectionId} hidden={section.sectionId !== activeSectionId}>
+          <div
+            key={section.sectionId}
+            hidden={inactive}
+            style={inactive ? { display: "none" } : undefined}
+          >
             {kind === "adl" ? (
               <AdlPanel
                 encounterId={encounterId}
