@@ -50208,6 +50208,90 @@
                               }
                             }
                           },
+                          "rnCoverage": {
+                            "type": "object",
+                            "required": [
+                              "state",
+                              "unitLabel",
+                              "firstObservedAt",
+                              "lastVerifiedAt",
+                              "resolvedAt",
+                              "lastKnownCoverage"
+                            ],
+                            "properties": {
+                              "state": {
+                                "anyOf": [
+                                  {
+                                    "const": "active",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "resolved",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unavailable",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "unitLabel": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "firstObservedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastVerifiedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "resolvedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownCoverage": {
+                                "anyOf": [
+                                  {
+                                    "const": "uncovered",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "recovered",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
                           "acknowledgment": {
                             "anyOf": [
                               {
@@ -50652,6 +50736,90 @@
                             }
                           }
                         },
+                        "rnCoverage": {
+                          "type": "object",
+                          "required": [
+                            "state",
+                            "unitLabel",
+                            "firstObservedAt",
+                            "lastVerifiedAt",
+                            "resolvedAt",
+                            "lastKnownCoverage"
+                          ],
+                          "properties": {
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "active",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "resolved",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "unitLabel": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "firstObservedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "lastVerifiedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resolvedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "lastKnownCoverage": {
+                              "anyOf": [
+                                {
+                                  "const": "uncovered",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "recovered",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
                         "acknowledgment": {
                           "anyOf": [
                             {
@@ -50989,6 +51157,7 @@
                     "unreadOccurrences",
                     "activePersistentConditions",
                     "activeCriticalConditions",
+                    "rnCoverageActiveConditions",
                     "outstandingAcknowledgments",
                     "actionableWork"
                   ],
@@ -51168,6 +51337,64 @@
                       ]
                     },
                     "activeCriticalConditions": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "rnCoverageActiveConditions": {
                       "anyOf": [
                         {
                           "type": "object",

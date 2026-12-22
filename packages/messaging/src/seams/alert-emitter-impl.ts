@@ -12,7 +12,7 @@
 // recipient; out-of-band is additive per preference; voice is SOS-only; quiet-hours/vacation are
 // evaluated fresh. This file only feeds the engine and counts the result.
 
-import type { AlertEmitter } from "../interfaces/alert-emitter";
+import { type AlertEmitter, NoEligibleAlertRecipientsError } from "../interfaces/alert-emitter";
 import type { AlertCategory, AlertSeverity, NotificationChannel } from "../interfaces/kinds";
 import {
   DESIGNATED_EVENT_TYPES,
@@ -214,6 +214,13 @@ export function createAlertEmitter(ports: AlertEmitterPorts): AlertEmitter {
         });
         deliveries.push(...planned.plan);
         trail.push(...planned.trail);
+      }
+
+      // Some source events cannot be treated as delivered when their authoritative audience is empty.
+      // Throw before persistence so an outbox retry can succeed after routing configuration is repaired;
+      // storing an empty alert under the stable correlation id would make every replay a permanent no-op.
+      if (input.requireRecipients === true && recipientUnion.size === 0) {
+        throw new NoEligibleAlertRecipientsError(input.eventType);
       }
 
       const { alertId, occurrences } = await ports.persist({

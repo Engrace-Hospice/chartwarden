@@ -298,18 +298,21 @@ describe("M36 alert plans for the batch 11 events", () => {
   const ev = (eventType: string, payload: Record<string, unknown>) =>
     ({ id: "e1", organizationId: "org-1", eventType, payload }) as never;
 
-  it("rn_uncovered is critical and keyed per unit per uncovered hour (the 5-minute tick dedupes)", () => {
-    const p = (hour: string) =>
+  it("rn_uncovered dedupes one episode/hour but preserves same-hour recurrence", () => {
+    const p = (hour: string, episodeId = "650e8400-e29b-41d4-a716-446655440000") =>
       planIpuAlert(
         ev("m37.shift.rn_uncovered", {
           unitId: "u1",
           hourStartAt: hour,
-          episodeId: "650e8400-e29b-41d4-a716-446655440000",
+          episodeId,
         }),
       );
     expect(p("h1").severity).toBe("critical");
     expect(p("h1").correlationKey).toBe(p("h1").correlationKey);
     expect(p("h1").correlationKey).not.toBe(p("h2").correlationKey);
+    expect(p("h1").correlationKey).not.toBe(
+      p("h1", "650e8400-e29b-41d4-a716-446655440001").correlationKey,
+    );
   });
 
   it("coverage_gap_projected is a warn keyed by unit + the gap's start", () => {

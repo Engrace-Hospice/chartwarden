@@ -1,4 +1,4 @@
-import type { ModuleEventContribution } from "@chartwarden/types";
+import { type ModuleEventContribution, TRIAGE_ESCALATION_TRIGGER_KINDS } from "@chartwarden/types";
 // apps/backend/src/modules/19-oncall/events-by-m19.ts — Module 19's outbox-event catalog contribution,
 // the `m19.*` taxonomy `write-service-drizzle.ts` and the D10 inbound-trigger watchdog
 // (`consumers/inbound-trigger.ts`) publish/declare, closed over `M19_EVENT_NAMES` (@chartwarden/types,
@@ -96,10 +96,36 @@ export const M19_OUTBOX_EVENTS: ModuleEventContribution = [
     payloadSchema: Type.Object({
       ...callEventBase,
       escalationId: id,
-      tier: id,
-      triggerKind: id,
+      tier: Type.Union([
+        Type.Literal("tier_1_rn_supervisor"),
+        Type.Literal("tier_2_clinical_manager"),
+        Type.Literal("tier_3_medical_director"),
+        Type.Literal("tier_4_compliance_officer"),
+        Type.Literal("tier_5_external"),
+      ]),
+      triggerKind: Type.Union([
+        Type.Literal("manual"),
+        Type.Literal("red_flag_question"),
+        Type.Literal("mandatory_protocol"),
+        Type.Literal("sla_breach"),
+      ]),
+      // Mandatory protocol rows carry their source classification and the source-owned tier fan-out.
+      // Older/manual escalation rows intentionally omit these fields; M36 must never infer a protocol
+      // family from a title, narrative, or severity.
+      protocolKey: Type.Optional(id),
+      notifyTiers: Type.Optional(
+        Type.Array(
+          Type.Union([
+            Type.Literal("tier_1_rn_supervisor"),
+            Type.Literal("tier_2_clinical_manager"),
+            Type.Literal("tier_3_medical_director"),
+            Type.Literal("tier_4_compliance_officer"),
+            Type.Literal("tier_5_external"),
+          ]),
+        ),
+      ),
     }),
-    declaredConsumers: [],
+    declaredConsumers: ["m36"],
     isOutboxOnly: true,
   },
   {
@@ -304,11 +330,12 @@ export const M19_OUTBOX_EVENTS: ModuleEventContribution = [
     eventName: "m19.triage_call.escalation_sla_breached",
     moduleOwner: "m19",
     description:
-      "A `triage_escalation` stayed unacknowledged past its tier SLA — published (re-paged at most every 30 minutes) by the §4.8 `escalation-sla` cron (`jobs/escalation-sla.ts`); M36 turns it into the `m19.triage.escalation_sla_breached` page to the clinical-supervisor / DON / org-admin role set. Ids, an enum and minutes only — never the escalation's free text.",
+      "A `triage_escalation` stayed unacknowledged past its tier SLA — published (re-paged at most every 30 minutes) by the §4.8 `escalation-sla` cron (`jobs/escalation-sla.ts`); M36 selects a distinct ordinary or mandatory alert rule from M19's trigger kind. Ids, enums and minutes only — never the escalation's free text.",
     payloadSchema: Type.Object({
       ...callEventBase,
       escalationId: id,
       tier: id,
+      triggerKind: Type.Union(TRIAGE_ESCALATION_TRIGGER_KINDS.map((value) => Type.Literal(value))),
       mandatory: Type.Boolean(),
       slaTargetMinutes: Type.Integer({ minimum: 1 }),
       minutesOpen: Type.Integer({ minimum: 0 }),

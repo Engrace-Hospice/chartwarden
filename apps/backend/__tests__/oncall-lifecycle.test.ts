@@ -357,6 +357,10 @@ describe("D4 / §7.3 — applyProtocol pins a version and gates on scope", () =>
       notifyTiers: ["tier_1_rn_supervisor", "tier_3_medical_director"],
     });
     expect(effects).toContainEqual({
+      kind: "outbox",
+      event: "m19.triage_call.escalation_recorded",
+    });
+    expect(effects).not.toContainEqual({
       kind: "alert",
       alert: "m19.triage.mandatory_escalation_triggered",
     });

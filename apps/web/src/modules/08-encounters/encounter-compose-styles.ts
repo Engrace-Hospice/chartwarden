@@ -370,6 +370,7 @@ export const editorTitle: CSSProperties = {
   fontSize: "1.05rem",
   fontWeight: 700,
   color: "var(--color-on-surface)",
+  scrollMarginTop: "6.5rem",
 };
 
 export const editorDescription: CSSProperties = {
@@ -378,6 +379,17 @@ export const editorDescription: CSSProperties = {
   fontSize: "0.78rem",
   lineHeight: 1.45,
   color: "var(--color-on-surface-variant)",
+};
+
+export const editorAction: CSSProperties = {
+  margin: "0.55rem 0 0",
+  padding: "0.5rem 0.65rem",
+  borderLeft: "3px solid var(--color-primary)",
+  borderRadius: "0 0.45rem 0.45rem 0",
+  background: "var(--color-surface-container-low)",
+  color: "var(--color-on-surface-variant)",
+  fontSize: "0.74rem",
+  lineHeight: 1.4,
 };
 
 export const requiredBadge: CSSProperties = {
@@ -478,9 +490,9 @@ export const entryCard: CSSProperties = {
 };
 
 export const entryCardSelected: CSSProperties = {
-  border: "1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)",
-  background: "color-mix(in srgb, var(--color-primary) 4%, var(--color-surface))",
-  boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-primary) 85%, transparent)",
+  border: "1px solid color-mix(in srgb, var(--color-primary) 78%, transparent)",
+  background: "color-mix(in srgb, var(--color-primary) 12%, var(--color-surface))",
+  boxShadow: "inset 4px 0 0 var(--color-primary)",
 };
 
 export const entryLabel: CSSProperties = {
@@ -492,8 +504,8 @@ export const entryLabel: CSSProperties = {
 };
 
 export const entryCheckbox: CSSProperties = {
-  width: "1rem",
-  height: "1rem",
+  width: "1.2rem",
+  height: "1.2rem",
   marginTop: "0.1rem",
   flexShrink: 0,
   accentColor: "var(--color-primary)",

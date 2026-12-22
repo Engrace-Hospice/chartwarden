@@ -189,7 +189,6 @@ export function raiseSosEffects(input: {
     input.offlineSync === true ? "raised" : "cancel_window_open";
   return withSosHistory(null, initial, false, [
     { kind: "outbox", event: "m20.safety.sos_alert_raised" },
-    { kind: "alert", alert: "m20.safety.sos_alert_raised" },
     ...(input.deviceAttested
       ? []
       : ([
@@ -295,7 +294,6 @@ export function cancelSos(input: {
         // discriminator that says a cancel (not a supervisor) ended it. The §4.10 payload has no `outcome`
         // field and none is invented here.
         { kind: "outbox", event: "m20.safety.sos_alert_acknowledged" },
-        { kind: "alert", alert: "m20.safety.sos_alert_acknowledged" },
       ]),
     ),
   };
@@ -351,7 +349,6 @@ export function escalateSos(input: {
         { kind: "surface_psap_number" },
         { kind: "page_chartwarden_ops" },
         { kind: "outbox", event: "m20.safety.sos_terminus_reached" },
-        { kind: "alert", alert: "m20.safety.sos_terminus_reached" },
       ]),
     );
   }
@@ -362,7 +359,6 @@ export function escalateSos(input: {
     edge.to,
     withSosHistory(edge.from, edge.to, systemActor, [
       { kind: "outbox", event: "m20.safety.sos_alert_escalated" },
-      { kind: "alert", alert: "m20.safety.sos_alert_escalated" },
     ]),
   );
 }
@@ -394,7 +390,6 @@ export function repageTerminus(input: {
     { kind: "surface_psap_number" },
     { kind: "page_chartwarden_ops" },
     { kind: "outbox", event: "m20.safety.sos_terminus_reached" },
-    { kind: "alert", alert: "m20.safety.sos_terminus_reached" },
   ]);
 }
 
@@ -422,7 +417,6 @@ export function acknowledgeSos(input: {
       { kind: "set_timestamp", field: "acknowledged_at", at: input.at },
       { kind: "set_actor", field: "acknowledged_by_membership_id", membershipId: input.by },
       { kind: "outbox", event: "m20.safety.sos_alert_acknowledged" },
-      { kind: "alert", alert: "m20.safety.sos_alert_acknowledged" },
     ]),
   );
 }
@@ -491,7 +485,6 @@ export function resolveSos(input: {
       { kind: "set_sos_outcome", outcome: input.outcome },
       ...visitCancellation,
       { kind: "outbox", event: "m20.safety.sos_alert_resolved" },
-      { kind: "alert", alert: "m20.safety.sos_alert_resolved" },
     ]),
   );
 }

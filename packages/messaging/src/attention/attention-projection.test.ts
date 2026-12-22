@@ -75,6 +75,88 @@ function opaqueSyntheticId(identity: AttentionGroupIdentity) {
 }
 
 describe("attention behavior registry", () => {
+  it("keeps D7 initial pages critical, source-actionable, unavailable, and individual", () => {
+    const policy = resolveAttentionPolicy(
+      "m19.triage.mandatory_escalation_triggered",
+      ATTENTION_BEHAVIOR_POLICIES,
+    );
+    expect(policy).toMatchObject({
+      qualification: "qualified",
+      semantics: ["action_required", "emergency"],
+      grouping: { kind: "individual" },
+      readState: "per_occurrence",
+      lifecycle: { kind: "unavailable" },
+      acknowledgment: "required",
+      priority: { kind: "fixed", value: "critical" },
+      actionOwnership: { kind: "domain", owner: "m19" },
+      safety: { protectedWorkflow: true, groupingAllowed: false },
+    });
+
+    const sourceEvent = occurrence(1, {
+      eventType: "m19.triage.mandatory_escalation_triggered",
+      severity: "critical",
+      summary: "A mandatory triage protocol requires attention.",
+    });
+    const projection = projectAttentionOccurrences(
+      [
+        sourceEvent,
+        {
+          ...sourceEvent,
+          technicalEventId: "event-0002",
+          createdAt: "2026-01-01T00:02:00.000Z",
+        },
+      ],
+      { policies: ATTENTION_BEHAVIOR_POLICIES, isProtectedWorkflow: () => true },
+    );
+    expect(projection.items).toHaveLength(2);
+    expect(projection.items.every((item) => item.presentationKind === "individual")).toBe(true);
+    expect(projection.items.every((item) => item.lifecycle.state === "unavailable")).toBe(true);
+  });
+  it("keeps mandatory M19 SLA alerts individual and leaves lifecycle and response in M19", () => {
+    const policy = resolveAttentionPolicy(
+      "m19.triage.mandatory_escalation_sla_breached",
+      ATTENTION_BEHAVIOR_POLICIES,
+    );
+    expect(policy).toMatchObject({
+      qualification: "qualified",
+      semantics: ["action_required", "acknowledgment_required"],
+      grouping: { kind: "individual" },
+      readState: "per_occurrence",
+      lifecycle: { kind: "unavailable" },
+      acknowledgment: "required",
+      priority: { kind: "fixed", value: "critical" },
+      actionOwnership: { kind: "domain", owner: "m19" },
+      safety: { protectedWorkflow: true, groupingAllowed: false },
+    });
+  });
+
+  it("keeps every M20 SOS occurrence individual and separates read state from source lifecycle", () => {
+    for (const eventType of [
+      "m20.safety.sos_alert_raised",
+      "m20.safety.sos_alert_escalated",
+      "m20.safety.sos_terminus_reached",
+      "m20.safety.sos_alert_acknowledged",
+      "m20.safety.sos_alert_resolved",
+    ]) {
+      const policy = resolveAttentionPolicy(eventType, ATTENTION_BEHAVIOR_POLICIES, true);
+      expect(policy).toMatchObject({
+        qualification: "qualified",
+        grouping: { kind: "individual" },
+        readState: "per_occurrence",
+        lifecycle: { kind: "unavailable" },
+        acknowledgment: "unknown",
+        actionOwnership: { kind: "none" },
+        safety: { protectedWorkflow: true, groupingAllowed: false },
+      });
+    }
+    expect(
+      resolveAttentionPolicy("m20.safety.sos_alert_raised", ATTENTION_BEHAVIOR_POLICIES),
+    ).toMatchObject({ semantics: ["emergency"], priority: { value: "critical" } });
+    expect(
+      resolveAttentionPolicy("m20.safety.sos_alert_resolved", ATTENTION_BEHAVIOR_POLICIES),
+    ).toMatchObject({ semantics: ["informational"], priority: { value: "normal" } });
+  });
+
   it("qualifies only episode-identified RN coverage reminders", () => {
     const rnEvent = (id: string, episodeId: string | null) =>
       occurrence(1, {

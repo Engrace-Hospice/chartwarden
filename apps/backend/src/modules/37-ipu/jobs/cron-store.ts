@@ -69,7 +69,9 @@ export async function lockUnitForCoverageObservation(
     )
     .limit(1);
   const latest = state[0]?.lastObservedAt;
-  if (latest && latest.getTime() > input.observedAt.getTime()) return false;
+  // A retried/delayed tick with the same timestamp is not a new observation either. The caller holds
+  // the unit row lock and commits this watermark with the grid, episode transition and outbox rows.
+  if (latest && latest.getTime() >= input.observedAt.getTime()) return false;
 
   const persisted = await tx
     .insert(COVERAGE_WATCHDOG_STATE)
@@ -85,7 +87,7 @@ export async function lockUnitForCoverageObservation(
         lastObservedAt: input.observedAt,
         updatedAt: input.observedAt,
       },
-      setWhere: sql`${COVERAGE_WATCHDOG_STATE.lastObservedAt} <= ${input.observedAt}`,
+      setWhere: sql`${COVERAGE_WATCHDOG_STATE.lastObservedAt} < ${input.observedAt}`,
     })
     .returning({ id: COVERAGE_WATCHDOG_STATE.id });
   return persisted.length > 0;
@@ -168,6 +170,7 @@ export async function upsertCoverageWindows(
   tx: DbClient,
   organizationId: string,
   rows: readonly CoverageWindowRow[],
+  computedAt: Date,
 ): Promise<number> {
   if (rows.length === 0) return 0;
   // Chunked so one unit's 216-hour grid does not become a single statement with thousands of parameters
@@ -185,7 +188,7 @@ export async function upsertCoverageWindows(
           hourStartAt: r.hourStartAt,
           isCovered: r.isCovered,
           rnAssignmentIds: [...r.rnAssignmentIds],
-          computedAt: new Date(),
+          computedAt,
         })),
       )
       .onConflictDoUpdate({
@@ -195,6 +198,9 @@ export async function upsertCoverageWindows(
           rnAssignmentIds: sqlExcluded("rn_assignment_ids"),
           computedAt: sqlExcluded("computed_at"),
         },
+        // The watchdog lock rejects delayed ticks. Keep this SQL guard as a second wall against an
+        // older writer ever replacing a row written by newer evidence.
+        setWhere: sql`${WINDOW.computedAt} < ${computedAt}`,
       });
     written += chunk.length;
   }
@@ -229,6 +235,7 @@ export async function observeRnCoverageEpisode(
       DO UPDATE SET
         last_observed_at = EXCLUDED.last_observed_at,
         last_verified_at = EXCLUDED.last_verified_at
+      WHERE ipu_rn_coverage_episode.last_observed_at < EXCLUDED.last_observed_at
       RETURNING id
     `);
     const rows = (inserted as unknown as { rows?: { id: string }[] }).rows ?? [];
@@ -247,7 +254,7 @@ export async function observeRnCoverageEpisode(
       and(
         eq(COVERAGE_EPISODE.organizationId, input.organizationId),
         eq(COVERAGE_EPISODE.unitId, input.unitId),
-        sql`${COVERAGE_EPISODE.resolvedAt} IS NULL`,
+        sql`${COVERAGE_EPISODE.resolvedAt} IS NULL AND ${COVERAGE_EPISODE.lastObservedAt} < ${input.observedAt}`,
       ),
     );
   return null;

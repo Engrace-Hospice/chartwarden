@@ -30,6 +30,7 @@ import {
 import type {
   ChartPromotionSourceReader,
   EscalationRouter,
+  IpuRnCoverageAttentionReader,
   MessagingResponseAnalyticsReader,
 } from "@chartwarden/types";
 import { getSeam, registerSeam } from "../../bootstrap/index";
@@ -87,4 +88,9 @@ export function getMessagingProvider(): import("@chartwarden/messaging").Messagi
  */
 export function getEscalationRouter(): EscalationRouter {
   return getSeam("EscalationRouter");
+}
+
+/** M36 consumes M37's source-owned RN episode projection only after its existing delivery join authorizes the recipient. */
+export function getIpuRnCoverageAttentionReader(): IpuRnCoverageAttentionReader {
+  return getSeam("IpuRnCoverageAttentionReader");
 }

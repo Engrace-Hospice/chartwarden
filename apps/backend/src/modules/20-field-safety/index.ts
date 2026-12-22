@@ -150,6 +150,8 @@ export {
   type SafetyRoleGrantReader,
   buildDrizzleSafetyAbacResolver,
 } from "./abac-resolver-drizzle";
+export * from "./alert-resolver-ports";
+export * from "./alert-rule-seed-persister";
 export * from "./alert-rules";
 export * from "./alerts";
 export * from "./consumers";

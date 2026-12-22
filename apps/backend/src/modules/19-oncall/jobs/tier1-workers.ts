@@ -4,6 +4,7 @@
 // the M9/M12/M20 `registerMxCronWorkers` / `scheduleMxJobs` template (the roster-sync pair is in `./worker`).
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type M19CoverageGapDeps, runCoverageGapWatchdogTick } from "./coverage-gap-watchdog";
 import {
   M19_COVERAGE_GAP_WATCHDOG_JOB_NAME,
@@ -74,7 +75,8 @@ export async function scheduleM19Tier1Jobs(connection: ConnectionOptions): Promi
   for (const s of TIER1_SCHEDULES) {
     const queue = new Queue(s.queue, { connection });
     queues.push(queue);
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       s.jobName,
       {},
       {

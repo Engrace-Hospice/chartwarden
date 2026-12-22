@@ -27,6 +27,7 @@ import { richBodyToPlainText, sanitizeRichBody } from "@chartwarden/types";
 import { Queue } from "bullmq";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { repeatingSchedulerId, upsertRepeatingJob } from "../src/bootstrap/queue-scheduler";
 import {
   activeLegalHolds,
   openMessageCertificate,
@@ -1215,5 +1216,84 @@ describe.skipIf(!REDIS_IS_LOCAL)("WP 1.9 — integrity schedules on real BullMQ"
         await q.close();
       }
     }
+  });
+});
+
+/**
+ * #1269: the shared `upsertRepeatingJob` (every other module's cron registration) on the same real BullMQ. A legacy
+ * `add({ repeat })` trigger, even one on an older cron, must end as exactly one scheduler and one pending tick that
+ * carries the new options; a second boot changes nothing; an `every` schedule behaves the same.
+ */
+describe.skipIf(!REDIS_IS_LOCAL)("#1269 — upsertRepeatingJob on real BullMQ", () => {
+  const url = new URL(REDIS_URL ?? "redis://localhost:6379");
+  const connection = { host: url.hostname, port: Number(url.port || 6379) };
+  const NAME = "m99-queue-scheduler";
+  const wipe = async () => {
+    const q = new Queue(NAME, { connection });
+    await q.obliterate({ force: true }).catch(() => undefined);
+    await q.close();
+  };
+  beforeAll(wipe);
+  afterAll(wipe);
+
+  const register = async (repeat: { pattern: string } | { every: number }) => {
+    const q = new Queue(NAME, { connection });
+    try {
+      await upsertRepeatingJob(
+        q,
+        "scheduled",
+        {},
+        { repeat, attempts: 7, backoff: { type: "fixed", delay: 1234 }, removeOnComplete: true },
+      );
+      const delayed = await q.getDelayed();
+      return {
+        repeatables: await q.getRepeatableJobs(),
+        delayed,
+        // an `every` schedule's first tick is due at registration (waiting), a cron's is in the future (delayed)
+        pending: [...(await q.getWaiting()), ...delayed],
+      };
+    } finally {
+      await q.close();
+    }
+  };
+
+  it("replaces a legacy trigger (on an older cron) with one scheduler and one pending tick carrying the new options, idempotently", async () => {
+    await wipe();
+    const legacy = new Queue(NAME, { connection });
+    await legacy.add(
+      "scheduled",
+      {},
+      { repeat: { pattern: "*/10 * * * *" }, removeOnComplete: true },
+    );
+    expect(await legacy.getRepeatableJobs()).toHaveLength(1);
+    await legacy.close();
+
+    for (let round = 0; round < 2; round++) {
+      const { repeatables, delayed } = await register({ pattern: "*/15 * * * *" });
+      expect(repeatables.map((r) => r.key)).toEqual([repeatingSchedulerId(NAME, "scheduled")]);
+      expect(repeatables[0]?.pattern).toBe("*/15 * * * *");
+      expect(delayed).toHaveLength(1); // one pending tick: no legacy twin
+      expect(delayed[0]?.opts).toMatchObject({
+        attempts: 7,
+        backoff: { type: "fixed", delay: 1234 },
+        removeOnComplete: true,
+      });
+    }
+  });
+
+  it("registers an `every` schedule as one scheduler, keeps its pending tick across a re-boot, and removes a legacy `every` twin", async () => {
+    await wipe();
+    const legacy = new Queue(NAME, { connection });
+    await legacy.add("scheduled", {}, { repeat: { every: 60_000 }, removeOnComplete: true });
+    await legacy.close();
+
+    const first = await register({ every: 120_000 });
+    expect(first.repeatables.map((r) => r.key)).toEqual([repeatingSchedulerId(NAME, "scheduled")]);
+    expect(first.pending).toHaveLength(1);
+
+    const second = await register({ every: 120_000 });
+    expect(second.repeatables).toHaveLength(1);
+    expect(second.pending).toHaveLength(1);
+    expect(second.pending[0]?.id).toBe(first.pending[0]?.id); // a re-boot does not reset the interval
   });
 });

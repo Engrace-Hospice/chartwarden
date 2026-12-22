@@ -739,7 +739,7 @@
       "adapter": null,
       "liveInfra": {
         "tables": 29,
-        "covered": 28
+        "covered": 29
       }
     },
     {

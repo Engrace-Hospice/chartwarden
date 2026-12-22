@@ -299,6 +299,14 @@ const ROUTES: Record<string, Verdict> = {
   "GET /api/v1/alerts/inbox": { kind: "scoped" },
   "POST /api/v1/alerts/read-all": { kind: "scoped" }, // own alerts only: org B reading all leaves org A's alert unread (asserted below)
   "POST /api/v1/alerts/:id/read": { kind: "idor" },
+  // The attention projection reads the same alerts: org and user come from the request context, the list, counters and read-all are
+  // the caller's own rows, and an id from another org or another recipient is the 404 a random id gets (asserted below).
+  "GET /api/v1/attention": { kind: "scoped" },
+  "GET /api/v1/attention/counters": { kind: "scoped" },
+  "GET /api/v1/attention/:id": { kind: "idor" },
+  "GET /api/v1/attention/:id/history": { kind: "idor" },
+  "POST /api/v1/attention/:id/read": { kind: "idor" },
+  "POST /api/v1/attention/read-all": { kind: "scoped" }, // own alerts only: org B reading all leaves org A's alert unread (asserted below)
   "GET /api/v1/alert-rules": { kind: "scoped" },
   "PATCH /api/v1/alert-rules/:id": { kind: "idor" },
   "GET /api/v1/admin/messaging/alert-deliveries": {
@@ -3057,6 +3065,21 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
       await expectNoOracle("POST /api/v1/alerts/:id/read", bUser, { id: alertA });
       await expectNoOracle("POST /api/v1/alerts/:id/read", outsider, { id: alertA });
     });
+    it("attention: B's list and counters hold none of A's, and A's alert id answers like a random id", async () => {
+      attackers.add(bUser.name);
+      const list = await call("GET /api/v1/attention", bUser);
+      expect(list.statusCode).toBe(200);
+      expect(list.body).not.toContain(A_NAME_TOKEN);
+      expect(list.body).not.toContain(alertA);
+      const counters = await call("GET /api/v1/attention/counters", bUser);
+      expect(counters.statusCode).toBe(200);
+      expect(counters.body).not.toContain(alertA);
+      for (const attacker of [bUser, outsider]) {
+        await expectNoOracle("GET /api/v1/attention/:id", attacker, { id: alertA });
+        await expectNoOracle("GET /api/v1/attention/:id/history", attacker, { id: alertA });
+        await expectNoOracle("POST /api/v1/attention/:id/read", attacker, { id: alertA });
+      }
+    });
     it("read-all by org B leaves org A's alert unread, and B's endpoint list never shows A's", async () => {
       attackers.add(bUser.name);
       const readAll = await call("POST /api/v1/alerts/read-all", bUser);
@@ -3066,6 +3089,13 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
         [alertA, u1.userId],
       );
       expect(receipts.rowCount).toBe(0);
+      const attentionReadAll = await call("POST /api/v1/attention/read-all", bUser);
+      expect(attentionReadAll.statusCode).toBe(204);
+      const attentionReceipts = await admin.query(
+        `SELECT 1 FROM alert_receipt WHERE alert_id = $1 AND recipient_user_id = $2`,
+        [alertA, u1.userId],
+      );
+      expect(attentionReceipts.rowCount).toBe(0);
       const endpoints = await call("GET /api/v1/notifications/endpoints", bUser);
       expect(endpoints.statusCode).toBe(200);
       expect(endpoints.body).not.toContain("wp17-u1@x.test");
@@ -3202,6 +3232,9 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
           { body: "x", deviceId: "d", baseRevision: 0 },
         ],
         ["POST /api/v1/alerts/:id/read", bUser, { id: alertA }],
+        ["GET /api/v1/attention/:id", bUser, { id: alertA }],
+        ["GET /api/v1/attention/:id/history", bUser, { id: alertA }],
+        ["POST /api/v1/attention/:id/read", bUser, { id: alertA }],
         ["PATCH /api/v1/alert-rules/:id", adminB, { id: ruleA }, { enabled: true }],
         ["GET /api/v1/messaging/channels/:id/members", adminB, { id: locA }],
         ["POST /api/v1/messaging/channels/:id/archive", adminB, { id: locA }],

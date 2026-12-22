@@ -42,22 +42,18 @@ import { schema } from "@chartwarden/db";
 import { runWithRequestContext, withOrgContext } from "@chartwarden/tenancy";
 import type {
   IsoInstant,
-  MembershipId,
   OrgId,
   SafetyPolicyEffectiveDto,
   SafetyPolicyProvider,
   SafetySosAlertId,
-  SafetySosLifecycleState,
 } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { buildSosEscalatedAlert, buildSosTerminusAlert } from "../alerts";
-import {
-  type SafetySosAlertFacts,
-  type SafetySosTransition,
-  escalateSos,
-  expireCancelWindow,
-  type repageTerminus,
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
+import type {
+  SafetySosAlertFacts,
+  SafetySosTransition,
+  repageTerminus,
 } from "../lifecycle/sos-alert";
 import { decideSosWatchdog } from "../lifecycle/sos-escalator";
 import { type SosStateHistoryPort, runEffects } from "../routes/effects-runner";
@@ -81,7 +77,6 @@ import {
   type M20WorkerDeps,
   M20_WORKER_SYSTEM_USER_ID,
   activeOrgsOf,
-  logM20Cron,
 } from "./worker-support";
 
 export { runCoverageGapWatchdogCron } from "./coverage-gap-watchdog";
@@ -252,24 +247,20 @@ async function applyEscalate(
         providerEntityId: row.providerEntityId,
         occurredAt: atIso,
         sosAlertId,
+        postedByMembershipId: alert.postedByMembershipId,
         fromTier: transition.from,
         toTier: transition.to,
         escalatedAt: atIso,
         reasonCode: "sla_breach",
       },
-      "m20.safety.sos_terminus_reached": terminusPayload(row, sosAlertId, atIso, 0, NO_EFFECTS_YET),
-    },
-    alertPayloads: {
-      "m20.safety.sos_terminus_reached": terminusAlert(row, sosAlertId, atIso, 0, NO_EFFECTS_YET),
-      "m20.safety.sos_alert_escalated": buildSosEscalatedAlert({
-        orgId: row.organizationId as never,
-        providerEntityId: row.providerEntityId as never,
-        sosAlertId: sosAlertId as never,
-        fromTier: transition.from as SafetySosLifecycleState,
-        toTier: transition.to as SafetySosLifecycleState,
-        escalatedAt: atIso,
-        reasonCode: "sla_breach",
-      }) as unknown as Record<string, unknown>,
+      "m20.safety.sos_terminus_reached": terminusPayload(
+        row,
+        sosAlertId,
+        alert.postedByMembershipId,
+        atIso,
+        0,
+        NO_EFFECTS_YET,
+      ),
     },
   });
 
@@ -378,15 +369,7 @@ async function applyTerminusRepage(
       "m20.safety.sos_terminus_reached": terminusPayload(
         row,
         sosAlertId,
-        atIso,
-        loopIteration,
-        flags,
-      ),
-    },
-    alertPayloads: {
-      "m20.safety.sos_terminus_reached": terminusAlert(
-        row,
-        sosAlertId,
+        row.postedByMembershipId,
         atIso,
         loopIteration,
         flags,
@@ -399,6 +382,7 @@ type AlertAnchorRow = {
   organizationId: string;
   providerEntityId: string;
   locationId: string | null;
+  postedByMembershipId: string;
 };
 
 /** At terminus entry nothing has been paged, dialled or resolved yet - the ledger rows are only intents. */
@@ -413,6 +397,7 @@ const NO_EFFECTS_YET: TerminusLedgerFlags = {
 function terminusPayload(
   row: { organizationId: string; providerEntityId: string },
   sosAlertId: string,
+  postedByMembershipId: string,
   atIso: IsoInstant,
   loopIteration: number,
   flags: TerminusLedgerFlags,
@@ -422,30 +407,13 @@ function terminusPayload(
     providerEntityId: row.providerEntityId,
     occurredAt: atIso,
     sosAlertId,
+    postedByMembershipId,
     terminusReachedAt: atIso,
     loopIteration,
     emergencyContactCallInitiated: flags.emergencyContactCallInitiated,
     psapJurisdictionId: flags.psapJurisdictionId,
     chartwardenOpsPaged: flags.chartwardenOpsPaged,
   };
-}
-
-function terminusAlert(
-  row: { organizationId: string; providerEntityId: string },
-  sosAlertId: string,
-  atIso: IsoInstant,
-  loopIteration: number,
-  flags: TerminusLedgerFlags,
-): Record<string, unknown> {
-  return buildSosTerminusAlert({
-    orgId: row.organizationId as never,
-    providerEntityId: row.providerEntityId as never,
-    sosAlertId: sosAlertId as never,
-    terminusReachedAt: atIso,
-    loopIteration,
-    emergencyContactCallInitiated: flags.emergencyContactCallInitiated,
-    psapNumberAvailable: flags.psapJurisdictionId !== null,
-  }) as unknown as Record<string, unknown>;
 }
 
 /** Decide-and-apply for one alert, in its own transaction so a lost race or a failure never aborts the
@@ -484,6 +452,7 @@ async function processOneAlert(
             organizationId: SOS.organizationId,
             providerEntityId: SOS.providerEntityId,
             locationId: SOS.locationId,
+            postedByMembershipId: SOS.postedByMembershipId,
           })
           .from(SOS)
           .where(and(eq(SOS.id, sosAlertId), eq(SOS.organizationId, organizationId)))
@@ -706,7 +675,8 @@ export async function scheduleM20Jobs(connection: ConnectionOptions): Promise<Qu
   for (const spec of specs) {
     const queue = new Queue(spec.queue, { connection });
     queues.push(queue);
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       spec.name,
       {},
       {

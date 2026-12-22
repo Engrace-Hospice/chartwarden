@@ -168,7 +168,7 @@ describe("§2.2.2 SOS transition table", () => {
 });
 
 describe("§2.2.2 / D5 the press", () => {
-  it("fans out AT THE PRESS — the alert is emitted before the cancel window closes", () => {
+  it("publishes the durable SOS intent AT THE PRESS, before the cancel window closes", () => {
     const effects = raiseSosEffects({
       at: "2026-07-31T11:00:00.000Z",
       deviceAttested: true,
@@ -176,7 +176,7 @@ describe("§2.2.2 / D5 the press", () => {
       pressesInLastHour: 1,
     });
     expect(events(effects)).toContain("m20.safety.sos_alert_raised");
-    expect(effects.some((e) => e.kind === "alert")).toBe(true);
+    expect(effects.some((e) => e.kind === "alert")).toBe(false);
     // The history row records the state the row is actually written in.
     const history = effects.find((e) => e.kind === "sos_state_history");
     expect(history).toMatchObject({ from: null, to: "cancel_window_open" });
@@ -456,6 +456,7 @@ describe("§2.2.2 acknowledgment → resolution", () => {
       membershipId: MARIA,
     });
     expect(events(t.effects)).toContain("m20.safety.sos_alert_acknowledged");
+    expect(t.effects.some((effect) => effect.kind === "alert")).toBe(false);
   });
 
   it("requires an outcome AND a narrative to resolve", () => {

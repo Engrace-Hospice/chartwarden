@@ -29,6 +29,7 @@ import {
 import {
   M19_CALLBACK_SLA_ALERT_TYPE,
   M19_ESCALATION_SLA_ALERT_TYPE,
+  M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE,
   buildM36OncallAlertConsumer,
 } from "../src/modules/36-messaging/outbox-consumers/oncall-alerts";
 
@@ -205,6 +206,7 @@ describe("M36 oncall-alerts consumer (SLA breaches)", () => {
     occurredAt: "2026-10-06T02:10:00.000Z",
     escalationId: "44444444-4444-4444-8444-444444444444",
     tier: "tier_3_medical_director",
+    triggerKind: "mandatory_protocol",
     mandatory: true,
     slaTargetMinutes: 15,
     minutesOpen: 22,
@@ -227,13 +229,53 @@ describe("M36 oncall-alerts consumer (SLA breaches)", () => {
     const { emit, consumer } = harness();
     await consumer.handle(event("m19.triage_call.escalation_sla_breached", escalationPayload));
     await consumer.handle(
-      event("m19.triage_call.escalation_sla_breached", { ...escalationPayload, mandatory: false }),
+      event("m19.triage_call.escalation_sla_breached", {
+        ...escalationPayload,
+        triggerKind: "manual",
+        mandatory: false,
+      }),
     );
-    const severities = emit.mock.calls.map(
+    const alerts = emit.mock.calls.map(
       (c) => (c as unknown as [string, { severity: string; eventType: string }])[1],
     );
-    expect(severities.map((s) => s.severity)).toEqual(["critical", "warn"]);
-    expect(severities[0]?.eventType).toBe(M19_ESCALATION_SLA_ALERT_TYPE);
+    expect(alerts.map((s) => [s.eventType, s.severity])).toEqual([
+      [M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE, "critical"],
+      [M19_ESCALATION_SLA_ALERT_TYPE, "warn"],
+    ]);
+    const [, mandatoryInput] = emit.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    const [, ordinaryInput] = emit.mock.calls[1] as unknown as [string, Record<string, unknown>];
+    expect(mandatoryInput).toMatchObject({
+      correlationId: `outbox:${M19_ESCALATION_SLA_ALERT_TYPE}:${EVENT_ID}`,
+      requireRecipients: true,
+    });
+    expect(ordinaryInput).not.toHaveProperty("requireRecipients");
+  });
+
+  it("uses the typed source trigger and rejects an inconsistent compatibility flag", async () => {
+    const { emit, consumer } = harness();
+    await expect(
+      consumer.handle(
+        event("m19.triage_call.escalation_sla_breached", {
+          ...escalationPayload,
+          triggerKind: "manual",
+          mandatory: true,
+        }),
+      ),
+    ).rejects.toThrow(/classification disagree/);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("accepts a pre-change outbox row using its trusted boolean classification", async () => {
+    const { emit, consumer } = harness();
+    const { triggerKind: _triggerKind, ...legacyPayload } = escalationPayload;
+    await consumer.handle(event("m19.triage_call.escalation_sla_breached", legacyPayload));
+    expect(emit).toHaveBeenCalledWith(
+      ENVELOPE_ORG,
+      expect.objectContaining({
+        eventType: M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE,
+        severity: "critical",
+      }),
+    );
   });
 
   it("throws on a malformed payload or an unexpected event (relay retry -> DLQ), never a dropped page", async () => {
@@ -273,6 +315,23 @@ describe("platform alert rules for the SLA pages", () => {
     expect(rule(M19_ESCALATION_SLA_ALERT_TYPE)).toMatchObject({
       recipientResolver: "role_set",
       resolverArgs: { roleKeys: ["clinical_supervisor", "don", "org_admin"] },
+      systemLocked: false,
+    });
+  });
+
+  it("separates mandatory and ordinary SLA rules without activating the open lock decision", () => {
+    expect(rule(M19_MANDATORY_ESCALATION_SLA_ALERT_TYPE)).toMatchObject({
+      severityFloor: "critical",
+      recipientResolver: "role_set",
+      resolverArgs: { roleKeys: ["clinical_supervisor", "don", "org_admin"] },
+      channelsOverride: null,
+      systemLocked: false,
+      enabled: true,
+    });
+    expect(
+      PLATFORM_DEFAULT_ALERT_RULES.find((r) => r.eventType === M19_ESCALATION_SLA_ALERT_TYPE),
+    ).toMatchObject({
+      severityFloor: "warn",
       systemLocked: false,
     });
   });

@@ -1,6 +1,7 @@
 // M11 D5 hourly standing-order orchestration. Clinical writes remain in OrderRouteService.
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { OrderRouteService } from "../routes/service";
 
 export const M11_STANDING_SPAWN_QUEUE = "orders.standing_spawn";
@@ -39,7 +40,8 @@ export function registerM11StandingSpawnWorker(deps: StandingSpawnWorkerDeps): W
 
 export async function scheduleM11StandingSpawn(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M11_STANDING_SPAWN_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "hourly",
     {},
     {

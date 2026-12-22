@@ -25,7 +25,7 @@ const rnGroup: AttentionInboxItem = {
   eventType: "m37.shift.rn_uncovered",
   qualification: "qualified",
   semantics: ["persistent_condition"],
-  summary: "RN coverage unavailable",
+  summary: "RN coverage status unavailable",
   deepLink: "/ipu",
   severity: "critical",
   priority: { kind: "unassigned" },
@@ -35,6 +35,14 @@ const rnGroup: AttentionInboxItem = {
   unreadOccurrenceCount: 48,
   isUnread: true,
   lifecycle: { state: "unavailable", owner: "m37" },
+  rnCoverage: {
+    state: "unavailable",
+    unitLabel: "IPU North",
+    firstObservedAt: "2026-10-14T08:00:00.000Z",
+    lastVerifiedAt: "2026-10-14T08:55:00.000Z",
+    resolvedAt: null,
+    lastKnownCoverage: "uncovered",
+  },
   acknowledgment: "unknown",
   actionOwnership: { kind: "domain", owner: "m37" },
   safety: { protectedWorkflow: false, groupingAllowed: true },
@@ -49,6 +57,7 @@ const availableCounters = {
   unreadOccurrences: { status: "available", value: 48 },
   activePersistentConditions: { status: "unsupported", value: null, reason: "no_qualified_source" },
   activeCriticalConditions: { status: "unsupported", value: null, reason: "no_qualified_source" },
+  rnCoverageActiveConditions: { status: "unavailable", value: null, reason: "source_unavailable" },
   outstandingAcknowledgments: { status: "unsupported", value: null, reason: "no_qualified_source" },
   actionableWork: { status: "unsupported", value: null, reason: "no_qualified_source" },
 };
@@ -92,7 +101,8 @@ describe("global notification bell", () => {
     expect(trigger.textContent).toContain("1");
     fireEvent.click(trigger);
     expect(await screen.findByText("48 recorded notifications")).toBeTruthy();
-    expect(screen.getAllByText("RN coverage unavailable").length).toBe(1);
+    expect(screen.getAllByText("RN coverage status unavailable").length).toBe(1);
+    expect(screen.getByText("IPU North")).toBeTruthy();
     expect(screen.queryByText(/All clear|caught up/i)).toBeNull();
   });
 
@@ -100,11 +110,27 @@ describe("global notification bell", () => {
     const client = makeClient();
     mount(client);
     fireEvent.click(await screen.findByRole("button", { name: "1 unread notification" }));
-    fireEvent.click(await screen.findByRole("button", { name: /RN coverage unavailable/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /RN coverage status unavailable/ }));
     await waitFor(() => expect(screen.getByLabelText("location").textContent).toBe("/ipu"));
     expect(client.POST).toHaveBeenCalledWith("/api/v1/attention/{id}/read", {
       params: { path: { id: "rn-episode-1" } },
     });
+  });
+
+  it("shows a verified RN condition indicator separately from unread activity", async () => {
+    const counters = {
+      ...availableCounters,
+      rnCoverageActiveConditions: { status: "available" as const, value: 1 },
+    };
+    mount(makeClient(counters));
+    const trigger = await screen.findByRole("button", { name: "1 unread notification" });
+    expect(screen.getByText("RN 1")).toBeTruthy();
+    fireEvent.click(trigger);
+    expect(
+      await screen.findByText(
+        "1 verified active RN coverage condition visible to you. Separate from unread notifications.",
+      ),
+    ).toBeTruthy();
   });
 
   it("does not turn an unavailable unread counter into zero or an all-clear message", async () => {

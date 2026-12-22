@@ -10,6 +10,7 @@
 // no-ops). The submit/poll/ack-pull path is wired separately (submission-jobs.ts).
 // Nothing here runs at import (constructing a Worker opens Valkey).
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type EligibilityAlertPort,
   type EligibilityWatchdogStore,
@@ -111,12 +112,14 @@ export function registerM24CronWorkers(deps: M24WorkerDeps): Worker[] {
 export async function scheduleM24Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const eligibility = new Queue(M24_CRON_QUEUES.eligibilityStaleWatchdog, { connection });
   const rbSweep = new Queue(M24_CRON_QUEUES.rbDayDailySweep, { connection });
-  await eligibility.add(
+  await upsertRepeatingJob(
+    eligibility,
     "tick",
     {},
     { repeat: { pattern: M24_JOB_SCHEDULES.eligibilityStaleWatchdog, tz: "UTC" } },
   );
-  await rbSweep.add(
+  await upsertRepeatingJob(
+    rbSweep,
     "tick",
     {},
     { repeat: { pattern: M24_JOB_SCHEDULES.rbDayDailySweep, tz: "UTC" } },

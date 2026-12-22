@@ -447,6 +447,7 @@ import {
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
+import { upsertRepeatingJob } from "./bootstrap/queue-scheduler";
 import {
   type RealtimeHandle,
   createRealtimeEmitter,
@@ -1088,6 +1089,7 @@ import {
 import {
   M20_OUTBOX_EVENTS,
   M20_PLATFORM_JOB_ID,
+  M20_SOS_ALERT_EVENT_TYPES,
   buildDrizzleM20ReadService,
   buildDrizzleM20WriteService,
   buildDrizzleSafetyAbacResolver,
@@ -1096,6 +1098,7 @@ import {
   buildM20TerminusDeps,
   buildM20WorkerDeps,
   createCoordinateDecipher,
+  createDrizzleM20AlertResolverPorts,
   createDrizzleSafetyEraseStore,
   createSafetyCiphers,
   createSafetyPolicyProvider,
@@ -1103,6 +1106,7 @@ import {
   denyStubSafetyAbacResolver,
   fieldSafetySealSchemeFromEnv,
   lazyTenantKeys,
+  m20ResolverExtension,
   mountM20Routes,
   registerFieldSafetyAbacPredicates,
   registerFieldSafetySeams,
@@ -1110,6 +1114,7 @@ import {
   registerSafetyErasers,
   safetyClinicianSignalCache,
   scheduleM20Jobs,
+  wireM20SosAlertRuleSeed,
   wireM20Tenancy,
 } from "./modules/20-field-safety/index";
 import {
@@ -2121,6 +2126,7 @@ import { buildM36PromotionNotificationsConsumer } from "./modules/36-messaging/o
 import { buildM36PromotionOutcomesConsumer } from "./modules/36-messaging/outbox-consumers/promotion-outcomes";
 import { buildM36QualityAlertConsumer } from "./modules/36-messaging/outbox-consumers/quality-alerts";
 import { buildM36ScheduleBlockedConsumer } from "./modules/36-messaging/outbox-consumers/schedule-blocked";
+import { buildM36SosAlertConsumer } from "./modules/36-messaging/outbox-consumers/sos-alerts";
 import { buildM36TaskNotificationsConsumer } from "./modules/36-messaging/outbox-consumers/task-notifications";
 import { buildM36UrgentNotificationsConsumer } from "./modules/36-messaging/outbox-consumers/urgent-notifications";
 import { bindTransactionalEmail } from "./modules/36-messaging/transactional-email-binding";
@@ -2131,6 +2137,7 @@ import {
   type IpuAiPromptRegistryPort,
   M37_OUTBOX_EVENTS,
   M37_PLATFORM_JOB_ID,
+  RN_COVERAGE_FRESHNESS_POLICY,
   buildDrizzleIpuRouteService,
   buildDrizzleLcpAdmissionLookup,
   buildM37AdmissionDischargedConsumer,
@@ -2315,6 +2322,8 @@ export function wireModuleSeams(
     /** The catalog-validating tx outbox publisher (TASK-002) — the M5 PatientMutator's §4.6
      * `m5.patient.updated` emit rides it. Absent on slice/test boots (mutator stays in-memory). */
     outboxPublisher?: OutboxPublishPort;
+    /** Required M20 recipient-composition gaps (no eligible users, unavailable M19 roster, etc.). */
+    onM20SosCompositionGap?: (context: Readonly<Record<string, unknown>>, message: string) => void;
     /** F-165 (#248, m24 group) — the dedicated Redis/Valkey client M5's `CaseloadStore` shift-assignment cache
      * reads/writes through. Absent on slice/test boots (no `queueConnection`) or when Redis is
      * unconfigured; `CaseloadStore` then stays Phase-1 (`patient_assignment` alone). */
@@ -2377,11 +2386,20 @@ export function wireModuleSeams(
             // ADR-0107 D7: a portal account holds no membership; M31 says which user ids have an ACTIVE portal account.
             activePortalRecipients: (organizationId, userIds) =>
               deps.db ? activePortalUserIds(deps.db, organizationId, userIds) : Promise.resolve([]),
-            extendResolvers: m34ResolverExtension(
-              createDrizzleM34AlertResolverPorts(deps.db, {
-                roleSetMembers: createDrizzleRoleSetMembersReader(deps.db),
-              }),
-            ),
+            extendResolvers: (registry) => {
+              m34ResolverExtension(
+                createDrizzleM34AlertResolverPorts(deps.db as DbClient, {
+                  roleSetMembers: createDrizzleRoleSetMembersReader(deps.db as DbClient),
+                }),
+              )(registry);
+              m20ResolverExtension(
+                createDrizzleM20AlertResolverPorts(
+                  deps.db as DbClient,
+                  deps.onM20SosCompositionGap ??
+                    ((context, message) => console.warn(message, context)),
+                ),
+              )(registry);
+            },
           }),
           provider: createDbMessagingProvider(deps.db, {
             ...(deps.outboxPublisher
@@ -2849,7 +2867,10 @@ export function wireModuleSeams(
   }
   // M37 §4.11 — register the eight REAL Drizzle-backed IPU reader seams over their deny-stubs (db-present
   // boot); consumers (M23/M26/M27/M13/M30/M31/M34) resolve them via getSeam. Without a db the deny-stubs stand.
-  if (deps.db) registerIpuSeams({ registerSeam }, deps.db);
+  if (deps.db)
+    registerIpuSeams({ registerSeam }, deps.db, {
+      rnCoverageFreshnessPolicy: RN_COVERAGE_FRESHNESS_POLICY,
+    });
   // M35 — the census counter over its throwing deny-stub (db-present boot only).
   registerM35Seams(deps.db ? { db: deps.db } : {});
   // ADR-0110 repurposed (ADR-0053 amendment 2026-11-06) — the org's clearinghouse choice and the claims-billing decision over
@@ -8519,6 +8540,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           mountM37Routes(app, {
             service: buildDrizzleIpuRouteService(dbHandle.db, {
               outbox: m37OutboxPublisher,
+              rnCoverageFreshnessPolicy: RN_COVERAGE_FRESHNESS_POLICY,
               // GAP-061 — the §2.2 shared-room occupancy gate's M5 read. A THUNK: the seam registry is
               // populated by wireModuleSeams(), and resolving eagerly here would capture whatever was
               // registered at mount time (the deny-stub, on an unlucky ordering).
@@ -10336,6 +10358,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         onEscalationRouterBound: (count) => {
           m19RouterBoundOrgCount = count;
         },
+        onM20SosCompositionGap: (context, message) => app.log.warn(context, message),
         sessionContextStore: dbHandle
           ? createDbSessionContextStore(
               dbHandle.db,
@@ -11145,6 +11168,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       .catch((err) => {
         app.log.error(err, "M34 alert_rule platform-default seed population failed");
       });
+  }
+
+  // NTF-S2 — M20's source-owned SOS rules are required for the durable M20 -> M36 path. Await this
+  // seed before the outbox relay starts; a missing enum/migration or seed function must fail boot,
+  // leaving the application unable to claim that SOS delivery is wired.
+  if (dbHandle) {
+    const sosRules = await wireM20SosAlertRuleSeed(dbHandle.db);
+    if (sosRules.seeded !== M20_SOS_ALERT_EVENT_TYPES.length) {
+      throw new Error(
+        `M20 SOS alert-rule seed incomplete: ${sosRules.seeded}/${M20_SOS_ALERT_EVENT_TYPES.length}`,
+      );
+    }
+    app.log.info({ seeded: sosRules.seeded }, "M20 SOS alert rules seeded for durable M36 routing");
   }
 
   if (claimMdResponseCapture) {
@@ -12015,7 +12051,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       const partitionRotateQueue = new Queue(PARTITION_ROTATION_QUEUE, {
         connection: queueConnection,
       });
-      await partitionRotateQueue.add(
+      await upsertRepeatingJob(
+        partitionRotateQueue,
         "scheduled",
         {},
         { repeat: { pattern: PARTITION_ROTATION_CRON }, removeOnComplete: true },
@@ -12071,7 +12108,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     try {
       const auditArchiveQueue = new Queue(AUDIT_ARCHIVE_QUEUE, { connection: queueConnection });
-      await auditArchiveQueue.add(
+      await upsertRepeatingJob(
+        auditArchiveQueue,
         "scheduled",
         {},
         {
@@ -16679,6 +16717,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // GAP-061 — M20's check-in overdue / escalated / coverage-gap watchdog alerts (M20 spec §4.9): previously
           // unconsumed, so a lone worker's missed check-in paged nobody.
           buildM36FieldSafetyAlertConsumer(getSeam("AlertEmitter") as AlertEmitter),
+          // NTF-S2 — M20's five durable SOS lifecycle events route through the same M36 alert engine.
+          buildM36SosAlertConsumer(getSeam("AlertEmitter") as AlertEmitter),
           // GAP-049 — M30's sentinel / abuse-allegation incident, outbreak, threshold-breach and CAHPS-sample
           // events (M30 spec §4.9): previously unconsumed (`declaredConsumers: []`), so none of them paged anyone.
           // GAP-043 - M29's listener-down / listener-recovered events (published by the worker-role watcher): the page.
@@ -16835,7 +16875,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // system-internal `confirm` (GAP-106) as the typed `m6LcpAckActor`, org-explicit and idempotent.
           // `confirm` needs only the outbox: its other ports are never read on that path.
           buildM37LcpActivatedConsumer({
-            service: buildDrizzleIpuRouteService(dbHandle.db, { outbox: m37OutboxPublisher }),
+            service: buildDrizzleIpuRouteService(dbHandle.db, {
+              outbox: m37OutboxPublisher,
+              rnCoverageFreshnessPolicy: RN_COVERAGE_FRESHNESS_POLICY,
+            }),
             lookup: buildDrizzleLcpAdmissionLookup(dbHandle.db),
           }),
           // GAP-107 — the WRITER of `ipu_iv_safety_overlay` (M37 §2.6/D7). Nothing ever inserted a row, so the

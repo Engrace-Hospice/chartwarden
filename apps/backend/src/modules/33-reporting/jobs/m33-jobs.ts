@@ -69,6 +69,7 @@ import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, sql } from "drizzle-orm";
 import type Redis from "ioredis";
 import { getSeam } from "../../../bootstrap/index";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type DrilldownTenantKeyProvider,
   createDrilldownFilterEncryption,
@@ -1057,12 +1058,14 @@ export function buildM33MvRefreshEnqueue(connection: ConnectionOptions | undefin
 export async function scheduleM33Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const lagProbe = new Queue(M33_QUEUES.lagProbe, { connection });
   const mvRefreshNightly = new Queue(M33_QUEUES.mvRefresh, { connection });
-  await lagProbe.add(
+  await upsertRepeatingJob(
+    lagProbe,
     "scheduled",
     {},
     { repeat: { every: M33_JOB_SCHEDULES.lagProbeEveryMs }, removeOnComplete: true },
   );
-  await mvRefreshNightly.add(
+  await upsertRepeatingJob(
+    mvRefreshNightly,
     "nightly-orchestrate",
     {},
     { repeat: { pattern: M33_JOB_SCHEDULES.mvRefreshNightly }, removeOnComplete: true },

@@ -78,6 +78,7 @@ import {
   ChartWardenError,
   ConflictError,
   ForbiddenError,
+  type IpuRnCoverageAttentionEpisode,
   NotFoundError,
   formatMrn,
   isGroupTagKind,
@@ -130,6 +131,7 @@ import {
 import { type Part2ChannelGate, createSeamPart2ChannelGate } from "./part2-channel-gate";
 import { createDbReactionPinService } from "./reaction-pin-service-db";
 import { decodeStoredBody, sameMentionToken, storedBodyFor } from "./rich-body-codec";
+import { countVerifiedRnCoverageEpisodes, projectRnCoverageEpisode } from "./rn-coverage-attention";
 import { assertSbarWritable } from "./sbar/sbar-write-check";
 
 const CH = schema.channels;
@@ -597,14 +599,81 @@ interface RnCoverageGroupRow {
   readonly deliveryStatus: AttentionInboxItem["deliveryStatus"];
 }
 
+type RnCoverageEpisodeProjection = IpuRnCoverageAttentionEpisode;
+
+interface RnCoverageEpisodeReference {
+  readonly episodeId: string;
+  readonly unitId: string;
+}
+
+function rnCoverageEpisodeReference(payload: unknown): RnCoverageEpisodeReference | null {
+  const record =
+    typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : null;
+  const episodeId = record?.episodeId;
+  const unitId = record?.unitId;
+  return typeof episodeId === "string" &&
+    UUID_PATTERN.test(episodeId) &&
+    typeof unitId === "string" &&
+    UUID_PATTERN.test(unitId)
+    ? { episodeId, unitId }
+    : null;
+}
+
+/** Resolve only episode ids that the current recipient already sees through M36 delivery rows. */
+async function rnCoverageEpisodesForRecipient(
+  organizationId: string,
+  refs: readonly RnCoverageEpisodeReference[],
+): Promise<{
+  readonly available: boolean;
+  readonly episodes: ReadonlyMap<string, RnCoverageEpisodeProjection>;
+}> {
+  const unique = new Map<string, string>();
+  for (const ref of refs) {
+    const existingUnit = unique.get(ref.episodeId);
+    if (existingUnit && existingUnit !== ref.unitId)
+      return { available: false, episodes: new Map() };
+    unique.set(ref.episodeId, ref.unitId);
+  }
+  if (unique.size === 0) return { available: true, episodes: new Map() };
+  // Bound the work per request. A larger history is reported as unavailable rather than silently
+  // returning an incomplete active-condition count.
+  if (unique.size > 10_000) return { available: false, episodes: new Map() };
+  try {
+    const reader = getSeam("IpuRnCoverageAttentionReader");
+    const refsList = [...unique].map(([episodeId, unitId]) => ({ episodeId, unitId }));
+    const episodes = new Map<string, RnCoverageEpisodeProjection>();
+    for (let start = 0; start < refsList.length; start += 500) {
+      const rows = await reader.coverageEpisodesForAttention(
+        organizationId,
+        refsList.slice(start, start + 500),
+      );
+      for (const row of rows) {
+        if (unique.get(row.episodeId) !== row.unitId)
+          return { available: false, episodes: new Map() };
+        episodes.set(row.episodeId, row);
+      }
+    }
+    if (episodes.size !== unique.size) return { available: false, episodes: new Map() };
+    return { available: true, episodes };
+  } catch {
+    return { available: false, episodes: new Map() };
+  }
+}
+
 function rnEpisodeIdFromAttentionId(attentionId: string): string | null {
   return UUID_PATTERN.test(attentionId) ? attentionId : null;
 }
 
-function rnCoverageGroupItem(row: RnCoverageGroupRow): AttentionInboxItem {
+function rnCoverageGroupItem(
+  row: RnCoverageGroupRow,
+  source: RnCoverageEpisodeProjection | undefined,
+): AttentionInboxItem {
   const firstAt = String(row.firstAt);
   const lastAt = String(row.lastAt);
-  const presentation = projectAlertInboxPresentation(row.latestPayload, row.category);
+  const projection = projectRnCoverageEpisode(source);
+  const sourceState = projection.state;
   return {
     // The episode UUID is M37-generated, random, PHI-free, and is itself a stable opaque item id.
     // Keeping it a UUID also lets the normal audit-read path record the resource id safely.
@@ -614,8 +683,8 @@ function rnCoverageGroupItem(row: RnCoverageGroupRow): AttentionInboxItem {
     eventType: "m37.shift.rn_uncovered",
     qualification: "qualified",
     semantics: ["persistent_condition"],
-    summary: presentation.summary,
-    deepLink: presentation.deepLink,
+    summary: projection.summary,
+    deepLink: projectAlertInboxPresentation(row.latestPayload, row.category).deepLink ?? "/ipu",
     severity: row.severity,
     priority: { kind: "fixed", value: "critical" },
     firstOccurredAt: firstAt,
@@ -624,7 +693,8 @@ function rnCoverageGroupItem(row: RnCoverageGroupRow): AttentionInboxItem {
     unreadOccurrenceCount: Number(row.unreadOccurrenceCount),
     isUnread: Number(row.unreadOccurrenceCount) > 0,
     // The watchdog interval is not an approved current-state freshness threshold.
-    lifecycle: { state: "unavailable", owner: "m37" },
+    lifecycle: { state: sourceState, owner: "m37" },
+    rnCoverage: projection.details,
     acknowledgment: "unknown",
     actionOwnership: { kind: "none" },
     safety: { protectedWorkflow: false, groupingAllowed: true },
@@ -3135,6 +3205,11 @@ export function createDbMessagingRouteService(
            LIMIT ${limit + 1}
         `);
         const groupRows = (groupResult as unknown as { rows?: RnCoverageGroupRow[] }).rows ?? [];
+        const groupRefs = groupRows.flatMap((row) => {
+          const ref = rnCoverageEpisodeReference(row.latestPayload);
+          return ref ? [ref] : [];
+        });
+        const groupSources = await rnCoverageEpisodesForRecipient(orgId, groupRefs);
 
         const rows = await tx
           .selectDistinct({
@@ -3227,7 +3302,12 @@ export function createDbMessagingRouteService(
           };
         });
         const groupedItems = groupRows.map((row) => ({
-          ...rnCoverageGroupItem(row),
+          ...rnCoverageGroupItem(
+            row,
+            groupSources.episodes.get(
+              rnCoverageEpisodeReference(row.latestPayload)?.episodeId ?? "",
+            ),
+          ),
           cursorCreatedAt: String(row.lastAt),
           sortMicros: BigInt(row.sortMicros ?? "0"),
         }));
@@ -3291,7 +3371,13 @@ export function createDbMessagingRouteService(
           `);
           const rows = (result as unknown as { rows?: RnCoverageGroupRow[] }).rows ?? [];
           const row = rows[0];
-          if (row && Number(row.occurrenceCount) > 0) return rnCoverageGroupItem(row);
+          if (row && Number(row.occurrenceCount) > 0) {
+            const ref = rnCoverageEpisodeReference(row.latestPayload);
+            const source = ref
+              ? await rnCoverageEpisodesForRecipient(orgId, [ref])
+              : { available: false, episodes: new Map<string, RnCoverageEpisodeProjection>() };
+            return rnCoverageGroupItem(row, source.episodes.get(episodeId));
+          }
         }
 
         if (!UUID_PATTERN.test(attentionId)) throw new NotFoundError("attention", attentionId);
@@ -3519,39 +3605,61 @@ export function createDbMessagingRouteService(
     },
 
     async attentionCounters(orgId, userId): Promise<AttentionCounters> {
-      return withOrgContext(db, { organizationId: orgId, userId }, async (tx) => {
-        const [row] = await tx
-          .select({
-            unreadPresentationItems: sql<number>`count(distinct CASE
+      const { row, rnRefs } = await withOrgContext(
+        db,
+        { organizationId: orgId, userId },
+        async (tx) => {
+          const [row] = await tx
+            .select({
+              unreadPresentationItems: sql<number>`count(distinct CASE
               WHEN ${AL.eventType} = 'm37.shift.rn_uncovered'
                AND ${AL.payload}->>'episodeId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
               THEN 'episode:' || (${AL.payload}->>'episodeId')
               ELSE ${AL.id}::text END)::int`,
-            unreadOccurrences: sql<number>`count(distinct ${AL.id})::int`,
-          })
-          .from(AL)
-          .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
-          .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
-          .where(and(eq(AL.organizationId, orgId), isNull(ARCP.alertId)));
-        const unsupported = {
-          status: "unsupported" as const,
-          value: null,
-          reason: "no_qualified_source" as const,
-        };
-        return {
-          unreadPresentationItems: {
-            status: "available",
-            value: row?.unreadPresentationItems ?? 0,
-          },
-          unreadOccurrences: { status: "available", value: row?.unreadOccurrences ?? 0 },
-          // M37 exposes lastVerifiedAt but no bounded freshness contract exists yet. Do not label
-          // an old open episode as confirmed active until that source-level contract is qualified.
-          activePersistentConditions: unsupported,
-          activeCriticalConditions: unsupported,
-          outstandingAcknowledgments: unsupported,
-          actionableWork: unsupported,
-        };
-      });
+              unreadOccurrences: sql<number>`count(distinct ${AL.id})::int`,
+            })
+            .from(AL)
+            .innerJoin(ND, and(eq(ND.alertId, AL.id), eq(ND.recipientUserId, userId)))
+            .leftJoin(ARCP, and(eq(ARCP.alertId, AL.id), eq(ARCP.recipientUserId, userId)))
+            .where(and(eq(AL.organizationId, orgId), isNull(ARCP.alertId)));
+          const rnRefsResult = await tx.execute(sql`
+          SELECT DISTINCT a.payload->>'episodeId' AS "episodeId",
+                          a.payload->>'unitId' AS "unitId"
+            FROM alert a
+            JOIN notification_delivery nd
+              ON nd.alert_id = a.id AND nd.recipient_user_id = ${userId}::uuid
+           WHERE a.organization_id = ${orgId}::uuid
+             AND a.event_type = 'm37.shift.rn_uncovered'
+             AND a.payload->>'episodeId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+             AND a.payload->>'unitId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        `);
+          const rnRefs =
+            (rnRefsResult as unknown as { rows?: RnCoverageEpisodeReference[] }).rows ?? [];
+          return { row, rnRefs };
+        },
+      );
+      const rnSource = await rnCoverageEpisodesForRecipient(orgId, rnRefs);
+      const unsupported = {
+        status: "unsupported" as const,
+        value: null,
+        reason: "no_qualified_source" as const,
+      };
+      const rnCoverageActiveConditions = countVerifiedRnCoverageEpisodes(rnSource.available, [
+        ...rnSource.episodes.values(),
+      ]);
+      return {
+        unreadPresentationItems: {
+          status: "available",
+          value: row?.unreadPresentationItems ?? 0,
+        },
+        unreadOccurrences: { status: "available", value: row?.unreadOccurrences ?? 0 },
+        // These dimensions remain unsupported as global totals. RN-only coverage is reported separately.
+        activePersistentConditions: unsupported,
+        activeCriticalConditions: unsupported,
+        rnCoverageActiveConditions,
+        outstandingAcknowledgments: unsupported,
+        actionableWork: unsupported,
+      };
     },
 
     async markAlertRead(orgId, userId, alertId): Promise<void> {

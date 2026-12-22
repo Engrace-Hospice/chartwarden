@@ -625,6 +625,24 @@ export const AttentionInboxItemSchema = Type.Object({
     ]),
     owner: NullableString(),
   }),
+  rnCoverage: Type.Optional(
+    Type.Object({
+      state: Type.Union([
+        Type.Literal("active"),
+        Type.Literal("resolved"),
+        Type.Literal("unavailable"),
+      ]),
+      unitLabel: NullableString(),
+      firstObservedAt: NullableString(),
+      lastVerifiedAt: NullableString(),
+      resolvedAt: NullableString(),
+      lastKnownCoverage: Type.Union([
+        Type.Literal("uncovered"),
+        Type.Literal("recovered"),
+        Type.Null(),
+      ]),
+    }),
+  ),
   acknowledgment: Type.Union([
     Type.Literal("unknown"),
     Type.Literal("not_required"),
@@ -670,6 +688,7 @@ export const AttentionCountersResponseSchema = Type.Object({
   unreadOccurrences: AttentionCounterSchema,
   activePersistentConditions: AttentionCounterSchema,
   activeCriticalConditions: AttentionCounterSchema,
+  rnCoverageActiveConditions: AttentionCounterSchema,
   outstandingAcknowledgments: AttentionCounterSchema,
   actionableWork: AttentionCounterSchema,
 });

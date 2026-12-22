@@ -8,6 +8,16 @@
 
 import type { AlertSeverity } from "./kinds";
 
+/** The durable emitter refused an alert before persistence because its eligible recipient set was empty. */
+export class NoEligibleAlertRecipientsError extends Error {
+  readonly code = "ALERT_NO_ELIGIBLE_RECIPIENTS" as const;
+
+  constructor(eventType: string) {
+    super(`alert ${eventType} resolved no eligible recipients`);
+    this.name = "NoEligibleAlertRecipientsError";
+  }
+}
+
 /**
  * M36 — emit an event for routing (§4.6). M36 resolves `alert_rule`s matching `eventType`, the
  * recipients each rule names (care_team / on_call / discipline / role_set / …, resolved against
@@ -30,6 +40,9 @@ export interface AlertEmitter {
        * default, because a redelivered event that re-emits the same id is idempotent, not an occurrence.
        */
       countRepeats?: boolean;
+      /** Refuse to persist a durable alert with no eligible recipients. Used by source-required routes
+       *  whose caller will let the outbox retry and ultimately dead-letter a missing audience. */
+      requireRecipients?: boolean;
     },
   ): Promise<{
     alertId: string;

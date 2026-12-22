@@ -21,6 +21,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eraseIpuRecord } from "../src/modules/37-ipu/eraser";
 import { M37_OUTBOX_EVENTS } from "../src/modules/37-ipu/events-by-m37";
+import type { RnCoverageFreshnessPolicy } from "../src/modules/37-ipu/rn-coverage-evaluation";
 import { buildDrizzleIpuRouteService } from "../src/modules/37-ipu/routes/service-drizzle";
 import {
   M37_SYSTEM_MEMBERSHIP_ID,
@@ -64,6 +65,11 @@ const USER = "33333333-3333-3333-3333-333333333333";
 const MEMBER = "44444444-4444-4444-4444-444444444444";
 const PATIENT = "55555555-5555-5555-5555-555555555555";
 const PE = "66666666-6666-6666-6666-666666666666";
+const TEST_COVERAGE_FRESHNESS_POLICY = {
+  status: "approved",
+  policyReference: "synthetic-live-test-policy-only",
+  maxObservationAgeMs: 60 * 60_000,
+} satisfies RnCoverageFreshnessPolicy;
 
 // ── F-069 — the fake M11 order register the restraint gate reads ──────────────────────────────────
 //
@@ -192,6 +198,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
       orders: ORDERS,
       admissions: ADMISSIONS,
       outbox: VALIDATING_OUTBOX,
+      rnCoverageFreshnessPolicy: TEST_COVERAGE_FRESHNESS_POLICY,
     });
   }, 120_000);
 
@@ -199,6 +206,36 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
     await handle?.close();
     if (admin) await admin.end();
   });
+
+  async function seedRnCoverageObservation(unitId: string, isCovered: boolean): Promise<void> {
+    const observedAt = new Date();
+    await admin.query("BEGIN");
+    try {
+      await admin.query(
+        `INSERT INTO ipu_rn_coverage_window
+           (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids,computed_at)
+         VALUES ($1,$2,date_trunc('hour',$3::timestamptz),$4,'{}',$3)
+         ON CONFLICT (unit_id,hour_start_at) DO UPDATE
+           SET is_covered=EXCLUDED.is_covered,
+               rn_assignment_ids=EXCLUDED.rn_assignment_ids,
+               computed_at=EXCLUDED.computed_at`,
+        [ORG_A, unitId, observedAt, isCovered],
+      );
+      await admin.query(
+        `INSERT INTO ipu_rn_coverage_watchdog_state
+           (organization_id,unit_id,last_observed_at,updated_at)
+         VALUES ($1,$2,$3,$3)
+         ON CONFLICT (organization_id,unit_id) DO UPDATE
+           SET last_observed_at=EXCLUDED.last_observed_at, updated_at=EXCLUDED.updated_at
+           WHERE ipu_rn_coverage_watchdog_state.last_observed_at < EXCLUDED.last_observed_at`,
+        [ORG_A, unitId, observedAt],
+      );
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  }
 
   it("creates a unit and lists it", async () => {
     const unit = await svc.createUnit(actor, { facilityId: PE, displayName: "IPU 1", bedCount: 4 });
@@ -224,10 +261,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
         [ORG_A, roomId, unit.id],
       )
     ).rows[0].id;
-    await admin.query(
-      "INSERT INTO ipu_rn_coverage_window (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids) VALUES ($1,$2,date_trunc('hour', now()),true,'{}')",
-      [ORG_A, unit.id],
-    );
+    await seedRnCoverageObservation(unit.id, true);
 
     // open GIP admission (RN coverage active → passes the machine gate).
     const adm = await svc.openAdmission(actor, {
@@ -290,22 +324,21 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
     expect(ba.ended_at).not.toBeNull();
   });
 
-  it("blocks a GIP open when the unit is RN-uncovered (412)", async () => {
+  it("allows a GIP open when RN coverage evidence is unavailable (ADR-0018 D4)", async () => {
     const unit2 = await svc.createUnit(actor, {
       facilityId: "12121212-1212-4121-8121-121212121212",
       displayName: "IPU 2 (no coverage)",
       bedCount: 2,
     });
-    await expect(
-      svc.openAdmission(actor, {
-        patientId: "99999999-9999-9999-9999-999999999999",
-        admissionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        levelOfCarePeriodId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-        providerEntityId: PE,
-        unitId: unit2.id,
-        kind: "gip",
-      }),
-    ).rejects.toMatchObject({ code: "IPU_RN_COVERAGE_UNAVAILABLE", statusCode: 412 });
+    const admission = await svc.openAdmission(actor, {
+      patientId: "99999999-9999-9999-9999-999999999999",
+      admissionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      levelOfCarePeriodId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      providerEntityId: PE,
+      unitId: unit2.id,
+      kind: "gip",
+    });
+    expect(admission.state).toBe("pending");
   });
 
   it("applies + reassesses a restraint", async () => {
@@ -367,10 +400,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
       displayName: "IPU Restraint Coverage",
       bedCount: 1,
     });
-    await admin.query(
-      "INSERT INTO ipu_rn_coverage_window (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids) VALUES ($1,$2,date_trunc('hour', now()),true,'{}')",
-      [ORG_A, unit.id],
-    );
+    await seedRnCoverageObservation(unit.id, true);
     const adm = await svc.openAdmission(actor, {
       patientId: PATIENT,
       admissionId: "11111111-2222-4222-8222-222222222222",
@@ -389,16 +419,14 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
     expect(restraint.state).toBe("active");
   });
 
-  it("rejects a restraint on a GIP admission when the unit's RN coverage is inactive (412)", async () => {
+  it("allows a medically ordered restraint when RN coverage evidence is unavailable (ADR-0018 D4)", async () => {
     const unit = await svc.createUnit(actor, {
       facilityId: "77777777-7777-4777-8777-777777777772",
       displayName: "IPU Restraint No Coverage",
       bedCount: 1,
     });
-    // No ipu_rn_coverage_window row inserted for this unit — an unbuilt coverage grid reads uncovered.
-    // Open as `arranged` (bypasses openAdmission's own coverage gate — already proven separately by
-    // the "blocks a GIP open when the unit is RN-uncovered" case above), then flip it to a GIP admission
-    // on the uncovered unit directly, isolating applyRestraint's own check as the thing under test.
+    // No ipu_rn_coverage_window row is inserted. ADR-0018 D4 and the upstream restraint path keep
+    // this evidence unavailable for escalation without blocking a medically ordered restraint.
     const adm = await svc.openAdmission(actor, {
       patientId: PATIENT,
       admissionId: "44444444-5555-4555-8555-555555555555",
@@ -411,15 +439,14 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
       "UPDATE ipu_admission SET kind='gip', unit_id=$2, remote_facility_id=NULL WHERE id=$1",
       [adm.id, unit.id],
     );
-    await expect(
-      svc.applyRestraint(actor, adm.id, {
-        restraintKind: "side_rail_4",
-        restraintJustificationText: "x".repeat(120),
-        orderingOrderId: SIGNED_ORDER,
-        category: "medical",
-        reassessmentIntervalMinutes: 120,
-      }),
-    ).rejects.toMatchObject({ code: "IPU_RN_COVERAGE_UNAVAILABLE", statusCode: 412 });
+    const restraint = await svc.applyRestraint(actor, adm.id, {
+      restraintKind: "side_rail_4",
+      restraintJustificationText: "x".repeat(120),
+      orderingOrderId: SIGNED_ORDER,
+      category: "medical",
+      reassessmentIntervalMinutes: 120,
+    });
+    expect(restraint.state).toBe("active");
   });
 
   // ── F-069 · the CoP 418.110 physician-order requirement ─────────────────────────────────────────
@@ -510,10 +537,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
       displayName: "IPU Staff Member Rule",
       bedCount: 1,
     });
-    await admin.query(
-      "INSERT INTO ipu_rn_coverage_window (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids) VALUES ($1,$2,date_trunc('hour', now()),true,'{}')",
-      [ORG_A, unit.id],
-    );
+    await seedRnCoverageObservation(unit.id, true);
     const adm = await svc.openAdmission(actor, {
       patientId: PATIENT,
       admissionId: "99999999-aaaa-4aaa-8aaa-999999999991",
@@ -685,12 +709,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
         )
       ).rows[0].id;
       // A GIP admission only opens while the unit's 24/7 RN coverage is active (D3).
-      await admin.query(
-        `INSERT INTO ipu_rn_coverage_window (organization_id,unit_id,hour_start_at,is_covered,rn_assignment_ids)
-         SELECT $1,$2,date_trunc('hour', now()),true,'{}'
-         WHERE NOT EXISTS (SELECT 1 FROM ipu_rn_coverage_window WHERE organization_id=$1 AND unit_id=$2 AND hour_start_at=date_trunc('hour', now()))`,
-        [ORG_A, unit.id],
-      );
+      await seedRnCoverageObservation(unit.id, true);
       const lcp = `88888888-8888-4888-8888-${String(seq).padStart(12, "0")}`;
       const adm = await gipSvc.openAdmission(actor, {
         patientId: PATIENT,
@@ -712,6 +731,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
         outbox: VALIDATING_OUTBOX,
         releaseDocuments: DOCS as never,
         mdmDirectory: MDM,
+        rnCoverageFreshnessPolicy: TEST_COVERAGE_FRESHNESS_POLICY,
       });
       const { adm } = await openBedAssignedGipAdmission(201);
       const body = { attestingPhysicianId: MD_OK, data: GIP_DATA };
@@ -758,6 +778,7 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
         outbox: VALIDATING_OUTBOX,
         releaseDocuments: DOCS as never,
         mdmDirectory: MDM,
+        rnCoverageFreshnessPolicy: TEST_COVERAGE_FRESHNESS_POLICY,
       });
       const { adm } = await openBedAssignedGipAdmission(202);
       await gipSvc.attestGip(MD_ACTOR, adm.id, { attestingPhysicianId: MD_OK, data: GIP_DATA });

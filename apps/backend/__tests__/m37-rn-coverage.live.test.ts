@@ -24,6 +24,7 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runRnCoverageWatchdogCron } from "../src/modules/37-ipu/jobs/cron-workers";
+import type { RnCoverageFreshnessPolicy } from "../src/modules/37-ipu/rn-coverage-evaluation";
 import { buildDrizzleIpuRouteService } from "../src/modules/37-ipu/routes/service-drizzle";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
@@ -35,6 +36,11 @@ const USER = "33333333-3333-3333-3333-333333333333";
 const MEMBER = "44444444-4444-4444-4444-444444444444";
 const PATIENT = "55555555-5555-5555-5555-555555555555";
 const PE = "66666666-6666-6666-6666-666666666666";
+const TEST_COVERAGE_FRESHNESS_POLICY = {
+  status: "approved",
+  policyReference: "synthetic-live-test-policy-only",
+  maxObservationAgeMs: 60 * 60_000,
+} satisfies RnCoverageFreshnessPolicy;
 /**
  * A DISTINCT facility per unit. `inpatient_unit_org_facility_uq` (migration 0149) is UNIQUE on
  * (organization_id, facility_id) — one IPU unit per facility per org — so every unit after the first
@@ -53,8 +59,6 @@ const actor = {
   membershipId: MEMBER,
   stepUpRecent: true,
 };
-const readActor = { organizationId: ORG_A, userId: USER, roles: [] as string[] };
-
 const HOUR = 3_600_000;
 
 describe.skipIf(!DB_URL)("M37 RN-coverage watchdog — LIVE Postgres (F-071)", () => {
@@ -121,7 +125,10 @@ describe.skipIf(!DB_URL)("M37 RN-coverage watchdog — LIVE Postgres (F-071)", (
     );
     await admin.query(`ALTER ROLE chartwarden_app LOGIN PASSWORD '${LIVE_APP_ROLE_PASSWORD}'`);
     handle = createDbClient({ connectionString: appRoleUrl(DB_URL as string) });
-    svc = buildDrizzleIpuRouteService(handle.db, { outbox });
+    svc = buildDrizzleIpuRouteService(handle.db, {
+      outbox,
+      rnCoverageFreshnessPolicy: TEST_COVERAGE_FRESHNESS_POLICY,
+    });
 
     const unit = await svc.createUnit(actor, {
       facilityId: FACILITY,

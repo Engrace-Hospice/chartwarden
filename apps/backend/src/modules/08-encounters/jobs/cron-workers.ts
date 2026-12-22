@@ -4,6 +4,7 @@ import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import type { CosignatureStatus } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type ExistingAlertCorrelations,
   runNoteClosureSweep,
@@ -225,7 +226,8 @@ export function registerM8CronWorkers(deps: M8WorkerDeps): Worker[] {
 
 export async function scheduleM8Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const attention = new Queue(M8_QUEUES.encounterAttention, { connection });
-  await attention.add(
+  await upsertRepeatingJob(
+    attention,
     "scheduled",
     {},
     {
@@ -238,7 +240,8 @@ export async function scheduleM8Jobs(connection: ConnectionOptions): Promise<Que
     },
   );
   const cosignature = new Queue(M8_QUEUES.cosignatureSla, { connection });
-  await cosignature.add(
+  await upsertRepeatingJob(
+    cosignature,
     "scheduled",
     {},
     {

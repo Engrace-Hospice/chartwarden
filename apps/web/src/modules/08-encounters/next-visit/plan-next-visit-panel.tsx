@@ -53,7 +53,7 @@ export function PlanNextVisitPanel(props: PlanNextVisitPanelProps): JSX.Element 
   if (active && !everActive) setEverActive(true);
   if (!everActive) return null;
   return (
-    <div hidden={!active}>
+    <div hidden={!active} style={!active ? { display: "none" } : undefined}>
       <PlanNextVisitBody {...props} />
     </div>
   );

@@ -52,11 +52,13 @@ import {
 import {
   M20_ALERT_CATEGORY,
   M20_ALERT_RULES,
+  M20_SOS_ALERT_EVENT_TYPES,
   buildOshaFiledAlert,
   buildSosRaisedAlert,
   buildSosTerminusAlert,
   isSafetyAlertSuppressible,
   safetyAlertRuleFor,
+  seedableM20SosAlertRules,
 } from "../src/modules/20-field-safety/alerts";
 import { M20_OUTBOX_EVENTS } from "../src/modules/20-field-safety/events-by-m20";
 import {
@@ -593,6 +595,28 @@ describe("M20-T06 §4.9 — the twelve alert rules", () => {
     expect(safetyAlertRuleFor("m20.safety.sos_alert_acknowledged")?.recipientResolver).toBe(
       "field_safety_composed_plus_poster",
     );
+  });
+
+  it("seeds exactly the five SOS lifecycle rules with the source-owned protected policy", () => {
+    const rules = seedableM20SosAlertRules();
+    expect(rules.map((rule) => rule.eventType)).toEqual(M20_SOS_ALERT_EVENT_TYPES);
+    for (const eventType of M20_SOS_ALERT_EVENT_TYPES.slice(0, 3)) {
+      expect(rules.find((rule) => rule.eventType === eventType)).toMatchObject({
+        severityFloor: "critical",
+        recipientResolver: "field_safety_composed",
+        channelsOverride: ["in_app", "push", "sms", "voice"],
+        systemLocked: true,
+        enabled: true,
+      });
+    }
+    for (const eventType of M20_SOS_ALERT_EVENT_TYPES.slice(3)) {
+      expect(rules.find((rule) => rule.eventType === eventType)).toMatchObject({
+        recipientResolver: "field_safety_composed_plus_poster",
+        channelsOverride: null,
+        systemLocked: false,
+        enabled: true,
+      });
+    }
   });
 
   it("no alert payload carries a coordinate or a narrative (§8.2 — every field leaves the platform)", () => {

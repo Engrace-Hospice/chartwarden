@@ -4,8 +4,10 @@
 // refuses an unregistered resolver (§2.5). Fakes stand in for the M5/M19/M2 seams.
 import { describe, expect, it, vi } from "vitest";
 import {
+  NoEligibleAlertRecipientsError,
   type RecipientSourcePorts,
   UnknownRecipientResolverError,
+  createInMemoryAlertEmitter,
   createRecipientResolverRegistry,
   resolveRecipients,
 } from "../src/index";
@@ -48,6 +50,48 @@ describe("role_set userIdPaths (per-event audience member on top of the role set
       { coordinatorUserId: "u-coord" },
     );
     expect(out).toEqual(["u-coord"]);
+  });
+});
+
+describe("required alert routing", () => {
+  it("refuses to persist a required page with no eligible recipients", async () => {
+    const { emitter, recorded } = createInMemoryAlertEmitter({
+      recipients: { roleSetMembers: async () => [] },
+    });
+
+    await expect(
+      emitter.emit("org-1", {
+        eventType: "m19.triage.mandatory_escalation_triggered",
+        severity: "critical",
+        correlationId: "outbox:mandatory:escalation-1:medical_director",
+        payload: { recipientRoleKeys: ["medical_director"] },
+        requireRecipients: true,
+      }),
+    ).rejects.toBeInstanceOf(NoEligibleAlertRecipientsError);
+    expect(recorded).toEqual([]);
+  });
+
+  it("persists the same required route after an eligible membership is available", async () => {
+    const { emitter, recorded } = createInMemoryAlertEmitter({
+      recipients: {
+        roleSetMembers: async (_org, roleKeys) =>
+          roleKeys.includes("medical_director") ? ["md-user"] : [],
+      },
+    });
+
+    const result = await emitter.emit("org-1", {
+      eventType: "m19.triage.mandatory_escalation_triggered",
+      severity: "critical",
+      correlationId: "outbox:mandatory:escalation-1:medical_director",
+      payload: { recipientRoleKeys: ["medical_director"] },
+      requireRecipients: true,
+    });
+
+    expect(result.resolvedRecipientCount).toBe(1);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.deliveries.map((delivery) => delivery.recipientUserId)).toEqual([
+      "md-user",
+    ]);
   });
 });
 

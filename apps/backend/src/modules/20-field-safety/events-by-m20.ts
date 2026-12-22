@@ -132,10 +132,9 @@ export const M20_OUTBOX_EVENTS: ModuleEventContribution = [
       deviceAttested: Bool,
       coordinatesCaptured: Bool,
     }),
-    // F-140 (#248) — m19 removed: same reasoning as `check_in_escalated` above — M20's own D14 decision
-    // pulls M19's on-call seam rather than being pushed to by M19.
-    declaredConsumers: [],
-    seamConsumers: ["m36", "m33"],
+    // NTF-S2: M36 consumes the durable SOS intent; M33 continues to read the M20 source through its seam.
+    declaredConsumers: ["m36"],
+    seamConsumers: ["m33"],
     isOutboxOnly: true,
   },
   {
@@ -161,13 +160,14 @@ export const M20_OUTBOX_EVENTS: ModuleEventContribution = [
     payloadSchema: Type.Object({
       ...base,
       sosAlertId: Id,
+      postedByMembershipId: Id,
       acknowledgedByMembershipId: Id,
       acknowledgedAt: Iso,
       tierAtAcknowledgment: Str,
       slaBreached: Bool,
     }),
-    declaredConsumers: [],
-    seamConsumers: ["m36", "m33"],
+    declaredConsumers: ["m36"],
+    seamConsumers: ["m33"],
     isOutboxOnly: true,
   },
   {
@@ -178,13 +178,14 @@ export const M20_OUTBOX_EVENTS: ModuleEventContribution = [
     payloadSchema: Type.Object({
       ...base,
       sosAlertId: Id,
+      postedByMembershipId: Id,
       fromTier: Str,
       toTier: Str,
       escalatedAt: Iso,
       reasonCode: Str,
     }),
-    declaredConsumers: [],
-    seamConsumers: ["m36", "m33"],
+    declaredConsumers: ["m36"],
+    seamConsumers: ["m33"],
     isOutboxOnly: true,
   },
   {
@@ -195,6 +196,7 @@ export const M20_OUTBOX_EVENTS: ModuleEventContribution = [
     payloadSchema: Type.Object({
       ...base,
       sosAlertId: Id,
+      postedByMembershipId: Id,
       terminusReachedAt: Iso,
       loopIteration: Count,
       emergencyContactCallInitiated: Bool,
@@ -207,8 +209,8 @@ export const M20_OUTBOX_EVENTS: ModuleEventContribution = [
     // enumerate 1,2,3,4,22,36 and 1,2,3,4,22,23,24,29,33,35 respectively — M20 is absent from both), and
     // M34 states plainly it "consumes no clinical predicates... M34's surface is platform-administrative
     // not patient-clinical." An unsupported guess, dropped, not a redundant-with-seam case.
-    declaredConsumers: [],
-    seamConsumers: ["m36"],
+    declaredConsumers: ["m36"],
+    seamConsumers: [],
     isOutboxOnly: true,
   },
   {
@@ -218,12 +220,13 @@ export const M20_OUTBOX_EVENTS: ModuleEventContribution = [
     payloadSchema: Type.Object({
       ...base,
       sosAlertId: Id,
+      postedByMembershipId: Id,
       resolvedByMembershipId: Id,
       outcome: Str,
       resolvedAt: Iso,
     }),
-    declaredConsumers: [],
-    seamConsumers: ["m36", "m33"],
+    declaredConsumers: ["m36"],
+    seamConsumers: ["m33"],
     isOutboxOnly: true,
   },
   {

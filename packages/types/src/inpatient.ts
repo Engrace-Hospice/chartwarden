@@ -161,7 +161,7 @@ export type IpuBedCleaningEventKey = string;
 export type IpuCensusSnapshotId = string;
 export type IpuRemoteInpatientEpisodeId = string;
 
-/** The 26 M37-owned table names, for manifest/audit cross-checks. */
+/** The 28 M37-owned table names, for manifest/audit cross-checks. */
 export const M37_OWNED_TABLES = [
   "inpatient_unit",
   "ipu_room",
@@ -176,6 +176,8 @@ export const M37_OWNED_TABLES = [
   "ipu_shift",
   "ipu_staff_assignment",
   "ipu_rn_coverage_window",
+  "ipu_rn_coverage_episode",
+  "ipu_rn_coverage_watchdog_state",
   "ipu_iv_safety_overlay",
   "ipu_restraint_event",
   "ipu_restraint_reassessment",
@@ -329,6 +331,28 @@ export interface IpuShiftCoverageReader {
     unitId: InpatientUnitId,
     atIso: string,
   ): Promise<boolean>;
+}
+
+/**
+ * M37-owned, recipient-scoped lifecycle projection consumed by M36. Callers must supply only episode
+ * references from alerts already routed to that recipient; the opaque episode id is not an access grant.
+ */
+export interface IpuRnCoverageAttentionEpisode {
+  readonly episodeId: string;
+  readonly unitId: InpatientUnitId;
+  readonly unitLabel: string;
+  readonly state: "active" | "resolved" | "unavailable";
+  readonly lastKnownCoverage: "uncovered" | "recovered" | null;
+  readonly firstObservedAt: string;
+  readonly lastVerifiedAt: string;
+  readonly resolvedAt: string | null;
+}
+
+export interface IpuRnCoverageAttentionReader {
+  coverageEpisodesForAttention(
+    organizationId: OrgId,
+    episodes: readonly { readonly episodeId: string; readonly unitId: InpatientUnitId }[],
+  ): Promise<ReadonlyArray<IpuRnCoverageAttentionEpisode>>;
 }
 
 /** M13 pre-administration gate — the IV-safety overlay for a signed IV-continuous order. */

@@ -61,6 +61,11 @@ const counters = (unread: number) => ({
     value: null,
     reason: "no_qualified_source" as const,
   },
+  rnCoverageActiveConditions: {
+    status: "unavailable" as const,
+    value: null,
+    reason: "source_unavailable" as const,
+  },
   outstandingAcknowledgments: {
     status: "unsupported" as const,
     value: null,

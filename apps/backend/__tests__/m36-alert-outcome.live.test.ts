@@ -24,8 +24,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
+import type { IpuRnCoverageAttentionEpisode } from "@chartwarden/types";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { __resetSeamsForTest, registerSeam } from "../src/bootstrap/seams/registry";
 import {
   createDbMessagingRouteService,
   createDrizzleAlertEmitter,
@@ -125,6 +127,8 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
     await handle?.close();
     if (admin) await admin.end();
   });
+
+  afterEach(() => __resetSeamsForTest());
 
   it("migration 0240/0241 — the enum carries `pending` and it is the column default", async () => {
     const { rows } = await admin.query(
@@ -363,6 +367,26 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
     const episodeId = randomUUID();
     const unitId = randomUUID();
     const firstAt = new Date(Date.now() - 5 * 60_000);
+    const sourceEpisode: IpuRnCoverageAttentionEpisode = {
+      episodeId,
+      unitId,
+      unitLabel: "IPU North",
+      state: "active",
+      lastKnownCoverage: "uncovered",
+      firstObservedAt: firstAt.toISOString(),
+      lastVerifiedAt: firstAt.toISOString(),
+      resolvedAt: null,
+    };
+    const projectedReferences: string[] = [];
+    registerSeam("IpuRnCoverageAttentionReader", {
+      async coverageEpisodesForAttention(organizationId, references) {
+        expect(organizationId).toBe(ORG_A);
+        projectedReferences.push(...references.map((reference) => reference.episodeId));
+        return references.flatMap((reference) =>
+          reference.episodeId === episodeId && reference.unitId === unitId ? [sourceEpisode] : [],
+        );
+      },
+    });
     const countersBefore = await service.attentionCounters(ORG_A, USER_A1);
     const insertOccurrence = async (at: Date) => {
       const alertId = randomUUID();
@@ -396,9 +420,19 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
       await insertOccurrence(new Date(firstAt.getTime() + 120_000)),
     ];
     const countersWithThree = await service.attentionCounters(ORG_A, USER_A1);
+    expect(countersWithThree.rnCoverageActiveConditions).toEqual({
+      status: "available",
+      value: 1,
+    });
     expect(countersWithThree.unreadOccurrences.value).toBe(
       (countersBefore.unreadOccurrences.value ?? 0) + 3,
     );
+    const projectedCallCount = projectedReferences.length;
+    expect((await service.attentionCounters(ORG_A, USER_A2)).rnCoverageActiveConditions).toEqual({
+      status: "available",
+      value: 0,
+    });
+    expect(projectedReferences).toHaveLength(projectedCallCount);
     const page = await service.attentionInbox(ORG_A, USER_A1, { after: null, limit: 100 });
     const group = page.items.find((item) => item.id === episodeId);
     expect(group).toMatchObject({
@@ -407,7 +441,13 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
       occurrenceCount: 3,
       unreadOccurrenceCount: 3,
       severity: "critical",
-      lifecycle: { state: "unavailable", owner: "m37" },
+      summary: "RN coverage gap",
+      lifecycle: { state: "active", owner: "m37" },
+      rnCoverage: {
+        unitLabel: "IPU North",
+        state: "active",
+        lastKnownCoverage: "uncovered",
+      },
     });
     expect(page.items.some((item) => ids.includes(item.id))).toBe(false);
     const unreadPage = await service.attentionInbox(ORG_A, USER_A1, {
@@ -462,6 +502,7 @@ describe.skipIf(!DB_URL)("F-109 — alert outcome + §2.4.4 settlement, LIVE Pos
       occurrenceCount: 4,
       unreadOccurrenceCount: 1,
       isUnread: true,
+      lifecycle: { state: "active", owner: "m37" },
     });
 
     await service.markAllAlertsRead(ORG_A, USER_A1);

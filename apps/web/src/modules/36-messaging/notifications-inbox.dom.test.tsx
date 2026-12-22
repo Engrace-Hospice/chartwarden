@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AlertInboxProvider, type AttentionInboxItem } from "../../shell/alert-inbox";
+import { attentionCounters, attentionGet, attentionItem } from "../../shell/attention-test-support";
 import { type Session, SessionProvider } from "../../shell/session";
 import { NotificationsInbox } from "./notifications-inbox";
 import { REVIEW_FIXTURE } from "./review-test-fixture";
@@ -20,103 +21,13 @@ const session: Session = {
   permissions: [],
 };
 
-function attentionItem(
-  id: string,
-  options: {
-    summary?: string;
-    eventType?: string;
-    category?: AttentionInboxItem["category"];
-    severity?: AttentionInboxItem["severity"];
-    unread?: boolean;
-    deepLink?: string | null;
-  } = {},
-): AttentionInboxItem {
-  const unread = options.unread ?? true;
-  const occurredAt = "2026-10-10T08:00:00.000Z";
-  return {
-    id,
-    kind: "alert",
-    presentationKind: "individual",
-    eventType: options.eventType ?? "m20.safety.coverage_gap_detected",
-    qualification: "conservative_default",
-    semantics: null,
-    summary: options.summary ?? `Summary ${id}`,
-    deepLink: options.deepLink === undefined ? "/safety" : options.deepLink,
-    severity: options.severity ?? "info",
-    priority: { kind: "unassigned" },
-    firstOccurredAt: occurredAt,
-    lastOccurredAt: occurredAt,
-    occurrenceCount: 1,
-    unreadOccurrenceCount: unread ? 1 : 0,
-    isUnread: unread,
-    lifecycle: { state: "not_applicable", owner: null },
-    acknowledgment: "unknown",
-    actionOwnership: { kind: "none" },
-    safety: { protectedWorkflow: false, groupingAllowed: true },
-    technicalEventId: id,
-    category: options.category ?? "field_safety",
-    deliveryStatus: "delivered",
-    createdAt: occurredAt,
-  };
-}
-
-const attentionCounters = (unread = 0) => ({
-  unreadPresentationItems: { status: "available" as const, value: unread },
-  unreadOccurrences: { status: "available" as const, value: unread },
-  activePersistentConditions: {
-    status: "unsupported" as const,
-    value: null,
-    reason: "no_qualified_source" as const,
-  },
-  activeCriticalConditions: {
-    status: "unsupported" as const,
-    value: null,
-    reason: "no_qualified_source" as const,
-  },
-  outstandingAcknowledgments: {
-    status: "unsupported" as const,
-    value: null,
-    reason: "no_qualified_source" as const,
-  },
-  actionableWork: {
-    status: "unsupported" as const,
-    value: null,
-    reason: "no_qualified_source" as const,
-  },
-});
-
-function attentionGet(items: readonly AttentionInboxItem[]) {
-  return async (path: string, options?: { params?: { query?: { filter?: string } } }) => {
-    if (path === "/api/v1/attention/counters") {
-      return { data: attentionCounters(items.filter((item) => item.isUnread).length) };
-    }
-    if (path === "/api/v1/attention") {
-      const filter = options?.params?.query?.filter ?? "all";
-      const scoped =
-        filter === "mentions"
-          ? items.filter((item) => item.eventType === "m36.message.mentioned")
-          : filter === "unread"
-            ? items.filter((item) => item.isUnread)
-            : filter === "important"
-              ? items.filter((item) => item.severity !== "info")
-              : items;
-      return { data: { items: scoped, next_cursor: null, has_more: false }, error: undefined };
-    }
-    if (path === "/api/v1/attention/{id}") {
-      const id = (options as { params?: { path?: { id?: string } } } | undefined)?.params?.path?.id;
-      const item = items.find((candidate) => candidate.id === id);
-      return item ? { data: { item }, error: undefined } : { error: { code: "NOT_FOUND" } };
-    }
-    if (path === "/api/v1/attention/{id}/history") {
-      return { data: { occurrences: [], next_cursor: null, has_more: false }, error: undefined };
-    }
-    return { data: undefined, error: undefined };
-  };
-}
-
-function mountNotifications(items: readonly AttentionInboxItem[], url = "/notifications") {
+function mountNotifications(
+  items: readonly AttentionInboxItem[],
+  url = "/notifications",
+  counters = attentionCounters(items.filter((item) => item.isUnread).length),
+) {
   const client = {
-    GET: vi.fn(attentionGet(items)),
+    GET: vi.fn(attentionGet(items, counters)),
     POST: vi.fn(async () => ({ data: undefined, error: undefined })),
   } as unknown as ApiClient;
   render(
@@ -203,6 +114,49 @@ describe("Notifications inbox labels", () => {
     expect(screen.queryByText(eventType)).toBeNull();
   });
 
+  it("presents a mandatory M19 response with its source action and unavailable lifecycle", async () => {
+    const item: AttentionInboxItem = {
+      ...attentionItem("mandatory-escalation", {
+        eventType: "m19.triage.mandatory_escalation_sla_breached",
+        summary: "Mandatory response required: a triage escalation passed its response window.",
+        severity: "critical",
+        deepLink: "/triage/escalations",
+      }),
+      qualification: "qualified",
+      semantics: ["action_required", "acknowledgment_required"],
+      priority: { kind: "fixed", value: "critical" },
+      lifecycle: { state: "unavailable", owner: "m19" },
+      acknowledgment: "required",
+      actionOwnership: { kind: "domain", owner: "m19" },
+      safety: { protectedWorkflow: true, groupingAllowed: false },
+    };
+    const client = {
+      GET: vi.fn(attentionGet([item])),
+      POST: vi.fn(),
+    } as unknown as ApiClient;
+
+    render(
+      <MemoryRouter>
+        <ApiClientProvider client={client}>
+          <SessionProvider session={session}>
+            <AlertInboxProvider>
+              <NotificationsInbox />
+            </AlertInboxProvider>
+          </SessionProvider>
+        </ApiClientProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(item.summary)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(
+      await screen.findByText("Acknowledgment required in its existing workflow"),
+    ).toBeTruthy();
+    expect(screen.getByText("Current status unavailable")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Open related workflow" })).toHaveLength(2);
+    expect(screen.queryByText(item.eventType)).toBeNull();
+  });
+
   // The redesigned feed uses shared classes and no inline styling on its own elements.
   it("styles through classes, not inline style attributes", async () => {
     const items = [
@@ -243,7 +197,18 @@ describe("Notifications inbox labels", () => {
 
   it("shows one grouped item with exact occurrence language and unavailable lifecycle", async () => {
     const group: AttentionInboxItem = {
-      ...attentionItem("episode-1", { summary: "RN coverage unavailable", severity: "critical" }),
+      ...attentionItem("episode-1", {
+        summary: "RN coverage status unavailable",
+        severity: "critical",
+        rnCoverage: {
+          state: "unavailable",
+          unitLabel: "IPU North",
+          firstObservedAt: "2026-10-08T08:00:00.000Z",
+          lastVerifiedAt: "2026-10-10T07:55:00.000Z",
+          resolvedAt: null,
+          lastKnownCoverage: "uncovered",
+        },
+      }),
       presentationKind: "group",
       eventType: "m37.shift.rn_uncovered",
       qualification: "qualified",
@@ -255,11 +220,60 @@ describe("Notifications inbox labels", () => {
       technicalEventId: null,
     };
     mountNotifications([group]);
-    await screen.findByText("RN coverage unavailable");
+    await screen.findByText("RN coverage status unavailable");
     expect(await screen.findByText("48 recorded notifications")).toBeTruthy();
-    expect(screen.getByText("Current status unavailable")).toBeTruthy();
+    expect(screen.getByText("Current coverage: unverified")).toBeTruthy();
+    expect(screen.getAllByText("IPU North").length).toBeGreaterThan(0);
+    expect(screen.getByText(/last verified uncovered/i)).toBeTruthy();
     expect(screen.getAllByRole("article").length).toBe(1);
     expect(screen.queryByText(/reminders sent/i)).toBeNull();
+  });
+
+  it("keeps verified active and confirmed resolved RN conditions distinct from read state", async () => {
+    const active: AttentionInboxItem = {
+      ...attentionItem("episode-active", {
+        summary: "RN coverage gap",
+        unread: false,
+        severity: "critical",
+        rnCoverage: {
+          state: "active",
+          unitLabel: "IPU North",
+          firstObservedAt: "2026-10-08T08:00:00.000Z",
+          lastVerifiedAt: "2026-10-10T07:55:00.000Z",
+          resolvedAt: null,
+          lastKnownCoverage: "uncovered",
+        },
+      }),
+      presentationKind: "group",
+      eventType: "m37.shift.rn_uncovered",
+      qualification: "qualified",
+      lifecycle: { state: "active", owner: "m37" },
+      technicalEventId: null,
+    };
+    const resolved: AttentionInboxItem = {
+      ...active,
+      id: "episode-resolved",
+      summary: "RN coverage restored",
+      lifecycle: { state: "resolved", owner: "m37" },
+      rnCoverage: {
+        ...active.rnCoverage!,
+        state: "resolved",
+        resolvedAt: "2026-10-10T08:15:00.000Z",
+        lastKnownCoverage: "recovered",
+      },
+    };
+    mountNotifications(
+      [active, resolved],
+      "/notifications",
+      attentionCounters(0, { status: "available", value: 1 }),
+    );
+    await screen.findByText("RN coverage gap");
+    expect(screen.getByText("Current coverage: verified uncovered")).toBeTruthy();
+    expect(screen.getByText("RN coverage restored")).toBeTruthy();
+    expect(screen.getByText(/1 verified active RN coverage condition visible to you/)).toBeTruthy();
+    expect(
+      screen.getByText(/0 unread notification items|No unread notification items/),
+    ).toBeTruthy();
   });
 
   it("loads group history only on request and leaves read state unchanged", async () => {

@@ -12,6 +12,7 @@ import type { DbClient } from "@chartwarden/db";
 import { buildCoverageWindows } from "@chartwarden/inpatient";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, type Job, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { WriteOutboxPort } from "../routes/service-drizzle";
 import {
   activeUnitsForOrg,
@@ -164,7 +165,7 @@ export async function runRnCoverageWatchdogCron(
             isCovered: h.isCovered,
             rnAssignmentIds: h.rnAssignmentIds,
           }));
-          await upsertCoverageWindows(t, organizationId, rows);
+          await upsertCoverageWindows(t, organizationId, rows, observationAt);
 
           const horizon = resolveAlertHorizonHours(unit.rnCoverageHorizonHours);
           const outcome = planCoverageAlerts(unit.unitId, rows, nowMs, horizon);
@@ -311,7 +312,8 @@ export function registerM37CronWorkers(deps: M37WorkerDeps): Worker[] {
 export async function scheduleM37Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M37_QUEUES.rnCoverageWatchdog, { connection });
   const p = M37_QUEUE_PARAMS.rnCoverageWatchdog;
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {
@@ -326,7 +328,8 @@ export async function scheduleM37Jobs(connection: ConnectionOptions): Promise<Qu
   const watchdogQueues = await Promise.all(
     [...M37_WATCHDOG_JOBS, ...M37_LIFECYCLE_JOBS].map(async (job) => {
       const jobQueue = new Queue(job.queue, { connection });
-      await jobQueue.add(
+      await upsertRepeatingJob(
+        jobQueue,
         "scheduled",
         {},
         {

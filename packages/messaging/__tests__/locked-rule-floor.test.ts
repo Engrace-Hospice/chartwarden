@@ -44,6 +44,7 @@ describe("assertLockedRulePatchAllowed", () => {
       "m36.break_glass.granted",
       "m36.break_glass.review_overdue",
       "m36.export.requested",
+      "m19.triage.mandatory_escalation_triggered",
     ]) {
       expect(
         codeOf(() => assertLockedRulePatchAllowed(ev, { recipientResolver: "broadcast" })),
@@ -55,12 +56,12 @@ describe("assertLockedRulePatchAllowed", () => {
   });
 
   it("still refuses disabling (403 SYSTEM_LOCKED)", () => {
-    expect(
-      codeOf(() => assertLockedRulePatchAllowed("field_safety.sos", { enabled: false })),
-    ).toEqual({
-      code: "SYSTEM_LOCKED",
-      status: 403,
-    });
+    for (const eventType of ["field_safety.sos", "m19.triage.mandatory_escalation_triggered"]) {
+      expect(codeOf(() => assertLockedRulePatchAllowed(eventType, { enabled: false }))).toEqual({
+        code: "SYSTEM_LOCKED",
+        status: 403,
+      });
+    }
   });
 
   it("allows no-op / tightening patches (same severity, same resolver, enabled=true)", () => {

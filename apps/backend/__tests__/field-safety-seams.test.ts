@@ -40,6 +40,7 @@ import {
 } from "../src/bootstrap/seams/registry";
 import {
   type M20AlertResolverPorts,
+  M20_COMPOSED_PLUS_POSTER_RECIPIENT_RESOLVER,
   M20_COMPOSED_RECIPIENT_RESOLVER,
   type SafetyComposedGap,
   type SafetySeamSeed,
@@ -834,6 +835,9 @@ describe("M20-T05 §4.5 — the `field_safety_composed` recipient resolver", () 
     async userIdsForMemberships(_orgId, ids) {
       return new Map(ids.map((id) => [id, `user-${id}`]));
     },
+    async postedByMembershipForSos() {
+      return CLINICIAN;
+    },
     onCompositionGap(_orgId, gap) {
       gaps.push(gap);
     },
@@ -862,6 +866,17 @@ describe("M20-T05 §4.5 — the `field_safety_composed` recipient resolver", () 
       PAYLOAD,
     );
     expect(out).toEqual([`user-${SUPERVISOR}`, "user-patricia"]);
+  });
+
+  it("resolves the original poster from the source for older pending lifecycle events", async () => {
+    const out = await resolveRecipients(
+      registryWith(ports()),
+      M20_COMPOSED_PLUS_POSTER_RECIPIENT_RESOLVER,
+      ORG,
+      {},
+      { sosAlertId: "sos-legacy", providerEntityId: PE, raisedAt: NOW },
+    );
+    expect(out).toEqual([`user-${SUPERVISOR}`, "user-patricia", `user-${CLINICIAN}`]);
   });
 
   it("orders supervisors BEFORE the on-call parallel set (§4.5's primary/combined split)", async () => {

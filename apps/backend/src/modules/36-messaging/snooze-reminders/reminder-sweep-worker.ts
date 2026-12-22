@@ -3,6 +3,7 @@
 // handoff-expiry jobs use); a per-row failure is counted inside the org sweep and fails the tick so it is visible.
 import { MESSAGING_JOB_SCHEDULES, MESSAGING_QUEUES } from "@chartwarden/messaging";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type M36IntegrityWorkerDeps, fanOutOrgs } from "../jobs/integrity-workers";
 import type { ReminderSweepSummary } from "./reminder-sweep";
 
@@ -40,7 +41,8 @@ export async function scheduleM36ReminderSweepJobs(
   connection: ConnectionOptions,
 ): Promise<Queue[]> {
   const queue = new Queue(MESSAGING_QUEUES.reminderSweep, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "sweep",
     {},
     { repeat: { pattern: MESSAGING_JOB_SCHEDULES.reminderSweep }, removeOnComplete: true },

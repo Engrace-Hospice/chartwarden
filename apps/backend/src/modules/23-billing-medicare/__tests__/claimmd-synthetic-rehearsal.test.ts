@@ -1174,7 +1174,7 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
       submissionEligible: true,
     });
     expect(preview.previewConfirmationToken).toEqual(expect.any(String));
-    expect(JSON.stringify(preview)).not.toMatch(/1EG4TE5MK73|AccountKey|TEST_KEY|\bMBI\b|NM1\\*/);
+    expect(JSON.stringify(preview)).not.toMatch(/1EG4TE5MK73|AccountKey|TEST_KEY|\bMBI\b|NM1\*/);
 
     const body = {
       ifVersion: preview.previewVersion,
