@@ -137,3 +137,13 @@ vulnerabilities:
       Container runtime settings (user, added capabilities, security profiles) were not examined.
       Remove this entry when the base is rebuilt with the patched package, or by its expiry,
       whichever comes first.
+  - id: CVE-2026-146838
+    expired_at: 2027-01-21
+    statement: >
+      libc6 2.41-12 in oven/bun:1.3.5-distroless@sha256:1f24d26e134e3bafa14fe5fc8fc630473f86b3a5c660b8049534c0948a9adbe4.
+      Debian tracks Trixie, including security package 2.41-12+deb13u6, as vulnerable with no fixed
+      Trixie version (Debian bug #1157142). The overflow requires CP1255; Debian's tracker says that
+      charset is only used by yi_US. Inspection of this exact distroless base found no locale archive
+      or locale definition, and Dockerfile copies only /app onto it, so the service cannot select
+      yi_US/CP1255. Remove this exception when Debian publishes a fixed Trixie package or the runtime
+      base changes; re-examine by the expiry.

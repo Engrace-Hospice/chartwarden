@@ -3532,6 +3532,9 @@ controls:
     status: partial
     evidence:
       - script: audit:deps
+      - script: arch:vuln-allowlist
+      - file: .trivyignore.yaml
+      - file: .github/workflows/deploy.yml
       - script: arch:audit-exceptions
       - ci: "syft "
       - file: .github/workflows/backup-image.yml
