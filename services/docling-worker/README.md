@@ -14,7 +14,9 @@ come from the PyTorch CPU index (`[tool.uv.sources]`), so no CUDA wheels. The lo
 `pyproject.toml`.
 
 Security floors (pillow >= 13, certifi, filelock, setuptools, wheel, jaraco.context) are ordinary dependencies in
-`pyproject.toml`, so the lock records them. pillow 12.x has fixable HIGH/CRITICAL CVEs. Older docling releases capped
+`pyproject.toml`, so the lock records them. The `docling` extra also requires transformers >= 5.25.0 for
+CVE-2026-145808.
+pillow 12.x has fixable HIGH/CRITICAL CVEs. Older docling releases capped
 `pillow<13`; docling >= 2.143 does not. If an upgrade re-caps it, `uv lock` fails; then add
 `[tool.uv] override-dependencies = ["pillow>=13.0.0,<14"]` with a comment naming the advisory, and remove it when
 upstream lifts the cap.

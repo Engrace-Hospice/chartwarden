@@ -29,7 +29,15 @@ dependencies = [
 [project.optional-dependencies]
 # Docling (and torch) only in the image; the unit tests never import it. onnxruntime is RapidOCR's inference
 # backend (rapidocr itself arrives with docling); the range is the one docling-slim's rapidocr-onnx extra names.
-docling = ["docling>=2.133,<3", "easyocr", "torch", "torchvision", "onnxruntime>=1.7,<2"]
+# CVE-2026-145808 is fixed in transformers 5.25.0; keep Docling's model loader on the fixed 5.x line.
+docling = [
+  "docling>=2.133,<3",
+  "easyocr",
+  "torch",
+  "torchvision",
+  "onnxruntime>=1.7,<2",
+  "transformers>=5.25.0,<6",
+]
 test = ["pytest>=8", "httpx>=0.28"]
 
 [tool.pytest.ini_options]
