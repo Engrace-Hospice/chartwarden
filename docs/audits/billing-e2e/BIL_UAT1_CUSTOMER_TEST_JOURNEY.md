@@ -870,3 +870,17 @@ synthetic operational NOE through the normal artifact/worker/evidence lifecycle,
 encrypted notice artifact and response read-back, and evaluate the post-filing-window rule. UAT1G
 still owns the normal claim assembly/validation and customer-facing 837I journey. No genuine vendor
 Test or production readiness is claimed.
+
+### Final publication and qualification record
+
+- Starting published implementation head: `660cc0dde32bec89a49f5a2b239010cb742c091e`.
+- Final implementation commit: `0f4c6020866b4257cb343a906c74581d0c0d0fd6` (`feat(billing): isolate Claim.MD offline UAT transport`).
+- Published to the existing `task/bil-uat1f-qualification-20261222` branch and PR #1415, still Draft and still targeting `task/bil-uat1e2-qualification-20261221`. No branch was retargeted, rebased, force-pushed, merged or deployed.
+- Migration 1626 was applied by the final-source launcher in a fresh task-owned database. Migration-numbering, migration-compatibility, tenancy and compliance checks passed.
+- The complete recreated-runtime sequence in this report passed. Browser qualification used `/usr/bin/google-chrome`; Playwright's bundled browser was unavailable in this host. Runtime identity: project `chartwarden-bil-uat1d-e39d7867`, database `chartwarden_biluat1c_e39d7867`; actual app connection was `chartwarden_app`, verified `NOBYPASSRLS`, and remained outside bootstrap capability roles.
+- Focused Vitest: 8 files, 135 tests passed. `bun x tsc --build scripts/tsconfig.json --pretty false` and `bun x tsc --noEmit -p apps/backend/tsconfig.json` passed. Changed-file Biome exited 0 after formatting the two new scripts; it reported 22 warn-only diagnostics in the large existing composition/context files. PHI scan passed for 17 changed source/document files. The pre-commit staged PHI scan passed for 19 files, and staged Gitleaks reported no leaks. `git diff --check` passed.
+- The supported manual `ci.yml` workflow was dispatched for commit `0f4c6020866b4257cb343a906c74581d0c0d0fd6`; run 51050455785 was observed `queued`, with no result available at publication time. PR #1415 had no automatic pull-request check because `ci.yml` listens only to `fix/admission` pull requests and `pr-gate.yml` only targets `main`; the manual workflow is the supported qualification route.
+- GitHub state was refreshed: #1415 open/Draft; #1409 open/Draft; #1406 and #1407 open and unmerged, with their human reviews still outstanding. No issue closure or dependency integration was performed. No action was taken on #820 or unrelated billing/vendor issues.
+- A focused local security review checked runtime identity, account/route bindings, transaction scope, redirect handling, interceptor isolation and production refusal. No human independent review was represented as complete; PR #1415 remains Draft for that review boundary and pending CI.
+- The preceding task-owned runtime was removed using its identity-checked launcher cleanup. The newly recreated `e39d7867` runtime and private generated credentials remain task-owned and are retained for the explicitly assigned UAT1F2 continuation; no other database, Redis, storage, branch, worktree, stash or deployment resource was changed.
+- Request totals for this qualification: one intercepted eligibility contract request; zero intercepted operational NOE uploads; zero intercepted institutional 837I uploads; zero persisted operational NOE acknowledgments; zero claims; zero submissions; zero genuine vendor/healthcare requests and zero genuine claim POSTs.
