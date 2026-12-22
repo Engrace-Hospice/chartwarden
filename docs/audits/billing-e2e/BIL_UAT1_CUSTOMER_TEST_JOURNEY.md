@@ -640,8 +640,12 @@ starting from `74e6cbc8a5fc053a93ff701781f5379ce9f50a40` (the reported
 baseline but was not added to or pushed into #1409. PR #1301 remains Draft; #1408 remains open Draft
 against #1301. No related PR was merged and no issue was closed.
 
-The implementation commit is `44ed5d20c4bd81dab3fcd7c6958baec0af2c8345`; the documentation-only publication follow-up records the
-reviewable evidence state without changing application source.
+The implementation commit is `44ed5d20c4bd81dab3fcd7c6958baec0af2c8345`; the documentation-only
+publication follow-up records the reviewable evidence state without changing application source.
+Draft integration PR #1415 was opened against `task/bil-uat1e2-qualification-20261221`; at creation
+its published head was `abb5f7ff22bc680e9b03b7ce3c2d0875f6582272`. It is not a release or deployment
+candidate. PR #1409 remains separate and Draft because the #1406/#1407 source still lacks human
+approval.
 
 ### Clean runtime and supported domain workflow
 
