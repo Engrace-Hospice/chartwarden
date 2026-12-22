@@ -2,6 +2,7 @@
 // many statements are selected (moved out of encounter-compose.tsx).
 import type { JSX, RefObject } from "react";
 import {
+  editorAction,
   editorDescription,
   editorHeader,
   editorTitle,
@@ -12,33 +13,42 @@ import {
   selectionCounter,
 } from "../encounter-compose-styles";
 import { type TemplateSection, isSingleChoice } from "../encounters-api";
-import type { SectionChip } from "../section-status";
+import type { SectionChip, SectionFacts } from "../section-status";
 import { PLAN_SECTION_ID, VITALS_SECTION_ID } from "./compose-model";
 
 /** What the author does in the section, said under its title. */
 function describeSection(active: TemplateSection): string {
   return isSingleChoice(active.entries)
-    ? "Choose one. Anything the choice cannot say goes in the notes below, stored verbatim."
+    ? "Choose the option that best describes this visit."
     : active.sectionId === VITALS_SECTION_ID && active.entries.length === 0
-      ? "Record the visit's vitals below; the note states them here. Anything else goes in the free-text field, stored verbatim."
+      ? "Record the available vital signs below. Saved measurements appear in the note automatically."
       : active.sectionId === PLAN_SECTION_ID && active.entries.length === 0
-        ? "Say what the plan is and when the next visit will be. The guide and the schedule below show what an entry usually covers; what you write is stored verbatim."
+        ? "Document the care plan and arrange the next visit below."
         : active.entries.length === 0
-          ? "This section has no preset statements. Write it in the free-text field below; it is stored verbatim."
-          : "Select the statements that describe this visit. Additional free text is stored verbatim.";
+          ? "Document this section in Additional clinical notes below."
+          : "Select every statement that applies. Complete any detail fields that appear.";
+}
+
+function sectionAction(facts: SectionFacts): string {
+  if (facts.needsDetails) return "Complete the highlighted detail fields before finalizing.";
+  if (facts.populated) return "Content is present. Review or update it as needed.";
+  if (facts.required) return "Required before finalizing.";
+  return "Optional. Leave blank if there is nothing to document.";
 }
 
 export interface SectionEditorHeaderProps {
   readonly section: TemplateSection;
   readonly chip: SectionChip | null;
+  readonly facts: SectionFacts;
   readonly selectionCount: number;
-  /** Takes focus when a drafted section is opened from the strip (see `useFocusRequest`). */
+  /** Receives focus after opening a section from the rail, step controls, or draft strip. */
   readonly headingRef: RefObject<HTMLHeadingElement>;
 }
 
 export function SectionEditorHeader({
   section,
   chip,
+  facts,
   selectionCount,
   headingRef,
 }: SectionEditorHeaderProps): JSX.Element {
@@ -59,6 +69,7 @@ export function SectionEditorHeader({
           )}
         </div>
         <p style={editorDescription}>{describeSection(section)}</p>
+        <p style={editorAction}>{sectionAction(facts)}</p>
       </div>
 
       {section.entries.length > 0 ? (

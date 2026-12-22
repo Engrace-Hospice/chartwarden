@@ -118,6 +118,7 @@ import type {
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { getSeam } from "../../../bootstrap/index";
 import { buildProcessingLogPort } from "../../../bootstrap/processing-log";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type CahpsPipelineDeps, buildCahpsPipelinePorts } from "../cahps/pipeline";
 import { buildM30BillingConsumer, buildM30CostReportConsumer } from "../consumed-seam-adapters";
 import {
@@ -2499,7 +2500,12 @@ export async function scheduleM30Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const [name, pattern] of schedules) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;

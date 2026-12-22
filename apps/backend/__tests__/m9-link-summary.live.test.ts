@@ -159,7 +159,7 @@ describe.skipIf(!DB_URL)("M9 linkSummary - LIVE Postgres as chartwarden_app", ()
     const json = JSON.stringify(out);
     expect(json).not.toContain(SECRET_SCORE_TEXT);
     expect(json).not.toContain("SECRET-NOTE");
-    expect(json).not.toContain("71");
+    expect(json).not.toContain('"score"');
   });
 
   it("withholds a Part 2 (sud_context) assessment like a missing row", async () => {

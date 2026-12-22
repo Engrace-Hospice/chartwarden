@@ -12,6 +12,7 @@ import type { DbClient } from "@chartwarden/db";
 import { buildCoverageWindows } from "@chartwarden/inpatient";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, type Job, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { WriteOutboxPort } from "../routes/service-drizzle";
 import {
   activeUnitsForOrg,
@@ -110,9 +111,9 @@ export interface CoverageSweepCheckpoint {
  * every active unit in every active org over the rolling 168h-back + 48h-forward range, and raise the two
  * §2.3 alerts.
  *
- * This is the producer that did not exist. The table it writes is read by `openAdmission`, `requestBed`,
- * `initiateTransfer` and `applyRestraint`, each of which treats an absent row as uncovered — so before
- * this worker, every GIP and inpatient-respite admission was refused at open on every deployment.
+ * This is the producer that did not exist. The table it writes supplies the hourly coverage evidence,
+ * alerts and fresh-coverage checks before new admissions/transfers. Missing or stale data fails open per
+ * ADR-0018 D4; the watchdog still raises the coverage gap for staffing follow-up.
  *
  * Two retry-safety properties, both load-bearing and both inherited from M14's sweep:
  *   (1) an org already swept by an earlier ATTEMPT is skipped;
@@ -311,7 +312,8 @@ export function registerM37CronWorkers(deps: M37WorkerDeps): Worker[] {
 export async function scheduleM37Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M37_QUEUES.rnCoverageWatchdog, { connection });
   const p = M37_QUEUE_PARAMS.rnCoverageWatchdog;
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {
@@ -326,7 +328,8 @@ export async function scheduleM37Jobs(connection: ConnectionOptions): Promise<Qu
   const watchdogQueues = await Promise.all(
     [...M37_WATCHDOG_JOBS, ...M37_LIFECYCLE_JOBS].map(async (job) => {
       const jobQueue = new Queue(job.queue, { connection });
-      await jobQueue.add(
+      await upsertRepeatingJob(
+        jobQueue,
         "scheduled",
         {},
         {

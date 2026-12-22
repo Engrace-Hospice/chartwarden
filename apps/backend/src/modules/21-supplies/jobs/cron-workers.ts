@@ -27,6 +27,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import type { IsoInstant } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   detectReturnEscalation,
   detectSupplyRequestFindings,
@@ -448,7 +449,8 @@ export async function scheduleM21Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const schedule of schedules) {
     const queue = new Queue(schedule.name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

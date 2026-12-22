@@ -38,22 +38,6 @@
 }
 
 @media (max-width: 767px) {
-  .wx-messaging-page {
-    min-height: 32rem;
-  }
-
-  .wx-messaging-page > .wx-page-header {
-    padding: 0.75rem 1rem 0.5rem !important;
-  }
-
-  .wx-messaging-page > .wx-page-header .wx-page-title {
-    font-size: 1.25rem !important;
-  }
-
-  .wx-messaging-page-subtitle {
-    display: none;
-  }
-
   .wx-messaging-layout {
     display: block;
     margin: 0;
@@ -128,26 +112,6 @@
     padding: 0.65rem;
     padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
   }
-
-  .wx-message-composer .wx-button span {
-    display: none;
-  }
-
-  .wx-message-composer .wx-button {
-    width: 2.75rem;
-    padding: 0;
-  }
-
-  .wx-message-composer > small {
-    display: none;
-  }
-
-  /* D5: the Schedule button keeps its text label, so it must size to it instead of the 2.75rem icon width (height and padding come from the Button's size prop, inline). */
-  .wx-message-composer .wx-schedule-send .wx-button {
-    width: auto;
-    min-width: 2.75rem;
-    white-space: nowrap;
-  }
 }
 
 /* WP 5.4 (WCAG 1.4.10 reflow): 320 CSS px, i.e. 1280 px at 400% or 640 px at 200% zoom. Grid children may shrink and rows wrap; nothing scrolls horizontally. */
@@ -165,6 +129,46 @@
   }
 
   .wx-message-composer {
-    flex-wrap: wrap;
+    padding-inline: 0.5rem;
+  }
+
+  .wx-composer-main-row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 0.3rem;
+  }
+
+  .wx-composer-more {
+    min-width: 2.75rem;
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .wx-messaging-filters {
+    gap: 0.1rem;
+  }
+
+  .wx-messaging-filters button {
+    padding-inline: 0.35rem;
+  }
+
+  .wx-messaging-filter-select {
+    margin-inline-start: 0.1rem;
+    padding-inline-start: 0.25rem;
+  }
+
+  .wx-messaging-filter-select select {
+    width: 5.5rem;
+    padding-inline: 0.35rem 1rem;
+    font-size: 0.6875rem;
+  }
+
+  .wx-composer-more span,
+  .wx-message-composer > .wx-composer-main-row > .wx-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

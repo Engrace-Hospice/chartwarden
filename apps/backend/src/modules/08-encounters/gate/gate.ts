@@ -177,6 +177,9 @@ export function runEncounterComplianceGate(facts: EncounterGateFacts): GateResul
       ...facts.sections.filter(isPopulated).map((s) => s.sectionId),
       ...(facts.findingSections ?? []),
       ...(facts.draftConfirmedSectionIds ?? []),
+      ...(facts.vitalsCaptured.size > 0 || facts.vitalsClinicallyNotIndicated.size > 0
+        ? ["vitals_review"]
+        : []),
     ]);
     for (const section of template.sections) {
       if (!section.required || populated.has(section.id)) continue;

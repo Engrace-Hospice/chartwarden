@@ -99,16 +99,11 @@ export function StatementMenu({
     (entry) => !isPainAssessmentCode(entry.code) && !isDyspneaAssessmentCode(entry.code),
   );
   const groups = groupStatements(statementEntries);
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
+  const [openGroup, setOpenGroup] = useState<string | null>(
     () =>
-      new Set(
-        [
-          groups[0]?.id,
-          ...groups
-            .filter((group) => group.entries.some((entry) => selectedCodes.has(entry.code)))
-            .map((group) => group.id),
-        ].filter((id): id is string => id !== undefined),
-      ),
+      groups.find((group) => group.entries.some((entry) => selectedCodes.has(entry.code)))?.id ??
+      groups[0]?.id ??
+      null,
   );
 
   if (
@@ -192,27 +187,29 @@ export function StatementMenu({
             const selectedCount = group.entries.filter((entry) =>
               selectedCodes.has(entry.code),
             ).length;
-            const expanded = openGroups.has(group.id);
+            const expanded = openGroup === group.id;
             return (
               <details
                 key={group.id}
+                name={`statement-groups-${section.sectionId}`}
                 open={expanded}
                 onToggle={(event) => {
                   const isOpen = event.currentTarget.open;
-                  setOpenGroups((current) => {
-                    if (current.has(group.id) === isOpen) return current;
-                    const next = new Set(current);
-                    if (isOpen) next.add(group.id);
-                    else next.delete(group.id);
-                    return next;
-                  });
+                  setOpenGroup((current) =>
+                    isOpen ? group.id : current === group.id ? null : current,
+                  );
                 }}
                 style={statementGroup}
               >
                 <summary style={statementGroupSummary}>
                   <span style={statementGroupTitle}>{group.label}</span>
-                  <span style={statementGroupCount}>
-                    {selectedCount} of {group.entries.length} selected
+                  <span
+                    style={{
+                      ...statementGroupCount,
+                      ...(selectedCount > 0 ? statementGroupCountActive : null),
+                    }}
+                  >
+                    <strong>{selectedCount}</strong> of {group.entries.length} selected
                   </span>
                 </summary>
                 <div style={{ ...entryGrid, padding: "0 0.65rem 0.65rem" }}>
@@ -274,9 +271,27 @@ const statementGroupTitle = {
 } as const;
 
 const statementGroupCount = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.2rem",
   flexShrink: 0,
   fontSize: "0.68rem",
   color: "var(--color-on-surface-variant)",
+} as const;
+
+const statementGroupCountActive = {
+  color: "var(--color-primary)",
+} as const;
+
+const entrySelectedMark = {
+  alignSelf: "flex-start",
+  padding: "0.12rem 0.4rem",
+  borderRadius: 999,
+  background: "color-mix(in srgb, var(--color-primary) 17%, var(--color-surface))",
+  color: "var(--color-primary)",
+  fontSize: "0.66rem",
+  lineHeight: 1.35,
+  fontWeight: 750,
 } as const;
 
 interface StatementCardProps {
@@ -319,6 +334,11 @@ function StatementCard({
 
         <span style={entryContent}>
           <span style={entryText}>{entry.label}</span>
+          {selected ? (
+            <span style={entrySelectedMark} aria-hidden="true">
+              ✓ Selected
+            </span>
+          ) : null}
 
           {entry.bodySystem ? (
             <span style={entryMetaRow}>

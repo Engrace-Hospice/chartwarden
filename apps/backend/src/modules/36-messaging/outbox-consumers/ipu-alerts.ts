@@ -146,7 +146,7 @@ function planFor(event: DispatchableOutboxEvent): IpuAlertPlan {
       const hourStartAt = requireString(p, "hourStartAt", name);
       const episodeId = requireString(p, "episodeId", name);
       return {
-        // The spec's block-severity alert (`critical` on the legacy ladder): no RN on shift this hour.
+        // Critical operational alert: the recipient needs a direct path to the unit's staffing workflow.
         severity: "critical",
         // Repeated ticks for one episode/hour dedupe, while a recovered-then-reopened episode in the same
         // hour gets a distinct correlation identity and its first notification is not swallowed.
@@ -155,9 +155,9 @@ function planFor(event: DispatchableOutboxEvent): IpuAlertPlan {
           unitId,
           hourStartAt,
           episodeId,
-          deepLink: "/ipu",
+          deepLink: `/ipu?${new URLSearchParams({ unitId, hourStartAt })}`,
           message:
-            "No RN is on shift for this inpatient unit this hour; admissions, transfers and restraints are blocked until coverage is restored.",
+            "No confirmed RN shift covers this inpatient unit this hour. Confirm an RN on an existing shift or add a shift and assign RN coverage; new admissions and transfers may be delayed until coverage is restored.",
         },
       };
     }

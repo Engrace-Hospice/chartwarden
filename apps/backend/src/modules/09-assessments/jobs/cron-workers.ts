@@ -17,6 +17,7 @@
 import type { DbClient } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   closeReassessmentDue,
   escalateSignificantChange,
@@ -423,7 +424,8 @@ export async function scheduleM9Jobs(connection: ConnectionOptions): Promise<Que
   const queues: Queue[] = [];
   for (const [name, pattern, p] of schedules) {
     const queue = new Queue(name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

@@ -2,10 +2,10 @@
 //
 // The five named ABAC predicate resolvers M37 OWNS and registers into M3's named-predicate registry. Each
 // is a pure `(context, target) => boolean` evaluated server-side AFTER RBAC passes; M37 never authorizes by
-// reading the request body — the route write service resolves the DB fact (RN-coverage window, IRC episode
-// state, equipment inspection currency, attester discipline, staff-assignment membership) under RLS and
-// puts it on the ABAC target, and the pure §2 domain machines RE-ASSERT the same invariant inside the write
-// transaction (defense in depth). Default-deny throughout: a missing fact fails closed. `inOrg` (M3) is the
+// reading the request body. Database-backed gates are resolved under RLS by route services and re-asserted
+// inside write transactions. A predicate composed without an explicit server-derived fact remains
+// fail-closed. RN-coverage freshness is handled by its transactional service gate because the coverage row
+// is asynchronous; the registered coverage predicate is not composed by a route. `inOrg` (M3) is the
 // re-used base predicate every route also composes; it is not re-registered here.
 //
 // The five names M37 owns (§4.7):
@@ -42,9 +42,9 @@ export function buildM37AbacPredicates(): Record<
   (c: AbacContext, t: AbacTarget) => boolean
 > {
   return {
-    // §2.3 — the unit's RN coverage is active for the target hour, or a non-expired break-glass override is
-    // in force. The route resolves ipu_rn_coverage_window + any override onto `target.rnCoverageActive`; the
-    // ipu-admission / restraint / IV-overlay / equipment-assign machines re-assert IPU_RN_COVERAGE_UNAVAILABLE.
+    // §2.3 — if composed, the target must explicitly attest that the unit is covered or has a valid
+    // break-glass override. Current admission/transfer gates resolve fresh coverage in their write
+    // transactions; this synchronous predicate cannot determine whether a materialized row is stale.
     "m37.ipu.rn_coverage_active": (_c, t) => targetBool(t, "rnCoverageActive"),
     // §2.5 — the admission's IRC episode is not breached (no episode, or active/approaching, or override).
     "m37.irc_episode.within_cap": (_c, t) => targetBool(t, "ircWithinCap"),

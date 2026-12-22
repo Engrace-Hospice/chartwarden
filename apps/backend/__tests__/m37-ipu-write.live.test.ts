@@ -324,22 +324,21 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
     expect(ba.ended_at).not.toBeNull();
   });
 
-  it("blocks a GIP open when the unit is RN-uncovered (412)", async () => {
+  it("allows a GIP open when RN coverage evidence is unavailable (ADR-0018 D4)", async () => {
     const unit2 = await svc.createUnit(actor, {
       facilityId: "12121212-1212-4121-8121-121212121212",
       displayName: "IPU 2 (no coverage)",
       bedCount: 2,
     });
-    await expect(
-      svc.openAdmission(actor, {
-        patientId: "99999999-9999-9999-9999-999999999999",
-        admissionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        levelOfCarePeriodId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-        providerEntityId: PE,
-        unitId: unit2.id,
-        kind: "gip",
-      }),
-    ).rejects.toMatchObject({ code: "IPU_RN_COVERAGE_VERIFICATION_UNAVAILABLE", statusCode: 412 });
+    const admission = await svc.openAdmission(actor, {
+      patientId: "99999999-9999-9999-9999-999999999999",
+      admissionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      levelOfCarePeriodId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      providerEntityId: PE,
+      unitId: unit2.id,
+      kind: "gip",
+    });
+    expect(admission.state).toBe("pending");
   });
 
   it("applies + reassesses a restraint", async () => {
@@ -420,16 +419,14 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
     expect(restraint.state).toBe("active");
   });
 
-  it("rejects a restraint on a GIP admission when the unit's RN coverage is inactive (412)", async () => {
+  it("allows a medically ordered restraint when RN coverage evidence is unavailable (ADR-0018 D4)", async () => {
     const unit = await svc.createUnit(actor, {
       facilityId: "77777777-7777-4777-8777-777777777772",
       displayName: "IPU Restraint No Coverage",
       bedCount: 1,
     });
-    // No ipu_rn_coverage_window row inserted for this unit — missing evidence is an explicit verification failure.
-    // Open as `arranged` (bypasses openAdmission's own coverage gate — already proven separately by
-    // the "blocks a GIP open when the unit is RN-uncovered" case above), then flip it to a GIP admission
-    // on the uncovered unit directly, isolating applyRestraint's own check as the thing under test.
+    // No ipu_rn_coverage_window row is inserted. ADR-0018 D4 and the upstream restraint path keep
+    // this evidence unavailable for escalation without blocking a medically ordered restraint.
     const adm = await svc.openAdmission(actor, {
       patientId: PATIENT,
       admissionId: "44444444-5555-4555-8555-555555555555",
@@ -442,15 +439,14 @@ describe.skipIf(!DB_URL)("M37 IPU write lifecycle — LIVE Postgres (M37-T11)", 
       "UPDATE ipu_admission SET kind='gip', unit_id=$2, remote_facility_id=NULL WHERE id=$1",
       [adm.id, unit.id],
     );
-    await expect(
-      svc.applyRestraint(actor, adm.id, {
-        restraintKind: "side_rail_4",
-        restraintJustificationText: "x".repeat(120),
-        orderingOrderId: SIGNED_ORDER,
-        category: "medical",
-        reassessmentIntervalMinutes: 120,
-      }),
-    ).rejects.toMatchObject({ code: "IPU_RN_COVERAGE_VERIFICATION_UNAVAILABLE", statusCode: 412 });
+    const restraint = await svc.applyRestraint(actor, adm.id, {
+      restraintKind: "side_rail_4",
+      restraintJustificationText: "x".repeat(120),
+      orderingOrderId: SIGNED_ORDER,
+      category: "medical",
+      reassessmentIntervalMinutes: 120,
+    });
+    expect(restraint.state).toBe("active");
   });
 
   // ── F-069 · the CoP 418.110 physician-order requirement ─────────────────────────────────────────

@@ -24,7 +24,8 @@ const VIEW = wizardView([
   wizardStep("plan_contract", 2, { title: "Plan and contract" }),
 ]);
 const AUDITED = "/api/v1/tenant/onboarding";
-const INBOX = "/api/v1/alerts/inbox";
+const ATTENTION = "/api/v1/attention";
+const ATTENTION_COUNTERS = "/api/v1/attention/counters";
 const FLAGS = "/api/v1/system/feature-flags";
 
 const json = (status: number, body: unknown, url: string): Response => {
@@ -41,12 +42,13 @@ const fetchStub = async (input: Request | string): Promise<Response> => {
   const url = new URL(typeof input === "string" ? input : input.url, "http://localhost").pathname;
   urls.push(url);
   if (url === AUDITED) return json(200, VIEW, url);
-  if (url === INBOX || url === FLAGS) {
+  if (url === ATTENTION || url === ATTENTION_COUNTERS || url === FLAGS) {
     return json(403, { error: { code: "ORGANIZATION_ONBOARDING", message: "confined" } }, url);
   }
   return json(404, { error: { code: "NOT_FOUND", message: "x" } }, url);
 };
 const reads = (path: string): number => urls.filter((u) => u === path).length;
+const attentionReads = (): number => reads(ATTENTION) + reads(ATTENTION_COUNTERS);
 
 afterEach(() => {
   cleanup();
@@ -110,8 +112,8 @@ describe("the wizard in the real app shell", () => {
 
   it("does not bounce Agency setup when a background call is refused and the stage is unknown", async () => {
     mountAt("/admin/setup", undefined);
-    await signalSettled("organization-onboarding"); // the alert inbox poll answered 403 ORGANIZATION_ONBOARDING
-    expect(reads(INBOX)).toBeGreaterThan(0);
+    await signalSettled("organization-onboarding"); // the attention inbox poll answered 403 ORGANIZATION_ONBOARDING
+    expect(attentionReads()).toBeGreaterThan(0);
     expect(window.location.pathname).toBe("/admin/setup");
   });
 
@@ -131,16 +133,20 @@ describe("the wizard in the real app shell", () => {
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(reads(INBOX)).toBe(0);
+    expect(attentionReads()).toBe(0);
     expect(reads(FLAGS)).toBe(0);
   });
 
-  it("keeps the notification bell quiet while confined: it opens to 'No notifications', never 'could not be loaded'", async () => {
+  it("keeps the notification bell quiet while confined: it opens to 'not available for this session', never 'could not be loaded'", async () => {
     mountAt("/admin/setup", "onboarding");
     await screen.findByRole("heading", { name: "Agency setup" });
-    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(await screen.findByText("No notifications")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Notifications, unread count unavailable" }),
+    );
+    expect(
+      await screen.findByText("Notifications are not available for this session."),
+    ).toBeTruthy();
     expect(screen.queryByText("Notifications could not be loaded.")).toBeNull();
-    expect(reads(INBOX)).toBe(0);
+    expect(attentionReads()).toBe(0);
   });
 });

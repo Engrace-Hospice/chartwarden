@@ -8,13 +8,10 @@ import { actorOf } from "@chartwarden/shared/route-kit";
 // synchronous and cannot query the materialized `ipu_rn_coverage_window` table — the guard's
 // `getTarget: () => ({})` always saw an empty target and denied every caller unconditionally, on every
 // mutation route that composed it (open admission, request-bed, assign-bed, initiate-transfer, restraint —
-// nobody could reach any of them). Removed; the guard was redundant with (or, for restraint, has been made
-// to match) the service layer's own coverage check, which runs inside the write transaction where an async
-// query is legal: `service-drizzle.ts`'s `openAdmission`/`requestBed`/`initiateTransfer`/`applyRestraint`
-// each independently resolve `ipu_rn_coverage_window` for the admission's unit and throw the real, tested
-// `IPU_RN_COVERAGE_UNAVAILABLE` (412) — `arranged` (remote-IPU) admissions bypass per §2.3, matching the
-// pure `packages/inpatient` machine's own exemption. `assign-bed` never needed the check (the state machine
-// gates coverage one step earlier, at request-bed).
+// nobody could reach any of them). Removed. The service checks fresh, explicitly uncovered windows before
+// new admissions/transfers; missing or stale data fails open per ADR-0018 D4. Coverage never blocks urgent
+// care for existing inpatients, including restraint application. `arranged` admissions bypass coverage and
+// `assign-bed` is checked one step earlier, at request-bed.
 import { ForbiddenError, NotFoundError } from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
 import { writeActorOf } from "./actor";
@@ -439,7 +436,7 @@ export function registerIpuRoutes(app: FastifyInstance, deps: IpuRouteDeps): voi
     },
   );
 
-  // 22. POST /ipu-admissions/:id/restraint — apply restraint (step-up; RN coverage enforced service-side). §4.1.
+  // 22. POST /ipu-admissions/:id/restraint — apply restraint (step-up + signed physician order). §4.1.
   app.post(
     "/api/v1/ipu-admissions/:id/restraint",
     { preHandler: [P("m37.restraint.apply"), STEP_UP("m37.restraint.apply")] },

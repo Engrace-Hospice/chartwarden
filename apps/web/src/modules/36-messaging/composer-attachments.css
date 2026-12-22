@@ -2,7 +2,7 @@
 
 /* WP 1.5 attachments: composer tray + chips, and the file rows inside a message bubble. */
 .wx-attach-button {
-  grid-column: 1;
+  grid-column: 2;
   align-self: end;
   display: inline-flex;
   align-items: center;
@@ -122,55 +122,15 @@
   color: var(--color-primary);
 }
 
-/* WP 1.5 follow-ups: DOM order is label, textarea, chips, attach, send; rows are explicit so it stays put. */
+/* Attachment validation stays in the main composer flow. */
 .wx-message-composer > .wx-attachment-tray {
-  grid-row: 1;
-}
-
-.wx-message-composer > .wx-attach-button,
-.wx-message-composer > textarea,
-.wx-message-composer > .wx-button {
-  grid-row: 2;
-}
-
-.wx-message-composer > .wx-button {
-  grid-column: 3;
-}
-
-/* The secondary tools (link, templates, SBAR note, poll, medication question, urgent) share one wrapping row under the
-   input and its hint (rows 2 and 3) instead of auto-placing into the three columns; Schedule sits under Send. */
-.wx-message-composer > .wx-composer-tools {
-  grid-column: 1 / 3;
-  grid-row: 4;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
+  grid-column: 1;
   min-width: 0;
 }
 
-.wx-message-composer > .wx-schedule-send {
-  grid-row: 4;
-}
-
-.wx-message-composer > small {
-  grid-row: 3;
-}
-
 .wx-send-hint {
-  grid-column: 2;
-  grid-row: 4;
   color: var(--color-on-surface-variant);
   font-size: 0.75rem;
-}
-
-.wx-message-composer > .wx-composer-error {
-  grid-row: 5;
-}
-
-/* G2: the "Needs a response" control spans the row under the tools and the error line, wherever the attachment tray is. */
-.wx-message-composer > .wx-needs-response {
-  grid-row: 6;
 }
 
 /* An empty live region stays mounted but takes no flex slot. */

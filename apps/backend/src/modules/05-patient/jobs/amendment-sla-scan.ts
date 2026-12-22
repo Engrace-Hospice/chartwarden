@@ -15,6 +15,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { registerPlatformJob, systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, gt, isNull, lte } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { M5OutboxPort } from "../deceased-db";
 import { M5_JOB_SCHEDULES, M5_QUEUES } from "./index";
 
@@ -138,7 +139,8 @@ export function registerAmendmentSlaWorker(
 
 export async function scheduleAmendmentSla(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M5_AMENDMENT_SLA_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "daily",
     {},
     {

@@ -9,10 +9,9 @@
 // was always `{}`, so the predicate (`(_c, t) => targetBool(t, "rnCoverageActive")`) always read `undefined`
 // and denied every caller, unconditionally, on every route that composed it. Removed rather than left as a
 // permissive no-op (which would be equally wrong but silently misleading instead of loudly broken).
-// Enforcement now lives entirely in `routes/service-drizzle.ts`, where an async DB query inside the write
-// transaction is legal — see `openAdmission`/`requestBed`/`initiateTransfer`/`applyRestraint`, each of which
-// independently resolves the coverage window and throws the real `IPU_RN_COVERAGE_UNAVAILABLE` (412),
-// `arranged` (remote-IPU) admissions exempt per §2.3. If a true preHandler-level ABAC gate on a materialized,
+// Fresh, explicitly uncovered windows are checked in `routes/service-drizzle.ts` before a new admission or
+// transfer. Missing/stale windows fail open per ADR-0018 D4; restraint application for a current inpatient
+// is not coverage-gated. `arranged` (remote-IPU) admissions are exempt per §2.3. If a true preHandler-level ABAC gate on a materialized,
 // periodically-recomputed fact like this is wanted again, it needs an async-capable `getTarget` (a core
 // `requireAbac` change touching every one of M3's 168 predicates) or an in-process cache the
 // `rn-coverage-watchdog` cron keeps warm — either is a real feature, not a bug fix, and neither exists today.

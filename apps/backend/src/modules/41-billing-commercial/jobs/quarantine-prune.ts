@@ -15,6 +15,7 @@ import { schema } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, inArray, isNotNull, lt } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { M41_CRON_QUEUES, M41_JOB_SCHEDULES } from "./queues";
 
 export const QUARANTINE_RETENTION_DAYS = 180;
@@ -108,7 +109,8 @@ export function registerM41QuarantinePruneWorker(
 
 export async function scheduleM41QuarantinePrune(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M41_CRON_QUEUES.quarantinePrune, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M41_JOB_SCHEDULES.quarantinePrune }, removeOnComplete: true },

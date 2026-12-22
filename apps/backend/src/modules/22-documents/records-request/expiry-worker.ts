@@ -8,6 +8,7 @@
 // request). One org's failure never skips the others; all failures are re-raised together so BullMQ retries.
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 
 export const M22_RECORDS_REQUEST_EXPIRY_QUEUE = "documents.records_request_expiry";
 /** Hourly, at minute 17 (off the top of the hour, where most crons pile up). */
@@ -59,7 +60,8 @@ export function registerRecordsRequestExpiryWorker(deps: RecordsRequestExpiryWor
 
 export async function scheduleRecordsRequestExpiry(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M22_RECORDS_REQUEST_EXPIRY_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "hourly",
     {},
     {

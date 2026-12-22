@@ -3,8 +3,15 @@
 // only renders what it is given.
 import type { RichBody, SbarIssue } from "@chartwarden/types";
 import { Button, Glyph } from "@chartwarden/ui";
-import type { FormEvent, JSX, KeyboardEvent, RefObject } from "react";
-import { useEffect, useRef } from "react";
+import type {
+  FormEvent,
+  JSX,
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+  RefObject,
+} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AttachButton, AttachmentChips, CameraButton } from "./attachment-composer";
 import { voiceNoteNeedsText } from "./attachment-utils";
 import type { ClinicalLinkCandidateSource, DraftClinicalLink } from "./clinical-link-kinds";
@@ -44,6 +51,142 @@ import { VoiceRecorderButton } from "./voice-recorder";
 
 type MentionPicker = ReturnType<typeof useMentionPicker>;
 
+interface FloatingMenuPosition {
+  top: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+}
+
+function ComposerActionMenu({ children }: { children: ReactNode }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<FloatingMenuPosition>({
+    top: 0,
+    left: 0,
+    width: 0,
+    maxHeight: 0,
+  });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const placePanel = (): void => {
+      const trigger = triggerRef.current;
+      const panel = panelRef.current;
+      if (!trigger || !panel) return;
+      const rect = trigger.getBoundingClientRect();
+      const gap = 12;
+      const width = Math.min(420, Math.max(240, window.innerWidth - gap * 2));
+      const maxHeight = Math.min(480, window.innerHeight * 0.7, window.innerHeight - gap * 2);
+      const panelHeight = Math.min(panel.scrollHeight, maxHeight);
+      const above = rect.top - gap;
+      const below = window.innerHeight - rect.bottom - gap;
+      const placeAbove = above >= Math.min(panelHeight, 200) || above >= below;
+      const left = Math.min(
+        Math.max(gap, rect.left),
+        Math.max(gap, window.innerWidth - width - gap),
+      );
+      const top = placeAbove
+        ? Math.max(gap, rect.top - Math.min(panelHeight, above) - 8)
+        : Math.min(window.innerHeight - panelHeight - gap, rect.bottom + 8);
+      setPosition({
+        top,
+        left,
+        width,
+        maxHeight: Math.min(maxHeight, Math.max(160, Math.max(above, below) - gap)),
+      });
+    };
+    placePanel();
+    window.addEventListener("resize", placePanel);
+    window.addEventListener("scroll", placePanel, true);
+    const focusFirstAction = window.requestAnimationFrame(() => {
+      // A pointer user may already be moving through the menu. Do not steal focus after that interaction.
+      if (document.activeElement !== triggerRef.current) return;
+      panelRef.current
+        ?.querySelector<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]',
+        )
+        ?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(focusFirstAction);
+      window.removeEventListener("resize", placePanel);
+      window.removeEventListener("scroll", placePanel, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !panelRef.current?.contains(target) &&
+        !triggerRef.current?.contains(target) &&
+        !(target instanceof Element && target.closest(".wx-nested-composer-overlay")) &&
+        !(target instanceof Element && target.closest(".wx-modal-scrim"))
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest(".wx-nested-composer-overlay")) {
+        return;
+      }
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="wx-composer-more"
+        aria-label="More message actions"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Glyph name="plus" size={15} /> <span>More</span>
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={panelRef}
+              className="wx-composer-actions-panel"
+              role="dialog"
+              aria-label="More message actions"
+              style={{
+                position: "fixed",
+                top: position.top,
+                left: position.left,
+                width: position.width,
+                maxHeight: position.maxHeight,
+                visibility: position.width === 0 ? "hidden" : "visible",
+              }}
+            >
+              {children}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
 export interface ThreadComposerProps {
   channel: ChannelSummary;
   composerHidden: boolean;
@@ -74,7 +217,7 @@ export interface ThreadComposerProps {
   sendError: string | null;
   clearSendError: () => void;
   sendHint: string | null;
-  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onInsertSavedReply: (text: string) => void;
   /** WP 2.10: a poll was posted; the thread reloads so it shows without waiting for the next poll. */
   onPollCreated: () => void;
@@ -210,59 +353,6 @@ export function ThreadComposer({
         <label htmlFor="messaging-composer" className="sr-only">
           Message
         </label>
-        <textarea
-          ref={textareaRef}
-          id="messaging-composer"
-          aria-label="Message"
-          rows={1}
-          placeholder={`Message ${channelLabel(channel)}…`}
-          value={draft}
-          disabled={sending}
-          aria-autocomplete="list"
-          aria-controls={mentionQuery && !pendingAdd ? "messaging-mention-suggestions" : undefined}
-          aria-activedescendant={
-            mentionQuery &&
-            !pendingAdd &&
-            !mentionMenu.loading &&
-            !mentionMenu.error &&
-            mentionMenu.candidates.length > 0
-              ? mentionOptionId(mentionMenu.activeIndex)
-              : undefined
-          }
-          onChange={(event) => {
-            const typed = event.target.value;
-            const cursorAt = event.target.selectionStart ?? typed.length;
-            // `#` / `+` at the start of a word opens the link picker instead of landing in the text.
-            // Not mid-composition (IME), and not a paste: only a typed character counts.
-            const inputType = (event.nativeEvent as { inputType?: string }).inputType;
-            const typedByHand =
-              !composingRef.current && (inputType === undefined || inputType === "insertText");
-            const trigger =
-              linkPicker.enabled && typedByHand ? triggerIndex(draft, typed, cursorAt) : null;
-            const next =
-              trigger === null ? typed : typed.slice(0, trigger) + typed.slice(trigger + 1);
-            if (trigger !== null) {
-              triggerAtRef.current = trigger;
-              triggerCharRef.current = typed.charAt(trigger);
-              linkChosenRef.current = false;
-              linkPicker.setOpen(true);
-            }
-            const nextReferences = reconcileReferences(draft, next, draftReferences);
-            setDraftReferences(nextReferences);
-            setDraft(next);
-            const cursor = trigger === null ? cursorAt : trigger;
-            setMentionQuery(activeMentionQuery(next, cursor, nextReferences));
-            dismissMentionAdd();
-            if (sendError) clearSendError();
-          }}
-          onKeyDown={onKeyDown}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
-        />
         <ClinicalLinkTray
           links={draftLinks}
           textEmpty={!draft.trim()}
@@ -272,83 +362,193 @@ export function ThreadComposer({
           }}
         />
         <AttachmentChips uploads={uploads} disabled={sending} attachButtonRef={attachButtonRef} />
-        <AttachButton uploads={uploads} disabled={sending} buttonRef={attachButtonRef} />
-        <div className="wx-composer-tools">
-          <CameraButton uploads={uploads} disabled={sending} />
-          <VoiceRecorderButton uploads={uploads} disabled={sending} />
-          <ClinicalLinkPicker
-            picker={linkPicker}
-            links={draftLinks}
+
+        {sbarOffered && sbarPolicy && !sbar.open && sbar.draft !== null ? (
+          <span className="wx-sbar-draft-note">
+            <Glyph name="file-text" size={14} />
+            <output aria-label={sbarNote}>{sbarNote}</output>
+            <Button
+              type="button"
+              tone="secondary"
+              disabled={sending}
+              aria-label="Open SBAR draft"
+              onClick={() => {
+                clearSendError();
+                sbar.show();
+              }}
+            >
+              Open
+            </Button>
+          </span>
+        ) : null}
+
+        <div className="wx-composer-main-row">
+          <textarea
+            ref={textareaRef}
+            id="messaging-composer"
+            aria-label="Message"
+            rows={1}
+            placeholder={`Message ${channelLabel(channel)}…`}
+            value={draft}
             disabled={sending}
-            onAdd={(link) => {
-              linkChosenRef.current = true;
-              addDraftLink(link);
+            aria-autocomplete="list"
+            aria-controls={
+              mentionQuery && !pendingAdd ? "messaging-mention-suggestions" : undefined
+            }
+            aria-activedescendant={
+              mentionQuery &&
+              !pendingAdd &&
+              !mentionMenu.loading &&
+              !mentionMenu.error &&
+              mentionMenu.candidates.length > 0
+                ? mentionOptionId(mentionMenu.activeIndex)
+                : undefined
+            }
+            onChange={(event) => {
+              const typed = event.target.value;
+              const cursorAt = event.target.selectionStart ?? typed.length;
+              // `#` / `+` at the start of a word opens the link picker instead of landing in the text.
+              // Not mid-composition (IME), and not a paste: only a typed character counts.
+              const inputType = (event.nativeEvent as { inputType?: string }).inputType;
+              const typedByHand =
+                !composingRef.current && (inputType === undefined || inputType === "insertText");
+              const trigger =
+                linkPicker.enabled && typedByHand ? triggerIndex(draft, typed, cursorAt) : null;
+              const next =
+                trigger === null ? typed : typed.slice(0, trigger) + typed.slice(trigger + 1);
+              if (trigger !== null) {
+                triggerAtRef.current = trigger;
+                triggerCharRef.current = typed.charAt(trigger);
+                linkChosenRef.current = false;
+                linkPicker.setOpen(true);
+              }
+              const nextReferences = reconcileReferences(draft, next, draftReferences);
+              setDraftReferences(nextReferences);
+              setDraft(next);
+              const cursor = trigger === null ? cursorAt : trigger;
+              setMentionQuery(activeMentionQuery(next, cursor, nextReferences));
+              dismissMentionAdd();
+              if (sendError) clearSendError();
             }}
-            onClosed={restoreComposerFocus}
-          />
-          <TemplatePicker
-            disabled={sending}
-            onInsert={onInsertSavedReply}
-            onClosed={() => textareaRef.current?.focus()}
-            toggleRef={pickerToggleRef}
-            onOpened={() => {
-              if (policyState.status === "transient") policyState.reload();
+            onKeyDown={onKeyDown}
+            onCompositionStart={() => {
+              composingRef.current = true;
             }}
-            {...(sbarOffered
-              ? {
-                  onChooseSbar: () => {
-                    clearSendError();
-                    sbar.show();
-                  },
-                }
-              : {})}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
           />
-          {sbarOffered && sbarPolicy && !sbar.open && sbar.draft !== null ? (
-            <span className="wx-sbar-draft-note">
-              <Glyph name="file-text" size={14} />
-              <output aria-label={sbarNote}>{sbarNote}</output>
-              <Button
-                type="button"
-                tone="secondary"
-                disabled={sending}
-                aria-label="Open SBAR draft"
-                onClick={() => {
-                  clearSendError();
-                  sbar.show();
-                }}
-              >
-                Open
-              </Button>
-            </span>
-          ) : null}
-          <PollCreateButton
-            channelId={channel.channelId}
-            kind={channel.kind}
-            disabled={sending}
-            onCreated={onPollCreated}
-          />
-          <MedicationQuestionButton
-            channelId={channel.channelId}
-            kind={channel.kind}
-            disabled={sending}
-            onSent={onPollCreated}
-          />
-          <UrgentMessageButton
-            channelId={channel.channelId}
-            kind={channel.kind}
-            disabled={sending}
-            onThreadChanged={onPollCreated}
-            statusResetKey={draft}
-          />
-          <RoleSendButton
-            channelId={channel.channelId}
-            kind={channel.kind}
-            disabled={sending}
-            onThreadChanged={onPollCreated}
-            statusResetKey={draft}
-          />
+          <AttachButton uploads={uploads} disabled={sending} buttonRef={attachButtonRef} />
+          <ComposerActionMenu>
+            <section className="wx-composer-action-group" aria-label="Attachments and records">
+              <h3>Attachments and records</h3>
+              <div className="wx-composer-tools">
+                <CameraButton uploads={uploads} disabled={sending} />
+                <VoiceRecorderButton uploads={uploads} disabled={sending} />
+                <ClinicalLinkPicker
+                  picker={linkPicker}
+                  links={draftLinks}
+                  disabled={sending}
+                  onAdd={(link) => {
+                    linkChosenRef.current = true;
+                    addDraftLink(link);
+                  }}
+                  onClosed={restoreComposerFocus}
+                />
+                <TemplatePicker
+                  disabled={sending}
+                  onInsert={onInsertSavedReply}
+                  onClosed={() => textareaRef.current?.focus()}
+                  toggleRef={pickerToggleRef}
+                  onOpened={() => {
+                    if (policyState.status === "transient") policyState.reload();
+                  }}
+                  {...(sbarOffered
+                    ? {
+                        onChooseSbar: () => {
+                          clearSendError();
+                          sbar.show();
+                        },
+                      }
+                    : {})}
+                />
+              </div>
+            </section>
+            <section className="wx-composer-action-group" aria-label="Message options">
+              <h3>Message options</h3>
+              <div className="wx-composer-tools">
+                <PollCreateButton
+                  channelId={channel.channelId}
+                  kind={channel.kind}
+                  disabled={sending}
+                  onCreated={onPollCreated}
+                />
+                <MedicationQuestionButton
+                  channelId={channel.channelId}
+                  kind={channel.kind}
+                  disabled={sending}
+                  onSent={onPollCreated}
+                />
+                <UrgentMessageButton
+                  channelId={channel.channelId}
+                  kind={channel.kind}
+                  disabled={sending}
+                  onThreadChanged={onPollCreated}
+                  statusResetKey={draft}
+                />
+                <RoleSendButton
+                  channelId={channel.channelId}
+                  kind={channel.kind}
+                  disabled={sending}
+                  onThreadChanged={onPollCreated}
+                  statusResetKey={draft}
+                />
+              </div>
+            </section>
+            <section className="wx-composer-action-group" aria-label="Delivery options">
+              <h3>Delivery options</h3>
+              <div className="wx-composer-tools">
+                <NeedsResponseControl state={needsResponse} disabled={sending} />
+                <ScheduleSendButton
+                  channelId={channel.channelId}
+                  text={draft}
+                  disabled={sending}
+                  hasMentions={draftReferences.length > 0}
+                  focusTargetId="messaging-composer"
+                  disabledReason={
+                    uploads.chips.length > 0 ? "Attachments cannot be scheduled." : undefined
+                  }
+                  onScheduled={() => {
+                    setDraft("");
+                    setDraftReferences([]);
+                  }}
+                />
+              </div>
+            </section>
+          </ComposerActionMenu>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={
+              sending ||
+              (!draft.trim() && uploads.sendableIds.length === 0) ||
+              uploads.blocksSend ||
+              voiceNoteNeedsText(uploads.chips, draft) ||
+              needsRecipient(needsResponse)
+            }
+            loading={sending}
+            aria-label="Send"
+            aria-describedby={
+              needsRecipient(needsResponse)
+                ? NEEDS_RESPONSE_PICKER_ID
+                : sendHint
+                  ? "messaging-send-hint"
+                  : undefined
+            }
+          >
+            <Glyph name="send" size={16} /> <span>Send</span>
+          </Button>
         </div>
-        <NeedsResponseControl state={needsResponse} disabled={sending} />
         <NonMemberMentionPrompt
           person={pendingAdd?.person ?? null}
           canAdd={canAddMention}
@@ -363,41 +563,6 @@ export function ThreadComposer({
           }}
         />
         {!pendingAdd && mentionQuery ? <MentionMenu {...mentionMenu} /> : null}
-        <Button
-          type="submit"
-          size="lg"
-          disabled={
-            sending ||
-            (!draft.trim() && uploads.sendableIds.length === 0) ||
-            uploads.blocksSend ||
-            voiceNoteNeedsText(uploads.chips, draft) ||
-            needsRecipient(needsResponse)
-          }
-          loading={sending}
-          aria-label="Send"
-          aria-describedby={
-            needsRecipient(needsResponse)
-              ? NEEDS_RESPONSE_PICKER_ID
-              : sendHint
-                ? "messaging-send-hint"
-                : undefined
-          }
-        >
-          <Glyph name="send" size={16} /> <span>Send</span>
-        </Button>
-        <ScheduleSendButton
-          channelId={channel.channelId}
-          text={draft}
-          disabled={sending}
-          hasMentions={draftReferences.length > 0}
-          focusTargetId="messaging-composer"
-          disabledReason={uploads.chips.length > 0 ? "Attachments cannot be scheduled." : undefined}
-          onScheduled={() => {
-            // The scheduled copy now owns the text; an empty draft also discards the server-side draft (WP 2.5).
-            setDraft("");
-            setDraftReferences([]);
-          }}
-        />
         <ComposerFooter sendHint={sendHint} sendError={sendError} sending={sending} />
       </form>
       {sbarOffered && sbarPolicy && sbar.open ? (

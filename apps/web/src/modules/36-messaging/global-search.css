@@ -8,6 +8,10 @@
   margin: 0 var(--space-5) 0.75rem;
 }
 
+.wx-gsearch--compact {
+  margin: 0;
+}
+
 .wx-gsearch-trigger {
   align-self: flex-start;
   display: inline-flex;
@@ -30,6 +34,16 @@
   color: var(--color-primary);
 }
 
+.wx-gsearch-trigger--compact {
+  min-height: 2.75rem;
+  justify-content: flex-start;
+  gap: 0.4rem;
+  padding: 0 0.6rem;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
 .wx-gsearch-trigger:focus-visible,
 .wx-gsearch-close:focus-visible,
 .wx-gsearch-input:focus-visible,
@@ -43,13 +57,26 @@
   flex-direction: column;
   gap: 0.6rem;
   padding: 0.75rem 1rem;
-  max-height: min(32rem, 70vh);
+  margin: 0;
   overflow-y: auto;
-  border: 1px solid var(--color-card-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-lowest);
   font-size: 0.8125rem;
   color: var(--color-on-surface);
+}
+
+.wx-gsearch-dialog-heading {
+  padding: 1.1rem 1.25rem 0;
+}
+
+.wx-gsearch-dialog-heading h2 {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 1.1rem;
+}
+
+.wx-gsearch-dialog-heading p {
+  margin: 0.25rem 0 0;
+  color: var(--color-on-surface-variant);
+  font-size: 0.8125rem;
 }
 
 .wx-gsearch-row {
@@ -190,7 +217,11 @@
 }
 
 @media (max-width: 640px) {
+  .wx-gsearch-dialog-heading {
+    padding: 0.9rem 0.9rem 0;
+  }
+
   .wx-gsearch-panel {
-    max-height: 75vh;
+    padding-inline: 0.9rem;
   }
 }

@@ -273,9 +273,9 @@ export function buildDrizzleIpuRouteService(
   const gipProposals = (): GipProposalReader => (typeof gipDep === "function" ? gipDep() : gipDep);
 
   /**
-   * F-071 — the ONE §2.3 D3 coverage answer the four write paths share.
+   * F-071 — the §2.3 D3 coverage answer used by admission and transfer gates.
    *
-   * Four call sites used to inline the same `ipu_rn_coverage_window` lookup, and the break-glass override
+   * Three call sites use this `ipu_rn_coverage_window` lookup, and the break-glass override
    * was consulted by none of them: `invokeRnBreakGlass` published an outbox event and wrote nothing, so
    * the documented escape hatch from an uncovered unit changed no gate's answer. It now writes a row, and
    * this is what reads it.
@@ -337,28 +337,13 @@ export function buildDrizzleIpuRouteService(
     return { covered: bg !== undefined, viaBreakGlass: bg !== undefined, evaluation };
   };
 
-  const requireCoverageEvidence = (
-    coverage: Awaited<ReturnType<typeof coverageActiveFor>>,
-    action: string,
-  ): void => {
-    if (!coverage.covered && coverage.evaluation.state === "UNAVAILABLE") {
-      const reason = coverage.evaluation.reason;
-      const explanation =
-        reason === "stale_observation"
-          ? "the last successful coverage observation is stale"
-          : reason === "missing_observation"
-            ? "no observation is available for the current hour"
-            : reason === "watchdog_observation_missing"
-              ? "the coverage watchdog has no matching successful-observation record"
-              : reason === "freshness_policy_unapproved"
-                ? "the RN coverage freshness policy has not been approved and configured"
-                : "the coverage observation or freshness policy is invalid";
-      throw new IpuStateError(
-        "IPU_RN_COVERAGE_VERIFICATION_UNAVAILABLE",
-        `RN coverage could not be verified for ${action} because ${explanation}. Try again after coverage is verified, or use the authorized break-glass workflow if permitted.`,
-      );
-    }
-  };
+  /**
+   * ADR-0018 D4: unavailable coverage evidence is not a claim of verified coverage, but cannot hard-block
+   * an inpatient action. Current, explicit uncovered evidence still blocks the admission/bed/transfer gate;
+   * a valid break-glass record remains an independent authorization to proceed.
+   */
+  const coverageGateAllows = (coverage: Awaited<ReturnType<typeof coverageActiveFor>>): boolean =>
+    coverage.covered || coverage.evaluation.state === "UNAVAILABLE";
   /**
    * GAP-169 — `m37.ipu.staff_member`: refuse an actor who is not on the unit's staff (see
    * `./staff-membership.ts` for the rule and why it is not shift-only). Runs inside the caller's RLS tx.
@@ -1013,13 +998,12 @@ export function buildDrizzleIpuRouteService(
     async openAdmission(actor: IpuWriteActor, body: OpenAdmissionBody) {
       return withOrgContext(db, ctx(actor), async (tx) => {
         const t = tx as DbClient;
-        // §2.3 D3 — resolve the unit's RN-coverage-active fact for the current hour (GIP/IRC gate; arranged
-        // bypasses). Fail-closed: an unbuilt coverage grid reads uncovered. The machine re-asserts.
-        let rnCoverageActive = false;
+        // §2.3 D3 — fresh, explicit uncovered coverage can defer a new GIP/IRC admission. Missing or
+        // stale watchdog data fails open (ADR-0018 D4); arranged admissions do not require an agency IPU.
+        let rnCoverageActive = true;
         if (body.kind !== "arranged" && body.unitId) {
           const coverage = await coverageActiveFor(t, actor.organizationId, body.unitId, now());
-          requireCoverageEvidence(coverage, "admission");
-          rnCoverageActive = coverage.covered;
+          rnCoverageActive = coverageGateAllows(coverage);
         }
         // Drive the pure machine (throws IPU_RN_COVERAGE_UNAVAILABLE when a GIP/IRC unit is uncovered).
         const plan = planOpenAdmission(body.kind, { rnCoverageActive });
@@ -1075,7 +1059,6 @@ export function buildDrizzleIpuRouteService(
         if (!adm) throw new NotFoundError("ipu_admission not found");
         const [unit] = await t.select().from(U).where(eq(U.id, body.unitId)).limit(1);
         const coverage = await coverageActiveFor(t, actor.organizationId, body.unitId, now());
-        requireCoverageEvidence(coverage, "bed assignment");
         const readyBeds = await t
           .select({ id: B.id })
           .from(B)
@@ -1084,7 +1067,7 @@ export function buildDrizzleIpuRouteService(
         const transition = transitionAdmission(adm.state, adm.kind, {
           type: "requestBed",
           unitActive: unit?.isActive === true,
-          rnCoverageActive: coverage.covered,
+          rnCoverageActive: coverageGateAllows(coverage),
           hasReadyBed: readyBeds.length > 0,
         });
         await applyAdmissionTransition(t, actor, adm, transition, {
@@ -1252,8 +1235,7 @@ export function buildDrizzleIpuRouteService(
             body.destinationUnitId,
             now(),
           );
-          requireCoverageEvidence(coverage, "unit transfer");
-          destinationRnCoverage = coverage.covered;
+          destinationRnCoverage = coverageGateAllows(coverage);
         }
         const transition = transitionAdmission(adm.state, adm.kind, {
           type: "initiateTransfer",
@@ -1937,26 +1919,8 @@ export function buildDrizzleIpuRouteService(
         const [adm] = await t.select().from(A).where(eq(A.id, admissionId)).limit(1);
         if (!adm) throw new NotFoundError("ipu_admission not found");
         await requireUnitStaff(t, actor, adm.unitId ?? null); // GAP-169
-        // §2.3 D3 — the same RN-coverage gate `openAdmission`/`requestBed`/`initiateTransfer` already
-        // enforce server-side (mirrors their exact query — arranged admissions bypass; an unbuilt coverage
-        // grid reads uncovered, fail-closed). This was previously ONLY gated by the `RN_COVERAGE` route
-        // preHandler, which is unreachable-by-construction (requireAbac's `getTarget` is synchronous and
-        // cannot query the materialized `ipu_rn_coverage_window` table, so it always saw an empty target
-        // and denied every caller unconditionally — TASK-050A/TEST-003 finding). The preHandler is removed
-        // (see routes/guards.ts, routes/ipu-routes.ts); this is now the sole enforcement point.
-        if (adm.kind !== "arranged" && adm.unitId) {
-          // F-071 — a live break-glass override satisfies this too. §2.3 D3 says so in as many words
-          // ("no admission, transfer, restraint, or order may be executed against the unit until
-          // coverage is restored OR break-glass invoked"), and the alternative — a restraint gate that
-          // an override cannot reach — would leave the one path with no escape hatch at all.
-          const coverage = await coverageActiveFor(t, actor.organizationId, adm.unitId, now());
-          requireCoverageEvidence(coverage, "restraint application");
-          requireIpu(
-            coverage.covered,
-            "IPU_RN_COVERAGE_UNAVAILABLE",
-            "The unit's 24/7 RN coverage is inactive; restraint application is blocked (D3).",
-          );
-        }
+        // Coverage gaps are escalated through the watchdog; they must not prevent an inpatient clinician
+        // from applying a medically ordered restraint to a patient already in care (ADR-0018 D4).
         // F-069 — RESOLVE the physician order before asking the machine about it.
         //
         // `hasOrderingOrder` used to be `body.orderingOrderId.length > 0`: whether the caller typed

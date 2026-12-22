@@ -4,6 +4,62 @@ import { type NavSectionSpec, activeEntryKey, buildPrimaryNav } from "./primary-
 const screen = (path: string, title = path) => ({ id: path, path, title });
 
 describe("buildPrimaryNav", () => {
+  it("groups Messaging destinations without dropping existing routes", () => {
+    const paths = [
+      "/messaging",
+      "/messaging/inbox",
+      "/messaging/broadcasts",
+      "/messaging/unacknowledged",
+      "/messaging/on-call",
+      "/messaging/death-board",
+      "/messaging/family",
+      "/messaging/saved-replies",
+      "/messaging/preferences",
+      "/messaging/devices",
+      "/notifications",
+      "/messaging/governance/retention",
+      "/messaging/analytics",
+      "/messaging/export",
+      "/messaging/governance/export-approvals",
+    ];
+    const nav = buildPrimaryNav(paths.map((path) => screen(path)));
+    const messaging = nav
+      .flatMap((section) => section.entries)
+      .find((entry) => entry.key === "messaging");
+    const subsection = (key: string) =>
+      messaging?.subsections?.find((item) => item.key === key)?.screens.map((item) => item.path) ??
+      [];
+
+    expect(messaging?.subsections?.map((item) => item.key)).toEqual([
+      "communication",
+      "personal",
+      "administration",
+    ]);
+    expect(subsection("communication")).toEqual(
+      expect.arrayContaining([
+        "/messaging",
+        "/messaging/inbox",
+        "/messaging/broadcasts",
+        "/messaging/unacknowledged",
+        "/messaging/on-call",
+        "/messaging/death-board",
+        "/messaging/family",
+        "/messaging/saved-replies",
+      ]),
+    );
+    expect(subsection("personal")).toEqual(
+      expect.arrayContaining(["/messaging/preferences", "/messaging/devices", "/notifications"]),
+    );
+    expect(subsection("administration")).toEqual(
+      expect.arrayContaining([
+        "/messaging/governance/retention",
+        "/messaging/analytics",
+        "/messaging/export",
+        "/messaging/governance/export-approvals",
+      ]),
+    );
+  });
+
   it("puts every visible top-level screen under exactly one entry", () => {
     const screens = [
       screen("/patients"),

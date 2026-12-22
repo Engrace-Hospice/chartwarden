@@ -1,4 +1,4 @@
-import { BACKGROUND_REQUEST_HEADERS, EmptyState, PageHeader, useApiClient } from "@chartwarden/ui";
+import { BACKGROUND_REQUEST_HEADERS, EmptyState, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -429,12 +429,6 @@ function OrganizationStaffMessaging({
 
   return (
     <div className="wx-messaging-page">
-      <PageHeader title="Messaging">
-        <p className="wx-messaging-page-subtitle">
-          Secure conversations in <strong>{organizationName}</strong>
-        </p>
-      </PageHeader>
-
       <NewConversationDialog
         key={`${organizationId}:${newConversationOpen ? "open" : "closed"}`}
         open={newConversationOpen}
@@ -463,20 +457,7 @@ function OrganizationStaffMessaging({
         />
       ) : null}
 
-      <GlobalSearch
-        channelName={(channelId) => {
-          const known = channels?.find((channel) => channel.channelId === channelId);
-          return known ? channelLabel(known) : null;
-        }}
-        onOpenHit={openSearchHit}
-      />
-
       <RealtimeBanner degraded={realtimeDegraded} refreshSeconds={POLL_INTERVAL_MS / 1000} />
-      <RealtimeChip
-        connected={realtimeConnected}
-        degraded={realtimeDegraded}
-        catchingUp={catchingUp}
-      />
       {/* Counts only, never message text. One persistent region: cleared then set, so a repeat is announced again. */}
       {liveAnnouncement.region}
       <OfflineBanner />
@@ -501,6 +482,23 @@ function OrganizationStaffMessaging({
           onNewConversation={() => setNewConversationOpen(true)}
           onNewDepartment={canAnnounce ? () => setDepartmentOpen(true) : undefined}
           onShowScheduled={() => setScheduledOpen(true)}
+          headerTools={
+            <>
+              <GlobalSearch
+                compact
+                channelName={(channelId) => {
+                  const known = channels?.find((channel) => channel.channelId === channelId);
+                  return known ? channelLabel(known) : null;
+                }}
+                onOpenHit={openSearchHit}
+              />
+              <RealtimeChip
+                connected={realtimeConnected}
+                degraded={realtimeDegraded}
+                catchingUp={catchingUp}
+              />
+            </>
+          }
         />
         <div className="wx-messaging-active-pane">
           {activeChannel ? (

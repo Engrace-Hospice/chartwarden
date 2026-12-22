@@ -14,6 +14,7 @@ import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlertInboxProvider } from "../../shell/alert-inbox";
+import { attentionGet } from "../../shell/attention-test-support";
 import { type Session, SessionProvider } from "../../shell/session";
 import { NotificationsInbox } from "./notifications-inbox";
 import { REVIEW_FIXTURE } from "./review-test-fixture";
@@ -180,11 +181,12 @@ describe("Phase 2 gate: keyboard-only", () => {
     const POST = vi
       .fn()
       .mockResolvedValue({ data: { item: REVIEW_FIXTURE }, response: { status: 200 } });
+    const answerAttention = attentionGet([]);
     const GET = vi.fn((path: string) =>
       Promise.resolve(
         path === "/api/v1/messaging/review-items"
           ? { data: { enabled: true, items: [REVIEW_FIXTURE] } }
-          : { data: { alerts: [] } },
+          : answerAttention(path),
       ),
     );
     render(
@@ -251,6 +253,9 @@ describe("Phase 2 gate: keyboard-only", () => {
     };
     mount(api as unknown as ReturnType<typeof fakeApi>);
     await tabTo(await screen.findByRole("button", { name: "Care team" }));
+    await userEvent.keyboard("{Enter}");
+    const moreActions = await screen.findByRole("button", { name: "More message actions" });
+    await tabTo(moreActions);
     await userEvent.keyboard("{Enter}");
     const trigger = await screen.findByRole("button", { name: "Ask a nurse about a medication" });
     await tabTo(trigger);

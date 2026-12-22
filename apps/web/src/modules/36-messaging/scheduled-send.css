@@ -1,9 +1,9 @@
 /* WP 2.6: the composer's Schedule control, the "Send later" dialog and the Scheduled list. Tokens come from the app theme. */
 
-.wx-message-composer > .wx-schedule-send {
-  grid-column: 3;
+.wx-composer-tools > .wx-schedule-send {
+  grid-column: auto;
   display: grid;
-  justify-items: end;
+  justify-items: start;
   gap: 0.25rem;
 }
 
@@ -11,7 +11,7 @@
   max-width: 14rem;
   color: var(--color-on-surface-variant);
   font-size: 0.6875rem;
-  text-align: right;
+  text-align: left;
 }
 
 .wx-schedule-status:empty {

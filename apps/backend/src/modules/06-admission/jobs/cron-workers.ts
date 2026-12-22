@@ -10,6 +10,7 @@ import { localDateInTimeZone } from "@chartwarden/shared/dates";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { markOverdueAddendumWindowsInTx } from "../election-addendum/compliance";
 import { completeActiveElectionPeriod } from "../election-period-completion";
 import { scanExpeditedDeadlinesInTx } from "../nomnc/scan";
@@ -486,7 +487,8 @@ export async function scheduleM6Jobs(connection: ConnectionOptions): Promise<Que
       connection,
     });
 
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

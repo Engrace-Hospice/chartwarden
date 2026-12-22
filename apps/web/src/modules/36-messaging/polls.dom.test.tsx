@@ -78,6 +78,11 @@ const refused = (status: number) => ({
   response: { status },
 });
 
+const openPollAction = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "More message actions" }));
+  return screen.findByRole("button", { name: "Poll" });
+};
+
 function mount(world: World, channelOver: Partial<ChannelSummary> = {}) {
   const api = {
     GET: vi.fn((path: string, init: Record<string, any>) =>
@@ -216,14 +221,14 @@ describe("WP 2.10 poll card", () => {
 describe("WP 2.10 poll composer action", () => {
   it("is unavailable in a patient-linked channel, stays focusable, and says why", async () => {
     mount({ messages: [] }, { kind: "care_team", subjectId: "patient-1" });
-    const button = await screen.findByRole("button", { name: "Poll" });
+    const button = await openPollAction();
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.getAttribute("aria-describedby")).toBe("wx-poll-blocked");
     expect(document.getElementById("wx-poll-blocked")?.textContent).toMatch(
       /not available in a conversation linked to a patient/,
     );
     fireEvent.click(button);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Create a poll" })).toBeNull();
   });
 
   it("creates a poll: needs a question and two options, then POSTs with an Idempotency-Key", async () => {
@@ -238,8 +243,8 @@ describe("WP 2.10 poll composer action", () => {
       post: (path) =>
         path === CREATE ? { data: created, error: undefined, response: { status: 201 } } : ok({}),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Poll" }));
-    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await openPollAction());
+    const dialog = await screen.findByRole("dialog", { name: "Create a poll" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create poll" }));
     expect((await within(dialog).findByRole("alert")).textContent).toMatch(/Add a question/);
     expect(api.POST.mock.calls.some((c) => c[0] === CREATE)).toBe(false);
@@ -257,7 +262,7 @@ describe("WP 2.10 poll composer action", () => {
     const [, init] = api.POST.mock.calls.find((c) => c[0] === CREATE)!;
     expect(init.body).toMatchObject({ question: "Lunch?", options: ["Pizza", "Salad"] });
     expect(typeof init.params.header["Idempotency-Key"]).toBe("string");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Create a poll" })).toBeNull());
     expect(screen.getByText("Poll posted.")).toBeTruthy();
   });
 
@@ -272,8 +277,8 @@ describe("WP 2.10 poll composer action", () => {
         return next;
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Poll" }));
-    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await openPollAction());
+    const dialog = await screen.findByRole("dialog", { name: "Create a poll" });
     fireEvent.change(within(dialog).getByLabelText("Question"), { target: { value: "Lunch?" } });
     fireEvent.change(within(dialog).getByPlaceholderText("Option 1"), { target: { value: "A" } });
     fireEvent.change(within(dialog).getByPlaceholderText("Option 2"), { target: { value: "B" } });
@@ -298,8 +303,8 @@ describe("WP 2.10 poll composer action", () => {
 
   it("caps options at ten and keeps at least two", async () => {
     mount({ messages: [] });
-    fireEvent.click(await screen.findByRole("button", { name: "Poll" }));
-    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await openPollAction());
+    const dialog = await screen.findByRole("dialog", { name: "Create a poll" });
     expect(within(dialog).queryByRole("button", { name: /Remove option/ })).toBeNull();
     for (let i = 0; i < 8; i += 1)
       fireEvent.click(within(dialog).getByRole("button", { name: "Add option" }));
@@ -323,8 +328,8 @@ describe("poll create does not trigger a native form submit", () => {
       post: (path) =>
         path === CREATE ? { data: created, error: undefined, response: { status: 201 } } : ok({}),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Poll" }));
-    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await openPollAction());
+    const dialog = await screen.findByRole("dialog", { name: "Create a poll" });
     expect(dialog.closest("form.wx-message-composer")).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Question"), { target: { value: "Lunch?" } });
     fireEvent.change(within(dialog).getByPlaceholderText("Option 1"), { target: { value: "A" } });

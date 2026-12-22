@@ -13,7 +13,7 @@ export function ComposerFooter({
 }): JSX.Element {
   return (
     <>
-      <small>Enter to send · Shift+Enter for a new line</small>
+      <small>Enter to send · Ctrl/⌘+Enter for a new line</small>
       {sendHint ? (
         <div id="messaging-send-hint" className="wx-send-hint">
           {sendHint}
