@@ -175,7 +175,7 @@ export function EncounterCompose(): JSX.Element {
   const loadSequence = useRef(0);
   // The open section's heading receives focus after navigation, so the current section stays clear and easy to find.
   const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
-  const sectionSwitchPending = useRef(false);
+  const [sectionFocusTarget, setSectionFocusTarget] = useState<string | null>(null);
   const [previewHeadingRef, focusPreviewHeading] = useFocusRequest<HTMLHeadingElement>();
 
   const load = useCallback(async (): Promise<EncounterView | null> => {
@@ -470,17 +470,17 @@ export function EncounterCompose(): JSX.Element {
       heading?.focus({ preventScroll: true });
       return;
     }
-    sectionSwitchPending.current = true;
     setOpenSection(sectionId);
+    setSectionFocusTarget(sectionId);
   };
 
   useLayoutEffect(() => {
-    if (!sectionSwitchPending.current) return;
-    sectionSwitchPending.current = false;
+    if (sectionFocusTarget === null) return;
     const heading = sectionHeadingRef.current;
     heading?.scrollIntoView?.({ block: "start", behavior: "auto" });
     heading?.focus({ preventScroll: true });
-  }, [openSection]);
+    setSectionFocusTarget(null);
+  }, [sectionFocusTarget]);
 
   const { readStored, applyStored, refreshPreview, refreshFromPanel } = usePreviewSync({
     client,
