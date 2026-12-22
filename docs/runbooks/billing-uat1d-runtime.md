@@ -1,9 +1,10 @@
 # Billing UAT1D isolated runtime
 
 This launcher recreates the isolated runtime used by the Billing UAT1 browser work. The base seed
-creates the fictional Juniper Valley Hospice UAT organization and billing-only user. The optional
-domain seed adds the limited fictional provider, M5 patient/coverage, and M6 referral/pending
-admission described below; it does not create a claim, clearinghouse account, or submission.
+creates the fictional Juniper Valley Hospice UAT organization and billing-only user. The domain seed
+adds the fictional provider, M5 patient/coverage, M6 admission, M7 clinical facts, synthetic M40
+license evidence, and M23 billing inputs described below. It does not create a claim, clearinghouse
+account, or submission.
 
 ## Requirements
 
@@ -43,45 +44,64 @@ tenant rather than purging or reseeding it. A clean runtime recreation is the su
 
 ### Fictional hospice domain preparation
 
-After `seed`, the task-owned fixture can prepare and verify the ordinary M5/M6 facts that are
-currently supported on this branch:
+After `seed`, prepare and verify the fictional domain scenario, then run its distinct authenticated
+clinical workflow:
 
 ```bash
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- seed-domain
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
 ```
 
-The date is an explicit fictional reference date used for Medicare coverage and admission. Use the
-same date when resuming that runtime; a conflicting date is refused. If it is omitted, the fixture
-uses the current UTC date, so set it explicitly for a reproducible clean recreation.
+The date is an explicit fictional reference date used for coverage and admission. The tested value
+was `2026-12-22`; use the same date when resuming that runtime. A conflicting date is refused. If it
+is omitted, the fixture uses the current UTC date, so set it explicitly for a reproducible clean
+recreation. The packaged FY2027 CMS hospice rate reference is required; the fixture fails closed if
+the selected date falls outside an available packaged fiscal year.
 
-Before each command, the launcher checks its task-owned Compose and database identities. The domain
+Before each command, the launcher checks task-owned Compose and database identities. The domain
 script verifies the actual database name, `chartwarden_app` identity and `NOBYPASSRLS` status. M5
-generates or resolves the fictional patient using the synthetic MBI, adds a fictional address and
-primary Medicare FFS coverage through its route service, and refuses ambiguous identity, address,
-or coverage conflicts. M6 creates/resumes a uniquely correlated referral and uses the normal referral
-conversion service to create the pending admission and first 90-day benefit-period row. The benefit
-period is recorded as `staff_entered_unverified`; it is not represented as a HETS/ELGA/ELGH check.
-The read-only verifier uses `chartwarden_app` with organization context and confirms provider,
-patient, address, coverage interval, referral, pending admission, period sequence/source, zero claims,
-zero submissions, and an invisible cross-tenant patient read.
+generates the fictional patient using the approved synthetic MBI and adds an invented address and
+primary Medicare FFS coverage through its owner service. M6 converts a uniquely correlated referral
+into the admission and first 90-day period. That period is explicitly
+`staff_entered_unverified`; no HETS/ELGA/ELGH result is claimed. `complete-domain` uses separate
+fresh passkey-backed billing, intake, hospice-physician, RN, and director-of-nursing sessions. It
+records the fictional patient's election through M6, creates and signs the CTI as the authenticated
+hospice physician, activates the admission through M6, assigns the RN through M5, sets Routine Home
+Care through M6, and creates/signs the initial M7 care plan through its RN and hospice-physician
+authorization contracts. The billing-only actor is refused CTI signing and addendum acknowledgment.
+The M6 election/addendum evidence is fictional test evidence; it does not represent a real patient's
+legal election or authorize an external claim.
 
 The provider entity and service location use M1's existing site-admin services and repository under
 the restricted app role; provider status moves through its normal `created → active` transition.
 Provider tax-identification material is synthetic, encrypted with the task-local M34 key, and never
-printed. The fictional payer reference and narrow intake membership/role are initialized by the
+printed. Fictional reference identities and narrow fixture memberships are initialized by the
 task-only script through a separate disposable administrator connection; the app role is not granted
-those setup privileges. All patient,
-referral, address, payer-coverage, and admission transitions use the owning M5/M6 services and the
-catalog-validating M5/M6 transactional outbox publisher.
+those setup privileges. Patient, referral, address, payer-coverage, admission, M23 rate, wage-index,
+and sequestration transitions use their owner services and the catalog-validating transactional
+outbox publisher where the owner service emits an event.
 
-This is deliberately a partial domain fixture. It does not create a CTI, election signature,
-physician identity, signed clinical evidence, active RHC period, M7 care plan, M40 synthetic license
-row, accepted NOE, official rate configuration, clearinghouse route, or claim. Do not use this state
-to claim that M23 validation reaches READY. #1406 (M40) and #1407 (synthetic NOE) remain open and
-unmerged; the NOE helper is in-memory test evidence and does not create operational MAC acceptance.
-The full supported clinician and remaining billing facts require their reviewed owner-module
-contracts before they can be added safely.
+This is a fictional domain-prerequisite scenario, not an M23 claim assembly or `READY` qualification.
+#1406 (M40) and #1407 (synthetic NOE) remain separate open PRs on their main-targeting branches; their
+exact revisions were reviewed in a task-owned local integration branch, not merged or pushed into
+#1409. The #1407 helper remains in-memory test evidence, not an operational MAC acknowledgment.
+
+The operational NOE row remains `DRAFT`. On admission day 0 the actual frozen M23
+`noe_timeliness_5d` rule returns `not_applicable`; this is not an accepted NOE. When an actual claim
+is validated after the five-day window, the normal M23 path must require accepted operational evidence
+or an explicitly isolated synthetic Test-only validation composition. Do not write a simulated
+acknowledgment to operational NOE history.
+
+For the 2026-12-22 fixture read-back, M23's actual RHC calculator evaluated 28 routine-home-care
+days in the days-1–60 tier at 23,633 cents per day (661,724 cents gross). The M23 sequestration
+service applied the effective 2% policy for 648,490 cents net. The labor factor is explicitly
+synthetic and isolated; ordinary M23 wage-index resolution refuses it. These calculations qualify
+the fixture inputs, not a claim or an amount submitted to a payer. Because the 28-day service window
+extends beyond the NOE deadline, UAT1F must use the actual M23 Test notice flow and its intercepted
+response contract before claim validation can be qualified. The in-memory #1407 helper cannot
+replace the persisted `DRAFT` NOE and is not wired into this runtime's ordinary composition.
 
 `browser` runs only the portable Billing navigation/missing-clearinghouse scenario. It enrolls a
 passkey and establishes a fresh passkey-backed session through the normal application routes. To
@@ -118,8 +138,10 @@ For a clean, reproducible recreation:
 bun run billing:uat1d -- down
 bun run billing:uat1d -- up
 bun run billing:uat1d -- seed
-CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- seed-domain
-CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
 bun run billing:uat1d -- browser
 bun run billing:uat1d -- verify
 ```

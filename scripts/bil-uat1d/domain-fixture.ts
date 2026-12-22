@@ -1,6 +1,27 @@
-import { randomUUID } from "node:crypto";
-import { INTAKE_DEFAULT_GRANTS } from "@chartwarden/auth";
+import { randomBytes, randomUUID } from "node:crypto";
+import { chmod, readFile, writeFile } from "node:fs/promises";
+import {
+  ADMITTING_CLINICIAN_DEFAULT_GRANTS,
+  CARE_PLAN_DEFAULT_GRANTS,
+  INTAKE_DEFAULT_GRANTS,
+  ROLE_TEMPLATES,
+  argon2idHash,
+} from "@chartwarden/auth";
+import {
+  SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+  SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+  SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+  SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+  applySequestrationPolicy,
+  calculatePerDiemClass,
+  electionAddendumSigned,
+  hospiceFiscalYearStartingOf,
+  nationalRateReferenceFor,
+  noeTimeliness5d,
+  toPerDiemRateTable,
+} from "@chartwarden/billing";
 import { createDbClient, schema } from "@chartwarden/db";
+import { createMdmEntityProvider } from "@chartwarden/mdm";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -26,8 +47,17 @@ import { buildPatientAdmissionClearanceReader } from "../../apps/backend/src/mod
 import { createDbPatientRouteService } from "../../apps/backend/src/modules/05-patient/patient-route-service-db";
 import { createDbPatientIntakeResolver } from "../../apps/backend/src/modules/05-patient/seams/patient-intake-resolver";
 import { createDbAdmissionRouteService } from "../../apps/backend/src/modules/06-admission/admission-route-service-db";
+import { electionAddendumComplianceForOrg } from "../../apps/backend/src/modules/06-admission/election-addendum/compliance";
 import { M6_OUTBOX_EVENTS } from "../../apps/backend/src/modules/06-admission/events-by-m6";
+import { claimDiagnosesForOrg } from "../../apps/backend/src/modules/07-care-plan/seams/drizzle-store";
+import type { M23WriteActor } from "../../apps/backend/src/modules/23-billing-medicare/routes/actor";
+import { buildDrizzleRateTableService } from "../../apps/backend/src/modules/23-billing-medicare/routes/rate-table-service";
+import { buildDrizzleSequestrationPolicyService } from "../../apps/backend/src/modules/23-billing-medicare/routes/sequestration-policy-service";
+import { buildDrizzleWageIndexService } from "../../apps/backend/src/modules/23-billing-medicare/routes/wage-index-service";
+import { buildM23ReferenceDataAdapter } from "../../apps/backend/src/modules/23-billing-medicare/services/claim-assembly-seam-adapters";
 import { buildKeyProvider } from "../../apps/backend/src/modules/34-saas-tenant-platform/seam-registration";
+import { createDbMdmStore } from "../../apps/backend/src/modules/40-mdm/mdm-store-db";
+import { registerMdmSeams } from "../../apps/backend/src/modules/40-mdm/seams";
 
 const DATABASE_NAME = process.env.CHARTWARDEN_BIL_UAT_DATABASE_NAME;
 const ORG_SLUG = "juniper-valley-hospice-uat";
@@ -47,11 +77,41 @@ const FIXTURE_INTAKE_EMAIL = "intake.uat@chartwarden.local";
 const FIXTURE_INTAKE_NAME = "Riley UAT Intake";
 const FIXTURE_INTAKE_USERNAME = "billing-uat-intake";
 const FIXTURE_INTAKE_ROLE = "intake_supervisor";
+const FIXTURE_MD_EMAIL = "physician.uat@chartwarden.local";
+const FIXTURE_MD_NAME = "Jordan Example, MD";
+const FIXTURE_MD_USERNAME = "billing-uat-physician";
+const FIXTURE_RN_EMAIL = "nurse.uat@chartwarden.local";
+const FIXTURE_RN_NAME = "Taylor Example, RN Case Manager";
+const FIXTURE_RN_USERNAME = "billing-uat-rn-case-manager";
+const FIXTURE_DON_EMAIL = "don.uat@chartwarden.local";
+const FIXTURE_DON_NAME = "Morgan Example, Director of Nursing";
+const FIXTURE_DON_USERNAME = "billing-uat-director-of-nursing";
+const FIXTURE_RATE_ADMIN_EMAIL = "rate-admin.uat@chartwarden.local";
+const FIXTURE_RATE_ADMIN_NAME = "Casey Example, Billing Configuration";
+const FIXTURE_RATE_ADMIN_USERNAME = "billing-uat-rate-admin";
+const FIXTURE_RATE_ADMIN_ROLE = "billing_uat_rate_preparer";
+const FIXTURE_RATE_ADMIN_PERMISSIONS = [
+  "billing.rate_table.read",
+  "billing.rate_table.admin",
+  "billing.wage_index.read",
+  "billing.wage_index.admin",
+  "billing.sequestration_policy.read",
+  "billing.sequestration_policy.edit",
+] as const;
+const FIXTURE_PHYSICIAN_NPI = "1234567893";
 const FIXTURE_REFERRAL_PERMISSIONS = [
   "referral.create",
   "referral.read",
   "referral.triage",
   "referral.accept",
+  "admission.read",
+  "admission.activate",
+  "election.draft",
+  "election.sign",
+  "election_addendum.read",
+  "election_addendum.write",
+  "election_addendum.acknowledge",
+  "nor.acknowledge",
 ] as const;
 const FIXTURE_DIAGNOSIS_ICD10 = "C34.90";
 const REFERENCE_DATE = process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE?.trim() || dateToday();
@@ -68,6 +128,36 @@ function requiredEnv(name: string): string {
 
 function dateToday(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function fixtureCredentialsPath(): string {
+  return requiredEnv("CHARTWARDEN_SEED_CREDENTIALS_FILE");
+}
+
+function credentialLine(contents: string, email: string): string | undefined {
+  return contents.split(/\r?\n/).find((line) => {
+    const cells = line.split("|").map((cell) => cell.trim());
+    return cells.length >= 5 && cells[2] === `\`${email}\``;
+  });
+}
+
+async function ensureFixturePassword(email: string, displayRole: string): Promise<string> {
+  const path = fixtureCredentialsPath();
+  const contents = await readFile(path, "utf8").catch(() => "");
+  const existing = credentialLine(contents, email);
+  if (existing) {
+    const cells = existing.split("|").map((cell) => cell.trim());
+    const password = cells[3]?.replace(/^`|`$/g, "");
+    if (!password) fail("a private UAT clinical actor credential row is malformed");
+    return password;
+  }
+  const password = `Wx-${randomBytes(24).toString("base64url")}-Uat!`;
+  const username = email.split("@")[0] ?? "uat-clinical-actor";
+  const row = `| ${displayRole} | \`${email}\` | \`${password}\` | task-local clinical fixture role | \`${username}\` |`;
+  const next = `${contents.trimEnd()}\n${row}\n`;
+  await writeFile(path, next, { encoding: "utf8", mode: 0o600 });
+  await chmod(path, 0o600);
+  return password;
 }
 
 function validatedReferenceDate(): string {
@@ -339,11 +429,16 @@ async function ensureIntakeActor(
     "SELECT permission_key FROM role_permission WHERE organization_id=$1 AND role_id=$2 ORDER BY permission_key",
     [organizationId, roleId],
   );
-  if (
-    permissionRows.rows.map((row) => row.permission_key).join("\n") !==
-    expectedPermissionKeys.join("\n")
-  ) {
-    fail("the fictional intake role has unexpected permissions; refusing to widen or reuse it");
+  const actualPermissionKeys = permissionRows.rows.map((row) => row.permission_key);
+  const actualSortedPermissionKeys = [...actualPermissionKeys].sort();
+  if (actualSortedPermissionKeys.join("\n") !== expectedPermissionKeys.join("\n")) {
+    const expectedSet = new Set<string>(expectedPermissionKeys);
+    const actualSet = new Set(actualPermissionKeys);
+    const unexpected = actualPermissionKeys.filter((key) => !expectedSet.has(key));
+    const missing = expectedPermissionKeys.filter((key) => !actualSet.has(key));
+    fail(
+      `the fictional intake role permission contract differs (unexpected: ${unexpected.join(",") || "none"}; missing: ${missing.join(",") || "none"})`,
+    );
   }
 
   const memberships = await admin.query<{
@@ -400,7 +495,532 @@ async function ensureIntakeActor(
       fail("the fictional intake actor has conflicting membership roles or provider scope");
     }
   }
+  const password = await ensureFixturePassword(FIXTURE_INTAKE_EMAIL, "UAT Intake Actor");
+  await ensureCredentialAccount(admin, userId, password);
   return userId;
+}
+
+async function ensureCredentialAccount(
+  admin: Client,
+  userId: string,
+  password: string,
+): Promise<void> {
+  const accounts = await admin.query<{ id: string }>(
+    "SELECT id FROM account WHERE user_id=$1 AND provider_id='credential'",
+    [userId],
+  );
+  if (accounts.rows.length > 1) fail("a fixture actor has ambiguous credential accounts");
+  if (accounts.rows.length === 1) return;
+  const passwordHash = await argon2idHash(password);
+  await admin.query(
+    `INSERT INTO account (user_id,provider_id,account_id,password_hash)
+     VALUES ($1,'credential',$2,$3)`,
+    [userId, userId, passwordHash],
+  );
+}
+
+async function ensureFixtureActorUser(
+  admin: Client,
+  input: { email: string; name: string; username: string; displayRole: string },
+): Promise<string> {
+  const password = await ensureFixturePassword(input.email, input.displayRole);
+  const users = await admin.query<{ id: string; status: string; name: string | null }>(
+    'SELECT id, status, name FROM "user" WHERE email=$1',
+    [input.email],
+  );
+  let userId: string;
+  if (users.rowCount === 0) {
+    userId = randomUUID();
+    await admin.query(
+      `INSERT INTO "user" (id,email,username,name,email_verified,status,credential_state)
+       VALUES ($1,$2,$3,$4,true,'active','active')`,
+      [userId, input.email, input.username, input.name],
+    );
+  } else {
+    const row = users.rows[0]!;
+    if (users.rowCount !== 1 || row.status !== "active" || row.name !== input.name)
+      fail("a reserved fictional clinical actor conflicts with existing identity data");
+    userId = row.id;
+  }
+  await ensureCredentialAccount(admin, userId, password);
+  return userId;
+}
+
+async function ensureRoleAndMembership(
+  admin: Client,
+  input: {
+    organizationId: string;
+    providerEntityId: string;
+    userId: string;
+    roleKey: string;
+    roleName: string;
+    category: string;
+    scopeLevel: string;
+    permissions: readonly string[];
+    allowedExistingRoleKeys?: readonly string[];
+  },
+): Promise<void> {
+  const existingRoles = await admin.query<{
+    id: string;
+    category: string;
+    scope_level: string;
+    enabled: boolean;
+  }>("SELECT id, category, scope_level, enabled FROM role WHERE organization_id=$1 AND key=$2", [
+    input.organizationId,
+    input.roleKey,
+  ]);
+  let roleId: string;
+  if (existingRoles.rowCount === 0) {
+    const inserted = await admin.query<{ id: string }>(
+      `INSERT INTO role (organization_id,key,name,category,scope_level,enabled,description)
+       VALUES ($1,$2,$3,$4,$5,true,'Task-local fictional Billing UAT actor role') RETURNING id`,
+      [input.organizationId, input.roleKey, input.roleName, input.category, input.scopeLevel],
+    );
+    roleId = inserted.rows[0]!.id;
+  } else {
+    const row = existingRoles.rows[0]!;
+    if (
+      existingRoles.rowCount !== 1 ||
+      row.category !== input.category ||
+      row.scope_level !== input.scopeLevel ||
+      !row.enabled
+    ) {
+      fail(`the reserved fictional ${input.roleKey} role conflicts with its scoped role contract`);
+    }
+    roleId = row.id;
+  }
+  for (const permissionKey of new Set(input.permissions)) {
+    await admin.query(
+      `INSERT INTO role_permission (organization_id,role_id,permission_key)
+       VALUES ($1,$2,$3) ON CONFLICT (role_id,permission_key) DO NOTHING`,
+      [input.organizationId, roleId, permissionKey],
+    );
+  }
+  const memberships = await admin.query<{
+    id: string;
+    status: string;
+    default_provider_entity_id: string | null;
+  }>(
+    "SELECT id, status, default_provider_entity_id FROM membership WHERE user_id=$1 AND organization_id=$2",
+    [input.userId, input.organizationId],
+  );
+  let membershipId: string;
+  if (memberships.rowCount === 0) {
+    const inserted = await admin.query<{ id: string }>(
+      `INSERT INTO membership (user_id,organization_id,status,accepted_at,default_provider_entity_id)
+       VALUES ($1,$2,'active',now(),$3) RETURNING id`,
+      [input.userId, input.organizationId, input.providerEntityId],
+    );
+    membershipId = inserted.rows[0]!.id;
+  } else {
+    const row = memberships.rows[0]!;
+    if (
+      memberships.rowCount !== 1 ||
+      row.status !== "active" ||
+      row.default_provider_entity_id !== input.providerEntityId
+    ) {
+      fail(`the fictional ${input.roleKey} membership has conflicting organization/provider scope`);
+    }
+    membershipId = row.id;
+  }
+  const bindings = await admin.query<{ role_id: string; role_key: string; scope: unknown }>(
+    `SELECT mr.role_id, r.key AS role_key, mr.scope
+       FROM membership_role mr
+       JOIN role r ON r.id=mr.role_id AND r.organization_id=mr.organization_id
+      WHERE mr.organization_id=$1 AND mr.membership_id=$2`,
+    [input.organizationId, membershipId],
+  );
+  const scope =
+    input.scopeLevel === "organization" ? {} : { providerEntityIds: [input.providerEntityId] };
+  const allowedRoleKeys = new Set([input.roleKey, ...(input.allowedExistingRoleKeys ?? [])]);
+  if (bindings.rows.some((binding) => !allowedRoleKeys.has(binding.role_key))) {
+    fail(`the fictional ${input.roleKey} actor has an unapproved role binding`);
+  }
+  const roleBinding = bindings.rows.find((binding) => binding.role_id === roleId);
+  if (!roleBinding) {
+    await admin.query(
+      `INSERT INTO membership_role (organization_id,membership_id,role_id,scope)
+       VALUES ($1,$2,$3,$4::jsonb)`,
+      [input.organizationId, membershipId, roleId, JSON.stringify(scope)],
+    );
+  } else {
+    if (JSON.stringify(roleBinding.scope) !== JSON.stringify(scope)) {
+      fail(`the fictional ${input.roleKey} actor has conflicting role or provider scope`);
+    }
+  }
+  const actualPermissions = await admin.query<{ permission_key: string }>(
+    "SELECT permission_key FROM role_permission WHERE organization_id=$1 AND role_id=$2",
+    [input.organizationId, roleId],
+  );
+  const actual = new Set(actualPermissions.rows.map((row) => row.permission_key));
+  if (input.permissions.some((permission) => !actual.has(permission)))
+    fail(`the fictional ${input.roleKey} actor is missing an expected domain permission`);
+}
+
+async function ensureClinicalActors(
+  admin: Client,
+  organizationId: string,
+  providerEntityId: string,
+): Promise<{ physicianUserId: string; nurseUserId: string; donUserId: string }> {
+  const medicalDirector = ROLE_TEMPLATES.find((role) => role.key === "medical_director");
+  if (!medicalDirector) fail("the medical_director role template is unavailable");
+  const physicianUserId = await ensureFixtureActorUser(admin, {
+    email: FIXTURE_MD_EMAIL,
+    name: FIXTURE_MD_NAME,
+    username: FIXTURE_MD_USERNAME,
+    displayRole: "UAT Hospice Medical Director",
+  });
+  await ensureRoleAndMembership(admin, {
+    organizationId,
+    providerEntityId,
+    userId: physicianUserId,
+    roleKey: medicalDirector.key,
+    roleName: medicalDirector.name,
+    category: medicalDirector.category,
+    scopeLevel: medicalDirector.scopeLevel,
+    permissions: [
+      ...(medicalDirector.grants ?? []),
+      "admission.read",
+      "admission.record_recommendation",
+      "cti.draft",
+      "cti.read",
+      "cti.sign_hospice_md",
+    ],
+    allowedExistingRoleKeys: ["hospice_physician"],
+  });
+  // M7's initial quorum requires the authenticated signer to hold the hospice_physician slot.
+  // The same fictional medical director may fill that physician slot, but the actor needs the
+  // owner-defined M7 role key as well as the M6 medical_director role; M7 verifies the exact
+  // signerRole against the session's actual roles and will not accept the M6 title as a substitute.
+  await ensureRoleAndMembership(admin, {
+    organizationId,
+    providerEntityId,
+    userId: physicianUserId,
+    roleKey: "hospice_physician",
+    roleName: "Billing UAT Hospice Physician",
+    category: "clinical_staff",
+    scopeLevel: "provider_entity",
+    permissions: [...(CARE_PLAN_DEFAULT_GRANTS.hospice_physician ?? [])],
+    allowedExistingRoleKeys: [medicalDirector.key],
+  });
+
+  const nurseUserId = await ensureFixtureActorUser(admin, {
+    email: FIXTURE_RN_EMAIL,
+    name: FIXTURE_RN_NAME,
+    username: FIXTURE_RN_USERNAME,
+    displayRole: "UAT Registered Nurse",
+  });
+  await ensureRoleAndMembership(admin, {
+    organizationId,
+    providerEntityId,
+    userId: nurseUserId,
+    roleKey: "rn_case_manager",
+    roleName: "Billing UAT RN Case Manager",
+    category: "clinical_staff",
+    scopeLevel: "provider_entity",
+    permissions: [
+      ...ADMITTING_CLINICIAN_DEFAULT_GRANTS.rn_case_manager,
+      ...(CARE_PLAN_DEFAULT_GRANTS.rn_case_manager ?? []),
+      "patient.read",
+      "loc.change",
+      "loc.read",
+    ],
+    allowedExistingRoleKeys: ["rn"],
+  });
+  // M7 keeps authoring authority (`rn_case_manager`) separate from discipline identity (`rn`).
+  // Its intervention ABAC predicate derives the author's discipline only from the latter role key.
+  // Both grants remain provider-scoped and are checked independently by the real M7 route.
+  await ensureRoleAndMembership(admin, {
+    organizationId,
+    providerEntityId,
+    userId: nurseUserId,
+    roleKey: "rn",
+    roleName: "Billing UAT Registered Nurse Discipline",
+    category: "clinical_staff",
+    scopeLevel: "provider_entity",
+    permissions: [...(CARE_PLAN_DEFAULT_GRANTS.rn ?? [])],
+    allowedExistingRoleKeys: ["rn_case_manager"],
+  });
+
+  const directorOfNursing = ROLE_TEMPLATES.find((role) => role.key === "director_of_nursing");
+  if (!directorOfNursing) fail("the director_of_nursing role template is unavailable");
+  const donUserId = await ensureFixtureActorUser(admin, {
+    email: FIXTURE_DON_EMAIL,
+    name: FIXTURE_DON_NAME,
+    username: FIXTURE_DON_USERNAME,
+    displayRole: "UAT Director of Nursing",
+  });
+  await ensureRoleAndMembership(admin, {
+    organizationId,
+    providerEntityId,
+    userId: donUserId,
+    roleKey: directorOfNursing.key,
+    roleName: directorOfNursing.name,
+    category: directorOfNursing.category,
+    scopeLevel: directorOfNursing.scopeLevel,
+    permissions: [...directorOfNursing.floor, ...(directorOfNursing.grants ?? [])],
+  });
+  return { physicianUserId, nurseUserId, donUserId };
+}
+
+/**
+ * Key the M23-owned reimbursement inputs for this fictional provider through the same validated services
+ * used by the API routes. This task-owned setup path has no network or submission capability. The provider's
+ * synthetic CCN receives only the fixed local neutral wage factor; the M23 production adapter rejects that
+ * provenance unless a separately server-authorized isolated preparation identity is supplied.
+ */
+async function ensureM23BillingInputs(
+  admin: Client,
+  appDb: ReturnType<typeof createDbClient>["db"],
+  organizationId: string,
+  providerEntityId: string,
+): Promise<void> {
+  const userId = await ensureFixtureActorUser(admin, {
+    email: FIXTURE_RATE_ADMIN_EMAIL,
+    name: FIXTURE_RATE_ADMIN_NAME,
+    username: FIXTURE_RATE_ADMIN_USERNAME,
+    displayRole: "UAT Billing Configuration Actor",
+  });
+  await ensureRoleAndMembership(admin, {
+    organizationId,
+    providerEntityId,
+    userId,
+    roleKey: FIXTURE_RATE_ADMIN_ROLE,
+    roleName: "Billing UAT Rate and Policy Preparer",
+    category: "billing_finance",
+    scopeLevel: "provider_entity",
+    permissions: FIXTURE_RATE_ADMIN_PERMISSIONS,
+  });
+  const membershipRows = await admin.query<{ membership_id: string }>(
+    `SELECT m.id AS membership_id
+       FROM membership m
+       JOIN membership_role mr ON mr.membership_id=m.id AND mr.organization_id=m.organization_id
+       JOIN role r ON r.id=mr.role_id AND r.organization_id=mr.organization_id
+      WHERE m.organization_id=$1 AND m.user_id=$2 AND m.status='active'
+        AND r.key=$3 AND mr.scope=$4::jsonb`,
+    [
+      organizationId,
+      userId,
+      FIXTURE_RATE_ADMIN_ROLE,
+      JSON.stringify({ providerEntityIds: [providerEntityId] }),
+    ],
+  );
+  if (membershipRows.rowCount !== 1)
+    fail("the separate fictional M23 rate-preparer membership is missing or ambiguous");
+  const membershipId = membershipRows.rows[0]!.membership_id;
+  const rolePermissions = await admin.query<{ permission_key: string }>(
+    `SELECT rp.permission_key
+       FROM role_permission rp
+       JOIN role r ON r.id=rp.role_id AND r.organization_id=rp.organization_id
+      WHERE r.organization_id=$1 AND r.key=$2`,
+    [organizationId, FIXTURE_RATE_ADMIN_ROLE],
+  );
+  const actualPermissions = new Set(rolePermissions.rows.map((row) => row.permission_key));
+  if (
+    rolePermissions.rowCount !== FIXTURE_RATE_ADMIN_PERMISSIONS.length ||
+    FIXTURE_RATE_ADMIN_PERMISSIONS.some((permission) => !actualPermissions.has(permission))
+  ) {
+    fail(
+      "the fictional M23 rate-preparer role has permissions beyond its six rate/policy read/write keys",
+    );
+  }
+
+  // These owner services are the same implementations used by the M23 routes after M2/M3 have
+  // assembled an actor. This is a one-time, identity-checked local fixture initializer, not an API
+  // shortcut: the distinct role above is verified before the service call and all reads/writes use
+  // chartwarden_app plus organization RLS.
+  const actor: M23WriteActor = {
+    organizationId,
+    userId,
+    roles: [FIXTURE_RATE_ADMIN_ROLE],
+    membershipId,
+    stepUpRecent: false,
+    actorKind: "user",
+    request: { correlationId: `billing-uat1e2:${organizationId}:m23-inputs` },
+  };
+  const referenceDate = validatedReferenceDate();
+  const fiscalYearStarting = hospiceFiscalYearStartingOf(referenceDate);
+  const reference = nationalRateReferenceFor(fiscalYearStarting);
+  if (!reference)
+    fail(
+      `the packaged M23 national rate reference is unavailable for FY starting ${fiscalYearStarting}`,
+    );
+  const effectiveFrom = `${fiscalYearStarting}-10-01`;
+  const effectiveTo = `${fiscalYearStarting + 1}-09-30`;
+  const rateTableService = buildDrizzleRateTableService(appDb);
+  const existingRates = await rateTableService.listRateTables(actor, providerEntityId, {
+    includeSuperseded: true,
+  });
+  const rateTable = existingRates.find((row) => row.fiscalYearStarting === fiscalYearStarting);
+  if (rateTable) {
+    const expected = reference.hqrpCompliant;
+    if (
+      rateTable.effectiveFrom !== effectiveFrom ||
+      rateTable.effectiveTo !== effectiveTo ||
+      rateTable.rhcDays1to60PerDiemCents !== expected.rhcDays1to60PerDiemCents ||
+      rateTable.rhcDays61PlusPerDiemCents !== expected.rhcDays61PlusPerDiemCents ||
+      rateTable.chcPerDiemCents !== expected.chcPerDiemCents ||
+      rateTable.chcHourlyRateCents !== expected.chcHourlyRateCents ||
+      rateTable.ircPerDiemCents !== expected.ircPerDiemCents ||
+      rateTable.gipPerDiemCents !== expected.gipPerDiemCents ||
+      rateTable.laborShareRhc !== "0.6600" ||
+      rateTable.laborShareChc !== "0.6600" ||
+      rateTable.laborShareIrc !== "0.5400" ||
+      rateTable.laborShareGip !== "0.6400" ||
+      rateTable.hqrpCompliant !== true ||
+      rateTable.supersededAt !== null
+    ) {
+      fail("an existing UAT rate-table version conflicts with the packaged CMS national reference");
+    }
+  } else {
+    await rateTableService.createRateTable(actor, {
+      providerEntityId,
+      fiscalYearStarting,
+      effectiveFrom,
+      effectiveTo,
+      ...reference.hqrpCompliant,
+      laborShareRhc: "0.6600",
+      laborShareChc: "0.6600",
+      laborShareIrc: "0.5400",
+      laborShareGip: "0.6400",
+      hqrpCompliant: true,
+      entryReason: `Billing UAT fictional provider; values copied from packaged ${reference.fiscalYearLabel} CMS national reference (${reference.sources.map((source) => source.cite).join("; ")}).`,
+    });
+  }
+
+  const wageIndexService = buildDrizzleWageIndexService(appDb);
+  const existingWageIndex = await wageIndexService.liveWageIndex(
+    actor,
+    SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+    fiscalYearStarting,
+  );
+  if (existingWageIndex) {
+    if (
+      existingWageIndex.factorDecimal !== SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL ||
+      existingWageIndex.cbsaCode !== null ||
+      existingWageIndex.sourceReference !== SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE ||
+      existingWageIndex.entryReason !== SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON ||
+      existingWageIndex.supersededAt !== null
+    ) {
+      fail("an existing UAT wage-index version conflicts with the fixed local synthetic contract");
+    }
+  } else {
+    await wageIndexService.createWageIndex(actor, {
+      ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+      fiscalYearStarting,
+      factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+      sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+      entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
+    });
+  }
+
+  // Claim assembly fails closed without an effective-dated sequestration row. Record the current-law
+  // Medicare value through M23's validated owner service instead of relying on a platform fallback.
+  // CMS FY 2026 Financial Report identifies 2% from 2022-07-01 through 2033-08-31.
+  const sequestrationService = buildDrizzleSequestrationPolicyService(appDb);
+  const policy = await sequestrationService.effectivePolicy(actor, providerEntityId, referenceDate);
+  if (policy) {
+    if (
+      (policy.percentage !== "2.00" && policy.percentage !== "2.0") ||
+      policy.effectiveFrom !== "2022-07-01" ||
+      policy.effectiveTo !== "2033-08-31" ||
+      policy.supersededAt !== null
+    ) {
+      fail(
+        "an existing effective UAT sequestration policy conflicts with the CMS current-law reference",
+      );
+    }
+  } else {
+    await sequestrationService.createPolicy(actor, {
+      providerEntityId,
+      percentage: "2.00",
+      effectiveFrom: "2022-07-01",
+      effectiveTo: "2033-08-31",
+      setReason:
+        "Fictional Billing UAT fixture; 2.00% follows the CMS FY 2026 Financial Report current-law Medicare sequestration schedule.",
+    });
+  }
+}
+
+async function ensureSyntheticPhysician(admin: Client): Promise<string> {
+  const rows = await admin.query<{
+    id: string;
+    first_name: string;
+    last_name: string;
+    credentials: string | null;
+    status: string;
+  }>("SELECT id, first_name, last_name, credentials, status FROM external_physician WHERE npi=$1", [
+    FIXTURE_PHYSICIAN_NPI,
+  ]);
+  if (rows.rowCount === 1) {
+    const row = rows.rows[0]!;
+    if (
+      row.first_name !== "Jordan" ||
+      row.last_name !== "Example" ||
+      row.credentials !== "MD" ||
+      row.status !== "active"
+    ) {
+      fail("the synthetic canonical physician identifier conflicts with an existing row");
+    }
+    return row.id;
+  }
+  if (rows.rowCount !== 0) fail("the synthetic canonical physician identity is ambiguous");
+  const inserted = await admin.query<{ id: string }>(
+    `INSERT INTO external_physician (npi,first_name,last_name,credentials,license_states)
+     VALUES ($1,'Jordan','Example','MD',ARRAY['OR']) RETURNING id`,
+    [FIXTURE_PHYSICIAN_NPI],
+  );
+  return inserted.rows[0]!.id;
+}
+
+async function ensureSyntheticLicenseEvidence(
+  admin: Client,
+  organizationId: string,
+  providerEntityId: string,
+  actorUserId: string,
+  canonicalPhysicianId: string,
+): Promise<string> {
+  const referenceDate = validatedReferenceDate();
+  const evidenceReference = `billing-uat1e2:license:${organizationId}`;
+  await admin.query("BEGIN");
+  try {
+    await admin.query(
+      `SELECT set_config('app.org_id',$1,true), set_config('app.user_id',$2,true),
+              set_config('app.provider_entity_id',$3,true), set_config('app.correlation_id',$4,true)`,
+      [organizationId, actorUserId, providerEntityId, evidenceReference],
+    );
+    const existing = await admin.query<{ id: string; valid_from: string; valid_through: string }>(
+      `SELECT id, valid_from::text AS valid_from, valid_through::text AS valid_through
+       FROM mdm_physician_license_evidence
+       WHERE organization_id=$1 AND canonical_physician_id=$2 AND license_state='OR'
+         AND supersedes_evidence_id IS NULL`,
+      [organizationId, canonicalPhysicianId],
+    );
+    let evidenceId: string;
+    if (existing.rowCount === 1) {
+      const row = existing.rows[0]!;
+      if (row.valid_from !== referenceDate || row.valid_through < referenceDate)
+        fail("existing fictional synthetic M40 evidence has conflicting effective dates");
+      evidenceId = row.id;
+    } else if (existing.rowCount === 0) {
+      const inserted = await admin.query<{ id: string }>(
+        `INSERT INTO mdm_physician_license_evidence
+          (organization_id, canonical_physician_id, license_state, valid_from, valid_through,
+           verification_status, evidence_source_type, source_reference, provenance, recorded_by)
+         VALUES ($1,$2,'OR',$3,($3::date + interval '365 days')::date,'synthetic_test',
+           'synthetic_test_fixture',$4,'synthetic_test',$5) RETURNING id`,
+        [organizationId, canonicalPhysicianId, referenceDate, evidenceReference, actorUserId],
+      );
+      evidenceId = inserted.rows[0]!.id;
+    } else {
+      fail("the fictional synthetic M40 license evidence is ambiguous");
+    }
+    await admin.query("COMMIT");
+    return evidenceId;
+  } catch (error) {
+    await admin.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  }
 }
 
 async function seedDomain(): Promise<void> {
@@ -420,6 +1040,24 @@ async function seedDomain(): Promise<void> {
     );
     const payerId = await ensureSyntheticPayer(admin);
     const intakeUserId = await ensureIntakeActor(admin, identity.organizationId, providerEntityId);
+    const { physicianUserId, nurseUserId, donUserId } = await ensureClinicalActors(
+      admin,
+      identity.organizationId,
+      providerEntityId,
+    );
+    await ensureM23BillingInputs(admin, app.db, identity.organizationId, providerEntityId);
+    const canonicalPhysicianId = await ensureSyntheticPhysician(admin);
+    // M6 admission detail reads resolve the selected physician through M40's published seam.
+    // Register the owner module's ordinary DB-backed provider; synthetic license assessment remains
+    // an explicit isolated-test operation below and is never promoted into this general composition.
+    registerMdmSeams({ db: app.db, store: createDbMdmStore(app.db) });
+    const licenseEvidenceId = await ensureSyntheticLicenseEvidence(
+      admin,
+      identity.organizationId,
+      providerEntityId,
+      intakeUserId,
+      canonicalPhysicianId,
+    );
     const fixtureIdentity = `${DATABASE_NAME}:${identity.organizationId}`;
     const patientIntake = createDbPatientIntakeResolver(app.db);
     const intakeSubject = {
@@ -650,10 +1288,10 @@ async function seedDomain(): Promise<void> {
       !admission ||
       admission.patientId !== patientId ||
       admission.referralId !== referral.id ||
-      admission.state !== "pending"
+      (admission.state !== "pending" && admission.state !== "active")
     ) {
       fail(
-        "M6 admission conversion did not produce the expected pending admission linked to the exact referral and patient",
+        "M6 admission conversion did not produce the exact pending or legitimately active admission linked to the referral and patient",
       );
     }
     if (admission.admissionAt?.slice(0, 10) !== referenceDate)
@@ -664,7 +1302,14 @@ async function seedDomain(): Promise<void> {
     ) {
       fail("the M6-generated admission has conflicting provider or location ownership");
     }
-    if (!admission.providerEntityId || !admission.locationId) {
+    if (
+      (admission.providerEntityId && admission.providerEntityId !== providerEntityId) ||
+      (admission.locationId && admission.locationId !== locationId) ||
+      (admission.hospicePhysicianId && admission.hospicePhysicianId !== canonicalPhysicianId)
+    ) {
+      fail("the generated admission has conflicting provider, location, or physician ownership");
+    }
+    if (!admission.providerEntityId || !admission.locationId || !admission.hospicePhysicianId) {
       await m6.updateAdmission(
         identity.organizationId,
         admission.id,
@@ -672,6 +1317,7 @@ async function seedDomain(): Promise<void> {
           admissionAt: admission.admissionAt ?? `${referenceDate}T12:00:00.000Z`,
           providerEntityId,
           locationId,
+          hospicePhysicianId: canonicalPhysicianId,
         },
         admission.version,
       );
@@ -693,29 +1339,66 @@ async function seedDomain(): Promise<void> {
           .from(schema.electionPeriods)
           .where(eq(schema.electionPeriods.admissionId, admission!.id)),
     );
+    const validBenefitPeriodState =
+      (admission?.state === "pending" &&
+        periods[0]?.status === "pending" &&
+        periods[0]?.effectiveAt === null) ||
+      (admission?.state === "active" &&
+        periods[0]?.status === "active" &&
+        periods[0]?.effectiveAt === referenceDate);
     if (
       !admission ||
       admission.providerEntityId !== providerEntityId ||
       admission.locationId !== locationId ||
+      admission.hospicePhysicianId !== canonicalPhysicianId ||
       periodSummaries?.length !== 1 ||
       periods.length !== 1 ||
       Number(periods[0]?.sequenceNumber) !== 1 ||
       periods[0]?.periodKind !== "ninety_day" ||
       periods[0]?.benefitPeriodSource !== "staff_entered_unverified" ||
-      periods[0]?.status !== "pending" ||
-      periods[0]?.effectiveAt !== null
+      !validBenefitPeriodState
     ) {
       fail(
-        "M6 admission or initial benefit-period read-back does not match the supported fixture context",
+        "M6 admission or initial benefit-period read-back does not match either supported pending or active fixture state",
       );
     }
+
+    const patientReadBack = await patientService.getPatient(identity.organizationId, patientId);
+    if (patientReadBack?.firstName !== "Avery" || patientReadBack.lastName !== "Example") {
+      fail("M5 owner-service read-back did not return the exact fictional patient identity");
+    }
+    const domainFile = `${fixtureCredentialsPath()}.domain.json`;
+    await writeFile(
+      domainFile,
+      `${JSON.stringify(
+        {
+          organizationId: identity.organizationId,
+          providerEntityId,
+          locationId,
+          patientId,
+          patientMrn: patientReadBack.mrn,
+          admissionId: admission.id,
+          electionPeriodId: periodSummaries[0]!.id,
+          intakeUserId,
+          physicianUserId,
+          nurseUserId,
+          donUserId,
+          canonicalPhysicianId,
+          referenceDate: validatedReferenceDate(),
+        },
+        null,
+        2,
+      )}\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+    await chmod(domainFile, 0o600);
 
     console.log(
       JSON.stringify(
         {
           status: "partial",
           fixture:
-            "fictional Medicare hospice referral, patient, and pending admission prerequisites",
+            "fictional Medicare hospice referral, patient, admission and clinical fixture prerequisites",
           providerEntityCount: 1,
           locationCount: 1,
           patientCountForSyntheticMbiMatch: 1,
@@ -723,6 +1406,24 @@ async function seedDomain(): Promise<void> {
           referralCount: 1,
           referralState: referral.state,
           intakeActorRole: "provider-scoped intake_supervisor; no clinician signer role",
+          clinicalActors: {
+            hospicePhysician: "separate authenticated synthetic medical_director account",
+            registeredNurse: "separate authenticated provider-scoped rn account",
+            billingActorClinicalRoleCount: 0,
+          },
+          syntheticM40License: {
+            evidenceId: licenseEvidenceId,
+            jurisdiction: "OR",
+            validFrom: referenceDate,
+            provenance: "synthetic_test; disposable UAT only",
+          },
+          m23BillingInputs: {
+            nationalRateTable: `packaged ${nationalRateReferenceFor(hospiceFiscalYearStartingOf(referenceDate))?.fiscalYearLabel ?? "current FY"} CMS reference, provider-scoped, effective-dated, and service-validated`,
+            wageIndex:
+              "fixed 1.0000 local synthetic fixture only; ordinary production M23 reader refuses it",
+            sequestrationPolicy:
+              "current-law 2.00%; effective 2022-07-01 through 2033-08-31, persisted through the M23 policy service",
+          },
           admissionCount: 1,
           admissionState: admission.state,
           firstBenefitPeriodCount: periods.length,
@@ -731,10 +1432,9 @@ async function seedDomain(): Promise<void> {
           claimCount: 0,
           submissionCount: 0,
           incomplete: [
-            "A legitimate fictional canonical clinician identity and authenticated clinical signing actors are not provisioned by this fixture; admission remains pending with no CTI or election signature.",
-            "Date-bounded synthetic license assessment depends on unmerged PR #1406 and its restricted M40 fixture capability.",
-            "Timed NOE evidence depends on the isolated test contract in unmerged PR #1407; no operational ACK_ACCEPTED was written.",
-            "Official provider enrollment, clearinghouse route, official wage index, and account configuration remain for UAT1F or operator/vendor evidence.",
+            "Tenant-owned clearinghouse account and institutional route remain deferred to UAT1F.",
+            "The operational NOE remains DRAFT; no MAC acceptance or simulated acknowledgment was promoted to operational history.",
+            "No claim was assembled and no M23 validation or READY transition was attempted.",
           ],
           dispatchEnabled: false,
         },
@@ -858,6 +1558,7 @@ async function verifyDomain(): Promise<void> {
             referralId: schema.admissions.referralId,
             providerEntityId: schema.admissions.providerEntityId,
             locationId: schema.admissions.locationId,
+            hospicePhysicianId: schema.admissions.hospicePhysicianId,
             state: schema.admissions.status,
             admissionAt: schema.admissions.admissionAt,
           })
@@ -869,6 +1570,8 @@ async function verifyDomain(): Promise<void> {
             ),
           ),
     );
+    const fixtureReferenceDate =
+      admissionRows[0]?.admissionAt?.toISOString().slice(0, 10) ?? validatedReferenceDate();
     const periods = admissionRows[0]
       ? await withOrgContext(
           app.db,
@@ -876,6 +1579,7 @@ async function verifyDomain(): Promise<void> {
           (tx) =>
             tx
               .select({
+                id: schema.electionPeriods.id,
                 sequenceNumber: schema.electionPeriods.sequenceNumber,
                 periodKind: schema.electionPeriods.periodKind,
                 status: schema.electionPeriods.status,
@@ -886,6 +1590,328 @@ async function verifyDomain(): Promise<void> {
               .where(eq(schema.electionPeriods.admissionId, admissionRows[0]!.id)),
         )
       : [];
+    const admissionId = admissionRows[0]?.id;
+    const electionStatements = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                electionPeriodId: schema.electionStatements.electionPeriodId,
+                status: schema.electionStatements.status,
+                signerKind: schema.electionStatements.signerKind,
+                patientNameAtSigning: schema.electionStatements.patientNameAtSigning,
+                signedAt: schema.electionStatements.signedAt,
+                electedProviderEntityId: schema.electionStatements.providerEntityId,
+                diagnosis: schema.electionStatements.primaryDiagnosisIcd10AtElection,
+              })
+              .from(schema.electionStatements)
+              .where(eq(schema.electionStatements.electionPeriodId, periods[0]?.id ?? "")),
+        )
+      : [];
+    const notices = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                admissionId: schema.noticeOfRightsAcknowledgments.admissionId,
+                signerKind: schema.noticeOfRightsAcknowledgments.signerKind,
+                method: schema.noticeOfRightsAcknowledgments.acknowledgmentMethod,
+                witnessUserId: schema.noticeOfRightsAcknowledgments.witnessUserId,
+              })
+              .from(schema.noticeOfRightsAcknowledgments)
+              .where(eq(schema.noticeOfRightsAcknowledgments.admissionId, admissionId)),
+        )
+      : [];
+    const certifications = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                electionPeriodId: schema.certificationsOfTerminalIllness.electionPeriodId,
+                hospiceMdId: schema.certificationsOfTerminalIllness.hospiceMdId,
+                hospiceMdSignedAt: schema.certificationsOfTerminalIllness.hospiceMdSignedAt,
+                status: schema.certificationsOfTerminalIllness.status,
+                terminalDiagnosisIcd10:
+                  schema.certificationsOfTerminalIllness.terminalDiagnosisIcd10,
+              })
+              .from(schema.certificationsOfTerminalIllness)
+              .where(
+                eq(schema.certificationsOfTerminalIllness.electionPeriodId, periods[0]?.id ?? ""),
+              ),
+        )
+      : [];
+    const levelOfCare = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                levelOfCare: schema.levelOfCarePeriods.levelOfCare,
+                status: schema.levelOfCarePeriods.status,
+                effectiveAt: schema.levelOfCarePeriods.effectiveAt,
+                assignedBy: schema.levelOfCarePeriods.assignedBy,
+              })
+              .from(schema.levelOfCarePeriods)
+              .where(eq(schema.levelOfCarePeriods.admissionId, admissionId)),
+        )
+      : [];
+    const expectedNurse = await admin.query<{ id: string }>(
+      "SELECT id FROM \"user\" WHERE email=$1 AND status='active'",
+      [FIXTURE_RN_EMAIL],
+    );
+    const primaryNurseAssignments = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({ clinicianUserId: schema.patientAssignments.clinicianUserId })
+              .from(schema.patientAssignments)
+              .where(
+                and(
+                  eq(schema.patientAssignments.patientId, patientId),
+                  eq(schema.patientAssignments.role, "primary_rn"),
+                  isNull(schema.patientAssignments.unassignedAt),
+                ),
+              ),
+        )
+      : [];
+    const carePlans = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                id: schema.carePlans.id,
+                patientId: schema.carePlans.patientId,
+                admissionId: schema.carePlans.admissionId,
+                status: schema.carePlans.status,
+                activeVersionId: schema.carePlans.activeVersionId,
+              })
+              .from(schema.carePlans)
+              .where(eq(schema.carePlans.admissionId, admissionId)),
+        )
+      : [];
+    const carePlanVersions = carePlans[0]
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                id: schema.carePlanVersions.id,
+                kind: schema.carePlanVersions.kind,
+                status: schema.carePlanVersions.status,
+                version: schema.carePlanVersions.version,
+              })
+              .from(schema.carePlanVersions)
+              .where(eq(schema.carePlanVersions.carePlanId, carePlans[0]!.id)),
+        )
+      : [];
+    const carePlanSignatures = carePlanVersions[0]
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                membershipId: schema.carePlanSignatures.membershipId,
+                signerRole: schema.carePlanSignatures.signerRole,
+                signatureMethod: schema.carePlanSignatures.signatureMethod,
+                invalidatedAt: schema.carePlanSignatures.invalidatedAt,
+              })
+              .from(schema.carePlanSignatures)
+              .where(eq(schema.carePlanSignatures.carePlanVersionId, carePlanVersions[0]!.id)),
+        )
+      : [];
+    const diagnosisTo = new Date(
+      Date.parse(`${fixtureReferenceDate}T00:00:00.000Z`) + 27 * 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const m7Diagnoses = await claimDiagnosesForOrg(app.db, identity.organizationId, patientId, {
+      from: fixtureReferenceDate,
+      to: diagnosisTo,
+    });
+    const operationalNoeRows = admissionId
+      ? await withOrgContext(
+          app.db,
+          { organizationId: identity.organizationId, userId: identity.billingUserId },
+          (tx) =>
+            tx
+              .select({
+                state: schema.noeRecord.state,
+                windowBreachedAt: schema.noeRecord.windowBreachedAt,
+              })
+              .from(schema.noeRecord)
+              .where(eq(schema.noeRecord.admissionId, admissionId)),
+        )
+      : [];
+    const fixtureServiceTo = new Date(
+      Date.parse(`${fixtureReferenceDate}T00:00:00.000Z`) + 27 * 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const electionAddendumSnapshot = admissionId
+      ? await electionAddendumComplianceForOrg(app.db, identity.organizationId, admissionId)
+      : null;
+    const electionAddendumRuleResult = electionAddendumSnapshot
+      ? electionAddendumSigned.check(
+          {
+            electionAddendum: electionAddendumSnapshot,
+            claim: { serviceTo: fixtureServiceTo },
+          } as never,
+          electionAddendumSigned.defaultParameters ?? {},
+        )
+      : null;
+    const missingAddendumRuleResult = electionAddendumSnapshot
+      ? electionAddendumSigned.check(
+          {
+            electionAddendum: {
+              ...electionAddendumSnapshot,
+              anySigned: false,
+              anyRefusalDocumented: false,
+              anyExemptionDocumented: false,
+              anyFurnished: false,
+            },
+            claim: { serviceTo: fixtureServiceTo },
+          } as never,
+          electionAddendumSigned.defaultParameters ?? {},
+        )
+      : null;
+    const currentUtcDay = new Date().toISOString().slice(0, 10);
+    const noeAdmissionDay = Math.max(
+      0,
+      Math.floor(
+        (Date.parse(`${currentUtcDay}T00:00:00.000Z`) -
+          Date.parse(`${fixtureReferenceDate}T00:00:00.000Z`)) /
+          86_400_000,
+      ),
+    );
+    const noeRuleResult = operationalNoeRows[0]
+      ? noeTimeliness5d.check(
+          {
+            noe: {
+              state: "draft",
+              admissionDay: noeAdmissionDay,
+              windowBreached: operationalNoeRows[0].windowBreachedAt !== null,
+              electionEffectiveDate: fixtureReferenceDate,
+              acceptedDate: null,
+              acceptedDateSource: null,
+            },
+            claim: { admissionId },
+          } as never,
+          noeTimeliness5d.defaultParameters ?? {},
+        )
+      : null;
+    const rateAdminRows = await admin.query<{ user_id: string; membership_id: string }>(
+      `SELECT m.user_id, m.id AS membership_id
+         FROM membership m
+         JOIN membership_role mr ON mr.membership_id=m.id AND mr.organization_id=m.organization_id
+         JOIN role r ON r.id=mr.role_id AND r.organization_id=mr.organization_id
+         JOIN "user" u ON u.id=m.user_id
+        WHERE m.organization_id=$1 AND m.status='active' AND u.status='active'
+          AND u.email=$2 AND r.key=$3 AND mr.scope=$4::jsonb`,
+      [
+        identity.organizationId,
+        FIXTURE_RATE_ADMIN_EMAIL,
+        FIXTURE_RATE_ADMIN_ROLE,
+        JSON.stringify({ providerEntityIds: [provider!.id] }),
+      ],
+    );
+    if (rateAdminRows.rowCount !== 1)
+      fail("the separate M23 rate-preparer actor is not active and provider-scoped");
+    const rateAdmin = rateAdminRows.rows[0]!;
+    const m23RateActor: M23WriteActor = {
+      organizationId: identity.organizationId,
+      userId: rateAdmin.user_id,
+      roles: [FIXTURE_RATE_ADMIN_ROLE],
+      membershipId: rateAdmin.membership_id,
+      stepUpRecent: false,
+      actorKind: "user",
+    };
+    const m23FiscalYearStarting = hospiceFiscalYearStartingOf(fixtureReferenceDate);
+    const m23NationalReference = nationalRateReferenceFor(m23FiscalYearStarting);
+    if (!m23NationalReference)
+      fail("the packaged M23 national rate reference does not cover the fixture service date");
+    const m23RateService = buildDrizzleRateTableService(app.db);
+    const m23EffectiveRateTable = await m23RateService.effectiveRateTable(
+      m23RateActor,
+      provider!.id,
+      fixtureReferenceDate,
+    );
+    const m23WageService = buildDrizzleWageIndexService(app.db);
+    const m23WageIndexRow = await m23WageService.liveWageIndex(
+      m23RateActor,
+      FIXTURE_PROVIDER_CCN,
+      m23FiscalYearStarting,
+    );
+    const isolatedM23ReferenceReader = buildM23ReferenceDataAdapter(
+      app.db,
+      (organizationId, userId) =>
+        Promise.resolve(organizationId === identity.organizationId && userId === rateAdmin.user_id),
+    );
+    const m23SequestrationPolicy = await isolatedM23ReferenceReader.activeSequestrationPolicy(
+      identity.organizationId,
+      provider!.id,
+      fixtureReferenceDate,
+    );
+    const isolatedWageIndex = await isolatedM23ReferenceReader.wageIndexForCcn(
+      FIXTURE_PROVIDER_CCN,
+      m23FiscalYearStarting,
+      identity.organizationId,
+      rateAdmin.user_id,
+    );
+    const ordinaryWageIndex = await buildM23ReferenceDataAdapter(app.db).wageIndexForCcn(
+      FIXTURE_PROVIDER_CCN,
+      m23FiscalYearStarting,
+      identity.organizationId,
+      rateAdmin.user_id,
+    );
+    const licenseProvider = createMdmEntityProvider(createDbMdmStore(app.db), {
+      physicianLicenseAssessmentContext: "isolated_test",
+    });
+    const productionLicenseProvider = createMdmEntityProvider(createDbMdmStore(app.db));
+    const licenseServiceTo = fixtureServiceTo;
+    const licenseAssessment = admissionRows[0]?.hospicePhysicianId
+      ? await licenseProvider.assessPhysicianLicense({
+          organizationId: identity.organizationId,
+          physicianId: admissionRows[0].hospicePhysicianId,
+          jurisdiction: "OR",
+          serviceFrom: fixtureReferenceDate,
+          serviceTo: licenseServiceTo,
+        })
+      : null;
+    const productionLicenseAssessment = admissionRows[0]?.hospicePhysicianId
+      ? await productionLicenseProvider.assessPhysicianLicense({
+          organizationId: identity.organizationId,
+          physicianId: admissionRows[0].hospicePhysicianId,
+          jurisdiction: "OR",
+          serviceFrom: fixtureReferenceDate,
+          serviceTo: licenseServiceTo,
+        })
+      : null;
+    const expiredLicenseAssessment = admissionRows[0]?.hospicePhysicianId
+      ? await licenseProvider.assessPhysicianLicense({
+          organizationId: identity.organizationId,
+          physicianId: admissionRows[0].hospicePhysicianId,
+          jurisdiction: "OR",
+          serviceFrom: licenseServiceTo,
+          serviceTo: new Date(
+            Date.parse(`${fixtureReferenceDate}T00:00:00.000Z`) + 366 * 86_400_000,
+          )
+            .toISOString()
+            .slice(0, 10),
+        })
+      : null;
     const counts = await admin.query<{
       claims: number;
       submissions: number;
@@ -895,6 +1921,83 @@ async function verifyDomain(): Promise<void> {
          (SELECT count(*)::int FROM claim_submission WHERE organization_id=$1) AS submissions`,
       [identity.organizationId],
     );
+    const expectedRates = m23NationalReference.hqrpCompliant;
+    if (
+      !m23EffectiveRateTable ||
+      m23EffectiveRateTable.fiscalYearStarting !== m23FiscalYearStarting ||
+      m23EffectiveRateTable.hqrpCompliant !== true ||
+      m23EffectiveRateTable.nationalReferenceWarnings.length !== 0 ||
+      m23EffectiveRateTable.rhcDays1to60PerDiemCents !== expectedRates.rhcDays1to60PerDiemCents ||
+      m23EffectiveRateTable.rhcDays61PlusPerDiemCents !== expectedRates.rhcDays61PlusPerDiemCents ||
+      m23EffectiveRateTable.chcPerDiemCents !== expectedRates.chcPerDiemCents ||
+      m23EffectiveRateTable.chcHourlyRateCents !== expectedRates.chcHourlyRateCents ||
+      m23EffectiveRateTable.ircPerDiemCents !== expectedRates.ircPerDiemCents ||
+      m23EffectiveRateTable.gipPerDiemCents !== expectedRates.gipPerDiemCents ||
+      m23EffectiveRateTable.laborShareRhc !== "0.6600" ||
+      m23EffectiveRateTable.laborShareChc !== "0.6600" ||
+      m23EffectiveRateTable.laborShareIrc !== "0.5400" ||
+      m23EffectiveRateTable.laborShareGip !== "0.6400" ||
+      !m23SequestrationPolicy ||
+      (m23SequestrationPolicy.percentage !== "2.00" &&
+        m23SequestrationPolicy.percentage !== "2.0") ||
+      m23SequestrationPolicy.effectiveFrom !== "2022-07-01" ||
+      m23SequestrationPolicy.effectiveTo !== "2033-08-31" ||
+      !m23WageIndexRow ||
+      m23WageIndexRow.factorDecimal !== SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL ||
+      m23WageIndexRow.cbsaCode !== null ||
+      m23WageIndexRow.sourceReference !== SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE ||
+      m23WageIndexRow.entryReason !== SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON ||
+      isolatedWageIndex?.factorDecimal !== SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL ||
+      ordinaryWageIndex !== null
+    ) {
+      fail(
+        "the real M23 rate or wage-index readers cannot resolve the exact isolated fixture inputs",
+      );
+    }
+    const activeRhcFrom = levelOfCare[0]?.effectiveAt.toISOString().slice(0, 10);
+    if (activeRhcFrom !== fixtureReferenceDate)
+      fail("the M6 active RHC period does not begin on the fixture admission date");
+    const m23RhcPricing = calculatePerDiemClass({
+      claimServiceFrom: fixtureReferenceDate,
+      claimServiceTo: fixtureServiceTo,
+      hospiceAdmissionDate: fixtureReferenceDate,
+      levelOfCarePeriods: [
+        {
+          levelOfCare: "routine_home_care",
+          from: activeRhcFrom,
+          to: fixtureServiceTo,
+        },
+      ],
+      rateTable: toPerDiemRateTable(m23EffectiveRateTable),
+      wageIndexCcn: FIXTURE_PROVIDER_CCN,
+      wageIndexFiscalYear: m23FiscalYearStarting,
+      wageIndexFactorDecimal: isolatedWageIndex!.factorDecimal,
+    });
+    if (
+      m23RhcPricing.rhcDays1to60 !== 28 ||
+      m23RhcPricing.rhcDays61Plus !== 0 ||
+      m23RhcPricing.segments.length !== 1 ||
+      m23RhcPricing.segments[0]?.levelOfCare !== "routine_home_care" ||
+      m23RhcPricing.segments[0]?.rhcDayBucket !== "days_1_60" ||
+      m23RhcPricing.segments[0]?.days !== 28 ||
+      m23RhcPricing.segments[0]?.ratePerDiemCents !==
+        m23EffectiveRateTable.rhcDays1to60PerDiemCents ||
+      m23RhcPricing.totalCents !==
+        m23EffectiveRateTable.rhcDays1to60PerDiemCents * m23RhcPricing.rhcDays1to60
+    ) {
+      fail("the actual M23 RHC calculator did not price the 28-day fixture window as expected");
+    }
+    const m23SequestrationCalculation = applySequestrationPolicy(m23RhcPricing.totalCents, {
+      percentage: m23SequestrationPolicy.percentage,
+    });
+    if (
+      m23SequestrationCalculation.source !== "policy" ||
+      m23SequestrationCalculation.percentApplied !== m23SequestrationPolicy.percentage ||
+      m23SequestrationCalculation.netCents + m23SequestrationCalculation.reductionCents !==
+        m23RhcPricing.totalCents
+    ) {
+      fail("the actual M23 sequestration calculator did not consume the effective policy snapshot");
+    }
     const crossTenant = await withOrgContext(
       app.db,
       { organizationId: "00000000-0000-4000-8000-000000000001", userId: identity.billingUserId },
@@ -907,51 +2010,129 @@ async function verifyDomain(): Promise<void> {
     );
     if (crossTenant.length !== 0)
       fail("cross-tenant application read unexpectedly exposed the patient");
-    if (
-      !patient ||
-      !addresses?.some(
+    const patientAddressReadBack = Boolean(
+      addresses?.some(
         (row) =>
           row.line1 === FIXTURE_ADDRESS.line1 &&
           row.city === FIXTURE_ADDRESS.city &&
           row.state === FIXTURE_ADDRESS.state &&
           row.postalCode === FIXTURE_ADDRESS.postalCode,
-      ) ||
-      !payers?.some(
-        (row) =>
-          row.payerId === payerRows[0]!.id &&
-          row.rank === 1 &&
-          row.coverageKind === "medicare_ffs" &&
-          row.subscriberId === SYNTHETIC_MBI &&
-          row.effectiveFrom === validatedReferenceDate() &&
-          row.effectiveTo === null,
-      )
-    )
-      fail("patient address or primary coverage read-back is incomplete");
-    if (
-      referralRows[0]!.state !== "converted" ||
-      referralRows[0]!.patientId !== patientId ||
-      referralRows[0]!.diagnosis !== FIXTURE_DIAGNOSIS_ICD10 ||
-      admissionRows.length !== 1 ||
-      admissionRows[0]!.id !== referralRows[0]!.convertedAdmissionId ||
-      admissionRows[0]!.patientId !== patientId ||
-      admissionRows[0]!.providerEntityId !== provider.id ||
-      admissionRows[0]!.state !== "pending" ||
-      periods.length !== 1 ||
-      Number(periods[0]!.sequenceNumber) !== 1 ||
-      periods[0]!.periodKind !== "ninety_day" ||
-      periods[0]!.benefitPeriodSource !== "staff_entered_unverified" ||
-      periods[0]!.status !== "pending" ||
-      periods[0]!.effectiveAt !== null ||
-      admissionRows[0]!.admissionAt?.toISOString().slice(0, 10) !== validatedReferenceDate()
-    ) {
+      ),
+    );
+    const primaryCoverage = payers?.find((row) => row.rank === 1 && row.current);
+    const coverageChecks = {
+      payerMatches: primaryCoverage?.payerId === payerRows[0]?.id,
+      rankIsPrimary: primaryCoverage?.rank === 1,
+      medicareFfs: primaryCoverage?.coverageKind === "medicare_ffs",
+      syntheticSubscriberMatches: primaryCoverage?.subscriberId === SYNTHETIC_MBI,
+      effectiveFromMatches: primaryCoverage?.effectiveFrom === fixtureReferenceDate,
+      openEnded: primaryCoverage?.effectiveTo === null,
+    };
+    const primaryCoverageReadBack = Object.values(coverageChecks).every(Boolean);
+    if (!patient || !patientAddressReadBack || !primaryCoverageReadBack) {
       fail(
-        "restricted M6 read-back cannot verify the exact pending admission and first benefit period",
+        `patient read-back failed checks: patient=${Boolean(patient)}, address=${patientAddressReadBack}, primaryCoverage=${JSON.stringify(coverageChecks)}, payerRoute=${payerRows.length === 1}`,
       );
+    }
+    const clinicalChecks = {
+      referralConverted:
+        referralRows[0]!.state === "converted" &&
+        referralRows[0]!.patientId === patientId &&
+        referralRows[0]!.diagnosis === FIXTURE_DIAGNOSIS_ICD10,
+      activeAdmission:
+        admissionRows.length === 1 &&
+        admissionRows[0]!.id === referralRows[0]!.convertedAdmissionId &&
+        admissionRows[0]!.patientId === patientId &&
+        admissionRows[0]!.providerEntityId === provider.id &&
+        admissionRows[0]!.state === "active",
+      initialBenefitPeriod:
+        periods.length === 1 &&
+        Number(periods[0]!.sequenceNumber) === 1 &&
+        periods[0]!.periodKind === "ninety_day" &&
+        periods[0]!.benefitPeriodSource === "staff_entered_unverified" &&
+        periods[0]!.status === "active" &&
+        Boolean(periods[0]!.effectiveAt),
+      syntheticLicenseTestOnly:
+        Boolean(admissionRows[0]?.hospicePhysicianId) &&
+        licenseAssessment?.valid === true &&
+        licenseAssessment.status === "synthetic_test" &&
+        licenseAssessment.provenance === "synthetic_test" &&
+        productionLicenseAssessment?.valid === false &&
+        productionLicenseAssessment.status === "synthetic_test" &&
+        expiredLicenseAssessment?.valid === false,
+      admissionDate:
+        admissionRows[0]!.admissionAt?.toISOString().slice(0, 10) === fixtureReferenceDate,
+      witnessedNor:
+        notices.length === 1 &&
+        notices[0]!.admissionId === admissionId &&
+        notices[0]!.signerKind === "patient" &&
+        Boolean(notices[0]!.witnessUserId),
+      signedElection:
+        electionStatements.length === 1 &&
+        electionStatements[0]!.status === "signed" &&
+        electionStatements[0]!.signerKind === "patient" &&
+        Boolean(electionStatements[0]!.patientNameAtSigning) &&
+        Boolean(electionStatements[0]!.signedAt) &&
+        electionStatements[0]!.electedProviderEntityId === provider.id &&
+        electionStatements[0]!.diagnosis === FIXTURE_DIAGNOSIS_ICD10,
+      signedElectionAddendum:
+        electionAddendumSnapshot?.electionEffectiveDate === fixtureReferenceDate &&
+        electionAddendumSnapshot.anySigned === true &&
+        electionAddendumRuleResult?.passed === true &&
+        missingAddendumRuleResult?.passed === false &&
+        missingAddendumRuleResult?.severity === "error",
+      signedCti:
+        certifications.length === 1 &&
+        certifications[0]!.status === "signed" &&
+        certifications[0]!.hospiceMdId === admissionRows[0]!.hospicePhysicianId &&
+        Boolean(certifications[0]!.hospiceMdSignedAt) &&
+        certifications[0]!.terminalDiagnosisIcd10 === FIXTURE_DIAGNOSIS_ICD10,
+      activeRhc:
+        levelOfCare.length === 1 &&
+        levelOfCare[0]!.levelOfCare === "routine_home_care" &&
+        levelOfCare[0]!.status === "active" &&
+        Boolean(levelOfCare[0]!.assignedBy),
+      authorizedPrimaryRn:
+        expectedNurse.rowCount === 1 &&
+        primaryNurseAssignments.length === 1 &&
+        primaryNurseAssignments[0]!.clinicianUserId === expectedNurse.rows[0]!.id,
+      m7InitialCarePlan:
+        carePlans.length === 1 &&
+        carePlans[0]!.patientId === patientId &&
+        carePlans[0]!.admissionId === admissionId &&
+        carePlans[0]!.status === "active" &&
+        carePlans[0]!.activeVersionId === carePlanVersions[0]?.id &&
+        carePlanVersions.length === 1 &&
+        carePlanVersions[0]!.id === carePlans[0]!.activeVersionId &&
+        carePlanVersions[0]!.kind === "initial" &&
+        carePlanVersions[0]!.status === "signed",
+      m7SignerQuorum:
+        carePlanSignatures.length === 2 &&
+        new Set(carePlanSignatures.map((signature) => signature.membershipId)).size === 2 &&
+        carePlanSignatures.every(
+          (signature) =>
+            signature.invalidatedAt === null && signature.signatureMethod === "passkey",
+        ) &&
+        carePlanSignatures.some((signature) => signature.signerRole === "rn_case_manager") &&
+        carePlanSignatures.some((signature) => signature.signerRole === "hospice_physician"),
+      m7TerminalDiagnosis:
+        m7Diagnoses.sequence.length === 1 &&
+        m7Diagnoses.sequence[0]!.code === FIXTURE_DIAGNOSIS_ICD10 &&
+        m7Diagnoses.sequence[0]!.relationship === "terminal",
+      operationalNoeDraft:
+        operationalNoeRows.length === 1 && operationalNoeRows[0]!.state === "DRAFT",
+    };
+    const missingChecks = Object.entries(clinicalChecks)
+      .filter(([, passed]) => !passed)
+      .map(([name]) => name);
+    if (missingChecks.length > 0) {
+      fail(`restricted owner-module read-back failed checks: ${missingChecks.join(", ")}`);
     }
     console.log(
       JSON.stringify(
         {
           status: "partial",
+          referenceDate: fixtureReferenceDate,
           databaseRole: "chartwarden_app / NOBYPASSRLS",
           provider: "visible in organization scope; fictional reserved CCN SYN001",
           patient: "M5 generated identity and exact synthetic-MBI matching verified",
@@ -967,13 +2148,70 @@ async function verifyDomain(): Promise<void> {
             source: periods[0]!.benefitPeriodSource,
             effectiveAt: periods[0]!.effectiveAt,
           },
+          syntheticM40Assessment: {
+            serviceDates: [fixtureReferenceDate, licenseServiceTo],
+            isolatedTestContext: licenseAssessment,
+            productionContextRefusesSynthetic: productionLicenseAssessment?.valid === false,
+            outOfDateAssessmentRefuses: expiredLicenseAssessment?.valid === false,
+          },
+          m23BillingInputs: {
+            effectiveRateTable: `packaged ${m23NationalReference.fiscalYearLabel} CMS national reference; all rate and labor-share values match M23's warning-free effective table`,
+            isolatedWageIndex: `fixed local synthetic factor ${isolatedWageIndex!.factorDecimal}; ordinary M23 reader refusal verified`,
+            ordinaryReaderRefusedSyntheticWageIndex: ordinaryWageIndex === null,
+            actualM23RhcCalculation: {
+              serviceDays: m23RhcPricing.rhcDays1to60,
+              levelOfCare: "routine_home_care",
+              tier: "days_1_60",
+              perDiemCents: m23RhcPricing.segments[0]!.ratePerDiemCents,
+              totalCents: m23RhcPricing.totalCents,
+              wageIndexFactor: m23RhcPricing.wageIndexFactorApplied,
+              calculator: "@chartwarden/billing calculatePerDiemClass",
+            },
+            effectiveSequestrationPolicy: {
+              percentage: m23SequestrationCalculation.percentApplied,
+              effectiveFrom: m23SequestrationPolicy.effectiveFrom,
+              effectiveTo: m23SequestrationPolicy.effectiveTo,
+              grossCents: m23RhcPricing.totalCents,
+              reductionCents: m23SequestrationCalculation.reductionCents,
+              netCents: m23SequestrationCalculation.netCents,
+              calculator: "@chartwarden/billing applySequestrationPolicy",
+            },
+          },
+          clinicalEvidence: {
+            noticeOfRights: "recorded through M6 witnessed route for fictional patient",
+            election:
+              "signed through M6; signer is the fictional patient; intake actor is the audit witness",
+            electionAddendum:
+              "furnished and beneficiary acknowledgement recorded through M6; the actual M23 rule passes, and its missing-evidence blocking case is exercised",
+            cti: "signed by the authenticated fictional hospice medical director through M6",
+            activeRhc: levelOfCare[0]!.levelOfCare,
+            primaryRnAssignment: "authorized M5 assignment route read back under chartwarden_app",
+            m7CarePlan:
+              "active initial version with separate authenticated RN and hospice physician memberships signed using fresh passkey step-up",
+          },
+          noe: {
+            operationalHistory: operationalNoeRows[0]!.state,
+            admissionDay: noeAdmissionDay,
+            frozenM23Rule: noeRuleResult?.annotations?.skipReason
+              ? `not applicable (${noeRuleResult.annotations.skipReason})`
+              : noeRuleResult?.passed
+                ? "passed"
+                : `${noeRuleResult?.severity ?? "unknown"} finding`,
+            acceptedMacEvidence: false,
+            syntheticNoeProviderCanReplaceThisHistory: false,
+          },
+          m23ElectionAddendum: {
+            signedVersionPresent: electionAddendumSnapshot?.anySigned === true,
+            ruleForFixtureServicePeriod: electionAddendumRuleResult?.passed ? "passed" : "blocked",
+            missingEvidenceNegativeCase: missingAddendumRuleResult?.severity ?? "not_evaluated",
+          },
           claims: Number(counts.rows[0]?.claims ?? 0),
           submissions: Number(counts.rows[0]?.submissions ?? 0),
           crossTenantPatientRows: crossTenant.length,
           dispatchEnabled: false,
           notQualified: [
-            "No signed election or CTI, active RHC period, or M7 care plan exists because this branch has no approved fictional MDM canonical physician setup or authenticated clinical signer fixture.",
-            "No M40 synthetic license evidence or synthetic NOE was created; PRs #1406 and #1407 are open and not merged.",
+            "M23 claim assembly remains intentionally deferred until UAT1F supplies the tenant-owned clearinghouse account and route.",
+            `The operational NOE remains DRAFT (admission day ${noeAdmissionDay}); the normal rule does not treat it as accepted and will warn on days 3-5 and block from day 6 until the M23 NOE flow processes an authorized response.`,
             "No claim or submission was created. This command does not claim M23 READY or vendor readiness.",
           ],
         },

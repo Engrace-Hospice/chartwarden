@@ -91,6 +91,7 @@ services:
         -e 's/s3:GetEncryptionConfiguration/s3:GetBucketEncryption/'
         -e 's/s3:PutEncryptionConfiguration/s3:PutBucketEncryption/'
         /policy/app-policy.json > /tmp/app-policy.json;
+        rc admin kms key list local/ | grep -q '^chartwarden-bil-uat1d ' ||
         rc admin kms key create local/ --name chartwarden-bil-uat1d >/dev/null;
         rc admin policy create local/ chartwarden-bil-uat1d-app /tmp/app-policy.json >/dev/null;
         rc admin user add local/ "$$OBJECT_STORE_APP_ACCESS_KEY" "$$OBJECT_STORE_APP_SECRET_KEY" >/dev/null;

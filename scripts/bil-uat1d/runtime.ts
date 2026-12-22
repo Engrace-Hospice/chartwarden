@@ -281,6 +281,9 @@ async function loadState(): Promise<RuntimeState> {
     parsed.format !== 1 ||
     !/^chartwarden-bil-uat1d-[a-f0-9]{8}$/.test(parsed.project) ||
     !/^chartwarden_biluat1c_[a-f0-9]{8}$/.test(parsed.database) ||
+    !/^[a-f0-9]{8}$/.test(parsed.suffix) ||
+    parsed.project !== `chartwarden-bil-uat1d-${parsed.suffix}` ||
+    parsed.database !== `chartwarden_biluat1c_${parsed.suffix}` ||
     parsed.envFile !== join(PRIVATE_DIR, "compose.env") ||
     dirname(parsed.credentialsFile) !== PRIVATE_ROOT ||
     !/bil-uat1d-[a-f0-9]{8}-credentials\.md$/.test(parsed.credentialsFile)
@@ -319,6 +322,82 @@ async function loadState(): Promise<RuntimeState> {
     await chmod(parsed.envFile, 0o600);
   }
   return parsed;
+}
+
+async function privatePasskeyDirectory(state: RuntimeState): Promise<string> {
+  const taskDirectory = join(PRIVATE_DIR, state.suffix);
+  const passkeyDirectory = join(taskDirectory, "playwright-private");
+  for (const path of [taskDirectory, passkeyDirectory]) {
+    let metadata = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!metadata) {
+      await mkdir(path, { mode: 0o700 });
+      metadata = await lstat(path);
+    }
+    if (!metadata.isDirectory() || metadata.isSymbolicLink() || (metadata.mode & 0o077) !== 0) {
+      fail("task-local Playwright credential directory is not an owner-only directory");
+    }
+    await chmod(path, 0o700);
+  }
+  return passkeyDirectory;
+}
+
+async function removePrivateBrowserArtifacts(state: RuntimeState): Promise<void> {
+  const domainFile = `${state.credentialsFile}.domain.json`;
+  const domainMetadata = await lstat(domainFile).catch(() => null);
+  if (domainMetadata) {
+    if (
+      !domainMetadata.isFile() ||
+      domainMetadata.isSymbolicLink() ||
+      dirname(domainFile) !== PRIVATE_ROOT ||
+      (domainMetadata.mode & 0o077) !== 0
+    ) {
+      fail("refusing to remove an unrecognized domain identity file");
+    }
+    await rm(domainFile);
+  }
+
+  const taskDirectory = join(PRIVATE_DIR, state.suffix);
+  const passkeyDirectory = join(taskDirectory, "playwright-private");
+  const taskMetadata = await lstat(taskDirectory).catch(() => null);
+  const passkeyMetadata = await lstat(passkeyDirectory).catch(() => null);
+  if (passkeyMetadata) {
+    if (
+      !passkeyMetadata.isDirectory() ||
+      passkeyMetadata.isSymbolicLink() ||
+      (passkeyMetadata.mode & 0o077) !== 0
+    ) {
+      fail("refusing to remove an unrecognized Playwright credential directory");
+    }
+    for (const name of await readdir(passkeyDirectory)) {
+      if (!/^virtual-passkey-[A-Za-z0-9%._-]+\.json$/.test(name)) {
+        fail("refusing to remove an unknown file from the Playwright credential directory");
+      }
+      const path = join(passkeyDirectory, name);
+      const metadata = await lstat(path);
+      if (!metadata.isFile() || metadata.isSymbolicLink() || (metadata.mode & 0o077) !== 0) {
+        fail("refusing to remove an unrecognized Playwright credential file");
+      }
+      await rm(path);
+    }
+    await rmdir(passkeyDirectory);
+  }
+  if (taskMetadata) {
+    if (
+      !taskMetadata.isDirectory() ||
+      taskMetadata.isSymbolicLink() ||
+      (taskMetadata.mode & 0o077) !== 0
+    ) {
+      fail("refusing to remove an unrecognized task-private browser directory");
+    }
+    const remaining = await readdir(taskDirectory);
+    if (remaining.length !== 0) {
+      fail("refusing to remove a task-private directory with unrecognized contents");
+    }
+    await rmdir(taskDirectory);
+  }
 }
 
 async function envFor(state: RuntimeState): Promise<Record<string, string>> {
@@ -1352,6 +1431,7 @@ async function runDomainFixture(
 
 async function launchBrowserJourney(state: RuntimeState): Promise<Record<string, unknown>> {
   const env = await envFor(state);
+  const privateOutputDir = await privatePasskeyDirectory(state);
   if (!(await credentialsAvailable(state)))
     fail("run `bun run billing:uat1d -- seed` before the browser journey");
   runInherit("bun", ["run", "scripts/bil-uat1d/provision-browser-actor.ts"], {
@@ -1395,6 +1475,7 @@ async function launchBrowserJourney(state: RuntimeState): Promise<Record<string,
           CHARTWARDEN_E2E_CREDENTIALS_FILE: state.credentialsFile,
           CHARTWARDEN_E2E_BILLING_UAT_EMAIL: browserEmail,
           CHARTWARDEN_E2E_ORG_NAME: "Juniper Valley Hospice UAT",
+          CHARTWARDEN_E2E_PRIVATE_OUTPUT_DIR: privateOutputDir,
           E2E_BASE_URL: `http://localhost:${state.ports.web}`,
           ...(resolvedBrowserPath
             ? { CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH: resolvedBrowserPath }
@@ -1407,6 +1488,63 @@ async function launchBrowserJourney(state: RuntimeState): Promise<Record<string,
     if (result.status !== 0) fail(`Billing UAT browser journey failed (exit ${result.status})`);
   });
   return { browserJourney: "passed", registeredBullMqWorkerReadiness: worker };
+}
+
+async function completeDomainJourney(state: RuntimeState): Promise<void> {
+  await verifyOwnedResources(state);
+  const privateOutputDir = await privatePasskeyDirectory(state);
+  if (!(await credentialsAvailable(state)))
+    fail("run `bun run billing:uat1d -- seed` before the clinical route qualification");
+  const domainFile = `${state.credentialsFile}.domain.json`;
+  const domainStat = await lstat(domainFile).catch(() => null);
+  if (!domainStat?.isFile() || domainStat.isSymbolicLink() || (domainStat.mode & 0o077) !== 0) {
+    fail("run `seed-domain` first; its private domain identity file is unavailable or unsafe");
+  }
+  const env = await envFor(state);
+  await verifyDatabase(state, env);
+  const privateCredentials = await readFile(state.credentialsFile, "utf8");
+  const billingEmail = privateCredentials.match(/\| Billing UAT Operator \| `([^`]+)` \|/)?.[1];
+  if (!billingEmail) fail("task-local billing-only browser credentials are unavailable");
+  const browserPath = process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH?.trim();
+  let resolvedBrowserPath: string | undefined;
+  if (browserPath) {
+    resolvedBrowserPath = await realpath(browserPath).catch(() => undefined);
+    const binary = resolvedBrowserPath ? await stat(resolvedBrowserPath).catch(() => null) : null;
+    if (!binary?.isFile())
+      fail("selected Playwright browser path does not resolve to a regular file");
+  }
+  const result = run(
+    "bunx",
+    [
+      "playwright",
+      "test",
+      "--config=e2e/playwright.config.ts",
+      "--project=chromium",
+      "e2e/specs/billing-uat1e-domain.spec.ts",
+    ],
+    {
+      cwd: ROOT,
+      env: {
+        ...composeProcessEnv(),
+        CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+        CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
+        CHARTWARDEN_E2E_CREDENTIALS_FILE: state.credentialsFile,
+        CHARTWARDEN_E2E_BILLING_UAT_EMAIL: billingEmail,
+        CHARTWARDEN_E2E_ORG_NAME: "Juniper Valley Hospice UAT",
+        CHARTWARDEN_E2E_PRIVATE_OUTPUT_DIR: privateOutputDir,
+        E2E_BASE_URL: `http://localhost:${state.ports.web}`,
+        ...(resolvedBrowserPath
+          ? { CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH: resolvedBrowserPath }
+          : {}),
+      },
+    },
+  );
+  if (result.stdout) console.log(result.stdout.trim());
+  if (result.stderr) console.error(result.stderr.trim());
+  if (result.status !== 0)
+    fail(`authenticated M6 clinical fixture journey failed (exit ${result.status})`);
+  console.log("Authenticated intake, physician, billing-refusal, and RN M6 route journey passed.");
+  await runDomainFixture(state, "verify-domain");
 }
 
 async function ensureDockerAvailable(): Promise<void> {
@@ -1453,6 +1591,10 @@ async function up(): Promise<void> {
     console.log(`Building task-owned images for: ${buildServices.join(", ")}.`);
     dockerCompose(state, ["build", ...buildServices], true);
   }
+  // Compose may recreate the API/worker/web containers and assign new internal addresses. The
+  // existing task proxy captures those addresses when it starts, so stop it before `up` and let
+  // verifyRuntime bind a fresh proxy after the new containers are healthy.
+  await stopProxy(state);
   dockerCompose(state, ["up", "-d"], true);
   try {
     const report = await verifyRuntime(state, false);
@@ -1502,6 +1644,7 @@ async function down(purge: boolean): Promise<void> {
   await verifyOwnedResources(state);
   await stopProxy(state);
   dockerCompose(state, ["down", "--volumes", "--remove-orphans"], true);
+  await removePrivateBrowserArtifacts(state);
   if (!purge) {
     console.log(
       "Task-owned containers, network and volumes removed; private launcher config is retained for reproducible recreation.",
@@ -1564,6 +1707,10 @@ async function main(): Promise<void> {
       if (!state) fail("runtime is not initialized");
       await runDomainFixture(state, command);
       break;
+    case "complete-domain":
+      if (!state) fail("runtime is not initialized");
+      await completeDomainJourney(state);
+      break;
     case "status":
       if (!state) fail("runtime is not initialized");
       await status();
@@ -1594,7 +1741,7 @@ async function main(): Promise<void> {
       break;
     case "help":
       console.log(
-        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|verify-domain|status|verify|browser|restart|logs|down [--purge]>",
+        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|complete-domain|verify-domain|status|verify|browser|restart|logs|down [--purge]>",
       );
       break;
     default:

@@ -62,6 +62,34 @@ export const BILLING_UAT_ACCOUNT = (): DemoAccount => {
         })())
     : byEmailPrefix("billing.uat@");
 };
+/** Scoped fictional M6 intake actor provisioned only by the isolated Billing UAT domain fixture. */
+export const BILLING_UAT_INTAKE_ACCOUNT = (): DemoAccount =>
+  parse().find((account) => account.email === "intake.uat@chartwarden.local") ??
+  (() => {
+    throw new Error(
+      "e2e fixtures: task-local UAT intake actor is absent from the private credentials file",
+    );
+  })();
+/** Fictional hospice physician actor; distinct from the billing and intake accounts. */
+export const BILLING_UAT_PHYSICIAN_ACCOUNT = (): DemoAccount =>
+  parse().find((account) => account.email === "physician.uat@chartwarden.local") ??
+  (() => {
+    throw new Error(
+      "e2e fixtures: task-local UAT physician is absent from the private credentials file",
+    );
+  })();
+/** Provider-scoped fictional RN actor for owner-module level-of-care operations. */
+export const BILLING_UAT_RN_ACCOUNT = (): DemoAccount =>
+  parse().find((account) => account.email === "nurse.uat@chartwarden.local") ??
+  (() => {
+    throw new Error("e2e fixtures: task-local UAT RN is absent from the private credentials file");
+  })();
+/** Fictional org-wide nursing supervisor used only to assign the RN through the M5 route. */
+export const BILLING_UAT_DON_ACCOUNT = (): DemoAccount =>
+  parse().find((account) => account.email === "don.uat@chartwarden.local") ??
+  (() => {
+    throw new Error("e2e fixtures: task-local UAT DON is absent from the private credentials file");
+  })();
 /** Platform console persona: full catalog plus the platform_ops role. */
 export const PLATFORM_OPS_ACCOUNT = (): DemoAccount => byEmailPrefix("orgadmin@");
 /** Synthetic patient-self account created by db:seed:portal. */

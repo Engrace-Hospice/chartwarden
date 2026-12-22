@@ -84,7 +84,7 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
   signedInEmail.set(page.context(), account.email);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable", { enableUI: false });
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       ctap2Version: "ctap2_1",
@@ -96,6 +96,22 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
     },
   });
 
+  const savedFile = savedPasskeyPath(account.email);
+  const saved = readSavedPasskey(savedFile);
+  if (saved) {
+    await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: saved });
+    heldPasskeys.set(page.context(), { cdp, authenticatorId, savedFile });
+    await page.goto("/login");
+    await page.getByRole("button", { name: "Use a passkey" }).click();
+    await page.waitForURL("**/login/organization", { timeout: 20_000 });
+    await declinePasskeyPromptAfter(page, async () => {
+      await page.getByRole("button", { name: new RegExp(DEMO_ORG_NAME) }).click();
+      await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+    });
+    page.context().once("close", () => heldPasskeys.delete(page.context()));
+    return;
+  }
+
   await page.goto("/login");
   await page.getByLabel("Username or Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
@@ -103,12 +119,19 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
   await page.waitForURL("**/login/organization");
   await page.goto("/login/passkey");
   await expect(page.getByRole("heading", { name: "Sign-in security" })).toBeVisible();
+  if ((await page.getByRole("button", { name: /Remove/ }).count()) > 0) {
+    throw new Error(
+      "the task fixture has an enrolled passkey but no task-local virtual credential; recreate the disposable runtime before resuming",
+    );
+  }
   await page.getByRole("button", { name: "Register passkey" }).click();
   // Confirm the persisted Better Auth row, then use the same browser authenticator for a fresh
   // passkey sign-in. The test does not inspect or export browser-private credential material.
   await expect(page.getByRole("button", { name: /Remove/ }).first()).toBeVisible({
     timeout: 20_000,
   });
+  heldPasskeys.set(page.context(), { cdp, authenticatorId, savedFile });
+  await saveHeldPasskey(page.context());
   // Enrollment alone does not satisfy the session-assurance gate. Sign out and establish a fresh
   // Better Auth session through the registered passkey before binding the organization.
   await signOut(page);
@@ -117,7 +140,16 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
   // stable across copy edits to the surrounding guidance text).
   await page.getByRole("button", { name: "Use a passkey" }).click();
   await page.waitForURL("**/login/organization", { timeout: 20_000 });
-  await cdp.detach();
+  // Keep this browser-owned authenticator available to later real step-up ceremonies in the same
+  // authenticated journey (for example, M7 requires fresh WebAuthn for each clinical signature).
+  // The credential is not copied out of Chromium until the existing stepUpWithPasskey helper records
+  // its normal test-only recovery file under Playwright's ignored output directory.
+  heldPasskeys.set(page.context(), {
+    cdp,
+    authenticatorId,
+    savedFile,
+  });
+  page.context().once("close", () => heldPasskeys.delete(page.context()));
 
   await declinePasskeyPromptAfter(page, async () => {
     await page.getByRole("button", { name: new RegExp(DEMO_ORG_NAME) }).click();
@@ -334,7 +366,10 @@ const heldPasskeys = new Map<
 >();
 
 const savedPasskeyPath = (email: string): string =>
-  join(test.info().project.outputDir, `virtual-passkey-${encodeURIComponent(email)}.json`);
+  join(
+    process.env.CHARTWARDEN_E2E_PRIVATE_OUTPUT_DIR?.trim() || test.info().project.outputDir,
+    `virtual-passkey-${encodeURIComponent(email)}.json`,
+  );
 
 function readSavedPasskey(file: string): VirtualCredential | undefined {
   try {
@@ -352,7 +387,7 @@ async function saveHeldPasskey(context: BrowserContext): Promise<void> {
   const [credential] = credentials;
   if (!credential) return;
   mkdirSync(join(held.savedFile, ".."), { recursive: true });
-  writeFileSync(held.savedFile, JSON.stringify(credential));
+  writeFileSync(held.savedFile, JSON.stringify(credential), { mode: 0o600 });
 }
 
 /**

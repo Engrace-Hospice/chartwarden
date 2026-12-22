@@ -56,7 +56,6 @@ import {
   patientAgeYearsInTx,
 } from "../05-patient/patient-admission-identity";
 import { getMdmEntityProvider } from "../40-mdm/seams";
-import type { ActorSite } from "./actor-site";
 import { createDocumentReaderEvidenceValidator } from "./admission-document-validator";
 import {
   type AdmissionEvidenceDocumentValidator,
@@ -5572,11 +5571,12 @@ export function createDbAdmissionRouteService(
       facilityId = null,
       effectiveStart = undefined,
       reason = "",
+      actorUserId = undefined,
     ): Promise<MutationResult> {
       if (!LEVELS_OF_CARE.includes(newLevel as LevelOfCare))
         throw new ChartWardenError("VALIDATION_ERROR", `unknown level of care '${newLevel}'`, 422);
       const level = newLevel as LevelOfCare;
-      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+      return withOrgContext(db, { organizationId, userId: actorUserId ?? "" }, async (tx) => {
         const [adm] = await tx
           .select({ status: ADM.status })
           .from(ADM)
@@ -5619,6 +5619,7 @@ export function createDbAdmissionRouteService(
               levelOfCare: level,
               status: to === "assigning" ? "assigning" : "active",
               facilityId,
+              assignedBy: actorUserId ?? null,
               reason,
               effectiveAt: effectiveStart ? new Date(effectiveStart) : now(),
             })
@@ -6764,8 +6765,7 @@ export function createDbAdmissionRouteService(
           .innerJoin(ADM, eq(ADM.id, DE.admissionId))
           .where(and(eq(DE.id, dischargeEventId), eq(ADM.organizationId, organizationId)))
           .limit(1);
-        if (!row || row.status !== "pending_cosign" || row.filedByUserId === actorUserId)
-          return null;
+        if (!row || row.status !== "pending_cosign" || row.filedByUserId === actorUserId) return null;
         return {
           dischargeEventId: row.dischargeEventId,
           admissionId: row.admissionId,
@@ -6824,6 +6824,11 @@ export function createDbAdmissionRouteService(
               patientId: adm.patientId,
               signerKind:
                 input.acknowledgedByRole === "legal_representative" ? "representative" : "patient",
+              witnessUserId:
+                input.deliveryMethod === "electronic_witnessed" ||
+                input.deliveryMethod === "verbal_with_witness"
+                  ? actorUserId
+                  : null,
               acknowledgedAt: acknowledgedAt.toISOString().slice(0, 10),
               acknowledgedAtInstant: input.acknowledgedAt ? new Date(input.acknowledgedAt) : null,
               acknowledgedByName: input.acknowledgedByName ?? null,

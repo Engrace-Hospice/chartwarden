@@ -525,3 +525,104 @@ this fixture is not evidence that the canonical BullMQ business outcome was cons
 The current state remains useful for UAT1E as a supported partial fixture, but the acceptance
 condition that no clinical/provider/coverage/licensing/service/rate dependency remains unresolved is
 not met. The full customer journey remains unqualified and #1409 must stay Draft.
+
+## BIL-UAT1E2 — Final-source hospice fixture and M23 input qualification
+
+### Source and dependency state
+
+- Published starting #1409 head: `3218a4097a1c15d88344dd6e4cde82cf50bf40da`.
+- Previous fixture commit: `c4d8a27610158c63f17a0c4250f29ef5e13696ae`.
+- This continuation used task branch `task/bil-uat1e2-qualification-20261221` in a task-owned worktree. The prior UAT1E fixture commit `c4d8a27610158c63f17a0c4250f29ef5e13696ae` and the task-owned cache-scope fix `d51e970a67387108a5b9aa61282da92e542706fb` are based directly on the published #1409 head; the exact M40 and NOE dependency integrations follow those commits. The final implementation commit is recorded in the final response and branch history.
+- #1406 exact head `f1a56cb9f586fc792ee4a8518f9e136dc7542617`; #1407 exact head `8089b9f0bcc79cff54450e28449c455374080fea`. Both are open, non-Draft, main-targeting PRs with clean mergeability and three successful PR-gate checks, but neither has a review decision or required human approval. They were integrated locally in that order into the isolated continuation (`5b375099d7fd1818db0bb9c2d4e5fd272a37e3df`, then `af765a33f94bd0fa0d572ceb362d6052df8a61cd`). No dependency source was pushed into #1409 and neither PR was merged. The M40 implementation is used for the fixture's isolated assessment; #1407's helper remains a test-only simulation contract and is not represented as operational acceptance.
+- At final state inspection, #1409 remained open and Draft at its published head. Its existing Secret and PHI scan, Compliance gates and Repo-wide lint checks passed on that published head. No PR lifecycle state was changed. This qualification branch must not be folded into the main-targeting PR until the dependency review/approval boundary is resolved.
+
+### Disposable runtime and reproduction
+
+The final-source container build succeeded with the pinned Bun 1.3.5, frozen lockfile, package integrity verification enabled, and a task-owned BuildKit dependency cache scoped by lockfile digest, Bun version and Linux/amd64 platform. Earlier attempts had DNS resolution failures and Bun tarball `IntegrityCheckFailed` errors; the failed artifact's underlying cache/content cause was not independently proven. The successful clean-source build did not regenerate the lockfile, disable TLS or integrity checks, use an untrusted mirror, or run global cache cleanup.
+
+The successful qualification runtime was task project `chartwarden-bil-uat1d-23df4d63`, database `chartwarden_biluat1c_23df4d63`, application role `chartwarden_app` (`NOBYPASSRLS`, not a member of staging capability roles). The launcher verified task-owned Compose, database, Redis, RustFS and network identities. Application, worker, web and backing services remained on task-owned internal networks; the launcher reported external egress denied. The project used no genuine Claim.MD or Stedi credential, no vendor endpoint override, and no protected historical `bilch1t` identity.
+
+Recreation and verification entrypoints, with the same explicit fictional reference date, are:
+
+```sh
+bun run billing:uat1d -- up --rebuild
+bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+bun run billing:uat1d -- restart
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+```
+
+`complete-domain` is the real-browser, authenticated M6/M7 clinical sequence; it does not assemble or submit a claim. `verify-domain` checks the resulting facts through owner readers and M23's actual rate, wage-index, sequestration, diagnosis, election-addendum and NOE rule contracts. A fresh runtime was created from the committed launcher and source, the complete authenticated clinical scenario succeeded, and durable domain facts were read again after restart. Re-running `seed-domain` against an existing fixture is refused; clean recreation uses the launcher's identity-checked `down --purge` and the commands above. No historical UAT database or unrelated resource was reset.
+
+### Fictional domain journey
+
+The fixture creates one Juniper Valley Hospice UAT organization, one active fictional provider and service location, one M5-created fictional patient with the registered synthetic MBI and fictional address, one rank-1 Medicare FFS coverage row, one M6 referral converted into one active admission and its initial active 90-day period, one M7 initial care plan, and no claim or submission. The coverage period source remains `staff_entered_unverified`; no HETS or external eligibility result is claimed.
+
+The browser journey used separate first-factor enrollments and fresh passkey-backed sessions for the billing-only actor, intake actor, hospice physician, RN and director of nursing. M6 routes recorded the fictional witnessed NOR and election; the physician authored and signed the versioned CTI through its route; the admission was activated using M6; and M5 assigned the RN. The RN established RHC through M6. M7 created and activated the plan with distinct RN and hospice-physician authenticated signatures and the required step-up. Negative route evidence was observed: the billing-only actor's CTI-signing attempt and election-addendum acknowledgment attempt returned 403. The workflow uses fictional signers and fictional clinical statements; it is not an attestation about a real person. No signer permission was added to the billing-only actor.
+
+The directly changed M6 route/service contract now passes the verified authenticated actor through the LOC transition and records the user who witnessed the fictional NOR. It does not accept a request-selected actor. The verified actor is retained for audit attribution; clinical signer authority remains in the M6/M7 permission routes.
+
+M23's election-addendum compliance reader found the persisted signed version and its actual frozen rule passed for the fixture period. Its focused missing-evidence case returns an error. The script and application read-back found the authorized M7 diagnosis and active plan, active RHC history, admission, coverage and provider facts. One fixture-only issue was resolved: M23 `readAssemblyFacts` also requires an effective sequestration policy. The fixture now provisions that through `buildDrizzleSequestrationPolicyService` under a narrow task-only configuration role, then re-reads it through the M23 reference adapter. Application-role containment is unchanged.
+
+### M40, NOE and reimbursement results
+
+- M40: the isolated assessment binds the fictional hospice physician to Oregon; test evidence covers service dates 2026-12-22 through 2027-01-18, with evidence effective 2026-12-22 through 2027-12-22. The M40 status and provenance are `synthetic_test`. The production assessment rejects the synthetic evidence and an out-of-date assessment refuses. No licensing authority was contacted or represented as having verified this clinician.
+- NOE: the actual M23 `m6.election.signed` path created a durable operational NOE in `DRAFT`. The frozen `noe_timeliness_5d` rule is `not_applicable` at admission day 0. There is no `ACK_ACCEPTED`, payer date or payer control number. The 28-day service period exceeds the five-day filing window; the rule contract blocks at admission day 6, but this live database was not clock-advanced to observe that later result. The #1407 synthetic provider cannot override any existing operational row and is intentionally absent from the ordinary runtime composition. Therefore this scenario is not yet claim-validation ready. UAT1F must exercise the M23 Test NOE transport through its local interceptor, with explicitly simulated Test evidence, before it can qualify the long-period claim; no manual status update is allowed.
+- M23 reimbursement inputs: the packaged FY2027 CMS national hospice rate table matched the M23 effective table. A task-only synthetic wage factor of `1.0000` was read with the isolated fixture reader; the ordinary M23 reader refused that synthetic factor. M23's actual `calculatePerDiemClass` evaluated 28 RHC service days in the days 1–60 tier at 23,633 cents/day, 661,724 cents gross. The M23 sequestration service applied its 2.00% effective policy from 2022-07-01 through 2033-08-31 and returned a 13,234-cent reduction and 648,490-cent net. These are deterministic fixture calculations, not a claim, payer charge, or reimbursement promise.
+- Provider configuration: the active fictional provider and location were established using M1's owner services. Tax identifier material is synthetic and sealed with task-local key material. No clearinghouse account, payer route or transport credential exists; this remains UAT1F.
+
+### Qualification result and remaining boundary
+
+| M23/domain prerequisite | Result | Evidence boundary |
+| --- | --- | --- |
+| Organization, active provider and service location | Satisfied | M1 service/read-back in the isolated organization. |
+| Patient, synthetic MBI, address and primary Medicare FFS coverage | Satisfied for the fictional fixture | M5 creation and owner reads; coverage source is `staff_entered_unverified`, not HETS verification. |
+| M6 referral, active admission and initial benefit period | Satisfied | M6 conversion/activation and PostgreSQL read-back. |
+| Election, CTI, hospice physician signature, diagnosis and M7 plan/signatures | Satisfied as synthetic test evidence | Separate authenticated fictional actors used M6/M7 routes. No real legal election or clinical attestation is claimed. |
+| M40 physician license | Satisfied only in isolated Test assessment | Date-bounded Oregon synthetic evidence; production assessment refuses it. |
+| Active Routine Home Care and 28 service days | Satisfied | M6 LOC route and actual `calculatePerDiemClass` output. |
+| FY2027 national rate and sequestration policy | Satisfied | M23 rate and policy services plus actual M23 calculator. |
+| Synthetic local wage index | Satisfied only in the exact isolated preparation composition | Existing callback binds org and dedicated rate-preparer identity; ordinary M23 resolution refuses the local synthetic value. It cannot be transmitted as a CMS index. |
+| Accepted NOE for service after the five-day window | Deferred to UAT1F | M6/M23 created a real `DRAFT` row. Normal M23 validation blocks after day 5. The actual M23 Test notice path needs its task-owned account/route and intercepted response; no acknowledgment was fabricated. |
+| Claim assembly, validation and READY | Not run | No clearinghouse account/route and no accepted NOE; zero claim/submission rows. |
+
+`verify-domain` passed its owner-read and calculation checks after clean creation and after restart, but returns `status: partial` because there is no accepted NOE. This is not hidden by the day-zero `not_applicable` result. The selected 28-day billing period legitimately needs NOE acceptance after the filing window; the operational DRAFT cannot be replaced by the #1407 in-memory test helper because the owner contract protects all existing history. The remaining next action is to implement/qualify the UAT1F task-owned Claim.MD Test account, provider/submitter route and local interception, then run the actual M23 NOE submission/acknowledgment flow with its explicitly synthetic intercepted response. Until then, normal M23 validation and READY have not been claimed. No claim or submission row was created.
+
+The runbook's exact UAT1F handoff is: use this existing fictional tenant/provider/patient/admission and 28-day period; provision only a synthetic tenant-owned Claim.MD Test configuration and approved institutional route; bind the provider/submitter and credential identity; process the NOE using the normal M23 workflow against a local intercepted Test endpoint; persist and identify any response as intercepted synthetic evidence; then assemble and validate the 837I through ordinary M23 rules. Do not mark the operational row accepted manually, load a genuine key, or turn on external egress.
+
+### Tests and checks
+
+| Verification | Result |
+| --- | --- |
+| Clean-source UAT API/worker/web image build using pinned Bun, frozen lock and integrity verification | Passed. The prior DNS/integrity failure was not reproduced after using the task-owned verified dependency cache. |
+| `bun run billing:uat1d -- up --rebuild`, `seed`, `seed-domain`, authenticated `complete-domain`, and `verify-domain` | Passed for clean isolated runtime startup and domain flow; `verify-domain` reports the explicit NOE-dependent `partial` status. |
+| Controlled launcher restart and `verify-domain` durable read-back | Passed; active admission, RHC, signed M7 plan, M40 test assessment and M23 rate/sequestration calculations survived service restart. |
+| Focused browser clinical journey | Passed through actual authenticated M2 passkey sessions and M6/M7 API routes; five fictional actors. It does not qualify a Billing claim journey. |
+| Focused Vitest: election addendum, admission intake, care-plan workflow, M23 validation context, sequestration, rate and wage-index services, MDM physician-license and billing per-diem | Passed: 11 files, 194 tests. |
+| `NODE_OPTIONS=--max-old-space-size=5632 bunx tsc -b scripts/tsconfig.json --pretty false` | Passed. |
+| `bunx tsc --noEmit -p e2e/tsconfig.json --pretty false` | Failed only at the pre-existing unrelated `e2e/specs/wardenlens-unified-review.spec.ts:138` type error (`"disagreed"` is not assignable to `"verified" | "not_required"`). The new Billing UAT spec completed in the browser runtime. |
+| `bunx biome check apps/backend/src/modules/06-admission/admission-route-service-db.ts apps/backend/src/modules/06-admission/routes/admission-routes.ts apps/backend/src/modules/06-admission/routes/service.ts scripts/bil-uat1d/runtime.ts scripts/bil-uat1d/domain-fixture.ts e2e/fixtures/credentials.ts e2e/fixtures/helpers.ts e2e/specs/billing-uat1e-domain.spec.ts` | Passed: 8 changed TypeScript files checked; no formatting fixes. |
+| `NODE_OPTIONS=--max-old-space-size=5632 bunx tsc -b apps/backend/tsconfig.json --pretty false` | Passed. |
+| `bun run arch:tenancy`, `bun run arch:compliance`, `bun run arch:migration-numbering`, `bun run arch:architecture-docs` | Passed. Architecture docs emitted three pre-existing warn-only missing `verified-against` stamps in unrelated docs. |
+| `bun run harness:phi-scan --` on changed fixture/runtime/e2e/docs files | Passed: 7 files clean. |
+| `gitleaks dir --no-banner --redact=100` | Passed; no leaks in the repository working tree (about 319.9 MB scanned). |
+| `git diff --check` | Passed. |
+| External vendor or healthcare requests / genuine claim POSTs | Zero / zero / zero. |
+
+The 194-test command was:
+
+```sh
+bunx vitest run apps/backend/__tests__/election-addendum.test.ts apps/backend/__tests__/admission-intake.test.ts apps/backend/__tests__/care-plan-workflow-acceptance.test.ts apps/backend/src/modules/23-billing-medicare/__tests__/claim-validation-context-port.test.ts apps/backend/src/modules/23-billing-medicare/__tests__/sequestration-policy-service.test.ts apps/backend/__tests__/m23-rate-table-routes.test.ts apps/backend/__tests__/m23-wage-index-routes.test.ts packages/mdm/__tests__/physician-license-evidence.test.ts packages/billing/__tests__/per-diem-class.test.ts packages/billing/__tests__/rate-table.test.ts packages/billing/__tests__/sequestration-policy-entry.test.ts --reporter=dot
+```
+
+The earlier BIL-UAT1D runtime's outstanding application-generated BullMQ job with a correlated persisted business outcome remains assigned to UAT1G. This lot did not introduce an unrelated job or claim.
+
+### Integration and disposition
+
+The exact #1406 and #1407 revisions were combined only in the task-owned local integration branch so their owned services and tests could be exercised together. Their PR gate checks are green, but human review is still absent. No merge, push, base-branch change, deployment or issue closure was performed. #1409 remains Draft because the Billing wizard is still correctly blocked without UAT1F routing, and this lot has not qualified a normal M23 READY claim. The overall result remains `BIL_UAT1_PARTIAL`; this domain fixture lot is `BIL_UAT1E2_DOMAIN_FIXTURE_PARTIAL` until the NOE Test transport prerequisite is met and actual M23 domain preflight can run beyond the route/NOE gates.
+
+#1302 is merged to `main` at `9a4a220246a9d6edef83fdeb2f193ee91c2d60a2`; issue #820 remains open because its stated non-`no_receipt` quarantine replay and `fetchClaimStatus` criteria are still pending. #1301 and #1408 remain open Draft PRs, and this fixture work does not satisfy their remaining Stedi qualification scope. No related issue was closed based on this domain evidence.
+
+The task-owned runtime and all generated credentials remain under the launcher-owned private state directory. Protected branches/worktrees and the six existing stashes were preserved. No vendor or healthcare egress occurred.
