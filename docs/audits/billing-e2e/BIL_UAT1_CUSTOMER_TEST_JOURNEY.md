@@ -626,3 +626,120 @@ The exact #1406 and #1407 revisions were combined only in the task-owned integra
 #1302 is merged to `main` at `9a4a220246a9d6edef83fdeb2f193ee91c2d60a2`; issue #820 remains open because its stated non-`no_receipt` quarantine replay and `fetchClaimStatus` criteria are still pending. #1301 and #1408 remain open Draft PRs, and this fixture work does not satisfy their remaining Stedi qualification scope. No related issue was closed based on this domain evidence.
 
 The task-owned runtime and all generated credentials remain under the launcher-owned private state directory. Protected branches/worktrees and the six existing stashes were preserved. No vendor or healthcare egress occurred.
+
+## BIL-UAT1F — portable Claim.MD Test transport and operational NOE (2026-12-22)
+
+### Source and dependency state
+
+Work continued in the task-owned worktree and branch `task/bil-uat1f-qualification-20261222`,
+starting from `74e6cbc8a5fc053a93ff701781f5379ce9f50a40` (the reported
+`task/bil-uat1e2-qualification-20261221` integration head). PR #1409 remains open and Draft at
+`3218a4097a1c15d88344dd6e4cde82cf50bf40da`. PR #1406 remains open without an approving review at
+`f1a56cb9f586fc792ee4a8518f9e136dc7542617`; PR #1407 remains open without an approving review at
+`8089b9f0bcc79cff54450e28449c455374080fea`. Their source is present in the local integration
+baseline but was not added to or pushed into #1409. PR #1301 remains Draft; #1408 remains open Draft
+against #1301. No related PR was merged and no issue was closed.
+
+### Clean runtime and supported domain workflow
+
+The launcher-owned prior runtime was identity-checked and purged. Final source then built and started
+a new internal runtime under a fresh task-owned project and database identity:
+
+```sh
+bun run billing:uat1d -- up --rebuild
+bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome \
+  CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+bun run billing:uat1d -- restart
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- browser
+```
+
+The frozen Bun install and all final-source images built. `complete-domain` passed in 5.7 minutes
+using the installed system Chrome after Playwright's bundled Chromium binary was found absent. The
+workflow used the existing separate authenticated fictional actors and M6/M7 owner routes. Read-back
+after restart confirmed one fictional organization/provider/patient, Medicare FFS coverage, converted
+referral, active admission and initial benefit period, signed fictional election and CTI, active RHC,
+and the active M7 plan. The billing-only actor has no clinical role; its CTI-sign attempt was refused.
+The operational NOE remains DRAFT. Claim and submission counts remain zero.
+
+Runtime status after the browser journey confirmed NOBYPASSRLS `chartwarden_app`, no staging
+capability-role membership, no external credentials, protected storage read/write and anonymous-read
+refusal, and internal-network egress denial. The billing navigation browser flow passed and showed the
+correct missing-clearinghouse blocker. It also observed the registered `documents.form_render` BullMQ
+scheduled worker, but no persisted business outcome; the UAT1D business-outcome criterion remains
+assigned to UAT1G.
+
+### Isolated M40 and wage-index composition change
+
+This continuation adds a server-owned UAT-only evidence reader. The API and worker require the exact
+fixture marker, development process role, matching random suffix in task project and database,
+expected internal `postgres` database host, `chartwarden_app` user, and live PostgreSQL verification
+that the connection is neither superuser nor `BYPASSRLS`. Each access rechecks the fictional
+organization, onboarding state, active provider, and (for the wage index) active fictional billing
+membership. Existing M23 composition receives its per-tenant synthetic M40 and local wage-index
+callbacks only after those checks. Ordinary production composition continues to omit both callbacks.
+Focused source tests and the affected backend TypeScript project passed.
+
+The M23 rate calculation is fixture-input evidence only: the 28-day period spans two calendar months,
+and no admissible first institutional claim period has yet been assembled. The actual claim assembly
+adapter has not consumed the UAT wage-index callback through a claim because there is no tenant route
+and no processed NOE. Production's M23 wage reader still refuses the synthetic factor, and synthetic
+M40 evidence is not represented as genuine licensing verification.
+
+### Exact transport and NOE disposition
+
+The fresh fixture has no tenant-owned Claim.MD Test account, credential reference, institutional
+payer route, or local interceptor. Billing preparation correctly refuses assembly because the route
+is missing. No real Claim.MD credential was loaded.
+
+The operational NOE remains `DRAFT`; at the tested admission reference date the actual frozen M23
+`noe_timeliness_5d` rule is `not_applicable` on day zero. This is not acceptance and does not qualify
+post-window blocking behavior. The #1407 in-memory synthetic provider was not used to replace
+operational NOE history.
+
+Source inspection and persisted fixture state identify the transport holds:
+
+- `apps/backend/src/modules/23-billing-medicare/jobs/m23-jobs.ts` holds notice work when the
+  clearinghouse is unbound or a non-direct-MAC transaction capability is unverified. The defensive
+  `runNoeSubmit` branch then throws `M23_NOTICE_DISPATCH_NOT_AUTHORIZED` before rendering/upload.
+- `apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-submission.ts` rejects NOE/NOTR
+  uploads on non-`direct_mac` transport because transaction-specific support is unverified. The
+  Claim.MD notice evidence path also requires an explicitly enabled notice upload and durable notice
+  evidence store, neither of which is configured in this runtime.
+- `apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/resolver.ts` treats only an
+  active, non-expired-BAA configuration as bound. No synthetic BAA or external account approval was
+  created, and the production activation rule was not weakened.
+
+No Claim.MD request reached an interceptor, no NOE response or acknowledgment was persisted, and no
+post-window NOE evidence was evaluated. Normal M23 claim assembly, institutional period segmentation,
+validation, `READY`, and READY-bound response evidence remain unqualified. No claim or institutional
+submission was created. Intercepted NOE requests: 0. Intercepted 837I requests: 0. Genuine
+vendor/healthcare requests and genuine claim POSTs: 0.
+
+### Verification and next action
+
+Passed: final-source `bun run billing:uat1d -- up --rebuild`; base/domain seeding; authenticated
+multi-actor clinical workflow; domain read-back before and after restart; Billing missing-route
+browser journey; runtime status and egress checks; focused Vitest (2 files, 14 tests); affected
+backend TypeScript project on Node 24; Biome on the five changed helper/service/test files; changed
+source PHI scan; Gitleaks on changed files except the composition-root baseline described below; and
+`git diff --check`. Whole-file Gitleaks on `apps/backend/src/index.ts` found 12 existing matches in
+both working and unmodified HEAD source, with no new match in changed composition lines. Whole-file
+Biome on that large composition root reports existing repository-wide unused imports/import-order
+diagnostics; the changed helper and service files pass. The first browser attempt failed because the
+Playwright-managed Chromium executable was absent; the documented system-Chrome rerun passed.
+
+The smallest next implementation is an owner-reviewed, exact-runtime Claim.MD Test account/route and
+internal no-egress adapter binding, followed by a narrowly gated M23 NOE worker path that uses the
+existing finalized notice artifact and dispatch fence, stores explicitly Test-only evidence, and
+processes a contract-valid response through normal acknowledgment ingestion. It must not assert BAA
+or vendor approval. Then exercise the actual day-six rule, select a completed admissible institutional
+billing period, and run normal M23 assembly/validation. Those criteria are not qualified here. #1406
+and #1407 still need human reviews before their source can be integrated into #1409.
+
+The runtime was cleaned with the launcher's identity-checked cleanup. No other database, Redis,
+storage, branch, worktree, stash, or deployment resource was changed. Overall Billing remains
+`BIL_UAT1_PARTIAL`; this lot is `BIL_UAT1F_TRANSPORT_AND_NOE_PARTIAL`. No deployment occurred.

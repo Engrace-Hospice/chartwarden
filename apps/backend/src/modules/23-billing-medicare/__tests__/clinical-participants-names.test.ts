@@ -209,4 +209,29 @@ describe("buildM23ClinicalParticipantsAdapter — physician license evidence", (
       isolated.resolveClinicalParticipants("org", "pat", "2026-01-01", range),
     ).resolves.toMatchObject({ hospicePhysician: { licenseUnexpiredOnServiceDates: true } });
   });
+
+  it("selects isolated synthetic M40 evidence only for an organization approved by the server composition", async () => {
+    const syntheticM40: M40PhysicianReader = {
+      ...m40,
+      assessPhysicianLicense: async () => ({ valid: true, provenance: "synthetic_test" }),
+    };
+    const checked: string[] = [];
+    const adapter = buildM23ClinicalParticipantsAdapter(
+      homeCareRange as never,
+      () => syntheticM40,
+      undefined,
+      jurisdiction,
+      async (organizationId) => {
+        checked.push(organizationId);
+        return organizationId === "org-uat" ? "isolated_test" : "production";
+      },
+    );
+    await expect(
+      adapter.resolveClinicalParticipants("org-uat", "pat", "2026-01-01", range),
+    ).resolves.toMatchObject({ hospicePhysician: { licenseUnexpiredOnServiceDates: true } });
+    await expect(
+      adapter.resolveClinicalParticipants("org-production", "pat", "2026-01-01", range),
+    ).resolves.toMatchObject({ hospicePhysician: { licenseUnexpiredOnServiceDates: false } });
+    expect(checked).toEqual(["org-uat", "org-production"]);
+  });
 });

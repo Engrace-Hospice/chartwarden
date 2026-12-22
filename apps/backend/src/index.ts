@@ -283,6 +283,11 @@ import {
   createSyntheticLocRoleGrantGuard,
   syntheticBillingTestTargetFromEnv,
 } from "./bootstrap/synthetic-billing-test-access";
+import {
+  assertBillingUat1dDatabaseIdentity,
+  billingUat1dSyntheticEvidenceTargetFromEnv,
+  createBillingUat1dSyntheticEvidenceAccess,
+} from "./bootstrap/billing-uat1d-synthetic-evidence";
 import { createDrizzleSystemStatusReader } from "./bootstrap/system-status-store";
 import { createPlatformKekAdapter, loadPlatformKekRing } from "./bootstrap/tenant-kek";
 import { buildM23OverrideAuditPort } from "./m23-override-audit";
@@ -4585,6 +4590,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   };
   const readOrganizationStatus = dbHandle ? createOrganizationStatusReader(dbHandle.db) : undefined;
   const syntheticBillingTestTarget = syntheticBillingTestTargetFromEnv(process.env);
+  const billingUat1dSyntheticEvidenceTarget = billingUat1dSyntheticEvidenceTargetFromEnv(
+    process.env,
+  );
+  if (billingUat1dSyntheticEvidenceTarget && !dbHandle) {
+    throw new Error("Billing UAT synthetic evidence cannot start without the application database");
+  }
+  if (dbHandle && billingUat1dSyntheticEvidenceTarget) {
+    await assertBillingUat1dDatabaseIdentity(
+      dbHandle.db,
+      billingUat1dSyntheticEvidenceTarget,
+    );
+  }
+  const billingUat1dSyntheticEvidenceAccess =
+    dbHandle && billingUat1dSyntheticEvidenceTarget
+      ? createBillingUat1dSyntheticEvidenceAccess(dbHandle.db, billingUat1dSyntheticEvidenceTarget)
+      : undefined;
   if (syntheticBillingTestTarget && !dbHandle) {
     throw new Error(
       "synthetic billing test access cannot start without the private application database",
@@ -8565,8 +8586,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // `provider_entity` is M1-owned (arch:tables), so BOTH the write-service's control-number
           // derivation and the assembly-service's `mdm.resolveProviderEntity` bind the SAME `ProviderCcnPort`
           // instance here, rather than each module reading the schema directly.
-          const { providerCcn: m23ProviderCcn, assemblyPorts: m23AssemblyPorts } =
+          const { providerCcn: m23ProviderCcn, assemblyPorts: baseM23AssemblyPorts } =
             buildM23AssemblyPorts(dbHandle.db);
+          const m23AssemblyPorts = {
+            ...baseM23AssemblyPorts,
+            ...(billingUat1dSyntheticEvidenceAccess
+              ? {
+                  allowSyntheticLocalWageIndexForOrg:
+                    billingUat1dSyntheticEvidenceAccess.allowSyntheticLocalWageIndexForOrg,
+                  allowSyntheticM40EvidenceForOrg:
+                    billingUat1dSyntheticEvidenceAccess.allowSyntheticM40EvidenceForOrg,
+                }
+              : {}),
+          };
           const m23PreviewSeams = buildM23BootAssemblySeams(dbHandle.db, {
             outbox: m23OutboxPublisher,
             providerCcn: m23ProviderCcn,

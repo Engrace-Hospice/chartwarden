@@ -88,6 +88,19 @@ This is a fictional domain-prerequisite scenario, not an M23 claim assembly or `
 exact revisions were reviewed in a task-owned local integration branch, not merged or pushed into
 #1409. The #1407 helper remains in-memory test evidence, not an operational MAC acknowledgment.
 
+The API and worker compose the M23 synthetic-evidence access reader only when the launcher supplies
+the UAT fixture marker and matching task project/database identity. At startup the service verifies
+the connected database, `chartwarden_app` login, superuser flag, and `NOBYPASSRLS` flag. On each
+evidence decision it rechecks the exact fictional Juniper Valley organization, its onboarding
+tenant state, and its active synthetic provider. The local synthetic wage-index exception is further
+limited to the active fictional billing membership. Synthetic M40 assessment is exposed only through
+the existing isolated Test evidence context for this fictional organization/provider.
+
+Ordinary production boot does not compose either exception. This composition does not create a
+clearinghouse account or payer route, does not turn synthetic evidence into genuine verification,
+and does not enable dispatch. Actual claim assembly through these inputs remains unqualified until
+the tenant route and operational NOE transport are qualified; `dispatchEnabled` stays false.
+
 The operational NOE row remains `DRAFT`. On admission day 0 the actual frozen M23
 `noe_timeliness_5d` rule returns `not_applicable`; this is not an accepted NOE. When an actual claim
 is validated after the five-day window, the normal M23 path must require accepted operational evidence

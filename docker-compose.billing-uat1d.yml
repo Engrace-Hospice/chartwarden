@@ -44,6 +44,9 @@ services:
       OBJECT_STORE_PUBLIC_ENDPOINT: http://localhost:${CHARTWARDEN_OBJECT_STORE_HOST_PORT:?launcher must select the object-store port}
       OBJECT_STORE_REQUIRE_SSE: "true"
       BETTER_AUTH_URL: http://localhost:${CHARTWARDEN_API_HOST_PORT:?launcher must select the API port}
+      CHARTWARDEN_BIL_UAT_FIXTURE: "1"
+      CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
+      CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
       TRUSTED_ORIGINS: http://localhost:${CHARTWARDEN_API_HOST_PORT},http://127.0.0.1:${CHARTWARDEN_API_HOST_PORT},http://localhost:${CHARTWARDEN_WEB_HOST_PORT},http://127.0.0.1:${CHARTWARDEN_WEB_HOST_PORT}
       M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
       M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
@@ -66,6 +69,9 @@ services:
         BUN_CACHE_SCOPE: ${CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE:?launcher must bind the Bun cache to lockfile, version, and platform}
     ports: !reset []
     environment:
+      CHARTWARDEN_BIL_UAT_FIXTURE: "1"
+      CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
+      CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
       REDIS_URL: redis://:${CHARTWARDEN_REDIS_PASSWORD:?launcher must generate a Redis password}@redis:6379
       OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:?launcher must generate a restricted object-store identity}
       OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:?launcher must generate a restricted object-store credential}

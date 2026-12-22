@@ -193,6 +193,8 @@ export interface M23BootAssemblyPorts {
     organizationId: string,
     userId: string,
   ) => Promise<boolean>;
+  /** Exact test-runtime identity gate for M40 synthetic license evidence; production omits this port. */
+  readonly allowSyntheticM40EvidenceForOrg?: (organizationId: string) => Promise<boolean>;
 }
 
 /**
@@ -263,6 +265,12 @@ export function buildM23BootAssemblySeams(
             undefined,
             ports.placeOfService,
             ports.physicianLicenseJurisdiction,
+            ports.allowSyntheticM40EvidenceForOrg
+              ? async (organizationId) =>
+                  (await ports.allowSyntheticM40EvidenceForOrg!(organizationId))
+                    ? "isolated_test"
+                    : "production"
+              : "production",
           ).resolveClinicalParticipants
         : () => unbound("MdmEntityProvider"),
     },

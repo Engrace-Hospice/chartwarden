@@ -964,10 +964,17 @@ export function buildM23ClinicalParticipantsAdapter(
   placeOfServicePorts?: PlaceOfServicePorts,
   physicianLicenseJurisdiction?: M23PhysicianLicenseJurisdictionReader,
   /** Only an in-process isolated test composition may opt into synthetic evidence. Production boot omits it. */
-  evidenceContext: "production" | "isolated_test" = "production",
+  evidenceContext:
+    | "production"
+    | "isolated_test"
+    | ((
+        organizationId: string,
+      ) => Promise<"production" | "isolated_test"> | "production" | "isolated_test") = "production",
 ): Pick<MdmEntityProvider, "resolveClinicalParticipants"> {
   return {
     async resolveClinicalParticipants(orgId, patientId, asOf, range) {
+      const resolvedEvidenceContext =
+        typeof evidenceContext === "function" ? await evidenceContext(orgId) : evidenceContext;
       const pointCtx = await m6ClaimRange.forRange(orgId, patientId, { from: asOf, to: asOf });
       const rangeCtx = range ? await m6ClaimRange.forRange(orgId, patientId, range) : pointCtx;
       // Keep the established as-of participant identity semantics. The range read supplies only the
@@ -993,14 +1000,14 @@ export function buildM23ClinicalParticipantsAdapter(
           orgId,
           hospicePhysicianId,
           licenseContexts,
-          evidenceContext,
+          resolvedEvidenceContext,
         ),
         toPhysicianResolution(
           m40Physicians,
           orgId,
           attendingPhysicianId,
           licenseContexts,
-          evidenceContext,
+          resolvedEvidenceContext,
         ),
       ]);
       // F-213 (#252) — placeOfService from the M5 address history + M40 `facility.kind` (see
