@@ -8,6 +8,7 @@ import { ChartWardenError } from "@chartwarden/types";
 import { type ClearinghouseContext, clearinghouseUsageFromEnv } from "@chartwarden/x12-837-client";
 import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { tenantClaimMdAccountReference } from "../claimmd-evidence/store";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import { resolveMedicareProviderRouting } from "../services/medicare-provider-routing";
 import type { ClearinghouseContextPort } from "./clearinghouse-submission";
 
@@ -80,10 +81,15 @@ export interface ClearinghouseContextDeps {
     tx: DbClient,
     payerId: string,
   ) => Promise<{ id: string; x12PayerId: string | null; name: string; updatedAt: Date } | null>;
+  /** Exact-runtime UAT contract capability; absent in genuine Test and production compositions. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
 }
 
 async function resolveDurableClaimMdRoute(
-  deps: Pick<ClearinghouseContextDeps, "db" | "coveragePayerFacts" | "activeMedicarePayerById">,
+  deps: Pick<
+    ClearinghouseContextDeps,
+    "db" | "coveragePayerFacts" | "activeMedicarePayerById" | "offlineExecution"
+  >,
   input: {
     organizationId: string;
     providerEntityId: string;
@@ -189,6 +195,24 @@ async function resolveDurableClaimMdRoute(
             : "Claim.MD payer routing is not configured for this claim",
           routes.length ? 409 : 422,
         );
+      if (
+        route.provenance === "offline_uat_contract" &&
+        (!deps.offlineExecution ||
+          !(await deps.offlineExecution.authorizeRoute({
+            organizationId: input.organizationId,
+            providerEntityId: input.providerEntityId,
+            accountReference: input.accountReference,
+            usage: input.usage,
+            transactionType: route.transactionType,
+            provenance: route.provenance,
+          })))
+      ) {
+        throw new ChartWardenError(
+          "CLAIMMD_ROUTE_NOT_CONFIGURED",
+          "Synthetic Claim.MD routing is available only in its authorized offline UAT runtime",
+          422,
+        );
+      }
       const enrollmentTable = schema.claimmdMedicarePayerEnrollment;
       const enrollments = await tx
         .select()
@@ -210,8 +234,34 @@ async function resolveDurableClaimMdRoute(
         )
         .limit(2);
       const enrollment = enrollments[0];
+      const offlineEnrollment = Boolean(
+        enrollment &&
+          route &&
+          deps.offlineExecution &&
+          (await deps.offlineExecution.authorizeRoute({
+            organizationId: input.organizationId,
+            providerEntityId: input.providerEntityId,
+            accountReference: input.accountReference,
+            usage: input.usage,
+            transactionType: route.transactionType,
+            provenance: route.provenance,
+          })) &&
+          (await deps.offlineExecution.authorizePendingEnrollment({
+            organizationId: input.organizationId,
+            providerEntityId: input.providerEntityId,
+            accountReference: input.accountReference,
+            usage: input.usage,
+            transactionType: enrollment.transactionType,
+            status: enrollment.status,
+            verificationSource: enrollment.verificationSource,
+            verificationRef: enrollment.verificationRef,
+            verifiedByMembershipId: enrollment.verifiedByMembershipId,
+            verifiedAt: enrollment.verifiedAt,
+          })),
+      );
       if (
-        !claimMdEnrollmentStatusReady(enrollment?.status ?? null, enrollments.length) ||
+        (!claimMdEnrollmentStatusReady(enrollment?.status ?? null, enrollments.length) &&
+          !offlineEnrollment) ||
         !enrollment
       ) {
         const status = enrollments.length === 1 ? (enrollment?.status ?? "unknown") : "unknown";
@@ -238,7 +288,138 @@ async function resolveDurableClaimMdRoute(
               enrollmentId: enrollment.id,
               enrollmentStatus: enrollment.status,
               enrollmentVerifiedAt: enrollment.verifiedAt,
+              routeProvenance: route.provenance,
+              enrollmentVerificationSource: enrollment.verificationSource,
+              enrollmentVerificationRef: enrollment.verificationRef,
               enrollmentUpdatedAt: enrollment.updatedAt,
+              transactionType: route.transactionType,
+            }),
+          )
+          .digest("hex"),
+      };
+    },
+  );
+}
+
+async function resolvePersistedOfflineClaimMdRoute(
+  deps: ClearinghouseContextDeps,
+  input: {
+    organizationId: string;
+    providerEntityId: string;
+    macJurisdiction: string;
+    accountReference: string;
+    effectiveDate: string;
+  },
+): Promise<{ payerId: string; routeFingerprint: string; canonicalPayerId: string }> {
+  const offline = deps.offlineExecution;
+  const activeMedicarePayerById = deps.activeMedicarePayerById;
+  if (!offline || !activeMedicarePayerById)
+    throw new Error("CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE");
+  return withOrgContext(
+    deps.db,
+    { organizationId: input.organizationId, userId: "" },
+    async (tx) => {
+      const routes = await tx
+        .select()
+        .from(schema.claimmdMedicarePayerRoute)
+        .where(
+          and(
+            eq(schema.claimmdMedicarePayerRoute.organizationId, input.organizationId),
+            eq(schema.claimmdMedicarePayerRoute.providerEntityId, input.providerEntityId),
+            eq(
+              schema.claimmdMedicarePayerRoute.macJurisdiction,
+              input.macJurisdiction as typeof schema.medicareProviderRouting.$inferSelect.macJurisdiction,
+            ),
+            eq(schema.claimmdMedicarePayerRoute.accountReference, input.accountReference),
+            eq(schema.claimmdMedicarePayerRoute.usage, "test"),
+            eq(schema.claimmdMedicarePayerRoute.transactionType, "837i"),
+            eq(schema.claimmdMedicarePayerRoute.status, "active"),
+            eq(schema.claimmdMedicarePayerRoute.provenance, "offline_uat_contract"),
+            lte(schema.claimmdMedicarePayerRoute.effectiveFrom, input.effectiveDate),
+            or(
+              isNull(schema.claimmdMedicarePayerRoute.effectiveTo),
+              gte(schema.claimmdMedicarePayerRoute.effectiveTo, input.effectiveDate),
+            ),
+          ),
+        )
+        .limit(2);
+      const route = routes[0];
+      if (routes.length !== 1 || !route)
+        throw new Error(
+          routes.length
+            ? "CLAIMMD_PAYER_ROUTE_AMBIGUOUS"
+            : "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE",
+        );
+      if (
+        !(await offline.authorizeRoute({
+          organizationId: input.organizationId,
+          providerEntityId: input.providerEntityId,
+          accountReference: input.accountReference,
+          usage: "test",
+          transactionType: route.transactionType,
+          provenance: route.provenance,
+        }))
+      )
+        throw new Error("CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE");
+      const payer = await activeMedicarePayerById(tx as DbClient, route.payerId);
+      if (!payer) throw new Error("CLAIMMD_PAYER_ROUTE_PAYER_NOT_ACTIVE");
+      const enrollments = await tx
+        .select()
+        .from(schema.claimmdMedicarePayerEnrollment)
+        .where(
+          and(
+            eq(schema.claimmdMedicarePayerEnrollment.organizationId, input.organizationId),
+            eq(schema.claimmdMedicarePayerEnrollment.providerEntityId, input.providerEntityId),
+            eq(schema.claimmdMedicarePayerEnrollment.payerId, payer.id),
+            eq(schema.claimmdMedicarePayerEnrollment.accountReference, input.accountReference),
+            eq(schema.claimmdMedicarePayerEnrollment.usage, "test"),
+            eq(schema.claimmdMedicarePayerEnrollment.transactionType, "837i"),
+            lte(schema.claimmdMedicarePayerEnrollment.effectiveFrom, input.effectiveDate),
+            or(
+              isNull(schema.claimmdMedicarePayerEnrollment.effectiveTo),
+              gte(schema.claimmdMedicarePayerEnrollment.effectiveTo, input.effectiveDate),
+            ),
+          ),
+        )
+        .limit(2);
+      const enrollment = enrollments[0];
+      if (enrollments.length !== 1 || !enrollment)
+        throw new Error("CLAIMMD_PAYER_ROUTE_ENROLLMENT_UNAVAILABLE");
+      if (
+        !claimMdEnrollmentStatusReady(enrollment.status, enrollments.length) &&
+        !(await offline.authorizePendingEnrollment({
+          organizationId: input.organizationId,
+          providerEntityId: input.providerEntityId,
+          accountReference: input.accountReference,
+          usage: "test",
+          transactionType: enrollment.transactionType,
+          status: enrollment.status,
+          verificationSource: enrollment.verificationSource,
+          verificationRef: enrollment.verificationRef,
+          verifiedByMembershipId: enrollment.verifiedByMembershipId,
+          verifiedAt: enrollment.verifiedAt,
+        }))
+      )
+        throw new Error("CLAIMMD_PAYER_ROUTE_ENROLLMENT_UNAVAILABLE");
+      return {
+        payerId: route.externalPayerId,
+        canonicalPayerId: payer.id,
+        routeFingerprint: createHash("sha256")
+          .update(
+            JSON.stringify({
+              routeId: route.id,
+              routeUpdatedAt: route.updatedAt,
+              routeProvenance: route.provenance,
+              payerId: payer.id,
+              payerUpdatedAt: payer.updatedAt,
+              externalPayerId: route.externalPayerId,
+              accountReference: input.accountReference,
+              usage: "test",
+              macJurisdiction: input.macJurisdiction,
+              enrollmentId: enrollment.id,
+              enrollmentStatus: enrollment.status,
+              enrollmentVerificationSource: enrollment.verificationSource,
+              enrollmentVerificationRef: enrollment.verificationRef,
               transactionType: route.transactionType,
             }),
           )
@@ -487,19 +668,38 @@ export function buildClearinghouseContextPort(
             macJurisdiction: routing.macJurisdiction,
           });
           payerId = resolvedRoute.payerId;
-          canonicalPayerId = resolvedRoute.canonicalPayerId;
+          if (
+            "canonicalPayerId" in resolvedRoute &&
+            typeof resolvedRoute.canonicalPayerId === "string"
+          ) {
+            canonicalPayerId = resolvedRoute.canonicalPayerId;
+          }
           claimMdRouteFingerprint = resolvedRoute.routeFingerprint;
         } else {
-          const resolvedRoute = resolveClaimMdM23PayerRoute({
-            routes: claimMdRoutes,
-            organizationId,
-            providerEntityId,
-            macJurisdiction: routing.macJurisdiction,
-            accountReference: claimMdAccount.accountReference,
-            usage: orgUsage,
-            at: new Date(`${effectiveDate}T12:00:00.000Z`),
-          });
+          const resolvedRoute = deps.offlineExecution
+            ? await resolvePersistedOfflineClaimMdRoute(deps, {
+                organizationId,
+                providerEntityId,
+                macJurisdiction: routing.macJurisdiction,
+                accountReference: claimMdAccount.accountReference,
+                effectiveDate,
+              })
+            : resolveClaimMdM23PayerRoute({
+                routes: claimMdRoutes,
+                organizationId,
+                providerEntityId,
+                macJurisdiction: routing.macJurisdiction,
+                accountReference: claimMdAccount.accountReference,
+                usage: orgUsage,
+                at: new Date(`${effectiveDate}T12:00:00.000Z`),
+              });
           payerId = resolvedRoute.payerId;
+          if (
+            "canonicalPayerId" in resolvedRoute &&
+            typeof resolvedRoute.canonicalPayerId === "string"
+          ) {
+            canonicalPayerId = resolvedRoute.canonicalPayerId;
+          }
           claimMdRouteFingerprint = resolvedRoute.routeFingerprint;
         }
       }

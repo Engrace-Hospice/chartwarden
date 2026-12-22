@@ -59,6 +59,7 @@ const SERVICES = new Set([
   "worker",
   "docling-worker",
   "provision-gateway",
+  "claimmd-interceptor",
   "web",
 ]);
 const UAT_ORG_SLUG = "juniper-valley-hospice-uat";
@@ -219,6 +220,9 @@ async function initializeState(): Promise<RuntimeState> {
     CHARTWARDEN_BIL_UAT_IMAGE_PREFIX: project,
     CHARTWARDEN_DB_NAME: database,
     CHARTWARDEN_BIL_UAT_DATABASE_NAME: database,
+    CHARTWARDEN_BIL_UAT_ORG_ID: "",
+    CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: "0",
+    CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: `biluat1f:${suffix}:${randomBytes(32).toString("hex")}`,
     CHARTWARDEN_SEED_CREDENTIALS_FILE: credentialsFile,
     CHARTWARDEN_POSTGRES_ADMIN_PASSWORD: adminPassword,
     CHARTWARDEN_APP_PASSWORD: secret(),
@@ -232,6 +236,7 @@ async function initializeState(): Promise<RuntimeState> {
     CHARTWARDEN_OBJECT_STORE_KMS_KEY: randomBytes(32).toString("base64"),
     CHARTWARDEN_M34_TENANT_KEK: m34,
     CHARTWARDEN_M35_PSEUDONYM_KEY_KEK: m35,
+    M24_CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
     CHARTWARDEN_BETTER_AUTH_SECRET: betterAuthSecret,
     M24_LAUNCH_GATEWAY_ENABLED: "false",
     MESSAGING_ATTACHMENT_SCANNER: "clamd",
@@ -453,7 +458,6 @@ async function composeConfig(state: RuntimeState): Promise<Record<string, unknow
     }
   }
   const externalCredentials = [
-    "M24_CREDENTIAL_ENCRYPTION_KEY",
     "MESSAGING_ENCRYPTION_KEY",
     "POSTMARK_SERVER_TOKEN",
     "POSTMARK_WEBHOOK_TOKEN",
@@ -468,6 +472,12 @@ async function composeConfig(state: RuntimeState): Promise<Record<string, unknow
     const environment = services[name]?.environment ?? {};
     if (environment.BETTER_AUTH_SECRET !== runtimeEnv.CHARTWARDEN_BETTER_AUTH_SECRET) {
       fail(`${name} is not using the task-generated Better Auth signing secret`);
+    }
+    if (
+      environment.M24_CREDENTIAL_ENCRYPTION_KEY !== runtimeEnv.M24_CREDENTIAL_ENCRYPTION_KEY ||
+      !runtimeEnv.M24_CREDENTIAL_ENCRYPTION_KEY
+    ) {
+      fail(`${name} is not using the exact task-local clearinghouse credential encryption key`);
     }
     if (externalCredentials.some((key) => Boolean(environment[key]))) {
       fail(`${name} received a non-empty external integration credential in the UAT runtime`);
@@ -960,7 +970,6 @@ async function verifyApplicationContainerEnvironment(
   env: Record<string, string>,
 ): Promise<Record<string, boolean>> {
   const forbiddenCredentials = [
-    "M24_CREDENTIAL_ENCRYPTION_KEY",
     "MESSAGING_ENCRYPTION_KEY",
     "POSTMARK_SERVER_TOKEN",
     "POSTMARK_WEBHOOK_TOKEN",
@@ -984,6 +993,7 @@ async function verifyApplicationContainerEnvironment(
       values.get("BETTER_AUTH_SECRET") !== env.CHARTWARDEN_BETTER_AUTH_SECRET ||
       values.get("M34_TENANT_KEK") !== env.CHARTWARDEN_M34_TENANT_KEK ||
       values.get("M35_PSEUDONYM_KEY_KEK") !== env.CHARTWARDEN_M35_PSEUDONYM_KEY_KEK ||
+      values.get("M24_CREDENTIAL_ENCRYPTION_KEY") !== env.M24_CREDENTIAL_ENCRYPTION_KEY ||
       values.get("M35_PSEUDONYM_SEAL_SCHEME") !== "bound"
     ) {
       fail(
@@ -1222,6 +1232,7 @@ async function waitHealthy(state: RuntimeState): Promise<void> {
     "migrate",
     "api",
     "worker",
+    "claimmd-interceptor",
     "web",
     "provision-gateway",
   ];
@@ -1231,6 +1242,7 @@ async function waitHealthy(state: RuntimeState): Promise<void> {
     "rustfs",
     "api",
     "worker",
+    "claimmd-interceptor",
     "web",
     "provision-gateway",
   ]);
@@ -1429,6 +1441,58 @@ async function runDomainFixture(
   });
 }
 
+async function runTransportFixture(
+  state: RuntimeState,
+  command: "seed-transport" | "verify-transport",
+): Promise<void> {
+  await verifyOwnedResources(state);
+  const env = await envFor(state);
+  await verifyDatabase(state, env);
+  const domainFile = `${state.credentialsFile}.domain.json`;
+  const fileStat = await lstat(domainFile).catch(() => null);
+  if (!fileStat?.isFile() || fileStat.isSymbolicLink() || (fileStat.mode & 0o077) !== 0) {
+    fail("run the domain fixture first; its private task-owned identity binding is unavailable");
+  }
+  let identity: { organizationId?: unknown };
+  try {
+    identity = JSON.parse(await readFile(domainFile, "utf8")) as { organizationId?: unknown };
+  } catch {
+    fail("the private domain fixture identity is malformed");
+  }
+  if (
+    typeof identity.organizationId !== "string" ||
+    !/^[0-9a-f-]{36}$/i.test(identity.organizationId)
+  ) {
+    fail("the domain fixture did not bind an exact fictional organization");
+  }
+  if (command === "seed-transport") {
+    const current = await readFile(state.envFile, "utf8");
+    const parsed = parseEnv(current);
+    parsed.CHARTWARDEN_BIL_UAT_ORG_ID = identity.organizationId;
+    parsed.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD = "1";
+    await writeFile(
+      state.envFile,
+      `${Object.entries(parsed)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n")}\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+    await chmod(state.envFile, 0o600);
+    dockerCompose(state, ["up", "-d", "--no-deps", "api", "worker", "claimmd-interceptor"], true);
+    await waitHealthy(state);
+  } else if (
+    env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD !== "1" ||
+    env.CHARTWARDEN_BIL_UAT_ORG_ID !== identity.organizationId
+  ) {
+    fail("offline transport runtime is not bound to the current task-owned domain fixture");
+  }
+  dockerCompose(
+    state,
+    ["exec", "-T", "api", "bun", "run", "scripts/bil-uat1d/transport-fixture.ts", command],
+    true,
+  );
+}
+
 async function launchBrowserJourney(state: RuntimeState): Promise<Record<string, unknown>> {
   const env = await envFor(state);
   const privateOutputDir = await privatePasskeyDirectory(state);
@@ -1609,7 +1673,7 @@ async function restart(): Promise<void> {
   const state = await loadState();
   await verifyOwnedResources(state, false);
   await stopProxy(state);
-  dockerCompose(state, ["restart", "api", "worker", "web"], true);
+  dockerCompose(state, ["restart", "api", "worker", "claimmd-interceptor", "web"], true);
   await waitHealthy(state);
   console.log(
     "API, worker and web restarted; database, Redis, storage and task data were preserved.",
@@ -1711,6 +1775,11 @@ async function main(): Promise<void> {
       if (!state) fail("runtime is not initialized");
       await completeDomainJourney(state);
       break;
+    case "seed-transport":
+    case "verify-transport":
+      if (!state) fail("runtime is not initialized");
+      await runTransportFixture(state, command);
+      break;
     case "status":
       if (!state) fail("runtime is not initialized");
       await status();
@@ -1730,7 +1799,11 @@ async function main(): Promise<void> {
       break;
     case "logs":
       if (!state) fail("runtime is not initialized");
-      dockerCompose(state, ["logs", "--tail=200", "api", "worker", "web"], true);
+      dockerCompose(
+        state,
+        ["logs", "--tail=200", "api", "worker", "claimmd-interceptor", "web"],
+        true,
+      );
       break;
     case "proxy":
       if (!state) fail("runtime is not initialized");
@@ -1741,7 +1814,7 @@ async function main(): Promise<void> {
       break;
     case "help":
       console.log(
-        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|complete-domain|verify-domain|status|verify|browser|restart|logs|down [--purge]>",
+        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|complete-domain|verify-domain|seed-transport|verify-transport|status|verify|browser|restart|logs|down [--purge]>",
       );
       break;
     default:

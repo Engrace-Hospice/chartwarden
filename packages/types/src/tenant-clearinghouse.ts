@@ -35,6 +35,12 @@ export interface TenantClearinghouseChoice {
   readonly mode: TenantClearinghouseMode | null;
   readonly source: "tenant" | "platform_env" | "none";
   /**
+   * Present only in an exact, server-composed disposable UAT runtime. This is not an active tenant
+   * account or vendor verification; it permits the isolated billing preparation path to use the
+   * local contract interceptor while ordinary production readiness remains false.
+   */
+  readonly offlineExecution?: "synthetic_uat";
+  /**
    * True when a platform operator revoked the vendor BAA this configuration rests on (a revoked config is never active): the
    * claims-billing gate then says so (`clearinghouse_baa_revoked`) instead of "not active yet". Absent = false.
    */

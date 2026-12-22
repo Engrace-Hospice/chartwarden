@@ -33,6 +33,7 @@ import {
   type TenantClaimMdEvidence,
   claimMdEvidenceFor,
 } from "../claimmd-evidence/store";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import {
   type CredentialAlertPort,
   type CredentialGuardDeps,
@@ -65,6 +66,8 @@ export interface ClearinghouseContextPort {
 export interface M23TransportDeps {
   readonly binding: ClearinghouseBinding;
   readonly contexts: ClearinghouseContextPort;
+  /** Present only in the server-composed disposable UAT context. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
   /**
    * The durable attempt store behind the binding. Lets a retry see how an operator settled an in-doubt attempt
    * (filed or not filed); absent, an in-doubt attempt can never be judged settled and the retry stays blocked.

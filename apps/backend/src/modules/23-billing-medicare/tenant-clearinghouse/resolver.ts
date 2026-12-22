@@ -41,6 +41,7 @@ import {
 } from "@chartwarden/x12-837-client";
 import { eq } from "drizzle-orm";
 import { credentialAccountReference } from "../credential-account-reference";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "./baa";
 import type { ConfigRow } from "./config-store";
 import { bindTransportToOrg } from "./org-bound-transport";
@@ -91,6 +92,8 @@ export interface TenantBindingDeps {
   readonly readRow?: (organizationId: string) => Promise<ConfigRow | null>;
   /** The clock the BAA end date is judged against (the Eastern day of this instant); tests drive it. Default: the wall clock. */
   readonly now?: (() => Date) | undefined;
+  /** Present only in the exact disposable UAT composition; draft credentials remain non-live outside this capability. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
   /**
    * Called each time a LIVE configuration is resolved while its recorded BAA ends within {@link BAA_EXPIRY_WARN_DAYS} days or has
    * ended (`daysLeft` negative): the organization, the end date and the days left, nothing else. The composition root raises the
@@ -109,6 +112,8 @@ export interface TenantClearinghouseRuntime {
   readonly binding: ClearinghouseBinding;
   /** The vendor mode of an org's live config, or null when it has none (env usage then applies). */
   readonly usageFor: (organizationId: string) => Promise<TenantClearinghouseMode | null>;
+  /** Exposed only to the M23 composition that received the same server-owned runtime capability. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
 }
 
 const C = schema.tenantClearinghouseConfig;
@@ -162,7 +167,7 @@ export function createTenantClearinghouseRuntime(
       return row ?? null;
     });
 
-  async function build(row: ConfigRow): Promise<ClearinghouseBinding> {
+  async function build(row: ConfigRow, offline: boolean): Promise<ClearinghouseBinding> {
     const vendor = row.vendor;
     const mode = row.mode;
     if (
@@ -182,6 +187,9 @@ export function createTenantClearinghouseRuntime(
     } catch {
       throw credentialUnreadable(); // the cause is the cipher's generic refusal; nothing about the key leaks
     }
+    const accountReference = credentialAccountReference(vendor, secret);
+    if (offline && deps.offlineExecution?.credentialReference !== accountReference)
+      throw credentialUnreadable();
     const sink = withOrgOnAnomaly(deps.onAnomaly, row.organizationId);
     const onAnomaly = sink ? { onAnomaly: sink } : {};
     const transport =
@@ -191,6 +199,7 @@ export function createTenantClearinghouseRuntime(
             { CLAIMMD_ACCOUNT_KEY: secret, CLAIMMD_ACCOUNT_USAGE: mode },
             deps.attempts,
             {
+              ...(offline && deps.offlineExecution ? { fetch: deps.offlineExecution.fetch } : {}),
               ...onAnomaly,
               ...(deps.claimMdRequestCounter
                 ? { requestCounter: scopedCounter(deps.claimMdRequestCounter, row.organizationId) }
@@ -202,52 +211,57 @@ export function createTenantClearinghouseRuntime(
     return {
       vendor,
       account: "tenant",
-      accountReference: credentialAccountReference(vendor, secret),
+      accountReference,
       transport: bindTransportToOrg(transport, row.organizationId, mode),
     };
   }
 
   async function forOrg(organizationId: string): Promise<ClearinghouseBinding> {
-    if (!(await deps.isOrganizationLive(organizationId))) {
-      built.delete(organizationId);
-      return UNBOUND_NOT_ACTIVE;
-    }
     const row = await readRow(organizationId);
     if (!row) {
       built.delete(organizationId);
+      if (!(await deps.isOrganizationLive(organizationId))) return UNBOUND_NOT_ACTIVE;
       return deps.fallbackOrgIds.has(organizationId.toLowerCase())
         ? deps.platformBinding
         : UNBOUND_NOT_CHOSEN;
     }
-    if (row.status !== "active") {
+    const offline =
+      (await deps.offlineExecution?.authorizeConfiguration(organizationId, row)) ?? false;
+    if (!(await deps.isOrganizationLive(organizationId)) && !offline) {
+      built.delete(organizationId);
+      return UNBOUND_NOT_ACTIVE;
+    }
+    if (row.status !== "active" && !offline) {
       built.delete(organizationId);
       // a revoked BAA is held like any not-live config, but its pulls say responses may still be owed (revoked-pull-alert.ts)
       return row.baaRevokedAt ? UNBOUND_BAA_REVOKED : UNBOUND_NOT_ACTIVE;
     }
     // The recorded BAA ends within the warning window (or already ended): say so (once a day per organization, the callback's rule).
     // An alert never stops a resolution: a throw here is swallowed.
-    const day = today();
-    const daysLeft = baaDaysLeft(row.baaExpiresOn, day);
-    if (daysLeft !== null && daysLeft <= BAA_EXPIRY_WARN_DAYS) {
-      try {
-        deps.onBaaEnding?.({
-          organizationId,
-          expiresOn: row.baaExpiresOn as string,
-          daysLeft,
-        });
-      } catch {
-        // best effort
+    if (!offline) {
+      const day = today();
+      const daysLeft = baaDaysLeft(row.baaExpiresOn, day);
+      if (daysLeft !== null && daysLeft <= BAA_EXPIRY_WARN_DAYS) {
+        try {
+          deps.onBaaEnding?.({
+            organizationId,
+            expiresOn: row.baaExpiresOn as string,
+            daysLeft,
+          });
+        } catch {
+          // best effort
+        }
       }
-    }
-    // A live row whose recorded BAA ran past its last day in force is out of service: nothing is sent, and the cached transport (and
-    // its decrypted credential) is dropped. Judged on every call, so it takes effect on the first resolution after midnight, Eastern.
-    if (baaEnded(row.baaExpiresOn, day)) {
-      built.delete(organizationId);
-      return UNBOUND_BAA_EXPIRED;
+      // A live row whose recorded BAA ran past its last day in force is out of service: nothing is sent, and the cached transport
+      // (and its decrypted credential) is dropped. Judged on every call, so it takes effect on the first resolution after midnight.
+      if (baaEnded(row.baaExpiresOn, day)) {
+        built.delete(organizationId);
+        return UNBOUND_BAA_EXPIRED;
+      }
     }
     const cached = built.get(organizationId);
     if (cached && cached.version === row.version) return cached.binding;
-    const binding = await build(row);
+    const binding = await build(row, offline);
     built.set(organizationId, { version: row.version, binding });
     if (
       binding.account === "tenant" &&
@@ -266,8 +280,14 @@ export function createTenantClearinghouseRuntime(
     // The top level is deliberately unbound: only `forOrg` names an organization's transport.
     binding: { vendor: null, transport: NOT_WIRED_TRANSPORT, forOrg },
     async usageFor(organizationId) {
+      const row = await readRow(organizationId);
+      if (!row) return null;
+      const offline =
+        (await deps.offlineExecution?.authorizeConfiguration(organizationId, row)) ?? false;
+      if (offline) return "test";
       if (!(await deps.isOrganizationLive(organizationId))) return null;
-      return liveModeOf(await readRow(organizationId), today());
+      return liveModeOf(row, today());
     },
+    ...(deps.offlineExecution ? { offlineExecution: deps.offlineExecution } : {}),
   };
 }

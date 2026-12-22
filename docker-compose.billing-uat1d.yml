@@ -33,6 +33,7 @@ services:
       OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY:?launcher must generate the task root credential}
 
   api:
+    image: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind API image to its task identity}-api
     build:
       args:
         BUN_CACHE_SCOPE: ${CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE:?launcher must bind the Bun cache to lockfile, version, and platform}
@@ -47,9 +48,13 @@ services:
       CHARTWARDEN_BIL_UAT_FIXTURE: "1"
       CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
       CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
+      CHARTWARDEN_BIL_UAT_ORG_ID: ${CHARTWARDEN_BIL_UAT_ORG_ID:-}
+      CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: ${CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD:-0}
+      CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:-}
       TRUSTED_ORIGINS: http://localhost:${CHARTWARDEN_API_HOST_PORT},http://127.0.0.1:${CHARTWARDEN_API_HOST_PORT},http://localhost:${CHARTWARDEN_WEB_HOST_PORT},http://127.0.0.1:${CHARTWARDEN_WEB_HOST_PORT}
       M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
       M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
+      M24_CREDENTIAL_ENCRYPTION_KEY: ${M24_CREDENTIAL_ENCRYPTION_KEY:?launcher must generate the task clearinghouse encryption key}
       M35_PSEUDONYM_SEAL_SCHEME: bound
       BETTER_AUTH_SECRET: ${CHARTWARDEN_BETTER_AUTH_SECRET:?launcher must generate the task authentication secret}
       M24_LAUNCH_GATEWAY_ENABLED: "false"
@@ -64,6 +69,7 @@ services:
         condition: service_completed_successfully
 
   worker:
+    image: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind worker image to its task identity}-worker
     build:
       args:
         BUN_CACHE_SCOPE: ${CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE:?launcher must bind the Bun cache to lockfile, version, and platform}
@@ -72,12 +78,16 @@ services:
       CHARTWARDEN_BIL_UAT_FIXTURE: "1"
       CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
       CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
+      CHARTWARDEN_BIL_UAT_ORG_ID: ${CHARTWARDEN_BIL_UAT_ORG_ID:-}
+      CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: ${CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD:-0}
+      CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:-}
       REDIS_URL: redis://:${CHARTWARDEN_REDIS_PASSWORD:?launcher must generate a Redis password}@redis:6379
       OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:?launcher must generate a restricted object-store identity}
       OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:?launcher must generate a restricted object-store credential}
       OBJECT_STORE_REQUIRE_SSE: "true"
       M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
       M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
+      M24_CREDENTIAL_ENCRYPTION_KEY: ${M24_CREDENTIAL_ENCRYPTION_KEY:?launcher must generate the task clearinghouse encryption key}
       M35_PSEUDONYM_SEAL_SCHEME: bound
       BETTER_AUTH_SECRET: ${CHARTWARDEN_BETTER_AUTH_SECRET:?launcher must generate the task authentication secret}
       DOCLING_WORKER_URL: ""
@@ -85,6 +95,23 @@ services:
     depends_on:
       rustfs-init:
         condition: service_completed_successfully
+
+  claimmd-interceptor:
+    image: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind interceptor image to its task identity}-api
+    command: ["bun", "run", "scripts/bil-uat1d/claimmd-interceptor.ts"]
+    ports: !reset []
+    environment:
+      NODE_ENV: development
+      CHARTWARDEN_BIL_UAT_FIXTURE: "1"
+      CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
+      CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
+      CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:?launcher must generate a task-local synthetic Claim.MD key}
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:4017/__health'); if(!r.ok) process.exit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
 
   rustfs-init:
     image: rustfs/rc:v0.1.37

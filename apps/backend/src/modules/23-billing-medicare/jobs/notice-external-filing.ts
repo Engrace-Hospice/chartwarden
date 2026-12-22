@@ -117,6 +117,22 @@ export async function assertNoticeMayTransmit(
       `${kind.toUpperCase()} submit refused: the organization's clearinghouse is not live (${state.reason})`,
     );
   }
+  const offline = deps.transport?.offlineExecution;
+  if (offline) {
+    const allowed =
+      kind === "noe" &&
+      (await offline.allowsTransaction({
+        organizationId,
+        providerEntityId: offline.providerEntityId,
+        accountReference: offline.accountReference,
+        usage: "test",
+        transaction: "noe",
+      }));
+    if (!allowed)
+      throw new Error(
+        `${kind.toUpperCase()} submit refused: offline transaction is not authorized`,
+      );
+  }
 }
 
 /**

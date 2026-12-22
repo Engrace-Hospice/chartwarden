@@ -120,6 +120,11 @@ import {
 import { startAckQueueWatchdog } from "./bootstrap/ack-queue-watchdog";
 import { buildActiveOrgEnumerator } from "./bootstrap/active-org-enumerator";
 import {
+  assertBillingUat1dDatabaseIdentity,
+  billingUat1dSyntheticEvidenceTargetFromEnv,
+  createBillingUat1dSyntheticEvidenceAccess,
+} from "./bootstrap/billing-uat1d-synthetic-evidence";
+import {
   createComplianceOfficerRoleBinder,
   createComplianceOfficerRoleUnbinder,
 } from "./bootstrap/bind-compliance-officer-role";
@@ -283,11 +288,6 @@ import {
   createSyntheticLocRoleGrantGuard,
   syntheticBillingTestTargetFromEnv,
 } from "./bootstrap/synthetic-billing-test-access";
-import {
-  assertBillingUat1dDatabaseIdentity,
-  billingUat1dSyntheticEvidenceTargetFromEnv,
-  createBillingUat1dSyntheticEvidenceAccess,
-} from "./bootstrap/billing-uat1d-synthetic-evidence";
 import { createDrizzleSystemStatusReader } from "./bootstrap/system-status-store";
 import { createPlatformKekAdapter, loadPlatformKekRing } from "./bootstrap/tenant-kek";
 import { buildM23OverrideAuditPort } from "./m23-override-audit";
@@ -314,6 +314,7 @@ import {
   createDbSessionStepUpWriter,
 } from "./modules/02-identity/step-up-adapters-db";
 import { buildApplicationM23WorkerDeps } from "./modules/23-billing-medicare/jobs/application-worker-runtime";
+import { offlineClearinghouseExecutionFromEnv } from "./modules/23-billing-medicare/offline-clearinghouse-execution";
 import { buildSeamMedicarePayerPort } from "./modules/25-remittance/ingest/medicare-payer-port";
 import { buildDrizzleRemittanceCursorStore } from "./modules/25-remittance/ingest/pull-cursor-store";
 import { partnerAccessAvailability } from "./modules/36-messaging/external-share/external-share-proxy";
@@ -2333,6 +2334,7 @@ export function wireModuleSeams(
     promotionSource?: ChartPromotionSourceReader;
     /** ADR-0095 - receives M32's MessagingAiPort once the governed pipeline is built (M36's AI binding resolves it lazily). Not called => "AI unavailable". */
     onMessagingAiPort?: (port: MessagingAiPort) => void;
+    offlineClearinghouseExecution?: ReturnType<typeof offlineClearinghouseExecutionFromEnv>;
   } = {},
 ): void {
   // AUTH-T05b: pass the DB-backed SessionContextStore in production (composition root supplies it when
@@ -2860,7 +2862,13 @@ export function wireModuleSeams(
   registerM35Seams(deps.db ? { db: deps.db } : {});
   // ADR-0110 repurposed (ADR-0053 amendment 2026-11-06) — the org's clearinghouse choice and the claims-billing decision over
   // it (M23), replacing their throwing deny-stubs (db-present boot only).
-  registerM23TenantClearinghouseSeams({ ...(deps.db ? { db: deps.db } : {}), env: process.env });
+  registerM23TenantClearinghouseSeams({
+    ...(deps.db ? { db: deps.db } : {}),
+    env: process.env,
+    ...(deps.offlineClearinghouseExecution
+      ? { offlineExecution: deps.offlineClearinghouseExecution }
+      : {}),
+  });
   // M17 — the four §4.3 owned READ seams (VisitReader — the visit read path M8 (encounter-authoring context,
   // which CLOSES M8's visit-seeding inert consumer M8 D9) / M18 (EVV geofence target) / M14 (IDG since-meeting)
   // consume — + VisitAssignmentReader — the assignment read path M5 (the §4.5 D11 caseload-contribution
@@ -4125,6 +4133,25 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  const offlineClearinghouseExecution = (() => {
+    if (process.env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD !== "1") return undefined;
+    if (!dbHandle)
+      throw new Error(
+        "offline Claim.MD execution cannot start without the UAT application database",
+      );
+    const fingerprintCipher = buildClearinghouseSecretCipherFromEnv(process.env);
+    if (!fingerprintCipher)
+      throw new Error(
+        "offline Claim.MD execution requires the task-local credential fingerprint key",
+      );
+    const capability = offlineClearinghouseExecutionFromEnv({
+      db: dbHandle.db,
+      env: { ...process.env, PROCESS_ROLE: role },
+      cipher: fingerprintCipher,
+    });
+    if (!capability) throw new Error("offline Claim.MD execution capability could not be composed");
+    return capability;
+  })();
   // ADR-0049 Phase 4 — where an organization's emailed links point (its own subdomain when TENANT_BASE_DOMAIN is set,
   // else the global origin exactly as before). Undefined without a database: no org to name, global origins apply.
   const tenantAppOrigin = dbHandle ? createDbTenantAppOrigin(dbHandle.db) : undefined;
@@ -4571,7 +4598,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     m23SecretKeys,
   );
   const clearinghouseFallback = platformFallbackFromEnv(process.env);
-  const claimMdNoticeUploadsEnabled = process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true";
+  // The offline capability is composed only after the disposable runtime identity, application role, fictional tenant,
+  // and synthetic account are verified. It opens the existing notice transport gate only inside that exact local runtime;
+  // assertNoticeMayTransmit still authorizes NOE and rejects NOTR per transaction.
+  const claimMdNoticeUploadsEnabled =
+    process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true" ||
+    offlineClearinghouseExecution !== undefined;
   const noticeUploadWarnedOrgs = new Set<string>();
   const warnOnceWhenNoticesCannotSend = ({
     organizationId,
@@ -4597,10 +4629,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     throw new Error("Billing UAT synthetic evidence cannot start without the application database");
   }
   if (dbHandle && billingUat1dSyntheticEvidenceTarget) {
-    await assertBillingUat1dDatabaseIdentity(
-      dbHandle.db,
-      billingUat1dSyntheticEvidenceTarget,
-    );
+    await assertBillingUat1dDatabaseIdentity(dbHandle.db, billingUat1dSyntheticEvidenceTarget);
   }
   const billingUat1dSyntheticEvidenceAccess =
     dbHandle && billingUat1dSyntheticEvidenceTarget
@@ -4739,6 +4768,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     ? createTenantClearinghouseRuntime({
         db: dbHandle.db,
         cipher: clearinghouseSecretCipher,
+        ...(offlineClearinghouseExecution
+          ? { offlineExecution: offlineClearinghouseExecution }
+          : {}),
         isOrganizationLive: async (organizationId: string) => {
           if (!readOrganizationStatus) throw new Error("organization status reader is not bound");
           return (await readOrganizationStatus(organizationId)) === "active";
@@ -4769,7 +4801,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
    * worker share it, so the preview reviews the very parties the worker sends.
    */
   const claimPartiesRouteKey = tenantClearinghouse
-    ? buildOrgRouteKeyReader(clearinghouseFallback.lookup)
+    ? buildOrgRouteKeyReader(clearinghouseFallback.lookup, offlineClearinghouseExecution)
     : clearinghouseBinding.vendor;
   const claimMdSubmissionEvidence =
     platformClearinghouseBinding.vendor === "claimmd" && dbHandle
@@ -8892,6 +8924,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     db: dbHandle.db,
                     env: process.env,
                     binding: clearinghouseBinding,
+                    ...(offlineClearinghouseExecution
+                      ? { offlineExecution: offlineClearinghouseExecution }
+                      : {}),
                     providerNpi: m25PayeeNpi,
                     coveragePayerFacts: m23CoveragePayerFacts,
                     activeMedicarePayerById: m23ActiveMedicarePayerById,
@@ -8997,6 +9032,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   db: dbHandle.db,
                   env: process.env,
                   binding: clearinghouseBinding,
+                  ...(offlineClearinghouseExecution
+                    ? { offlineExecution: offlineClearinghouseExecution }
+                    : {}),
                   providerNpi: m25PayeeNpi,
                   coveragePayerFacts: m23CoveragePayerFacts,
                   activeMedicarePayerById: m23ActiveMedicarePayerById,
@@ -10377,6 +10415,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       : undefined,
     registerModuleSeams: () =>
       wireModuleSeams({
+        ...(offlineClearinghouseExecution ? { offlineClearinghouseExecution } : {}),
         onEscalationRouterBound: (count) => {
           m19RouterBoundOrgCount = count;
         },
@@ -12695,6 +12734,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       transport: {
         binding: clearinghouseBinding,
         attempts: m23WorkerAttempts,
+        ...(offlineClearinghouseExecution
+          ? { offlineExecution: offlineClearinghouseExecution }
+          : {}),
         ...(claimMdSubmissionEvidence ? { claimMdEvidence: claimMdSubmissionEvidence } : {}),
         ...(claimMdNoticeEvidence ? { claimMdNoticeEvidence } : {}),
         ...(tenantClaimMdEvidence ? { tenantClaimMdEvidence } : {}),
@@ -12707,6 +12749,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           db: dbHandle.db,
           env: process.env,
           binding: clearinghouseBinding,
+          ...(offlineClearinghouseExecution
+            ? { offlineExecution: offlineClearinghouseExecution }
+            : {}),
           providerNpi: m25PayeeNpi,
           coveragePayerFacts: async (input) => {
             const rows = await getSeam("PatientCoverageReader").coveragesForPatient({
@@ -13360,6 +13405,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               db: dbHandle.db,
               env: process.env,
               binding: clearinghouseBinding,
+              ...(offlineClearinghouseExecution
+                ? { offlineExecution: offlineClearinghouseExecution }
+                : {}),
               providerNpi: m25PayeeNpi,
               ...clearinghouseUsageFor,
             }),

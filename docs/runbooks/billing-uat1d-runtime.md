@@ -182,3 +182,60 @@ local client of the web/API loopback ports; it does not enable server-side exter
 
 The launcher does not configure a clearinghouse endpoint or load a vendor credential. Do not add
 external egress or reuse these identities for production data.
+
+## Offline Claim.MD transport qualification (BIL-UAT1F1)
+
+The optional offline transport is available only after the fictional domain fixture has been
+prepared and authenticated through its supported clinical workflow. Provision and verify it with
+the same task-owned launcher:
+
+```bash
+bun run billing:uat1d -- seed-transport
+bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- restart
+bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- verify
+```
+
+`seed-transport` checks the exact Compose and PostgreSQL identities, reads the launcher-owned
+organization binding, and starts the API, worker, and interceptor with the same random task suffix.
+It provisions a fictional Claim.MD Test credential identity through M23's tenant-clearinghouse
+service and persists the institutional payer route through M23's restricted internal route
+provisioner. The config remains `draft`; payer enrollment remains explicitly pending under
+`offline_uat_contract`. No BAA, vendor account verification, enrollment confirmation, or payer
+acceptance is recorded. The generated account key and encryption/fingerprint keys remain in the
+owner-only private runtime file; commands print only safe state labels and opaque route identities.
+
+The backend composes `OfflineClearinghouseExecution` only when the task fixture marker, exact
+Compose/database suffix, `postgres` database host, `chartwarden_app` user, actual database identity,
+NOBYPASSRLS role, and exact fictional Juniper Valley provider are verified. The capability is
+server-owned and is not accepted from a request. It allows only the fixed offline route/account
+identity and transaction policy. Its transport accepts the existing Claim.MD HTTPS origin and
+approved paths, then rewrites those paths to `http://claimmd-interceptor:4017`; it refuses
+caller-selected destinations and redirect modes. The interceptor is on the internal Compose
+network only, has no published host port or upstream proxy, and refuses unknown paths, methods, and
+account keys. It returns deterministic synthetic data for read-only contract calls. Claim and notice
+upload endpoints return a refusal response; this setup does not qualify either outbound upload.
+
+The standard active-account/BAA resolver remains unchanged for ordinary runtime composition. The
+offline-only resolver recognizes the exact synthetic draft account only while the exact server
+capability is composed. The notice worker's last authorization fence permits the explicitly
+scoped offline NOE authorization and refuses NOTR; that decision alone does not start the worker's
+notice rendering/upload lifecycle or create NOE evidence. Operational notice and acknowledgment
+records must not be fabricated to exercise the interceptor.
+
+`verify-transport` uses M23's actual tenant-clearinghouse runtime, context port, and Claim.MD
+transport adapter inside the API container. It makes one real HTTP eligibility request to the
+internal interceptor and verifies the parsed synthetic response. It checks that ordinary account
+resolution still refuses the draft config; wrong organization/provider, account, vendor, mode,
+status, fingerprint/key id, route provenance, and transaction type are refused; production
+composition and external URLs fail closed; offline NOE passes the exact transaction fence, while
+NOTR and ordinary runtime NOE fail. It does not submit a claim or operational NOE and does not
+represent the response as vendor evidence.
+
+The original missing-clearinghouse browser scenario remains available after `seed` and before
+`seed-transport`. After transport provisioning, this lot verifies the route through M23's actual
+server composition, not through a customer-facing claim screen: the fictional admission has no
+assembled claim, so claim-specific preparation and customer submission remain UAT1G work. Remove
+only this task-owned runtime using the normal identity-checked commands in “Restart and clean
+recreation”; do not reuse its private credentials or account identity in another environment.

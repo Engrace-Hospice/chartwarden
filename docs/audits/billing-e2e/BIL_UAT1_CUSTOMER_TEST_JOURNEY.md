@@ -750,3 +750,123 @@ and #1407 still need human reviews before their source can be integrated into #1
 The runtime was cleaned with the launcher's identity-checked cleanup. No other database, Redis,
 storage, branch, worktree, stash, or deployment resource was changed. Overall Billing remains
 `BIL_UAT1_PARTIAL`; this lot is `BIL_UAT1F_TRANSPORT_AND_NOE_PARTIAL`. No deployment occurred.
+
+## BIL-UAT1F1 — isolated Claim.MD transport contract (2026-12-22)
+
+### Source and PR state
+
+This continuation started at published branch head `660cc0dde32bec89a49f5a2b239010cb742c091e`
+on `task/bil-uat1f-qualification-20261222`. It continues PR #1415, which is stacked on
+`task/bil-uat1e2-qualification-20261221`; no changes were added to #1409. Migration 1626's exact
+SHA-256 is
+`0736cac953a04d2de2c179c537116fa5e00262747643b2de3b676944cbc64c93`.
+
+### Implemented server-owned contracts
+
+`apps/backend/src/modules/23-billing-medicare/offline-clearinghouse-execution.ts` defines the
+offline-only capability. The API and worker compose it only for the exact disposable UAT process
+identity, random project/database suffix, `postgres` host, `chartwarden_app` login, real
+NOBYPASSRLS database connection, and the exact fictional tenant/provider. It rejects the historical
+`bilch1t` identity, production, genuine Claim.MD/Stedi key variables, mismatched runtime identity,
+and any tenant/provider/account/route mismatch. Its injected fetch accepts only fixed Claim.MD
+HTTPS operations and rewrites them to the task-owned internal interceptor with redirects refused;
+callers cannot supply an alternate URL.
+
+The ordinary tenant-clearinghouse resolver still requires its normal active-account and BAA
+conditions. The offline reader admits only the task's exact `claimmd / test / draft` account, whose
+credential fingerprint and fingerprint key ID match task-local material. It does not set BAA or
+vendor verification fields. M23's normal context factory resolves the persisted synthetic
+organization/provider/payer/EDI route under the same offline capability. The route and enrollment
+are marked `offline_uat_contract`; enrollment is pending, with no vendor-confirmed status. The
+internal route provisioner is not registered as a customer-facing HTTP endpoint.
+
+The NOE last-line authorization fence accepts only the exact offline `noe` capability and rejects
+`notr`; the ordinary runtime still refuses NOE. This is an authorization result only. It does not
+claim that the NOE was rendered, uploaded, acknowledged, or accepted. The interceptor deliberately
+returns 422 for both upload endpoints, so an unsupported worker path cannot turn the fixture into a
+successful fake submission.
+
+### Runtime commands and direct observations
+
+The final-source clean recreation used task-owned project `chartwarden-bil-uat1d-e39d7867` and
+disposable database `chartwarden_biluat1c_e39d7867`. The prior task-owned project was removed with
+the identity-checked launcher cleanup; no historical database, Redis or storage resource was
+selected. `up --rebuild` built the source under qualification, applied the committed migration
+chain, and started the API, worker, web application, Redis, PostgreSQL, RustFS, platform database,
+and internal Claim.MD interceptor. The repeatable sequence is:
+
+```sh
+bun run billing:uat1d -- up --rebuild
+bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome \
+  CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome \
+  bun run billing:uat1d -- browser
+bun run billing:uat1d -- seed-transport
+bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- restart
+bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- verify
+```
+
+`seed-transport` checks task ownership, reads the private domain identity binding, provisions the
+synthetic tenant config through the existing M23 clearinghouse service, and writes the route through
+the M23 route owner. The persisted config remains `claimmd / test / draft`, with no BAA fields; its
+credential identity and fingerprint key ID match only task-local synthetic material. The M23
+institutional payer route is `offline_uat_contract`; its enrollment remains `pending`, with the
+same explicit synthetic provenance. `verify-transport` constructs the real tenant-clearinghouse
+runtime, route context port and Claim.MD adapter in the API container. The adapter's eligibility
+request crossed a real HTTP socket to the internal interceptor, which checked the synthetic account
+key and returned its deterministic response; the adapter parsed `active`. After clean recreation,
+the sanitized interceptor delta was one `eligdata` request and zero `response`, `upload`, and
+`uploadlist` requests. External URL, redirect mode, wrong tenant/provider/account/configuration,
+fingerprint/route provenance, production composition, and unauthorized transaction probes were
+refused. The ordinary account resolver did not bind the synthetic draft config. The actual final
+source was restarted; persisted account and route records survived, and post-restart transport and
+runtime verification passed. The original browser flow ran before `seed-transport` and continued to
+show the missing-route refusal.
+
+The already-qualified `complete-domain` workflow read back the active fictional admission, benefit
+period, election/CTI, RHC and signed care-plan facts with separate authenticated actors. There is no
+assembled claim or operational notice submission. Therefore the route was resolved through the
+actual M23 context service, but no claim-specific preparation HTTP route was called. No notice or
+837I upload reached the interceptor.
+
+### Evidence storage boundary
+
+M23's tenant Claim.MD submission/notice evidence ports are composed through the existing encrypted,
+organization-scoped Postgres evidence store. The Medicare notice rendered-artifact implementation
+is also tenant-ring encrypted Postgres storage. The UAT1D RustFS protected write/read and anonymous
+access refusal were reverified by `billing:uat1d -- verify`; that qualifies the general protected
+storage dependency but does not turn the M23 notice evidence store into a RustFS-backed store.
+This continuation did not write/read an M23 notice artifact or response evidence row because no
+operational NOE submission occurred. Doing so without the notice lifecycle would create misleading
+dispatch evidence. The exact M23 notice-evidence read/write exercise remains open for UAT1F2.
+
+### Verification and status
+
+The focused Vitest set passed: 8 files and 135 tests, covering the offline capability,
+tenant-clearinghouse resolution, M23 route context, Claim.MD routing and submission, and notice
+pre-run fences. The scripts project and affected backend project TypeScript checks passed.
+Migration-numbering, migration-compatibility, tenancy, and compliance checks passed. Changed-file
+Biome was rerun after applying its two formatting/import-order fixes to the new scripts; PHI,
+Gitleaks, and `git diff --check` results are recorded with the final publication results below. The
+final-source image build, clean environment recreation, domain workflow, missing-route browser
+journey, synthetic account/route provisioning, actual adapter-to-interceptor HTTP, restart, and
+post-restart verification all completed successfully.
+
+PR #1415 remains Draft while review and applicable checks are obtained; PR #1409 remains Draft
+because the customer claim journey is incomplete. #1406 and #1407 remain separate open PRs awaiting
+human review; their code was not folded into #1409. No PR was merged, no issue was closed, no
+deployment occurred, and no protected database/resource or existing stash was modified. External
+vendor requests, healthcare requests and genuine claim POSTs: zero. Intercepted transport-contract
+requests: one eligibility read. Intercepted operational NOE requests: zero. Intercepted institutional
+837I requests: zero. Persisted operational notices/acknowledgments, claims and submissions: zero.
+
+The disposition is `BIL_UAT1F1_OFFLINE_TRANSPORT_PARTIAL`. UAT1F2 still needs to execute an actual
+synthetic operational NOE through the normal artifact/worker/evidence lifecycle, demonstrate
+encrypted notice artifact and response read-back, and evaluate the post-filing-window rule. UAT1G
+still owns the normal claim assembly/validation and customer-facing 837I journey. No genuine vendor
+Test or production readiness is claimed.

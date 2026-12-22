@@ -6,6 +6,7 @@
 // gate then fails CLOSED (boot refuses a non-`off` enforcement mode on an unbound seam).
 import type { DbClient } from "@chartwarden/db";
 import { getSeam, registerSeam } from "../../../bootstrap/index";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import {
   createClaimsBillingEntitlementReader,
   createTenantClearinghouseReader,
@@ -25,11 +26,13 @@ export function createM23BillsOutsidePort(): (organizationId: string) => Promise
 export function registerM23TenantClearinghouseSeams(deps: {
   readonly db?: DbClient;
   readonly env: Readonly<Record<string, string | undefined>>;
+  readonly offlineExecution?: OfflineClearinghouseExecution;
 }): void {
   if (!deps.db) return;
   const reader = createTenantClearinghouseReader({
     db: deps.db,
     platformFallback: platformFallbackFromEnv(deps.env).lookup,
+    ...(deps.offlineExecution ? { offlineExecution: deps.offlineExecution } : {}),
   });
   registerSeam("TenantClearinghouseReader", reader);
   // The subscription seam (M35) resolves lazily, so registration order never matters; a stub that still throws makes the
